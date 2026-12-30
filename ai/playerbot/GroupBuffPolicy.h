@@ -73,6 +73,13 @@ namespace ai
         return std::string();
     }
 
+    inline bool IsPrimaryPartyBuff(std::string const& spell)
+    {
+        return spell == "power word: fortitude" || spell == "prayer of fortitude" ||
+            spell == "mark of the wild" || spell == "gift of the wild" ||
+            spell == "arcane intellect" || spell == "arcane brilliance";
+    }
+
     // True when (groupName, baseName) is a recognized upgrade pair: scopes
     // the quorum/reagent gates so unrecognized pairs (paladin greater
     // blessings, which the map above excludes) keep their existing
@@ -148,6 +155,71 @@ namespace ai
     {
         return !(unitInCombat && combatEngine);
     }
+
+    // Fortitude first: the priest's other upkeep buffs, which tie with or follow her Fortitude rows and took the mana
+    // it needed (class test priest-holy-fort-ooc).
+    inline bool BuffFollowsFortitude(std::string const& action)
+    {
+        return action == "shadow protection" || action == "shadow protection on party" ||
+            action == "prayer of shadow protection on party" || action == "divine spirit" ||
+            action == "divine spirit on party" || action == "prayer of spirit on party" || action == "inner fire" ||
+            action == "fear ward" || action == "touch of weakness" || action == "shadowguard";
+    }
+
+    // Out of combat, while somebody in reach lacks Fortitude: hold those buffs when the core allows the cast now and
+    // the upkeep rules do too, or when the priest is under the drink start line and drinks for it next (the rules or
+    // the mana itself are what stops it). A Fortitude the core refuses for another reason holds nothing.
+    inline bool HoldBuffForFortitude(bool inCombat, bool missingInReach, bool possible, bool useful, bool manaShort,
+        std::uint8_t manaPct, std::uint8_t drinkStartPct)
+    {
+        return !inCombat && missingInReach &&
+            ((possible && useful) || (manaPct < drinkStartPct && (possible || manaShort)));
+    }
+
+    // The hold is bounded: a Fortitude that does not land must not keep the other buffs off. It ends 10 s after it
+    // began (each landed Fortitude starts the 10 s again) or at the second refused cast, and none starts for 60 s.
+    inline constexpr std::uint32_t FortitudeHoldMs = 10000;
+    inline constexpr std::uint32_t FortitudeHoldRetryMs = 60000;
+    inline constexpr std::int32_t FortitudeHoldRefusals = 2;
+
+    struct FortitudeHold
+    {
+        bool holding = false;
+        bool released = false;
+        std::uint32_t beganMs = 0;
+        std::uint32_t askedMs = 0;
+        std::uint32_t releasedMs = 0;
+
+        // `refused` counts the Fortitude casts refused since it was last cleared here; `landedMs` is the last one
+        // that went out, 0 for none. Returns whether the other buffs are held now.
+        bool Update(bool wanted, std::uint32_t nowMs, std::uint32_t landedMs, std::int32_t& refused)
+        {
+            if (released && nowMs - releasedMs < FortitudeHoldRetryMs)
+                return false;
+            released = false;
+            // Not asked for a while (a drink, a fight): the next hold is a new one.
+            if (!wanted || nowMs - askedMs > FortitudeHoldMs)
+                holding = false;
+            if (!wanted)
+                return false;
+            askedMs = nowMs;
+            if (!holding)
+            {
+                holding = true;
+                beganMs = nowMs;
+                refused = 0;
+            }
+            else if (landedMs && std::int32_t(landedMs - beganMs) > 0)
+                beganMs = landedMs;
+            if (refused < FortitudeHoldRefusals && nowMs - beganMs < FortitudeHoldMs)
+                return true;
+            holding = false;
+            released = true;
+            releasedMs = nowMs;
+            refused = 0;
+            return false;
+        }
+    };
 
     // The floor holds for the mana LEFT after the cast, so a buff never takes
     // the bot below it (checked before the cast only, a 20% floor still let a

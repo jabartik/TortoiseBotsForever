@@ -123,7 +123,7 @@ def check_bot_mgr(src):
     assert "_shareMobs = world::ClampShareMobsConfig(shareMobs);" in load
     for key, default in KEYS:
         assert '"%s"' % key in load, key
-    assert 'GetBoolDefault("TortoiseBots.World.PoolShareMobs", false)' in load, "the switch defaults to off"
+    assert 'GetBoolDefault("TortoiseBots.World.PoolShareMobs", false, true)' in load, "the switch defaults to off"
     # The tick sits beside TickQuestGroups, in the slice-only block (the host cpp is compiled there only).
     update = func(mgr, "void BotMgr::Update(")
     i = update.index("TickQuestGroups(diff);")
@@ -209,7 +209,11 @@ def check_drop_spots_after_crowded(src):
 def check_given_up_in_is_active(src):
     text = src[TRAVEL]
     body = func(text, "bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelInfo& info) const {")
-    assert "tbhost::sharemobs::GivenUp(bot, GetQuestTemplate()->GetQuestId(), GetObjective())" in body, \
+    expected = (
+        "tbhost::sharemobs::GivenUp(bot, GetQuestTemplate()->GetQuestId(), GetObjective())",
+        "tbhost::sharemobs::GivenUp(bot, GetQuestId(), GetObjective())",
+    )
+    assert any(call in body for call in expected), \
         "the objective a pool bot gave up stays inactive"
     given = body.index("tbhost::sharemobs::GivenUp(")
     assert body.index("if (!IsPossible(info))") < given, "asked only for a destination that is possible at all"
@@ -480,7 +484,7 @@ class ShareMobsMutations(unittest.TestCase):
             CONF: (ROOT / CONF).read_text().replace(
                 "\nTortoiseBots.World.PoolShareMobs = 0\n", "\nTortoiseBots.World.PoolShareMobs = 1\n"),
             MGR: (ROOT / MGR).read_text().replace(
-                'GetBoolDefault("TortoiseBots.World.PoolShareMobs", false)',
+                'GetBoolDefault("TortoiseBots.World.PoolShareMobs", false, true)',
                 'GetBoolDefault("TortoiseBots.World.PoolShareMobs", true)'),
         }
         self.assertFails(check_conf, sources(overrides))

@@ -50,15 +50,27 @@ All keys live in `worldserver.conf.d/tortoisebots.conf`:
 | `TortoiseBots.Dashboard.ArtDir` | empty | The dashboard's `-art-dir`: the ForeverCore art folder (`maps/`, `icons/` and the lookup tables) from `gen_forever_art.py`. Empty = `forever-art` next to `worldserver` when the build installed it there; with neither, no client art. |
 | `TortoiseBots.Dashboard.Ui3D` | 1 | The dashboard's `-ui-3d` 3D model viewer. It loads model data from Wowhead. |
 | `TortoiseBots.Dashboard.IntervalMs` | 2000 | How often the roster is sent (at least 500). |
-| `TortoiseBots.Dashboard.ItemsFile`, `UiMapsFile`, `SpellsFile`, `TalentsFile`, `NamesFile` | empty | Where the module writes the data tables the daemon reads. Empty = `<LogsDir>/tortoisebots-*.json`. The auto-start passes `ItemsFile` and `UiMapsFile` as the daemon's `-items-file` and `-uimaps-file`; a hand-started daemon needs those flags (or a `-data-dir` holding files with the default names). |
+| `TortoiseBots.Dashboard.ItemsFile` / `UiMapsFile` / `SpellsFile` / `TalentsFile` / `NamesFile` | empty | Where the module writes the data tables the daemon reads. Empty = `<LogsDir>/tortoisebots-*.json`. The auto-start passes `ItemsFile` and `UiMapsFile` as the daemon's `-items-file` and `-uimaps-file`; a hand-started daemon needs those flags (or a `-data-dir` holding files with the default names). |
+| `TortoiseBots.Commander.Feeds` | `1` | Send nearby enemies, objects, bosses and bot actions to the Commanders tab for each active binding. Requires the bot engine. |
+| `TortoiseBots.Commander.MobRange` | `60` | Scan radius in yards around the lead bot for nearby enemies. |
+| `TortoiseBots.Commander.ObjectRange` | `40` | Scan radius in yards around the lead bot for nearby objects. |
+| `TortoiseBots.Commander.PosMs` | `100` | Time in milliseconds between commander position reports. |
 | `TortoiseBots.Dashboard.Runs` | 1 | Send dungeon runs to the Commanders tab. Engine build only, and only while the dashboard is enabled. |
+| `TortoiseBots.Dashboard.LiveHits` | 1 | Send aggregated damage and healing hit events on the live fight stream (`COMBAT_EVENTS`). Engine build only. 0 turns them off. |
+| `TortoiseBots.Dashboard.PathCapture` | 0 | Send where the bots of a dungeon run, or of a fight, are walking, for the 3D fight view. It asks for no path and changes no movement; while on, the movement code also keeps the destination each move was asked for. Engine build only. |
 | `TortoiseBots.Dashboard.RunSummaryDir` | empty | Folder for `<run>.summary.json` files (Dungeon runs tab). Empty = no summary files. |
 | `TortoiseBots.Dashboard.Behaviour` | 1 | Count bot deaths, trips and item uses next to the players' published shares for the Server tab. Engine build only. In memory, no database; lost on restart. 0 stops counting and hides the panels. |
-| `TortoiseBots.Dashboard.TraceDir` | empty | Folder for a summary of every dungeon or raid run with bots. Empty = `<LogsDir>/runs`. |
+| `TortoiseBots.Dashboard.TraceDir` | empty | Folder the auto-started daemon reads for run summaries. Empty = `<LogsDir>/runs`. |
+
+`.reload config` applies what the server sends: `Enable`, `Host`, `Port`, `IntervalMs`, `Runs`, `LiveHits`, `PathCapture`,
+`RunSummaryDir` and `Behaviour`. A change to how the server starts the dashboard program needs a server restart: `AutoStart`,
+`HttpPort`, `HttpHost`, `Bin`, `DataDir`, `ArtDir`, `Ui3D`, the data table files, `TraceDir`, whether `Enable` starts it and which `Port` it listens on.
 
 Point the daemon's `-trace-dir` (`TBDASH_TRACE_DIR`) at the same folder when you start it by hand.
 
-ForeverCore's shipped `LogsDir` is empty, which means its working folder. The module's files follow it: `dashboard.log`, `tortoisebots-*.json` and `runs/` land beside `worldserver` then, and a non-empty `LogsDir` puts them in that folder.
+The live fight stream (`COMBAT_EVENTS`) carries a `hit` event for floating combat numbers when `TortoiseBots.Dashboard.LiveHits = 1`: sources are the group's bots, the commander binding's real player, and hostile units hitting a member; `h` separates healing from damage, `c` flags any merged crit, `s`/`sid`/`sc` name the biggest single hit's spell and school, and `hn` counts the hits merged per source, target and heal flag during the 100 ms drain. At most 48 hit events go out per group per drain (the biggest totals stay), and hits are live-only: they are never written into the finished `COMBAT_FIGHT` record.
+
+ForeverCore's shipped `LogsDir` is empty, which means its working folder. By default `dashboard.log` and `tortoisebots-*.json` go there, and the daemon looks for run summaries in `runs/` there. A non-empty `LogsDir` sets a different base folder.
 
 ## Quick setup
 
@@ -88,36 +100,56 @@ If the program is somewhere else, set `TortoiseBots.Dashboard.Bin` (an absolute 
 
 #### Manual build (fallback)
 
-Turn the download off with `-DTORTOISEBOTS_DASHBOARD_DOWNLOAD=OFF` at configure time, or use this path when the configure had no network. Build the program and put it next to `worldserver`:
+Use these steps if the release download was unavailable or you configured with
+`-DTORTOISEBOTS_DASHBOARD_DOWNLOAD=OFF`. On Linux, build the program and put it next to `worldserver`:
 
 ```bash
 cd tools/observability
-go build -o tortoise-observability ./cmd/server                     # Windows: -o tortoise-observability.exe
+go build -o tortoise-observability ./cmd/server
 cp tortoise-observability /path/to/the/folder/holding/worldserver/
 ```
 
-The configure warns once when the download fails and finishes the rest of the build; the server then runs without a dashboard until the program is in place. Generate the art set into `<parent of the core>/data/forever-art` as described under [Map artwork](#map-artwork), then rebuild and install, or copy it into `forever-art/` beside the program yourself.
+On Windows, run `go build -o tortoise-observability.exe ./cmd/server` from `tools/observability`, then copy the
+program next to `worldserver.exe`. Generate the art set into `<parent of the core>/data/forever-art` as described
+under [Map artwork](#map-artwork). Run the install again or copy the art into `forever-art/` beside the program.
 
 ### The Forever start script (by hand)
 
-`tools/observability/run-dashboard-forever.sh` starts the binary with ForeverCore's defaults and accepts extra flags:
+On Linux, `tools/observability/run-dashboard-forever.sh` starts a manually built binary and accepts extra flags.
 
 ```bash
 ./tools/observability/run-dashboard-forever.sh
 ```
 
-It expects `tools/observability/tortoise-observability`. Its environment variables and defaults:
+The Linux script expects `tools/observability/tortoise-observability`.
+
+On Windows, run the PowerShell script from the module checkout. Set `TBDASH_INSTALL_DIR` to the folder containing
+`worldserver.exe`. Choose this folder at CMake configure time with `-DCMAKE_INSTALL_PREFIX=<folder>`.
+
+```powershell
+$env:TBDASH_INSTALL_DIR = 'C:\Game Server'
+.\tools\observability\run-dashboard-forever.ps1 -http-port 8100
+```
+
+The script runs from that folder and looks for the installed `tortoise-observability-windows-amd64.exe` first,
+then the manually built `tortoise-observability.exe`. If you copy the script beside the program, you can leave
+`TBDASH_INSTALL_DIR` unset. Set `TBDASH_DATA_DIR` to the server's `LogsDir` if the data files are elsewhere.
+Set `TBDASH_ART_DIR` if the art is outside the installed `forever-art` folder. Extra dashboard flags override
+the script defaults.
+
+Both scripts read these environment variables.
 
 | Variable | Default |
 | :--- | :--- |
-| `DB_HOST`, `DB_PORT` | `127.0.0.1`, `3310` |
+| `DB_HOST`, `DB_PORT` | `127.0.0.1`, `3310` on Linux or `3306` on Windows |
 | `DB_USER`, `DB_PASSWORD` | `trinity`, `trinity` |
 | `DB_LOGIN`, `DB_CHAR`, `DB_WORLD` | `auth`, `characters`, `world` |
 | `HTTP_HOST`, `HTTP_PORT` | `127.0.0.1`, `8095` |
 | `UDP_HOST`, `UDP_PORT` | `127.0.0.1`, `9195` |
 | `MIN_GM_LEVEL` | `2` |
 
-Set the variables for your server, then open `http://localhost:8095` and sign in. If port 8095 is taken, the daemon says so; pass `-http-port` (or set `HTTP_PORT`) to move it.
+Set the variables for your server and open the address the dashboard prints. It starts at `http://localhost:8095`
+by default and tries the next nine ports if needed. Pass `-http-port` or set `HTTP_PORT` to choose a starting port.
 
 ### Manual start
 
@@ -165,7 +197,7 @@ The Server tab draws the module's live bot settings from `SERVER_INFO.bots` besi
 The Forever sender also builds a `pool` block into `SERVER_INFO` once a minute, from the pool registry and the character cache in memory (no character-table read): `total` and `ceiling` with `ceiling_reached`, `low_pool`/`low_wanted` (the stock the lineages keep below the level cap), `per_hour`, `sixty`, the alt counters (`alts`, `alts_24h`, `alts_alliance`, `alts_horde`), `oldest_sixty_unseen_sec` against `sixty_cycle_sec` (a level 60's expected turn through the ladder), `character_db_bytes` (one `information_schema` read every ten minutes) and `bands` (`name`, `pool`, `online`, `target` per level-ladder band). It is absent while the pool is off. The Server tab draws it as POOL · LINEAGES; each character's profile page shows its line from the `tortoise_bots_lineage` rows.
 
 ### Pool vs census (Server tab)
-The Forever sender also builds a `pool_census` block into `SERVER_INFO` once a minute, from the pool registry in memory — its class, race, gender and rolled spec counts, plus the live shares the pool picker uses. The Server tab draws it as three panels: class, race, and gender with the per-class spec mix. Each row shows the pool count and share next to the census share, so the pool can be checked against the live game. The level row is a reference only: a fresh pool bot rolls a start level between 1 and 60 and then levels by playing, so its levels are not expected to match the census's. Nothing here reads the characters table.
+The Forever sender also builds a `pool_census` block into `SERVER_INFO` once a minute, from the pool registry in memory — its class, race, gender and rolled spec counts, plus the live shares the pool picker uses. The Server tab draws it as three panels: class, race, and gender with the per-class spec mix. Each row shows the pool count and share next to the census share, so the pool can be checked against the live game. The level row is a reference only: a fresh pool bot rolls a start level between 5 and 60 by default and then levels by playing, so its levels are not expected to match the census's. Nothing here reads the characters table.
 
 ### Bot behaviour vs players (Server tab)
 
@@ -222,7 +254,7 @@ Query parameters:
 
 The answer carries `map`, `instance` (when asked), the roster `seq`, `updated_at`, `age_ms`, `refresh_ms` (the observed gap between the last two cycles), `stale` (older than the roster's 8 s TTL), `total` (matching units before the cap), `limit`, `truncated` and `rows`. One row holds `guid`, `name`, `player`, `kind`, `class`, `role`, `level`, `group`, `hp`, `max_hp`, `x`, `y`, `z`, `o` (facing in radians, 0 = +x north), `target`, `state`, `subgroup` and `instance`.
 
-The cap keeps the lowest guids, so the same units stay in the scene between polls instead of reshuffling; `total`/`truncated` say what did not fit. Poll no faster than `refresh_ms` once it is known, and skip a cycle whose `seq` did not change. The dashboard page does not draw a 3D scene yet; this is the contract the agent's viewer embeds against.
+The cap keeps the lowest guids, so the same units stay in the scene between polls instead of reshuffling; `total`/`truncated` say what did not fit. Poll no faster than `refresh_ms` once it is known, and skip a cycle whose `seq` did not change. The dashboard's own 3D fight view (below) reads a richer feed; this one stays the light contract other viewers embed against.
 
 ```bash
 # log in with a GM game account (rank 2 or higher), then read one map
@@ -234,6 +266,55 @@ curl -s -b /tmp/tbdash.cookies \
 ```
 
 The module serves no scene geometry yet. The server has the navigation-mesh files, but they are binary triangle tiles meant for pathfinding, and turning them into a walkable surface is not a cheap read of the roster; the viewer builds its own scene from the agent's mesh instead. Real walls and textures stay the optional client-file stage.
+
+### 3D fight view
+
+The header's **3D fight view** button opens `/static/view3d/index.html` (same GM login): a live 3D view of one party in a dungeon, built for following a fight from the browser. It draws the party, the creatures near it and the ground, and over them:
+
+- a party frame (health, mana, role, the spell being cast with its bar, buffs and debuffs), a boss or target card with its cast bar and its target, a fight timer, a boss timeline of the casts of bosses and elites;
+- floating numbers of damage and healing on the units, a combat log with filters (damage, heals, casts, deaths), and a damage meter in the style of the game's meter add-ons: damage, DPS, healing, damage taken and deaths over the whole fight or the last 10 s, with each member's spells on a click;
+- the run of a `.bot run` party: a card with the plan, the step and what it does, and a dashed route to the current step in gold and the next two steps. Numbered pins stand on small rings. A skull marks the next boss even when it is farther ahead;
+- sides as the followed character sees them: its group and its faction are drawn as the party, characters of the other faction as hostile;
+- a **Run** box under the party frame: whether the run is running, paused, done or stopped, the leg and step, why it waits, and the next three steps by number and name;
+- a click on a unit adds what it is doing now: its action and whether it worked, its target, the spell and the time left, crowd control, drinking or eating, movement, and the last five changes of its decision with their times (kept by the page since it opened; the feed is read about once a second, so a short one can be missed);
+- the first line of that panel, for a bot, says whether it **attacks** and if not why: dead, charmed, stunned, confused or fleeing; casting something on a friend; out of melee reach; its AI not running; the `passive` strategy; drinking or eating; the last try refused (out of mana or rage, out of range, no line of sight, cooldown, moving, another cast, a missing item, no valid target); rooted; or no target. When the feed says none of these, the line says that the reason is not known. While a `.tb why <bot>` trace runs, the line shows the trace's newest tick (what ran and what was passed over);
+- **marks** on the map and in a list for each death, wipe, run pause or stop and stall (no step change and no movement for a minute out of combat), with the time of your computer; a click on a mark shows the reason when one was reported. Marks that lie on each other on the map open one by one, newest first, and the next click reaches the unit under them (one more starts over); a unit with a death mark on it shows no skull badge of its own. Marks cover only what the page saw since it opened and are not saved. A hidden tab reads the feed rarely: a row says from when to when it was not watching, and only deaths are compared across it: such a death or wipe reads `noticed at`, since the time is when the page saw it;
+- while a unit is clicked or under the pointer, a gold line to its target and a blue one to whom its spell is aimed at when that is somebody else; `STUN`, `ROOT`, `FEAR` or `CC` at the feet of a controlled unit; and a mark when a creature leaves a living tank for another party member (only for a member the feed names as tank);
+- a mark for a mob that **joins late**: one that starts on the party more than five seconds after the first mob of the pull, with whom it went for. A boss's summoned adds are marked too;
+- with `TortoiseBots.Dashboard.PathCapture = 1`, **where bots walk** (only in a dungeon run or a fight): the path of the
+  clicked bot and of any bot whose path stops short (`partial`), found no path or has made no progress for 3 seconds
+  while following a path or making new move requests. A cast, a stop on purpose, or standing still with no new move
+  requests is no stall. A bot that casts in between is still marked if it stands in one spot for 30 seconds while
+  asking to move more than 5 yards away. The path goes away when a report takes it back, such as after a teleport or
+  when the walk ends and nothing asks for another. When updates stop for 5 seconds, the facts of the bot also say `no news for N seconds` and
+  the stall time stays at its last reported value. The path expires after 10 minutes. The clicked bot's panel also
+  says how many move requests were counted. The path is sampled with the 2 s report, so a request made and replaced
+  between reports is only counted. A dashed line and a ring show where the bot was asked to go if that request
+  launched the current walk or was refused. The label says `refused` when no path is drawn under a refused move.
+  Walks started another way, such as a chase or a water hand-off, have no requested destination to show.
+- while the run stands on a pull or boss step, the **expected pack**: green rings for creatures seen fighting the
+  party, amber for creatures in view that have yet to join, and grey at the spawn places of missing creatures.
+  Creatures seen dead have no ring. The Run box counts expected, joined, missing and dead creatures, names the
+  missing ones, and lists creatures that joined late since the step began. Creatures are matched by spawn ID.
+  Summoned creatures have no spawn ID. This needs the dashboard's world database and a step whose plan lists spawns.
+- on a phone held sideways the Run box comes first in the left column (showing one next step), the panel of a clicked unit takes the place of the meter and camera boxes until it is closed, and buttons and rows are tall enough to tap;
+- a short note under the Run box when the picture is partly a guess: no ground loaded for the map, creatures whose height is estimated, or missing model files;
+- the real shape of the place when the agent dashboard reads the server's vmaps (`GET /api/view3d/vmap`, forwarded like the ground): walls, floors, columns and stairs of the dungeon as an untextured model, cut above the party's floor; without them the navmesh is drawn;
+- two looks (Blueprint: the walkable ground as glass plates with outlines, levels and their connectors; Stone: shaded ground and walls) and four cameras (auto-frame, third person, free, top-down). The manual of the agent repository's component lists the keys.
+
+Each pin starts at its plan step’s world height (`z`, including zero). When ground loads, the view snaps the pin to the nearest walkable floor around that height. If no floor is found, the pin keeps its planned height. Older senders omit `z`, so the view estimates those steps from the party’s floor.
+
+Units are simple figures (base in the role colour, body in the class colour); no game client is needed.
+
+**What it needs.** The fight data comes from the bound group of a commander (`.bot commander bind ...`), so a party is shown with its combat data only while a player commands it:
+
+| Setting | Why |
+| :--- | :--- |
+| `AiPlayerbot.CombatMonitor = 1` (in `aiplayerbot.conf`) | The live fight stream (`COMBAT_EVENTS`): start, engage, casts of bosses and elites, deaths and the meters' window. Off by default. |
+| `TortoiseBots.Dashboard.LiveHits = 1` (default) | Adds `hit` rows to that stream: the damage and the healing of the bound group and of the creatures on it, merged per source, target and 100 ms (at most 48 per drain, the biggest kept). They feed the floating numbers, the log and the meters; they are never written to the finished fight. |
+| `-view3d-agent-url` / `TBDASH_VIEW3D_AGENT_URL` | The URL of a forever-agent dashboard started with the server's navmesh (`forever-agent dashboard --mmaps-dir <server>/data/mmaps --mmaps-format forever`). The ground (`/api/view3d/scene`) and the scene files are forwarded there: this dashboard reads no navmesh itself. Without it the units stand on an empty grid. |
+
+**Feed.** `GET /api/view3d/live?id=<agent>` answers one frame: `state`, `map`, `focus`, `units` (id, name, kind `agent`/`party`/`hostile`/`neutral`/`pet`, position, facing, health, the cast with `cast_info` {`id`, `name`, `left_ms`, `total_ms`, `target`, `cend_ms`, `channel`} (party bots carry the same cast fields from `cid`/`cleft`/`ctot`/`ctgt`), `role` (`tank`/`heal`/`dps`, or explicitly `""` when unknown: a real-player commander has no role), `rank`, `auras` (duplicates merged per spell id with summed stacks and the longest time left), `dps`/`hps`, and `z_approx` for a creature whose height the feed does not know: the view puts it on the ground (a mob with the module's `z` carries its real height and no `z_approx`; a hostile mob with `mhp`/`chp` carries its real `hp`/`max_hp`, else `hp` percent and `max_hp` 100); the fight name follows the current pull's engaged boss or trash pack lead from the fight header's `boss_name` (the plan leg is only a fallback when the header names none), and whole-fight and 10 s fallback meters include every bound member with zero rows; an owned pet, totem or guardian has kind `pet`, `owner` (the owner's frame id, guid counter as a string), `summon` (`pet`/`totem`/`guardian`), its owner's class for colour, its real height (no `z_approx`) and `hp` percent with `max_hp` 100, with positions kept fresh by `COMMANDER_POS` between reports; hit rows name a pet by the low 32 bits of its key and resolve to the pet, its damage shows on the pet in the log while the meter counts it on the owner), `events` (the newest 120 of the live fight: `t`, `kind` `damage`/`heal`/`start`/`engage`/`cast`/`death`/..., `src`, `dst`, `spell`, `amount`, `crit`, `school`, `hits`, `text`), `meters` (`window_s` and per member `dps`/`hps`; the module's window, or the sum of the frame's hit events of the last 10 s between two of its reports; and `fight`: per member `damage`, `healing`, `taken`, `deaths`, `dps`/`hps` over the fight and the biggest spells `dmg_spells`/`heal_spells` [{`spell`, `school`, `amount`, `hits`, `crits`}], summed from every hit row as it arrives, so a fight longer than the event log is still whole), `fight` (`name`, `started_ms`, `fight_ms`, `state`) and `run` (`plan`, `state`, `step`, `steps`, `kind`, `phase`, `note` and `plan_steps` [{`i`, `k`, `x`, `y`, `z`, `r`, `e`, `n`}]). The ids in `events` and in a creature's `target` are the frame's unit ids: a creature is named by its whole key, a player by its guid. The agent list `GET /api/state` names the frames (`m<map>i<instance>g<guid>` follows one character). The full format is the component's data-format page in the agent repository.
 
 ### Dungeons and raids
 
@@ -273,7 +354,7 @@ Every name a request can influence is checked before the file is opened: the pat
 
 ### Dungeon runs tab
 
-The **Dungeon runs** tab reads the run summaries the server writes to `TortoiseBots.Dashboard.RunSummaryDir` or `TraceDir` (see [Run trace](run-trace.md)). It shows per dungeon: runs, success rate, best and median clear time, boss kill times, wipes and deaths. Build and driver filters narrow every number. This is not the live **Dungeons** tab: that one shows the instance copies right now, this one the finished and running traced runs.
+The **Dungeon runs** tab reads one folder of summaries. Set `TortoiseBots.Dashboard.TraceDir` to the run leader's `TortoiseBots.Dashboard.RunSummaryDir` or to the recorder's `AiPlayerbot.RunTrace.Dir` under `LogsDir` (see [Run trace](run-trace.md)). It shows per dungeon: runs, success rate, best and median clear time, boss kill times, wipes and deaths. Build and driver filters narrow every number. This is not the live **Dungeons** tab: that one shows the instance copies right now, this one the finished and running traced runs.
 
 ## Issue tracking
 
@@ -300,7 +381,7 @@ Prometheus metrics at `http://localhost:8095/metrics` include:
 Selected REST endpoints (login required, same GM rank):
 
 - `GET /api/v1/status`, `/api/v1/bots`, `/api/v1/issues`
-- `GET /api/v1/map/positions` (one map's units, capped; see below)
+- `GET /api/v1/map/positions` (one map's units, capped; see [3D map positions](#3d-map-positions))
 - `GET /api/v1/armory/bots`, `/api/v1/armory/bot/{guid}`
 - `GET /api/v1/behaviour`
 - `GET /api/v1/commanders`, `/api/v1/dungeons`, `/api/v1/raids`
@@ -308,6 +389,20 @@ Selected REST endpoints (login required, same GM rank):
 - `GET /api/v1/activity`, `/api/v1/activity/loot`, `/api/v1/activity/quests`
 - `GET /api/v1/auctions`
 - `WS /api/v1/stream`
+
+**Saved replays.** The fight debugger (Commanders tab) saves finished fights whose positions the dashboard still
+holds, so their replays also play after a restart. While a replay runs or is scrubbed, a table lists each bot's
+action, verdict, target and reason for holding back. The Events panel lists each change as a `Decision` row.
+A fight still running shows no decisions.
+
+**Keep this fight** protects a replay from being dropped for space. If kept fights leave no room, the save is
+refused and the dashboard says why. When space is needed, unkept fights without a boss go first, followed by
+unkept boss fights, oldest first within each group. All replays, including kept ones, expire after 14 days by
+default. The dashboard checks age on startup and when saving. **Saved replays** opens or deletes a replay.
+
+The files are in the folder `replays` beside the dashboard's activity state file (`-replay-dir` / `TBDASH_REPLAY_DIR`;
+empty turns saving off). The default limits are 50 files and 200 MB (`-replay-max-files`, `-replay-max-mb`).
+The age limit is set with `-replay-max-days`.
 
 For the fight debugger, map layers, agent maps and per-endpoint fields, see [`tools/observability/README.md`](../../tools/observability/README.md).
 

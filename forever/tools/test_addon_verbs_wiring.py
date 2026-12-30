@@ -15,10 +15,10 @@ SRC = ROOT / "forever" / "src"
 HOST = SRC / "host"
 PLAYER = HOST / "player"
 
-REGISTERED = ["add", "armory", "autogear", "cc", "command", "corpse", "corpserun", "downtime", "focus", "formation", "hire",
-              "invite", "learn", "lease", "logout", "loot", "maintenance", "ready", "release", "remove", "revive", "role",
-              "stats", "status", "strategy", "summon", "talents", "who"]
-NOT_REGISTERED = ["roster", "list", "alts", "action", "uninvite",
+REGISTERED = ["add", "armory", "autogear", "cc", "command", "corpse", "corpserun", "downtime", "dungeon", "focus",
+              "formation", "hire", "invite", "learn", "lease", "logout", "loot", "maintenance", "ready", "release",
+              "remove", "revive", "role", "stats", "status", "strategy", "summon", "talents", "uninvite", "who"]
+NOT_REGISTERED = ["roster", "list", "alts", "action",
                   "run", "features", "config",
                   "help", "follow", "stay", "attack", "flee"]
 
@@ -85,6 +85,8 @@ class VerbsWiring(unittest.TestCase):
             self.assertIn(symbol, self.pure)
         tokens = re.findall(r'"([a-z]+)"', self.pure.split("PassthroughVerbs")[1].split("}")[0])
         self.assertEqual(tokens, REGISTERED)   # sorted, unique, exactly the passthrough words
+        body = function_body(self.pure, r"bool IsPassthroughVerb\(std::string_view verb\)")
+        self.assertEqual(sorted(re.findall(r'word == "([a-z]+)"', body)), REGISTERED)
 
     def test_verbs_registered_and_routed(self):
         self.assertIn("void RegisterAddonVerbsPassthrough();", self.verbs_h)
@@ -112,6 +114,33 @@ class VerbsWiring(unittest.TestCase):
         self.assertIn("TortoiseBots::addonverbs::RegisterAddonVerbsPassthrough();", self.scripts)
         self.assertLess(self.scripts.index("TortoiseBots::addon::AddScripts();"),
                         self.scripts.index("TortoiseBots::addonverbs::RegisterAddonVerbsPassthrough();"))
+
+    def test_uninvite_routes_and_checks_before_removal(self):
+        dispatch = function_body(self.cmd_cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
+        self.assertRegex(dispatch, r'if \(verb == "uninvite"\)\s+'
+                         r'return HandleUninvite\(player, caller, scope, AfterFirstWord\(rest\)\)')
+        self.assertIn('addon::RegisterVerb("uninvite", &HandleUninvite);', self.verbs_cpp)
+        addon = function_body(self.verbs_cpp, r"void HandleUninvite\(")
+        self.assertIn('RunVerb("uninvite", requester, args)', addon)
+        body = function_body(self.cmd_cpp, r"bool HandleUninvite\(")
+        self.assertIn("player->GetGroup()", body)
+        self.assertIn("group && bot->GetGroup() == group", body)
+        remove = body.index("BotMgr::Instance().Ungroup(")
+        self.assertLess(body.index("ResolveBot("), body.index("CheckUninvite("))
+        self.assertLess(body.index("CheckUninvite("), remove)
+        self.assertLess(remove, body.index("left your party"))
+        self.assertLess(remove, body.index("!bot->m_InstanceValid"))
+
+    def test_uninvite_releases_the_engine_master_after_removal(self):
+        body = function_body(self.cmd_cpp, r"bool HandleUninvite\(")
+        release_call = "BotManager::Instance().ClearBotMaster(guid);"
+        self.assertIn(release_call, body)
+        release = body.index(release_call)
+        self.assertLess(body.index('Refuse(player, "uninvite", "refused", error)'), release)
+        self.assertLess(release, body.index("left your party"))
+        manager = read(HOST / "TbHostBotManager.cpp")
+        clear = function_body(manager, r"bool BotManager::ClearBotMaster\(")
+        self.assertIn("ai->SetMaster(nullptr);", clear)
 
 
 if __name__ == "__main__":

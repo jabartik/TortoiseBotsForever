@@ -3,12 +3,28 @@
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/Value.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/FormationStationPolicy.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 
 class Map;
+namespace G3D { class Vector3; }
 
 namespace ai
 {
+    class LastMovement;
+
+    bool RunFormationStationApplies(Player* bot, Unit* leader);
+    FormationStationShutDoors RunFormationStationShutDoors(Player* bot);
+    bool RunFormationStationRouteClear(Player* bot, LastMovement const& memory, float leaderZ,
+        float x, float y, float z, unsigned int& searchesLeft);
+    bool GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target, bool takeRetry = false);
+    Player* DungeonFormationLeader(PlayerbotAI* ai, Player* bot, Unit* followed, bool ledge = false);
+    bool DungeonFollowFloorReaches(PlayerbotAI* ai, Player* bot, G3D::Vector3 const& from, Player* leader,
+        bool station = false, bool exact = true);
+    bool FormationSpotRiseAllowed(PlayerbotAI* ai, Player* bot, Player* leader, float x, float y, float z);
+    FormationSlotRead PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bot, Unit* followed, WorldPosition& goal,
+        bool atLanding = false);
+
     // Raid/dungeon follow wedge (AiPlayerbot.RaidFollowWedge, RaidFollowWedgePolicy.h):
     // a group inside an instance follows in the near formation behind the leader.
     bool UsesRaidFollowWedge(PlayerbotAI* ai);
@@ -18,9 +34,22 @@ namespace ai
     // drop the leader is not standing on. `from*` is the formation center the
     // line of sight is tested from. `refuseVoid`: a formation that always
     // refused a spot with no floor under it (the circle, the line rows, the
-    // arrow) keeps refusing it.
+    // arrow) keeps refusing it. In an instance a spot in an exit trigger moves to
+    // the nearest free one beside the center (ExitTriggerSpotPolicy.h).
     bool FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, float fromZ,
-        float x, float y, float& z, bool refuseVoid = false);
+        float& x, float& y, float& z, bool refuseVoid = false);
+
+    // Whether the point of an instance lies in (or a margin beside) a trigger that teleports out of it.
+    bool SpotInExitTrigger(Player* bot, Map* map, float x, float y, float z);
+
+    // Whether the bot is not sent to the point: it lies in such a trigger, or the short walk there leads through one.
+    bool ExitRefusesSpot(Player* bot, Map* map, float x, float y, float z);
+
+    // Whether such a trigger lies where a follow of `radius` around `target` may put the bot.
+    bool FollowNearExit(Player* bot, WorldObject* target, float radius);
+
+    // Whether a path of the bot's own crosses an exit while its master is still in the instance (a master who left is followed).
+    bool PathCrossesExit(Player* bot, std::vector<G3D::Vector3> const& path);
 
     class Formation : public AiNamedObject
     {

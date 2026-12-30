@@ -5,13 +5,13 @@
 #pragma once
 
 // Put `count` new items of `itemId` into the bags. T `Player::StoreNewItemInInventorySlot(id, count)` (the result is not used by the caller);
-// F `Player::StoreNewItemInBestSlots(id, count, ItemContext)` (Player.h:1627), the call `.tb additem` makes (TbScripts.cpp:731): false when
+// F `Player::StoreNewItemInBestSlots(id, count, ItemContext)` (Player.h:1631), the call `.tb additem` makes (TbScripts.cpp:731): false when
 // the bags have no room or the item does not exist. Reached only under the item cheat (CastChoicePetAction::isPossible, one Soul Shard
 // before a summon), which the slice keeps off (lead decision D3: shards are real); on F nothing else calls it.
 inline bool AddItemCompat(Player* bot, uint32 itemId, uint32 count) { return bot->StoreNewItemInBestSlots(itemId, count, ItemContext::NONE); }
 
 // Does the creature's template carry this extra flag. T `Creature::HasExtraFlag(flag)`; F keeps the flags on the template
-// (`CreatureTemplate::flags_extra`, the field Creature.h:126-175 and TbCompat_V.h:136 read).
+// (`CreatureTemplate::flags_extra`, the field Creature.h:126-179 and TbCompat_V.h:136 read).
 inline bool CreatureExtraFlagCompat(Creature const* creature, CreatureFlagsExtra flag)
 {
     return (creature->GetCreatureTemplate()->flags_extra & flag) != 0;

@@ -5,6 +5,7 @@
 #include "FankrissFocusActions.h"
 #include "PatchwerkSoakerActions.h"
 #include "UseItemAction.h"
+#include "host/TbRunLent.h"
 #include "UseItemNamePolicy.h"
 #include "host/TbBehaviourStats.h"
 #include "host/text/TbBotTexts.h"
@@ -26,7 +27,10 @@
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "playerbot/strategy/values/ItemCountValue.h"
 #include "playerbot/ProtectionPotionPolicy.h"
+#include "playerbot/policy/gear/TrinketUsePolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/triggers/HealthTriggers.h"
+#include "runtime/BossPlanQuery.h"
 #include "playerbot/TravelMgr.h"
 
 // The "opening object/lock" spell target flag in this core; the shim's old 0x100 was TARGET_FLAG_UNIT_UNK.
@@ -322,7 +326,12 @@ bool UseAction::UseItem(Player* requester, uint32 itemId, Item* target)
     return UseItemInternal(requester, itemId, nullptr, nullptr, target);
 }
 
-bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, GameObject* gameObject, Item* item)
+bool UseAction::UseItemSpell(Player* requester, uint32 itemId, uint32 spellId)
+{
+    return UseItemInternal(requester, itemId, nullptr, nullptr, nullptr, spellId);
+}
+
+bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, GameObject* gameObject, Item* item, uint32 onlySpellId)
 {
     // Check for valid item ID
     ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
@@ -347,26 +356,34 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
         }
     }
 
-    // If bot has no item cheat (or other conditions) it needs to own the item to cast
+    // The core's item cast takes an owned Item* even when the item cheat waives ownership
+    // (TbItemCast.h: a cast with no cast item is not ported), and without one it cannot start.
+    // Look the copy up either way; only fail here when the item is required and missing.
     Item* itemUsed = nullptr;
-    if (RequiresItemToUse(proto, ai, bot))
+    std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", ChatHelper::formatQItem(itemId));
+    // A dungeon run's loan the bot may no longer use is not its item.
+    items.remove_if([this](Item* stack) { return TortoiseBots::RunGivenItems::Barred(stack->GetGUID().GetCounter(), bot->GetGUID().GetCounter()); });
+    if (!items.empty())
     {
-        std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", ChatHelper::formatQItem(itemId));
-        if (!items.empty())
-        {
-            itemUsed = items.front();
-        }
-        else
-        {
-            if (verbose)
+        itemUsed = items.front();
+        // A dungeon run's given stack of it is used before the bot's own.
+        for (Item* stack : items)
+            if (TortoiseBots::RunGivenItems::Has(stack->GetGUID().GetCounter()))
             {
-                std::map<std::string, std::string> replyArgs;
-                replyArgs["%item"] = ChatHelper::formatItem(proto);
-                ai->TellPlayerNoFacing(requester, BOT_TEXT2("use_command_item_not_owned", replyArgs), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+                itemUsed = stack;
+                break;
             }
-
-            return false;
+    }
+    else if (RequiresItemToUse(proto, ai, bot))
+    {
+        if (verbose)
+        {
+            std::map<std::string, std::string> replyArgs;
+            replyArgs["%item"] = ChatHelper::formatItem(proto);
+            ai->TellPlayerNoFacing(requester, BOT_TEXT2("use_command_item_not_owned", replyArgs), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         }
+
+        return false;
     }
 
     // Check for items that give quests on use (must have item in inventory)
@@ -453,13 +470,17 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
             continue;
         }
 
+        if (!ItemEffectSpellWanted(onlySpellId, spellId))
+            continue;
+
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
         if (!spellInfo)
         {
             continue;
         }
 
-        if (FankrissBlocksAoe(ai, spellInfo->Id) || PatchwerkOpeningBlocksSpell(ai, spellInfo->Id, nullptr))
+        if (FankrissBlocksAoe(ai, spellInfo->Id) || TortoiseBots::bossplan::BlocksSpell(ai, spellInfo->Id) || PatchwerkOpeningBlocksSpell(ai, spellInfo->Id, nullptr) ||
+            CharmedAllyBlocksSpell(ai, spellInfo->Id, unit))
             continue;
 
         if (spellInfo->HasAttribute(SPELL_ATTR0_NOT_IN_COMBAT_ONLY_PEACEFUL) && bot->IsInCombat())
@@ -498,6 +519,8 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
                 StartCheatItemCooldowns(context, proto);
 
             SetDuration(use.castDuration);
+            if (IsFood(proto) || IsDrink(proto))
+                ai->NoteMealSleep(use.castDuration);
 
             ++successCasts;
         }
@@ -628,7 +651,7 @@ bool UseAction::UseQuestGiverItem(Player* requester, Item* item)
     if (bot->CanCompleteQuest(quest->GetQuestId()))
         bot->CompleteQuest(quest->GetQuestId());
 
-    bot->DestroyItemCount(proto->GetId(), 1, true);
+    TortoiseBots::DestroyOwnItems(bot, proto->GetId(), 1);
 
     if (verbose)
     {
@@ -787,7 +810,9 @@ bool UseItemIdAction::isPossible()
         return false;
     }
 
-        if (!ai->HasCheat(BotCheatMask::item) && !bot->HasItemCount(itemId, 1))
+    // Execute casts through the core's item cast, which needs an owned Item* (the item
+    // cheat cannot supply one), so ownership is what makes the use possible, cheat or not.
+    if (!bot->HasItemCount(itemId, 1))
     {
         if (getName() == "healing potion")
             sLog.outDebug("healing potion isPossible=false (no item count) bot=%s itemId=%u", std::string(bot->GetName()).c_str(), itemId);
@@ -867,6 +892,34 @@ bool UseItemIdAction::isUseful()
     }
 
     return false;
+}
+
+bool UseManaPotionAction::isUseful()
+{
+    return ManaRecoveryUseful(ai) && UseItemIdAction::isUseful();
+}
+
+bool UseManaPotionAction::Execute(Event& event)
+{
+    return isUseful() && UsePotionAction::Execute(event);
+}
+
+bool UseDarkRuneAction::isUseful()
+{
+    if (!ai->HasStrategy("potions", BotState::BOT_STATE_REACTION) || !UseItemIdAction::isUseful())
+        return false;
+
+    // Mana gems share a cooldown with the rune and cost no health.
+    if (bot->GetClass() == CLASS_MAGE)
+        for (uint32 gemId : { 8008u, 8007u, 5513u, 5514u })
+            if (bot->HasItemCount(gemId, 1) && !HasItemCooldown(gemId))
+                return false;
+    return bot->GetLevel() >= 50 && bot->GetHealth() > 1000;
+}
+
+uint32 UseDarkRuneAction::GetItemId()
+{
+    return TortoiseBots::fieldkit::kDarkRuneItemId;
 }
 
 uint32 ai::FindListedBossProtectionPotion(PlayerbotAI* ai, uint32* buffSpellId)
@@ -1000,6 +1053,9 @@ bool UseHearthStoneAction::Execute(Event& event)
 bool UseHearthStoneAction::isUseful()
 {
     if (!bot->HasItemCount(6948, 1)) // Hearthstone
+        return false;
+
+    if (ai->IsInBotLedBotParty())
         return false;
 
     uint32 spellId = 8690;

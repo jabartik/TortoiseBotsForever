@@ -39,6 +39,16 @@ class QuestScopeWiring(unittest.TestCase):
             text = (ROOT / rel).read_text()
             self.assertIn("QuestInBotScope", text, rel)
 
+    def test_travel_objective_rows_use_the_spawn_gate(self):
+        helpers = (ROOT / "forever/src/host/TbQuestHelpers.h").read_text()
+        self.assertIn(
+            "return entry > 0 ? sets.spawnedCreatures.count(uint32(entry)) != 0 : sets.spawnedGOs.count(uint32(-entry)) != 0;",
+            helpers,
+        )
+        for rel in TRAVEL_FILES:
+            text = (ROOT / rel).read_text()
+            self.assertIn("tbhost::quest::HasSpawnedEntry(entry)", text, rel)
+
     def test_pickup_gate_passes_the_quest_title(self):
         text = (ROOT / "forever/src/host/TbQuestHelpers.h").read_text()
         self.assertIn(

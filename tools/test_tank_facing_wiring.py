@@ -27,22 +27,32 @@ struct Player:Unit {Group group;std::set<Unit*> attackers;
  Group* GetGroup(){return &group;}auto& getAttackers(){return attackers;}
  float GetMeleeRange(Unit*){return 6;}float GetDistance(Unit* u){return std::hypot(x-u->x,y-u->y);}
  bool IsWithinMeleeRange(Unit* u){return GetDistance(u)<=GetMeleeRange(u);}
- int GetMapId(){return 70;}float GetCollisionHeight(){return 2;}void UpdateGroundPositionZ(float,float,float&){}
+ int GetMapId(){return 70;}float GetCollisionHeight(){return 2;}
 };
 Unit* current;Player tank,member;Unit first,second;
 struct Value {Unit* Get(){return current;}};struct Context {Value value;template<class T>Value* GetValue(char const*){return &value;}};
+struct WorldPosition {WorldPosition(Player*){}WorldPosition(int,float,float,float){}};
 namespace BotState {constexpr int BOT_STATE_COMBAT=0;}
 struct PlayerbotAI {bool stay=false,runHold=false;bool RunHoldActive(){return runHold;}Context context;Player* GetBot(){++reads;return &tank;}bool IsTank(Player*){return true;}
  bool HasStrategy(char const* s,int){return std::string(s)=="tank face"||(stay&&std::string(s)=="stay");}
  Context* GetAiObjectContext(){return &context;}
 };
-struct Facade {bool IsAlive(Unit* u){return u->alive;}} sServerFacade;
+struct Facade {bool IsAlive(Unit* u){return u->alive;}Unit* faced=nullptr;
+ void SetFacingTo(Player*,Unit* u){faced=u;}
+} sServerFacade;
 std::vector<Player*> LiveGroupMembers(Group*){return {&tank,&member};}
 unsigned now=100;namespace WorldTimer {unsigned getMSTime(){return now;}}
 void LineHitPosition(void*,float,float,float,float&,float&,float&,float){}
+bool SameLevelFloorHeight(void*,float,float,float,float&){return true;}
 bool clipped=false;bool ClampMoveToBossAnchor(PlayerbotAI*,Player*,float& x,float&,float&){if(clipped)x=5;return true;}
 namespace ai {
+struct StandPullIdlePack {};
 bool TankFaceAwayNeeded(PlayerbotAI*);
+bool ClearOfIdleStepsOn(Player*){return false;}
+bool doorShut=false;bool OwnStepShutDoorPathVetoed(PlayerbotAI*,Player*,float,float,float,char const*){return doorShut;}
+void CollisionIdlePacksRead(PlayerbotAI*,Player*,std::vector<StandPullIdlePack>&){}
+bool WalkWakesIdlePack(Player*,WorldPosition const&,WorldPosition const&,std::vector<StandPullIdlePack> const&){return false;}
+void IdleStepRefusedLog(Player*,char const*){}
 struct TankFaceAwayAction {PlayerbotAI* ai;Player* bot=&tank;tankface::Memory facingMemory;int moves=0;float x=0,y=0;
  bool MoveTo(int,float a,float b,float){++moves;x=a;y=b;return true;}
  bool EndPointInCreatureAuraKeepout(float,float,float){return false;}
@@ -54,15 +64,21 @@ int main(){
  tank.x=5;member.x=10;first.y=-1;second.y=1;first.victim=second.victim=&tank;
  tank.attackers={&first,&second};current=&first;PlayerbotAI brain;TankFaceAwayAction action{&brain};Event event;
  assert(TankFaceAwayNeeded(&brain));assert(action.Execute(event));
+ assert(sServerFacade.faced==&first);
  current=&second;assert(!action.Execute(event));assert(action.moves==1);
+ assert(sServerFacade.faced==&first);
  now=4200;assert(action.Execute(event));assert(action.moves==2);
+ assert(sServerFacade.faced==&second);
  // Endpoint resolution cannot undo the geometric safety checks.
- now=9000;clipped=true;assert(!action.Execute(event));clipped=false;
+ now=9000;clipped=true;sServerFacade.faced=nullptr;assert(!action.Execute(event));clipped=false;
+ assert(sServerFacade.faced==nullptr);
  unsigned beforeReads=reads,beforeRays=rays;
  current=&first;now=11999;assert(!action.Execute(event));
  assert(reads==beforeReads && rays==beforeRays); // backoff precedes host snapshot and LOS
- now=12000;assert(action.Execute(event));assert(rays>beforeRays);
- now=17000;
+ // A way through a shut door is no way to turn him.
+ now=12000;ai::doorShut=true;assert(!action.Execute(event));ai::doorShut=false;
+ now=15000;assert(action.Execute(event));assert(rays>beforeRays);
+ now=20000;
  // A run stand is authoritative even with no combat stay strategy.
  brain.runHold=true;assert(!TankFaceAwayNeeded(&brain));assert(!action.Execute(event));brain.runHold=false;
  sPlayerbotAIConfig.tankFaceAway=false;assert(!TankFaceAwayNeeded(&brain));assert(!action.Execute(event));

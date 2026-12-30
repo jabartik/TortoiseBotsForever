@@ -63,6 +63,24 @@ def check_tb_parity():
             raise AssertionError(f"TbAddonInfo.cpp lost its data source `{pin}`")
 
 
+def check_run_list_reply():
+    src = strip_comments(read(HOST / "TbAddonInfo.cpp"))
+    body = src.split("void HandleRunList(Player* requester)", 1)[1].split("void HandlePlayerRunVerb(", 1)[0]
+    if not re.search(
+        r"if \(reply\.useSystemChat\)\s+ChatHandler\(requester->GetSession\(\)\)\.SendSysMessage\(reply\.text\);"
+        r"\s+else\s+addon::Send\(requester, reply\.text\);",
+        body,
+    ):
+        raise AssertionError("run list must send its text once via the selected channel")
+    if 'addon::Ack(requester, "run list", "plans", std::uint32_t(reply.count), "");' not in body:
+        raise AssertionError("run list ACK must count the entries sent")
+    if "static bool omissionLogged = false;" not in body or not re.search(
+        r"if \(reply\.count < plans\.size\(\) && !omissionLogged\)\s*\{\s*omissionLogged = true;\s*TC_LOG_WARN\(",
+        body,
+    ):
+        raise AssertionError("run list must warn once if it leaves out plans")
+
+
 def check_scripts_registration():
     scripts = read(ROOT / "forever" / "src" / "TbScripts.cpp")
     if "TortoiseBots::addoninfo::RegisterAddonVerbsInfo();" not in scripts:
@@ -78,6 +96,7 @@ def main():
     check_header()
     check_pure_core_free()
     check_tb_parity()
+    check_run_list_reply()
     check_scripts_registration()
     print("test_addon_info_wiring: pins hold")
 

@@ -13,12 +13,51 @@ relates_to:
 
 These settings control how the bot engine schedules its work, how much CPU time bots may use per server tick, and a few core server settings that matter on a bot-heavy realm.
 
-- Engine settings go in `aiplayerbot.conf`. The engine reads that file once, when it first starts a bot, so changing them needs a server restart.
+- Engine settings go in `aiplayerbot.conf` and load at server startup. The two watchdog keys below go in
+  `tortoisebots.conf` and can be reloaded.
 - Core settings go in `worldserver.conf`. Those are the core's own settings; see its comments for the full description.
 
 > **Which bots these settings apply to.** They shape the bot engine. Every bot the pool logs in, and every character a player adds with `.bot add`, runs the engine. A bot a GameMaster logs in with `.tb login <character> <master>` runs it only with `TortoiseBots.Slice.EngineByDefault = 1` in `tortoisebots.conf`, or after `.tb engine <character> on`.
 
 The bot population is the main driver of CPU and memory use. When hosting hundreds or thousands of bots, the per-tick budgets below keep the world tick smooth.
+
+## Memory and swapping
+
+Measured on our test servers with nobody logged in. World server memory is RAM and swap together. The database
+(MySQL) needs 1.0 to 3.1 GB more, most right after the first import.
+
+| Run | At `ready` | After 10 minutes |
+| :--- | :---: | :---: |
+| Last release, 12 free bots | 5971 MB | 6251 MB |
+| New version, 12 free bots | 6020 MB | not measured |
+| New version, no free bots | 5884 to 6002 MB | 5332 to 5361 MB |
+| New version, 10 free bots | 6104 MB | 6394 MB |
+| New version, 20 free bots (shipped) | 5762 to 5808 MB | 7139 to 7302 MB |
+
+- A server with 6.4 GB of RAM and 4 GB of swap ran the last release at its limit; with the new version it swapped
+  so much that the world stopped itself (`World Thread hangs ... forcing a crash!`) a few minutes after the start.
+- A server with 9 GB of RAM and the shipped 20 free bots stopped answering soon after its first start, while the
+  database still held 3.1 GB from the import. After a restart of the database (1.5 to 1.6 GB) the same server came
+  through two more first starts, with 0.7 to 0.9 GB left and its swap full.
+- The world itself takes most of the memory. Free bots add to it once they have spread over the world: about 1 GB for
+  10 and about 1.8 GB for 20 after 10 minutes.
+
+What helps, in this order:
+
+1. More RAM: at least 12 GB for the world server and database on one machine with the shipped settings,
+   16 GB recommended.
+2. Move the database to another machine.
+3. Restart the database after the first import.
+4. Fewer free bots: lower `TortoiseBots.Pool.TargetOnline` (shipped `20`), or set `TortoiseBots.Pool.Enable = 0`
+   to stop the pool. That saves up to about 1.8 GB; the world without free bots still needs about 6 GB.
+
+`World Thread hangs ... forcing a crash!` with the machine swapping means the world thread did not finish within
+the core's 60-second freeze limit because RAM was exhausted, and the core stopped the server.
+
+The core's low-memory defaults are [`GridUnload = 1`](#gridunload--basemaploadallgrids) and
+[`BaseMapLoadAllGrids = 0`](#gridunload--basemaploadallgrids): unused grids are unloaded. Setting `GridUnload = 0`
+with `BaseMapLoadAllGrids = 1` keeps every base map loaded and costs about 5 GB more memory (the core's own
+comment), so it does not help a server short of memory. No module setting lowers that map memory.
 
 ## Summary
 
@@ -28,17 +67,23 @@ The bot population is the main driver of CPU and memory use. When hosting hundre
 | [`AiPlayerbot.DisableActivityPriorities`](#aiplayerbotdisableactivitypriorities) | `1` | Turns activity throttling off: every bot runs its AI fully. |
 | [`AiPlayerbot.botActiveAlone`](#aiplayerbotbotactivealone) | `10` | Percentage of lone bots kept fully active when throttling is on. |
 | [`AiPlayerbot.ForceActiveWhenNearPlayer`](#aiplayerbotforceactivewhennearplayer) | `0` | Keeps bots a human can see at full reaction rate. |
+| [`AiPlayerbot.PoolNearPlayerYd`](#aiplayerbotpoolnearplayeryd) | `0` | Pool bots near a real player get their turn first. |
 | [`AiPlayerbot.PoolTickBudgetUs`](#aiplayerbotpooltickbudgetus) | `22000` | Microseconds per world tick for pool bots. |
 | [`AiPlayerbot.CombatTickBudgetUs`](#aiplayerbotcombattickbudgetus) | `15000` | Microseconds per world tick added to the pool budget. |
 | [`AiPlayerbot.PoolBudgetWhenTickOverMs`](#aiplayerbotpoolbudgetwhentickoverms) | `0` | Only use the budgets when the previous tick was slower than this. |
+| [`AiPlayerbot.TickBudgetMaxUs`](#aiplayerbottickbudgetmaxus) | `60000` | How far the self-tuning budget may grow past the two ceilings when the tick has room. |
 | [`AiPlayerbot.TargetWorldTickMs`](#aiplayerbottargetworldtickms) | `100` | The tick length the self-tuning budget aims for. |
 | [`AiPlayerbot.ValueRefreshAtInterval`](#aiplayerbotvaluerefreshatinterval) | `0` | Refreshes cached values at their full interval to save CPU. |
+| [`AiPlayerbot.SharedEnemyScan`](#aiplayerbotsharedenemyscan) | `0` | All of a bot's enemy lists read one shared scan, so none goes stale. |
 | [`AiPlayerbot.TravelPickBudgetUs`](#aiplayerbottravelpickbudgetus) | `4000` | Microseconds one bot may spend picking a travel destination per pass. |
-| [`AiPlayerbot.AsyncTravelPartitions`](#aiplayerbotasynctravelpartitions) | `0` | Spreads travel destination searches over background work. |
+| [`AiPlayerbot.AsyncTravelPartitions`](#aiplayerbotasynctravelpartitions) | `0` | Background candidate collection. |
+| [`AiPlayerbot.TravelPathWorkers`](#aiplayerbottravelpathworkers) | `-1` | Threads that search long travel routes while the world is still (`-1` = from the CPU count, `0` = in the bot's own turn). |
+| [`AiPlayerbot.TravelPathSliceUs`](#aiplayerbottravelpathsliceus) | `8000` | Time budget per pool pass for those searches, in microseconds. |
 | [`AiPlayerbot.GenerateTravelNodes`](#aiplayerbotgeneratetravelnodes) | `1` | Builds the bot travel network once, when its tables are empty. |
+| [`AiPlayerbot.UpgradeStoredShipRoutes`](#aiplayerbotupgradestoredshiproutes) | `0` | Repairs saved boat, zeppelin and outdoor walking routes at startup. |
 | [`AiPlayerbot.TravelGraphBuildPause`](#aiplayerbottravelgraphbuildpause) | `5` | Milliseconds slept every 50 nodes of that one-time build. |
 | [`AiPlayerbot.IterationsPerTick`](#aiplayerbotiterationspertick) | `100` | Action evaluations a bot may do per tick, per queued action. |
-| [`AiPlayerbot.MaxWaitForMove`](#aiplayerbotmaxwaitformove) | `3000` | Milliseconds a move may take before it is given up. |
+| [`AiPlayerbot.MaxWaitForMove`](#aiplayerbotmaxwaitformove) | `3000` | Longest wait before the AI checks again during a move, in milliseconds. |
 | [`AiPlayerbot.FailedActionRetryBase`](#aiplayerbotfailedactionretrybase) | `250` | First retry delay after an action fails, in milliseconds. |
 | [`AiPlayerbot.FailedActionRetryMax`](#aiplayerbotfailedactionretrymax) | `2000` | Longest retry delay after repeated failures. |
 | [`AiPlayerbot.FailedActionCacheTtl`](#aiplayerbotfailedactioncachettl) | `30000` | Milliseconds a failed-action record is kept. |
@@ -55,7 +100,7 @@ The bot population is the main driver of CPU and memory use. When hosting hundre
 | [`PlayerSaveInterval`](#playersaveinterval) | `90000` | How often characters are saved, in milliseconds. |
 | [`GridUnload`](#gridunload--basemaploadallgrids) | `1` | Unload unused grids to save memory. |
 | [`BaseMapLoadAllGrids`](#gridunload--basemaploadallgrids) | `0` | Load every grid of the base maps at startup. |
-| [`Respawn.DynamicMode`](#respawn-dynamicmode) | `1` | Scale respawn timers with the number of players in the zone. |
+| [`Respawn.DynamicMode`](#respawndynamicmode) | `1` | Scale respawn timers with the number of players in the zone. |
 
 ## Bot scheduling and budgets
 
@@ -108,6 +153,17 @@ A bot a player can see already runs its main AI at full rate. This flag addition
 
 </details>
 
+### `AiPlayerbot.PoolNearPlayerYd`
+Bots within this distance of a real player run first, before the rest of the pool.
+**Default:** `0` · **Values:** distance in yards, `0` off (negative reads as `0`) · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+On the same map and instance, pool bots within this distance of a real player run first as a group. The rest keep the same turn order and run after them; no bot is dropped. `0` turns the grouping off.
+
+</details>
+
 ### `AiPlayerbot.PoolTickBudgetUs`
 Microseconds of each world tick reserved for pool bots.
 **Default:** `22000` · **Values:** microseconds (`1000` to `100000`, or `0`) · **Restart:** needed
@@ -115,7 +171,7 @@ Microseconds of each world tick reserved for pool bots.
 <details>
 <summary>How it works in detail</summary>
 
-Bots with a real player master and owned bots run first, every tick, and never count against this budget. Masterless pool bots share the rest of the pass under the combined budget (`PoolTickBudgetUs + CombatTickBudgetUs`, 37 ms at the defaults). The budget is checked before each bot, so a pass can overshoot by at most one bot; the bot the budget cut becomes the first of the next pass, so no bot waits two rounds.
+Bots with a real player master and owned bots run first, every tick, and never count against this budget. Masterless pool bots share the rest of the pass under the combined budget (`PoolTickBudgetUs + CombatTickBudgetUs`, 37 ms at the defaults). The budget is checked before each bot, so a pass can overshoot by at most one bot; the bot the budget cut becomes the first of the next pass, so no bot waits two rounds. A due bot whose own AI delay has not run out yet is a poll: it takes no slot from this budget and keeps its next due time, so it is served on the first pass after the delay expires. A poll still runs the engine update (wake-ups, facing, reactions) at its situation's cadence, without the host's per-visit work.
 
 Setting this to `0` switches the whole budget off. See also `TargetWorldTickMs` for the self-tuning controller that may lower the effective budget.
 
@@ -155,9 +211,25 @@ The controller smooths the measured world tick over about eight ticks and moves 
 
 - Over `TargetWorldTickMs + 10 ms`, and only when the pool's own turns are what keep the tick over the line, both budgets shrink to 70 % per tick. If the core and the other services alone keep the tick over, the budgets hold instead of starving bots.
 - At or under the target, both budgets grow back by 1 ms per tick, up to the configured ceilings.
+- Past the ceilings (see `TickBudgetMaxUs`): only while the last pass was cut short and the smoothed tick is at least 10 % (5 ms at least) under the target, an extra share grows by 1 ms per tick. Over the target that extra is given back first.
 - Neither budget goes below 2 ms.
 
 Setting this to `0` locks the budgets to their configured ceilings.
+
+`.tb perf` shows the budget and how long ready pool bots waited for their turn (`turn wait`, combat and the rest apart: average, 95th percentile, max). On a machine that keeps up, a ready bot in combat is served within a tick or two.
+
+</details>
+
+### `AiPlayerbot.TickBudgetMaxUs`
+The most the combined pool budget may grow to, past `PoolTickBudgetUs + CombatTickBudgetUs`, on a machine with headroom.
+**Default:** `60000` · **Values:** microseconds (`0` = never past the ceilings, up to `200000`) · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+The two ceilings fit a typical machine. On a fast one, the world tick can stay well under `TargetWorldTickMs` while pool bots still wait for turns, because the ceilings stop the pass. While that happens (the previous pass was cut by the budget, and the smoothed tick is at least 10 % under the target), the controller adds 1 ms per tick on top of the pool share, up to this total. Bots make the same decisions; they get their turns closer to when their AI asked.
+
+When the tick goes over the target again, the extra is the first thing taken back (70 % per tick), before the ceilings themselves shrink. A machine without headroom (a handheld, a busy server) never reaches the line, so for it nothing changes. A value at or below the sum of the two ceilings, or `0`, keeps the old fixed ceilings.
 
 </details>
 
@@ -174,6 +246,21 @@ Values that sense the fight (attackers, aggro, possible targets, hazards, boss t
 
 </details>
 
+### `AiPlayerbot.SharedEnemyScan`
+Bots see enemies around them without delay: all of a bot's enemy lists are filled from one shared search.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+A bot keeps several lists of the enemies around it (targets in sight, targets whether seen or not, everything around, enemies very close). Out of combat a bot searches the world for them at most once a second. With this off, that one clock is shared but the results are not: the list that searched is current and the others keep what they found the last time they were first, which can be many seconds old.
+
+With this on, the bot keeps what its search at [`AiPlayerbot.SightDistance`](combat.md#aiplayerbotsightdistance) found, and every list picks from it, checking again who is alive, how far away they are now, whether they are friendly and whether they are in sight. Out of combat the shared search is at most about a second old. In combat, while dead, hurt, just revived or teleported, or with a player near, a list is searched again at least as often as before. No list is used 1.5 seconds after its search, nothing found before a teleport is used after it, and a follower waiting at a pack keeps looking, so it sees a patrol that takes the pack's place.
+
+To compare, turn on `AiPlayerbot.PerfMonEnabled`: `.tb perf` then prints, per list, the searches made, the reads served from the shared search and the age of what was served.
+
+</details>
+
 ### `AiPlayerbot.TravelPickBudgetUs`
 Microseconds one bot may spend picking a travel destination per AI pass.
 **Default:** `4000` · **Values:** microseconds (`0` = no limit) · **Restart:** needed
@@ -181,18 +268,56 @@ Microseconds one bot may spend picking a travel destination per AI pass.
 <details>
 <summary>How it works in detail</summary>
 
-Long-distance travel is chosen by scoring candidate destinations. When the search has used this much time, it pauses and resumes on the bot's next pass, so one expensive pick cannot stall the world tick. `0` runs the whole search in one go.
+Long-distance travel is chosen in two steps: the bot first searches the destinations, then scores them. When either step has used this much time, it pauses and resumes on the bot's next pass, so a long choice takes several passes. The limit is checked between destinations and points, so one pass can run a little over it. `0` runs each step in one go.
+
+The search is split for the general trips, quests, class trainers and mounts. Twelve rarer requests (pvp, guild meeting, guild orders, city errands) still search in one go. A split search is dropped when the bot dies or changes map, and a new one is asked for later.
 
 </details>
 
 ### `AiPlayerbot.AsyncTravelPartitions`
-Runs travel destination searches as background work.
+Lets eligible travel searches collect candidates in the background.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
 
-With this on, the search over map partitions runs asynchronously instead of on the world thread. Off by default; the search is bounded by `TravelPickBudgetUs` either way.
+With this on, eligible searches can collect candidates on a worker thread, including searches for vendors. With it off,
+candidate collection runs on the world thread. Searches for quest givers, objectives and takers, and broad searches that
+can include quests, always stay on the world thread so quest data can be reloaded safely. Class trainer and mount searches
+always stay on the world thread too.
+
+With either setting, `TravelPickBudgetUs` limits the split searches on the world thread and the scoring pass after
+candidates have been collected. Both can pause and resume on the bot's next turn.
+
+</details>
+
+### `AiPlayerbot.TravelPathWorkers`
+Searches the long travel routes of pool bots on several threads, while the world is still.
+**Default:** `-1` · **Values:** `-1` from the CPU count, `0` off, `1`-`16` threads · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+A bot that sets out on a long trip (another zone, another continent, a corpse far away) plans its route over the travel network. One such plan can take a hundred navigation-mesh searches; built in the bot's own turn it held the whole server for a quarter of a second.
+
+With this on, the bot's turn only asks for the route and the bot goes on with what it was doing (a walk in progress keeps going). At the start of every bot pass, before any bot thinks and while the maps are not updating, the server opens a short slice in which these threads search the waiting routes, several at once. A route that takes longer than one slice continues in the next one. The bot gets its route on one of its next turns and follows it exactly as if it had planned it itself: the same search, on the same data, gives the same route. Only when it arrives changes (usually within a few passes).
+
+A route is thrown away and asked again when the bot logged out, changed map, was teleported, joined a group or moved far from where it asked. A bot in a group plans in its own turn, as before, because its plan reads its party members.
+
+`-1` uses one thread less than the machine has cores, at most four (a 4-core machine or a Steam Deck gets three). `0` turns this off: every route is planned in the bot's own turn, as before. `.tb perf` reports how many routes were searched and handed out, the slices and the longest wait.
+
+</details>
+
+### `AiPlayerbot.TravelPathSliceUs`
+The time budget one pool pass gives the travel route threads, in microseconds.
+**Default:** `8000` · **Values:** `1000`-`50000` · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+The workers check the deadline before starting each navigation-mesh search, and the slice ends early when every route is ready.
+Time spent in the slice counts against the current pool budget (`PoolTickBudgetUs`).
+The server waits for searches already running at the deadline and deducts the extra time from later travel slices.
 
 </details>
 
@@ -203,13 +328,56 @@ Builds the bot travel network once, when the travel tables are empty.
 <details>
 <summary>How it works in detail</summary>
 
-On a fresh database the travel-node tables are empty. With this on, the module builds the network during server startup, before bots log in: nodes at start areas, flight masters, innkeepers, spirit healers, instance entrances, boats, zeppelins, zone centres and portals, linked by pathfinding over the extracted navigation mesh, with unreachable clusters pruned. The build takes minutes: the server prints a notice not to stop the server while building, logs progress by finished node with the pairs it tried and an estimate of the time left, and once a non-empty graph is saved confirms that later starts just load it (or reports an empty result if nothing survived pruning so the next start will build again).
+On a fresh database the travel-node tables are empty. With this on, the module builds the network during server startup,
+before bots log in. It places nodes at start areas, flight masters, innkeepers, spirit healers, instance entrances, boats,
+zeppelins, zone centres and portals. It links them by pathfinding over the extracted navigation mesh and prunes unreachable
+clusters. The ordinary pass looks within 400 yards on the same map and stops after eight new links from a node. It skips
+nodes already processed as starting points, already linked transport destinations, pairs with a direct link or complete path,
+and pairs with an existing route shorter than 1.5 times the direct distance.
+
+Before removing small groups, the build tries to join each separate outdoor group to the main part of its continent.
+The main part is the largest walking group with a capital city. A group tries up to eight pairs with it, nearest first,
+each with a different node outside the group. If all fail, it tries up to four pairs with other groups. No pair is more
+than 1,000 yards apart in a straight line. Groups with a start area or capital go first, with larger groups first
+within each set. This repeats while a group was joined, at most five times.
+The repair follows walkable ground in steps when a path search reaches its limit. The continents share one tenth of
+the ordinary walk-build time. If the budget runs out while a start area has no walk to a capital of its side,
+the server logs one message and spends up to 120 more seconds on those routes. It saves the bridges and remaining
+work and continues at the next start without a setting change.
+The startup log lists each remaining group with at least five nodes or a start node, with its nodes and the distance to
+the nearest other group.
+A walk in one direction does not count for a start area. Each start needs a walk to a capital of its side on the same
+continent. Where one has none, the repair first tries up to eight walks in both directions to places that have one, and
+the log names a start that still has none.
+A race's start node survives pruning. The module tries to walk-link isolated start nodes to surviving clusters
+and retries on the next start if it finds no connection. It also adds missing start nodes to saved maps at startup.
+
+The build takes minutes. The server warns against stopping it mid-build and logs the nodes finished, the pairs tried and
+the estimated time left. It confirms when the graph is saved or reports an empty result if nothing survived pruning so the
+next start will build again.
 
 The one-time build is the heaviest thing the module ever does, and it runs on a single thread on purpose: it reads navigation-mesh and terrain data for every map with a node, which on a small server is minutes of disk work. To keep the box usable meanwhile it runs at idle CPU and disk priority, and it holds only a bounded working set of that data (a map's tiles are released when the map is finished), so the server's memory does not grow with the number of maps. A first run on a 4-core machine with a spinning disk can still take a while; later starts only load the saved graph in seconds. The network itself is not saved until the build ends, so stopping the server midway discards it and the next start builds again.
+
+Saved maps skip walk links whose path stays at one point. This happens during loading, without a full rebuild.
+Loading also skips walk links whose first or last point is more than 20 yards from its node in three dimensions.
+The startup log counts the dropped links by reason. Empty walk paths and other link types are kept by this check.
+The map builder checks the same limits before adding walk links in either direction.
 
 `0` skips the build: bots use the saved tables if they exist, or move directly when they are empty too.
 
 </details>
+
+### `AiPlayerbot.UpgradeStoredShipRoutes`
+
+Set to `1` to try updating saved boat and zeppelin routes and adding missing outdoor walking routes at startup.
+This requires `AiPlayerbot.GenerateTravelNodes = 1`. The default is `0`. The walking repair stops starting new searches
+after 30 seconds during a saved-map upgrade. If the ship update fails, the startup log gives the reason and the bots use
+the old ship links.
+The upgrade decides each ship link on its own. An old link is replaced only when the new map has a ride of the same
+ship between the same two stops in the same direction; other old links are kept. A stop without a walkable dock, or a new
+dock that no walking route reaches, gets no new ride, and the other stops and ships are still upgraded.
+Bots using old links stay aboard until the route's destination stop.
+If startup cannot read a travel table or confirm it is empty, it leaves the saved travel data in place.
 
 ### `AiPlayerbot.TravelGraphBuildPause`
 Milliseconds slept every 50 finished nodes of the one-time travel-graph build.
@@ -236,13 +404,14 @@ The engine multiplies this by the number of queued actions and halves it for min
 </details>
 
 ### `AiPlayerbot.MaxWaitForMove`
-Milliseconds a movement may take before the bot gives up on it.
+Longest wait before the AI checks again during a move, in milliseconds.
 **Default:** `3000` · **Values:** milliseconds · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
 
-If a move has not arrived within this time, the move action expires and the bot can pick another target or recalculate its path. It also caps how long the bot waits on a travel move.
+A bot sets its wait based on the distance and caps it at this value. When the wait ends, the AI can check the move
+again while the bot keeps walking.
 
 </details>
 
@@ -366,7 +535,9 @@ TortoiseBots: BOTPERF passUs=<us> maxUs=<us> ticks=<n> coreMs=<ms> bots=<n> engi
 - `free`: masterless bots (the pool).
 - `pool`: bots counted as the pool.
 - `paths`, `travel`: the most navigation-mesh (`pathfind`) and travel-graph (`travel`) calls any one completed module pass made in the window. Both are counted only while `AiPlayerbot.PerfSlowStepMs` or `AiPlayerbot.PerfWatchdogMs` is on.
-- `worst`: the slowest completed pass in the window with the work it ended in, as `<phase>/<step>/<detail>:<ms>`; `-` before the first pass ends.
+- `worst` shows the slowest completed pass as `<phase>/<step>/<detail>:<ms>`, or `-` before the first pass ends. The milliseconds cover the whole pass. The name identifies its longest uninterrupted stretch of work, including `pass/botmgr/-` for time between bots.
+
+  Nested work gets its own time. If an action spends 25 ms preparing, 40 ms in `pathfind` and another 25 ms finishing, `worst` names `pathfind` when those are the longest stretches in the pass. The two parts of the action count separately.
 
 **Reading it:** a high `passUs` with a lot of `pool` bots means the module is doing a lot of AI work; a high `coreMs` means the bottleneck is elsewhere in the server. If bots feel slow, raise `PoolTickBudgetUs` first, or run fewer bots.
 
@@ -377,8 +548,8 @@ TortoiseBots: BOTPERF passUs=<us> maxUs=<us> ticks=<n> coreMs=<ms> bots=<n> engi
 `BOTPERF` says a window was slow, not what made it slow. One world-thread window of several seconds inside the module pass is usually a few single huge bot steps. Two lines name them:
 
 ```text
-TortoiseBots: BOTSLOW ms=4210 bot=Karg guid=1234 map=389 phase=engine step=action detail=reach_melee
-TortoiseBots: BOTHANG ms=8120 bot=Karg guid=1234 map=389 phase=engine step=pathfind detail=follow
+TortoiseBots: BOTSLOW ms=4210 bot=Karg guid=1234 map=389 phase=engine step=action detail=reach_melee queue=3 checks=-
+TortoiseBots: BOTHANG ms=8120 bot=Karg guid=1234 map=389 phase=engine step=triggers.isactive detail=master_target_active queue=3 checks=14
 ```
 
 - **`BOTSLOW`**: one bot's update step, or one piece of work inside it, took more than `AiPlayerbot.PerfSlowStepMs`. At most one line per bot per 10 seconds, so a bot repeating the same slow step does not flood the log.
@@ -391,8 +562,9 @@ The fields are the same in both lines:
 | `ms` | The time the named work took (`BOTSLOW`) or the pass's elapsed time (`BOTHANG`). A `BOTSLOW` line with `step=total` names no work: `phase`, `step` and `detail` are `-` because it is the whole step's time, its pieces each having stayed under the threshold. |
 | `bot`, `guid`, `map` | The bot the world thread was in. `-` when the stall is between bots. |
 | `phase` | `session`, `login`, `master-away`, `entry`, `think`, `errands`, `engine` or `pass`; `-` on a `step=total` line, which names no work. |
-| `step` | What was running: `session`, `ai`, `deliver`, `values`, `triggers`, `check`, `action`, `pathfind`, `travel`, `movement`, `walk`, `tick`, `total`, `worldport`, `teleport-hook`, `teleport-near`, `map-changed`, `brain-build`, `reset`, or `botmgr`/`services` for the parts of the pass outside a bot. |
-| `detail` | What the named work was doing: the action the engine ran (spaces become `_`), the bot state at the tick (`combat`, `non_combat`, `dead`, `reaction`), the entry phase, or `tick` for a session's own bookkeeping. |
+| `step` | What was running: `session`, `ai`, `deliver`, `values`, `triggers.isactive`, `triggers.stale`, `triggers.handlers`, `triggers.queue`, `defaults`, `revalidate`, `why`, `select`, `check`, `action`, `pathfind`, `travel`, `movement`, `walk`, `tick`, `total`, `worldport`, `teleport-hook`, `teleport-near`, `map-changed`, `brain-build`, `reset`, or `botmgr` and the pass's service names (`hire`, `altbots`, `abandoned`, `pool-reset`, `passing-buffs`, `pool-scheduler`, `pool-create`, `lineage`, `bg`, `ahbot`, `dashboard`, `resistgear` and the services after them) for the parts of the pass outside a bot. |
+| `detail` | What the named work was doing: the trigger name on `triggers.isactive` and `triggers.stale`, the action name on `triggers.handlers`, `triggers.queue`, `defaults` and `select`, the action the engine ran (spaces become `_`), the bot state at the tick (`combat`, `non_combat`, `dead`, `reaction`), the entry phase, or `tick` for a session's own bookkeeping. |
+| `queue`, `checks` | On the BOTHANG line (and on the same marks for BOTSLOW): the engine action queue size and the number of trigger checks run in the current trigger pass; `-` when the mark did not read them. |
 
 So `phase=engine step=action detail=follow` is an engine action walking the bot, and `step=pathfind` inside it is the navigation-mesh query that action made. A stall in the login burst of a cold start reads `phase=login`.
 
@@ -407,11 +579,25 @@ TortoiseBots: BOTSLOW bot=Karg step=teleport-hook map=369 instance=0 created=0 m
 
 `created=1` means the core had no map object under that map and instance before the acknowledgment: the world thread paid the core's own map and grid load, not module work. A same-map acknowledgment is marked `step=teleport-near`; `map-changed`, `reset` and `brain-build` name the other work that runs on landing. The line shares the one-per-bot-per-10-seconds rate limit with the other `BOTSLOW` lines.
 
+**Slow path searches.** While `AiPlayerbot.PerfSlowStepMs` is on, a bot path search that takes over 100 ms (tile loads included) writes one line of its own, at most 10 a minute:
+
+```text
+TortoiseBots: BOTSLOW ms=1447 bot=Karg guid=1234 map=1 phase=engine step=pathfind detail=move_to_travel_target queue=- checks=- from=100.0,200.0,30.0 to=140.0,230.0,31.0 dist=50.0 result=incomplete
+```
+
+`result` is `complete`, `incomplete`, `not-found`, `not-using-path`, `cut-off`, `shortcut` or `none`. A search outside the bot pass reads `bot=-`.
+Travel path steps report `tiles_ms` for tile loading, `setup_ms` for setup and the query's read-lock wait, and
+`query_ms` for the core path calculation and result copy.
+
+A travel walk search that gives no walk at all (no route, or one that ends where it starts) is not run again for 60 seconds: the same bot, for the same point, from within 2 yards and 2 yards of height, and not after a hop, teleport or rescue of that bot. The bot is handed the answer of that search, so the move fails, counts and recovers as it did; only the search is saved. A partial route that is walked is not remembered, and nothing is shared between bots. A bot following a real player, an ordered or pinned trip, a dungeon, raid or battleground, a swimming bot and a bot on a transport always search, and so does every search handed to the travel path workers.
+
 Both lines go to the `tortoisebots` log category (see [Logging](logging.md)). Keep them while investigating a stall, then set the keys to `0` to stop them. The map-entry lever `AiPlayerbot.FarTeleportAcksPerPass` is below.
+
+Values outside the documented range for the next two settings are clamped to the nearest limit.
 
 ### `AiPlayerbot.PerfSlowStepMs`
 Milliseconds above which one bot's update step writes a `BOTSLOW` line.
-**Default:** `250` · **Values:** milliseconds (`0` off) · **Restart:** not needed (`.reload config` applies it)
+**Default:** `250` · **Values:** `0` to `600000` milliseconds (`0` off) · **Restart:** not needed (`.reload config` applies it)
 
 <details>
 <summary>How it works in detail</summary>
@@ -424,7 +610,7 @@ Each bot's update step is timed on the world thread. The threshold applies to th
 
 ### `AiPlayerbot.PerfWatchdogMs`
 Milliseconds the module's pass may run before the watchdog writes a `BOTHANG` line.
-**Default:** `5000` · **Values:** milliseconds (`0` off) · **Restart:** not needed (`.reload config` applies it)
+**Default:** `5000` · **Values:** `0` to `600000` milliseconds (`0` off) · **Restart:** not needed (`.reload config` applies it)
 
 <details>
 <summary>How it works in detail</summary>
@@ -438,8 +624,8 @@ The watchdog reads atomics and the marker (a seqlock) only. It takes no lock, re
 </details>
 
 ### `AiPlayerbot.FarTeleportAcksPerPass`
-How many bot far-teleport acknowledgments one module pass may run.
-**Default:** `0` (every ack runs at once, today's behaviour) · **Values:** `0` or `1..20` · **Restart:** engine config load
+How many bots can finish a teleport to another map in one world tick.
+**Default:** `0` (no per-pass limit) · **Values:** `0` or `1..20` · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>

@@ -4,6 +4,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbH3.h"
 #include "host/TbOnyxiaGroundPolicy.h"
+#include "CharmInfo.h"
 #include "Creature.h"
 #include "GameObject.h"
 #include "Group.h"
@@ -22,6 +23,7 @@
 #include "playerbot/strategy/actions/AttackAction.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/policy/combat/AoeOffPolicy.h"
 #include "playerbot/ServerFacade.h"
 #include <algorithm>
@@ -42,6 +44,7 @@ struct GroundState
     ObjectGuid pet;
     ReactStates petReact=REACT_DEFENSIVE;
     bool petHeld=false;
+    uint32 petNumber=0, petOrders=0;   // the held pet's number; the player's pet orders when it was parked
     std::vector<Point> route, eggs;
     uint32 checkedAt=0;
 };
@@ -73,12 +76,25 @@ void StopOwned(Player* bot,GroundState& state)
     state.spline=0;
     state.route.clear();
 }
+// The number a pet keeps over a dismiss and a new summon (its guid is new each time); 0 = none.
+uint32 PetNumber(Pet* pet)
+{
+    CharmInfo const* charm=pet->GetCharmInfo();
+    return charm?charm->GetPetNumber():0;
+}
 void RestorePet(Player* bot,GroundState& state)
 {
-    if (Pet* pet=bot->GetPet())
-        if (state.petHeld && pet->GetGUID()==state.pet && pet->GetReactState()==REACT_PASSIVE)
-            pet->SetReactState(state.petReact);
+    if (!state.petHeld) return;
     state.petHeld=false;
+    PlayerbotAI* ai=PlayerbotAIStorage::Instance().GetAI(bot);
+    // The player's own pet order since the park is the stance now: nothing goes back.
+    if (ai && ai->PetStanceOrderCount(state.petNumber) != state.petOrders) return;
+    if (Pet* pet=bot->GetPet(); pet && PetNumber(pet)==state.petNumber)
+    {
+        if (pet->GetReactState()==REACT_PASSIVE) pet->SetReactState(state.petReact);
+    }
+    // Core removals that bypass the save hook can still leave a passive pet in the stable.
+    else if (ai) ai->OweOutsidePetStance(state.petNumber,state.petReact);
 }
 bool Held(Player* bot, GroundState const& state)
 {
@@ -171,6 +187,8 @@ public:
             std::vector<Point> points;
             for (auto const& p:path.GetPath()) points.push_back({p.x,p.y,p.z});
             if (points.empty() || Distance(points.back(),goal)>1.5f || !Safe(points,boss,*state)) continue;
+            if (ai::PlayerGroundRouteBlocked(ai, bot, path.GetPath()))
+                continue;
             Movement::MoveSplineInit movement(bot);
             movement.MovebyPath(path.GetPath());
             movement.SetWalk(false);
@@ -283,6 +301,15 @@ std::string ConfigureGround(Player* bot,ObjectGuid boss,Player* tank)
     ai->ChangeStrategy("+onyxia ground",BotState::BOT_STATE_NON_COMBAT);
     return {};
 }
+int GroundPetStance(Player* bot, Pet* pet, PlayerbotAI const* ai)
+{
+    GroundState const* state = State(bot);
+    if (!state || !state->petHeld || ai->PetStanceOrderCount(state->petNumber) != state->petOrders ||
+        PetNumber(pet) != state->petNumber)
+        return -1;
+    return static_cast<int>(state->petReact);
+}
+
 void GroundTick(Player* bot,PlayerbotAI* ai)
 {
     GroundState* state=State(bot);
@@ -326,10 +353,25 @@ void GroundTick(Player* bot,PlayerbotAI* ai)
         if (bot->GetVictim()==boss) bot->AttackStop();
         if (Pet* pet=bot->GetPet())
         {
-            if (state->petHeld && state->pet==pet->GetGUID() && pet->GetReactState()!=REACT_PASSIVE)
+            if (!pet->IsAlive())
+            {
+                RestorePet(bot, *state);
+                return;
+            }
+            uint32 const number=PetNumber(pet);
+            if (state->petHeld && (ai->PetStanceOrderCount(state->petNumber) != state->petOrders ||
+                (state->pet==pet->GetGUID() && pet->GetReactState()!=REACT_PASSIVE && !ai->WasPetStanceWritten(number))))
             { ForgetGround(bot->GetGUID());return; }
-            if (!state->petHeld || state->pet!=pet->GetGUID())
-            { state->pet=pet->GetGUID();state->petReact=pet->GetReactState();state->petHeld=true; }
+            if (state->petHeld && state->petNumber!=number) RestorePet(bot,*state);
+            if (!state->petHeld)
+            {
+                state->petNumber = number;
+                state->petReact = pet->GetReactState();
+                state->petOrders = ai->PetStanceOrderCount(number);
+                state->petHeld = true;
+            }
+            state->pet=pet->GetGUID();
+            ai->NoteOutsidePetPark(number);
             pet->SetReactState(REACT_PASSIVE);
             if (pet->GetVictim()==boss) pet->AttackStop();
         }
@@ -344,6 +386,7 @@ void InstallGround(PlayerbotAI*) { }
 std::string ConfigureGround(Player*,ObjectGuid,Player*) { return "engine-not-built"; }
 void ForgetGround(ObjectGuid) { }
 void GroundTick(Player*,PlayerbotAI*) { }
+int GroundPetStance(Player*, Pet*, PlayerbotAI const*) { return -1; }
 ObjectGuid GroundOwner(ObjectGuid) { return {}; }
 ObjectGuid GroundBoss(ObjectGuid) { return {}; }
 }

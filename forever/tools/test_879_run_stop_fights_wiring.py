@@ -84,7 +84,7 @@ class TheRunTakesItsMarksWithIt(unittest.TestCase):
         drop = next(line for line in body.splitlines() if "ApplyStopCombatDrops(rec, nowMs)" in line)
         self.assertEqual(len(drop) - len(drop.lstrip()), 4)
         self.assertGreater(body.index("ApplyStopCombatDrops(rec, nowMs)"), body.index("ClearRunMarks(rec)"))
-        self.assertLess(body.index("ApplyStopCombatDrops(rec, nowMs)"), body.index("if (deferRelease)"))
+        self.assertLess(body.index("ApplyStopCombatDrops(rec, nowMs)"), body.index("if (deferRelease || rec.endFight)"))
         tick = function_body(run, r"void TickRun\(RunRec& rec, uint32 nowMs\)\s*\{")
         self.assertIn("Finish(rec, nowMs, false, run.note)", tick)
         skip = function_body(run, r"SkipOutcome SkipRun\(RunRec& rec, uint32 nowMs, Player\* commander\)\s*\{")
@@ -96,11 +96,12 @@ class TheRunTakesItsMarksWithIt(unittest.TestCase):
 
     def test_an_engaged_pull_is_not_ended(self):
         run = text("host/run/TbRun.cpp")
-        body = function_body(run, r"void CancelRunWork\(RunRec const& rec, bool endPulls\)\s*\{")
+        body = function_body(run, r"void CancelRunWork\(RunRec& rec, bool endPulls\)\s*\{")
         # the run's orders always end; a pull only where nothing fights the bot (#805: a fight is never interrupted)
-        self.assertIn("h3::CancelRunOrders(guid)", body)
-        self.assertLess(body.index("h3::CancelRunOrders(guid)"), body.index("stoppolicy::EndsRunPull(UnderAttack(bot))"))
-        self.assertIn("h3::EndRunPull(bot)", body)
+        self.assertEqual(body.count("h3::EndRunPull("), 1)
+        self.assertRegex(body, r"h3::CancelRunOrders\(guid\);\s*if \(endPulls\)\s*"
+                         r"if \(Player\* bot = InWorld\(guid\)\)\s*"
+                         r"if \(stoppolicy::EndsRunPull\(UnderAttack\(bot\)\)\)\s*h3::EndRunPull\(bot\);")
         under = function_body(run, r"bool UnderAttack\(Player\* bot\)\s*\{")
         self.assertIn("bot->getAttackers()", under)
         self.assertIn("pet->getAttackers()", under)

@@ -25,7 +25,9 @@ class TestAutoFoodWiring(unittest.TestCase):
             scripts = scripts.replace('TortoiseBots::autofood::Sync(player, "login");', "")
         self.assertIn("TortoiseBots::autofood::LoadConfig();", scripts)
         self.assertIn('TortoiseBots::autofood::Sync(player, "login");', scripts)
-        self.assertIn('TortoiseBots::autofood::Sync(player, "level");', scripts)
+        # A level: the hook notes it (it can run on a map thread), the bot's next think syncs.
+        self.assertIn("BotMgr::Instance().NoteLevelUp(player->GetGUID());", scripts)
+        self.assertIn('autofood::Sync(me, "level");', read("forever/src/TbBotMgr.cpp"))
 
     def test_botmgr_wires_periodic_topup(self):
         mgr = read("forever/src/TbBotMgr.cpp")
@@ -33,13 +35,24 @@ class TestAutoFoodWiring(unittest.TestCase):
             mgr = mgr.replace("autofood::TickTopUp(me);", "")
         self.assertIn("autofood::TickTopUp(me);", mgr)
 
+    def test_owned_companion_with_real_player_master_gets_rations(self):
+        host = read("forever/src/host/TbAutoFood.cpp")
+        pure = read("forever/src/host/TbAutoFoodPure.h")
+        if MUTATE:
+            host = host.replace("manager.IsOwnedBot(guid)", "false")
+        self.assertIn("manager.IsOwnedBot(guid)", host)
+        self.assertIn("manager.MasterOf(guid)", host)
+        self.assertIn("!master->GetSession()->IsBot()", host)
+        self.assertIn("return RationBot(facts);", host)
+        self.assertIn("inline bool RationBot(RationBotFacts const& facts)", pure)
+
     def test_conf_key_and_fallback_match(self):
         conf = read("forever/conf/tortoisebots.conf.dist")
         host = read("forever/src/host/TbAutoFood.cpp")
         if MUTATE:
             conf = conf.replace("TortoiseBots.AutoFood = 1", "TortoiseBots.AutoFood = 0")
         self.assertIn("TortoiseBots.AutoFood = 1", conf)
-        self.assertIn('GetBoolDefault("TortoiseBots.AutoFood", true)', host)
+        self.assertIn('GetBoolDefault("TortoiseBots.AutoFood", true, true)', host)
 
 
 if __name__ == "__main__":

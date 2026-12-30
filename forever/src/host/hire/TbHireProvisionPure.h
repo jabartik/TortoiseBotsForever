@@ -14,6 +14,7 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,6 +35,7 @@ enum class HireVerdict
     RecruiterRequired,
     GroupFull,
     CapReached,
+    NotLeader,
     Poor,
     TierLocked
 };
@@ -54,6 +56,7 @@ struct HireGateFacts
     uint32_t maxHires = 4;           // AiPlayerbot.HireMaxBotsPerPlayer
     uint32_t groupMembers = 0;       // the hirer's party, the hirer included
     bool groupIsRaid = false;
+    bool hirerLeadsGroup = true;     // the hirer leads its party, or has none
     bool canAfford = true;
 };
 
@@ -63,10 +66,19 @@ struct HireGateResult
     std::string message;             // player-facing, plain text
 };
 
+// The hirer's party room for a single hire: the party's own members (the hirer alone when ungrouped) plus
+// the pending hires not in the party yet; a raid-slot hire leaves the room check to its raid job.
+inline uint32_t HireRoomMembers(bool raidSlot, bool hasGroup, uint32_t groupSize, uint32_t musteringNotInGroup)
+{
+    if (raidSlot)
+        return 0;
+    return (hasGroup ? groupSize : 1) + musteringNotInGroup;
+}
+
 // The order the refusals are checked in. Cheapest and most fundamental first: an in-world player, the
-// server switch, the account, the PvP rule, the recruiter, the per-player cap, room in the party, the
-// tier unlock, the money. A tier is only meaningful at level 60 with tiers on; otherwise it is ignored
-// (the hire keeps the levelled kit), as in TortoiseBots.
+// server switch, the account, the PvP rule, the recruiter, the per-player cap, the party leader, room in
+// the party, the tier unlock, the money. A tier is only meaningful at level 60 with tiers on; otherwise
+// it is ignored (the hire keeps the levelled kit), as in TortoiseBots.
 inline HireGateResult DecideHireGates(HireGateFacts const& facts)
 {
     HireGateResult out;
@@ -97,13 +109,20 @@ inline HireGateResult DecideHireGates(HireGateFacts const& facts)
     if (!facts.hasRecruiter && !facts.hireAnywhere)
     {
         out.verdict = HireVerdict::RecruiterRequired;
-        out.message = "Companions are hired at a <Mercenary Hire> recruiter. Look for one in an inn.";
+        out.message = "Not by chat command on this server: talk to a <Mercenary Hire> recruiter (in inns) and choose your companion there.";
         return out;
     }
     if (facts.activeHires >= facts.maxHires)
     {
         out.verdict = HireVerdict::CapReached;
         out.message = "You already command the maximum number of companions.";
+        return out;
+    }
+    if (!facts.hirerLeadsGroup)
+    {
+        out.verdict = HireVerdict::NotLeader;
+        out.message = "Only the party leader can hire a companion into the party. "
+            "Leave the party or ask its leader to hire.";
         return out;
     }
     if (facts.groupIsRaid)
@@ -297,29 +316,45 @@ inline uint8_t ParseClassWord(std::string const& word)
     return 0;
 }
 
+// The two Skyborne races (95 Alliance, 96 Horde) share the one command word `skyborne`; ParseRaceWord
+// answers this sentinel and ResolveHireRace picks the side from the hirer.
+inline constexpr uint8_t kHireRaceSkyborneAlliance = 95;
+inline constexpr uint8_t kHireRaceSkyborneHorde = 96;
+inline constexpr uint8_t kHireRaceSkyborne = 255;
+
 inline uint8_t ParseRaceWord(std::string const& word)
 {
     struct Name { char const* text; uint8_t race; };
     static Name const names[] = {
         { "human", 1 }, { "orc", 2 }, { "dwarf", 3 }, { "nightelf", 4 }, { "night", 4 },
         { "undead", 5 }, { "scourge", 5 }, { "tauren", 6 }, { "gnome", 7 }, { "troll", 8 },
-        { "goblin", 9 }, { "bloodelf", 10 }, { "draenei", 11 } };
+        { "skyborne", kHireRaceSkyborne } };
     for (Name const& name : names)
         if (word == name.text)
             return name.race;
     uint32_t number = 0;
-    if (detail::ParseNumber(word, number) && number >= 1 && number <= 11)
+    if (detail::ParseNumber(word, number) &&
+        ((number >= 1 && number <= 8) || number == kHireRaceSkyborneAlliance || number == kHireRaceSkyborneHorde))
         return static_cast<uint8_t>(number);
     return 0;
 }
 
-inline uint8_t ParseGenderWord(std::string const& word)
+// `skyborne` is faction-neutral in the command: the hirer's side maps it to the pair table's race
+// for that faction (95 Alliance, 96 Horde). Every other race passes through unchanged.
+inline uint8_t ResolveHireRace(uint8_t race, bool alliance)
+{
+    if (race == kHireRaceSkyborne)
+        return alliance ? kHireRaceSkyborneAlliance : kHireRaceSkyborneHorde;
+    return race;
+}
+
+inline std::optional<uint8_t> ParseGenderWord(std::string const& word)
 {
     if (word == "male")
         return 0;
     if (word == "female")
         return 1;
-    return 0;
+    return std::nullopt;
 }
 
 inline uint8_t ParseRoleWord(std::string const& word)
@@ -577,6 +612,17 @@ inline HireCommandParse ParseHireCommand(std::string_view args, uint32_t hirerLe
             ++index;
             continue;
         }
+        // 95/96 are race ids, not bare levels: ParseBareHireLevel would otherwise claim any number >= 12.
+        if (!out.race)
+        {
+            uint32_t raceNumber = 0;
+            if (detail::ParseNumber(token, raceNumber) &&
+                (raceNumber == kHireRaceSkyborneAlliance || raceNumber == kHireRaceSkyborneHorde))
+            {
+                out.race = static_cast<uint8_t>(raceNumber);
+                continue;
+            }
+        }
         if (ParseBareHireLevel(token, levelWord))
         {
             if (index + 1 != tokens.size() || index == 0 || !out.classId)
@@ -612,9 +658,9 @@ inline HireCommandParse ParseHireCommand(std::string_view args, uint32_t hirerLe
         }
         if (!out.genderGiven)
         {
-            if (uint8_t const parsed = ParseGenderWord(token))
+            if (std::optional<uint8_t> const parsed = ParseGenderWord(token))
             {
-                out.gender = parsed;
+                out.gender = *parsed;
                 out.genderGiven = true;
                 continue;
             }

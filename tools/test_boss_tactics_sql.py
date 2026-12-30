@@ -6,19 +6,22 @@ INSERT into ai_boss_tactic, replays the later DELETEs to keep only the rows that
 live, and checks what BossTacticTable::Add checks, plus the primary key and the shape
 of each kind.
 
-With TORTOISE_CORE=<tortoise-wow checkout> set, BossTacticsCoreData also checks every
-live interrupt row against the core's own data: the spell exists, the core's
-EffectInterruptCast rule can interrupt it, the boss and target templates exist, the
-boss spawns on its map (or is summoned), and no core update changes a column the rule
-reads.
+The shipped five-man migration is checked against the Forever spell catalog.
 """
+import csv
 import glob
+import json
 import os
 import re
+import sqlite3
 import unittest
 
+if __package__:
+    from . import gen_boss_cast_facts
+else:
+    import gen_boss_cast_facts
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DOC = os.path.join(ROOT, "docs/play/boss-tactics.md")
 KINDS = {"interrupt", "kill_first", "behind", "avoid_cast", "tank_hold", "hold_kill", "one_at_a_time",
          "linked_death", "dps_hold_after", "dispel_priority", "flee_on_aura", "freeze_on_aura",
          "taunt_after_cast", "swap_on_aura", "use_object", "seek_aura", "pull_gate", "spread", "needs_aura",
@@ -50,11 +53,16 @@ INSERT_COLUMNS = {
     "window_s": 7.0, "cycle_spell": 0, "cycle_s": 0.0, "spot_x": 0.0, "spot_y": 0.0, "spot_z": 0.0, "healers": 0,
 }
 DELETE = re.compile(
-    r"^DELETE FROM `ai_boss_tactic` WHERE `map` = (\d+)"
-    r"(?: AND `boss_entry` IN \(([\d, ]+)\)| AND `boss_entry` = (\d+))?"
-    r"(?: AND `kind` IN \('([\w', ]+)'\)| AND `kind` = '(\w+)')?"
-    r"(?: AND `target_entry` = (\d+)(?: AND `spell_id` = (\d+))?)?"
-    r"(?: AND `hp_min` = (\d+) AND `hp_max` = (\d+))?;?$"
+    r"^DELETE FROM `ai_boss_tactic` WHERE (?:`map` = (\d+)"
+    r"(?:\s+AND `boss_entry`(?: IN \(([\d, ]+)\)| = (\d+)))?"
+    r"(?:\s+AND `kind`(?: IN \('([\w', ]+)'\)| = '(\w+)'))?"
+    r"(?:\s+AND `target_entry` = (\d+)(?:\s+AND `spell_id` = (\d+))?)?"
+    r"(?:\s+AND `hp_min` = (\d+)\s+AND `hp_max` = (\d+))?"
+    # A value guard that keeps a row the owner changed. The replay holds shipped rows only, so it matches them.
+    r"(?:\s+AND (?:ABS\(`\w+`(?: - [\d.]+)?\) < [\d.]+"
+    r"|`(?:priority|param|burn_order|bot_aura|tactic_mode|window_s|cycle_spell|cycle_s|spot_x|spot_y|spot_z|healers"
+    r"|comment)` = (?:\d+|'(?:[^']|'')*')))*"
+    r"|`map` IN \(([\d, ]+)\));?$"
 )
 DELETE_LINE = re.compile(r"DELETE\s+FROM\s+`?ai_boss_tactic`?(?=\s|;|$)", re.IGNORECASE)
 INSERT = re.compile(
@@ -230,12 +238,12 @@ def _matches(row, wanted):
 
 
 def delete_scope(match):
-    """(map, bosses, single entry, kinds, kind, target, spell, hp_min, hp_max) of a parsed DELETE, None when absent."""
+    """(maps, bosses, single entry, kinds, kind, target, spell, hp_min, hp_max) of a parsed DELETE, None when absent."""
     kinds = None
     if match.group(4):
         kinds = {word.strip().strip("'") for word in match.group(4).split(",")}
     return (
-        int(match.group(1)),
+        {int(map_id) for map_id in (match.group(1) or match.group(10)).split(",")},
         {int(entry) for entry in match.group(2).split(",")} if match.group(2) else None,
         int(match.group(3)) if match.group(3) else None,
         kinds,
@@ -249,8 +257,8 @@ def delete_scope(match):
 
 def delete_covers(scope, key):
     """Whether the parsed DELETE removes one (map, boss_entry, kind, target_entry, spell_id[, hp_min, hp_max]) key."""
-    map_id, bosses, entry, kinds, kind, target, spell, hp_min, hp_max = scope
-    if key[0] != map_id:
+    maps, bosses, entry, kinds, kind, target, spell, hp_min, hp_max = scope
+    if key[0] not in maps:
         return False
     if entry is not None and key[1] != entry:
         return False
@@ -684,8 +692,7 @@ class BossTacticsSql(unittest.TestCase):
 
     def test_zg_aura_rows(self):
         # Zul'Gurub's aura rows (20261103020000_world.sql; Jin'do's kill_first priorities are the ones
-        # 20261105234000_world.sql leaves: the ward before the totem). The core ids are pinned in BossTacticsCoreData
-        # below; here the live table shape is, so a delete that is too wide or a priority that drifted fails.
+        # 20261105234000_world.sql leaves: the ward before the totem).
         live = {(row[1], row[2], row[3], row[4], row[5]): _payload_dict(row) for row in effective_rows()}
         expected = {
             (309, 14834, "dispel_priority", 0, 24321): (0, 0.0, 0, "never"),
@@ -785,8 +792,7 @@ class BossTacticsSql(unittest.TestCase):
         # 20261107200000_world.sql deleted Hakkar's taunt_after_cast row: like Jin'do he is taunt-immune
         # (creature_template 14834 immunity_flags 6), so Cause Insanity's threat reset is answered by the
         # threat_successor cap instead. The four rows of 20261104020000_world.sql minus that row, plus the
-        # opening hold of 20261111120000_world.sql (12 s, was 5 s). The core ids are pinned in BossTacticsCoreData below;
-        # here the live table shape is, so a wrong number or a delete that reaches too far fails.
+        # opening hold of 20261111120000_world.sql (12 s, was 5 s).
         live = {(row[1], row[2], row[3], row[4], row[5]): _payload_dict(row) for row in effective_rows()}
         seek = live.get((309, 14834, "seek_aura", 11357, 24321))
         self.assertIsNotNone(seek, "the Hakkar seek_aura row is missing")
@@ -1022,9 +1028,7 @@ class BossTacticsSql(unittest.TestCase):
         # 20261110120000_world.sql: damage holds off Onyxia 10184 at 42 % while Cindarion 50143
         # fights, and the room-centre anchor keeps the raid out of the respawned room-mouth
         # Warder. The tank_post row moved to 20261110120200_world.sql (hold_spot, pinned in
-        # test_onyxia_walk2b_post_is_hold_spot). The core ids are pinned in BossTacticsCoreData
-        # below; here the live table shape is, so a wrong number or a delete that reaches too far
-        # fails.
+        # test_onyxia_walk2b_post_is_hold_spot).
         name = "20261110120000_world.sql"
         path = os.path.join(ROOT, "data/sql/world", name)
         self.assertTrue(os.path.isfile(path), "the Onyxia walk 2a migration is missing")
@@ -1398,8 +1402,7 @@ class BossTacticsSql(unittest.TestCase):
     def test_arlokk_rows(self):
         # 20261105190000_world.sql: the boss-first grid entries (Arlokk herself, then the Zulian Prowler while she is
         # vanished), the until_tank cover after an Ambush or a Gouge, and the 2 s hold on her panther transform. The
-        # core ids are pinned in BossTacticsCoreData below; here the live table shape is, so a wrong number or a
-        # delete that reaches too far fails.
+        # table shape is checked so a wrong number or a delete that reaches too far fails.
         name = "20261105190000_world.sql"
         path = os.path.join(ROOT, "data/sql/world", name)
         self.assertTrue(os.path.isfile(path), "the Arlokk rows migration is missing")
@@ -1425,14 +1428,6 @@ class BossTacticsSql(unittest.TestCase):
         for key in ((309, 14515, "behind", 0, 26350), (309, 14515, "flee_on_aura", 0, 24210),
                     (309, 14515, "dispel_priority", 0, 24212)):
             self.assertIn(key, live, "the Arlokk rows of 20261028110000 and 20261103020000 must stay: %s" % (key,))
-        if CORE and os.path.isfile(CORE_SPELLS):
-            templates = {row["entry"] for row in
-                         _core_rows("tw_world_creature_template.sql", "creature_template", ("entry",))}
-            spells = {row["entry"] for row in _core_rows("tw_world_spell_template.sql", "spell_template", ("entry",))}
-            for entry in (14515, 15101):
-                self.assertIn(entry, templates, "Arlokk row entry %s has no creature_template row" % entry)
-            for spell in (24190, 12540):
-                self.assertIn(spell, spells, "Arlokk row spell %s has no spell_template row" % spell)
 
     def test_hakkar_taunt_after_cast_row_deleted(self):
         # 20261107200000_world.sql: Hakkar is taunt-immune (creature_template 14834 immunity_flags 6), so his
@@ -1515,7 +1510,6 @@ class BossTacticsSql(unittest.TestCase):
 
     def test_jindo_rows(self):
         # 20261105100000_world.sql: the off-tank cover after a Hex or a charm of the tank, and the Shade's aura gate.
-        # The ids are pinned against the core below when TORTOISE_CORE is set; the boss's five older rows stay.
         name = "20261105100000_world.sql"
         path = os.path.join(ROOT, "data/sql/world", name)
         self.assertTrue(os.path.isfile(path), "the Jin'do rows migration is missing")
@@ -1532,14 +1526,6 @@ class BossTacticsSql(unittest.TestCase):
                     (309, 11380, "kill_first", 14987, 0), (309, 11380, "dispel_priority", 0, 24306),
                     (309, 11380, "dispel_priority", 0, 17172)):
             self.assertIn(key, live, "the Jin'do rows of 20261103020000 must stay: %s" % (key,))
-        if CORE and os.path.isfile(CORE_SPELLS):
-            templates = {row["entry"] for row in
-                         _core_rows("tw_world_creature_template.sql", "creature_template", ("entry",))}
-            spells = {row["entry"] for row in _core_rows("tw_world_spell_template.sql", "spell_template", ("entry",))}
-            for entry in (14986, 11380):
-                self.assertIn(entry, templates, "Jin'do row entry %s has no creature_template row" % entry)
-            for spell in (24306, 17172):
-                self.assertIn(spell, spells, "Jin'do row spell %s has no spell_template row" % spell)
 
     def test_berserker_taunt_after_cast_row(self):
         # 20261107100200_world.sql: the Gurubashi Berserker (11352) resets its threat
@@ -1557,20 +1543,6 @@ class BossTacticsSql(unittest.TestCase):
                          (taunt["priority"], taunt["param"], taunt["tactic_mode"], taunt["hp_min"], taunt["hp_max"]),
                          "the Berserker taunt_after_cast row drifted")
         self.assertIsNone(new_kind_problem(taunt))
-    @unittest.skip("boss tactics not in Forever build")
-    def test_berserker_row_is_documented(self):
-        # docs/play/boss-tactics.md lists every live ZG taunt row with its
-        # toggles; the Berserker row needs DungeonRunAuraTactics and
-        # DungeonRunCharmYield. A spell-less until_tank row recurs on every
-        # threat reset, so Known limits no longer demands a cast trigger.
-        with open(DOC, encoding="utf-8") as handle:
-            doc = handle.read()
-        rows = [line for line in doc.splitlines() if "Gurubashi Berserker" in line]
-        self.assertTrue(rows, "the Berserker row is missing from the ZG table")
-        self.assertTrue(any("11352" in line for line in rows), "the Berserker row names no entry")
-        self.assertTrue(any("DungeonRunCharmYield" in line for line in rows),
-                        "the Berserker row names no charm-yield toggle")
-        self.assertIn("spell-less `taunt_after_cast` mode `until_tank` covers a scripted threat reset", doc)
 
     def test_jindo_ward_before_totem_migration(self):
         # 20261105234000_world.sql: the Powerful Healing Ward 14987 heals Jin'do about as much as the raid deals, so it
@@ -2321,15 +2293,6 @@ def _sql_statements(text):
     return statements
 
 
-def _create_table_fields(text, table, path):
-    start = text.find("CREATE TABLE `%s`" % table)
-    if start < 0:
-        raise AssertionError("no CREATE TABLE for %s in %s" % (table, path))
-    ends = [end for end in (text.find("PRIMARY KEY", start), text.find("ROW_FORMAT", start), text.find("ENGINE=", start)) if end > start]
-    end = min(ends) if ends else len(text)
-    return re.findall(r"^\s*`([A-Za-z_0-9]+)`", text[start:end], re.M)
-
-
 def _tuples(values):
     """Yield each parenthesised tuple of a VALUES list, outer parentheses stripped."""
     depth = 0
@@ -2414,334 +2377,107 @@ def _value(text):
             return text
 
 
-def _apply_dump(text, table, fields, wanted):
-    rows = []
-    header = re.compile(r"(?:INSERT|REPLACE)\s+INTO\s+`" + re.escape(table) + r"`", re.IGNORECASE)
-    full = re.compile(
-        r"(?:INSERT|REPLACE)\s+INTO\s+`" + re.escape(table) + r"`\s*(?:\(([^)]*)\))?\s*VALUES\s*(.*)$",
-        re.IGNORECASE | re.S,
-    )
-    for statement in _sql_statements(text):
-        if not header.match(statement):
-            continue
-        match = full.match(statement)
-        if not match:
-            continue
-        columns = [column.strip().strip("`") for column in match.group(1).split(",")] if match.group(1) else fields
-        indexes = {name: index for index, name in enumerate(columns) if name in wanted}
-        for tuple_text in _tuples(match.group(2)):
-            values = _selected_values(tuple_text, set(indexes.values()))
-            rows.append({name: _value(values[index]) for name, index in indexes.items() if index in values})
-    return rows
+FOREVER_FIVE_MANS = os.path.join(ROOT, "forever/sql/world/*_tortoisebots_boss_tactics_five_mans*.sql")
 
 
-def _read_core_table(core, filename, table, wanted):
-    """One core table: the base dump plus sql/database_updates/world, in file order."""
-    base_path = os.path.join(core, "sql", "base", filename)
-    with open(base_path, encoding="utf-8", errors="replace") as handle:
-        base_text = handle.read()
-    fields = _create_table_fields(base_text, table, base_path)
-    rows = _apply_dump(base_text, table, fields, wanted)
-    updates = os.path.join(core, "sql", "database_updates", "world")
-    writes_table = re.compile(r"(?:INSERT|REPLACE)\s+INTO\s+`" + re.escape(table) + r"`", re.IGNORECASE)
-    for path in sorted(glob.glob(os.path.join(updates, "*.sql"))):
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            text = handle.read()
-        if writes_table.search(text):
-            rows.extend(_apply_dump(text, table, fields, wanted))
-    return rows
-
-
-# The spell_template columns the interrupt rule reads (the audit's four plus
-# attributesEx, which picks the channel branch).
-RULE_COLUMNS = {"attributesEx", "castingTimeIndex", "interruptFlags", "channelInterruptFlags", "preventionType"}
-
-
-def _spell_rule_updates(updates_dir):
-    """(file, column) for every UPDATE of a rule column, which the reader would miss."""
-    hits = []
-    for path in sorted(glob.glob(os.path.join(updates_dir, "*.sql"))):
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            text = handle.read()
-        if "spell_template" not in text:
-            continue
-        for statement in _sql_statements(text):
-            match = re.match(r"UPDATE\s+`?spell_template`?\s+SET\s+(.*?)(?:\s+WHERE\s|$)", statement, re.IGNORECASE | re.S)
-            if not match:
-                continue
-            for column in re.findall(r"`([A-Za-z_0-9]+)`\s*=", match.group(1)):
-                if column in RULE_COLUMNS:
-                    hits.append((os.path.basename(path), column))
-    return sorted(hits)
-
-
-CORE = os.environ.get("TORTOISE_CORE")
-CORE_SPELLS = os.path.join(CORE or "", "sql", "base", "tw_world_spell_template.sql")
-
-_CORE_ROWS = {}
-
-
-def _core_rows(filename, table, wanted):
-    """One core table, read once per process: the row-level tests outside BossTacticsCoreData share the parse."""
-    key = (filename, table, tuple(wanted))
-    if key not in _CORE_ROWS:
-        _CORE_ROWS[key] = _read_core_table(CORE, filename, table, wanted)
-    return _CORE_ROWS[key]
-
-
-@unittest.skipUnless(CORE and os.path.isfile(CORE_SPELLS), "set TORTOISE_CORE=<tortoise-wow checkout>")
-class BossTacticsCoreData(unittest.TestCase):
-    SPELL_COLUMNS = ("entry", "attributesEx", "castingTimeIndex", "interruptFlags",
-                     "channelInterruptFlags", "preventionType", "dispel", "stackAmount",
-                     "effect1", "effect2", "effect3", "effectTriggerSpell1", "effectTriggerSpell2",
-                     "effectTriggerSpell3", "effectImplicitTargetA1", "effectImplicitTargetA2",
-                     "effectImplicitTargetA3", "effectApplyAuraName1", "effectApplyAuraName2",
-                     "effectApplyAuraName3")
-    # Creatures the core puts on a map without a creature row: the summon that makes them.
-    SUMMONED = {
-        3654: "src/scripts/dungeons/wailing_caverns/wailing_caverns.cpp:504 "
-              "(SummonAttacker in the Disciple of Naralex event)",
-        7275: "src/scripts/dungeons/zulfarrak/instance_zulfarrak.cpp:81 (the stairs event summons Shadowpriest Sezz'ziz)",
-        7273: "sql/base/tw_world_event_scripts.sql:58, event 2488 (the eventId of the "
-              "Gong of Zul'Farrak 141832, tw_world_gameobject_template.sql:72) summons him",
-        15146: "sql/base/tw_world_creature_ai_events.sql:52, event 1514101 (creature 15141, the Portal of Madness "
-               "a dying Mad Servant 15111 leaves behind with 24621) casts 24620 every 30 s, whose 24622 summons "
-               "2 Mad Voidwalkers",
-        14515: "sql/base/tw_world_event_scripts.sql:58, event 9066 (the eventId of the Gong of Bethekk 180526, tw_world_gameobject_template.sql:72) summons her",
-        12018: "src/scripts/dungeons/molten_core/instance_molten_core.cpp:652 (SummonCreature(NPC_DOMO) once the seven runes are doused)",
-        15517: "src/scripts/dungeons/temple_of_ahnqiraj/boss_ouro.cpp:462 (the Ouro spawner casts SPELL_SUMMON_OURO 26061)",
-        14988: "src/scripts/dungeons/zulgurub/boss_mandokir.cpp:333 (Mandokir summons Ohgan onto his victim)",
-        14986: "src/scripts/dungeons/zulgurub/boss_jindo.cpp:284 (SPELL_SHADE_OF_JINDO 24308 summons the Shade)",
-        15112: "src/scripts/dungeons/zulgurub/boss_jindo.cpp:191 (SPELL_BRAIN_WASH_TOTEM 24262 summons the totem)",
-        15041: "src/scripts/dungeons/zulgurub/boss_marli.cpp:146 (Mar'li summons a Spawn of Mar'li from an egg)",
-        15163: "src/scripts/dungeons/zulgurub/boss_hazzarah.cpp:86 (Hazza'rah summons a Nightmare Illusion)",
-        15082: "sql/base/tw_world_gameobject_scripts.sql, brazier 180327 script 28704 command 10 summons Gri'lek",
-        15083: "sql/base/tw_world_gameobject_scripts.sql, brazier 180327 script 21608 command 10 summons Hazza'rah",
-        15084: "sql/base/tw_world_gameobject_scripts.sql, brazier 180327 script 21609 command 10 summons Renataki",
-        15085: "sql/base/tw_world_gameobject_scripts.sql, brazier 180327 script 21610 command 10 summons Wushoolay",
-        50144: "src/scripts/dungeons/onyxias_lair/boss_onyxia.cpp:720-721 "
-               "(Onyxia summons two Onyxian Hatchers at the 40 % landing)",
-    }
-    # Entries whose template row lives in sql/database_updates/world rather than the base dumps
-    # (creature_template 20260510092659_world.sql). 50143's row is NOT waived: the core update file is parsed and
-    # the spawn row asserted below. Only the Hatcher 50144 is excepted: it is summoned, so it has no spawn row.
-    CORE_UPDATE_ENTRIES = {
-        50144: "sql/database_updates/world/20260510092659_world.sql (template; no spawn row: summoned, see SUMMONED)",
-    }
-
+class ForeverBossTacticsData(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.spells = {row["entry"]: row for row in _read_core_table(CORE, "tw_world_spell_template.sql", "spell_template", cls.SPELL_COLUMNS)}
-        cls.templates = {row["entry"] for row in _read_core_table(CORE, "tw_world_creature_template.sql", "creature_template", ("entry",))}
-        cls.spawns = set()
-        for row in _read_core_table(CORE, "tw_world_creature.sql", "creature", ("id", "id2", "id3", "id4", "map")):
-            for entry in (row.get("id"), row.get("id2"), row.get("id3"), row.get("id4")):
-                if entry:
-                    cls.spawns.add((row.get("map"), entry))
-        cls.rule_updates = _spell_rule_updates(os.path.join(CORE, "sql", "database_updates", "world"))
+        cls.rows = [_payload_dict(row) for row in effective_rows(sorted(glob.glob(FOREVER_FIVE_MANS)))]
 
-    def interrupt_rows(self):
-        return sorted((int(row[1]), int(row[2]), int(row[5])) for row in effective_rows() if row[3] == "interrupt")
+    def test_five_man_instant_spell_rows_are_gone(self):
+        avoid_spells = {row["spell_id"] for row in self.rows if row["kind"] == "avoid_cast"}
+        self.assertEqual(set(), avoid_spells & {6432, 11969})
 
-    def test_interrupt_spells_exist(self):
-        for map_id, boss, spell in self.interrupt_rows():
-            self.assertIn(spell, self.spells, "map %s boss %s interrupt spell %s has no spell_template row" % (map_id, boss, spell))
+    def test_five_man_instant_delete_keeps_an_edited_row(self):
+        def statements(pattern):
+            path, = glob.glob(os.path.join(ROOT, "forever/sql/world", pattern))
+            with open(path, encoding="utf-8") as handle:
+                return [statement.strip() for statement in _sql_statements(handle.read())]
 
-    def test_interrupt_spells_are_interruptible(self):
-        # Mirrors Spell::EffectInterruptCast (src/game/Spells/SpellEffects.cpp:3389-3393):
-        # PreventionType must be SILENCE (1); a generic cast needs a cast time and
-        # SPELL_INTERRUPT_FLAG_DAMAGE (0x02); a channel needs CHANNEL_FLAG_INTERRUPT (0x04).
-        problems = []
-        for map_id, boss, spell in self.interrupt_rows():
-            where = "map %s boss %s spell %s" % (map_id, boss, spell)
-            info = self.spells.get(spell)
-            if info is None:
-                problems.append("%s: no spell_template row" % where)
-            elif info["preventionType"] != 1:
-                problems.append("%s: preventionType %s is not SILENCE (1); the kick cannot stop it"
-                                % (where, info["preventionType"]))
-            elif info["attributesEx"] & 0x44:
-                if not info["channelInterruptFlags"] & 0x4:
-                    problems.append("%s: channeled (attributesEx 0x%x) but channelInterruptFlags 0x%x lacks 0x4"
-                                    % (where, info["attributesEx"], info["channelInterruptFlags"]))
-            elif info["castingTimeIndex"] <= 1:
-                problems.append("%s: castingTimeIndex %s, the cast is instant" % (where, info["castingTimeIndex"]))
-            elif not info["interruptFlags"] & 0x2:
-                problems.append("%s: interruptFlags 0x%x lacks SPELL_INTERRUPT_FLAG_DAMAGE 0x2"
-                                % (where, info["interruptFlags"]))
-        self.assertEqual([], problems, "the core cannot interrupt these rows:\n" + "\n".join(problems))
+        insert, = [s for s in statements("2026_11_29_00_*five_mans.sql") if INSERT.match(s)]
+        deletes = [s for s in statements("*five_mans_instant.sql") if DELETE_LINE.match(s)]
+        defaults = dict(INSERT_COLUMNS, burn_order="")
+        columns = ", ".join("`%s` DEFAULT %r" % item for item in defaults.items())
+        edits = {"priority": 1, "param": 20, "burn_order": "1,2", "bot_aura": 5, "tactic_mode": "all", "window_s": 3,
+                 "cycle_spell": 5, "cycle_s": 4, "spot_x": 1, "spot_y": 1, "spot_z": 1, "healers": 1,
+                 "comment": "my own note"}
+        for column, value in [(None, None)] + list(edits.items()):
+            database = sqlite3.connect(":memory:")
+            self.addCleanup(database.close)
+            database.execute("CREATE TABLE ai_boss_tactic (%s)" % columns)
+            database.execute(insert)
+            if column:
+                database.execute("UPDATE ai_boss_tactic SET `%s` = ? WHERE spell_id IN (6432, 11969)" % column,
+                                 (value,))
+            for delete in deletes:
+                database.execute(delete)
+            left = database.execute("SELECT COUNT(*) FROM ai_boss_tactic WHERE spell_id IN (6432, 11969)").fetchone()
+            self.assertEqual(2 if column else 0, left[0], column)
 
-    def test_aura_tactic_spells_exist(self):
-        # Every spell a new-kind row names exists in spell_template: a dispel_priority aura, a freeze/flee aura, the
-        # aura a dps_hold_after row triggers on, a swap_on_aura stack source or a kill_first target's spell id (0 for
-        # the target rows).
-        aura_kinds = ("dispel_priority", "freeze_on_aura", "flee_on_aura", "dps_hold_after", "swap_on_aura")
-        problems = []
-        for row in effective_rows():
-            if row[3] not in aura_kinds or not int(row[5]):
-                continue
-            if int(row[5]) not in self.spells:
-                problems.append("map %s boss %s kind %s spell %s has no spell_template row"
-                                % (row[1], row[2], row[3], row[5]))
-        self.assertEqual([], problems, "aura tactic spells the core does not know:\n" + "\n".join(problems))
+    def test_five_man_instant_delete_keeps_a_value_close_to_the_shipped_one(self):
+        def statements(pattern):
+            path, = glob.glob(os.path.join(ROOT, "forever/sql/world", pattern))
+            with open(path, encoding="utf-8") as handle:
+                return [statement.strip() for statement in _sql_statements(handle.read())]
 
-    def test_dispel_priority_auras_are_curable(self):
-        # Only the four friendly dispel types exist in 1.12 (magic, curse, disease, poison); a row on an aura with
-        # dispel 0 is a no-op (Corrupted Blood 24328, Brain Wash 24261 are the classic traps).
-        problems = []
-        for row in effective_rows():
-            if row[3] != "dispel_priority":
-                continue
-            info = self.spells.get(int(row[5]))
-            if info is None:
-                problems.append("map %s boss %s aura %s: no spell_template row" % (row[1], row[2], row[5]))
-            elif info["dispel"] not in (1, 2, 3, 4):
-                problems.append("map %s boss %s aura %s: dispel %s is not curable"
-                                % (row[1], row[2], row[5], info["dispel"]))
-        self.assertEqual([], problems, "dispel_priority rows a cure cannot take:\n" + "\n".join(problems))
+        insert, = [s for s in statements("2026_11_29_00_*five_mans.sql") if INSERT.match(s)]
+        deletes = [s for s in statements("*five_mans_instant.sql") if DELETE_LINE.match(s)]
+        columns = ", ".join("`%s` DEFAULT %r" % item for item in dict(INSERT_COLUMNS, burn_order="").items())
+        for column, value in (("param", 12.004), ("window_s", 7.004), ("cycle_s", 0.004), ("spot_x", 0.004),
+                              ("spot_y", -0.004), ("spot_z", 0.004)):
+            database = sqlite3.connect(":memory:")
+            self.addCleanup(database.close)
+            database.execute("CREATE TABLE ai_boss_tactic (%s)" % columns)
+            database.execute(insert)
+            database.execute("UPDATE ai_boss_tactic SET `%s` = ? WHERE spell_id IN (6432, 11969)" % column, (value,))
+            for delete in deletes:
+                self.assertIsNotNone(DELETE.match(" ".join(delete.split())), delete)
+                database.execute(delete)
+            left = database.execute("SELECT COUNT(*) FROM ai_boss_tactic WHERE spell_id IN (6432, 11969)").fetchone()
+            self.assertEqual(2, left[0], column)
 
-    def test_dps_hold_triggers_are_observable(self):
-        # The hold's spell trigger is a cast slot or an aura on the subject, so a keyed spell must be a cast (cast
-        # index > 1) or an aura applied to the caster; an instant, aura-less spell is invisible to polling and the row
-        # must use `blink` or `until_tank` instead.
-        problems = []
-        for row in effective_rows():
-            if row[3] not in ("dps_hold_after", "taunt_after_cast") or not int(row[5]):
-                continue
-            if row[12] in ("blink", "until_tank"):
-                continue
-            info = self.spells.get(int(row[5]))
-            where = "map %s boss %s kind %s spell %s" % (row[1], row[2], row[3], row[5])
-            if info is None:
-                problems.append("%s: no spell_template row" % where)
-                continue
-            self_aura = any(
-                info.get("effectApplyAuraName%d" % index) and info.get("effectImplicitTargetA%d" % index) == 1
-                for index in (1, 2, 3))
-            if info["castingTimeIndex"] <= 1 and not self_aura:
-                problems.append("%s: castingTimeIndex %s and no self aura; use blink or until_tank"
-                                % (where, info["castingTimeIndex"]))
-        self.assertEqual([], problems, "dps_hold_after rows the trigger cannot see:\n" + "\n".join(problems))
+    def test_five_man_avoid_spells_have_a_cast_time(self):
+        path = gen_boss_cast_facts.OUTPUT
+        if not path.is_file():
+            self.skipTest("missing cast facts, run tools/gen_boss_cast_facts.py with the pinned dashboard export "
+                          "(set FOREVER_CORE if the pinned checkout is outside the default paths)")
+        facts = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(gen_boss_cast_facts.PIN_FILE.read_text(encoding="utf-8").strip(), facts["core"])
+        spells = {str(row["spell_id"]) for row in self.rows if row["kind"] == "avoid_cast"}
+        for spell in sorted(spells):
+            self.assertIn(spell, facts["cast_ms"])
+            self.assertGreater(facts["cast_ms"][spell], 0, spell)
 
-    def test_avoid_cast_spells_are_casts(self):
-        # The avoid_cast scan reads the caster's current generic spell and its channel, so a row is good when the
-        # spell is a cast (a cast time) or a channel (attributesEx 0x44): an instant spell never stays in either slot
-        # long enough to be seen.
-        rows = sorted((int(row[1]), int(row[2]), int(row[5])) for row in effective_rows() if row[3] == "avoid_cast")
-        problems = []
-        for map_id, boss, spell in rows:
-            info = self.spells.get(spell)
-            if info is None:
-                problems.append("map %s boss %s spell %s: no spell_template row" % (map_id, boss, spell))
-            elif info["castingTimeIndex"] <= 1 and not info["attributesEx"] & 0x44:
-                problems.append("map %s boss %s spell %s: castingTimeIndex %s and attributesEx 0x%x, neither a cast "
-                                "nor a channel" % (map_id, boss, spell, info["castingTimeIndex"], info["attributesEx"]))
-        self.assertEqual([], problems, "avoid_cast rows the scan cannot see:\n" + "\n".join(problems))
+    def test_cast_fact_extract_keeps_only_requested_loaded_spells(self):
+        source = {"spells": [{"id": 101, "cast_ms": 1500}, {"id": 102}, {"id": 103, "cast_ms": 0}]}
+        self.assertEqual({"core": "test-pin", "cast_ms": {101: 1500, 103: 0}},
+                         gen_boss_cast_facts.extract(source, {101, 103}, "test-pin"))
+        with self.assertRaisesRegex(ValueError, "no loaded spell facts"):
+            gen_boss_cast_facts.extract(source, {102}, "test-pin")
 
-    def test_seek_aura_rows_name_a_source_cloud(self):
-        # A seek_aura row's aura has to come out of the source's death: the trigger spell of an effect-27 persistent
-        # area aura cast by one of the target's EventAI death scripts (the Son of Hakkar 11357's event 1135701 runs
-        # script 1135701, which casts 24320, effect 27, trigger 24321). The 24320 branch of SpellEffects is dead code,
-        # so this EventAI path is the only source of the cloud.
-        events = _read_core_table(CORE, "tw_world_creature_ai_events.sql", "creature_ai_events",
-                                  ("id", "creature_id", "event_type", "action1_script", "action2_script",
-                                   "action3_script"))
-        scripts = _read_core_table(CORE, "tw_world_creature_ai_scripts.sql", "creature_ai_scripts",
-                                   ("id", "command", "datalong"))
-        problems = []
-        for row in effective_rows():
-            if row[3] != "seek_aura":
-                continue
-            where = "map %s boss %s source %s aura %s" % (row[1], row[2], row[4], row[5])
-            script_ids = set()
-            for event in events:
-                if event.get("creature_id") != int(row[4]) or event.get("event_type") != 6:
-                    continue
-                for index in (1, 2, 3):
-                    if event.get("action%d_script" % index):
-                        script_ids.add(event["action%d_script" % index])
-            found = False
-            for script in scripts:
-                if script.get("id") not in script_ids or script.get("command") != 15:
-                    continue
-                info = self.spells.get(script.get("datalong"))
-                if not info:
-                    continue
-                for index in (1, 2, 3):
-                    if (info.get("effect%d" % index) == 27 and
-                            info.get("effectTriggerSpell%d" % index) == int(row[5])):
-                        found = True
-                        break
-            if not found:
-                problems.append("%s: no death script of the source casts an effect-27 spell triggering the aura"
-                                % where)
-        self.assertEqual([], problems, "seek_aura rows the source cannot produce:\n" + "\n".join(problems))
+    def test_five_man_boss_entries_exist(self):
+        maps = {36: "deadmines", 70: "uldaman", 209: "zulfarrak", 289: "scholomance", 329: "stratholme"}
+        with open(os.path.join(ROOT, "forever/data/waterys/dungeons.csv"), newline="", encoding="utf-8") as handle:
+            entries = {(r["dungeon"], int(r["forever_entry"])) for r in csv.DictReader(handle)
+                       if r["kind"] == "boss" and r["forever_entry"].isdigit()}
+        self.assertEqual(set(maps), {row["map"] for row in self.rows})
+        missing = {(maps[r["map"]], r["boss_entry"]) for r in self.rows} - entries
+        self.assertEqual(set(), missing)
 
-    def test_new_kind_spells_exist(self):
-        # The seek_aura clock's spell is a core spell, and the pull gate's stake spell carries more than one stack: a
-        # single-stack aura could never sit above the band a row allows.
-        problems = []
-        for row in effective_rows():
-            where = "map %s boss %s kind %s" % (row[1], row[2], row[3])
-            if row[3] == "seek_aura" and row[14] not in self.spells:
-                problems.append("%s: cycle_spell %s has no spell_template row" % (where, row[14]))
-            if row[3] == "pull_gate":
-                info = self.spells.get(int(row[5]))
-                if info is None:
-                    problems.append("%s: spell %s has no spell_template row" % (where, row[5]))
-                elif info["stackAmount"] <= 1:
-                    problems.append("%s: spell %s has stackAmount %s, so the gate could never bind"
-                                    % (where, row[5], info["stackAmount"]))
-        self.assertEqual([], problems, "new kind spells the core does not answer:\n" + "\n".join(problems))
-
-    def test_boss_and_target_entries_exist(self):
-        for row in effective_rows():
-            where = "map %s boss %s kind %s" % (row[1], row[2], row[3])
-            self.assertIn(int(row[2]), self.templates, "%s: boss_entry has no creature_template row" % where)
-            if int(row[4]) and row[3] != "use_object":
-                self.assertIn(int(row[4]), self.templates, "%s: target_entry %s has no creature_template row" % (where, row[4]))
-
-    def test_bosses_spawn_on_their_map(self):
-        for row in effective_rows():
-            map_id, boss = int(row[1]), int(row[2])
-            if boss in self.SUMMONED or boss in self.CORE_UPDATE_ENTRIES:
-                continue
-            self.assertIn((map_id, boss), self.spawns,
-                          "map %s boss %s has no creature row with its entry on that map (and no SUMMONED reason)" % (map_id, boss))
-    def test_cindarion_spawns_on_map_249(self):
-        # Cindarion 50143 has no SUMMONED entry, so test_bosses_spawn_on_their_map requires a
-        # (249, 50143) row in the base creature dump: the core ships it in a database update instead,
-        # so this test parses that update and proves the spawn row itself.
-        path = os.path.join(CORE, "sql", "database_updates", "world", "20261108142635_world.sql")
-        self.assertTrue(os.path.isfile(path), "Cindarion's spawn update is gone: %s" % path)
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            update_text = handle.read()
-        base_path = os.path.join(CORE, "sql", "base", "tw_world_creature.sql")
-        with open(base_path, encoding="utf-8", errors="replace") as handle:
-            base_text = handle.read()
-        fields = _create_table_fields(base_text, "creature", base_path)
-        rows = _apply_dump(update_text, "creature", fields, ("guid", "id", "map"))
-        self.assertIn({"guid": 473281, "id": 50143, "map": 249}, rows,
-                      "no creature row with entry 50143 on map 249 (guid 473281) in %s" % path)
-
-    def test_core_update_entries_are_pinned(self):
-        # The CORE_UPDATE_ENTRIES waiver cannot go stale: every named file exists under TORTOISE_CORE and
-        # contains the entry.
-        for entry, reason in self.CORE_UPDATE_ENTRIES.items():
-            files = [token for token in reason.split() if token.startswith("sql/")]
-            self.assertTrue(files, "entry %s: no file in %r" % (entry, reason))
-            for name in files:
-                path = os.path.join(CORE, name.rstrip(",;"))
-                self.assertTrue(os.path.isfile(path), "entry %s: %s is gone" % (entry, path))
-                with open(path, encoding="utf-8", errors="replace") as handle:
-                    self.assertIn(str(entry), handle.read(), "entry %s: %s no longer names it" % (entry, path))
-
-    def test_spell_table_updates_do_not_touch_the_rule(self):
-        self.assertEqual(
-            [],
-            self.rule_updates,
-            "database_updates/world UPDATEs spell_template columns the interrupt rule reads; extend the reader",
-        )
+    def test_five_man_cast_spells_exist(self):
+        areas = {
+            36: "The Deadmines", 70: "Uldaman", 209: "Zul'Farrak",
+            289: "Scholomance", 329: "Stratholme (Live and Undead)",
+        }
+        with open(os.path.join(ROOT, "forever/data/waterys/tactic-spells.csv"), newline="", encoding="utf-8") as handle:
+            spells = {(r["raid_or_dungeon"], int(r["spell_id"])) for r in csv.DictReader(handle)
+                      if r["exists"] == "yes"}
+        casts = [row for row in self.rows if row["kind"] in ("interrupt", "avoid_cast")]
+        self.assertEqual(set(areas), {row["map"] for row in casts})
+        for row in casts:
+            spell = (areas[row["map"]], row["spell_id"])
+            self.assertTrue(spell in spells, "No exported spell for %s" % (spell,))
 
 
 if __name__ == "__main__":

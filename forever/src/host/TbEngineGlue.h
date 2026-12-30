@@ -69,7 +69,7 @@ inline ObjectGuid GuidReadCompat(std::istream& in)
 inline bool WorldBoolConfigCompat(WorldBoolConfigs index) { return sWorld->getBoolConfig(index); }
 
 // The highest level a character can reach. T `DEFAULT_MAX_LEVEL` is the compile-time 60 (SharedDefines.h); F has no such
-// constant (the level cap is the setting MaxPlayerLevel, CONFIG_MAX_PLAYER_LEVEL, World.h:288).
+// constant (the level cap is the setting MaxPlayerLevel, CONFIG_MAX_PLAYER_LEVEL, World.h:315).
 inline uint32 MaxLevelCompat() { return sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL); }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -79,7 +79,7 @@ inline uint32 MaxLevelCompat() { return sWorld->getIntConfig(CONFIG_MAX_PLAYER_L
 inline uint32 ZoneIdCompat(WorldObject const* wo) { return wo->GetZoneId(); }
 
 // Whether the player is waiting in a battleground queue. T `Player::InBattleGroundQueue()`, F `InBattlegroundQueue(ignoreArena)`
-// (Player.h:2719); arenas do not exist on the Turtle core, so the default (arenas count too) is the same question.
+// (Player.h:2732); arenas do not exist on the Turtle core, so the default (arenas count too) is the same question.
 inline bool InBattleGroundQueueCompat(Player const* player) { return player->InBattlegroundQueue(); }
 
 // Whether the guid waits in a dungeon finder queue. T `sLFGMgr.IsPlayerInQueue`; F asks the finder for the state (LFGMgr.h:355),
@@ -95,7 +95,7 @@ inline bool HasSpellCategoryCooldownCompat(Player const* player, uint32 category
 
 // Turn a unit to an angle now and tell the clients. T sets the orientation and sends a movement heartbeat
 // (`Unit::SendHeartBeat`); F has no such call (the heartbeat belongs to the movement generators) and turns a unit with a facing
-// spline, `SetFacingTo(ori, force)` (Unit.h:1218), which sets the orientation at its end and tells the clients itself.
+// spline, `SetFacingTo(ori, force)` (Unit.h:1240), which sets the orientation at its end and tells the clients itself.
 inline void SetOrientationAndSendCompat(Unit* unit, float angle) { unit->SetFacingTo(angle, true); }
 
 // The unit a chase or follow movement generator is going after (nullptr when the current generator is neither). T moved the
@@ -106,7 +106,7 @@ Unit* TargetedMovementTargetCompat(Unit* unit);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Auras, for the action log's dump of what a bot carries. T keeps a map of aura holders by spell id and 64 visible slots
-// as unit fields; F keeps the applied auras in a multimap by spell id (Unit.h:1335) and the visible ones in a set ordered by slot.
+// as unit fields; F keeps the applied auras in a multimap by spell id (Unit.h:1357) and the visible ones in a set ordered by slot.
 // ---------------------------------------------------------------------------------------------------------------
 inline std::vector<uint32> AuraSpellIdsCompat(Unit const* unit)
 {
@@ -126,7 +126,7 @@ inline std::vector<std::pair<uint32, uint32>> VisibleAuraSlotsCompat(Unit const*
 // ---------------------------------------------------------------------------------------------------------------
 // Item classes. The AhBot tables (PlayerbotAIConfig.h:217, runtime/policy/ah/AhBotItemPoolPolicy.h:46) hold the 16 classes of the
 // 1.12 data and every reader tests `itemClass >= kAhBotMaxItemClass` first. T `MAX_ITEM_CLASS` is that 16
-// (Objects/ItemPrototype.h:164); F's MAX_ITEM_CLASS is 21 (ItemTemplate.h:497, the later classes too), so the legacy count
+// (Objects/ItemPrototype.h:164); F's MAX_ITEM_CLASS is 21 (ItemTemplate.h:501, the later classes too), so the legacy count
 // is spelled out: an item of a class from 16 up is not priced, as the guard in the readers says.
 // ---------------------------------------------------------------------------------------------------------------
 inline constexpr uint32 LegacyItemClassCountCompat = 16;
@@ -172,12 +172,12 @@ inline ReputationRank const* ForcedReputationRankCompat(Player const* player, Fa
 }
 
 // Flags of a unit and a player. T `HasFlag(UNIT_FIELD_FLAGS, mask)` / `HasFlag(PLAYER_FLAGS, mask)` on the object's update fields,
-// F `HasUnitFlag` / `HasPlayerFlag` on the update data (Unit.h:872, Player.h:3049). Same bits by name.
+// F `HasUnitFlag` / `HasPlayerFlag` on the update data (Unit.h:884, Player.h:3064). Same bits by name.
 inline bool IsPlayerControlledCompat(Unit const* unit) { return unit->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED); }
 inline bool IsContestedPvpCompat(Player const* player) { return player->HasPlayerFlag(PLAYER_FLAGS_CONTESTED_PVP); }
 
 // The faction a game object template carries. T `GameObjectInfo::faction`, F keeps it in the template's addon row
-// (ObjectMgr.h:1116), 0 when there is none.
+// (ObjectMgr.h:1119), 0 when there is none.
 inline uint32 GameObjectFactionCompat(GameObjectTemplate const* tpl)
 {
     GameObjectTemplateAddon const* addon = sObjectMgr->GetGameObjectTemplateAddon(tpl->entry);
@@ -215,18 +215,18 @@ inline uint32 RaceIdCompat(ChrRacesEntry const* race) { return race->ID; }
 // A skill line's name. T SkillLineEntry::name[locale], F DisplayName[locale] (DB2Structure.h:3696).
 inline char const* SkillNameCompat(SkillLineEntry const* skill, int locale) { return skill->DisplayName[LocaleConstant(locale)]; }
 // A player's skill numbers. T GetSkillValuePure / GetSkillMaxPure / GetSkillBonusPermanent / GetSkillBonusTemporary, F
-// GetPureSkillValue / GetPureMaxSkillValue / GetSkillPermBonusValue / GetSkillTempBonusValue (Player.h:2477-2482).
+// GetPureSkillValue / GetPureMaxSkillValue / GetSkillPermBonusValue / GetSkillTempBonusValue (Player.h:2490-2495).
 inline uint32 SkillValuePureCompat(Player const* player, uint32 skill) { return player->GetPureSkillValue(skill); }
 inline uint32 SkillMaxPureCompat(Player const* player, uint32 skill) { return player->GetPureMaxSkillValue(skill); }
 inline int32 SkillBonusPermanentCompat(Player const* player, uint32 skill) { return player->GetSkillPermBonusValue(skill); }
 inline int32 SkillBonusTemporaryCompat(Player const* player, uint32 skill) { return player->GetSkillTempBonusValue(skill); }
 
-// A text of the server's string table by id and locale index. T `sObjectMgr.GetMangosString`, F `GetTrinityString` (ObjectMgr.h:1594).
+// A text of the server's string table by id and locale index. T `sObjectMgr.GetMangosString`, F `GetTrinityString` (ObjectMgr.h:1597).
 // Both tables are the core's own: the ids are the shared names of Language.h (LANG_REP_*), the words each core's own.
 inline char const* MangosStringCompat(uint32 id, int locale) { return sObjectMgr->GetTrinityString(id, LocaleConstant(locale)); }
 
 // Whether a string holds digits only (empty counts). T shared/Util.h:358 takes a std::string, F's isNumeric takes a C string
-// (Util.h:217); same loop.
+// (Util.h:219); same loop.
 inline bool IsNumericCompat(std::string const& text) { return isNumeric(text.c_str()); }
 
 // A quest's title in a locale index (locale < 0: the base text, as the bot passes when no locale is wanted), then the quest level
@@ -244,7 +244,7 @@ inline std::string QuestTitleCompat(Quest const* quest, int locale)
 inline int32 QuestLevelCompat(Quest const* quest) { return quest->GetClassicQuestLevel(); }
 
 // An item's name in a locale index, `fallback` when there is no localised text. T the `ItemLocale` row of the item, F
-// `ItemTemplate::GetName(locale)` (ItemTemplate.h:905).
+// `ItemTemplate::GetName(locale)` (ItemTemplate.h:909).
 inline std::string ItemLocalizedNameCompat(uint32 itemId, int locale, std::string const& fallback)
 {
     if (locale >= 0)
@@ -288,7 +288,7 @@ inline std::string MapNameOrEmptyCompat(MapEntry const* map)
 
 // ---- Spawn data -----------------------------------------------------------------------------------------------
 // Creature and game object spawn records by their database id, and the walk over all of them. T ObjectMgr::DoCreatureData /
-// DoGOData stop when the worker answers true (ObjectMgr.h:1116-1122); the pair type is the shim's (key = spawn id).
+// DoGOData stop when the worker answers true (ObjectMgr.h:1119-1125); the pair type is the shim's (key = spawn id).
 // The id here is a DATABASE spawn id, never a guid counter.
 template <class Worker>
 inline void DoCreatureDataCompat(Worker& worker)
@@ -308,8 +308,8 @@ inline void DoGameObjectDataCompat(Worker& worker)
 inline GameObject* GetGameObjectBySpawnIdCompat(Map* map, uint32 /*entry*/, uint64 spawnId) { return map->GetGameObjectBySpawnId(spawnId); }
 // The guid a creature spawn record stands for, built the way the core builds it for that spawn: a world-object guid of the
 // spawn's map, its template entry and its database spawn id as the counter (`ObjectGuid::Create<HighGuid::Creature>`,
-// ObjectGuid.h:405; the same value is the dbtable guid of Creature.cpp:810). The counter is the key of
-// GetAllCreatureData(), so GetCreatureData(GetCounter()) reads this record back (ObjectMgr.h:1504). It names the SPAWN,
+// ObjectGuid.h:405; the same value is the dbtable guid of Creature.cpp:813). The counter is the key of
+// GetAllCreatureData(), so GetCreatureData(GetCounter()) reads this record back (ObjectMgr.h:1507). It names the SPAWN,
 // not the live object: a loaded creature gets its own map-generated low guid, so this is not a live-object lookup key.
 template <class DataPair>
 inline ObjectGuid GuidOfCreatureDataCompat(DataPair const* dataPair)
@@ -329,7 +329,7 @@ inline bool CreatureIsGuardFlagCompat(CreatureTemplate const* info) { return (in
 // target" spawn (T NO_TARGET 0x20000; F's 0x20000 is NO_CRIT and it has no flag for an untargetable creature).
 inline bool CreatureNeverAggrosCompat(CreatureTemplate const* info) { return (info->flags_extra & CREATURE_FLAG_EXTRA_TRIGGER) != 0; }
 // Whether the template is more than a normal creature (elite, rare elite, boss, rare). T `rank > CREATURE_ELITE_NORMAL`, F the
-// classification (SharedDefines.h:5181): Elite, RareElite, Obsolete (T's world boss, 3) and Rare count; Trivial and MinusMob (5, 6) are
+// classification (SharedDefines.h:5182): Elite, RareElite, Obsolete (T's world boss, 3) and Rare count; Trivial and MinusMob (5, 6) are
 // below normal and do not. R4M: a template whose DIFFICULTY_NONE row carries the boss type flag counts too, which is the fact
 // `CreatureRankCompat` (V, common) calls a world boss on F, so "above normal" and "world boss" cannot disagree about one creature.
 inline bool CreatureIsAboveNormalCompat(CreatureTemplate const* info)
@@ -362,7 +362,7 @@ bool VmapObjectHitPosCompat(uint32 mapId, float x1, float y1, float z1, float x2
 // Whether the vmap tile loaded (or already was). T `loadMap(dataPath, map, x, y)` is a bool, F's returns LoadResult (VMapManager.h:147).
 bool VmapLoadTileCompat(char const* dataPath, uint32 mapId, int x, int y);
 // Whether the navmesh of a map is loaded. T `MMapManager::GetNavMesh(map) != nullptr` (one mesh per map), F per instance id
-// (MMapManager.h:72); the callers pass 0 for the continents and the instance id for the rest.
+// (MMapManager.h:81); the callers pass 0 for the continents and the instance id for the rest.
 bool NavMeshLoadedCompat(uint32 mapId, uint32 instanceId);
 // Load one navmesh tile. T `loadMap(map, x, y)`, F `loadMap(basePath, map, instanceId, x, y)` returning LoadResult; loaded or already loaded is true.
 bool NavMeshLoadTileCompat(uint32 mapId, uint32 instanceId, int x, int y);

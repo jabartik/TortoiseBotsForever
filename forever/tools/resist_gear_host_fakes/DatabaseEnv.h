@@ -59,6 +59,15 @@ private:
 
 using QueryResult = std::shared_ptr<ResultSet>;
 
+// The core's QueryCallback (Database/QueryCallback.h) as far as the module's TbCharStore::QueryAsync names it: the fake
+// never runs a queued read, so the callback is dropped (#1314).
+class QueryCallback
+{
+public:
+    template <typename F>
+    QueryCallback&& WithCallback(F&&) { return std::move(*this); }
+};
+
 struct HoldRow
 {
     uint64 guid = 0;
@@ -92,6 +101,7 @@ public:
     std::vector<HoldRow> rows;
     int availableColumns = 7;   // how many of the hold's columns information_schema reports (0 = no table, 5/6 = an old shape)
     bool failWrites = false;    // a statement or a transaction that is dropped instead of landing
+    bool failScan = false;
     int selects = 0;            // every query
     int probes = 0;             // the information_schema existence/column probes
     int holdReads = 0;          // the hold table's own SELECTs
@@ -116,9 +126,22 @@ public:
             }
             return MakeResult({ { Num(std::min<uint64>(uint64(availableColumns), requested)) } });
         }
+        if (sql.rfind("SELECT COUNT(*) FROM `tortoise_bots_resist_hold`", 0) == 0)
+        {
+            if (sql.find("WHERE") == std::string::npos)
+                return failScan ? nullptr : MakeResult({ { Num(rows.size()) } });
+            uint64 const guid = FilterGuid(sql);
+            auto const count = std::count_if(rows.begin(), rows.end(), [guid](HoldRow const& row)
+            {
+                return row.guid == guid;
+            });
+            return MakeResult({ { Num(count) } });
+        }
         if (sql.rfind("SELECT `guid`, `slot`, `school`, `boss_entry`, `own_guid`, `resist_guid`, `releasing` FROM `tortoise_bots_resist_hold`", 0) == 0)
         {
             ++holdReads;
+            if (failScan)
+                return nullptr;
             std::vector<HoldRow> sorted = rows;
             std::sort(sorted.begin(), sorted.end(), [](HoldRow const& a, HoldRow const& b)
             {
@@ -148,6 +171,7 @@ public:
 
     // The real worker queues it; the fake applies it at once, which is what the queue does by the next read.
     void Execute(char const* text) { DirectExecute(text); }
+    QueryCallback AsyncQuery(char const*) { return QueryCallback(); }
 
     void DirectExecute(char const* text)
     {

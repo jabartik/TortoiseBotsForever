@@ -2,6 +2,7 @@
 #include "playerbot/PlayerbotAI.h"
 #include "MovementActions.h"
 #include "GenericActions.h"
+#include "playerbot/policy/combat/WaitStepPolicy.h"
 
 namespace ai
 {
@@ -12,8 +13,10 @@ namespace ai
        virtual bool Execute(Event& event) override;
 
    private:
-       const WorldPosition GetBestPoint(Unit* target, float minDistance, float maxDistance) const;
+       bool GetBestPoint(Unit* target, Unit* enemy, float minDistance, float maxDistance, WorldPosition& out) const;
        bool IsEnemyClose(const WorldPosition& point, const std::list<ObjectGuid>& enemies) const;
        virtual bool isUsefulWhenStunned() override { return true; }
+
+       uint32 lastSearchMs = 0;
    };
 }

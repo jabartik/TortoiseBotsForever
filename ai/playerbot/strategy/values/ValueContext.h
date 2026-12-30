@@ -316,10 +316,12 @@ namespace ai
             creators["force item usage"] = [](PlayerbotAI* ai) { return new ForceItemUsageValue(ai); };
             creators["speed"] = [](PlayerbotAI* ai) { return new SpeedValue(ai); };
             creators["last said"] = [](PlayerbotAI* ai) { return new LastSaidValue(ai); };
+            creators["ammo warning"] = [](PlayerbotAI* ai) { return new AmmoWarningValue(ai); };
             creators["last emote"] = [](PlayerbotAI* ai) { return new LastEmoteValue(ai); };
 
             creators["aoe count"] = [](PlayerbotAI* ai) { return new AoeCountValue(ai); };
             creators["aoe position"] = [](PlayerbotAI* ai) { return new AoePositionValue(ai); };
+            creators["tank area pack"] = [](PlayerbotAI* ai) { return new TankAreaPackValue(ai); };
             creators["outfit list"] = [](PlayerbotAI* ai) { return new OutfitListValue(ai); };
 
             creators["random bot update"] = [](PlayerbotAI* ai) { return new RandomBotUpdateValue(ai); };
@@ -341,6 +343,7 @@ namespace ai
             creators["unreachable targets"] = [](PlayerbotAI* ai) { return new UnreachableTargetsValue(ai); };
             creators["unreachable entries"] = [](PlayerbotAI* ai) { return new UnreachableEntriesValue(ai); };
             creators["keepout set aside"] = [](PlayerbotAI* ai) { return new KeepoutSetAsideValue(ai); };
+            creators["buff walk notes"] = [](PlayerbotAI* ai) { return new BuffWalkNotesValue(ai); };
             creators["runners let go"] = [](PlayerbotAI* ai) { return new RunnersLetGoValue(ai); };
             creators["next rpg action"] = [](PlayerbotAI* ai) { return new NextRpgActionValue(ai); };
             creators["talk target"] = [](PlayerbotAI* ai) { return new TalkTargetValue(ai); };
@@ -510,6 +513,7 @@ namespace ai
             creators["travel target ready"] = [](PlayerbotAI* ai) { return new TravelTargetReadyValue(ai); };
             creators["travel target active"] = [](PlayerbotAI* ai) { return new TravelTargetActiveValue(ai); };
             creators["travel target traveling"] = [](PlayerbotAI* ai) { return new TravelTargetTravelingValue(ai); };
+            creators["riding lift"] = [](PlayerbotAI* ai) { return new RidingLiftValue(ai); };
             creators["travel target working"] = [](PlayerbotAI* ai) { return new TravelTargetWorkingValue(ai); };
 
             creators["future travel destinations"] = [](PlayerbotAI* ai) { return new FutureTravelDestinationsValue(ai); };

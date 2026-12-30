@@ -1,6 +1,7 @@
 // The login scatter of a fresh pool bot and the scheduler's one-time correction of a misplaced pool bot: the
 // level-fitting point pick and the teleport. Rules and marker are in runtime/PoolSpawnPolicy.h and
 // host/pool/TbPoolSpawn.cpp.
+#include "host/TbLiveKeys.h"
 #include "host/TbCoreGlue.h"
 #include "host/pool/TbPoolScatter.h"
 
@@ -11,6 +12,7 @@
 #include "host/pool/TbPoolLineageStore.h"
 #include "host/pool/TbPoolSpawn.h"
 
+#include "Config.h"
 #include "Log.h"
 #include "Map.h"
 #include "Player.h"
@@ -49,6 +51,11 @@ constexpr float kPointSlackZ = 2.0f;
 // A missed scatter is retried at this rate; the misplaced-zone sweep reads every bot this often.
 constexpr std::int64_t kScatterRetryDelayMs = 60 * 1000;
 constexpr std::int64_t kMisplacedCheckIntervalMs = 60 * 1000;
+
+std::uint32_t ScatterMinLevel()
+{
+    return tbhost::livekeys::Get().scatterMinLevel;
+}
 
 std::int64_t NowMs()
 {
@@ -270,7 +277,7 @@ bool AttemptScatter(Player* bot, bool fresh, std::int64_t now)
     bool const headless = bot->GetSession() != nullptr && bot->GetSession()->IsBot();
     if (!ScatterFreshPoolBotAllowed(true, headless, pool, hasMaster, lineageAlt, bot->GetGroup() != nullptr,
             pinned, bot->IsAlive(), bot->IsInWorld(), bot->IsBeingTeleported(),
-            sPlayerbotAIConfig.enableRandomTeleports, bot->GetLevel())
+            sPlayerbotAIConfig.enableRandomTeleports, bot->GetLevel(), ScatterMinLevel())
         || bot->IsInCombat())
         return false;
 
@@ -287,7 +294,7 @@ bool AttemptScatter(Player* bot, bool fresh, std::int64_t now)
 
 void ScatterFreshBot(Player* bot)
 {
-    if (!bot)
+    if (!bot || !pool::lineage::store::Ready())
         return;
 
     std::uint32_t const key = static_cast<uint32>(bot->GetGUID().GetCounter());
@@ -310,12 +317,12 @@ void ScatterFreshBot(Player* bot)
 
 bool ScatterSweepBot(Player* bot)
 {
-    if (!bot || !sPlayerbotAIConfig.enableRandomTeleports)
+    if (!bot || !sPlayerbotAIConfig.enableRandomTeleports || !pool::lineage::store::Ready())
         return false;
 
     std::uint32_t const key = static_cast<uint32>(bot->GetGUID().GetCounter());
     State& state = Store();
-    if (state.settled.count(key) || ClaimLifecycle::Instance().IsClaimed(key))
+    if (state.settled.count(key) || ClaimLifecycle::Instance().MayBeClaimed(key))
         return false;
     std::int64_t const now = NowMs();
 
@@ -345,7 +352,8 @@ bool ScatterSweepBot(Player* bot)
     std::int32_t zoneLevel = 0;
     if (std::uint32_t const zoneId = bot->GetZoneId())
         sTravelMgr.TryGetValidatedAreaLevel(zoneId, zoneLevel);
-    bool const misplaced = PoolBotZoneMisplaced(zoneLevel, bot->GetLevel(), ai::WorldPosition(bot).isOverworld());
+    bool const misplaced = PoolBotZoneMisplaced(zoneLevel, bot->GetLevel(), ai::WorldPosition(bot).isOverworld(),
+        ScatterMinLevel());
     if (!misplaced)
         return false;
 

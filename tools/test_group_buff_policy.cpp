@@ -171,6 +171,64 @@ static void TestManaBuffTargets()
     CHECK(BuffTargetFits("mark of the wild", true, 0));
 }
 
+// Fortitude first (class test priest-holy-fort-ooc): out of combat the priest's other upkeep buffs wait while
+// somebody in reach lacks Fortitude and she can cast it now, or is low enough to drink for it first.
+static void TestFortitudeFirst()
+{
+    // the held buffs, and not Fortitude itself, Prayer of Fortitude, a heal or a combat cast
+    CHECK(BuffFollowsFortitude("shadow protection"));
+    CHECK(BuffFollowsFortitude("shadow protection on party"));
+    CHECK(BuffFollowsFortitude("prayer of shadow protection on party"));
+    CHECK(BuffFollowsFortitude("divine spirit"));
+    CHECK(BuffFollowsFortitude("divine spirit on party"));
+    CHECK(BuffFollowsFortitude("prayer of spirit on party"));
+    CHECK(BuffFollowsFortitude("inner fire"));
+    CHECK(!BuffFollowsFortitude("power word: fortitude"));
+    CHECK(!BuffFollowsFortitude("power word: fortitude on party"));
+    CHECK(!BuffFollowsFortitude("prayer of fortitude on party"));
+    CHECK(!BuffFollowsFortitude("renew on party"));
+
+    // inCombat, missingInReach, possible, useful, manaShort, manaPct, drinkStartPct
+    CHECK(HoldBuffForFortitude(false, true, true, true, false, 90, 65));    // it can go out: it goes first
+    CHECK(HoldBuffForFortitude(false, true, false, false, true, 39, 65));   // she drinks for it: keep the mana
+    CHECK(HoldBuffForFortitude(false, true, true, false, false, 60, 65));   // under the mana floor, she drinks
+    CHECK(!HoldBuffForFortitude(false, true, true, false, false, 80, 65));  // no drink would start
+    CHECK(!HoldBuffForFortitude(false, true, false, true, false, 90, 65));  // the core says no: no hold
+    CHECK(!HoldBuffForFortitude(false, true, false, false, false, 39, 65)); // nor when mana is not why
+    CHECK(!HoldBuffForFortitude(false, false, true, true, false, 39, 65));  // the group has it
+    CHECK(!HoldBuffForFortitude(true, true, true, true, false, 90, 65));    // never a fight
+}
+
+// A cast that is refused after the core allowed it must not starve the other buffs.
+static void TestFortitudeHoldEnds()
+{
+    std::int32_t refused = 5;
+    FortitudeHold hold;
+    CHECK(!hold.Update(false, 1000, 0, refused));
+    CHECK(hold.Update(true, 2000, 0, refused));    // begins, older refusals forgotten
+    CHECK(refused == 0);
+    refused = 1;
+    CHECK(hold.Update(true, 6000, 0, refused));
+    refused = 2;
+    CHECK(!hold.Update(true, 7000, 0, refused));   // the second refused cast ends it
+    CHECK(!hold.Update(true, 66000, 0, refused));
+    CHECK(hold.Update(true, 67000, 0, refused));   // asked again 60 s later
+    CHECK(hold.Update(true, 72000, 0, refused));
+    CHECK(!hold.Update(true, 77000, 0, refused));  // 10 s after it began
+    CHECK(!hold.Update(true, 78000, 0, refused));
+
+    // Every landed Fortitude starts the 10 s again, so the round over the group is not cut.
+    FortitudeHold round;
+    CHECK(round.Update(true, 1000, 0, refused));
+    CHECK(round.Update(true, 9000, 8000, refused));
+    CHECK(round.Update(true, 17000, 16000, refused));
+
+    // Not asked for more than 10 s (a drink, a fight): a new hold.
+    FortitudeHold drink;
+    CHECK(drink.Update(true, 1000, 0, refused));
+    CHECK(drink.Update(true, 31000, 0, refused));
+}
+
 int main()
 {
     TestRefreshWindow();
@@ -183,6 +241,8 @@ int main()
     TestUpgradeQuorum();
     TestUpgradeStock();
     TestManaBuffTargets();
+    TestFortitudeFirst();
+    TestFortitudeHoldEnds();
     std::printf("test_group_buff_policy: %d checks passed\n", checks);
     return 0;
 }

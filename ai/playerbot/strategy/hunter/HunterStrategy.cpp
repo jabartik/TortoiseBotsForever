@@ -63,6 +63,10 @@ void HunterStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     ClassStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
+        "hunter close in",
+        NextAction::array(0, new NextAction("hunter close in", ACTION_MOVE - 1.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "switch to ranged",
         NextAction::array(0, new NextAction("switch to ranged", ACTION_INTERRUPT + 3), NULL)));
 
@@ -88,9 +92,7 @@ void HunterStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "disengage on attacker",
         NextAction::array(0, new NextAction("disengage", static_cast<float>(ACTION_HIGH) - 1.0f), NULL)));
 
-    // Pet- or tank-held mob inside the dead zone: one step out per mob
-    // (HunterSwitchPolicy.h), then shots. If the step cannot get the hunter
-    // out, "switch to melee" takes over instead of fleeing again.
+    // A party-held target in the dead zone gets its outward attempts before the fallback.
     triggers.push_back(new TriggerNode(
         "hunter dead zone step out",
         NextAction::array(0, new NextAction("hunter step out", ACTION_MOVE), NULL)));
@@ -167,11 +169,20 @@ void HunterStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
                              new NextAction("mongoose bite", ACTION_NORMAL + 0.5f),
                              new NextAction("wing clip", ACTION_NORMAL), NULL)));
 
+    // Stuck in the shot's dead zone with no step out left: face the tank-held mob in melee reach and swing
+    // without a kit switch or reach walk; Wing Clip a mob that hits the hunter. Off unless HunterStuckMelee.
+    triggers.push_back(new TriggerNode(
+        "hunter stuck melee",
+        NextAction::array(0, new NextAction("hunter stuck melee", ACTION_NORMAL + 1.5f),
+                             new NextAction("raptor strike", ACTION_NORMAL + 1.2f),
+                             new NextAction("mongoose bite", ACTION_NORMAL + 0.7f),
+                             new NextAction("wing clip on attacker", ACTION_NORMAL + 0.2f), NULL)));
+
     // PET-5: last resort below the HunterPetStrategy "call pet" node — the
     // engine falls through to this only when Call Pet is impossible
     // (unknown, on cooldown). Instant call strictly dominates the 20s tame.
     triggers.push_back(new TriggerNode(
-        "no pet",
+        "hunter no pet",
         NextAction::array(0, new NextAction("tame beast", ACTION_NORMAL), NULL)));
 }
 
@@ -194,7 +205,7 @@ void HunterStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
     // PET-5: same last-resort demotion as the combat node above — the
     // HunterPetStrategy "call pet" (NORMAL+2) node wins wherever castable.
     triggers.push_back(new TriggerNode(
-        "no pet",
+        "hunter no pet",
         NextAction::array(0, new NextAction("tame beast", ACTION_NORMAL), NULL)));
 }
 
@@ -236,7 +247,7 @@ void HunterPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     ClassPveStrategy::InitCombatTriggers(triggers);
 
-    // Traps must be on ACTION_INTERRUPT or higher due to its movements and chained actions
+    // Traps must be on ACTION_INTERRUPT or higher. They share one cooldown: freeze first, then explosive, frost, immolation.
     triggers.push_back(new TriggerNode(
         "often",
         NextAction::array(0, new NextAction("immolation trap on target", ACTION_INTERRUPT), NULL)));
@@ -285,13 +296,13 @@ void HunterAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     AoeStrategy::InitCombatTriggers(triggers);
 
-    // Traps must be on ACTION_INTERRUPT or higher due to its movements and chained actions
+    // Traps must be on ACTION_INTERRUPT or higher. They share one cooldown: freeze first, then explosive, frost, immolation.
     triggers.push_back(new TriggerNode(
         "explosive trap",
-        NextAction::array(0, new NextAction("explosive trap on target", ACTION_INTERRUPT), NULL)));
+        NextAction::array(0, new NextAction("explosive trap on target", ACTION_INTERRUPT + 0.6f), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "ranged medium aoe",
+        "ranged medium aoe::volley",
         NextAction::array(0, new NextAction("volley", ACTION_HIGH + 3), NULL)));
 
     // Volley is a channel: stop it once the pack is gone (warlock Rain of Fire model).
@@ -443,15 +454,15 @@ void HunterCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitCombatTriggers(triggers);
 
-    // Traps must be on ACTION_INTERRUPT or higher due to its movements and chained actions
+    // Traps must be on ACTION_INTERRUPT or higher. They share one cooldown: freeze first, then explosive, frost, immolation.
     triggers.push_back(new TriggerNode(
         "freezing trap",
         NextAction::array(0, new NextAction("freezing trap on cc", ACTION_INTERRUPT + 1), NULL)));
 
-    // Traps must be on ACTION_INTERRUPT or higher due to its movements and chained actions
+    // Traps must be on ACTION_INTERRUPT or higher. They share one cooldown: freeze first, then explosive, frost, immolation.
     triggers.push_back(new TriggerNode(
         "frost trap",
-        NextAction::array(0, new NextAction("frost trap on target", ACTION_INTERRUPT), NULL)));
+        NextAction::array(0, new NextAction("frost trap on target", ACTION_INTERRUPT + 0.3f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "scare beast",
@@ -467,7 +478,7 @@ void HunterCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcPvpStrategy::InitCombatTriggers(triggers);
 
-    // Traps must be on ACTION_INTERRUPT or higher due to its movements and chained actions
+    // Traps must be on ACTION_INTERRUPT or higher. They share one cooldown: freeze first, then explosive, frost, immolation.
     triggers.push_back(new TriggerNode(
         "target of attacker close",
         NextAction::array(0, new NextAction("freezing trap in place", ACTION_INTERRUPT + 3), NULL)));
@@ -687,7 +698,7 @@ void HunterPetStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     // whenever petless; Revive is a 10s channel so it only fires with no
     // attackers on the bot (checked inside the trigger).
     triggers.push_back(new TriggerNode(
-        "no pet",
+        "hunter no pet",
         NextAction::array(0, new NextAction("call pet", ACTION_NORMAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
@@ -698,8 +709,12 @@ void HunterPetStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void HunterPetStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     triggers.push_back(new TriggerNode(
-        "no pet",
+        "hunter no pet",
         NextAction::array(0, new NextAction("call pet", ACTION_NORMAL + 2), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "lone wolf pet out",
+        NextAction::array(0, new NextAction("dismiss pet", ACTION_NORMAL + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
         "pet not happy",

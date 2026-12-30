@@ -1,58 +1,46 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbAddonPure.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "ListSpellsAction.h"
 #include "DB2Stores.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/policy/class/SpellListNamePolicy.h"
+#include "playerbot/policy/class/SpellListPolicy.h"
 #include "playerbot/ServerFacade.h"
 #include "host/TbSpellHelpers.h"
+
+#include <algorithm>
+#include <utility>
 
 using namespace ai;
 
 std::map<uint32, SkillLineAbilityEntry const*> ListSpellsAction::skillSpells;
 std::set<uint32> ListSpellsAction::vendorItems;
 
-bool CompareSpells(std::pair<uint32, std::string>& s1, std::pair<uint32, std::string>& s2)
+namespace
 {
-    SpellInfo const* const si1 = sSpellMgr->GetSpellInfo(s1.first, DIFFICULTY_NONE);
-    SpellInfo const* const si2 = sSpellMgr->GetSpellInfo(s2.first, DIFFICULTY_NONE);
-    int p1 = TbSpellHelpers::SchoolId(si1->SchoolMask) * 20000;
-    int p2 = TbSpellHelpers::SchoolId(si2->SchoolMask) * 20000;
+bool IsRacialAbility(SkillLineAbilityEntry const& ability, SkillLineEntry const& line, uint8 race)
+{
+    if (line.CategoryID != SKILL_CATEGORY_GENERIC)
+        return false;
 
-    uint32 skill1 = 0, skill2 = 0;
-    uint32 skillValue1 = 0, skillValue2 = 0;
-    for (uint32 j = 0; j < sSkillLineAbilityStore.GetNumRows(); ++j)
-    {
-        SkillLineAbilityEntry const* skillLine = sSkillLineAbilityStore.LookupEntry(j);
-        if (skillLine && uint32(skillLine->Spell) == s1.first)
-        {
-            skill1 = skillLine->SkillLine;
-            skillValue1 = uint32(skillLine->MinSkillLineRank);
-        }
-        if (skillLine && uint32(skillLine->Spell) == s2.first)
-        {
-            skill2 = skillLine->SkillLine;
-            skillValue2 = uint32(skillLine->MinSkillLineRank);
-        }
-        if (skill1 && skill2) break;
-    }
-
-    p1 += skill1 * 500;
-    p2 += skill2 * 500;
-
-    p1 += skillValue1;
-    p2 += skillValue2;
-
-    if (p1 == p2)
-    {
-        return strcmp(TbSpellHelpers::SpellName(si1, LOCALE_enUS), TbSpellHelpers::SpellName(si1, LocaleConstant(1))) > 0;
-    }
-
-    return p1 > p2;
+    if (ability.RaceMask.HasRace(race))
+        return true;
+    for (SkillRaceClassInfoEntry const* info : sDB2Manager.GetSkillRaceClassInfo(line.ID))
+        if (info->RaceMask.HasRace(race))
+            return true;
+    return false;
+}
 }
 
 std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::string filter)
+{
+    uint32 skill;
+    return GetSpellList(std::move(filter), skill);
+}
+
+std::list<std::pair<uint32, std::string>> ListSpellsAction::GetSpellList(std::string filter, uint32& skill)
 {
     if (skillSpells.empty())
     {
@@ -80,36 +68,14 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
     std::ostringstream posOut;
     std::ostringstream negOut;
 
-    uint32 skill = 0;
-
-    std::vector<std::string> ss = split(filter, ' ');
-    if (!ss.empty())
-    {
-        skill = chat->parseSkillName(ss[0]);
-        if (skill != SKILL_NONE)
-        {
-            filter = ss.size() > 1 ? filter = ss[1] : "";
-        }
-
-        if (ss[0] == "first" && ss[1] == "aid")
-        {
-            skill = SKILL_FIRST_AID;
-            filter = ss.size() > 2 ? filter = ss[2] : "";
-        }
-    }
-
+    auto parsed = ParseSpellListSkill(filter, split(filter, ' '), ChatHelper::parseSkillName);
+    skill = parsed.skill;
+    filter = std::move(parsed.text);
 
     const std::string ignoreList = ",Opening,Closing,Stuck,Remove Insignia,Opening - No Text,Grovel,Duel,Honorless Target,";
     std::string alreadySeenList = ",";
 
-    int minLevel = 0, maxLevel = 0;
-    if (filter.find("-") != std::string::npos)
-    {
-        std::vector<std::string> ff = split(filter, '-');
-        minLevel = atoi(ff[0].c_str());
-        maxLevel = atoi(ff[1].c_str());
-        filter = "";
-    }
+    SpellListLevelFilter const levels = ParseSpellListLevels(filter);
 
     bool craftableOnly = false;
     if (filter.find("+") != std::string::npos)
@@ -133,7 +99,8 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
         if (!pSpellInfo)
             continue;
 
-        SkillLineAbilityEntry const* skillLine = skillSpells[spellId];
+        auto const ability = skillSpells.find(spellId);
+        SkillLineAbilityEntry const* skillLine = ability != skillSpells.end() ? ability->second : nullptr;
         if (skill != SKILL_NONE && (!skillLine || skillLine->SkillLine != skill))
             continue;
 
@@ -150,13 +117,13 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
         std::ostringstream materials;
         for (uint32 x = 0; x < MAX_SPELL_REAGENTS; ++x)
         {
-            if (pSpellInfo->Reagent[x] <= 0)
+            if (pSpellInfo->Reagent[x] <= 0 || pSpellInfo->ReagentCount[x] <= 0)
             {
                 continue;
             }
 
             uint32 itemid = uint32(pSpellInfo->Reagent[x]);
-            uint32 reagentsRequired = pSpellInfo->ReagentCount[x] < 0 ? 0u : uint32(pSpellInfo->ReagentCount[x]);
+            uint32 reagentsRequired = uint32(pSpellInfo->ReagentCount[x]);
             if (itemid)
             {
                 ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemid);
@@ -167,7 +134,8 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
                     materials << chat->formatItem(proto, reagentsRequired);
 
                     FindItemByIdVisitor visitor(itemid);
-                    uint32 reagentsInInventory = ai->InventoryGetItemCount(&visitor, IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
+                    uint32 reagentsInInventory = ai->InventoryGetItemCount(&visitor,
+                        IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
                     bool buyable = (vendorItems.find(itemid) != vendorItems.end());
                     if (!buyable)
                     {
@@ -186,7 +154,11 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
 
         if (craftCount < 0) craftCount = 0;
 
+        std::string spellLink = chat->formatSpell(pSpellInfo);
+        if (spellLink.size() > TortoiseBots::addon::pure::kMaxLineBytes)
+            spellLink = "|cffffffff|Hspell:" + std::to_string(spellId) + "|h[Spell]|h|r";
         std::ostringstream out;
+        out << spellLink;
         bool filtered = false;
         if (skillLine)
         {
@@ -199,12 +171,13 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
                     ItemTemplate const* proto = sObjectMgr->GetItemTemplate(effects[i].ItemType);
                     if (proto)
                     {
+                        out << " ";
                         if (craftCount)
                             out << "|cffffff00(x" << craftCount << ")|r ";
                         out << chat->formatItem(proto);
 
                         uint32 const reqLevel = tbhost::GetItemRequiredLevel(proto);
-                        if ((minLevel || maxLevel) && (!reqLevel || (int)reqLevel < minLevel || (int)reqLevel > maxLevel))
+                        if (!levels.Allows(reqLevel))
                         {
                             filtered = true;
                             break;
@@ -219,9 +192,6 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
                 }
             }
         }
-
-        if (out.str().empty())
-            out << chat->formatSpell(pSpellInfo);
 
         if (filtered)
             continue;
@@ -250,10 +220,10 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
             out << "|r";
         }
 
-        if (out.str().empty())
-            continue;
-
-        spells.push_back(std::pair<uint32, std::string>(spellId, out.str()));
+        std::string row = out.str();
+        if (row.size() > TortoiseBots::addon::pure::kMaxLineBytes)
+            row = std::move(spellLink);
+        spells.emplace_back(spellId, std::move(row));
         alreadySeenList += spellName;
         alreadySeenList += ",";
     }
@@ -267,23 +237,68 @@ bool ListSpellsAction::Execute(Event& event)
     if (!requester)
         return false;
 
-    std::string filter = event.GetParam();
+    uint32 skill;
+    auto const spells = GetSpellList(event.GetParam(), skill);
 
-    std::list<std::pair<uint32, std::string> > spells = GetSpellList(filter);
+    struct RankedSpell
+    {
+        SpellListSortKey key;
+        std::string const* row;
+    };
+    std::vector<RankedSpell> ranked;
+    ranked.reserve(spells.size());
+    ChrClassesEntry const* const botClass = sChrClassesStore.LookupEntry(bot->GetClass());
+    for (auto const& spell : spells)
+    {
+        SpellInfo const* const info = sSpellMgr->GetSpellInfo(spell.first, DIFFICULTY_NONE);
+        SkillLineAbilityEntry const* sortAbility = nullptr;
+        bool isClassOrRacial = botClass && botClass->SpellClassSet && info->SpellFamilyName == botClass->SpellClassSet;
+        bool isProfession = false;
+        auto const bounds = sSpellMgr->GetSkillLineAbilityMapBounds(spell.first);
+        for (auto it = bounds.first; it != bounds.second; ++it)
+        {
+            SkillLineAbilityEntry const* ability = it->second;
+            if (!ability || !ability->SkillLine)
+                continue;
+            // The first ability by row ID keeps the old scan order independent of the other spell.
+            if (!sortAbility || ability->ID < sortAbility->ID)
+                sortAbility = ability;
+            if (SkillLineEntry const* line = sSkillLineStore.LookupEntry(ability->SkillLine))
+            {
+                isClassOrRacial |= line->CategoryID == SKILL_CATEGORY_CLASS
+                    || IsRacialAbility(*ability, *line, bot->GetRace());
+                isProfession |= line->CategoryID == SKILL_CATEGORY_PROFESSION;
+            }
+        }
+        SpellListGroup group = SpellListGroup::Other;
+        if (skill == SKILL_NONE)
+        {
+            if (isClassOrRacial)
+                group = SpellListGroup::ClassOrRacial;
+            else if (isProfession)
+                group = SpellListGroup::Profession;
+        }
+        ranked.push_back({MakeSpellListSortKey(group, TbSpellHelpers::SchoolId(info->SchoolMask),
+            sortAbility ? sortAbility->SkillLine : 0, sortAbility ? sortAbility->MinSkillLineRank : 0, spell.first),
+            &spell.second});
+    }
+    std::sort(ranked.begin(), ranked.end(), [](RankedSpell const& first, RankedSpell const& second)
+    {
+        return first.key < second.key;
+    });
 
     ai->TellPlayer(requester, "=== Spells ===");
-    spells.sort(CompareSpells);
 
-    int count = 0;
-    for (std::list<std::pair<uint32, std::string> >::iterator i = spells.begin(); i != spells.end(); ++i)
+    constexpr std::size_t kMaxRows = 150;
+    std::size_t sent = 0;
+    for (auto const& spell : ranked)
     {
-        ai->TellPlayerNoFacing(requester, i->second);
-        if (++count >= 50)
+        if (sent++ == kMaxRows)
         {
-            std::ostringstream msg; msg << (spells.size() - 50) << " more...";
-            ai->TellPlayerNoFacing(requester, msg.str());
+            ai->TellPlayerNoFacing(requester, std::to_string(spells.size() - kMaxRows) + " more...");
             break;
         }
+        ai->TellPlayerNoFacing(requester, *spell.row, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
     }
 
     return true;

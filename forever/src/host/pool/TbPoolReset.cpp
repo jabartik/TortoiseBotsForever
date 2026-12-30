@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -21,9 +22,13 @@
 #include "host/pool/TbPoolCreate.h"
 #include "host/pool/TbPoolLineageStore.h"
 #include "host/pool/TbPoolRegistry.h"
+#include "host/hire/TbHireAccounts.h"
 #include "runtime/ClaimLifecycle.h"
+#include "runtime/HireLifecycle.h"
 #include "TbBotMgr.h"
 
+#include "ai/playerbot/policy/world/ForeverRacePairs.h"
+#include "ai/playerbot/policy/world/PoolPurgePolicy.h"
 #include "ai/playerbot/policy/world/PoolResetSafetyPolicy.h"
 #include "runtime/policy/infra/PoolResetPolicy.h"
 
@@ -31,6 +36,7 @@
 #include "host/gear/TbGearMode.h"
 #include "host/pool/TbPoolDb.h"
 #include "DatabaseEnv.h"
+#include "Group.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
 #include "Player.h"
@@ -94,12 +100,27 @@ struct Target
 
 struct State
 {
+    // A startup reset records a generation and refills the pool; a `.tb pool purge confirm` deletes the same targets and
+    // stops there, leaving the pause latch stored so nothing refills until `.tb pool start`.
+    enum class Mode : std::uint8_t
+    {
+        StartupReset,
+        Purge,
+        PairsFix,
+    };
+
     PoolResetSetting setting;
+    Mode mode = Mode::StartupReset;
     Phase phase = Phase::Disabled;
     bool maintenance = false;
     bool haveApplied = false;
     std::string applied;
     std::vector<Target> targets;
+    // Bots a player is playing with (a party with a real player, a real master): kept tonight, looked at again the next
+    // night. They are not deleted and the verification does not wait for them.
+    std::set<std::uint64_t> leftOut;
+    // Members of the saved groups that hold a player, read once when the reset is planned: nobody is online then.
+    std::set<std::uint64_t> savedWithPlayer;
     std::uint32_t kept = 0;
     std::vector<std::string> keptNames;
     std::size_t next = 0;
@@ -170,8 +191,13 @@ void Fail(std::string const& reason)
 {
     State& s = Get();
     s.phase = Phase::Failed;
-    TC_LOG_ERROR("tortoisebots", "TortoiseBots: random pool reset failed: {}", reason);
-    if (s.maintenance)
+    if (s.mode == State::Mode::Purge)
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool purge failed: {}", reason);
+    else
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: random pool reset failed: {}", reason);
+    if (s.maintenance && s.mode == State::Mode::Purge)
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: the pool stays paused after the purge; after a restart, run `.tb pool purge confirm` again to delete the remaining characters");
+    else if (s.maintenance)
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: random pool consumers stay paused and the generation was NOT recorded, so the next server start resumes the reset");
 }
 
@@ -182,6 +208,7 @@ bool EnsureStateTable()
         "`pool_name` varchar(32) NOT NULL,"
         "`applied_generation` varchar(128) NOT NULL DEFAULT '',"
         "`completed_at` datetime DEFAULT NULL,"
+        "`pool_paused` tinyint(1) NOT NULL DEFAULT 0,"
         "PRIMARY KEY (`pool_name`)"
         ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4", kStateTable));
     std::set<std::string> const columns = { "pool_name", "applied_generation", "completed_at" };
@@ -229,12 +256,70 @@ bool ApplyGeneration(PoolResetSetting const& setting)
     return LoadAppliedGeneration(applied);
 }
 
-// A pool bot still in the world is drained, never deleted; a human session is final.
+// The persisted purge pause: one column of the state table's row. It is written before a purge's first deletion and read at
+// every start by the reset, the refill and the scheduler, so a pool retired on Monday is still retired after the restart. The
+// cached answer is refreshed only by this file's own writes: a manual SQL change is seen at the next server start.
+bool s_pauseKnown = false;
+bool s_pausePaused = false;
+
+world::PoolPauseLatch ReadPauseLatch()
+{
+    bool answered = false;    // an unanswered probe is no missing column: it reads as unreadable
+    if (!TbCharStore::HasColumns(kStateTable, { "pool_name", "pool_paused" }, &answered))
+        return world::PoolPauseLatchFromRead(answered, false, false);
+    QueryResult result = TbCharStore::Query(Trinity::StringFormat(
+        "SELECT COUNT(*) FROM `{}` WHERE `pool_name` = {} AND `pool_paused` = 1", kStateTable, SqlText(kPoolName)));
+    if (!result)
+        return world::PoolPauseLatchFromRead(false, false, false);
+    return world::PoolPauseLatchFromRead(false, true, result->Fetch()[0].GetUInt64() != 0);
+}
+
+bool WritePauseLatch(bool paused, std::string& why)
+{
+    if (!TbCharStore::HasColumns(kStateTable, { "pool_name", "pool_paused" }))
+    {
+        why = Trinity::StringFormat("`{}` has no pause column; apply forever/sql/characters/2026_12_10_00_tb_pool_pause.sql", kStateTable);
+        return false;
+    }
+    // The row carries the generation; the latch only ever touches its own column (a new row starts from an empty generation).
+    TbCharStore::Execute(Trinity::StringFormat(
+        "INSERT INTO `{}` (`pool_name`, `applied_generation`, `completed_at`, `pool_paused`) VALUES ({}, '', NULL, {}) "
+        "ON DUPLICATE KEY UPDATE `pool_paused` = {}",
+        kStateTable, SqlText(kPoolName), paused ? 1 : 0, paused ? 1 : 0));
+    world::PoolPauseLatch const now = ReadPauseLatch();
+    if (now != (paused ? world::PoolPauseLatch::Paused : world::PoolPauseLatch::Clear))
+    {
+        s_pauseKnown = false;
+        why = "the pause row could not be written";
+        return false;
+    }
+    s_pauseKnown = true;
+    s_pausePaused = paused;
+    return true;
+}
+
+std::string LeaveOutReason(State const& s, ObjectGuid guid);
+void NoteLeftOut(State& s, Target const& target, std::string const& reason);
+
+// A pool bot still in the world is drained, never deleted; a human session is final. A bot a player is playing with is
+// not drained at all: it is left out of the startup reset (a purge and the pair repair keep their own rules).
 bool Drain(State& s, std::string& why, bool& busy)
 {
     busy = false;
     for (Target const& target : s.targets)
     {
+        if (s.mode == State::Mode::StartupReset)
+        {
+            if (s.leftOut.count(target.guid))
+                continue;
+            auto const guid = ObjectGuid::Create<HighGuid::Player>(std::uint32_t(target.guid));
+            std::string const leaveOut = LeaveOutReason(s, guid);
+            if (!leaveOut.empty())
+            {
+                NoteLeftOut(s, target, leaveOut);
+                continue;
+            }
+        }
         if (WorldSession* session = sWorld->FindSession(target.accountId))
         {
             if (!session->IsBot())
@@ -246,7 +331,9 @@ bool Drain(State& s, std::string& why, bool& busy)
         }
         if (BotMgr::Instance().IsBot(ObjectGuid::Create<HighGuid::Player>(std::uint32_t(target.guid))))
         {
-            BotMgr::Instance().Logout(ObjectGuid::Create<HighGuid::Player>(std::uint32_t(target.guid)), "pool reset");
+            BotMgr::Instance().Logout(ObjectGuid::Create<HighGuid::Player>(std::uint32_t(target.guid)),
+                s.mode == State::Mode::Purge ? "pool purge"
+                : s.mode == State::Mode::PairsFix ? "pool pair repair" : "pool reset");
             busy = true;
             continue;
         }
@@ -262,6 +349,8 @@ struct MemberRow
     bool characterKnown = false;
     std::uint32_t accountId = 0;
     std::string name;
+    std::uint8_t race = 0;
+    std::uint8_t klass = 0;
     std::string guildName;
     std::uint64_t leaderGuid = 0;
 };
@@ -362,8 +451,12 @@ bool FirstGuildOutsider(std::vector<MemberRow> const& rows, PoolScope const& sco
 }
 
 // The startup preflight: one COUNT over every guild the targets lead; the detail read only names the first offender.
-bool CheckGuilds(std::vector<Target> const& targets, PoolScope const& scope, std::string& why)
+// `unanswered` (optional) tells a caller whether a false return was a read failure (the guild state is unknown) or an
+// outsider in a guild the targets lead (a known obligation).
+bool CheckGuilds(std::vector<Target> const& targets, PoolScope const& scope, std::string& why, bool* unanswered = nullptr)
 {
+    if (unanswered)
+        *unanswered = false;
     if (targets.empty())
         return true;
     std::vector<std::uint64_t> guids;
@@ -375,6 +468,8 @@ bool CheckGuilds(std::vector<Target> const& targets, PoolScope const& scope, std
     if (!CountGuildOutsiders(filter, scope, count))
     {
         why = "the guild preflight query failed";
+        if (unanswered)
+            *unanswered = true;
         return false;
     }
     if (!count)
@@ -384,6 +479,8 @@ bool CheckGuilds(std::vector<Target> const& targets, PoolScope const& scope, std
     if (!ReadGuildOutsiders(filter, scope, offenders) || !FirstGuildOutsider(offenders, scope, offender))
     {
         why = "the guild membership preflight query failed";
+        if (unanswered)
+            *unanswered = true;
         return false;
     }
     why = GuildBlockText(*offender);
@@ -409,9 +506,14 @@ GuildGoldDebt ReadGuildGoldDebt(std::uint64_t guid)
     };
     for (Probe const& probe : probes)
     {
-        // A table this install never made carries no debt.
-        if (!TbCharStore::HasColumns(probe.table, probe.columns))
+        // A table this install never made carries no debt; a probe without an answer does not say it was never made.
+        bool answered = false;
+        if (!TbCharStore::HasColumns(probe.table, probe.columns, &answered))
+        {
+            if (!answered)
+                return GuildGoldDebt::Unknown;
             continue;
+        }
         QueryResult result = TbCharStore::Query(Trinity::StringFormat(
             "SELECT COUNT(*) FROM `{}` WHERE `bot_guid` = {} AND {}", probe.table, guid, probe.condition));
         if (!result)
@@ -460,31 +562,12 @@ bool RecheckGuildsOfLeader(std::uint64_t guid, PoolScope const& scope, std::stri
     return true;
 }
 
-void DeleteModuleRows(std::uint64_t guid)
+bool ReadRegistry(std::vector<Character>& out)
 {
-    struct Table
-    {
-        char const* table;
-        char const* column;
-    };
-    // Only tables whose column is proven: the columns are literals, the guid a number.
-    static Table const tables[] = {
-        { "ai_playerbot_db_store", "guid" },
-        { "ai_playerbot_custom_strategy", "owner" },
-        { "tb_commander_binding", "commander_guid" },
-        { "tortoise_bots_guild_order", "bot_guid" },
-        { "tortoise_bots_guild_order_refund", "bot_guid" },
-        { "tortoise_bots_guild_disenchant", "bot_guid" },
-    };
-    for (Table const& table : tables)
-    {
-        if (!TbCharStore::HasColumns(table.table, { table.column }))
-            continue;
-        TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `{}` WHERE `{}` = {}",
-            table.table, table.column, guid));
-    }
-    // The recycled guid must not inherit the old character's gear mode, and the in-memory copy has to go with the row.
-    gear::ForgetGearMode(static_cast<std::uint32_t>(guid));
+    Rows rows;
+    bool const complete = ReadRows(rows);
+    out = std::move(rows.characters);
+    return complete;
 }
 
 // The kept characters of the pool's accounts, one query: the reset reports them and never touches them.
@@ -498,7 +581,7 @@ bool ReadPoolAccountCharacters(std::set<std::uint32_t> const& accounts, std::vec
         return true;
     }
     QueryResult result = TbCharStore::Query(Trinity::StringFormat(
-        "SELECT `guid`, `account`, `name` FROM `characters` WHERE `account` IN ({})", AccountIdList(accounts)));
+        "SELECT `guid`, `account`, `name`, `race`, `class` FROM `characters` WHERE `account` IN ({})", AccountIdList(accounts)));
     if (!result)
         return true;                 // answered stays false: a null result is an empty table or a failed read
     answered = true;
@@ -510,8 +593,157 @@ bool ReadPoolAccountCharacters(std::set<std::uint32_t> const& accounts, std::vec
         row.characterKnown = true;
         row.accountId = fields[1].GetUInt32();
         row.name = fields[2].GetString();
+        row.race = fields[3].GetUInt8();
+        row.klass = fields[4].GetUInt8();
         out.push_back(std::move(row));
     } while (result->NextRow());
+    return true;
+}
+
+// The pair repair's facts about a bot that must not be touched (#1285): a guild claim, a hire, a player's master/owner,
+// any guild membership, or a current party with a real player. `failed` means a database read did not answer, which the
+// caller treats as a refusal (never "safe to delete").
+bool IsInGuild(std::uint64_t guid, bool& answered)
+{
+    answered = false;
+    QueryResult result = TbCharStore::Query(Trinity::StringFormat(
+        "SELECT COUNT(*) FROM `guild_member` WHERE `guid` = {}", guid));
+    if (!result)
+        return false;
+    answered = true;
+    return result->Fetch()[0].GetUInt64() != 0;
+}
+
+bool GroupedWithRealPlayer(ObjectGuid guid)
+{
+    Player* bot = ObjectAccessor::FindConnectedPlayer(guid);
+    if (!bot)
+        return false;
+    Group* group = bot->GetGroup();
+    if (!group)
+        return false;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        if (slot.guid.GetCounter() == guid.GetCounter())
+            continue;
+        Player* member = ObjectAccessor::FindConnectedPlayer(slot.guid);
+        WorldSession* session = member ? member->GetSession() : nullptr;
+        if (session && !session->IsBot())
+            return true;
+    }
+    return false;
+}
+
+// The saved parties that hold a player: every member of a group with a character on an account that is neither a pool nor
+// a hire account. One read for the whole plan. When the members' accounts cannot be read, every member of any group is
+// reported (who is a player is unknown). False when the groups cannot be read at all.
+bool ReadSavedGroupsWithPlayers(std::set<std::uint64_t>& members)
+{
+    QueryResult result = TbCharStore::Query(
+        "SELECT gm.`guid`, gm.`memberGuid`, c.`account` FROM `group_member` gm LEFT JOIN `characters` c ON c.`guid` = gm.`memberGuid`");
+    if (result)
+    {
+        std::set<std::uint32_t> ours;
+        for (Account const& account : Accounts())
+            ours.insert(account.id);
+        std::map<std::uint32_t, std::vector<std::uint64_t>> groups;
+        std::set<std::uint32_t> withPlayer;
+        do
+        {
+            Field* fields = result->Fetch();
+            std::uint32_t const group = fields[0].GetUInt32();
+            std::uint32_t const account = fields[2].IsNull() ? 0 : fields[2].GetUInt32();
+            groups[group].push_back(fields[1].GetUInt64());
+            if (!ours.count(account) && !hire::IsHireAccount(account))
+                withPlayer.insert(group);
+        } while (result->NextRow());
+        for (std::uint32_t const group : withPlayer)
+            members.insert(groups[group].begin(), groups[group].end());
+        return true;
+    }
+
+    // No rows, or no answer: a count tells them apart.
+    QueryResult const count = TbCharStore::Query("SELECT COUNT(*) FROM `group_member`");
+    if (count && count->Fetch()[0].GetUInt64() == 0)
+        return true;
+    QueryResult all = TbCharStore::Query("SELECT `memberGuid` FROM `group_member`");
+    if (!all)
+        return false;
+    TC_LOG_WARN("tortoisebots", "TortoiseBots: pool reset: the accounts of the saved group members could not be read; every grouped bot is left out");
+    do
+    {
+        members.insert(all->Fetch()[0].GetUInt64());
+    } while (all->NextRow());
+    return true;
+}
+
+std::string LeaveOutReason(State const& s, ObjectGuid guid)
+{
+    if (BotMgr::Instance().IsOwnedBot(guid) || !BotMgr::Instance().MasterOf(guid).IsEmpty())
+        return "has a real master";
+    if (ClaimLifecycle::Instance().MayBeClaimed(guid.GetCounter()))
+        return "is a guild bot";
+    if (s.savedWithPlayer.count(guid.GetCounter()))
+        return "is in a saved group with a player";
+    if (GroupedWithRealPlayer(guid))
+        return "is grouped with a real player";
+    return {};
+}
+
+// Notes a left-out target once (the drain and the delete step both reach it).
+void NoteLeftOut(State& s, Target const& target, std::string const& reason)
+{
+    if (!s.leftOut.insert(target.guid).second)
+        return;
+    // A `once:` token is recorded although bots were left out, so the next start does not look at them.
+    if (s.setting.mode == PoolResetMode::Once)
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: pool character {} ({}) {}: left out of this reset; it is looked at again only by a reset with a new token",
+            target.name, target.guid, reason);
+    else
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: pool character {} ({}) {}: left out of tonight's reset, the next reset looks again",
+            target.name, target.guid, reason);
+}
+
+std::string PairsFixSkipReason(std::uint32_t accountId, std::uint64_t guid, bool& failed)
+{
+    failed = false;
+    if (ClaimLifecycle::Instance().IsClaimed(static_cast<std::uint32_t>(guid)))
+        return "guild-claimed";
+    ObjectGuid const playerGuid = ObjectGuid::Create<HighGuid::Player>(static_cast<std::uint32_t>(guid));
+    if (hire::IsHireAccount(accountId) || HireLifecycle::Instance().IsHired(playerGuid))
+        return "hired";
+    if (BotMgr::Instance().IsOwnedBot(playerGuid) || !BotMgr::Instance().MasterOf(playerGuid).IsEmpty())
+        return "mastered by a player";
+    bool guildAnswered = false;
+    bool const inGuild = IsInGuild(guid, guildAnswered);
+    if (!guildAnswered)
+    {
+        failed = true;
+        return "guild membership could not be read";
+    }
+    if (inGuild)
+        return "in a guild";
+    if (GroupedWithRealPlayer(playerGuid))
+        return "grouped with a real player";
+    return {};
+}
+
+std::string PairLabel(std::uint8_t race, std::uint8_t klass)
+{
+    return Trinity::StringFormat("{} {}", world::ForeverRaceName(race), world::ForeverClassName(klass));
+}
+
+constexpr char const* kActiveCharacter = "(COALESCE(`deleteDate`, 0) = 0 OR COALESCE(`name`, '') <> '')";
+
+bool ReadTargetOwner(std::uint64_t guid, bool& found, std::uint32_t& account)
+{
+    QueryResult result = TbCharStore::Query(Trinity::StringFormat(
+        "SELECT COUNT(*), MAX(`account`) FROM `characters` WHERE `guid` = {} AND {}", guid, kActiveCharacter));
+    if (!result)
+        return false;
+    Field* fields = result->Fetch();
+    found = fields[0].GetUInt64() != 0;
+    account = found ? fields[1].GetUInt32() : 0;
     return true;
 }
 
@@ -521,7 +753,7 @@ bool CountCharacters(std::vector<std::uint64_t> const& guids, std::uint64_t& cou
     if (guids.empty())
         return true;
     QueryResult result = TbCharStore::Query(Trinity::StringFormat(
-        "SELECT COUNT(*) FROM `characters` WHERE `guid` IN ({})", IdList(guids)));
+        "SELECT COUNT(*) FROM `characters` WHERE `guid` IN ({}) AND {}", IdList(guids), kActiveCharacter));
     if (!result)
         return false;
     count = result->Fetch()[0].GetUInt64();
@@ -530,11 +762,28 @@ bool CountCharacters(std::vector<std::uint64_t> const& guids, std::uint64_t& cou
 
 enum class Step
 {
-    Deleted,   // the target is gone, its row removed and its module rows cleaned
+    Deleted,   // the target was deleted and its pool entry was removed
     Waiting,   // still a bot or a Player in the world; the caller counts the stall
     Skipped,   // the characters table no longer has it; the row was removed
     Stop,      // the reset stops here (`why` says why); nothing more is deleted
 };
+
+// The pair repair's rebuild: no generation is recorded, the rest of the pool's lineage history stays, and the deleted
+// bots are re-created with valid pairs through the normal pool creation job.
+void FinishPairsFix(State& s)
+{
+    s.phase = Phase::Complete;
+    s.maintenance = false;
+    std::uint32_t const count = static_cast<std::uint32_t>(s.targets.size());
+    TC_LOG_INFO("tortoisebots", "TortoiseBots: pool pair repair complete: {} character(s) deleted; creating {} replacement(s) with valid pairs",
+        count, count);
+    if (count && Enabled() && CreatePerMinute() > 0)
+    {
+        CreateStart const start = StartCreate(count);
+        if (!start.started)
+            TC_LOG_WARN("tortoisebots", "TortoiseBots: the pair repair's replacement creation did not start: {}", start.message);
+    }
+}
 
 // One target's step, every fact read now.
 Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
@@ -542,19 +791,51 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
     Target& target = s.targets[s.next];
     ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(std::uint32_t(target.guid));
 
+    // A claim made after the preflight turns a pool character into a player's guild bot: the purge must not take it.
+    if (s.mode == State::Mode::Purge && ClaimLifecycle::Instance().IsClaimed(std::uint32_t(target.guid)))
+    {
+        why = Trinity::StringFormat("pool character {} ({}) was guild-claimed after the preview; a player's guild bot is never purged", target.name, target.guid);
+        return Step::Stop;
+    }
+
+    // A bot a player is playing with is left out before anything else is read (a guild or an auction of it must not stop
+    // the whole reset for a character that is not being deleted anyway).
+    if (s.mode == State::Mode::StartupReset)
+    {
+        std::string const leaveOut = LeaveOutReason(s, guid);
+        if (!leaveOut.empty() || s.leftOut.count(target.guid))
+        {
+            NoteLeftOut(s, target, leaveOut.empty() ? "was left out by the drain" : leaveOut);
+            ++s.next;
+            return Step::Skipped;
+        }
+    }
+
     world::PoolResetTargetFacts facts;
 
-    // The row itself is re-read: a row that stopped being ready, or now names another guid or account, is a stop.
+    // The row itself is re-read: a row that stopped being ready or moved to another account is a stop.
     Character rowNow;
-    if (!pool::FindCharacterRow(target.name, rowNow))
+    bool complete = false;
+    if (!pool::FindCharacterRow(target.guid, rowNow, &complete))
     {
+        if (!complete)
+        {
+            why = "the pool character registry read is incomplete";
+            return Step::Waiting;
+        }
         why = Trinity::StringFormat("pool character {} ({}) has no readable registry row any more; reset aborted", target.name, target.guid);
         return Step::Stop;
     }
-    facts.rowReady = rowNow.state == world::PoolRowState::Ready && rowNow.guid == target.guid && rowNow.accountId == target.accountId;
+    facts.rowReady = rowNow.state == world::PoolRowState::Ready && rowNow.accountId == target.accountId;
 
     std::string accountWhy;
-    facts.accountTrusted = target.accountId && VerifyAccount(target.accountId, target.username, accountWhy) == world::PoolAccountCheck::Trusted;
+    facts.accountTrusted = VerifyAccount(target.accountId, target.username, accountWhy, &complete) ==
+        world::PoolAccountCheck::Trusted;
+    if (!complete)
+    {
+        why = "the pool account registry read is incomplete";
+        return Step::Waiting;
+    }
     if (!facts.rowReady || !facts.accountTrusted)
     {
         why = Trinity::StringFormat("character {} ({}) is not deleted: its row is no longer a ready pool row on its account ({})",
@@ -562,17 +843,14 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
         return Step::Stop;
     }
 
-    bool found = false;
-    std::uint64_t nowGuid = 0;
     std::uint32_t nowAccount = 0;
-    if (!CharacterOwner(target.name, found, nowGuid, nowAccount))
+    if (!ReadTargetOwner(target.guid, facts.guidExists, nowAccount))
     {
         why = Trinity::StringFormat("character {} ({}) could not be read back", target.name, target.guid);
-        return Step::Stop;
+        return Step::Waiting;
     }
-    facts.guidExists = found;
-    facts.sameAccount = found && nowGuid == target.guid && nowAccount == target.accountId;
-    if (!facts.sameAccount && found)
+    facts.sameAccount = facts.guidExists && nowAccount == target.accountId;
+    if (facts.guidExists && !facts.sameAccount)
     {
         why = Trinity::StringFormat("character {} ({}) moved to account {} during the reset", target.name, target.guid, nowAccount);
         return Step::Stop;
@@ -602,6 +880,22 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
             break;
     }
 
+    if (s.mode == State::Mode::PairsFix)
+    {
+        bool skipFailed = false;
+        std::string const skip = PairsFixSkipReason(target.accountId, target.guid, skipFailed);
+        if (skipFailed)
+        {
+            why = Trinity::StringFormat("pool character {} ({}) was not repaired: {}", target.name, target.guid, skip);
+            return Step::Stop;
+        }
+        if (!skip.empty())
+        {
+            why = Trinity::StringFormat("pool character {} ({}) is now {}: it is skipped and the pair repair stops", target.name, target.guid, skip);
+            return Step::Stop;
+        }
+    }
+
     bool guildBlocked = false;
     if (facts.sameAccount && !RecheckGuildsOfLeader(target.guid, scope, why, guildBlocked))
         return Step::Stop;
@@ -610,6 +904,14 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
 
     facts.inWorld = ObjectAccessor::FindConnectedPlayer(guid) != nullptr;
     facts.botRegistered = BotMgr::Instance().IsBot(guid);
+    if (s.mode == State::Mode::StartupReset)
+    {
+        // Asked again directly before the delete, the drain's answer is not trusted: a bot a player is playing with
+        // is left out of tonight's reset (a bot the drain already left out stays left out).
+        facts.hasRealMaster = BotMgr::Instance().IsOwnedBot(guid) || !BotMgr::Instance().MasterOf(guid).IsEmpty();
+        facts.groupedWithRealPlayer = GroupedWithRealPlayer(guid) || s.savedWithPlayer.count(target.guid) != 0 ||
+            s.leftOut.count(target.guid) != 0;
+    }
 
     switch (world::DecidePoolResetTarget(facts))
     {
@@ -617,10 +919,18 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
             break;
         case world::PoolResetTargetAction::Wait:
             if (facts.botRegistered)
-                BotMgr::Instance().Logout(guid, "pool reset");
+                BotMgr::Instance().Logout(guid, s.mode == State::Mode::Purge ? "pool purge" : "pool reset");
             return Step::Waiting;
         case world::PoolResetTargetAction::Gone:
-            pool::DeleteCharacterRow(target.name);
+            if (!pool::DeleteCharacterRow(target.guid))
+            {
+                why = "the pool reset could not verify removal of a registry row";
+                return Step::Stop;
+            }
+            ++s.next;
+            return Step::Skipped;
+        case world::PoolResetTargetAction::LeaveOut:
+            NoteLeftOut(s, target, facts.hasRealMaster ? "has a real master" : "is grouped with a real player");
             ++s.next;
             return Step::Skipped;
         case world::PoolResetTargetAction::Refuse:
@@ -635,18 +945,480 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
             return Step::Stop;
     }
 
+    if (s.mode == State::Mode::StartupReset && ClaimLifecycle::Instance().MayBeClaimed(guid.GetCounter()))
+    {
+        NoteLeftOut(s, target, "is a guild bot");
+        ++s.next;
+        return Step::Skipped;
+    }
     Player::DeleteFromDB(guid, target.accountId, true, true);
-    if (!pool::DeleteCharacterRow(target.name))
+    gear::ForgetGearMode(target.guid);
+    if (!pool::DeleteCharacterRow(target.guid))
     {
         why = Trinity::StringFormat("character {} ({}) was deleted, but its pool row could not be removed", target.name, target.guid);
         return Step::Stop;
     }
-    DeleteModuleRows(target.guid);
     ++s.next;
     return Step::Deleted;
 }
 
+// What a clear preflight hands the confirmed purge: the targets DeleteOne deletes one per tick, and the characters on the
+// pool's accounts it must never touch.
+struct PurgePlan
+{
+    std::vector<Target> targets;
+    std::uint32_t claimed = 0;
+    std::uint32_t kept = 0;
+    std::vector<std::string> keptNames;
+};
+
+// The preview and the confirm share this read: every fact DeleteOne will re-read for each target, gathered once for the
+// whole pool, plus the class counts the policy takes. `confirm` also proves the pause latch can be stored. Nothing here
+// deletes or marks a row; a blocked purge fills `report.lines` and returns false with every count already in `report`.
+bool BuildPurgePlan(PurgePlan& plan, bool confirm, PurgeReport& report)
+{
+    report = PurgeReport();
+    world::PoolPurgeFacts facts;
+
+    if (!Enabled())
+    {
+        report.lines.push_back("the pool is off (TortoiseBots.Pool.Enable = 0, or its tables are missing): see the server log");
+        world::DecidePoolPurge(facts);
+        return false;
+    }
+    facts.poolEnabled = true;
+    report.poolOn = true;
+
+    // The reset owns the targets and the phase machine, so a running (or failed) reset is never overwritten by a purge.
+    if (Active() || !PoolAvailable())
+    {
+        facts.resetRunning = true;
+        report.lines.push_back("a pool reset is in progress or failed: nothing is purged until the pool is clean (restart the server)");
+        world::DecidePoolPurge(facts);
+        return false;
+    }
+
+    // A `.tb pool create` job still holds its claim rows and its remaining count. A purge would park it on the pause
+    // guards and `.tb pool start` would let it resume, refilling the pool the admin just retired; prune refuses the
+    // same state for the same reason.
+    if (Creating())
+    {
+        facts.createRunning = true;
+        report.lines.push_back("a pool creation is running: wait for it to finish before purging");
+        world::DecidePoolPurge(facts);
+        return false;
+    }
+
+    ClaimLifecycle::Instance().Initialize();   // a claims read without an answer at world start is tried again
+    if (!ClaimLifecycle::Instance().ClaimsKnown())
+    {
+        report.lines.push_back("the guild bot claims could not be read, so a player's guild bot cannot be told apart; nothing is purged");
+        world::DecidePoolPurge(facts);
+        return false;
+    }
+
+    // Every ready row is a target. A guild-claimed bot is included (not hidden) and counted, because the claim is a
+    // player's guild obligation the purge must leave alone.
+    std::set<std::uint32_t> accountIds;
+    for (Character const& character : Characters())
+    {
+        if (character.state != world::PoolRowState::Ready)
+            continue;
+        if (!character.guid || !character.accountId || character.name.empty())
+        {
+            facts.unprovenOwnership = true;
+            report.lines.push_back(Trinity::StringFormat("pool row {} is ready but names no character or account", character.name));
+            continue;
+        }
+        Target target;
+        target.guid = character.guid;
+        target.accountId = character.accountId;
+        target.name = character.name;
+        accountIds.insert(target.accountId);
+        if (ClaimLifecycle::Instance().IsClaimed(std::uint32_t(target.guid)))
+        {
+            ++plan.claimed;
+            if (plan.claimed <= 5)
+                report.lines.push_back(Trinity::StringFormat(
+                    "guild-claimed pool character {} ({}) holds a player's guild obligation; release the claim before purging",
+                    target.name, target.guid));
+        }
+        plan.targets.push_back(std::move(target));
+    }
+    if (plan.claimed > 5)
+        report.lines.push_back(Trinity::StringFormat("... and {} more guild-claimed pool character(s)", plan.claimed - 5));
+
+    // Every ready row must be in the snapshot: a row whose account the module cannot prove (the auth database did not
+    // answer, a stale row) is not a target, and purging around it would leave it behind on an account the purge believes empty.
+    std::vector<Character> registry;
+    facts.registryAnswered = ReadRegistry(registry);
+    if (!facts.registryAnswered)
+        report.lines.push_back("the pool registry could not be read; nothing is purged");
+    std::size_t readyRows = 0;
+    for (Character const& row : registry)
+        if (row.state == world::PoolRowState::Ready)
+            ++readyRows;
+    if (readyRows != plan.targets.size())
+    {
+        facts.unprovenOwnership = true;
+        report.lines.push_back(Trinity::StringFormat(
+            "the pool registry holds {} ready row(s) but only {} could be proven the pool's (a stale row, or the auth database did not answer)",
+            readyRows, plan.targets.size()));
+    }
+
+    // Every account is re-proved from the account list; the username is kept for DeleteOne's VerifyAccount.
+    std::vector<Account> const accounts = Accounts();
+    facts.accountsAnswered = true;
+    for (Target& target : plan.targets)
+    {
+        auto const account = std::find_if(accounts.begin(), accounts.end(), [&](Account const& row) { return row.id == target.accountId; });
+        if (account == accounts.end())
+        {
+            facts.accountsAnswered = false;
+            report.lines.push_back(Trinity::StringFormat("target account #{} is no longer the pool's (its row is gone)", target.accountId));
+            continue;
+        }
+        target.username = account->username;
+        world::PoolAccountCheck const check = pool::CheckAccount(*account);
+        if (check != world::PoolAccountCheck::Trusted)
+        {
+            facts.accountsAnswered = false;
+            report.lines.push_back(Trinity::StringFormat("target account #{} is no longer the pool's ({})",
+                target.accountId, world::PoolAccountCheckText(check)));
+        }
+    }
+
+    PoolScope const scope = ScopeOfPool();
+
+    // The characters table is the authority for what exists on the pool's accounts: targets must still be there, on their
+    // own account, and everything else on those accounts is kept.
+    std::vector<MemberRow> accountCharacters;
+    bool charactersAnswered = false;
+    ReadPoolAccountCharacters(scope.accounts, accountCharacters, charactersAnswered);
+    if (!charactersAnswered && !scope.accounts.empty())
+    {
+        std::uint64_t count = 0;
+        if (!TbPoolDb::CharactersOnAccounts(scope.accounts, count) || count != 0)
+            charactersAnswered = false;
+        else
+            charactersAnswered = true;
+    }
+    facts.charactersAnswered = charactersAnswered;
+    if (!charactersAnswered)
+        report.lines.push_back("the characters database did not answer which characters the pool's accounts hold");
+    else
+    {
+        std::set<std::uint64_t> targetGuids;
+        for (Target const& target : plan.targets)
+            targetGuids.insert(target.guid);
+        std::set<std::uint64_t> present;
+        for (MemberRow const& row : accountCharacters)
+        {
+            present.insert(row.guid);
+            if (!targetGuids.count(row.guid))
+                continue;
+            Target const& target = *std::find_if(plan.targets.begin(), plan.targets.end(),
+                [&](Target const& candidate) { return candidate.guid == row.guid; });
+            if (row.accountId != target.accountId || row.name != target.name)
+            {
+                facts.unprovenOwnership = true;
+                report.lines.push_back(Trinity::StringFormat(
+                    "character {} ({}) is not on its pool account #{} any more (the database says {} on #{})",
+                    target.name, target.guid, target.accountId, row.name, row.accountId));
+            }
+        }
+        for (Target const& target : plan.targets)
+        {
+            if (!present.count(target.guid))
+            {
+                facts.unprovenOwnership = true;
+                report.lines.push_back(Trinity::StringFormat("pool character {} ({}) is not in the characters table", target.name, target.guid));
+            }
+        }
+        // Not a pool row, so never a target: a player's character on a pool account stays, and so does anything else the
+        // module did not make.
+        for (MemberRow const& row : accountCharacters)
+        {
+            if (targetGuids.count(row.guid))
+                continue;
+            ++plan.kept;
+            if (plan.keptNames.size() < 8)
+                plan.keptNames.push_back(row.name);
+        }
+    }
+
+    // A human session on a target's account stops the purge before anything is deleted.
+    facts.humanSession = false;
+    for (std::uint32_t const accountId : accountIds)
+    {
+        if (WorldSession* session = sWorld->FindSession(accountId))
+        {
+            if (!session->IsBot())
+            {
+                facts.humanSession = true;
+                report.lines.push_back(Trinity::StringFormat("account #{} carries a session that is not a headless bot; human sessions are never touched", accountId));
+            }
+        }
+    }
+
+    // Auctions: the character deletion leaves them behind, so none may be owned.
+    facts.auctionsAnswered = true;
+    if (!plan.targets.empty())
+    {
+        std::vector<std::uint64_t> guids;
+        for (Target const& target : plan.targets)
+            guids.push_back(target.guid);
+        QueryResult result = TbCharStore::Query(Trinity::StringFormat(
+            "SELECT COUNT(*) FROM `auctionhouse` WHERE `owner` IN ({})", IdList(guids)));
+        if (!result)
+        {
+            facts.auctionsAnswered = false;
+            report.lines.push_back("the auction preflight query failed");
+        }
+        else
+        {
+            std::uint64_t const listings = result->Fetch()[0].GetUInt64();
+            facts.auctions = std::uint32_t(listings);
+            if (listings)
+                report.lines.push_back(Trinity::StringFormat("{} auction listing(s) are owned by pool characters; settle them first", listings));
+        }
+    }
+
+    // Guild gold the character holds or owes goes with the recycled guid, so it must already be back in the bank.
+    facts.debtsAnswered = true;
+    for (Target const& target : plan.targets)
+    {
+        switch (ReadGuildGoldDebt(target.guid))
+        {
+            case GuildGoldDebt::Unknown:
+                facts.debtsAnswered = false;
+                report.lines.push_back(Trinity::StringFormat("the guild gold of pool character {} ({}) could not be read", target.name, target.guid));
+                break;
+            case GuildGoldDebt::Owed:
+                if (!facts.guildDebts)
+                    report.lines.push_back(Trinity::StringFormat(
+                        "pool character {} ({}) still holds guild gold the refund pass has not returned", target.name, target.guid));
+                ++facts.guildDebts;
+                break;
+            case GuildGoldDebt::Clear:
+                break;
+        }
+    }
+
+    std::string guildWhy;
+    bool guildsUnanswered = false;
+    facts.guildsAnswered = true;
+    if (!CheckGuilds(plan.targets, scope, guildWhy, &guildsUnanswered))
+    {
+        if (guildsUnanswered)
+            facts.guildsAnswered = false;
+        else
+            facts.guildOutsider = true;
+        report.lines.push_back(guildWhy);
+    }
+
+    // `confirm` writes the pause latch before the first deletion: without the column the purge would delete into a pool
+    // that could refill on the next restart.
+    facts.pauseWritable = true;
+    if (confirm)
+    {
+        if (!EnsureStateTable() || !TbCharStore::HasColumns(kStateTable, { "pool_name", "pool_paused" }))
+        {
+            facts.pauseWritable = false;
+            report.lines.push_back(Trinity::StringFormat(
+                "the pool pause cannot be stored: `{}` has no pause column; apply forever/sql/characters/2026_12_10_00_tb_pool_pause.sql",
+                kStateTable));
+        }
+    }
+
+    report.targets = std::uint32_t(plan.targets.size());
+    report.claimed = plan.claimed;
+    report.kept = plan.kept;
+    facts.targets = report.targets;
+    facts.claimed = plan.claimed;
+
+    char const* reason = nullptr;
+    if (world::DecidePoolPurge(facts, &reason) != world::PoolPurgeVerdict::Clear)
+    {
+        if (report.lines.empty() && reason)
+            report.lines.push_back(reason);
+        return false;
+    }
+    report.clear = true;
+    return true;
+}
+
 } // namespace
+
+PairsFixReport FixPairs(bool dryRun)
+{
+    PairsFixReport report;
+    report.dryRun = dryRun;
+    auto fail = [&](std::string const& message)
+    {
+        report.message = message;
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool pairs fix: {}", message);
+        return report;
+    };
+    if (!Enabled())
+        return fail("the pool is off (TortoiseBots.Pool.Enable = 0, or its tables are missing)");
+    if (Active() || !PoolAvailable())
+        return fail("a pool reset is in progress or failed: wait for it to finish (or restart the server)");
+    if (Creating())
+        return fail("a pool creation is running: wait for it to finish before repairing pairs");
+    if (!dryRun && !CreatePerMinute())
+        return fail("TortoiseBots.Pool.CreatePerMinute is 0, so the repaired bots could not be re-created");
+
+    ClaimLifecycle::Instance().Initialize();   // a claims read without an answer at world start is tried again
+    if (!ClaimLifecycle::Instance().ClaimsKnown())
+        return fail("the guild bot claims could not be read, so a player's guild bot cannot be told apart: nothing was changed");
+
+    std::vector<Account> const accounts = Accounts();
+    std::map<std::uint32_t, std::string> usernames;
+    for (Account const& account : accounts)
+        if (account.id && pool::CheckAccount(account) == world::PoolAccountCheck::Trusted)
+            usernames[account.id] = account.username;
+
+    std::vector<Character> ready;
+    std::set<std::uint32_t> accountIds;
+    for (Character const& character : Characters())
+    {
+        if (character.state != world::PoolRowState::Ready)
+            continue;
+        if (!character.guid || !character.accountId || character.name.empty() || !usernames.count(character.accountId))
+        {
+            return fail(Trinity::StringFormat("a ready pool row ({}) could not be proven the pool's: nothing was changed", character.name));
+        }
+        ready.push_back(character);
+        accountIds.insert(character.accountId);
+    }
+
+    std::vector<MemberRow> accountCharacters;
+    bool charactersAnswered = false;
+    ReadPoolAccountCharacters(accountIds, accountCharacters, charactersAnswered);
+    if (!charactersAnswered && !accountIds.empty())
+        return fail("the characters database did not answer which characters the pool's accounts hold");
+    if (accountIds.empty())
+        charactersAnswered = true;
+    if (!charactersAnswered)
+        return fail("the characters database did not answer which characters the pool's accounts hold");
+    std::map<std::uint64_t, MemberRow const*> byGuid;
+    for (MemberRow const& row : accountCharacters)
+        byGuid[row.guid] = &row;
+
+    std::vector<Target> targets;
+    std::map<std::uint32_t, std::uint32_t> badByPair;
+    std::map<std::uint32_t, std::uint32_t> targetsByPair;
+    for (Character const& character : ready)
+    {
+        auto const found = byGuid.find(character.guid);
+        if (found == byGuid.end() || found->second->accountId != character.accountId || found->second->name != character.name)
+            return fail(Trinity::StringFormat("pool character {} ({}) is not in the characters table on its pool account: nothing was changed",
+                character.name, character.guid));
+        MemberRow const& row = *found->second;
+        ++report.scanned;
+        if (world::IsForeverPair(row.race, row.klass))
+            continue;
+        ++report.bad;
+        std::uint32_t const pairKey = (std::uint32_t(row.race) << 8) | row.klass;
+        ++badByPair[pairKey];
+        bool skipFailed = false;
+        std::string skip = PairsFixSkipReason(character.accountId, character.guid, skipFailed);
+        if (!skipFailed && skip.empty())
+        {
+            // The core's deletion leaves `auctionhouse` rows behind, so a bot with a live listing waits for a
+            // later run (listings expire); the others are repaired now instead of the whole run stopping.
+            std::uint64_t listings = 0;
+            bool answered = false;
+            if (!OwnsAuctions(character.guid, listings, answered) || !answered)
+                return fail(Trinity::StringFormat("pool character {} ({}): the auction query failed: nothing was changed",
+                    character.name, character.guid));
+            if (listings)
+                skip = Trinity::StringFormat("owns {} live auction listing(s); run the fix again after they end", listings);
+        }
+        if (skipFailed)
+            return fail(Trinity::StringFormat("pool character {} ({}): {}: nothing was changed", character.name, character.guid, skip));
+        if (!skip.empty())
+        {
+            ++report.skipped;
+            std::string const line = Trinity::StringFormat("skip {} (guid {}): {} {}", character.name, character.guid,
+                PairLabel(row.race, row.klass), skip);
+            report.lines.push_back(line);
+            TC_LOG_INFO("tortoisebots", "TortoiseBots: pool pairs fix: {}", line);
+            continue;
+        }
+        Target target;
+        target.guid = character.guid;
+        target.accountId = character.accountId;
+        target.name = character.name;
+        target.username = usernames[character.accountId];
+        targets.push_back(std::move(target));
+        ++targetsByPair[pairKey];
+        report.lines.push_back(Trinity::StringFormat("{} {} (guid {}): {} -> repair",
+            dryRun ? "would repair" : "repair", character.name, character.guid, PairLabel(row.race, row.klass)));
+    }
+
+    for (auto const& [pairKey, count] : badByPair)
+    {
+        std::uint8_t const race = std::uint8_t(pairKey >> 8);
+        std::uint8_t const klass = std::uint8_t(pairKey & 0xff);
+        std::uint32_t const repairing = targetsByPair.count(pairKey) ? targetsByPair[pairKey] : 0;
+        report.pairLines.push_back(Trinity::StringFormat("{}: {} bot(s) ({} to repair, {} skipped)",
+            PairLabel(race, klass), count, repairing, count - repairing));
+    }
+    report.targets = static_cast<std::uint32_t>(targets.size());
+
+    if (dryRun)
+    {
+        report.ok = true;
+        report.summary = Trinity::StringFormat(
+            "pairs fix dry run: {} pool character(s) scanned, {} with a pair Forever does not offer, {} to repair, {} skipped; total {}",
+            report.scanned, report.bad, report.targets, report.skipped, report.bad);
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: {}", report.summary);
+        return report;
+    }
+
+    if (targets.empty())
+    {
+        report.ok = true;
+        report.summary = Trinity::StringFormat(
+            "pairs fix: {} pool character(s) scanned, {} with a pair Forever does not offer, 0 to repair, {} skipped; nothing to repair",
+            report.scanned, report.bad, report.skipped);
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: {}", report.summary);
+        return report;
+    }
+
+    // The same auction guard as the reset: the core's character deletion leaves `auctionhouse` rows behind.
+    {
+        std::vector<std::uint64_t> guids;
+        for (Target const& target : targets)
+            guids.push_back(target.guid);
+        QueryResult result = TbCharStore::Query(Trinity::StringFormat(
+            "SELECT COUNT(*) FROM `auctionhouse` WHERE `owner` IN ({})", IdList(guids)));
+        if (!result)
+            return fail("the auction preflight query failed; nothing was changed");
+        std::uint64_t const listings = result->Fetch()[0].GetUInt64();
+        if (listings)
+            return fail(Trinity::StringFormat(
+                "{} auction listing(s) are owned by the bots to repair and the repair does not settle them; nothing was changed", listings));
+    }
+
+    State& s = Get();
+    ResetState(s);
+    s.mode = State::Mode::PairsFix;
+    s.targets = std::move(targets);
+    s.maintenance = true;
+    s.phase = Phase::Planning;
+    s.next = 0;
+    s.stallMs = 0;
+    report.ok = true;
+    report.started = true;
+    report.summary = Trinity::StringFormat(
+        "pairs fix started: {} pool character(s) to delete and re-create with valid pairs, one per world tick; {} skipped",
+        report.targets, report.skipped);
+    TC_LOG_INFO("tortoisebots", "TortoiseBots: {}", report.summary);
+    return report;
+}
 
 void PlanAtStartup(std::string const& configuredValue)
 {
@@ -681,6 +1453,13 @@ void PlanAtStartup(std::string const& configuredValue)
         return;
     }
 
+    // A purge retires the pool; the reset must not refill it on the next start before an admin runs `.tb pool start`.
+    if (PurgePaused())
+    {
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: random pool reset skipped: the pool is paused after a purge (`.tb pool start` clears the pause)");
+        return;
+    }
+
     std::string applied;
     s.haveApplied = LoadAppliedGeneration(applied);
     s.applied = applied;
@@ -702,13 +1481,28 @@ void PlanAtStartup(std::string const& configuredValue)
 
     if (!plan.generationPending)
     {
-        TC_LOG_INFO("tortoisebots", "TortoiseBots: random pool generation '{}' already applied; reset skipped", applied);
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: random pool generation '{}' already applied; reset skipped (this token is used: the next reset needs a new token)", applied);
         return;
     }
 
     if (!plan.refillPossible)
     {
         failure = "TortoiseBots.Pool.CreatePerMinute is 0, so a reset could not refill the pool";
+        Abort(failure);
+        return;
+    }
+
+    ClaimLifecycle::Instance().Initialize();   // a claims read without an answer at world start is tried again
+    if (!ClaimLifecycle::Instance().ClaimsKnown())
+    {
+        failure = "the guild bot claims could not be read, so a player's guild bot cannot be told apart; the next start tries again";
+        Abort(failure);
+        return;
+    }
+
+    if (!ReadSavedGroupsWithPlayers(s.savedWithPlayer))
+    {
+        failure = "the saved groups could not be read, so a bot a player is grouped with cannot be told apart";
         Abort(failure);
         return;
     }
@@ -730,6 +1524,13 @@ void PlanAtStartup(std::string const& configuredValue)
         target.guid = character.guid;
         target.accountId = character.accountId;
         target.name = character.name;
+        // A bot a player is playing with is not a target tonight; it is logged and the next reset looks again.
+        std::string const leaveOut = LeaveOutReason(s, ObjectGuid::Create<HighGuid::Player>(std::uint32_t(target.guid)));
+        if (!leaveOut.empty())
+        {
+            NoteLeftOut(s, target, leaveOut);
+            continue;
+        }
         s.targets.push_back(std::move(target));
         accountIds.insert(s.targets.back().accountId);
     }
@@ -737,11 +1538,18 @@ void PlanAtStartup(std::string const& configuredValue)
     // Every ready row must be in the snapshot. A ready row whose account the module cannot prove (the auth database did
     // not answer, a stale row) is not a target; recording the generation while it exists would burn the token without
     // resetting the pool. Fail closed: nothing is deleted and the next start plans again.
+    std::vector<Character> registry;
+    if (!ReadRegistry(registry))
+    {
+        failure = "the pool registry could not be read; reset aborted";
+        Abort(failure);
+        return;
+    }
     std::size_t readyRows = 0;
-    for (Character const& row : ReadRows().characters)
+    for (Character const& row : registry)
         if (row.state == world::PoolRowState::Ready && !ClaimLifecycle::Instance().IsClaimed(std::uint32_t(row.guid)))
             ++readyRows;
-    if (readyRows != s.targets.size())
+    if (readyRows != s.targets.size() + s.leftOut.size())
     {
         failure = Trinity::StringFormat("the pool registry holds {} ready row(s) but only {} could be proven the pool's (a stale row, or the auth database did not answer); reset aborted",
             std::uint32_t(readyRows), std::uint32_t(s.targets.size()));
@@ -962,10 +1770,12 @@ void Update(std::uint32_t diff)
                     Fail(why);
                     return;
                 case Step::Waiting:
+                    if (!why.empty() && !s.stallMs)
+                        TC_LOG_WARN("tortoisebots", "TortoiseBots: {}; reset will try again", why);
                     s.stallMs += diff;
                     if (s.stallMs >= kDeleteStallTimeoutMs)
-                        Fail(Trinity::StringFormat("character {} ({}) stayed busy for 120 seconds",
-                            s.targets[s.next].name, s.targets[s.next].guid));
+                        Fail(why.empty() ? Trinity::StringFormat("character {} ({}) stayed busy for 120 seconds",
+                            s.targets[s.next].name, s.targets[s.next].guid) : why);
                     return;
                 case Step::Skipped:
                 case Step::Deleted:
@@ -987,19 +1797,23 @@ void Update(std::uint32_t diff)
         {
             std::vector<std::uint64_t> guids;
             for (Target const& target : s.targets)
-                guids.push_back(target.guid);
+                if (!s.leftOut.count(target.guid))
+                    guids.push_back(target.guid);
             std::uint64_t remaining = 0;
-            if (!CountCharacters(guids, remaining))
+            std::vector<Character> registry;
+            if (!CountCharacters(guids, remaining) || !ReadRegistry(registry))
             {
+                if (!s.stallMs)
+                    TC_LOG_WARN("tortoisebots", "TortoiseBots: the pool reset will retry its incomplete verification");
                 s.stallMs += diff;
                 if (s.stallMs < kVerifyTimeoutMs)
                     return;
-                Fail("the characters database did not answer the verification");
+                Fail("the pool reset verification could not read both the characters and the registry");
                 return;
             }
             // Rows left in the registry would mean a deletion that did not finish; the character count is the authority.
             std::size_t rowsLeft = 0;
-            for (Character const& row : ReadRows().characters)
+            for (Character const& row : registry)
                 if (row.guid && std::find(guids.begin(), guids.end(), row.guid) != guids.end())
                     ++rowsLeft;
             if (remaining || rowsLeft)
@@ -1012,8 +1826,12 @@ void Update(std::uint32_t diff)
                 return;
             }
             s.stallMs = 0;
-            TC_LOG_INFO("tortoisebots", "TortoiseBots: random pool reset verified: {} of {} pool characters remain; {} character(s) on pool accounts kept (not pool rows)",
-                std::uint32_t(remaining), std::uint32_t(s.targets.size()), s.kept);
+            if (s.mode == State::Mode::Purge)
+                TC_LOG_INFO("tortoisebots", "TortoiseBots: pool purge verified: {} of {} pool characters remain; {} character(s) on pool accounts kept (not pool rows)",
+                    std::uint32_t(remaining), std::uint32_t(s.targets.size()), s.kept);
+            else
+                TC_LOG_INFO("tortoisebots", "TortoiseBots: random pool reset verified: {} of {} pool characters remain; {} character(s) on pool accounts kept (not pool rows)",
+                    std::uint32_t(remaining), std::uint32_t(s.targets.size()), s.kept);
             if (!s.keptNames.empty())
             {
                 std::string names;
@@ -1028,6 +1846,54 @@ void Update(std::uint32_t diff)
 
         case Phase::Rebuilding:
         {
+            if (s.mode == State::Mode::PairsFix)
+            {
+                FinishPairsFix(s);
+                return;
+            }
+            // A purge retires the pool: no generation and no refill, and the pause latch stored at confirm keeps the next
+            // start from rebuilding it.
+            if (s.mode == State::Mode::Purge)
+            {
+                if (!lineage::store::Reset({}, lineage::store::kPoolIsEmpty))
+                {
+                    Fail("the lineage table could not be asked; no lineage row is deleted");
+                    return;
+                }
+                Invalidate();
+                s.phase = Phase::Complete;
+                s.maintenance = false;
+                TC_LOG_INFO("tortoisebots", "TortoiseBots: pool purge complete: {} character(s) deleted; the pool stays paused until `.tb pool start`",
+                    std::uint32_t(s.targets.size()));
+                return;
+            }
+            // The deleted characters' lineage rows and their memory go with them; a bot that stays (left out, or
+            // guild-claimed) still has its registry row and keeps its history.
+            std::vector<Character> registry;
+            if (!ReadRegistry(registry) && !ReadRegistry(registry))     // one retry
+            {
+                Fail("the pool registry could not be read back; no lineage row is deleted");
+                return;
+            }
+            std::vector<std::uint32_t> stays;
+            for (Character const& row : registry)
+                if (row.guid)
+                    stays.push_back(std::uint32_t(row.guid));
+            // Registry tables lost before this reset leave their bots alive and unseen by it: they are enrolled again
+            // before the lineage rows are judged, and nothing on a pool account counts as deleted.
+            std::string lost;
+            if (!RecoverLostRegistry(lost, &stays))
+            {
+                Fail(lost + "; no lineage row is deleted");
+                return;
+            }
+            // The read above answered, so an empty list here is an empty pool. Before the generation: a stop between
+            // the two repeats the delete at the next start, never the other way round.
+            if (!lineage::store::Reset(stays, stays.empty()))
+            {
+                Fail("the lineage table could not be asked; no lineage row is deleted");
+                return;
+            }
             if (!ApplyGeneration(s.setting))
             {
                 Fail("the applied generation could not be recorded");
@@ -1035,8 +1901,6 @@ void Update(std::uint32_t diff)
             }
             if (s.setting.mode == PoolResetMode::Once)
                 s.applied = s.setting.token;
-            // The new world has no lineage history: the rows and their memory go with the pool's characters.
-            lineage::store::Reset();
             Invalidate();
             s.phase = Phase::Complete;
             s.maintenance = false;
@@ -1063,6 +1927,8 @@ void Update(std::uint32_t diff)
 void Shutdown()
 {
     ResetState(Get());
+    s_pauseKnown = false;
+    s_pausePaused = false;
 }
 
 bool Active()
@@ -1082,6 +1948,71 @@ std::string StatusLine()
     State& s = Get();
     return Trinity::StringFormat("reset={} phase={} targets={} applied={}",
         SettingText(s.setting), PhaseText(s.phase), std::uint32_t(s.targets.size()), s.applied);
+}
+
+PurgeReport PreviewPurge()
+{
+    PurgePlan plan;
+    PurgeReport report;
+    if (!BuildPurgePlan(plan, false, report))
+        return report;
+    report.lines.push_back(Trinity::StringFormat(
+        "purge preview: {} pool character(s) would be deleted, one per world tick; {} character(s) on those accounts are kept "
+        "(not pool rows); accounts and player characters are never touched. The pool stays paused until `.tb pool start`.",
+        std::uint32_t(plan.targets.size()), plan.kept));
+    return report;
+}
+
+PurgeReport StartPurge()
+{
+    PurgePlan plan;
+    PurgeReport report;
+    if (!BuildPurgePlan(plan, true, report))
+        return report;
+
+    // Stored before the first deletion: a crash mid-purge then restarts into a paused pool, never a refilled one.
+    std::string why;
+    if (!WritePauseLatch(true, why))
+    {
+        report.clear = false;
+        report.lines.push_back("the purge did not start: " + why);
+        return report;
+    }
+
+    State& s = Get();
+    ResetState(s);
+    s.mode = State::Mode::Purge;
+    s.targets = std::move(plan.targets);
+    s.kept = plan.kept;
+    s.keptNames = plan.keptNames;
+    s.maintenance = true;
+    s.phase = Phase::Planning;
+    s.next = 0;
+    s.stallMs = 0;
+    report.clear = true;
+    report.started = true;
+    report.targets = std::uint32_t(s.targets.size());
+    TC_LOG_INFO("tortoisebots", "TortoiseBots: pool purge: {} character(s) to delete, one per world tick; the pool stays paused until `.tb pool start`",
+        std::uint32_t(s.targets.size()));
+    return report;
+}
+
+bool PurgePaused()
+{
+    if (!s_pauseKnown)
+    {
+        world::PoolPauseLatch const latch = ReadPauseLatch();
+        if (latch == world::PoolPauseLatch::Unreadable)
+            TC_LOG_ERROR("tortoisebots", "TortoiseBots: the pool pause could not be read: the pool stays paused until `.tb pool start` or a restart");
+        s_pausePaused = world::PoolPurgeBlocksStart(latch);   // a missing column or a clear row starts; an unreadable one fails closed
+        s_pauseKnown = true;
+    }
+    return s_pausePaused;
+}
+
+bool ClearPurgePause(std::string& why)
+{
+    return WritePauseLatch(false, why);
 }
 
 } // namespace Reset
@@ -1107,6 +2038,29 @@ void Shutdown() {}
 bool PoolAvailable() { return true; }
 bool Active() { return false; }
 std::string StatusLine() { return "reset=off phase=disabled targets=0 applied="; }
+
+PurgeReport PreviewPurge()
+{
+    PurgeReport report;
+    report.lines.push_back("the bot engine is not built in (TORTOISEBOTS_SLICE1 is off): the pool has nothing to purge");
+    return report;
+}
+
+PurgeReport StartPurge()
+{
+    return PreviewPurge();
+}
+
+bool PurgePaused() { return false; }
+bool ClearPurgePause(std::string& /*why*/) { return true; }
+
+PairsFixReport FixPairs(bool dryRun)
+{
+    PairsFixReport report;
+    report.dryRun = dryRun;
+    report.message = "the bot engine is not built in (TORTOISEBOTS_SLICE1 is off): the pool has nothing to repair";
+    return report;
+}
 
 } // namespace Reset
 } // namespace pool

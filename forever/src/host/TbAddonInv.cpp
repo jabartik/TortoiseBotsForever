@@ -10,6 +10,7 @@
 // which headless bots cannot see; the direct move is Forever's acceptance
 // path and i-trade owns the real trade window (`item <bot> trade`).
 #include "runtime/ClaimLifecycle.h"
+#include "host/TbPoolBags.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbAddonInv.h"
@@ -370,6 +371,11 @@ void HandleItemVerb(Player* requester, std::string_view args)
         addon::Err(requester, parsed.intent, "equipped", "Unequip the item first.");
         return;
     }
+    if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
+    {
+        addon::Err(requester, parsed.intent, "kit-item", TortoiseBots::poolbags::kKitItemRefusal);
+        return;
+    }
     // TB's give rides an open trade window (i-trade answers there, no snapshot:
     // nothing moved yet). With no window open the direct move below is the path.
     if (bot->GetTrader() == requester)
@@ -395,7 +401,7 @@ void HandleItemVerb(Player* requester, std::string_view args)
     }
     // An item leaving one inventory for another must exit with
     // MoveItemFromInventory and enter with MoveItemToInventory (the core's
-    // own trade: TradeHandler.cpp:504,509 then :153,173). RemoveItem alone
+    // own trade: TradeHandler.cpp:522,509 then :154,174). RemoveItem alone
     // leaves the item queued on the bot and in the world, so the bot's next
     // save reports it at the owner's slot and the delete lands in-world.
     // `in_characterInventoryDB` is true: SetState keeps a never-saved (NEW)

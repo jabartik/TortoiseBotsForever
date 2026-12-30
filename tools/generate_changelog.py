@@ -21,6 +21,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 GITLAB_PROJECT = "tortoisebots/TortoiseBotsForever"
 CHANGELOG_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "CHANGELOG.md")
@@ -145,41 +146,71 @@ def plain_summary(prs):
     return "\n".join(f"- {pr['title']} [!{pr['number']}]({pr['url']})" for pr in prs)
 
 
-def update_or_prepend_changelog(date_str, summary_text):
-    """Update existing section for date_str by appending, or prepend a new section to CHANGELOG.md."""
-    if os.path.exists(CHANGELOG_PATH):
-        with open(CHANGELOG_PATH, "r", encoding="utf-8") as f:
-            content = f.read()
+def release_notes_page(tag, series):
+    """Read the authored release notes and resolve file links against the release tag."""
+    directory = Path(CHANGELOG_PATH).parent / "docs" / "server"
+    versions = (tag[1:], series) if not tag.endswith(".0") else (series,)
+    for version in versions:
+        page = directory / f"release-notes-{version}.md"
+        if page.is_file():
+            break
+    else:
+        return None
 
-        # Check if an entry for this date already exists (up to next ## section or EOF)
-        pattern = rf"(##\s+{re.escape(date_str)}\s*\n)(.*?)(?=\n##\s+|\Z)"
-        match = re.search(pattern, content, re.DOTALL)
-        if match:
-            existing_section = match.group(2).strip()
-            if summary_text.strip() not in existing_section:
-                merged_section = f"{existing_section}\n\n{summary_text}\n"
-                new_content = content[:match.start(2)] + merged_section + content[match.end(2):]
-                with open(CHANGELOG_PATH, "w", encoding="utf-8") as f:
-                    f.write(new_content.strip() + "\n")
-                print(f"Appended changes to existing section for {date_str} in {CHANGELOG_PATH}")
-            else:
-                print(f"Summary already present in section for {date_str} in {CHANGELOG_PATH}")
+    body = page.read_text(encoding="utf-8")
+    body = re.sub(r"\A---[ \t]*\n.*?^---[ \t]*\n", "", body, count=1, flags=re.MULTILINE | re.DOTALL)
+    body = re.sub(r"(?im)^(?:\*\*Draft\b[^\n]*\*\*|Draft(?: for [^\n]*)?)[ \t]*(?:\n\n?|\Z)", "", body, count=1)
+    project_url = os.environ.get("CI_PROJECT_URL") or f"https://gitlab.com/{GITLAB_PROJECT}"
+    blob_url = f"{project_url.rstrip('/')}/-/blob/{tag}"
+
+    def rewrite_link(match):
+        prefix, angle_url, url = match.groups()
+        target = angle_url or url
+        if target.startswith(("#", "?", "//")) or urllib.parse.urlsplit(target).scheme:
+            return match[0]
+        path = urllib.parse.urljoin(f"/docs/server/{page.name}", target).replace(" ", "%20")
+        target = blob_url + path
+        return f"{prefix}<{target}>" if angle_url else prefix + target
+
+    return re.sub(r"(\]\([ \t]*)(?:<([^>\n]+)>|([^<>)\s]+))", rewrite_link, body).strip()
+
+
+def changelog_section(content, heading_pattern):
+    pattern = rf"^##[ \t]+(?P<heading>{heading_pattern})[ \t]*(?:\n|\Z)(?P<body>.*?)(?=^##[ \t]+|\Z)"
+    return re.search(pattern, content, re.MULTILINE | re.DOTALL)
+
+
+def update_or_prepend_changelog(date_str, summary_text, content, section, series=None):
+    """Finalize an authored section, append to a release, or add a new section."""
+    if section:
+        if not series and summary_text in section["body"]:
             return
-
-        # Prepend new section before the first existing '## ' entry
+        before = content[:section.start()]
+        heading = section["heading"]
+        if series:
+            before = re.sub(rf"^## After {re.escape(series)}[ \t]*$", "## Unreleased", before,
+                            count=1, flags=re.MULTILINE)
+            heading = date_str
+        body = section["body"]
+        if summary_text:
+            body = body.rstrip("\n")
+            body = f"{body}\n\n{summary_text}\n\n" if body else f"\n{summary_text}\n\n"
+        new_content = f"{before}## {heading}\n{body}{content[section.end():]}"
+    elif content:
         header = f"## {date_str}\n\n{summary_text}\n\n---\n\n"
-        first_section = re.search(r"^##\s+", content, re.MULTILINE)
+        first_section = re.search(r"^##[ \t]+", content, re.MULTILINE)
         if first_section:
             idx = first_section.start()
             new_content = content[:idx] + header + content[idx:]
         else:
             new_content = content.rstrip() + "\n\n" + header
     else:
-        new_content = f"# Changelog\n\nAll notable changes to TortoiseBotsForever are documented here.\n\n## {date_str}\n\n{summary_text}\n"
+        intro = "# Changelog\n\nAll notable changes to TortoiseBotsForever are documented here.\n\n"
+        new_content = f"{intro}## {date_str}\n\n{summary_text}\n"
 
     with open(CHANGELOG_PATH, "w", encoding="utf-8") as f:
         f.write(new_content.strip() + "\n")
-    print(f"Added new release section for {date_str} in {CHANGELOG_PATH}")
+    print(f"Updated release section for {date_str} in {CHANGELOG_PATH}")
 
 
 VERSION_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "VERSION.txt")
@@ -310,70 +341,77 @@ def main():
         print(f"Checking for merged PRs since: {since_date or 'beginning'} (reference: {since_tag or 'none'})")
         prs = get_merged_prs_since(since_date, since_tag)
 
-    # Exclude any PRs that are already documented in CHANGELOG.md
-    if not args.prs and os.path.exists(CHANGELOG_PATH):
-        with open(CHANGELOG_PATH, "r", encoding="utf-8") as f:
-            changelog_content = f.read()
+    changelog = Path(CHANGELOG_PATH)
+    content = changelog.read_text(encoding="utf-8") if changelog.exists() else ""
+    version = re.fullmatch(r"v(\d+\.\d+)\.\d+(?:-[0-9A-Za-z.]+)?", args.tag or "")
+    series = version[1] if version else None
+    released, unreleased = None, None
+    if series:
+        released = changelog_section(content, rf"{re.escape(args.tag)}(?:[ \t]+[^\n]+)?")
+        if not released:
+            unreleased = changelog_section(content, rf"Unreleased \({re.escape(series)}\)")
+    section = released or unreleased or changelog_section(content, re.escape(args.date))
+
+    if not args.prs:
         filtered_prs = []
         for pr in prs:
             pr_pattern = rf"[#!]\s*{pr['number']}\b"
-            if not re.search(pr_pattern, changelog_content):
+            if not re.search(pr_pattern, content):
                 filtered_prs.append(pr)
             else:
                 print(f"Skipping PR #{pr['number']} (already documented in CHANGELOG.md)")
         prs = filtered_prs
 
-    if not prs:
-        print("No new merged PRs found since last release/entry. Nothing to do.")
-        # Set GitHub Action output if in GHA environment
-        if "GITHUB_OUTPUT" in os.environ:
-            with open(os.environ["GITHUB_OUTPUT"], "a") as gh_out:
-                gh_out.write("has_changes=false\n")
-        sys.exit(0)
-
-    print(f"Found {len(prs)} merged PR(s) to summarize:")
-    for pr in prs:
-        print(f"  #{pr['number']}: {pr['title']}")
+    if prs:
+        print(f"Found {len(prs)} merged PR(s) to summarize:")
+        for pr in prs:
+            print(f"  #{pr['number']}: {pr['title']}")
+    else:
+        print("No new merged PRs found since last release/entry.")
 
     if args.dry_run:
         print("\n[Dry Run] PRs collected successfully.")
         sys.exit(0)
 
     summary = plain_summary(prs)
-    print("\nChangelog:\n")
-    print(summary)
-    print("\n" + "=" * 40)
+    if summary:
+        print(f"\nChangelog:\n\n{summary}\n\n" + "=" * 40)
 
     release_tag = args.tag or f"v{args.date}"
-    exists, existing_body = release_exists_on_github(release_tag)
+    exists, existing_body = release_exists_on_github(release_tag) if prs or args.out_notes else (False, "")
 
-    if args.tag:
-        notes_to_write = summary.strip() + "\n"
-    else:
-        # The daily release notes always open with the day's build range so players
-        # can map the release to the per-merge build tags (e.g. Builds 2026-09-25-v1 – v7).
-        base_body = existing_body.strip() if exists and existing_body else ""
-        ranged_base = with_build_range(base_body, args.date, build_number)
-        notes_to_write = ranged_base.rstrip() + "\n\n" + summary.strip() + "\n"
     if args.out_notes:
+        if args.tag:
+            # A rerun can find no new requests once the release is in the changelog.
+            listed = re.findall(r"^- .* \[!\d+\]\([^\n]+\)$", section["body"], re.MULTILINE) if series and section else []
+            notes_to_write = "\n".join(dict.fromkeys(listed + summary.splitlines()))
+            page = release_notes_page(args.tag, series) if series else None
+            if page is not None:
+                notes_to_write = f"{page}\n\n## Merged changes\n\n{notes_to_write}" if notes_to_write else page
+        else:
+            # The build range maps the daily release to its per-merge build tags.
+            base_body = existing_body.strip() if exists and existing_body else ""
+            ranged_base = with_build_range(base_body, args.date, build_number)
+            notes_to_write = ranged_base.rstrip() + "\n\n" + summary.strip() + "\n"
         with open(args.out_notes, "w", encoding="utf-8") as f:
             f.write(notes_to_write.strip() + "\n")
         print(f"Saved release notes to: {args.out_notes} (merged_with_existing={exists})")
 
-    if args.out_delta:
+    if args.out_delta and prs:
         with open(args.out_delta, "w", encoding="utf-8") as f:
             f.write(summary.strip() + "\n")
         print(f"Saved delta release notes to: {args.out_delta}")
 
-    if args.write:
-        update_or_prepend_changelog(args.date, summary)
+    if args.write and (prs or unreleased):
+        update_or_prepend_changelog(args.date, summary, content, section, series if unreleased else None)
 
     if "GITHUB_OUTPUT" in os.environ:
         with open(os.environ["GITHUB_OUTPUT"], "a") as gh_out:
-            gh_out.write("has_changes=true\n")
-            gh_out.write(f"release_tag={release_tag}\n")
-            gh_out.write(f"release_title=TortoiseBotsForever ({args.date})\n")
-            gh_out.write(f"release_exists={'true' if exists else 'false'}\n")
+            gh_out.write(f"has_changes={'true' if prs else 'false'}\n")
+            if prs:
+                gh_out.write(f"release_tag={release_tag}\n")
+                gh_out.write(f"release_title=TortoiseBotsForever ({args.date})\n")
+                gh_out.write(f"release_exists={'true' if exists else 'false'}\n")
 
 
 if __name__ == "__main__":

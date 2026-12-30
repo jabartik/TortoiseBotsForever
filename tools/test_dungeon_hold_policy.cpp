@@ -2128,6 +2128,40 @@ static void TestHoldLeashSendsTheTankBackInAFight()
     CHECK(HoldGuardTarget(r, f) == nullptr);
 }
 
+// TortoiseBots.Run.HoldLeashTankOnly: the call-back is the tank's own walk, so no party move clears the others' targets in
+// the fight. With the key off (the default) TestHoldLeashSendsTheTankBackInAFight and its neighbours expect the party move.
+static void TestHoldLeashCallsTheTankAloneWithTheKey()
+{
+    RunTuning const saved = Tuning();
+    CHECK(!saved.holdLeashTankOnly);
+    RunTuning tuned = saved;
+    tuned.holdLeashTankOnly = true;
+    SetTuning(tuned);
+    DungeonPlan plan;
+    plan.steps = {Move(-30), ZfDaisHold(), DoorWait()};
+    Run r = Start(&plan, 1);
+    Facts f = Party();
+    f.leadIsTank = true;
+    f.leadStaying = true;
+    f.eventData = 5;
+    for (int i = 0; i < 3; ++i)
+        Tick(r, f);
+    f.anyInCombat = true;
+    f.leadX = 25.0f;
+    int walks = 0;
+    for (int i = 0; i < 40; ++i)
+    {
+        std::string const o = Tick(r, f);
+        CHECK(o.compare(0, 5, "move ") != 0 && o != "follow");
+        walks += o == "walk Trian 0.0 0.0 0.0" ? 1 : 0;
+    }
+    CHECK(walks >= 5);
+    // The walk back after the fight still takes the party.
+    f.anyInCombat = false;
+    CHECK(LeashOrder(r, f, 12) == "move 0.0 0.0 0.0");
+    SetTuning(saved);
+}
+
 static void TestHoldLeashWaitsAfterTheSweepsOwnPull()
 {
     DungeonPlan plan;
@@ -2925,6 +2959,47 @@ static void TestCrewGuardRowSweepStaysNearTheCrew()
     CHECK(plainFar >= 238 && plainFar <= 243 && leashOff);
 }
 
+static void TestCrewGuardFirstTierSweepStaysInsideTheRadius()
+{
+    // zf pyramid crew-guard hold at its authored spot and radius 8: with the key off the 120 s reach tier pulls a
+    // non-shootable unit at 14 yd (radius + 8 = 16, the top of the ramp); on, the reach tier stays inside the radius, so
+    // the same unit waits for the 240 s last-resort tier (still inside the radius + 10 = 18 read bound).
+    PlanStep row = CrewHold();
+    row.radius = 8.0f;
+    CHECK(ai::NormalizePlanStep(row) == PlanStepRefusal::None);
+    auto const firstOrder = [&row](float yd, int ticks) -> int
+    {
+        DungeonPlan plan;
+        plan.steps = {Move(-30), row, DoorWait()};
+        Run r = Start(&plan, 1);
+        Facts f = Party();
+        f.leadIsTank = true;
+        f.leadStaying = true;
+        f.eventData = 5;
+        f.units = {Unit(7787, yd, 0, true)};
+        for (int i = 0; i < ticks; ++i)
+        {
+            f.units[0].distLead = yd;
+            if (!Tick(r, f).empty())
+                return i;
+        }
+        return -1;
+    };
+    RunTuning const saved = Tuning();
+    int const reachToday = firstOrder(14.0f, 200);
+    CHECK(reachToday >= 118 && reachToday <= 123);
+    RunTuning tuned = saved;
+    tuned.crewSweepInsideRadius = true;
+    SetTuning(tuned);
+    int const inside = firstOrder(7.0f, 40);
+    CHECK(inside >= 8 && inside <= 14);
+    CHECK(firstOrder(14.0f, 239) == -1);
+    int const lastResort = firstOrder(14.0f, 300);
+    CHECK(lastResort >= 238 && lastResort <= 243);
+    CHECK(firstOrder(19.0f, 600) == -1);
+    SetTuning(saved);
+}
+
 static void TestKeyNpcUnreadTicksCountNothing()
 {
     // The lead dead, on another map or far from the spot (the glue reads nobody then: keyNpcRead false) neither counts gone time nor stops the
@@ -3154,6 +3229,7 @@ int main()
     TestHoldWalksBackBeforeRestingAfterAFight();
     TestHoldWalksBackBeforeRestingFromOutOfSight();
     TestHoldLeashSendsTheTankBackInAFight();
+    TestHoldLeashCallsTheTankAloneWithTheKey();
     TestHoldLeashWaitsAfterTheSweepsOwnPull();
     TestHoldLeashExemptionEndsWithTheSweepsFight();
     TestHoldLeashIsOnlyForTheEventsFight();
@@ -3174,6 +3250,7 @@ int main()
     TestKeyNpcAttackerGoesBeforeANearerCrewAttackerAndAHealerPickup();
     TestKeyNpcAttackerOnAnUnflaggedHoldGetsNoPriority();
     TestCrewGuardRowSweepStaysNearTheCrew();
+    TestCrewGuardFirstTierSweepStaysInsideTheRadius();
     TestKeyNpcUnreadTicksCountNothing();
     TestKeyNpcFightHoldsTheRest();
     TestKeyNpcOutOfCombatLetsTheRestStart();

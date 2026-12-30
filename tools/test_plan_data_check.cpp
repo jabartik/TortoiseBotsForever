@@ -253,8 +253,27 @@ static void TestRemovePlan()
     CHECK(table.UnsealedPlans().empty());
 }
 
+// A sneak row's item whose use spell summons something would put a visible unit beside the invisible party.
+void TestSneakItemThatSummons()
+{
+    DungeonPlan plan;
+    plan.name = "sneak_item";
+    plan.map = 1;
+    PlanStep step = Step(0, 1, PlanStepKind::Sneak, 0, { 100 });
+    step.item = 300;
+    plan.steps = { Step(0, 0, PlanStepKind::Move), step };
+    PlanDataSupports world = World();
+    world.itemSummons = [](std::uint32_t) { return false; };
+    CHECK(CheckPlanData(plan, {}, world).empty());
+    world.itemSummons = [](std::uint32_t entry) { return entry == 300; };
+    std::string const why = CheckPlanData(plan, {}, world);
+    CHECK(why.find("sneak item 300") != std::string::npos);
+    CHECK(why.find("summons") != std::string::npos);
+}
+
 int main()
 {
+    TestSneakItemThatSummons();
     TestCleanPlan();
     TestShape();
     TestWorldIds();

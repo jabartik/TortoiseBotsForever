@@ -1,4 +1,5 @@
 #pragma once
+
 #include <cstdarg>
 #include <string>
 #include <iosfwd>
@@ -6,7 +7,12 @@
 #include <list>
 #include <map>
 #include <string_view>
+#include <memory>
+#include <mutex>
+#include <typeindex>
+#include <vector>
 #include "playerbot/ChatLinkScan.h"
+#include "host/TbTurnCostPure.h"
 
 namespace ai
 {
@@ -158,9 +164,62 @@ namespace ai
     protected:
         using ActionCreator = std::function<T* (PlayerbotAI* ai)>;
         // std::less<> lets Create() look a name up by string_view without building a std::string.
-        std::map<std::string, ActionCreator, std::less<>> creators;
+        using CreatorMap = std::map<std::string, ActionCreator, std::less<>>;
+        // Filled by the constructor only. ShareCreators() then swaps it for the copy every object of this type
+        // shares, so it is empty afterwards: read through CreatorTable().
+        CreatorMap creators;
+
+    private:
+        CreatorMap const* sharedCreators = nullptr;
+
+        // The same names bound to the same creators. A lambda is told apart by its type, a plain function by its address.
+        static bool SameCreators(CreatorMap const& a, CreatorMap const& b)
+        {
+            if (a.size() != b.size())
+                return false;
+
+            for (auto i = a.begin(), j = b.begin(); i != a.end(); ++i, ++j)
+            {
+                if (i->first != j->first || i->second.target_type() != j->second.target_type())
+                    return false;
+
+                auto const* f = i->second.template target<T* (*)(PlayerbotAI*)>();
+                auto const* g = j->second.template target<T* (*)(PlayerbotAI*)>();
+                if (f && g && *f != *g)
+                    return false;
+            }
+            return true;
+        }
 
     public:
+        virtual ~NamedObjectFactory() = default;
+
+        CreatorMap const& CreatorTable() const { return sharedCreators ? *sharedCreators : creators; }
+
+        // Every bot's factory of one type holds the same name -> creator map: keep one constant copy per type for
+        // the whole server. Called when the factory joins a list, so after its constructor has filled the map.
+        // The copies are never freed (no destruction order to get wrong).
+        void ShareCreators()
+        {
+            static std::mutex mutex;
+            static auto* tables = new std::multimap<std::type_index, std::unique_ptr<CreatorMap const>>();
+
+            std::lock_guard<std::mutex> guard(mutex);
+            if (sharedCreators)
+                return;
+
+            std::type_index const type(typeid(*this));
+            auto const range = tables->equal_range(type);
+            for (auto it = range.first; it != range.second && !sharedCreators; ++it)
+                if (SameCreators(*it->second, creators))
+                    sharedCreators = it->second.get();
+
+            if (!sharedCreators)
+                sharedCreators = tables->emplace(type, std::make_unique<CreatorMap const>(std::move(creators)))->second.get();
+
+            CreatorMap().swap(creators);
+        }
+
         T* Create(std::string_view name, PlayerbotAI* ai)
         {
             std::string_view nameView = name;
@@ -172,8 +231,9 @@ namespace ai
                 nameView = nameView.substr(0, pos);
             }
 
-            auto it = creators.find(nameView);
-            if (it == creators.end())
+            CreatorMap const& table = CreatorTable();
+            auto it = table.find(nameView);
+            if (it == table.end())
                 return nullptr;
 
             T* object = it->second(ai);
@@ -191,7 +251,7 @@ namespace ai
 
         void GetSupportedKeys(std::set<std::string>& keys) const
         {
-            for (const auto& entry : creators)
+            for (const auto& entry : CreatorTable())
                 keys.insert(entry.first);
         }
     };
@@ -204,20 +264,22 @@ namespace ai
         NamedObjectContext(bool shared = false, bool supportsSiblings = false) :
             NamedObjectFactory<T>(), shared(shared), supportsSiblings(supportsSiblings) {}
 
-        // By const reference with a single map lookup on the hit path: this runs once per context for every
+        // By string_view with a single map lookup on the hit path: this runs once per context for every
         // by-name lookup of every bot turn, so a by-value std::string and three map walks per call add up.
-        T* Create(const std::string& name, PlayerbotAI* ai)
+        T* Create(std::string_view name, PlayerbotAI* ai, turncost::Turn* turnCost = nullptr)
         {
             auto it = created.find(name);
             if (it != created.end())
                 return it->second;
 
             T* object = NamedObjectFactory<T>::Create(name, ai);
-            created[name] = object;
+            created.emplace(std::string(name), object);
+            if (turnCost && object)
+                ++turnCost->counts.lookupNew;
             return object;
         }
 
-        virtual ~NamedObjectContext()
+        ~NamedObjectContext() override
         {
             Clear();
         }
@@ -233,7 +295,7 @@ namespace ai
             created.clear();
         }
 
-        void Erase(const std::string& name)
+        void Erase(std::string_view name)
         {
             auto it = created.find(name);
             if (it != created.end())
@@ -252,19 +314,22 @@ namespace ai
             }
         }
 
-        void Reset()
+        template<class Predicate>
+        void ResetIf(Predicate const& matches)
         {
             for (typename std::map<std::string, T*>::iterator i = created.begin(); i != created.end(); i++)
             {
-                if (i->second)
+                if (i->second && matches(*i->second))
                     i->second->Reset();
             }
         }
 
+        void Reset() { ResetIf([](T const&) { return true; }); }
+
         bool IsShared() { return shared; }
         bool IsSupportsSiblings() { return supportsSiblings; }
 
-        bool IsCreated(const std::string& name) { return created.find(name) != created.end(); }
+        bool IsCreated(std::string_view name) { return created.find(name) != created.end(); }
 
         std::set<std::string> GetCreated()
         {
@@ -275,7 +340,8 @@ namespace ai
         }
 
     protected:
-        std::map<std::string, T*> created;
+        // std::less<> lets every lookup take a string_view without building a key string.
+        std::map<std::string, T*, std::less<>> created;
         bool shared;
         bool supportsSiblings;
     };
@@ -295,15 +361,33 @@ namespace ai
 
         void Add(NamedObjectContext<T>* context)
         {
+            context->ShareCreators();
             contexts.push_back(context);
+            // A new context may answer a name the earlier ones did not: resolve again from the start.
+            lookupCache.clear();
         }
 
-        T* GetObject(const std::string& name, PlayerbotAI* ai)
+        // The first context that knows the name wins, as before. The answer is remembered by name, so a bot's turn
+        // does one lookup instead of one ordered-map walk per context for each AI_VALUE / trigger / action.
+        // The result is the same object: the contexts before the winner have cached their miss (a null entry in
+        // `created`) and keep answering null until Erase, which drops the remembered answer too. Objects of a shared
+        // context are never remembered: another bot's Erase may delete them without passing through this list.
+        T* GetObject(std::string_view name, PlayerbotAI* ai, turncost::Turn* turnCost = nullptr)
         {
+            if (turnCost)
+                ++turnCost->counts.lookups;
+            auto const hit = lookupCache.find(name);
+            if (hit != lookupCache.end())
+                return hit->second;
             for (typename std::list<NamedObjectContext<T>*>::iterator i = contexts.begin(); i != contexts.end(); i++)
             {
-                T* object = (*i)->Create(name, ai);
-                if (object) return object;
+                T* object = (*i)->Create(name, ai, turnCost);
+                if (object)
+                {
+                    if (!(*i)->IsShared())
+                        lookupCache.emplace(std::string(name), object);
+                    return object;
+                }
             }
             return NULL;
         }
@@ -317,13 +401,14 @@ namespace ai
             }
         }
 
-        void Reset()
+        template<class Predicate>
+        void ResetIf(Predicate const& matches)
         {
             for (typename std::list<NamedObjectContext<T>*>::iterator i = contexts.begin(); i != contexts.end(); i++)
-            {
-                (*i)->Reset();
-            }
+                (*i)->ResetIf(matches);
         }
+
+        void Reset() { ResetIf([](T const&) { return true; }); }
 
         std::set<std::string> GetSiblings(const std::string& name)
         {
@@ -354,7 +439,7 @@ namespace ai
             }
         }
 
-        bool IsCreated(const std::string& name) const
+        bool IsCreated(std::string_view name) const
         {
             for (typename std::list<NamedObjectContext<T>*>::const_iterator i = contexts.begin(); i != contexts.end(); i++)
             {
@@ -378,8 +463,11 @@ namespace ai
             return result;
         }
 
-        void Erase(const std::string& name)
+        void Erase(std::string_view name)
         {
+            auto const cached = lookupCache.find(name);
+            if (cached != lookupCache.end())
+                lookupCache.erase(cached);
             for (typename std::list<NamedObjectContext<T>*>::iterator i = contexts.begin(); i != contexts.end(); i++)
             {
                 (*i)->Erase(name);
@@ -388,6 +476,9 @@ namespace ai
 
     private:
         std::list<NamedObjectContext<T>*> contexts;
+        // GetObject's remembered answers (non-shared contexts only); see GetObject.
+        // std::less<> lets a lookup take the caller's string_view without building a key string.
+        std::map<std::string, T*, std::less<>> lookupCache;
     };
 
     template <class T>
@@ -396,11 +487,13 @@ namespace ai
     public:
         void Add(std::unique_ptr<NamedObjectFactory<T>> factory)
         {
+            factory->ShareCreators();
             factories.emplace_back(std::move(factory));
         }
 
         void Add(NamedObjectFactory<T>* factory)
         {
+            factory->ShareCreators();
             factories.emplace_back(factory);
         }
 

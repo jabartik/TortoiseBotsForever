@@ -17,14 +17,15 @@ This page describes the TortoiseBots module as it runs on **ForeverCore**. Featu
 
 How to read the tables:
 
-- **On?** — the shipped default. "Always" means there is no switch.
+- **On?** — the shipped default. "Always" means there is no separate switch for that feature. Most player `.bot` commands still require `TortoiseBots.Player.Commands = 1`.
 - **Where** — the line in `tortoisebots.conf` (`TortoiseBots.*`, installed in `worldserver.conf.d/tortoisebots.conf`) or `aiplayerbot.conf` (`AiPlayerbot.*`) that changes it. Only the server admin can change it.
 - **More** — where it is explained.
 
-Two things must be true before any row below works:
+The bot engine needs `TORTOISEBOTS_SLICE1=ON`, a working `aiplayerbot.conf` and the module enabled
+(`TortoiseBots.Enable = 1`, the shipped default). Without the engine or with the module switched off, `.bot` is unavailable.
 
-1. The server is built with the bot engine (`TORTOISEBOTS_SLICE1=ON`) and the module is enabled (`TortoiseBots.Enable = 1`, the shipped default). Without the engine there are no bots and `.bot` is unknown; without the switch the module loads but does nothing.
-2. The pool ships on and starts itself (`TortoiseBots.Pool.Enable = 1`, `TargetOnline = 20`), so a fresh install has free bots; your own alts are logged in by you with `.bot add`.
+The pool ships on and starts itself (`TortoiseBots.Pool.Enable = 1`, `TargetOnline = 20`), so a fresh install has free bots.
+Log your own alts in with `.bot add`.
 
 New here? Read [Getting Started](getting-started.md) first.
 
@@ -41,10 +42,14 @@ New here? Read [Getting Started](getting-started.md) first.
 | Invite a bot from your client and it joins your party | Yes | — | [Summon](commands/roster-and-hiring.md#being-invited-and-summoned-by-the-game) |
 | A bot summoned to you when it accepts your invite (owned bots and hires) | No | `AiPlayerbot.OwnedBotSummonWhenGroup = 0` and the five `OwnedBotSummon*` switches | [Summon](commands/roster-and-hiring.md#being-invited-and-summoned-by-the-game) |
 | A meeting stone or innkeeper you use moves your bot to you, or you to a bot at one | Yes | `AiPlayerbot.SummonAtInnkeepersEnabled = 1`; `AiPlayerbot.NonGmFreeSummon = 0` for the stoneless instant summon | [Summon](commands/roster-and-hiring.md#being-invited-and-summoned-by-the-game) |
-| `.bot revive <bot\|all> [here]` raises a dead bot, or all your dead bots, with full health and mana | Yes | `TortoiseBots.Player.Revive = 1` (and the same per-bot wait) | [Revive](commands/roster-and-hiring.md#revive) |
+| `.bot revive <bot\|all> [here]` raises a dead bot, or all your dead bots, with full health and mana | Yes | `TortoiseBots.Player.Revive = 1` (revive has its own per-bot wait, set by `AiPlayerbot.OwnedBotSummonCooldown`) | [Revive](commands/roster-and-hiring.md#revive) |
 | `.bot goto <bot>` takes you to one of your own bots | No | `AiPlayerbot.PlayerGotoOwnBot = 0`, `PlayerGotoOwnBotCooldown = 0`, `PlayerGotoOwnBotCostCopper = 0` | [Go to](commands/roster-and-hiring.md#go-to) |
+| `.bot dungeon list\|<dungeon>` lists destinations or takes you to a dungeon's meeting stone and summons eligible party bots | No for player travel; list available | `TortoiseBots.Player.DungeonTeleport = 0`, `DungeonTeleportCooldown = 60`, `DungeonTeleportMinGroup = 5`, `DungeonTeleportRequireRoles = 1` | [Dungeon](commands/roster-and-hiring.md#dungeon) |
+| You set how the bots play a boss: kill order, area spells, fear, other crowd control, the tank's position (the addon's Boss plans view, or `.bot tactics`) | No | `TortoiseBots.Player.BossPlans = 0` | [Boss plans](boss-tactics.md#boss-plans) |
+| Your own party bots rejoin after a disconnect | No | `TortoiseBots.Player.ReturnBotsMinutes = 0` | [First questions](first-questions.md#how-do-i-get-my-bots-back-afterwards) |
 | `.bot follow`, `stay`, `attack`, `flee` give a bot one order | Always | — | [Whisper commands](commands/whispers.md) |
 | A quest you share with your party is taken by your own bots; a hired companion turns it down, so the next share reaches it | Always | — | — |
+| An own bot low on arrows or bullets says `I am low on arrows` (bow, crossbow) or `I am low on bullets` (gun) in party chat once per 10 minutes, nothing for a thrown weapon; this refill never gives it free ammunition | Always | — | [Party ammo](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunammorefill) |
 | `.bot maintenance <bot>` refills the kit and repairs | No | `AiPlayerbot.OwnedBotMaintenanceEnabled = 0` | [Maintenance](commands/roster-and-hiring.md#maintenance) |
 | `.bot autogear <bot>` dresses an owned bot in fitting gear | No | `AiPlayerbot.OwnedBotAutogearEnabled = 0` | [Autogear](commands/roster-and-hiring.md#gearing) |
 | `.autogear` for your own player character | GM only | `AiPlayerbot.PlayerAutogearForAll = 0` | [Autogear](commands/roster-and-hiring.md#autogear) |
@@ -54,6 +59,7 @@ New here? Read [Getting Started](getting-started.md) first.
 | A whispered `help` answers a help topic; a word after it searches the topics the server ships | Always | — (topic rows in `ai_playerbot_help_texts`) | [Whisper commands](commands/whispers.md#help-topics) |
 | Chat filters: `@warrior follow`, `@heal stay`, `@60 attack` and the rest reach only the bots they name | Always | — | [Whisper commands](commands/whispers.md#chat-filters-choosing-which-bots-obey-a-line) |
 | Bots call out raid mechanics in party/raid chat (bomb, charm, crowd control, boss, wipe) | No | `TortoiseBots.RaidChat.Enable = 0` | [Party settings](../server/settings/party.md#raid-and-party-chat-calls) |
+| Bots tell the real players of their party what they are doing (drinking, ready, a death and who can raise, a quest or key item taken) | No | `TortoiseBots.PartyChat.Enable = 0` (texts only; the loot rule follows the `loot` behaviour) | [Party chat](party-chat.md) |
 | Bots call out low health, low mana, a crowd of attackers or low ammo in `/say` | No | `TortoiseBots.Chat.Say = 0` | [Social](../world/social.md#battle-calls) |
 | Pool bots suggest a dungeon, quest, help or trade stack in `/say` when a player is near | No | `TortoiseBots.Chat.Suggest = 0` | [Social](../world/social.md#idle-suggestions) |
 | A bot at its rpg target says a short role-play line in `/say` when a player is near | No | `TortoiseBots.Chat.Rpg = 0` | [Social](../world/social.md#role-play-chatter) |
@@ -67,29 +73,34 @@ The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refus
 | Hire a temporary companion at a `<Mercenary Hire>` recruiter | Yes | `AiPlayerbot.HireEnabled = 1` | [Hiring](commands/roster-and-hiring.md#hiring-a-companion) |
 | `.bot hire <class> ...` anywhere, not only at a recruiter | No | `AiPlayerbot.HireAnywhere = 0` | [Hiring](commands/roster-and-hiring.md#hiring-a-companion) |
 | Up to four live companions | Yes | `AiPlayerbot.HireMaxBotsPerPlayer = 4` | [Hiring settings](../server/settings/hiring.md) |
-| A fee scaled by level and party size, waived for staff | Yes | `AiPlayerbot.HireBaseCostCopper`, `HireFreeMinSecurity` | [Hiring settings](../server/settings/hiring.md) |
+| A fee scaled by level and party size | Yes | `AiPlayerbot.HireBaseCostCopper`; the fee waiver is off by default (`AiPlayerbot.HireFreeMinSecurity = 0`) | [Hiring settings](../server/settings/hiring.md) |
 | Companions stay out of battlegrounds | Yes | `AiPlayerbot.HireAllowPvP = 0` | [Hiring settings](../server/settings/hiring.md) |
 | Dismissing a companion deletes its character | Always | — | [Roster](commands/roster-and-hiring.md#hiring-a-companion) |
 | Companions of one class and spec get different but equally strong gear; `.bot regear` re-rolls it | No | `AiPlayerbot.VariedCompanionGear = 0` | [Gearing](commands/roster-and-hiring.md#gearing) |
 | A companion arrives with its class reagents, one potion stack, food, drink, bandages and (rogues and warriors) a thrown weapon; the kit is topped up hourly | Yes | — | [Hiring settings](../server/settings/hiring.md) |
+| An owned bot warns its party when it is low on arrows or bullets, at most once every ten minutes. This setting gives owned bots no free ammo and gives no warning for thrown weapons. | Yes | `AiPlayerbot.DungeonRunAmmoRefill = 1` | [Party ammo](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunammorefill) |
+| A hired companion or pool bot in your party keeps the best arrows, bullets or thrown weapon for its level out of combat; the free stacks cannot be sold (also by order), traded or mailed and are taken back after the fight when the hire or the party ends (a player briefly loading or gone still counts for 120 s) | Yes | `AiPlayerbot.DungeonRunAmmoRefill = 1` | [Party ammo](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunammorefill) |
 | Gear-tier contracts; `HireGearAllQuestsAvailable` offers every tier contract at once | Yes | `AiPlayerbot.HireGearTiersEnabled = 1`, `AiPlayerbot.HireGearAllQuestsAvailable = 0` | [Hiring settings](../server/settings/hiring.md) |
+| Hired companions receive level-fitting bags once on hire into empty bag slots | Yes | `AiPlayerbot.HireBagsByLevel = 1` | [Hiring settings](../server/settings/hiring.md) |
 
 ## Party Controls
 
 | Feature | On? | Where | More |
 | :--- | :---: | :--- | :--- |
 | `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `come`, `hold` orders | Always | — | [Party actions](commands/party-actions.md) |
-| `pull`, `pullback`, `end pull` with seconds or `ranged`/`body` | Always | — | [Addon actions](commands/party-actions.md#addon-action-buttons) |
+| `pull` and `pullback` with an optional delay in seconds and an optional `ranged` or `body` opener. `end pull` cancels the pull | Always | — | [Addon actions](commands/party-actions.md#addon-action-buttons) |
 | `interrupt` picks a party member who can interrupt | Always | — | [Addon actions](commands/party-actions.md#addon-action-buttons) |
 | `focus skull` marks your target and sends the party at it | Always | — | [Addon actions](commands/party-actions.md#addon-action-buttons) |
 | `cc clear` clears a crowd-control mark | Always | — | [Crowd control](commands/party-actions.md#crowd-control) |
-| Assigning a party CC mark (`cc <mark>`) | No | — | [Known limitations](known-limitations.md) |
+| `cc <mark> [bot]` puts a crowd-control mark on your target | Always | — | [Crowd control](commands/party-actions.md#crowd-control) |
 | Behaviour toggles: `loot`, `aoe`, `autocc`, `savemana`, `boost`, `threat`, `potions`, `mimic`, `spread`, `hold`, `noblink`, `offheal`, `offdps` | Always | — | [`.bot behavior`](commands/bot-panel.md) |
-| A shaman's totem set, a paladin's blessing, an aura/aspect/poison/sting/pet choice | Always | — | [`.bot choice`](commands/bot-panel.md) |
+| A shaman's totem set, a paladin's blessing, an aura/aspect/curse/poison/sting/pet choice | Always | — | [`.bot choice`](commands/bot-panel.md) |
 | `rest`, `drink`, `eat`, `repair`, `sell`, `learn`, `release` orders | Always | — | [Whisper commands](commands/whispers.md) |
 | Bots follow you onto a boat, zeppelin, tram or city lift, ride with you, and step off with you once you land | Always | — | [Movement](../developers/bot-mechanics.md#3-movement) |
 
-These are the party orders both the `.tb order` console command and the addon's `action` verb accept. Chat users get the four movement/combat orders (`.bot follow`, `stay`, `attack`, `flee`); the rest are reached through the addon or as a server admin with `.tb order`.
+These are the party orders both the `.tb order` command and the addon's `action` verb accept. Chat users can type `.bot action <intent>` or a direct order such as `.bot follow`, `stay`, `attack` or `flee`. Party leaders, masters and commanders can give tactical `.tb order` orders and may give other orders to unowned bots. Other orders for owned bots require the owner, hirer, guild controller or a GameMaster.
+
+Bots do not start a fight with a neutral or friendly quest giver on their own; they fight back when he attacks the group, and they attack when you attack him or order it. They may still wait behind when the core keeps them in combat with one. A target the dungeon run names, PvP and training dummies are unaffected.
 
 ## Combat & Classes
 
@@ -103,6 +114,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Paladin: keeps Judgements up | Yes | `AiPlayerbot.PaladinJudgementUpkeep` | [Paladin](../classes/paladin.md) |
 | Rogue: Feint and Vanish to drop threat in dungeons | Yes | `AiPlayerbot.RogueDungeonThreatDrops` | [Rogue](../classes/rogue.md) |
 | Warlock: demon picked by spec | Yes | `AiPlayerbot.WarlockPetBySpec` | [Warlock](../classes/warlock.md) |
+| Warlock: hands out Healthstones to party bots out of combat | No | `AiPlayerbot.PartyHealthstones = 0` | [Warlock](../classes/warlock.md) |
 | Named combat items: a rogue's Thistle Tea, an engineer's Sapper Charge, a tank's Stoneshield Potion, and a Free Action Potion | Always (the field kit stocks small counts) | — | [Field kits](../world/living-world.md#field-kits--equipment-upkeep) |
 
 ## Dungeons & Raids
@@ -111,12 +123,13 @@ These are the party orders both the `.tb order` console command and the addon's 
 | :--- | :---: | :--- | :--- |
 | Bots fight, interrupt, crowd-control and loot in an instance | Always | — | [Dungeons & raids](dungeons-and-raids.md) |
 | Party bots roll on group loot | Always | — | [Loot rules](dungeons-and-raids.md#loot) |
-| A commanded bot's body in a dungeon releases and returns after the backstop | Yes | `TortoiseBots.Slice.DeadBackstopSeconds = 180` | [Wipes](dungeons-and-raids.md#dead-bots) |
-| A bot far behind holds before a skipped pack | No | `AiPlayerbot.DungeonFollowHoldBeforePacks = 0` | [Following](dungeons-and-raids.md#following) |
-| Run leader walks a stored dungeon plan (a server-admin command) | Yes | `AiPlayerbot.DungeonSelfClear = 1` | [Run leader](dungeon-run-leader.md) |
-| Raid consumables: raid bots keep up their role's flask or elixirs, a food buff and a weapon stone or oil from their bags, or as a free cast; a levelling bot eats Well Fed food in the open world too | No | `TortoiseBots.RaidConsumables = 0` | [Configuration](../server/configuration.md) |
-| Boss-specific raid tactics (Molten Core to Naxxramas) | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
-| Bots join the multi-user objects you use (the Uldaman altars, the UBRS Blackrock Altar, a summoning ritual) | No | `TortoiseBots.RitualFill.Enable = 0` | [Whispers](commands/whispers.md#multi-user-objects-and-summons) |
+| A dead commanded bot releases and returns at the dungeon entrance if it has waited long enough for a resurrection | Yes | `TortoiseBots.Slice.DeadBackstopSeconds = 180` | [Wipes](dungeons-and-raids.md#dead-bots) |
+| In a party led by you, a healer walks to dead members and after a wipe the bots come back together | Always | — | [Dead bots](dungeons-and-raids.md#dead-bots) |
+| A bot far behind holds before a skipped pack | No | `AiPlayerbot.DungeonFollowHoldBeforePacks = 0` | [Following](dungeons-and-raids.md#following-and-catching-up) |
+| Run leader walks a stored dungeon plan (`.bot run`; a GameMaster can also use `.tb run`) | Yes | `AiPlayerbot.DungeonSelfClear = 1` | [Run leader](dungeon-run-leader.md) |
+| Raid consumables: raid bots keep up their role's flask and elixirs, a food buff and a weapon stone or oil from their bags, or as a free cast; a levelling bot eats Well Fed food in the open world too | No | `TortoiseBots.RaidConsumables = 0` | [Configuration](../server/configuration.md) |
+| Boss rules in raids (rows ship for Naxxramas and Ahn'Qiraj; no raid is proven by a live run yet) | Yes | `AiPlayerbot.DungeonTactics = 1` (some rule kinds have their own keys) | [Boss tactics](boss-tactics.md#raids) |
+| Bots join the multi-user objects you use (the Uldaman altars, the UBRS Blackrock Altar, a summoning ritual) | Yes | `TortoiseBots.RitualFill.Enable = 1` | [Whispers](commands/whispers.md#multi-user-objects-and-summons) |
 | A warlock bot summons a group member (`ritual <name>`) or stones one (`soulstone [name]`); `use <object>` sends one bot | No | `TortoiseBots.ObjectUse.Commands = 0` | [Whispers](commands/whispers.md#multi-user-objects-and-summons) |
 | Resistance gear swapped before a raid boss's school | No | `TortoiseBots.RaidResistGear.Enable = 0` | [Resist gear](resist-gear.md) |
 | Turtle custom raids (Emerald Sanctum, Karazhan) | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
@@ -129,11 +142,12 @@ These are the party orders both the `.tb order` console command and the addon's 
 | New pool characters follow the live game's class, race, gender and spec shares | Yes | `TortoiseBots.Pool.CensusComposition = 1`, `TortoiseBots.Pool.CensusSpec = 1` | [Bot pool](../server/bot-pool.md#what-a-new-character-looks-like) |
 | A level 60 pool bot rolls a level 1 successor of a class its line lacks | Yes | `AiPlayerbot.RandomBotLineage = 1` (+ `LineageLowBandReserve`, `LineagePerHour`, `LineagePoolCeiling`) | [Population settings](../server/settings/world-population.md) |
 | Free bots quest, grind, loot, vendor, repair and train | Always | — | [Living world](../world/living-world.md) |
-| Free bots run capital errands (mail, bank, trainer, auctioneer) and duel at the gates | Yes | `TortoiseBots.World.CapitalErrands = 1` | [Living world](../world/living-world.md) |
+| Free bots run capital errands (mail, bank, trainer, auctioneer) | Yes | `TortoiseBots.World.CapitalErrands = 1` | [Living world](../world/living-world.md) |
+| Free bots duel each other anywhere dueling is allowed; owned, hired and claimed bots refuse stranger duels | Yes | `TortoiseBots.World.DuelPercent = 25` | [Living world](../world/living-world.md) |
 | Free bots fish at a nearby hole | Yes | `TortoiseBots.World.Fishing = 1` | [Professions](../world/living-world.md) |
 | Free bots disenchant junk and enchant their own gear; at level 60 the enchant follows the common Forever choice for their spec and slot | Yes | `TortoiseBots.World.Disenchant = 1`, `TortoiseBots.World.EnchantGear = 1` | [Professions](../world/living-world.md) |
 | Free bots and commanded bots gather the herbs and ore they pass | Yes | `TortoiseBots.World.Professions = 1` | [Professions](../world/living-world.md) |
-| Free bots of level 10 or more with Mining or Herbalism that can still skill up travel to a herb or ore node up to 2500 yards away | No | `TortoiseBots.World.GatherTrips = 1` (needs `TortoiseBots.World.Professions = 1` and a restart) | [Professions](../world/living-world.md) |
+| Free bots of level 10 or more with Mining or Herbalism that can still skill up travel to a herb or ore node up to 2500 yards away | Yes | `TortoiseBots.World.GatherTrips = 1` (needs `TortoiseBots.World.Professions = 1` and a restart) | [Professions](../world/living-world.md) |
 | Free rogue bots pick pockets and open lockboxes | Yes | `TortoiseBots.World.Pickpocket = 1`, `TortoiseBots.World.Lockboxes = 1` | [Rogue](../classes/rogue.md) |
 | A rogue bot picks the locked box you park in an open trade window's Do Not Trade slot | Yes | `TortoiseBots.World.Lockboxes = 1` | [Trading with a bot you own](../world/social.md#trading-with-pool-bots) |
 | Free bots mail lockboxes to a guild rogue and get the contents back | Yes | `TortoiseBots.World.LockboxMail = 1` | [Social](../world/social.md) |
@@ -143,7 +157,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | A free bot leaves a party whose leader is AFK or far away (hires, commanded bots and dungeon-run bots stay) | Always | — | [Social](../world/social.md#grouping--party-invites) |
 | A player leaving the party takes his own bots with him | Always | — | [Social](../world/social.md#grouping--party-invites) |
 | A free bot in a guild buys and wears the guild tabard, and leaves a guild past `AiPlayerbot.GuildMaxBotLimit` | Yes | — (`GuildMaxBotLimit = 1000`) | [Social](../world/social.md#guilds) |
-| Pool bots leave a real player's camps, quest mobs and grind spots to him while he is actually working them, and cap themselves at one quest spot | No | `TortoiseBots.World.PoolShareMobs = 0` | [Settings](../server/settings/world-population.md) |
+| Pool bots leave a real player's camps, quest mobs and grind spots to him while he is actually working them, and yield crowded quest spots (three workers by default, counting real players first) | No | `TortoiseBots.World.PoolShareMobs = 0` | [Settings](../server/settings/world-population.md) |
 | A pool bot on the player's quest mob offers him a group | No | `TortoiseBots.World.QuestGroupOffer = 0` (`.bot offers off` silences them) | [Social](../world/social.md#grouping--party-invites) |
 | Free bots take part in guilds (accept an invite, sign a charter handed to them, answer guild whispers) | Yes | `TortoiseBots.World.Guilds = 1` | [Social](../world/social.md) |
 | Your own alt bot joins your guild and signs your charter when you invite it | No | `TortoiseBots.World.AltGuildAccept = 0` | [Social](../world/social.md) |
@@ -156,9 +170,9 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Travel for quests, grind spots, towns, vendors, repairs, auction houses, mailboxes, bosses and leaving an outgrown zone | Yes | `TortoiseBots.World.Auction = 1` gates auction-house trips | [Living world](../world/living-world.md) |
 | Free bots travel to the class, mount, trade or pet trainer that teaches them a rank they can learn and pay for | Yes | — | [Living world](../world/living-world.md) |
 | Free bots travel to a guild meeting announced in the guild message of the day | Yes | — | [Living world](../world/living-world.md) |
-| Free bots travel to their own race's mount vendor when they want a mount | Yes | — (arises with `AiPlayerbot.LevelUpMounts = 0`) | [Living world](../world/living-world.md) |
+| Free bots travel to their own race's mount vendor when they want a mount | No | With `AiPlayerbot.LevelUpMounts = 1` bots are given riding and mounts. They make vendor trips with the switch off | [Living world](../world/living-world.md) |
 | Autonomous alt-bots (your alt keeps playing after it leaves your group) | No | `AiPlayerbot.AltBots = 0`; `TortoiseBots.AltBots.LevelZone = 1` starts it in a zone that fits its level | [Settings](../server/settings/party.md#alt-bots) |
-| Camp spots and Traveler's Tents | No | — | [Not on ForeverCore yet](#not-on-forevercore-yet) |
+| Free bots light WoW Forever campfires at camp spots and sit at the campfires they pass, getting the camp's rest buffs; a bot at a fire adds the camp feature its professions make (higher tiers from rank 140/300); the party `campfire` order lights a fire next to the player and the party adds its features | Yes | `AiPlayerbot.CampEnabled = 1` | [Settings](../server/settings/world-population.md#camps-aiplayerbotconf) |
 
 ## Levelling, Spells and Gear
 
@@ -171,7 +185,7 @@ These are the party orders both the `.tb order` console command and the addon's 
 | Pool bots learn two professions, First Aid and Cooking at level 5 | Yes | `TortoiseBots.AutoProfessions = 1` | [Professions](../world/living-world.md) |
 | Pool and free bots get the gathering and crafting tools they need | Yes | `TortoiseBots.AutoTools = 1` | [Professions](../world/living-world.md) |
 | Hunter bots get a starter pet and its control spells | Yes | `TortoiseBots.AutoHunterPet = 1` | [Hunter](../classes/hunter.md) |
-| Pool bots, free bots and hired companions get level-fitting food and water | Yes | `TortoiseBots.AutoFood = 1` | [Living world](../world/living-world.md) |
+| Pool bots, free bots, hired companions and owned companion bots with a real-player master get level-fitting food and water, and dungeon-run party members when the run rests them; these rations cannot be sold or traded | Yes | `TortoiseBots.AutoFood = 1` | [Living world](../world/living-world.md) |
 | Bots learn the class-quest spells a player would earn (the class-line autotrain already teaches all but the family-0 rows such as the paladin's *Sense Undead*) | No | `TortoiseBots.ClassQuestSpells = 0` | [Class spells](../world/living-world.md#class-spells) |
 | Bots equip better gear they loot | Yes | `AiPlayerbot.AutoEquipUpgradeLoot = 1` | [Gear](../world/living-world.md#gear-evaluation--upgrades) |
 | Pool bots fill empty or badly outdated gear slots at level-up | No | `AiPlayerbot.PoolGearTopUpOnLevel = 0` | [Gear](../world/living-world.md#gear-evaluation--upgrades) |
@@ -182,8 +196,8 @@ These are the party orders both the `.tb order` console command and the addon's 
 
 | Feature | On? | Where | More |
 | :--- | :---: | :--- | :--- |
-| Send a bot in your guild to farm, buy or craft an item for the guild bank | Yes | `.tb guildorder create <bot> <item> <amount> [farm\|craft\|buy]` | [Guild orders](guild-orders.md) |
-| A dedicated crafting order with a status board | Yes | `.tb craftorder create <bot> <item> <amount>` | [Guild orders](guild-orders.md) |
+| Send a bot in your guild to farm or craft an item for the guild bank (Buy orders are off by default) | Yes | The addon's Guild tab; `.tb guildorder` is GameMaster-only; Buy: `AiPlayerbot.GuildOrderPlayerBuy = 0` | [Guild orders](guild-orders.md) |
+| A dedicated crafting order command with a status board | GM only | `.tb craftorder create <bot> <item> <amount>` | [Guild orders](guild-orders.md) |
 | Mail an item to a guild enchanter with the subject `disenchant` and get the materials back | Yes | `TortoiseBots.World.GuildMail = 1` | [Guild orders](guild-orders.md) |
 | Give the guild's bots one shared rank so they can open a bank tab | Yes | `TortoiseBots.World.GuildOrderBotRank = 1` | [Guild orders](guild-orders.md) |
 | Invite a wandering pool bot into your guild to make it a guild bot: you and your guild's officers command, invite, trade and equip it, it keeps its gear and the pool logs it in first and never resets it | Always | — | [Guild bots](commands/roster-and-hiring.md#guild-bots) |
@@ -205,16 +219,17 @@ These are the party orders both the `.tb order` console command and the addon's 
 | :--- | :---: | :--- | :--- |
 | Group Finder listings are filled with free bots, and searches show bot-led groups | Yes | `AiPlayerbot.RandomBotLftEnabled = 1` | [Group Finder](../world/queues.md) |
 | `.bot lfg join <dungeon id> <tank\|healer\|dps>` runs the same fill manually | Yes | `AiPlayerbot.RandomBotLftEnabled = 1` | [Group Finder](../world/queues.md) |
-| Bot crews advertise in LookingForGroup and take you into their open role | No | `AiPlayerbot.BotLfgGroups = 1` (with `AiPlayerbot.DungeonSelfClear = 1`) | [Bot crews](../world/queues.md#bot-formed-lfg-crews) |
+| Bot crews advertise in LookingForGroup and take you into their open role | No | `AiPlayerbot.BotLfgGroups = 0` (needs `AiPlayerbot.DungeonSelfClear = 1` when enabled) | [Bot crews](../world/queues.md#bot-formed-lfg-crews) |
 | Bots keep the role they have; no borrowing a role | Yes | `AiPlayerbot.RandomBotLftAllowRoleBorrow = 0` | [Group Finder](../world/queues.md) |
 | Battleground fill for human WSG, AB and (opt-in) AV queues | Yes | `TortoiseBots.Bg.Enable = 1`; turn it off with `0` | [Battlegrounds](../world/queues.md) |
 | Bot-only battleground matches | No | `TortoiseBots.Bg.Autonomous = 0` | [Battlegrounds](../world/queues.md) |
+| Free bots give up seats in full battlegrounds for waiting players | No | `TortoiseBots.Bg.MakeRoomForPlayers = 0` | [Battlegrounds](../world/queues.md) |
 | Alterac Valley fill | No | `TortoiseBots.Bg.Maps = "wsg,ab"` (add `av`) | [Battlegrounds](../world/queues.md) |
 | Warsong Gulch objectives: carriers run the flag home, defenders return a dropped flag, midfield escorts its carrier | Yes | `TortoiseBots.Bg.Enable = 1` (on with the round) | [Battlegrounds](../world/queues.md) |
 | Arathi Basin objectives: bots assault their side's nodes in order, defend assaulted ones and use the banners | Yes | `TortoiseBots.Bg.Enable = 1` (on with the round) | [Battlegrounds](../world/queues.md) |
 | Alterac Valley tactics: bots take and hold towers and graveyards, then the general | Yes (with `av`) | `TortoiseBots.Bg.Av.Tactics = 1` | [Queue settings](../server/settings/queues.md#tortoisebotsbgavtactics) |
 | Random battleground queue fill | No | `TortoiseBots.Bg.Maps = "wsg,ab"` (add `random`, and every map of the core's list) | [Battlegrounds](../world/queues.md) |
-| Arenas | No | `TortoiseBots.Bg.Maps` | [Battlegrounds](../world/queues.md) |
+| Arenas | No | — | [Battlegrounds](../world/queues.md) |
 
 ## Server & Monitoring
 
@@ -230,10 +245,9 @@ These are the party orders both the `.tb order` console command and the addon's 
 
 These are part of the Turtle WoW build that this page used to describe, or of old TortoiseBots releases. None of them is built into the Forever module; none has a setting here.
 
-- **Raid hiring.** `.bot hire raid` and whole-composition hires are not built; ordinary companion hiring, the gear-tier contracts and the capital recruiters' world buffs are.
-- **Boss and raid tactics.** No per-boss interrupt, positioning or add rules, and the boss-tactic tables are not loaded. The universal reactions (bomb runout, dragon flank, raid spread, Four Horsemen rotation, hazard step-out) work behind `AiPlayerbot.RaidReactions`, which is off by default.
+- **Boss rules for some raids.** Molten Core, Blackwing Lair, Onyxia's Lair and Zul'Gurub have no boss rows yet. The universal reactions (bomb runout, dragon flank, raid spread, Four Horsemen rotation, hazard step-out) work behind `AiPlayerbot.RaidReactions`, which is off by default.
 - **Turtle custom raids and dungeons.**
-- **Camp spots.**
+- **Traveler's Tents.** Bots camp with WoW Forever campfires instead.
 - **Adopting old bot accounts.** The Forever pool creates and resets its own characters; it does not take over accounts or characters it did not make. Level 60s do roll level-1 lineage alts (see [Population settings](../server/settings/world-population.md)).
 - **Battleground leader following.** WSG, AB and (opt-in) AV bots now play their flags, nodes, towers and graveyards, but a bot does not follow a player-designated battleground leader.
 - **Channel posts and model-driven chat.** Bots do not post suggestions in trade, general or city channels and do not hold language-model conversations: the broadcast suggestion engine, its text tables and the language-model bridge are not built. Local `/say` versions of the suggestion and role-play rows are opt-in (`TortoiseBots.Chat.Suggest`, `TortoiseBots.Chat.Rpg`), as are their short battle calls (`TortoiseBots.Chat.Say`).

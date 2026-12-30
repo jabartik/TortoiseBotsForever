@@ -69,7 +69,7 @@ def check_config(config_cpp, config_h):
 
 
 def check_provision(src):
-    provision = body(src, "void Provision(Player* bot, Pending const& pending)", "\nvoid SendIntro(")
+    provision = body(src, "bool Provision(Player* bot, Pending const& pending)", "\nvoid SendIntro(")
     for needle in (
         "TortoiseBots::ThrowawayGearScope throwawayGear(bot, true);",
         "gear::VarietyContext const variety{ sPlayerbotAIConfig.variedCompanionGear, 0, false };",

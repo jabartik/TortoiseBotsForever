@@ -57,8 +57,11 @@
 // Warlock on tab 0 (affliction): combat "affliction", "dps assist", "ranged", "pet", "curse", "buff" (+ "threat"); non-combat "affliction", "dps assist", "pet",
 // "pet auto", "buff", "follow", "food", "default"; reaction "affliction". "pet auto" is the default demon choice (the strongest demon the warlock knows, the Imp at
 // level 1); the manual "pet voidwalker" here would be read as a player order and would stand the spec pet rows down. Left out on purpose (the spec's list): the full
-// kits' "cc" (Scare Beast, Freezing Trap through Feign Death, Fear), "aoe" (Multi-Shot, Rain of Fire), "boost", the warlock's "flee".
+// kits' "cc" (Scare Beast, Freezing Trap, Fear), "aoe" (Multi-Shot, Rain of Fire), "boost", the warlock's "flee".
 #include "playerbot/playerbot.h"
+#include "host/TbAoeKeepLanding.h"
+#include "host/run/TbRunHooks.h"
+#include "playerbot/AvoidAoePolicy.h"
 #include "host/TbUnitHelpers.h"
 #include "host/TbBotSay.h"
 #include "host/TbResistHelpers.h"
@@ -84,6 +87,7 @@
 #include "playerbot/MovementModePolicy.h"
 #include "runtime/HireLifecycle.h"
 #include "Group.h"
+#include "ObjectAccessor.h"
 #include "LFG.h"
 #include "DB2Stores.h"
 #include "TraitMgr.h"
@@ -98,6 +102,8 @@
 #include "playerbot/strategy/generic/OffSpecPolicy.h"
 #include "playerbot/policy/world/FreeKitPolicy.h"
 #include "playerbot/policy/quest/QuestSharePolicy.h"
+#include "playerbot/policy/combat/AutoCcPolicy.h"
+#include "host/TbAutoCc.h"
 #include "host/TbRaidConsumables.h"
 #include "host/TbStrategyReapply.h"
 #include "SliceMissingKeyGuard.h"
@@ -114,6 +120,70 @@ static_assert(unsigned(ai::ClassPaladin) == unsigned(CLASS_PALADIN), "OffSpecPol
 static_assert(unsigned(ai::ClassPriest) == unsigned(CLASS_PRIEST), "OffSpecPolicy.h: priest id");
 static_assert(unsigned(ai::ClassShaman) == unsigned(CLASS_SHAMAN), "OffSpecPolicy.h: shaman id");
 static_assert(unsigned(ai::ClassDruid) == unsigned(CLASS_DRUID), "OffSpecPolicy.h: druid id");
+
+namespace TortoiseBots
+{
+namespace aoe
+{
+bool PlayerLedDungeon(Player* bot)
+{
+    Group const* const group = bot->GetGroup();
+    Map const* const map = bot->GetMap();
+    if (!map || !map->IsNonRaidDungeon() || !group || group->isRaidGroup() || group->GetMembersCount() > 5 ||
+        !TortoiseBots::run::BotLedRunLeadOfParty(bot).IsEmpty())
+        return false;
+    Player* const leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+    return IsRealPlayer_Helper(leader);
+}
+
+bool KeepLandingOn(Player* bot, bool playerLedDungeon)
+{
+    Group const* const group = bot->GetGroup();
+    Map const* const map = bot->GetMap();
+    bool const raid = (map && map->IsRaid()) || (group && group->isRaidGroup());
+    return ai::AoeKeepLandingOn(sPlayerbotAIConfig.avoidAoeKeepLanding, sPlayerbotAIConfig.avoidAoeKeepLandingSet,
+        TortoiseBots::run::BotInLiveRun(bot), raid, playerLedDungeon);
+}
+}
+
+namespace autocc
+{
+bool KeyOn(Player* bot)
+{
+    Group* const group = bot->GetGroup();
+    bool const raid = (bot->GetMap() && bot->GetMap()->IsRaid()) || (group && group->isRaidGroup());
+    return ai::autocc::AutoCcKeyOn(sPlayerbotAIConfig.dungeonRunAutoCc, sPlayerbotAIConfig.dungeonRunAutoCcSet,
+        TortoiseBots::BotCommands::IsInRunningDungeonRun(bot), raid);
+}
+
+void ApplyAutoCcDefault(Player* player, PlayerbotAI* ai)
+{
+    if (!player || !ai || !ai->GetAiObjectContext())
+        return;
+    Engine* const combatEngine = ai->GetEngineByState(BotState::BOT_STATE_COMBAT);
+    if (!combatEngine)
+        return;
+    Group* const group = player->GetGroup();
+    bool const raidContext = (player->GetMap() && player->GetMap()->IsRaid()) ||
+        (group && group->isRaidGroup());
+    bool const defaultEnabled = ai::autocc::AutoCcDefaultEnabled(ai->HasRealPlayerMaster(), group != nullptr, raidContext,
+        TortoiseBots::BotCommands::IsInRunningDungeonRun(player), player->InBattleground());
+    bool const hasAutoCc = combatEngine->HasStrategy("auto cc");
+    bool const hasAutoCcOff = combatEngine->HasStrategy("auto cc off");
+    switch (ai::autocc::DecideAutoCcDefault(defaultEnabled, hasAutoCc, hasAutoCcOff))
+    {
+        case ai::autocc::AutoCcDefaultDecision::Add:
+            combatEngine->addStrategy("auto cc");
+            break;
+        case ai::autocc::AutoCcDefaultDecision::Remove:
+            combatEngine->removeStrategy("auto cc");
+            break;
+        default:
+            break;
+    }
+}
+}
+}
 
 AiObjectContext* AiFactory::createAiObjectContext(Player* player, PlayerbotAI* ai)
 {
@@ -241,6 +311,10 @@ bool HasTankSignal(Player const* player)
         {
             if (player->GetShapeshiftForm() == FORM_DEFENSIVE_STANCE)
                 return true;
+            // From the level Defensive Stance is learned the stance is the tank read; a shield alone is the starter's
+            // (a shield an ordered tank role left behind must not hold the warrior a tank after the role is cleared).
+            if (!TortoiseBots::slice::hybrid::WarriorShieldIsTankSignal(player->GetLevel()))
+                return false;
             Item const* offhand = player->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
             ItemTemplate const* tpl = offhand ? offhand->GetTemplate() : nullptr;
             return tpl && tpl->GetClass() == ITEM_CLASS_ARMOR && tpl->GetSubClass() == ITEM_SUBCLASS_ARMOR_SHIELD;
@@ -600,6 +674,11 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
     // A scope guard so the tank kits' early returns still pick up the jump rows, as the full factory's shared tail does.
     AtScopeExit const jumpKit([&] { ApplyJumpCombatKit(player, facade, combatEngine); });
     AtScopeExit const configuredKit([&] { ApplyConfiguredCombatStrategies(player, facade, combatEngine); });
+    // Default auto CC for a bot owned by a real player in a party (open world
+    // and 5-man dungeons); raids, battlegrounds and a guided run keep their
+    // own crowd-control rules. The snapshot replay and master/group changes
+    // call the same rule, so an explicit off (the "auto cc off" marker) wins.
+    AtScopeExit const autoCcKit([&] { TortoiseBots::autocc::ApplyAutoCcDefault(player, facade); });
     if (!player)
         return;
     // TBF #335: the generic say rows are a player's opt-in (TortoiseBots.Chat.Say, off by default); the action checks
@@ -607,6 +686,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
     if (tbhost::botsay::Enabled())
         combatEngine->addStrategy("say");
     combatEngine->addStrategy("dungeon");
+    combatEngine->addStrategy("potions");
     combatEngine->addStrategy("racials");
     // The answer to a text emote aimed at the bot works in combat too (the emote strategy's combat half is only the two
     // receive rows; the ambient emote, talk and suggestion rows stay non-combat).
@@ -625,6 +705,10 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
     if (meleeClass && ai::ShouldGrantPoolMeleeFlee(!player->GetGroup(), facade->HasRealPlayerMaster(),
             sPlayerbotAIConfig.poolMeleeHoldGround))
         combatEngine->addStrategy("flee");
+    // #1317: a bot without a real player uses its crowd control and escape tools against a pack; the rows themselves
+    // stand down in a party, an instance or a battleground.
+    if (!facade->HasRealPlayerMaster())
+        combatEngine->addStrategy("solo pack");
     int const tab = KitSpecTab(player, facade);
 
     switch (player->GetClass())
@@ -826,6 +910,8 @@ void AddClassNonCombatKit(Player* player, PlayerbotAI* const facade, Engine* non
 void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const facade, Engine* nonCombatEngine)
 {
     AtScopeExit const battlegroundKit([&] { ApplyBattlegroundNonCombatKit(player, facade, nonCombatEngine); });
+    if (nonCombatEngine && player->GetClass() == CLASS_HUNTER && tbhost::botsay::Enabled())
+        nonCombatEngine->addStrategy("say");
     // The jump rows sit in the full factory's shared tail; a scope guard gives them the same reach past the free-bot
     // branch's return and every class kit.
     AtScopeExit const jumpKit([&] { ApplyJumpNonCombatKit(player, facade, nonCombatEngine); });

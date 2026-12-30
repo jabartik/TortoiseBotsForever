@@ -252,6 +252,72 @@ int main()
 
     InterruptRotationRegistry::Clear(group);
 
+    // Keep-for-listed: the best ready kicker for the listed caster holds back; the others may spend theirs.
+    {
+        std::vector<InterruptKicker> const party{ { 10, true, true, 3.0f }, { 20, true, false, 30.0f },
+            { 30, false, true, 1.0f } };
+        CHECK(InterruptReserveKicker(party) == 10);                     // ready and in reach first
+        // out of reach of the listed caster: no reserve, so he kicks what is beside him
+        CHECK(InterruptReserveKicker({ { 20, true, false, 30.0f }, { 30, false, true, 1.0f } }) == 0);
+        CHECK(InterruptReserveKicker({ { 30, false, true, 1.0f } }) == 0);
+        CHECK(InterruptKeptForListed(false, true, 10, 10));             // the reserve keeps its kick
+        CHECK(!InterruptKeptForListed(false, true, 20, 10));            // another one is ready: free
+        CHECK(!InterruptKeptForListed(false, true, 10, 0));             // nobody ready for him (immune): nobody holds
+        CHECK(!InterruptKeptForListed(true, true, 10, 10));             // a listed cast is always taken
+        CHECK(!InterruptKeptForListed(false, false, 10, 10));           // no listed caster: kick as before
+    }
+    // Every bot walks the free listed casters by guid and takes the first that has a reserve.
+    {
+        auto const reserveOf = [](std::uint64_t caster) -> std::uint64_t
+        {
+            return caster == 5 ? 0 : caster * 10;       // 5: immune, or nobody reaches him
+        };
+        CHECK(FightReserve({ { 9, false }, { 7, false } }, reserveOf) == 70);
+        CHECK(FightReserve({ { 7, false }, { 5, false } }, reserveOf) == 70);  // the immune one is passed over
+        CHECK(FightReserve({ { 9, false }, { 7, true } }, reserveOf) == 90);   // the sheeped one is skipped
+        CHECK(FightReserve({ { 5, false } }, reserveOf) == 0);
+        CHECK(FightReserve({ { 7, true } }, reserveOf) == 0);
+        CHECK(FightReserve({}, reserveOf) == 0);
+    }
+    std::cout << "  [PASS] the kick kept for a listed cast\n";
+
+    // #210: an Arms warrior in Battle Stance is ready only after a stance swap. He takes the cast when nobody is ready
+    // without one, and a rogue or mage that is ready always comes first, as before.
+    {
+        InterruptKicker const warrior{ 1, true, true, 1.0f, true };
+        InterruptKicker const rogue{ 2, true, true, 4.0f };
+        InterruptKicker const rogueCooling{ 2, false, true, 4.0f };
+        InterruptRotationRegistry::Clear(210);
+        CHECK(InterruptRotationRegistry::PickKicker(210, 50, 7, true, 1000, { warrior }) == 1); // the only interrupter
+        CHECK(InterruptReserveKicker({ warrior }) == 1);
+        CHECK(RankInterruptKickers({ warrior, rogue }).front() == 2); // nearer, but he ranks behind a ready kick
+        CHECK(RankInterruptKickers({ warrior, rogueCooling }) == RankInterruptKickers(
+            { { 1, false, true, 1.0f }, rogueCooling })); // the order is what it was without him being ready
+        CHECK(InterruptReserveKicker({ warrior, rogue }) == 2);
+        CHECK(InterruptReserveKicker({ warrior, rogueCooling }) == 1);
+
+        // His claim holds long enough for the swap: an ordinary claim is passed on after 1 s, his after 2.5 s.
+        InterruptRotationRegistry::Clear(210);
+        InterruptRotationRegistry::ObserveListedCast(210, 50, 7, 900, 1000);
+        CHECK(InterruptRotationRegistry::PickKicker(210, 50, 7, true, 1000, { warrior }) == 1);
+        CHECK(InterruptRotationRegistry::ClaimKick(210, 50, 7, 1, 1000, true));
+        InterruptKicker const swapped{ 1, true, true, 1.0f };
+        CHECK(InterruptRotationRegistry::PickKicker(210, 50, 7, true, 2500, { swapped }) == 1); // still his
+        CHECK(InterruptRotationRegistry::ClaimKick(210, 50, 7, 1, 2500));
+        CHECK(InterruptRotationRegistry::PickKicker(210, 50, 7, true, 3500, { swapped }) == 0); // ran out unkicked
+
+        // A kick that needs no swap takes the cast from a swapping warrior at once.
+        InterruptRotationRegistry::Clear(210);
+        InterruptRotationRegistry::ObserveListedCast(210, 50, 7, 900, 1000);
+        CHECK(InterruptRotationRegistry::PickKicker(210, 50, 7, true, 1000, { warrior, rogueCooling }) == 1);
+        CHECK(InterruptRotationRegistry::ClaimKick(210, 50, 7, 1, 1000, true));
+        CHECK(InterruptRotationRegistry::PickKicker(210, 50, 7, true, 1200, { warrior, rogue }) == 2);
+        CHECK(InterruptRotationRegistry::ClaimKick(210, 50, 7, 2, 1200));
+        CHECK(!InterruptRotationRegistry::ClaimKick(210, 50, 7, 1, 1300, true)); // and keeps it
+        InterruptRotationRegistry::Clear(210);
+    }
+    std::cout << "  [PASS] a warrior who must swap stance is the last resort\n";
+
     std::cout << "All interrupt-rotation policy tests passed.\n";
     return 0;
 }

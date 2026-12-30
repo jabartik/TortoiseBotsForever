@@ -6,8 +6,8 @@
 //                   item target, as a player's client sends it), never at nothing;
 //   mode 2 (free)   a triggered cast of one checked index row's spell (RaidConsApplyFreeCompat -> host ApplyFree), no item.
 //
-// What may be used is the host's due list, never a guess: a category that is held, or that a held flask or elixir covers, is
-// not on it, so nothing is ever applied over the other slot. The bot's state is gated here too (alive, out of combat, not
+// What may be used is the host's due list, never a guess: a category that is held is not on it, while a flask and the
+// elixirs are separate categories that stack. The bot's state is gated here too (alive, out of combat, not
 // mid-cast; the due list already refuses those), and the trigger's 3 s interval bounds the whole thing for a forty-bot raid.
 // A use the core refuses waits on one named cooldown (RefusedUseRetry), so a refusal is not repeated every trigger.
 //

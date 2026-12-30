@@ -38,7 +38,7 @@ world state.
 
 Each side is one word:
 
-- a character or bot name, for example `Mtank`;
+- a character or bot name;
 - `target` — the caller's own current selection (the console has none);
 - a guid, as the module prints it (32 hex digits, or with the core's `0x` in front);
 - a position `x,y,z`, for example `-601.25,-4250.5,38.9`, on the other side's map.
@@ -70,8 +70,8 @@ This line is a **stable interface**: the format, the key names and their order d
 agent's plan scout records true sight with it; other tools may parse it too.
 
 ```
-.tb los Mtank target
-los a=Mtank b=Kobold map=389 los=1 dist=12.3 same_map=1 in_world=1
+.tb los <bot> target
+los a=<bot> b=<target> map=389 los=1 dist=12.3 same_map=1 in_world=1
 ```
 
 The line of sight is the server's own test for an attack target: the ray leaves and reaches at the height the game uses
@@ -79,9 +79,8 @@ The line of sight is the server's own test for an attack target: the ray leaves 
 apply the attack rules about distance, friendliness or immunities — it answers geometry, and the distance is printed so you
 can judge reach yourself.
 
-At most five queries a second per caller are answered; the sixth answers `reason=rate`. A caller is a character, and the
-console and SOAP have no character, so every tool call is one caller: console and SOAP queries together get five a second.
-That bucket is per caller, so it never affects anyone else.
+Each caller starts with room for five queries at once and gets one query back every 200 milliseconds, up to five.
+A valid query that exceeds this allowance answers `reason=rate`. Each character has its own allowance. The server console and SOAP share one.
 
 The full command table, with every key and refusal, is `forever/docs/TB-COMMANDS.md` (section 24).
 

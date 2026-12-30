@@ -1,14 +1,106 @@
 #include "playerbot/playerbot.h"
-#include "playerbot/BoostReadinessPolicy.h"
 #include "PriestTriggers.h"
 #include "PriestActions.h"
 #include "PriestMultipliers.h"
+#include "playerbot/policy/class/PriestCombatPolicy.h"
 #include "playerbot/policy/heal/ShadowformHealPolicy.h"
+#include "playerbot/strategy/values/AoeHealReach.h"
 #include "playerbot/strategy/values/HealerCoverage.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/actions/EnemyAreaSpell.h"
+#include "playerbot/strategy/values/TargetValue.h"
 #include "../../../runtime/policy/class/PriestFadePolicy.h"
+#include "playerbot/policy/class/PriestHealLinePolicy.h"
+#include "CombatManager.h"
+#include "Map.h"
+
+#include <algorithm>
 
 using namespace ai;
+
+Unit* ai::PriestHolyNovaTarget(PlayerbotAI* ai, bool requirePack, float& radius)
+{
+    Player* const bot = ai->GetBot();
+    AiObjectContext* const context = ai->GetAiObjectContext();
+    uint32 const spellId = AI_VALUE2(uint32, "spell id", "holy nova");
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    bool atTarget = false;
+    if (!EnemyAreaOf(info, atTarget, radius) || atTarget || radius <= 0.0f)
+        return nullptr;
+
+    CcGuard guard(ai);
+    unsigned nearby = 0;
+    Unit* nearest = nullptr;
+    float nearestDistanceSquared = 0.0f;
+    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+    {
+        Unit* enemy = ai->GetUnit(guid);
+        if (!enemy || !enemy->IsAlive() || enemy->FindMap() != bot->FindMap())
+            continue;
+
+        float const distance = enemy->GetExactDist2d(bot);
+        float const height = enemy->GetPositionZ() - bot->GetPositionZ();
+        if (!SpellHitsUnit(distance, height, radius, enemy->GetCombatReach()) || !guard.FightsGroup(enemy))
+            continue;
+
+        ++nearby;
+        float const distanceSquared = distance * distance + height * height;
+        if (!nearest || distanceSquared < nearestDistanceSquared)
+        {
+            nearest = enemy;
+            nearestDistanceSquared = distanceSquared;
+        }
+    }
+
+    if (!requirePack)
+        return nearest;
+
+    bool const breakableCc = nearby >= PriestHolyNovaMinEnemies && guard.BreakableCcNear(bot, radius);
+    return PriestHolyNovaAllowed(nearby, breakableCc) ? nearest : nullptr;
+}
+
+bool PriestHolyNovaTrigger::IsActive()
+{
+    float radius = 0.0f;
+    return HealerShouldAttackTrigger::IsActive() && PriestHolyNovaTarget(ai, true, radius);
+}
+
+bool ai::PriestPartyBuffAllowed(PlayerbotAI* ai)
+{
+    Player* const bot = ai->GetBot();
+    if (!bot->IsInCombat() && !ai->IsStateActive(BotState::BOT_STATE_COMBAT))
+        return true;
+
+    float const manaPct = bot->GetPowerPct(POWER_MANA);
+    if (manaPct < PriestCombatBuffMinMana)
+        return false;
+
+    auto const hasElite = [](Player* member)
+    {
+        for (auto const& [guid, ref] : member->GetCombatManager().GetPvECombatRefs())
+        {
+            Unit const* enemy = ref && !ref->IsSuppressedFor(member) ? ref->GetOther(member) : nullptr;
+            Creature const* creature = enemy ? enemy->ToCreature() : nullptr;
+            if (creature && creature->IsAlive() && creature->IsElite())
+                return true;
+        }
+        return false;
+    };
+
+    Map const* map = bot->FindMap();
+    bool const inInstance = map && (map->IsDungeon() || map->IsRaid());
+    bool eliteEngaged = inInstance && hasElite(bot);
+    float lowestHealthPct = bot->GetHealthPct();
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+    {
+        if (member == bot)
+            continue;
+        lowestHealthPct = std::min(lowestHealthPct, member->IsAlive() ? member->GetHealthPct() : 0.0f);
+        eliteEngaged = eliteEngaged || (inInstance && member->FindMap() == map && hasElite(member));
+    }
+
+    return PriestCombatPartyBuffAllowed(manaPct, lowestHealthPct, inInstance, eliteEngaged);
+}
 
 bool TankRenewTrigger::IsActive()
 {
@@ -25,10 +117,13 @@ bool TankRenewTrigger::IsActive()
     if (sServerFacade.GetDistance2d(bot, tank) > ai->GetRange("heal") || !sServerFacade.IsWithinLOSInMap(bot, tank))
         return false;
 
-    return HealTopUpAllowedFor(ai, bot, tank);
+    // Out of combat, the tank's Renew is a top-up like the almost-full band:
+    // a low-mana healer finishes its drink first instead of standing up for
+    // the HoT (HealerRestPolicy.h).
+    return HealTopUpAllowedFor(ai, bot, tank) && !HealerRestDefersTopUp(ai);
 }
 
-bool PrayerOfMendingTrigger::IsActive()
+bool PrayerOfMendingTrigger::TankCanTakePrayer()
 {
     if (!SpellCanBeCastedTrigger::IsActive())
         return false;
@@ -48,53 +143,65 @@ bool PrayerOfMendingTrigger::IsActive()
             return false;
     }
 
-    Group* group = bot->GetGroup();
-    if (!group)
-        return false;
-
-    for (Player* member : LiveGroupMembers(group))
-        if (member && ai->HasMyAura("prayer of mending", member))
-            return false;
-
     return true;
 }
 
-// BuffTrigger proves the spell is trained and the aura missing; it cannot
-// see the capstone's cooldown, and the 5-min cooldown must not fire on the
-// first quiet combat tick. Someone must actually need healing.
-bool AscendanceTrigger::IsActive()
+bool PrayerOfMendingTrigger::PrayerIsOut(Group* group)
 {
-    if (!BuffTrigger::IsActive())
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member)
+            continue;
+        if (ai->HasMyAura("prayer of mending", member))
+            return true;
+        // The prayer jumps to pets too.
+        Pet* const pet = member->GetPet();
+        if (pet && pet->GetMapId() == bot->GetMapId() && ai->HasMyAura("prayer of mending", pet))
+            return true;
+    }
+
+    return false;
+}
+
+bool PrayerOfMendingTrigger::IsActive()
+{
+    if (!TankCanTakePrayer())
         return false;
 
-    uint32 spellId = AI_VALUE2(uint32, "spell id", spell);
-    return ai::HealBoostReady(spellId != 0, spellId && sServerFacade.IsSpellReady(bot, spellId),
-        AI_VALUE2(bool, "trigger active", "party member critical health") ||
-        AI_VALUE2(bool, "trigger active", "party member low health") ||
-        AI_VALUE2(bool, "trigger active", "critical health") ||
-        AI_VALUE2(bool, "trigger active", "low health"),
-        AI_VALUE2(bool, "trigger active", "medium group heal setting"));
+    Group* group = bot->GetGroup();
+    return group && !PrayerIsOut(group);
+}
+
+bool PrayerOfMendingFirstTrigger::IsActive()
+{
+    Group* const group = bot->GetGroup();
+    if (!group || group->isRaidGroup() || bot->InBattleground() || (bot->GetMap() && bot->GetMap()->IsRaid()))
+        return false;
+    if (!TankCanTakePrayer())
+        return false;
+
+    float lowest = 100.0f;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (member && sServerFacade.IsAlive(member) && member->GetMapId() == bot->GetMapId() &&
+            sServerFacade.GetDistance2d(bot, member) <= ai->GetRange("heal"))
+            lowest = std::min(lowest, member->GetHealthPct());
+    }
+
+    return PriestPrayerFirst(PrayerIsOut(group), lowest, AI_VALUE2(uint8, "mana", "self target"));
 }
 
 bool PrayerOfHealingPartyTrigger::IsActive()
 {
-    Group* group = bot->GetGroup();
-    if (!group)
+    // Forever's Prayer of Healing heals the target's party within 40 yd of
+    // the target. Count around the target, not the priest: the spell's area
+    // stays on the ally the action will cast at.
+    Unit* target = AI_VALUE(Unit*, "party member to heal");
+    if (!target || !target->IsPlayer())
         return false;
 
-    unsigned hurt = 0;
-    for (Player* member : LiveGroupMembers(group))
-    {
-        if (!member || !member->IsInWorld() || !group->SameSubGroup(bot, member))
-            continue;
-        if (!sServerFacade.IsAlive(member) || sServerFacade.GetDistance2d(bot, member) > 30.0f)
-            continue;
-        float percent = member->GetMaxHealth()
-            ? static_cast<float>(member->GetHealth()) / static_cast<float>(member->GetMaxHealth()) * 100.0f
-            : 100.0f;
-        if (percent <= sPlayerbotAIConfig.mediumHealth)
-            ++hurt;
-    }
+    unsigned hurt = CountHurtGroupMembersInReach(ai, target, 40.0f,
+        float(sPlayerbotAIConfig.mediumHealth), true);
     return PrayerOfHealingWorth(hurt);
 }
 
@@ -133,6 +240,11 @@ bool PriestFadeThreatTrigger::IsActive()
     Unit* target = AI_VALUE(Unit*, "current target");
     in.tankHoldsMob = target && AI_VALUE2(float, "tank threat", "current target") > 0.0f;
     return TortoiseBots::ShouldPriestFadeOnThreat(in);
+}
+
+bool ShadowWordDeathFinisherTrigger::IsActive()
+{
+    return ai->HasSpell("shadow word: death") && ShadowWordDeathWouldFinish(ai, AI_VALUE(Unit*, "current target"));
 }
 
 bool InnerFireTrigger::IsActive()
@@ -292,7 +404,7 @@ bool PriestWandBlocksCastTrigger::IsActive()
     // A healer stops its wand as soon as the wand is no longer allowed
     // (HealerMayWand): somebody needs a heal, or the mob left the party.
     // The heal probes above only see heals below "medium health" or a
-    // missing Renew, and a wand renews the GCD that every heal row needs.
+    // missing Renew; the auto-repeat would otherwise keep shooting.
     state.healerMustStop = healerSpec && !HealerWandAllowed(ai, target);
     return ShouldStopWandToCast(state);
 }
@@ -300,7 +412,7 @@ bool PriestWandBlocksCastTrigger::IsActive()
 bool PriestHealerWandNotAllowedTrigger::IsActive()
 {
     Spell* autoRepeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
-    if (!autoRepeat || !autoRepeat->m_spellInfo || autoRepeat->m_spellInfo->GetCategory() != WAND_SHOOT_CATEGORY)
+    if (!autoRepeat || !autoRepeat->m_spellInfo || autoRepeat->m_spellInfo->Id != WAND_SHOOT_SPELL_ID)
         return false;
     if (!IsGroupedHealer(ai))
         return false;

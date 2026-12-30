@@ -98,12 +98,14 @@ PriestStrategy::PriestStrategy(PlayerbotAI* ai) : ClassStrategy(ai)
 
 void PriestStrategy::InitCombatMultipliers(std::list<Multiplier*>& multipliers)
 {
+    ClassStrategy::InitCombatMultipliers(multipliers);
     multipliers.push_back(new PriestLesserHealMultiplier(ai));
 }
 
 void PriestStrategy::InitNonCombatMultipliers(std::list<Multiplier*>& multipliers)
 {
     multipliers.push_back(new PriestLesserHealMultiplier(ai));
+    multipliers.push_back(new PriestFortitudeFirstMultiplier(ai));
 }
 
 
@@ -159,15 +161,10 @@ void PriestStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "fade ready and priest fade threat",
         NextAction::array(0, new NextAction("fade", ACTION_HIGH), NULL)));
 
-    // Each Turtle wand shot renews the GCD, so a running wand keeps every
-    // heal and nuke "not ready" for as long as it runs. Stop it while a heal
-    // (or a wanted nuke) is held back by that GCD alone, or while a healer
-    // may not wand at all (HealerMayWand). The row sits above every heal row
-    // (and Fade): those all fail while the wand runs, and below them the
-    // engine reached "dps assist" (60), which succeeds and ends the tick, so
-    // the old NORMAL + 5 slot was starved while the tank died (Uldaman
-    // 2026-10-14). The trigger only fires when stopping lets a spell out
-    // (or the wand is not allowed), so this never costs a cast.
+    // ForeverCore: any heal or nuke cast interrupts a running wand itself and
+    // wand shots place no GCD, so the probe row only answers the trigger API.
+    // The healer row stops a wand that HealerMayWand no longer allows (the
+    // auto-repeat would otherwise keep shooting while the party waits).
     triggers.push_back(new TriggerNode(
         "wand blocks cast",
         NextAction::array(0, new NextAction("stop wand", ACTION_CRITICAL_HEAL + 4), NULL)));
@@ -393,8 +390,8 @@ void PriestCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "shackle undead",
         NextAction::array(0, new NextAction("shackle undead", ACTION_INTERRUPT), NULL)));
 
-    // Each wand shot renews the GCD, so "shackle undead" (needs the spell
-    // ready) never fires while a wand runs: stop the wand while it waits.
+    // Keep the stop-wand row in the CC kit; on ForeverCore a cast interrupts
+    // the wand itself, so this only fires when the CC probe still says waiting.
     triggers.push_back(new TriggerNode(
         "wand blocks cc",
         NextAction::array(0, new NextAction("stop wand", ACTION_INTERRUPT + 1), NULL)));
@@ -490,7 +487,7 @@ void PriestBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers
 
     triggers.push_back(new TriggerNode(
         "prayer of fortitude on party",
-        NextAction::array(0, new NextAction("prayer of fortitude on party", ACTION_NORMAL + 3), NULL)));
+        NextAction::array(0, new NextAction("prayer of fortitude on party", ACTION_NORMAL + 4), NULL)));
 
     triggers.push_back(new TriggerNode(
         "prayer of spirit on party",
@@ -502,7 +499,7 @@ void PriestBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers
 
     triggers.push_back(new TriggerNode(
         "power word: fortitude on party",
-        NextAction::array(0, new NextAction("power word: fortitude on party", ACTION_NORMAL + 2), NULL)));
+        NextAction::array(0, new NextAction("power word: fortitude on party", ACTION_NORMAL + 3.5f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "divine spirit on party",
@@ -514,7 +511,7 @@ void PriestBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers
 
     triggers.push_back(new TriggerNode(
         "power word: fortitude",
-        NextAction::array(0, new NextAction("power word: fortitude", ACTION_NORMAL + 1), NULL)));
+        NextAction::array(0, new NextAction("power word: fortitude", ACTION_NORMAL + 3.25f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "divine spirit",
@@ -704,10 +701,8 @@ void PriestOffdpsStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
             new NextAction("starshards", ACTION_DEFAULT + 0.25f),
             new NextAction("mind blast", ACTION_DEFAULT + 0.2f), NULL)));
 
-    // Holy Nova is the 1.12 stand-in for the donor's Mind Sear: point-blank,
-    // so it keys off a melee-range pack.
     triggers.push_back(new TriggerNode(
-        "melee medium aoe and healer should attack",
+        "healer holy nova",
         NextAction::array(0, new NextAction("holy nova", ACTION_DEFAULT + 0.6f), NULL)));
 
     triggers.push_back(new TriggerNode(
@@ -715,7 +710,11 @@ void PriestOffdpsStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("shoot", ACTION_DEFAULT), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "no mana",
+        "wand low mana",
+        NextAction::array(0, new NextAction("shoot", ACTION_NORMAL), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "finish with wand",
         NextAction::array(0, new NextAction("shoot", ACTION_NORMAL), NULL)));
 }
 

@@ -25,19 +25,23 @@ def body(text, start, end):
 
 class AttackOrderWiringTest(unittest.TestCase):
     def test_attack_accepts_current_victim_only_on_request(self):
-        fn = body(ATTACK, "bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bool acceptCurrentVictim)", "\n}\n")
+        fn = body(ATTACK, "bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bool acceptCurrentVictim, bool runIssued)", "\n}\n")
         self.assertIn("const bool alreadyAttacking = acceptCurrentVictim && TortoiseBots::IsAlreadyAttackingTarget(", fn)
         header = (ACTIONS / "AttackAction.h").read_text()
-        self.assertIn("bool Attack(Player* requester, Unit* target, float maxDistance = 0.0f, bool acceptCurrentVictim = false);", header)
+        self.assertIn("bool Attack(Player* requester, Unit* target, float maxDistance = 0.0f, bool acceptCurrentVictim = false, bool runIssued = false);", header)
 
     def test_only_explicit_orders_pass_true(self):
         calls = re.findall(r"Attack\(requester, [^)]*\)\)?", ATTACK)
-        explicit = [c for c in calls if ", true)" in c]
-        self.assertEqual(len(explicit), 2)
+        explicit = [c for c in calls if ", true" in c]
+        self.assertEqual(len(explicit), 3)
         mine = body(ATTACK, "bool AttackMyTargetAction::Execute(", "\n}\n")
         self.assertIn("Attack(requester, tgt, orderDistance, true)", mine)
         rti = body(ATTACK, "bool AttackRTITargetAction::Execute(", "\n}\n")
-        self.assertIn("Attack(requester, rtiTarget, sPlayerbotAIConfig.reactDistance, true)", rti)
+        # A player's attack order may carry the player's own target in the event ("tb order"); a run-issued one
+        # carries its source so the initial reach keeps the automated mark.
+        self.assertIn("Attack(requester, unit, sPlayerbotAIConfig.reactDistance, true, runIssued)", rti)
+        self.assertIn("Attack(requester, rtiTarget, sPlayerbotAIConfig.reactDistance, true, runIssued)", rti)
+        self.assertIn("Attack(requester, unit, sPlayerbotAIConfig.reactDistance, true, runIssued)", rti)
         for path in ACTIONS.glob("*.cpp"):
             if path.name == "AttackAction.cpp":
                 continue

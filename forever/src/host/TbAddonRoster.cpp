@@ -7,20 +7,25 @@
 // `list` aliases `roster` here: TB's plain-text HandleList stays a chat-side
 // shape and is not ported.
 #include "host/TbAddonRoster.h"
+#include "TbVersion.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "host/TbAddonBehaviorService.h"
 #include "host/TbAddonChannel.h"
 #include "host/TbAddonInfo.h"
 #include "host/TbAddonOrders.h"
 #include "host/TbAddonRosterPure.h"
+#include "host/TbAddonVerbs.h"
 #include "host/TbUpdateCheck.h"
 #include "host/player/TbPlayerAuthPure.h"
 #include "runtime/ClaimLifecycle.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/policy/provision/ProfessionSnapshotPolicy.h"
 #include "TbBotMgr.h"
+#include "host/TbEngineBrain.h"
 #include "host/TbHostAltBots.h"
 #include "host/cmd/TbCmdBinding.h"
+#include "host/hire/TbHire.h"
 #include "host/run/TbRunHooks.h"
 #include "host/TbH3.h"
 #include "PlayerbotAIStorage.h"
@@ -31,7 +36,6 @@
 #include "Config.h"
 #include "DB2Stores.h"
 #include "Define.h"
-#include "GitRevision.h"
 #include "Group.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -194,6 +198,11 @@ RosterRow ToRosterRow(Player* bot, bool grouped)
     row.grouped = grouped;
     row.location = RosterLocation(bot->GetMapId(), bot->GetZoneId(), bot->GetAreaId());
     row.className = ClassName(bot->GetClass());
+    if (TortoiseBots::engine::CampEnabled())
+    {
+        row.camp = TortoiseBots::engine::CampSummary(bot);
+        row.campCdSec = TortoiseBots::engine::CampCooldownSec(bot);
+    }
     return row;
 }
 
@@ -213,6 +222,11 @@ ClaimedRow ToClaimedRow(Player* requester, std::uint32_t guidLow, bool isAlt)
         row.grouped = InRequesterGroup(requester, bot);
         row.location = RosterLocation(bot->GetMapId(), bot->GetZoneId(), bot->GetAreaId());
         row.profs = ClaimedProfsOf(bot);
+        if (TortoiseBots::engine::CampEnabled())
+        {
+            row.camp = TortoiseBots::engine::CampSummary(bot);
+            row.campCdSec = TortoiseBots::engine::CampCooldownSec(bot);
+        }
     }
     else if (CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByGuid(guid))
     {
@@ -252,8 +266,7 @@ std::vector<ClaimedRow> ClaimedRows(Player* requester, std::uint32_t callerBnet)
 
 std::string TransportFor(Player* requester)
 {
-    // TB's AddonCommandChannel exactly: the pre-BG group first, then the
-    // current one; a BG group (or none) means chat.
+    // Pre-BG group first, then the current one; a BG group or no group falls back to self-whisper when the channel is on.
     Group* group = requester ? requester->GetOriginalGroup() : nullptr;
     bool const hadOriginal = group != nullptr;
     if (!group)
@@ -265,7 +278,7 @@ std::string TransportFor(Player* requester)
 
 void SendTrailer(Player* requester)
 {
-    addon::Send(requester, VersionLine(GitRevision::GetFullVersion()));
+    addon::Send(requester, VersionLine(BuildVersion()));
     addon::Send(requester, ProtoLine());
     addon::Send(requester, LatestLine(updatecheck::LatestModule(), updatecheck::LatestAddon()));
     // Counted like ROSTER: the token list exceeds one 255-byte message, so
@@ -275,9 +288,15 @@ void SendTrailer(Player* requester)
     for (std::string const& chunk : VerbsChunks(verbs))
         addon::Send(requester, chunk);
     addon::Send(requester, std::string(kVerbsEnd));
-    std::vector<std::string> caps = CapsFor(addon::AdvertisedCaps(), HasTbPermission(requester));
+    std::vector<std::string> caps;
+    addonverbs::AppendDynamicVerbCaps(caps);
     addonorders::AppendDynamicOrderCaps(caps);
-    addon::Send(requester, CapsLine(caps));
+    for (std::string const& cap : CapsFor(addon::AdvertisedCaps(), HasTbPermission(requester)))
+        caps.push_back(cap);
+    for (std::string const& line : CapsLines(caps))
+        addon::Send(requester, line);
+    if (std::find(caps.begin(), caps.end(), "hire-raid") != caps.end())
+        addon::Send(requester, hire::HireInfo(requester));
     addon::Send(requester, TransportLine(TransportFor(requester)));
 }
 
@@ -323,19 +342,17 @@ void HandleRoster(Player* requester, std::string_view /*args*/)
         addon::Send(requester, ClaimedLine(row));
     addon::Send(requester, "TBM:CLAIMED_END");
 
-    std::vector<BotStateLine> states;
+    std::vector<std::string> states;
     for (Player* bot : bots)
     {
         if (!InRequesterGroup(requester, bot))
             continue;
-        BotStateLine state;
-        state.name = bot->GetName();
-        state.fields = "move=" + MovementWord(bot, PlayerbotAIStorage::Instance().GetAI(bot));
-        states.push_back(state);
+        PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+        states.push_back(behsvc::RosterBotStateLine(requester, bot, ai, caller, FactsOf(requester, bot, scope)));
     }
     addon::Send(requester, BotStateBegin(states.size()));
-    for (BotStateLine const& state : states)
-        addon::Send(requester, BotStateText(state));
+    for (std::string const& state : states)
+        addon::Send(requester, state);
     addon::Send(requester, "TBM:BOTSTATE_END");
 
     SendTrailer(requester);

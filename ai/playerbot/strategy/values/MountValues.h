@@ -41,6 +41,8 @@ namespace ai
         // SPELL_AURA_MOUNTED). Static speed is never
         // consulted, so 0-speed mounts (30174) still count.
         static bool IsMountSpell(uint32 spellId);
+        // A shapeshift travel mount (Travel Form 783, Ghost Wolf 2645), not a real mount.
+        static bool IsTravelForm(uint32 spellId) { return spellId == 783 || spellId == 2645; }
         static uint32 GetSpeed(uint32 spellId);
         static uint32 GetMountSpell(uint32 itemId);
         static uint32 GetMountItem(uint32 spellId);
@@ -61,6 +63,13 @@ namespace ai
     {
     public:
         CurrentMountSpeedValue(PlayerbotAI* ai) : Uint32CalculatedValue(ai, "current mount speed", 1), Qualified() {}
+        // Mount/dismount transitions fire SMSG_FORCE_RUN_SPEED_CHANGE within the
+        // same wall-clock second; never serve a stale 1s cache.
+        virtual void Refresh() override
+        {
+            lastCheckTime = time(0);
+            value = Calculate();
+        }
         virtual uint32 Calculate() override;
     };
 

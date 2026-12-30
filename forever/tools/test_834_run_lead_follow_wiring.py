@@ -103,22 +103,19 @@ class RunLeadFollow(unittest.TestCase):
         # flight are the master-moving helpers that must not take the run's lead.
         update = func(ENGINE, "void PlayerbotAI::DoNextAction(")
         self.assertIn("BotLedRunLead(bot)", update)
-        gate = update.index("runLeadHeld")
-        summon = update.index("RequestSummon(master, bot)")
-        portal = update.index("UpdatePortalFollow(master, group)")
-        flight = update.index("UpdatePartyFlight(master, group)")
-        self.assertLess(gate, summon)
-        self.assertLess(gate, portal)
-        self.assertLess(gate, flight)
-        self.assertIn("if (!runLeadHeld)", update)
-        self.assertIn("if (!runLeadHeld && group", update)
+        self.assertIn("bool const runLeadHeld = !runLead.IsEmpty() && runLead == bot->GetGUID();", update)
+        summon = func(update, "if (!runLeadHeld && !exitHeld && group")
+        helpers = func(update, "if (!runLeadHeld && !exitHeld)")
+        self.assertIn("RequestSummon(master, bot)", summon)
+        self.assertIn("UpdatePortalFollow(master, group)", helpers)
+        self.assertIn("UpdatePartyFlight(master, group)", helpers)
 
     def test_no_master_move_for_the_run_party(self):
-        # The catch-up teleport: the run's gate sits before every reason and before TeleportTo(master...), and it
+        # The catch-up teleport: the run's gate sits before every reason and before the landing teleport, and it
         # covers every member, not only the lead (a commander outside the instance pulls nobody out).
         think = func(MANAGER, "void BotMgr::Think(")
         gate = think.index("MasterMoveAllowed(")
-        teleport = think.index("TeleportTo(master->GetWorldLocation())")
+        teleport = think.index("me->TeleportTo(landing)")
         self.assertIn("BotLedRunLead(me)", think[gate - 200:gate + 200])
         self.assertIn("MasterMoveAllowed(!runLead.IsEmpty())", think)
         self.assertLess(gate, teleport)
@@ -142,8 +139,8 @@ class RunLeadFollow(unittest.TestCase):
         self.assertIn("PauseWith(rec, \"lead-off-map\")", block)
         policy = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
         self.assertIn("inline bool PauseGoesOnByItself(", policy)
-        self.assertIn("inline bool RenamePauseToLeadOffMap(", policy)
-        rename = func(policy, "inline bool RenamePauseToLeadOffMap(")
+        self.assertIn("TB_RUN_FN bool RenamePauseToLeadOffMap(", policy)
+        rename = func(policy, "TB_RUN_FN bool RenamePauseToLeadOffMap(")
         self.assertIn("PauseGoesOnByItself(r)", rename)
         self.assertIn("LeadStandsOffPlanMap(", rename)
         self.assertIn("PauseLeadOffMap(r, planMap)", rename)
@@ -152,9 +149,9 @@ class RunLeadFollow(unittest.TestCase):
         self.assertIn("leadOffMapPaused = false; // PauseLeadOffMap sets it after", policy)
         # A door hold renamed to the off-map name keeps its own resume condition, so the lead's return does not resume
         # a run still at a closed door.
-        lead_pause = func(policy, "inline void PauseLeadOffMap(")
+        lead_pause = func(policy, "TB_RUN_FN void PauseLeadOffMap(")
         self.assertIn("r.doorPaused = true;", lead_pause)
-        lead_back = func(policy, "inline bool LeadBackWhilePaused(")
+        lead_back = func(policy, "TB_RUN_FN bool LeadBackWhilePaused(")
         self.assertIn("if (r.doorPaused)", lead_back)
 
 

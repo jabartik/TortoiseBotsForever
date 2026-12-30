@@ -2,15 +2,21 @@
 #include "CastCustomSpellAction.h"
 
 #include "playerbot/CastRequestPolicy.h"
+#include "playerbot/HunterHawkPolicy.h"
+#include "playerbot/HunterTrapPolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/policy/item/MissingReagentPolicy.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "forever/src/host/TbSpellTargetingPure.h"
+#include "forever/src/host/TbSpellHelpers.h"
+#include "playerbot/strategy/paladin/PlayerSealOrder.h"
 
 #include "GameObject.h"
 
 #include <algorithm>
 
 using namespace ai;
+using namespace TortoiseBots::MissingReagent;
 
 namespace
 {
@@ -34,7 +40,6 @@ namespace
         if (requester && !requester->GetTarget().IsEmpty())
             unit = ai->GetUnit(requester->GetTarget());
     }
-
     // A generic craft must not eat reagents a guild order is waiting for.
     bool SpellEatsGuildOrderStock(Player* bot, SpellInfo const* info)
     {
@@ -48,6 +53,44 @@ namespace
 
         return false;
     }
+
+    // The first reagent the bot's bags cannot pay for, or an empty need when the cast is affordable (or needs
+    // nothing). Totems are presence checks, not counts, so they never name a reagent here; their failure reads as a
+    // plain refusal.
+    ReagentNeed FirstMissingReagent(Player* bot, SpellInfo const* info)
+    {
+        if (!bot || !info)
+            return ReagentNeed();
+        // Ask the core's own question: a waiver (preparation, Reagent Economy perk) means no reagent is consumed.
+        if (bot->CanNoReagentCast(info))
+            return ReagentNeed();
+        ReagentNeed needs[MAX_SPELL_REAGENTS];
+        std::size_t count = 0;
+        for (uint8 i = 0; i < MAX_SPELL_REAGENTS; ++i)
+        {
+            if (info->ReagentCount[i] <= 0 || info->Reagent[i] <= 0)
+                continue;
+            uint32 const itemId = uint32(info->Reagent[i]);
+            needs[count++] = ReagentNeed{ itemId, uint32(info->ReagentCount[i]), bot->GetItemCount(itemId) };
+        }
+        return FirstMissing(needs, count);
+    }
+
+    // One whisper naming what the failed cast needs: the requester asked for this spell, so it is an answer, not upkeep.
+    void TellMissingReagent(PlayerbotAI* ai, Player* requester, uint32 spellId, ReagentNeed const& missing)
+    {
+        if (!ai || !requester || !IsMissing(missing))
+            return;
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(missing.itemId);
+        if (!proto)
+            return;
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        std::string const spellName = info ? ChatHelper::formatSpell(info) : std::to_string(spellId);
+        std::ostringstream out;
+        out << "I cannot cast " << spellName << ": missing " << DescribeNeed(missing, ChatHelper::formatItem(proto).c_str());
+        ai->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, true);
+    }
+
 }
 
 // The `cast` the two `.bot service` paths and the whisper word run. It takes
@@ -75,6 +118,22 @@ bool CastCustomSpellAction::Execute(Event& event)
     if (!bot->IsAlive())
         return false;
 
+    // A spell the server cannot take yet: the one who asked is told, nothing is cast.
+    if (HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk))
+    {
+        if (Player* requester = event.GetOwner() ? event.GetOwner() : ai->GetMaster())
+            ai->TellPlayerNoFacing(requester, kHunterHawkHeldText, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, true);
+        return false;
+    }
+
+    if (ExplosiveTrapHeld(bot, spellId))
+    {
+        if (Player* requester = event.GetOwner() ? event.GetOwner() : ai->GetMaster())
+            ai->TellPlayerNoFacing(requester, kExplosiveTrapHeldText,
+                PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, true);
+        return false;
+    }
+
     Unit* target = nullptr;
     if (!castreq::CastsOnSelf(event.getSource()))
     {
@@ -94,7 +153,32 @@ bool CastCustomSpellAction::Execute(Event& event)
     if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
         bot->SetStandState(UNIT_STAND_STATE_STAND);
 
-    return ai->CastSpell(spellId, target);
+    Spell const* const channelBefore = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    Player* const owner = event.GetOwner();
+    bool const ordered = ai::IsPlayerOrder(owner != nullptr, owner == bot,
+        owner && (!owner->GetSession() || owner->GetSession()->IsBot()), event.getSource() == "tb run order");
+    // `cast seal of ...` from a player: no rule of the bot replaces that Seal while it lasts.
+    if (ordered)
+        if (SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
+        {
+            std::string name = TbSpellHelpers::SpellName(info);
+            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
+            ai::NotePlayerSealOrder(ai, name);
+        }
+    if (ai->CastSpell(spellId, target))
+    {
+        // `cast volley` from a player: the channel it started is an ordered one.
+        if (ordered)
+            ai->NoteOrderedChannel(channelBefore);
+        return true;
+    }
+    // The whisper asked for this spell by name: a silent refusal reads as a dead bot. Only a missing reagent names
+    // itself; every other refusal (cooldown, range, mana, a cast already running) stays silent as before.
+    if (!ai->HasCheat(BotCheatMask::item))
+        if (SpellInfo const* failed = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
+            TellMissingReagent(ai, event.GetOwner() ? event.GetOwner() : ai->GetMaster(), spellId,
+                FirstMissingReagent(bot, failed));
+    return false;
 }
 
 // The town role-play cast: one random spell the bot knows, chosen from the ones the game lets it cast on the unit

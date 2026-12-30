@@ -28,6 +28,7 @@ public:
 
     uint64 GetUInt64() const { return _number; }
     uint32 GetUInt32() const { return uint32(_number); }
+    uint8 GetUInt8() const { return uint8(_number); }
     std::string GetString() const { return _text; }
 
 private:

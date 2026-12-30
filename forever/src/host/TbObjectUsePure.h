@@ -3,9 +3,9 @@
 //
 // The fill answers one question: how many more users a ritual object needs, and which of the initiator's bots walk to it. The
 // counts come from two worlds at once, because the same object type behaves differently: a plain type-18 ritual counts its users
-// in the core (`GameObject::GetUniqueUseCount`, GameObject.cpp:3184-3198), while a scripted altar (UBRS Blackrock Altar, 175706)
-// never reaches that counter (its GO AI returns true in OnGossipHello, GameObject.cpp:2709) and remembers its users itself, within
-// 8 yd (classic_instance_blackrock_spire.cpp:1543-1590). The fill therefore believes the larger of the two counts.
+// in the core (`GameObject::GetUniqueUseCount`, GameObject.cpp:3292-3310), while a scripted altar (UBRS Blackrock Altar, 175706)
+// never reaches that counter (its GO AI returns true in OnGossipHello, GameObject.cpp:2806) and remembers its users itself, within
+// 8 yd (classic_instance_blackrock_spire.cpp:1652-1699). The fill therefore believes the larger of the two counts.
 //
 // `ParseObjectWord`, `ParseVerbWord`, `NameMatches`, `JudgeRitual` and `JudgeSoulstone` are the chat rules of round 2; they live here
 // with the fill because one header and one test cover the whole feature.
@@ -90,24 +90,27 @@ inline bool RemembersTarget(bool objectPresent, bool objectReady, std::uint64_t 
 // -------------------------------------------------------------------------------------------------------------------------------
 struct FillFacts
 {
-    bool ownedRitual = false;        // the object was summoned by a spell: its owner must channel it (GameObject.cpp:3169-3170)
+    bool ownedRitual = false;        // the object was summoned by a spell: its owner must channel it (GameObject.cpp:3277-3278)
     bool ownerChanneling = false;    // the owner's channel runs and owns this object
     std::uint32_t casters = 0;       // the template's ritual.casters (GameObjectData.h:379-385)
     std::uint32_t uniqueUses = 0;    // GameObject::GetUniqueUseCount (GameObject.h:345)
     std::uint32_t recordedUsers = 0; // real players who clicked it and are still within kScriptedUserYd
     std::uint32_t heldBotsUsed = 0;  // held bots whose use has gone in
     std::uint32_t walking = 0;       // held bots still walking or standing and not yet used
+    std::uint32_t refusedUses = 0;  // portal slots already tried, without a new participant
 };
 
 // The users the object has. The core's counter wins where it counts (a plain ritual); the recorded clicks win on a scripted altar,
 // where the counter never moves, and there they also cover the bots this fill already sent.
 inline std::uint32_t Users(FillFacts const& facts)
 {
+    if (facts.ownedRitual)
+        return facts.uniqueUses;
     return std::max(facts.uniqueUses, facts.recordedUsers + facts.heldBotsUsed);
 }
 
 // How many more users the object needs, the bots already walking not counted twice. An owned ritual whose owner stopped channeling
-// is not filled at all: every use would be refused until the channel is back (GameObject.cpp:3169-3170), and the fill is not the
+// is not filled at all: every use would be refused until the channel is back (GameObject.cpp:3277-3278), and the fill is not the
 // thing that restarts it.
 inline std::uint32_t MissingUsers(FillFacts const& facts)
 {
@@ -115,7 +118,7 @@ inline std::uint32_t MissingUsers(FillFacts const& facts)
         return 0;
     if (facts.ownedRitual && !facts.ownerChanneling)
         return 0;
-    std::uint32_t const taken = Users(facts) + facts.walking;
+    std::uint32_t const taken = Users(facts) + facts.walking + facts.refusedUses;
     return taken >= facts.casters ? 0 : facts.casters - taken;
 }
 

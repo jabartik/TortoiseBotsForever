@@ -6,8 +6,13 @@
 
 namespace ai
 {
+    // The unit a pet should attack now: the master's current target, else the master's victim/selection, else the
+    // group tank's victim/selection (runtime/policy/pet/PetAttackTargetPolicy.h). Null when none is usable.
+    Unit* PetAttackTarget(PlayerbotAI* ai);
+
 	class AttackAction : public MovementAction
 	{
+        friend class MovementAction;
 	public:
 		AttackAction(PlayerbotAI* ai, std::string name) : MovementAction(ai, name) {}
 
@@ -20,10 +25,15 @@ namespace ai
     protected:
         // acceptCurrentVictim: an explicit order (attack my target, RTI) on the
         // victim the bot already attacks counts as done instead of failed.
-        bool Attack(Player* requester, Unit* target, float maxDistance = 0.0f, bool acceptCurrentVictim = false);
+        // runIssued: the order is the run's own (its automated mark), not a player's or GM's explicit one.
+        bool Attack(Player* requester, Unit* target, float maxDistance = 0.0f, bool acceptCurrentVictim = false, bool runIssued = false);
         // Whether an attack order arms the melee auto-attack for this bot.
         bool ArmsMeleeSwing();
         bool IsTargetValid(Player* requester, Unit* target, float maxDistance = 0.0f);
+
+        // Stealth hold timeout bookkeeping (one AttackAction object per bot).
+        ObjectGuid stealthHoldTarget;
+        uint32_t stealthHoldSinceMs = 0;
 
 #ifdef GenerateBotHelp
         virtual std::string GetHelpName() { return "attack"; }

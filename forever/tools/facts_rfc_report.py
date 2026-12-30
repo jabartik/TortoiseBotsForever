@@ -18,7 +18,7 @@ sys.path.insert(0, HERE)
 import facts_fields  # noqa: E402
 
 KINDS = ["None", "Move", "MoveDirect", "Pull", "Boss", "Loot", "Open", "UseItem", "WaitObject", "WaitClear", "Rest", "Ritual",
-         "Hold", "Gossip", "UseOn"]
+         "Hold", "Gossip", "UseOn", "Quest", "Lua"]
 
 # field -> group (first matching rule wins); the groups are the glue's work packages (F6 of slice S6)
 GROUPS = [
@@ -119,7 +119,7 @@ def static_scan(names):
         i = 0
         while i < len(lines):
             # a span starts at a column-0 declaration and ends at the next column-0 `}`
-            if re.match(r"^(inline|static|template|struct|namespace|constexpr|class)\b", lines[i]):
+            if re.match(r"^(TB_RUN_FN|inline|static|template|struct|namespace|constexpr|class)\b", lines[i]):
                 j = i + 1
                 if not lines[i].startswith("namespace"):
                     while j < len(lines) and not lines[j].startswith("}"):

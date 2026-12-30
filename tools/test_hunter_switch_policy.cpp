@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #define CHECK(x) do { \
     if (!(x)) { \
@@ -26,16 +27,24 @@ using ai::BeginHunterStepOut;
 using ai::HunterMeleeRowIgnoresThreatBackoff;
 using ai::HunterStepOutLength;
 using ai::HunterTrapTargetInReach;
+using ai::HunterTrapCatches;
+using ai::HunterTrapGoesOff;
 using ai::kHunterStepOutMaxAttempts;
 using ai::kHunterStepOutMaxYd;
 using ai::kHunterStepOutTargetYd;
 using ai::kHunterTrapReachYd;
+using ai::kHunterTrapRadiusYd;
+using ai::kHunterTrapWalkMaxYd;
+using ai::HunterTrapCcChoice;
+using ai::HunterTrapChoice;
 using ai::kHunterKitMinDwellMs;
 using ai::kHunterStepOutWindowMs;
 using ai::kHunterStepOutRetryMs;
 using ai::IsShootingSpotSafeFromUnpulled;
 using ai::IsShootingSpotSafeFromEnemy;
 using ai::ScoreShootingSpot;
+using ai::ShootingSpotCandidate;
+using ai::ChooseShootingSpot;
 
 int main()
 {
@@ -204,7 +213,38 @@ int main()
         CHECK(!HunterTrapTargetInReach(5.1f));
         // The tank's mob ~12 yd away: no trap, no walk.
         CHECK(!HunterTrapTargetInReach(12.0f));
+        // A laid trap fires within 2.5 yd plus the enemy's own reach (live: a bear 3.9 yd off did not set it off).
+        CHECK(kHunterTrapRadiusYd == 2.5f);
+        CHECK(HunterTrapGoesOff(3.9f, 1.5f));
+        CHECK(!HunterTrapGoesOff(3.9f, 1.0f));
+        CHECK(!HunterTrapGoesOff(4.0f, 1.5f));
+        // Or it walks over it: it comes at the hunter and is close (edge distance).
+        CHECK(HunterTrapCatches(8.0f, 1.5f, 5.0f, true));
+        CHECK(!HunterTrapCatches(8.0f, 1.5f, 5.0f, false)); // held by the tank, or rooted: no trap
+        CHECK(!HunterTrapCatches(15.0f, 1.5f, 12.0f, true));
+        CHECK(HunterTrapCatches(2.0f, 1.5f, 0.0f, false));
         std::cout << "  [PASS] traps: only for a mob already in melee reach\n";
+    }
+
+    // The walk onto a CC target the bot picked itself in a player-led dungeon is short and wakes nobody (live: 29 yd
+    // and two more groups joined). Facts: player-led dungeon, own pick, catches now, edge distance, wakes a group.
+    {
+        CHECK(kHunterTrapWalkMaxYd == 8.0f);
+        CHECK(HunterTrapCcChoice(true, true, false, 26.0f, false) == HunterTrapChoice::Hold);
+        CHECK(HunterTrapCcChoice(true, true, false, 7.0f, false) == HunterTrapChoice::Walk);
+        CHECK(HunterTrapCcChoice(true, true, false, 8.0f, false) == HunterTrapChoice::Walk);
+        CHECK(HunterTrapCcChoice(true, true, false, 8.1f, false) == HunterTrapChoice::Hold);
+        CHECK(HunterTrapCcChoice(true, true, false, 7.0f, true) == HunterTrapChoice::Hold);
+        // The player's mark or order: he walks as before.
+        CHECK(HunterTrapCcChoice(true, false, false, 26.0f, false) == HunterTrapChoice::Walk);
+        CHECK(HunterTrapCcChoice(true, false, true, 5.0f, false) == HunterTrapChoice::Walk);
+        // An enemy that comes at him within 5 yd: the trap is laid in place, no walk.
+        CHECK(HunterTrapCcChoice(true, true, true, 5.0f, false) == HunterTrapChoice::LayHere);
+        CHECK(HunterTrapCcChoice(true, true, true, 5.0f, true) == HunterTrapChoice::LayHere);
+        // Outside a player-led dungeon (bot-led run, open world, raid): as before.
+        CHECK(HunterTrapCcChoice(false, true, false, 26.0f, false) == HunterTrapChoice::Walk);
+        CHECK(HunterTrapCcChoice(false, false, false, 26.0f, false) == HunterTrapChoice::Walk);
+        std::cout << "  [PASS] CC trap: a player-led own pick walks only 8 yd and past no sleeping group\n";
     }
 
     {
@@ -243,6 +283,51 @@ int main()
         std::cout << "  [PASS] shooting spot safety and scoring\n";
     }
 
+    {
+        std::vector<ShootingSpotCandidate> candidates = {
+            {0.0f, true, 20.0f}, {0.1f, true, 19.0f}, {-0.1f, true, 18.0f},
+            {3.0f, false, 17.0f}, {0.2f, true, 16.0f}
+        };
+        CHECK(ChooseShootingSpot(candidates) == 0);
+        candidates[0].refused = true;
+        CHECK(ChooseShootingSpot(candidates) == 3);
+        candidates[1].refused = true;
+        candidates[2].refused = true;
+        CHECK(ChooseShootingSpot(candidates) == 3);
+        std::cout << "  [PASS] shooting spot retries prefer a different direction\n";
+    }
+
+    {
+        std::vector<ShootingSpotCandidate> const candidates = {
+            {-0.1f, true, 20.0f, true}, {1.5f, true, 19.0f, true},
+            {6.24f, true, 18.0f}, {1.6f, true, 17.0f}, {-1.3f, true, 16.0f}, {3.0f, false, 21.0f}
+        };
+        CHECK(ChooseShootingSpot(candidates) == 4);
+        CHECK(ChooseShootingSpot({{0.0f, true, 20.0f, true}, {1.0f, true, 19.0f}, {1.0471976f, true, 18.0f}}) == 2);
+        std::cout << "  [PASS] shooting spot retries use the 60 degree cutoff across angle wraparound\n";
+    }
+
+    {
+        std::vector<ShootingSpotCandidate> const candidates = {
+            {0.0f, false, 22.0f}, {0.1f, true, 18.0f}, {0.2f, true, 20.0f}, {0.3f, true, 20.0f}
+        };
+        CHECK(ChooseShootingSpot(candidates) == 2);
+        std::cout << "  [PASS] shooting spot choice keeps sight, score and input order without refusals\n";
+    }
+
+    {
+        std::vector<ShootingSpotCandidate> candidates = {
+            {0.0f, true, 20.0f, true}, {0.1f, true, 18.0f}, {0.2f, true, 19.0f}
+        };
+        CHECK(ChooseShootingSpot(candidates) == 2);
+        candidates.pop_back();
+        CHECK(ChooseShootingSpot(candidates) == 1);
+        candidates[1].refused = true;
+        CHECK(ChooseShootingSpot(candidates) == candidates.size());
+        CHECK(ChooseShootingSpot({}) == 0);
+        std::cout << "  [PASS] shooting spot choice uses the best remaining spot when directions are close\n";
+    }
+
     // The kit's idle action: the ranged kit keeps Auto Shot; the close kit
     // must bring an attack row, or the swing never arms while the pet holds
     // the mob and the hunter deals no damage at all.
@@ -250,6 +335,39 @@ int main()
         CHECK(std::string(HunterDefaultCombatAction(true)) == "auto shot");
         CHECK(std::string(HunterDefaultCombatAction(false)) == "melee");
         std::cout << "  [PASS] default combat action per kit\n";
+    }
+
+    // No-LOS melee fallback: switches off-bot target into melee after dwell,
+    // and holds the melee kit while out of LOS or inside return range / dead
+    // zone regardless of elapsed time (never flip-flops on a timer).
+    {
+        HunterKitState state;
+        uint64_t const mob = 0xF130001234000099ull;
+        uint64_t const other = 0xF1300012340000AAull;
+        uint32_t const t0 = 500000u;
+
+        ai::BeginHunterLosMeleeFallback(state, mob, t0);
+        CHECK(ai::HunterLosMeleeFallbackActive(state, mob, t0 + 100u, false, 15.0f, 8.0f));
+        // Still active past 10 s / 60 s while out of LOS or inside return margin / dead zone.
+        CHECK(ai::HunterLosMeleeFallbackActive(state, mob, t0 + ai::kHunterLosMeleeFallbackMs, false, 15.0f, 8.0f));
+        CHECK(ai::HunterLosMeleeFallbackActive(state, mob, t0 + 60000u, false, 15.0f, 8.0f));
+        CHECK(ai::HunterLosMeleeFallbackActive(state, mob, t0 + 60000u, true, 5.0f, 8.0f));
+        CHECK(ai::HunterLosMeleeFallbackActive(state, mob, t0 + 60000u, true, 10.0f, 8.0f));
+        // Respects minRange + 1 yd when a shot's dead zone is wider than 9 yd.
+        CHECK(ai::HunterLosMeleeFallbackActive(state, mob, t0 + 2000u, true, 12.5f, 12.0f));
+        CHECK(!ai::HunterLosMeleeFallbackActive(state, mob, t0 + 2000u, true, 13.5f, 12.0f));
+        // Clears once back in LOS outside dead zone / return margin, and never affects another mob.
+        CHECK(!ai::HunterLosMeleeFallbackActive(state, mob, t0 + 2000u, true, 12.0f, 8.0f));
+        CHECK(!ai::HunterLosMeleeFallbackActive(state, other, t0 + 100u, false, 15.0f, 8.0f));
+        ai::ClearHunterLosMeleeFallback(state);
+        CHECK(!ai::HunterLosMeleeFallbackActive(state, mob, t0 + 100u, false, 15.0f, 8.0f));
+
+        // Switch helpers honor the fallback flag.
+        CHECK(ShouldSwitchToMelee(true, false, false, false, 15.0f, true, false, true, true));
+        CHECK(!ShouldSwitchToMelee(true, false, false, false, 15.0f, true, false, false, true));
+        CHECK(!ShouldSwitchToRanged(true, true, false, false, 5.0f, true, false, true, true));
+        CHECK(ShouldSwitchToRanged(true, true, false, false, 12.0f, true, false, true, false));
+        std::cout << "  [PASS] no-LOS melee fallback: holds until in LOS past dead zone\n";
     }
 
     std::cout << "All hunter-switch checks PASSED!\n";

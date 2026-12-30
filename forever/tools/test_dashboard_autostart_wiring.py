@@ -182,7 +182,7 @@ class DashboardAutostartWiring(unittest.TestCase):
         self.assertIn("sWorld->getIntConfig(CONFIG_PORT_WORLD)", ports)
         self.assertIn("ServerPortsFromConfig(", ports)
         for key, default in (("Ra.Port", 3443), ("SOAP.Port", 7878), ("StatusServer.Port", 8087)):
-            self.assertIn('GetIntDefault("%s", %d)' % (key, default), ports)
+            self.assertIn('GetIntDefault("%s", %d, true)' % (key, default), ports)
         self.assertNotIn("port <= 65535", ports)
         start = re.search(r"void Start\(\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
         self.assertIn("cfg.serverPorts = ServerTcpPorts();", start)
@@ -207,8 +207,8 @@ class DashboardAutostartWiring(unittest.TestCase):
     def test_catalog_filenames_are_forwarded(self):
         # The module can write its catalogs anywhere; the daemon must read those files, not fixed names in -data-dir.
         cpp = text(LAUNCHER_CPP)
-        self.assertIn('GetStringDefault("TortoiseBots.Dashboard.ItemsFile", "")', cpp)
-        self.assertIn('GetStringDefault("TortoiseBots.Dashboard.UiMapsFile", "")', cpp)
+        self.assertIn('GetStringDefault("TortoiseBots.Dashboard.ItemsFile", "", true)', cpp)
+        self.assertIn('GetStringDefault("TortoiseBots.Dashboard.UiMapsFile", "", true)', cpp)
         policy = text(POLICY)
         self.assertIn('"-items-file=" + in.itemsFile', policy)
         self.assertIn('"-uimaps-file=" + in.uimapsFile', policy)
@@ -222,11 +222,11 @@ class DashboardAutostartWiring(unittest.TestCase):
 
     def test_off_unless_module_and_telemetry_and_the_key_are_on(self):
         cpp = text(LAUNCHER_CPP)
-        self.assertIn('GetBoolDefault("TortoiseBots.Dashboard.Enable", true)', cpp)
+        self.assertIn('tbhost::livekeys::Get().dashboardEnable', cpp)
         self.assertIn("BotMgr::Instance().Enabled()", cpp)
         start = re.search(r"void Start\(\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
         self.assertIn("if (!Enabled())", start, "the module and the telemetry switch gate the start")
-        self.assertIn('GetBoolDefault("TortoiseBots.Dashboard.AutoStart", true)', start)
+        self.assertIn('GetBoolDefault("TortoiseBots.Dashboard.AutoStart", true, true)', start)
         # Exactly one program per server process.
         self.assertIn("g_started.exchange(true)", start)
 
@@ -267,13 +267,13 @@ class DashboardAutostartWiring(unittest.TestCase):
         self.assertIn('"-core=forever"', text(POLICY))
         for key in ("LoginDatabase.Info", "CharacterDatabase.Info", "WorldDatabase.Info", "LogsDir"):
             self.assertIn(key, cpp)
-        self.assertIn('GetStringDefault("TortoiseBots.Dashboard.DataDir", "")', cpp)
-        self.assertIn('GetStringDefault("TortoiseBots.Dashboard.ArtDir", "")', cpp)
-        self.assertIn('GetBoolDefault("TortoiseBots.Dashboard.Ui3D", true)', cpp)
-        self.assertIn('GetIntDefault("TortoiseBots.Dashboard.HttpPort", kDefaultHttpPort)', cpp)
+        self.assertIn('GetStringDefault("TortoiseBots.Dashboard.DataDir", "", true)', cpp)
+        self.assertIn('GetStringDefault("TortoiseBots.Dashboard.ArtDir", "", true)', cpp)
+        self.assertIn('GetBoolDefault("TortoiseBots.Dashboard.Ui3D", true, true)', cpp)
+        self.assertIn('tbhost::livekeys::Get().dashboardHttpPort', cpp)
         self.assertIn("constexpr uint16_t kDefaultHttpPort = 8095;", cpp)
-        self.assertIn('GetStringDefault("TortoiseBots.Dashboard.HttpHost", "")', cpp)
-        self.assertIn('GetStringDefault("TortoiseBots.Dashboard.Bin", "")', cpp)
+        self.assertIn('GetStringDefault("TortoiseBots.Dashboard.HttpHost", "", true)', cpp)
+        self.assertIn('GetStringDefault("TortoiseBots.Dashboard.Bin", "", true)', cpp)
 
     def test_container_binds_all_interfaces(self):
         cpp = text(LAUNCHER_CPP)
@@ -303,10 +303,10 @@ class DashboardAutostartWiring(unittest.TestCase):
         self.assertEqual(conf_value("TortoiseBots.Dashboard.Ui3D"), "1")
 
         cpp = text(LAUNCHER_CPP)
-        self.assertIn('GetBoolDefault("TortoiseBots.Dashboard.AutoStart", true)', cpp)
-        self.assertIn('GetIntDefault("TortoiseBots.Dashboard.HttpPort", kDefaultHttpPort)', cpp)
+        self.assertIn('GetBoolDefault("TortoiseBots.Dashboard.AutoStart", true, true)', cpp)
+        self.assertIn('tbhost::livekeys::Get().dashboardHttpPort', cpp)
         self.assertIn("constexpr uint16_t kDefaultHttpPort = 8095;", cpp)
-        self.assertIn('GetBoolDefault("TortoiseBots.Dashboard.Ui3D", true)', cpp)
+        self.assertIn('GetBoolDefault("TortoiseBots.Dashboard.Ui3D", true, true)', cpp)
 
         # Each key is documented where an operator looks for it.
         doc = text(DOC)
@@ -347,7 +347,7 @@ class DashboardAutostartWiring(unittest.TestCase):
         # forever/tools/test_dashboard_install.py.
         cmake = text(CMAKE)
         self.assertIn("option(TORTOISEBOTS_DASHBOARD_DOWNLOAD", cmake)
-        self.assertIn("TortoiseBots/TortoiseBotsForever/releases/latest/download", cmake)
+        self.assertIn("gitlab.com/tortoisebots/TortoiseBotsForever/-/releases/permalink/latest/downloads", cmake)
         self.assertIn("tortoise-observability-sha256.txt", cmake)
         self.assertIn('install(PROGRAMS "${TB_DASH_PATH}" DESTINATION "${TB_DASH_INSTALL_DIR}")', cmake)
         self.assertIn("TORTOISEBOTS_DASHBOARD_ART_DIR", cmake)

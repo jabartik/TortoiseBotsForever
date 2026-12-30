@@ -27,7 +27,12 @@ class ClaimLifecycle
 public:
     static ClaimLifecycle& Instance();
 
+    // Reads the stored claims unless they are known already: at world start, and again before each pool reset or purge.
     void Initialize();
+    // False while the database never said what the stored claims are.
+    bool ClaimsKnown() const;
+    // Asked by everything that deletes or gives away: claimed, or not known.
+    bool MayBeClaimed(uint32_t botGuidLow) const { return !ClaimsKnown() || IsClaimed(botGuidLow); }
 
     bool Claim(uint32_t botGuidLow, uint32_t ownerAccountId, uint32_t ownerPlayerGuidLow, uint32_t guildId);
     bool Unclaim(uint32_t botGuidLow);

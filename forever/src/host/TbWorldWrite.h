@@ -23,4 +23,16 @@ inline bool ExecuteIfSchema(std::string const& table, std::set<std::string> cons
     WorldDatabase.Execute(sql.c_str());
     return true;
 }
+
+// The same, run at once: for a GameMaster command that reads the row back (its new id) right after writing it.
+inline bool DirectExecuteIfSchema(std::string const& table, std::set<std::string> const& columns, std::string const& sql)
+{
+    if (!SchemaHas(table, columns))
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: world table `{}` is missing, or lacks a column this write names: not written", table);
+        return false;
+    }
+    WorldDatabase.DirectExecute(sql.c_str());
+    return true;
+}
 } // namespace TbSqlNames

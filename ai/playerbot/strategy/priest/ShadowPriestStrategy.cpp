@@ -20,6 +20,12 @@ void ShadowPriestStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     PriestStrategy::InitCombatTriggers(triggers);
 
+    // Finisher only: fires while the smallest hit kills the target, so the
+    // backlash is not paid and a healer spends nothing on it.
+    triggers.push_back(new TriggerNode(
+        "shadow word: death",
+        NextAction::array(0, new NextAction("shadow word: death", ACTION_HIGH + 0.5f), NULL)));
+
     triggers.push_back(new TriggerNode(
         "mind blast",
         NextAction::array(0, new NextAction("mind blast", ACTION_HIGH), NULL)));
@@ -41,7 +47,11 @@ void ShadowPriestStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("hex of weakness", ACTION_NORMAL + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "no mana",
+        "wand low mana",
+        NextAction::array(0, new NextAction("shoot", ACTION_NORMAL), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "finish with wand",
         NextAction::array(0, new NextAction("shoot", ACTION_NORMAL), NULL)));
 
     // Silence (Shadow 5/1, 1/1): caster-mob interrupt. 5-sec silence,

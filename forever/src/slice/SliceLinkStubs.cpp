@@ -33,7 +33,6 @@
 #include "playerbot/strategy/actions/FankrissFocusActions.h"
 #include "playerbot/strategy/actions/FankrissRaidActions.h"
 #include "playerbot/strategy/actions/FankrissTankActions.h"
-#include "playerbot/strategy/actions/FishAction.h"
 #include "playerbot/strategy/actions/PatchwerkSafety.h"
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
 #include "playerbot/strategy/actions/PositionAction.h"
@@ -101,7 +100,7 @@ bool MeetSonChaseExempt(PlayerbotAI*, Player*, Unit*) { NoteBoss(); return false
 void ReleaseWalkoutPet(Player*) { NoteBoss(); }
 std::uint64_t SeekMeetHealPuller(std::uint32_t) { NoteBoss(); return 0; }
 bool SeekMeetPrePlaceHoldsChase(PlayerbotAI*, Player*, Unit*, const char*) { NoteBoss(); return false; }
-// Not boss logic (R9): the real body (BossTacticsActions.cpp:6865) is a victim check through the shared policy; a taunt stands down when another tank holds the target.
+// Not boss logic (R9): a victim check through the shared policy; a taunt stands down when another tank or the party's pet holds the target. This is the function's only definition (the class taunt actions call it).
 bool TauntTargetHeldByOtherTank(Player* bot, Unit* target)
 {
     NoteBoss();
@@ -113,6 +112,7 @@ bool TauntTargetHeldByOtherTank(Player* bot, Unit* target)
     in.victimIsPlayer = victimPlayer != nullptr;
     in.victimIsSelf = victimPlayer == bot;
     in.victimIsTank = victimPlayer && PlayerbotAI::IsTank(victimPlayer);
+    in.petHoldsMob = PlayerbotAI::UpdatePetHoldForTank(bot, target);
     return TauntStandsDownForTank(in);
 }
 
@@ -174,9 +174,6 @@ bool ViscidusBlocksSpell(PlayerbotAI*, uint32, Unit*) { NoteBoss(); return false
 // =====================================================================================================================
 // Misc legacy services. Owner files named per line.
 // =====================================================================================================================
-// FishAction.cpp
-void EndFishingSession(PlayerbotAI*, char const*) { NoteMisc(); }
-
 // UseMeetingStoneAction.cpp: no spot found beside the summoner.
 bool SummonAction::FindSpotBeside(Player*, Player*, float, float, float&, float&, float&) { NoteMisc(); return false; }
 // ItemUsageValue.cpp: the reagent and vendor tables are not built.

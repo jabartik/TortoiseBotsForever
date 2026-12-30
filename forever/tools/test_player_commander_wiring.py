@@ -10,6 +10,8 @@ must turn it red:
   remote-gate-uses-inparty  the Remote shape reads the InParty switch
   unnamed-bot-skipped       InParty takes a party bot the bind did not name
   already-bound-dropped     a second binding is accepted
+  fill-fact-dropped         a fill bot of the caller's party is refused as not-yours
+  remote-fill-accepted      the Remote shape takes a fill bot instead of refusing fill-in-party
 """
 import os
 import re
@@ -241,14 +243,40 @@ class Wiring(unittest.TestCase):
         # covers only the not-yours row.
         member = function_body(self.pure, r"inline bool MemberOwned\(Member const& member\)\s*\{")
         self.assertIn("member.verdict == Verdict::Allowed", member)
-        self.assertIn("member.hireOfCaller && member.verdict == Verdict::NotYours", member)
+        self.assertIn("(member.hireOfCaller || member.fillOfCaller) && member.verdict == Verdict::NotYours", member)
         self.assertIn("bool hireOfCaller = false;", self.pure)
+        self.assertIn("bool fillOfCaller = false;", self.pure)
         attempt = function_body(self.handler, r"BindAttempt ReadBindAttempt\([^)]*\)\s*\{")
         self.assertIn("entry.hireOfCaller = HiredByCaller(player, member);", attempt)
         hired = function_body(self.handler, r"bool HiredByCaller\(Player const\* hirer, Player const\* bot\)\s*\{")
         self.assertIn("HireLifecycle::Instance().GetMaster(bot->GetGUID())", hired)
         self.assertIn("recorded == hirer->GetGUID()", hired)
         self.assertIn('#include "runtime/HireLifecycle.h"', self.handler)
+
+    def test_a_fill_bot_of_the_callers_party_counts_as_owned(self):
+        # #1270: a Group Finder fill bot of the caller's party is not on the caller's account, so Decide answers not-yours;
+        # the fill's live claim for the caller's entry is what makes it the caller's. The host reads it from the fill and
+        # the orders path reads the same fact; the pure rule refuses a Remote bind and another player's or released bot.
+        member = function_body(self.pure, r"inline bool MemberOwned\(Member const& member\)\s*\{")
+        self.assertIn("member.fillOfCaller", member)
+        attempt = function_body(self.handler, r"BindAttempt ReadBindAttempt\([^)]*\)\s*\{")
+        self.assertIn("entry.fillOfCaller = FilledByCaller(player, member);", attempt)
+        filled = function_body(self.handler, r"bool FilledByCaller\(Player const\* player, Player const\* bot\)\s*\{")
+        self.assertIn("lfg::FillClaimsBotFor(player->GetGUID(), bot->GetGUID())", filled)
+        self.assertIn("bool FilledByCaller(Player const* player, Player const* bot);", self.hdr)
+        self.assertIn('#include "host/TbHostLfgFill.h"', self.handler)
+        self.assertIn("member.fillOfCaller = FilledByCaller(player, bot);", self.orders_players)
+        fill_claim = function_body(self.pure, r"inline Member const\* FirstFillOutOfParty\(BindFacts const& facts\)\s*\{")
+        self.assertIn("facts.members[i].fillOfCaller", fill_claim)
+        judge = function_body(self.pure, r"inline BindDecision JudgeBind\(BindFacts const& facts\)\s*\{")
+        self.assertLess(judge.index("FirstHireOutOfParty(facts)"), judge.index("FirstFillOutOfParty(facts)"))
+        self.assertIn('"fill-in-party"', self.pure)
+        fill_header = read(SRC / "host" / "TbHostLfgFill.h")
+        fill_service = read(SRC / "host" / "TbHostLfgFill.cpp")
+        self.assertIn("bool FillClaimsBotFor(ObjectGuid const& player, ObjectGuid const& bot);", fill_header)
+        claims = function_body(fill_service, r"bool FillClaimsBotFor\(ObjectGuid const& player, ObjectGuid const& bot\)\s*\{")
+        self.assertIn("S().entries.find(player.GetCounter())", claims)
+        self.assertIn("claim.bot == bot", claims)
 
     def test_a_hire_whose_end_is_queued_is_refused(self):
         # A companion removed from its group is queued for dismissal and deleted on a later tick whatever party it stands in
@@ -270,7 +298,8 @@ class Wiring(unittest.TestCase):
         # hired is neither: the hire lifecycle reads a removed hire as a dismissal (the character is deleted), and the hirer is the
         # master the hire follows.
         party = function_body(self.binding, r"void ApplyPartyAction\(ObjectGuid commander, Meta const& m, L::End end, Group\* group\)\s*\{")
-        self.assertIn("L::ReleaseTakes(BotMgr::Instance().IsBot(slot.guid), HiredByCommander(slot.guid, commander))", party)
+        # nobody's hire leaves the party here: a removed hire is dismissed, another player's too
+        self.assertIn("L::ReleaseTakes(BotMgr::Instance().IsBot(slot.guid), HireLifecycle::Instance().IsHired(slot.guid))", party)
         release = function_body(self.binding,
             r"void ReleaseCommander\(ObjectGuid commander, L::End end(?:, Group\* partyGroup = nullptr, bool partyKnown = false)?\)\s*\{")
         self.assertIn("if (L::ReleaseTakes(BotMgr::Instance().IsBot(bot), HiredByCommander(bot, commander)))", release)
@@ -301,6 +330,7 @@ class Wiring(unittest.TestCase):
             "FirstNotOwned(facts)",
             "FirstEndingHire(facts)",
             "FirstHireOutOfParty(facts)",
+            "FirstFillOutOfParty(facts)",
             "FirstForeign(facts)",
         ]
         positions = []
@@ -311,7 +341,7 @@ class Wiring(unittest.TestCase):
         # The pure rule names every code of the table.
         for code in ("usage", "unsupported", "disabled", "battleground", "already-bound", "not-found", "not-a-bot",
                      "not-grouped", "raid", "in-party", "not-in-party", "not-leader", "player-in-party", "unnamed-bot",
-                     "hire-ending", "hire-in-party"):
+                     "hire-ending", "hire-in-party", "fill-in-party"):
             self.assertIn(f'"{code}"', self.pure, f"refusal code {code} missing")
 
     def test_battleground_and_tokens_come_first(self):
@@ -345,7 +375,7 @@ class Wiring(unittest.TestCase):
         # The pure header is core-free: it includes the shared gates and the player rule only.
         for line in self.pure.splitlines():
             if line.strip().startswith("#include") and '"' in line:
-                self.assertRegex(line, r'"(runtime/RemoteCommanderPolicy\.h|host/player/TbPlayerAuthPure\.h)"')
+                self.assertRegex(line, r'"(runtime/RemoteCommanderPolicy\.h|(?:host/player/)?TbPlayerAuthPure\.h)"')
         self.assertIn("#include <cstdint>", self.pure)
 
     def test_the_off_build_still_links(self):
@@ -447,7 +477,7 @@ class Wiring(unittest.TestCase):
         self.assertLess(handler.index("JudgeOrder(facts)"), handler.index("cmd::HandleCmd("))
         judge = function_body(self.pure, r"inline OrderDecision JudgeOrder\(OrderFacts const& facts\)\s*\{")
         order = ("RC::CommanderSurfaceOn(facts.gates)", "!facts.bound", "RC::OrderAllowed(facts.kind, facts.gates, false, facts.verb)",
-                 "PlayerOrderOffText(facts.kind, facts.gates)", "facts.callerInBg", "!MemberOwned(member)")
+                 "PlayerOrderOffText(facts.kind, facts.gates, facts.callerGm)", "facts.callerInBg", "!MemberOwned(member)")
         positions = []
         for needle in order:
             self.assertIn(needle, judge, f"order row missing: {needle}")
@@ -587,7 +617,7 @@ class Wiring(unittest.TestCase):
     def test_direct_move_checks_distance_and_queue_before_follower_pathfinding(self):
         run_orders = read(SRC / "host" / "run" / "TbRunOrders.cpp")
         do_move = function_body(run_orders, r"OrderAnswer DoMove\([^)]*\)\s*\{")
-        direct_block = do_move[do_move.index("if (p.direct)"):do_move.index("MoveCheck const check = CheckLeadMove(")]
+        direct_block = function_body(do_move, r"if \(p\.direct\)\s*\{")
         # The follower reads (the navmesh path among them, in TbRunDirectJoin.cpp) come after the lead's own checks.
         path_idx = direct_block.index("directjoin::ReadFollower(")
         self.assertLess(direct_block.index("DirectStepPrecheck("), path_idx)
@@ -596,8 +626,8 @@ class Wiring(unittest.TestCase):
         self.assertLess(direct_block.index("CheckDirectGround("), direct_block.index("IsInLineOfSightCompat("))
         self.assertLess(direct_block.index("CheckDirectLos("), path_idx)
         # Non-direct DoMove and DoWalk also check lead/bot queue capacity before CheckLeadMove pathfinds.
-        non_direct = do_move[do_move.index("MoveCheck const check = CheckLeadMove("):]
-        self.assertIn("h3::PreflightOrder(lead,", do_move[do_move.index("if (p.direct)"):])
+        non_direct = do_move.split(direct_block, 1)[1]
+        self.assertLess(non_direct.index("h3::PreflightOrder(lead,"), non_direct.index("CheckLeadMove("))
         do_walk = function_body(run_orders, r"OrderAnswer DoWalk\([^)]*\)\s*\{")
         self.assertLess(do_walk.index("h3::PreflightOrder(bot,"), do_walk.index("CheckLeadMove("))
 
@@ -719,8 +749,16 @@ MUTANTS = [
      "    if (!RC::RunAllowed(facts.kind, facts.gates))",
      "    if (false)"),
     ("hire-fact-dropped",
-     "return member.hireOfCaller && member.verdict == Verdict::NotYours;",
-     "return false;"),
+     "return (member.hireOfCaller || member.fillOfCaller) && member.verdict == Verdict::NotYours;",
+     "return member.fillOfCaller && member.verdict == Verdict::NotYours;"),
+    # #1270: a fill bot of the caller's party is refused as not-yours
+    ("fill-fact-dropped",
+     "return (member.hireOfCaller || member.fillOfCaller) && member.verdict == Verdict::NotYours;",
+     "return member.hireOfCaller && member.verdict == Verdict::NotYours;"),
+    # #1270: a Remote bind takes a fill bot instead of refusing it
+    ("remote-fill-accepted",
+     "    if (facts.inPartyWord)\n        return nullptr;\n    for (std::size_t i = 0; i < facts.members.size(); ++i)\n        if (facts.members[i].fillOfCaller)",
+     "    for (std::size_t i = 0; i < facts.members.size(); ++i)\n        if (facts.members[i].fillOfCaller)"),
     # a hire whose end is already queued taken in anyway: the drain deletes it on a later tick, after the bind was written
     ("ending-hire-bound",
      "if (facts.members[i].hireOfCaller && facts.members[i].pendingDismissal)",

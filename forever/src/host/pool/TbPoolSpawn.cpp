@@ -32,6 +32,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -135,6 +136,8 @@ SpawnState Resolve(Player* bot)
     ObjectGuid const guid = bot->GetGUID();
     bool const pool = BotMgr::Instance().IsPoolBot(guid);
     bool const hasMaster = !BotMgr::Instance().MasterOf(guid).IsEmpty();
+    if (pool && !hasMaster && !pool::lineage::store::Ready())
+        return SpawnState::No;
     bool const lineageAlt = pool::lineage::store::IsAlt(static_cast<std::uint32_t>(key));
     // Check the cheap facts first: StoredSpawn runs a synchronous SELECT on the world thread, and only a fresh spawn
     // subject can ever need it.
@@ -159,7 +162,7 @@ SpawnState Resolve(Player* bot)
 
 void LoadConfig()
 {
-    s_seedEnabled = sConfigMgr->GetBoolDefault(kKeySeed, true);
+    s_seedEnabled = sConfigMgr->GetBoolDefault(kKeySeed, true, true);
 }
 
 void LoadAtStartup()
@@ -209,10 +212,13 @@ void SeedSpawnKit(Player* bot)
     // refilling it. It is granted before the level-5 kit gate, so a bot that spawns below 5 starts with coin too.
     if (NeedsStartingPurse(bot->GetMoney()))
     {
-        uint64 const money = StartingPurseCopper(level, urand(1, StartingPurseRollBound(level)));
+        std::vector<StartingPursePoint> const curve = StartingPurseCurveFromText(sPlayerbotAIConfig.poolStartingPurseCurve);
+        StartingPurseRange const range = StartingPurseBounds(curve, level, sPlayerbotAIConfig.poolStartingPurseSpreadPercent);
+        uint64 const money = StartingPurseCopper(range, urand(0, 100));
         bot->SetMoney(money);
         Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_DEBUG,
-            "TortoiseBots: pool bot {} seeded with {} copper (level {})", bot->GetName(), money, level);
+            "TortoiseBots: pool bot {} seeded with {} copper (level {}, range {}-{})",
+            bot->GetName(), money, level, range.minCopper, range.maxCopper);
     }
     if (!s_seedEnabled)
     {
@@ -271,7 +277,7 @@ bool BackstopSeedGear(Player* bot)
     // Never overwrite earned gear: only a bot whose played time is still zero and that carries no mark qualifies.
     if (!NeedsInitialGearSeeding(bot->GetTotalPlayedTime(), sRandomBotFacade.GetValue(static_cast<uint32>(key), "seeded")))
         return false;
-    if (ClaimLifecycle::Instance().IsClaimed(static_cast<uint32>(key)))
+    if (ClaimLifecycle::Instance().MayBeClaimed(static_cast<uint32>(key)))
         return false;
 
     TortoiseBots::ThrowawayGearScope throwawayGear(bot, true);

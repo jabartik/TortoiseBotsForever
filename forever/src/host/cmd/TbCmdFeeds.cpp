@@ -21,6 +21,7 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/Value.h"
+#include "playerbot/strategy/values/LastMovementValue.h"
 
 #include "runtime/RemoteCommanderView.h"
 
@@ -34,22 +35,28 @@
 #include "InstanceScript.h"
 #include "Log.h"
 #include "Map.h"
+#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "Pet.h"
 #include "Player.h"
 #include "Spell.h"
 #include "SpellAuras.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "TemporarySummon.h"
 #include "ThreatManager.h"
 #include "TypeContainerVisitor.h"
 #include "Unit.h"
 #include "Util.h"
 
 #include "runtime/BossWindowSignal.h"
+#include "runtime/PathCapturePolicy.h"
+#include "runtime/PathRequestSwitch.h"
 #include "runtime/ReadyCheckPolicy.h"
 #include "runtime/SpellShape.h"
+#include "runtime/WhyTrace.h"
 
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "ai/playerbot/DungeonPlanPolicy.h"
@@ -76,6 +83,7 @@ namespace CT = ::TortoiseBots::CommanderTelemetry;
 namespace FD = ::TortoiseBots::cmd::feeds;
 namespace RC = ::TortoiseBots::ReadyCheck;
 namespace BW = ::TortoiseBots::BossWindow;
+namespace PC = ::TortoiseBots::PathCapture;
 namespace SS = ::TortoiseBots::SpellShape;
 namespace DashLink = ::TortoiseBots::DashRuns::link;
 namespace CV = ::TortoiseBots::RemoteCommander::View;
@@ -393,6 +401,7 @@ struct WatchedBinding
     uint32 leadGuid = 0;
     std::vector<uint32> bots;      // guid counters, the lead first
     std::vector<ObjectGuid> mobs;  // the units of the last full report (guids, never pointers), resolved by the position clock
+    std::vector<ObjectGuid> owned; // the owned units of the last full report, resolved by the position clock
     bool combat = false;
 };
 
@@ -417,6 +426,8 @@ struct State
         uint32 cdLongestS = 0;
     };
     std::unordered_map<uint64, Ready> ready;
+    bool pathCapture = false;   // TortoiseBots.Dashboard.PathCapture
+    PC::Tracker paths;
     uint64 fillCycles = 0, fillSumUs = 0, posCycles = 0, posSumUs = 0;
     uint32 fillMaxUs = 0, posMaxUs = 0;
     uint32 logMs = 0;
@@ -426,6 +437,31 @@ State& Get()
 {
     static State state;
     return state;
+}
+
+// The short failure code of the party record (grammar: runtime/RemoteCommanderView.h) for the SpellCastResult the engine kept from the
+// failed action's last cast check; nullptr when it has no code.
+char const* FailReason(uint32 castFail)
+{
+    switch (static_cast<SpellCastResult>(castFail))
+    {
+        case SPELL_FAILED_NO_POWER: return "oom";
+        case SPELL_FAILED_OUT_OF_RANGE:
+        case SPELL_FAILED_TOO_CLOSE: return "range";
+        case SPELL_FAILED_LINE_OF_SIGHT: return "los";
+        case SPELL_FAILED_NOT_READY:
+        case SPELL_FAILED_ITEM_NOT_READY: return "cd";
+        case SPELL_FAILED_MOVING: return "moving";
+        case SPELL_FAILED_SPELL_IN_PROGRESS: return "casting";
+        case SPELL_FAILED_REAGENTS:
+        case SPELL_FAILED_EQUIPPED_ITEM: return "no-item";
+        case SPELL_FAILED_BAD_TARGETS:
+        case SPELL_FAILED_BAD_IMPLICIT_TARGETS:
+        case SPELL_FAILED_TARGETS_DEAD:
+        case SPELL_FAILED_TARGET_ENEMY:
+        case SPELL_FAILED_TARGET_FRIENDLY: return "no-target";
+        default: return nullptr;
+    }
 }
 
 void ApplyReady(State::Ready const& entry, CT::BotExtra& extra)
@@ -458,9 +494,11 @@ void ReadReadyAuras(Player* bot, State::Ready& entry)
             fact.auraType = uint32(effect.ApplyAuraName);
             fact.misc = effect.MiscValue;
             fact.family = proto->SpellFamilyName;
-            // The elixir mask (flask, elixir, well fed) is a Turtle SpellMgr table; ForeverCore has none, so a consumable is only recognised by its
-            // potion family (RC::ConsumableBits) and the ready row under-reports consumables rather than inventing them.
-            fact.elixirMask = 0;
+            // ForeverCore has no elixir-mask table; its own stacking groups say what an aura is: one flask (1400922) and
+            // Well Fed (1001). Every other elixir stays on the potion family (RC::ConsumableBits).
+            fact.elixirMask = RC::ElixirMaskOf(
+                sSpellMgr->IsSpellMemberOfSpellGroup(proto->Id, SpellGroup(RC::kForeverFlaskGroup)),
+                sSpellMgr->IsSpellMemberOfSpellGroup(proto->Id, SpellGroup(RC::kForeverWellFedGroup)));
             fact.positive = positive;
             fact.fromPlayer = fromPlayer;
             facts.push_back(fact);
@@ -574,6 +612,17 @@ void FillBotDebuffs(Player* bot, CT::BotExtra& extra, std::unordered_set<uint32>
     extra.mc = bot->IsCharmed();
 }
 
+bool OwnedByMember(Unit* unit, ObjectGuid memberGuid)
+{
+    if (!unit)
+        return false;
+    if (unit->GetOwnerGUID() == memberGuid || unit->GetCharmerOrOwnerGUID() == memberGuid)
+        return true;
+    if (TempSummon* summon = unit->ToTempSummon())
+        return summon->GetSummonerGUID() == memberGuid;
+    return false;
+}
+
 // One hostile near the lead as the card's mob row, or null when the sweep's unit left the world meanwhile.
 bool FillMob(Player* lead, Unit* unit, CT::MobInfo& mob)
 {
@@ -583,19 +632,23 @@ bool FillMob(Player* lead, Unit* unit, CT::MobInfo& mob)
     mob.entry = unit->GetEntry();
     mob.name = unit->GetName();
     mob.hpPct = uint32(unit->GetHealthPct());
+    mob.hp = uint32(unit->GetHealth());
+    mob.maxHp = uint32(unit->GetMaxHealth());
     mob.x = unit->GetPositionX();
     mob.y = unit->GetPositionY();
+    mob.z = unit->GetPositionZ();
     if (Unit* victim = unit->GetVictim())
         mob.victim = RawOf(victim->GetGUID());
     mob.reaction = lead->IsHostileTo(unit) ? 'h' : lead->IsFriendlyTo(unit) ? 'f' : 'n';
     Creature* creature = unit->ToCreature();
+    mob.spawn = creature ? uint32(creature->GetSpawnId()) : 0;
     CreatureTemplate const* info = creature ? creature->GetCreatureTemplate() : nullptr;
     uint32 const rank = info ? uint32(info->Classification) : 0;
     bool const binds = info && (info->flags_extra & CREATURE_FLAG_EXTRA_INSTANCE_BIND);
     mob.kind = unit->IsCritter() ? 'k' : creature && creature->IsCivilian() ? 'v' : creature && creature->IsGuard() ? 'g'
         : (unit->HasUnitFlag(UNIT_FLAG_UNINTERACTIBLE) ? 'u' : 0);
     mob.level = unit->GetLevel();
-    mob.rank = CT::RankKind(rank, binds, ai::GetDungeonPlans().IsBossEntry(unit->GetMapId(), mob.entry));
+    mob.rank = CT::RankKind(rank, binds, ai::DungeonPlanSnapshot()->IsBossEntry(unit->GetMapId(), mob.entry));
     mob.cc = CT::CcKind(unit->HasUnitState(UNIT_STATE_STUNNED), unit->HasUnitState(UNIT_STATE_CONFUSED),
         unit->HasUnitState(UNIT_STATE_FLEEING), unit->HasUnitState(UNIT_STATE_ROOT));
     if (Spell* spell = unit->GetCurrentSpell(CURRENT_GENERIC_SPELL))
@@ -653,6 +706,85 @@ void FillBosses(Player* lead, CT::BindingInfo& binding)
         }
         binding.bosses.push_back(boss.info);
         binding.bosses.back().state = kills.Apply(instanceId, boss.info.entry, FD::BossState(state, encounterDone), now);
+    }
+}
+
+// The pets, totems and other summons of the binding's members: field reads over each member's pet, controlled
+// list and summon slots (O(members), no world scan), kept in the lead's map and capped per binding.
+void FillOwned(Player* lead, CT::BindingInfo& binding, WatchedBinding& watch)
+{
+    Map* map = lead->GetMap();
+    if (!map)
+        return;
+    binding.ownedReported = true;
+    binding.owned.clear();
+    watch.owned.clear();
+    std::vector<Player*> members;
+    std::unordered_set<uint32> seenMembers;
+    auto addMember = [&](uint32 guidLow)
+    {
+        if (!guidLow || !seenMembers.insert(guidLow).second)
+            return;
+        if (Player* player = InWorld(PlayerGuid(guidLow)); player && player->GetMap() == map)
+            members.push_back(player);
+    };
+    if (binding.commanderGuid)
+        addMember(binding.commanderGuid);
+    for (CT::BotInfo const& bot : binding.bots)
+        addMember(uint32(bot.guid));
+    for (Player* member : members)
+    {
+        if (binding.owned.size() >= CT::kMaxOwnedPerBinding)
+            break;
+        ObjectGuid const memberGuid = member->GetGUID();
+        uint32 const owner = Ctr(memberGuid);
+        auto addOwned = [&](Unit* unit, char kind)
+        {
+            if (!unit || !kind || binding.owned.size() >= CT::kMaxOwnedPerBinding)
+                return;
+            if (!unit->IsInWorld() || unit->GetMap() != map)
+                return;
+            uint64_t const id = RawOf(unit->GetGUID());
+            for (CT::OwnedInfo const& existing : binding.owned)
+                if (existing.id == id)
+                    return;
+            CT::OwnedInfo row;
+            row.id = id;
+            row.owner = owner;
+            row.entry = unit->GetEntry();
+            row.name = unit->GetName();
+            row.kind = kind;
+            row.hpPct = uint32(unit->GetHealthPct());
+            row.x = unit->GetPositionX();
+            row.y = unit->GetPositionY();
+            row.z = unit->GetPositionZ();
+            row.o = unit->GetOrientation();
+            binding.owned.push_back(std::move(row));
+            watch.owned.push_back(unit->GetGUID());
+        };
+        auto kindOf = [](Unit* unit)
+        {
+            return CT::OwnedKind(unit->IsPet(), unit->IsTotem(), unit->IsGuardian(), unit->IsSummon());
+        };
+        if (Pet* pet = member->GetPet())
+            addOwned(pet, kindOf(pet));
+        for (Unit* controlled : member->m_Controlled)
+        {
+            if (!controlled || !OwnedByMember(controlled, memberGuid))
+                continue;
+            if (char const kind = kindOf(controlled))
+                addOwned(controlled, kind);
+        }
+        for (ObjectGuid const& slotGuid : member->m_SummonSlot)
+        {
+            if (slotGuid.IsEmpty())
+                continue;
+            Unit* summon = ObjectAccessor::GetUnit(*member, slotGuid);
+            if (!summon || !OwnedByMember(summon, memberGuid))
+                continue;
+            if (char const kind = kindOf(summon))
+                addOwned(summon, kind);
+        }
     }
 }
 
@@ -761,6 +893,25 @@ void FillObjects(Player* lead, CT::BindingInfo& binding)
     }
 }
 
+// Why the bot attacks or not, as the core and its engine have it right now (reads only): its swing or auto shot, the newest
+// action verdict with the refusal of its cast check, and the newest tick of a `.tb why` trace of this bot.
+void FillWhy(Player* bot, CT::BotExtra& extra)
+{
+    Unit* const victim = bot->GetVictim();
+    bool const meleeOn = victim && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING);
+    extra.attack = CT::AttackKind(bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) != nullptr, meleeOn,
+        meleeOn && bot->IsWithinMeleeRange(victim));
+    extra.trace = WhyTraceService::Instance().LatestFor(GuidKeyCompat(bot->GetGUID()));
+    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot->GetGUID());
+    if (ai::Engine* engine = ai ? ai->GetCurrentEngine() : nullptr)
+    {
+        extra.action = engine->GetLastOutcomeName();
+        extra.result = engine->GetLastOutcomeResult();
+        if (char const* reason = FailReason(engine->GetLastOutcomeCastFail()))
+            extra.why = reason;
+    }
+}
+
 // One binding's map layers. `lead` is its lead bot in the world; `binding.bots` are its bound bots in the world (lead first).
 void FillBinding(Player* lead, CT::BindingInfo& binding, uint32 nowMs, WatchedBinding& watch)
 {
@@ -829,9 +980,10 @@ void FillBinding(Player* lead, CT::BindingInfo& binding, uint32 nowMs, WatchedBi
 
     FillObjects(lead, binding);
     FillBosses(lead, binding);
+    FillOwned(lead, binding, watch);
 
     // What each bound bot is doing: its state, cast and target (field reads), its crowd control, drink/food, the boss debuffs it carries and
-    // the ready check (cached). The Turtle view snapshot's action verdict is not ported (the view is cut, D5), so `action` stays empty.
+    // the ready check (cached), and why it attacks or not (FillWhy: field reads of its engine, nothing is judged here).
     std::unordered_set<uint32> bindingLow;
     bindingLow.reserve(binding.bots.size() + 1);
     for (CT::BotInfo const& bot : binding.bots)
@@ -855,7 +1007,13 @@ void FillBinding(Player* lead, CT::BindingInfo& binding, uint32 nowMs, WatchedBi
         for (CurrentSpellTypes type : { CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL })
             if (Spell* spell = player->GetCurrentSpell(type))
             {
-                extra.cast = SpellNameOf(spell->GetSpellInfo());
+                SpellInfo const* info = spell->GetSpellInfo();
+                extra.cast = SpellNameOf(info);
+                extra.castId = info ? info->Id : 0;
+                extra.castLeftMs = uint32(std::max(0, spell->GetRemainingCastTime()));
+                extra.castTotalMs = type == CURRENT_CHANNELED_SPELL
+                    ? uint32(std::max(0, info ? info->GetDuration() : 0)) : uint32(std::max(0, spell->GetCastTime()));
+                extra.castChannel = type == CURRENT_CHANNELED_SPELL;
                 extra.castTarget = RawOf(spell->m_targets.GetUnitTargetGUID());
                 break;
             }
@@ -868,6 +1026,7 @@ void FillBinding(Player* lead, CT::BindingInfo& binding, uint32 nowMs, WatchedBi
         if (!target.IsEmpty())
             if (Unit* unit = ObjectAccessor::GetUnit(*player, target))
                 extra.targetName = unit->GetName();
+        FillWhy(player, extra);
         FillBotDebuffs(player, extra, bindingLow);
         ReadReadyFacts(player, extra, nowMs);
         if (player->IsInCombat())
@@ -889,12 +1048,14 @@ void FillRaidBotDetail(Player* bot, CT::BotExtra& extra, uint32 nowMs)
 void LoadFeeds()
 {
     State& s = Get();
-    s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Commander.Feeds", true);
-    s.mobRange = FD::ClampRange(float(sConfigMgr->GetIntDefault("TortoiseBots.Commander.MobRange", int32(FD::kDefaultMobRange))),
+    s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Commander.Feeds", true, true);
+    s.pathCapture = sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.PathCapture", false, true);
+    PC::noteRequests.store(s.pathCapture, std::memory_order_relaxed);
+    s.mobRange = FD::ClampRange(float(sConfigMgr->GetIntDefault("TortoiseBots.Commander.MobRange", int32(FD::kDefaultMobRange), true)),
         FD::kDefaultMobRange);
-    s.objectRange = FD::ClampRange(float(sConfigMgr->GetIntDefault("TortoiseBots.Commander.ObjectRange", int32(FD::kDefaultObjectRange))),
+    s.objectRange = FD::ClampRange(float(sConfigMgr->GetIntDefault("TortoiseBots.Commander.ObjectRange", int32(FD::kDefaultObjectRange), true)),
         FD::kDefaultObjectRange);
-    s.posMs = FD::ClampPosMs(sConfigMgr->GetIntDefault("TortoiseBots.Commander.PosMs", int32(FD::kDefaultPosMs)));
+    s.posMs = FD::ClampPosMs(sConfigMgr->GetIntDefault("TortoiseBots.Commander.PosMs", int32(FD::kDefaultPosMs), true));
     if (ai::GetDungeonPlans().Sealed() && !Bosses().built)
         BuildBossCache();
 }
@@ -903,6 +1064,11 @@ bool FeedsActive()
 {
     State const& s = Get();
     return s.enabled && BotMgr::Instance().Enabled();
+}
+
+bool PathCaptureActive()
+{
+    return Get().pathCapture && FeedsActive();
 }
 
 bool ResolveWireUnit(ObjectGuid anchor, uint64_t id, ObjectGuid& out)
@@ -938,14 +1104,93 @@ bool ResolveWireUnit(ObjectGuid anchor, uint64_t id, ObjectGuid& out)
     return !out.IsEmpty();
 }
 
+// TortoiseBots.Dashboard.PathCapture: what each bound bot's movement memory and spline already say about where it walks
+// (runtime/PathCapturePolicy.h). Reads only: no path query, nothing written to the bot.
+void SendPaths(CT::BindingInfo const& binding, bool watched)
+{
+    State& s = Get();
+    int64 const tsMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    std::vector<PC::Record> records;
+    for (CT::BotInfo const& info : binding.bots)
+    {
+        // Neither a run nor a fight: nothing is read, and what was sent is taken back.
+        if (!watched)
+        {
+            if (s.paths.Drop(info.id))
+            {
+                PC::Record gone;
+                gone.guid = info.guid;
+                records.push_back(std::move(gone));
+            }
+            continue;
+        }
+        Player* bot = InWorld(PlayerGuid(info.guid));
+        PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot->GetGUID()) : nullptr;
+        if (!ai || !bot->movespline)
+            continue;
+        ai::LastMovement const& move = ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get();
+        PC::Sample sample;
+        sample.pos = { bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
+        sample.alive = bot->IsAlive();
+        sample.tries = move.moveTries;
+        sample.pathType = move.movePathType;
+        static_assert(ai::MOVE_FAIL_CANT_MOVE == PC::kFailCantMove, "MOVE_FAIL_CANT_MOVE mismatch");
+        static_assert(ai::MOVE_FAIL_SUPPORT_WALK_PACK == PC::kFailSupportWalkPack, "MOVE_FAIL_SUPPORT_WALK_PACK mismatch");
+        static_assert(ai::MOVE_FAIL_STAND_LEASH == PC::kFailStandLeash, "MOVE_FAIL_STAND_LEASH mismatch");
+        static_assert(ai::MOVE_FAIL_EXIT_LATCH == PC::kFailExitLatch, "MOVE_FAIL_EXIT_LATCH mismatch");
+        sample.failedNoPath = move.moveFailReason == ai::MOVE_FAIL_EMPTY_ROUTE || move.moveFailReason == ai::MOVE_FAIL_NO_LAND_PATH;
+        sample.arrived = move.moveFailReason == ai::MOVE_FAIL_ARRIVED;
+        sample.held = PC::IsHeldFailReason(move.moveFailReason) ||
+            bot->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_ROOT) ||
+            RootedCompat(bot) ||
+            (sPlayerbotAIConfig.dungeonReviveHoldYd > 0.0f && ai->ReturnHeld());
+        sample.casting = bot->IsNonMeleeSpellCast(false);
+        sample.map = bot->GetMapId();
+        sample.finished = !bot->movespline->Initialized() || bot->movespline->Finalized();
+        if (bot->movespline->Initialized())
+        {
+            sample.splineId = bot->movespline->GetId();
+            sample.ownSpline = sample.splineId == move.splineId;
+            auto const& spline = bot->movespline->_Spline();
+            for (int32 i = spline.first(); i <= spline.last() && i < spline.getPointCount(); ++i)
+            {
+                G3D::Vector3 const& p = spline.getPoint(i);
+                sample.path.push_back({ p.x, p.y, p.z });
+            }
+        }
+        // The destination asked for, only when it is this walk's (the newest request launched it) or that request was refused.
+        bool const launched = move.requestedSplineId && move.requestedSplineId == sample.splineId;
+        bool const refused = move.requestedTry && move.requestedTry == move.moveTries && move.moveFailReason != ai::MOVE_FAIL_NONE && !sample.arrived;
+        // A refused walk can carry a broken destination (NaN): it would spoil the JSON of every bot in this datagram.
+        if ((launched || refused) && move.requestedEnd.isValid() && move.requestedEnd.GetMapId() == bot->GetMapId())
+        {
+            sample.wanted = true;
+            sample.to = { move.requestedEnd.getX(), move.requestedEnd.getY(), move.requestedEnd.getZ() };
+        }
+        PC::Record record;
+        if (s.paths.Observe(info.id, uint64_t(tsMs), sample, record))
+        {
+            record.guid = info.guid;
+            records.push_back(std::move(record));
+        }
+    }
+    if (!records.empty() && DashLink::Active())
+        DashLink::Send(PC::BuildPayload(12, DashLink::Session(), DashLink::NextSeq(), int64(time(nullptr)), tsMs,
+            binding.commander, binding.commanderGuid, records));
+}
+
 void FillFeeds(std::vector<CT::BindingInfo>& out)
 {
     State& s = Get();
     if (!FeedsActive())
     {
         // Feeds off (or the bots off): nothing stays watched or ready, so a later re-enable starts from nothing instead of sending stale bots.
+        // What the fight view was sent is taken back, or the dashboard would show it until it ages out.
+        for (CT::BindingInfo const& binding : out)
+            SendPaths(binding, false);
         s.watched.clear();
         s.ready.clear();
+        s.paths.Clear();
         return;
     }
     // A plan reload (`.tb run reloadplans`) replaces the plan table: the boss roster is built again from the new rows, once, here rather than in
@@ -972,6 +1217,9 @@ void FillFeeds(std::vector<CT::BindingInfo>& out)
         watch.commander = binding.commander;
         watch.combat = false;
         FillBinding(lead, binding, nowMs, watch);
+        // Also after the key went off, until every record that was sent is taken back.
+        if (s.pathCapture || s.paths.Size())
+            SendPaths(binding, s.pathCapture && (binding.run.present || watch.combat));
         watch.leadGuid = Ctr(lead->GetGUID());
         standing.insert(binding.commanderGuid);
     }
@@ -983,6 +1231,7 @@ void FillFeeds(std::vector<CT::BindingInfo>& out)
         for (CT::BotInfo const& bot : binding.bots)
             bots.insert(bot.id);
     FD::KeepStanding(s.ready, bots);
+    s.paths.Keep(bots);
     if (out.empty())
         return;   // nothing was collected: not a fill cycle for the cost line
 
@@ -1054,10 +1303,25 @@ void UpdateFeeds(uint32 diff)
             mob.id = RawOf(guid);
             mob.x = unit->GetPositionX();
             mob.y = unit->GetPositionY();
+            mob.z = unit->GetPositionZ();
             mob.hpPct = uint32(unit->GetHealthPct());
             if (Unit* victim = unit->GetVictim())
                 mob.victim = RawOf(victim->GetGUID());
             ref.mobs.push_back(mob);
+        }
+        for (ObjectGuid guid : watch.owned)
+        {
+            Unit* unit = ObjectAccessor::GetUnit(*lead, guid);
+            if (!unit)
+                continue;
+            CT::PosOwned owned;
+            owned.id = RawOf(guid);
+            owned.x = unit->GetPositionX();
+            owned.y = unit->GetPositionY();
+            owned.z = unit->GetPositionZ();
+            owned.o = unit->GetOrientation();
+            owned.hpPct = uint32(unit->GetHealthPct());
+            ref.owned.push_back(owned);
         }
         DashLink::Send(CT::BuildPosPayload(12, DashLink::Session(), DashLink::NextSeq(), ts, tsMs, ref));
     }
@@ -1125,31 +1389,6 @@ char StateLetter(PlayerbotAI* ai, Player* bot)
         case BotState::BOT_STATE_DEAD: return 'd';
         case BotState::BOT_STATE_REACTION: return 'r';
         default: return 'n';
-    }
-}
-
-// The short failure code of the party record (grammar: runtime/RemoteCommanderView.h) for the SpellCastResult the engine kept from the
-// failed action's last cast check; nullptr when it has no code.
-char const* FailReason(uint32 castFail)
-{
-    switch (static_cast<SpellCastResult>(castFail))
-    {
-        case SPELL_FAILED_NO_POWER: return "oom";
-        case SPELL_FAILED_OUT_OF_RANGE:
-        case SPELL_FAILED_TOO_CLOSE: return "range";
-        case SPELL_FAILED_LINE_OF_SIGHT: return "los";
-        case SPELL_FAILED_NOT_READY:
-        case SPELL_FAILED_ITEM_NOT_READY: return "cd";
-        case SPELL_FAILED_MOVING: return "moving";
-        case SPELL_FAILED_SPELL_IN_PROGRESS: return "casting";
-        case SPELL_FAILED_REAGENTS:
-        case SPELL_FAILED_EQUIPPED_ITEM: return "no-item";
-        case SPELL_FAILED_BAD_TARGETS:
-        case SPELL_FAILED_BAD_IMPLICIT_TARGETS:
-        case SPELL_FAILED_TARGETS_DEAD:
-        case SPELL_FAILED_TARGET_ENEMY:
-        case SPELL_FAILED_TARGET_FRIENDLY: return "no-target";
-        default: return nullptr;
     }
 }
 
@@ -1379,6 +1618,7 @@ void UpdateView(uint32) {}
 void FillFeeds(std::vector<::TortoiseBots::CommanderTelemetry::BindingInfo>&) {}
 void FillRaidBotDetail(Player*, ::TortoiseBots::CommanderTelemetry::BotExtra&, uint32) {}
 bool FeedsActive() { return false; }
+bool PathCaptureActive() { return false; }
 bool ResolveWireUnit(ObjectGuid, uint64_t, ObjectGuid&) { return false; }
 }
 }

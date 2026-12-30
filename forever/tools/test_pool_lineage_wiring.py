@@ -64,7 +64,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("pool::lineage::Load()", init)
         self.assertIn("pool::lineage::Update(diff)", func(SCRIPTS, "void OnBeforeMapsUpdate("))
         self.assertIn("pool::lineage::StatusLine()", func(SCRIPTS, "bool HandlePoolStatus("))
-        self.assertIn("lineage::store::Reset()", RESET)
+        self.assertIn("lineage::store::Reset(stays,", RESET)
         self.assertNotIn("tb_pool_lineage", RESET)   # the old name never existed: the store owns the table
 
     def test_the_roll_uses_the_shared_policy_and_the_engine_keys(self):
@@ -86,8 +86,8 @@ class Wiring(unittest.TestCase):
         self.assertIn("CreateStart StartLineage(LineageCreate const& request)", CREATE)
         self.assertIn("world::CensusRaceForClass(s.lineageFaction, s.lineageKlass", CREATE)
         self.assertIn("lineage::store::Record(alt)", CREATE)
-        # Both confirmation paths record: a queued creation and an adopted one.
-        self.assertEqual(CREATE.count("RecordLineage("), 4)   # definition + reconciliation + confirmation + adoption
+        # Both confirmation paths record through the one completion step.
+        self.assertEqual(CREATE.count("RecordLineage("), 3)   # definition + reconciliation + completion
         # The queue's rung is the level ladder's, not a hard-coded 60.
         self.assertIn("PoolLadderBandCount(ladder.maxLevel, ladder.bandSize)", ROLL)
         self.assertNotIn("== 60", ROLL)
@@ -115,7 +115,7 @@ class Wiring(unittest.TestCase):
     def test_the_characters_size_is_read_through_the_guarded_helper(self):
         self.assertIn("inline bool DatabaseBytes(uint64& bytes)", CHAR_GUARD)
         self.assertIn("information_schema`.`TABLES`", CHAR_GUARD)
-        self.assertIn("CHAR_GUARD_CALLS = 5", GUARD_TEST)   # probe, guarded select, statement, queued statement, size read
+        self.assertIn("CHAR_GUARD_CALLS = 6", GUARD_TEST)   # probe, guarded select, statement, queued statement, size read, async read (#1314)
         self.assertIn("TbCharStore::DatabaseBytes(s.characterDbBytes)", ROLL)
         self.assertIn("s.passes++ % 10 == 0", ROLL)
 
@@ -132,10 +132,10 @@ class Wiring(unittest.TestCase):
         # An old table gets the columns from the migration or from the guarded ALTER of the schema check.
         self.assertIn("ALTER TABLE `tb_pool_character` ADD COLUMN", REGISTRY)
         # ...and the reconciliation writes the row from that claim, beside the live confirmation path.
-        reconcile = func(CREATE, "void Reconcile()")
+        reconcile = func(CREATE, "bool ReconcileRegistry(")
         finish = reconcile.index("RecordLineage(claim, guid);")
         self.assertLess(reconcile.index("CharacterOwner(claim.name, found, guid, owner)"), finish)
-        self.assertEqual(CREATE.count("RecordLineage("), 4)   # definition + reconcile + confirmation + adoption
+        self.assertEqual(CREATE.count("RecordLineage("), 3)   # definition + reconcile + completion
 
     def test_the_pool_reset_check_passes(self):
         gxx = shutil.which("g++")
@@ -145,7 +145,8 @@ class Wiring(unittest.TestCase):
             tmp_path = pathlib.Path(tmp)
             for rel in ("forever/tools/pool_lineage_check.cpp",
                         "forever/src/host/pool/TbPoolLineageStore.h", "forever/src/host/pool/TbPoolLineageStore.cpp",
-                        "forever/src/host/TbCharStore.h",
+                        "forever/src/host/TbCharStore.h", "forever/src/host/TbCharStoreRead.h",
+                        "ai/playerbot/policy/world/ForeverRacePairs.h",
                         "ai/playerbot/policy/world/PoolCompositionPolicy.h"):
                 (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / rel, tmp_path / rel)

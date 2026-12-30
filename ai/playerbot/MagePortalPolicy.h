@@ -47,6 +47,23 @@ inline MagePortalSpell const* MagePortalTable(size_t* outCount = nullptr)
     return kPortals;
 }
 
+// Every portal spell id and its non-zero teleport id, one entry per id (the boot id check resolves them
+// through the spell store).
+inline std::vector<uint32_t> AllPortalSpellIds()
+{
+    size_t count = 0;
+    MagePortalSpell const* portals = MagePortalTable(&count);
+    std::vector<uint32_t> ids;
+    ids.reserve(count * 2);
+    for (size_t i = 0; i < count; ++i)
+    {
+        ids.push_back(portals[i].spellId);
+        if (portals[i].teleportSpellId != 0)
+            ids.push_back(portals[i].teleportSpellId);
+    }
+    return ids;
+}
+
 // Rune of Portals, consumed by every portal cast. Bots get it free: the cast
 // path grants one when missing so the cast never fails for lack of a rune.
 inline uint32_t PortalRuneItemId() { return 17032; }

@@ -28,7 +28,7 @@ constexpr uint32 ITEM_SPELLTRIGGER_ON_NO_DELAY_USE = 0xFFFFFFFFu;
 constexpr SpellState SpellStateLastCompat = SPELL_STATE_IDLE;
 
 // The size a world object adds to distances. T Object.h:862 (the default DEFAULT_WORLD_OBJECT_SIZE, overridden by units with the
-// bounding radius field and by game objects with their display size); F has the bounding radius on Unit only (Unit.h:732) and
+// bounding radius field and by game objects with their display size); F has the bounding radius on Unit only (Unit.h:739) and
 // says the player radius is "also used for any non Unit world objects" (ObjectDefines.h:39).
 // DIFFERENT ANSWER for a game object or a dynamic object: T its display size, F the player radius.
 inline float ObjectBoundingRadiusCompat(WorldObject const* obj)
@@ -39,7 +39,7 @@ inline float ObjectBoundingRadiusCompat(WorldObject const* obj)
 }
 
 // A unit's melee reach. T Unit.cpp:11024-11033: the combat reach, at least 1.5; F has no separate melee reach (the combat reach
-// field, Unit.h:730), so the same clamp is applied to it. T's 1.5 is the Turtle value (F's own minimum, MIN_MELEE_REACH, is 2.0
+// field, Unit.h:737), so the same clamp is applied to it. T's 1.5 is the Turtle value (F's own minimum, MIN_MELEE_REACH, is 2.0
 // and is applied by Unit::GetMeleeRange, which GetCombatReachCompat uses).
 inline float MeleeReachCompat(Unit const* unit)
 {
@@ -52,7 +52,7 @@ inline float MeleeReachCompat(Unit const* unit)
 //    for the whole airborne stretch, jump or drop alike, so JUMPING reads true for a drop too.
 // ---------------------------------------------------------------------------------------------------------------
 
-// Does the unit carry the movement flag. T Unit's HasMovementFlag(flag) reads m_movementInfo; F Unit.h:1790 HasUnitMovementFlag
+// Does the unit carry the movement flag. T Unit's HasMovementFlag(flag) reads m_movementInfo; F Unit.h:1813 HasUnitMovementFlag
 // (the name HasMovementFlag is MovementInfo's member on F, so no macro).
 inline bool HasMovementFlagCompat(Unit const* unit, uint64 flag)
 {
@@ -164,7 +164,7 @@ inline Creature* SummonCreatureCompat(WorldObject* owner, uint32 entry, float x,
     return owner->SummonCreature(entry, x, y, z, o, type, Milliseconds(despawnMs));
 }
 
-// Teleport a player to a point. T Player.h:2057 (options a uint32, 0 = none), F Player.h:1267 (TeleportToOptions). The bot passes 0
+// Teleport a player to a point. T Player.h:2057 (options a uint32, 0 = none), F Player.h:1270 (TeleportToOptions). The bot passes 0
 // in every call (grep), the one value both cores mean "no option" by; no other option number is translated.
 inline bool TeleportToCompat(Player* player, uint32 mapId, float x, float y, float z, float o, uint32 options)
 {
@@ -173,17 +173,17 @@ inline bool TeleportToCompat(Player* player, uint32 mapId, float x, float y, flo
 }
 
 // A server float setting the bot reads: how far a yell carries. T `sWorld.getConfig(CONFIG_FLOAT_LISTEN_RANGE_YELL)`
-// (World.h:517), F `getFloatConfig(CONFIG_LISTEN_RANGE_YELL)` (World.h:233, :737). The two cores' own configured values.
+// (World.h:528), F `getFloatConfig(CONFIG_LISTEN_RANGE_YELL)` (World.h:243, :737). The two cores' own configured values.
 inline float ListenRangeYellCompat() { return sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_YELL); }
 
-// Stop the unit's emote loop. T Unit.h:643 HandleEmoteState(id) (0 = none); F Unit.h:892 SetEmoteState.
+// Stop the unit's emote loop. T Unit.h:643 HandleEmoteState(id) (0 = none); F Unit.h:904 SetEmoteState.
 inline void HandleEmoteStateCompat(Unit* unit, uint32 emote)
 {
     unit->SetEmoteState(static_cast<Emote>(emote));
 }
 
 // A point near an object, free of obstacles. T Object.cpp:2399 GetNearPoint(searcher, x, y, z, searcherBoundingRadius,
-// distance2d, absAngle): the point is distance2d + both bounding radii away. F Object.cpp:2801 GetNearPoint(searcher, x, y, z,
+// distance2d, absAngle): the point is distance2d + both bounding radii away. F Object.cpp:2860 GetNearPoint(searcher, x, y, z,
 // distance2d, absAngle) takes no radius and adds both COMBAT reaches itself (GetNearPoint2D, :2748-2754), so the searcher's
 // radius argument is dropped. DIFFERENT ANSWER: the distance differs by (combat reach - bounding radius) of the two units.
 inline void GetNearPointCompat(WorldObject const* target, WorldObject const* searcher, float& x, float& y, float& z,
@@ -202,10 +202,10 @@ inline bool LineHitsCollisionModelCompat(Map const* map, float x1, float y1, flo
 // T Map::IsBattleGround, F Map.h:386 IsBattleground.
 inline bool MapIsBattlegroundCompat(Map const* map) { return map->IsBattleground(); }
 
-// The unit the player's client is moving. T Player::GetMover; F Unit.h:1291 GetUnitBeingMoved (the unit under direct client control).
+// The unit the player's client is moving. T Player::GetMover; F Unit.h:1313 GetUnitBeingMoved (the unit under direct client control).
 inline Unit* PlayerMoverCompat(Player* player) { return player->GetUnitBeingMoved(); }
 
-// Recompute one speed. T Unit::UpdateSpeed(type, forced) (forced = send the change at once); F Unit.h:1761 UpdateSpeed(type) always
+// Recompute one speed. T Unit::UpdateSpeed(type, forced) (forced = send the change at once); F Unit.h:1784 UpdateSpeed(type) always
 // sends it.
 inline void UpdateSpeedCompat(Unit* unit, UnitMoveType type, bool /*forced*/) { unit->UpdateSpeed(type); }
 
@@ -272,7 +272,7 @@ inline void HandlePetAbandonCompat(WorldSession* session, ObjectGuid const& petG
 }
 
 // The scope guid the group buff claims use. T builds a synthetic guid out of a tag and the group id (Group.h:215); F uses the
-// group's own guid (Group.h:312), which no unit or player can share. The claims only compare it and take its raw value.
+// group's own guid (Group.h:314), which no unit or player can share. The claims only compare it and take its raw value.
 inline ObjectGuid GroupScopeGuidCompat(Group const* group, uint64 /*tag*/) { return group->GetGUID(); }
 
 // ---------------------------------------------------------------------------------------------------------------

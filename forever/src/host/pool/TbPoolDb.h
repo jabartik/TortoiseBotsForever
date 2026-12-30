@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -175,7 +176,7 @@ inline bool AccountCharacters(std::uint32_t accountId, std::vector<CoreCharacter
 
 // How many characters the database holds on any of these accounts (the pool's cap counts what is there, not what a row says).
 // false = the database did not answer.
-inline bool CharactersOnAccounts(std::set<std::uint32_t> const& accountIds, std::uint64_t& count)
+inline bool CharactersOnAccounts(std::set<std::uint32_t> const& accountIds, std::uint64_t& count, bool activeOnly = false)
 {
     count = 0;
     if (accountIds.empty())
@@ -183,7 +184,34 @@ inline bool CharactersOnAccounts(std::set<std::uint32_t> const& accountIds, std:
     std::string list;
     for (std::uint32_t const id : accountIds)
         list += (list.empty() ? "" : ",") + std::to_string(id);
-    return CharacterCount("`account` IN (" + list + ")", count);
+    // A deleted character cannot fill a login slot. Reset safety checks still count every row.
+    if (activeOnly && !TbCharStore::HasColumns("characters", { "account", "deleteDate" }))
+        return false;
+    return CharacterCount("`account` IN (" + list + ")" + (activeOnly ? " AND `deleteDate` IS NULL" : ""), count);
+}
+
+// The characters each of these accounts holds (deleted ones too, like CharactersOnAccounts without `activeOnly`), in two reads
+// however many accounts there are. An account without one is not in `out`. false = the database did not answer.
+inline bool CharactersByAccount(std::set<std::uint32_t> const& accountIds, std::map<std::uint32_t, std::uint64_t>& out)
+{
+    out.clear();
+    std::uint64_t total = 0;
+    if (!CharactersOnAccounts(accountIds, total))
+        return false;
+    if (!total)
+        return true;        // the grouped read would answer no row, which reads like no answer
+    std::string list;
+    for (std::uint32_t const id : accountIds)
+        list += (list.empty() ? "" : ",") + std::to_string(id);
+    QueryResult result = TbCharStore::Query("SELECT `account`, COUNT(*) FROM `characters` WHERE `account` IN (" + list + ") GROUP BY `account`");
+    if (!result)
+        return false;
+    do
+    {
+        Field* fields = result->Fetch();
+        out[fields[0].GetUInt32()] = fields[1].GetUInt64();
+    } while (result->NextRow());
+    return true;
 }
 
 // The core's own per-account count of a new character (CHAR_SEL_SUM_CHARS: not deleted), for the realm's character count.
@@ -220,6 +248,18 @@ inline bool CharactersMissingSurname(std::vector<std::uint64_t> const& guids, st
             missingOut.push_back(result->Fetch()[0].GetUInt64());
         } while (result->NextRow());
     }
+    return true;
+}
+
+inline bool Transaction(std::vector<std::string> const& statements)
+{
+    for (auto const& sql : statements)
+    {
+        std::string table;
+        if (!WriteTable(sql, table) || !IsPoolTable(table))
+            return false;
+    }
+    TbCharStore::Transaction(statements);
     return true;
 }
 

@@ -1,4 +1,5 @@
 #pragma once
+#include <utility>
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/policy/heal/ShieldTargetPolicy.h"
 #include "playerbot/policy/heal/ShadowformHealPolicy.h"
@@ -7,6 +8,22 @@
 namespace ai
 {
     bool PriestShadowformHealGateOpen(PlayerbotAI* ai, std::string const& spell, Unit* target);
+
+    // Self-target direct heals share the party downrank swap: the party
+    // action owns ShouldStartHeal + DownrankSpellId + Execute, so a self
+    // "heal" is no longer refused for the top rank's price and left to
+    // Lesser Heal. Override the target back to self and the name back to the
+    // plain spell (the party base reports "<spell> on party").
+    class CastSelfDownrankHealAction : public HealPartyMemberAction
+    {
+    public:
+        CastSelfDownrankHealAction(PlayerbotAI* ai, std::string spell)
+            : HealPartyMemberAction(ai, spell, 15, HealManaEfficiency::MEDIUM), spell(std::move(spell)) {}
+        std::string getName() override { return spell; }
+        std::string GetTargetName() override { return "self target"; }
+    private:
+        std::string spell;
+    };
 
     template <class Base>
     class PriestFormGatedHeal : public Base
@@ -19,9 +36,37 @@ namespace ai
         }
     };
     // disc
+    class PriestPartyBuffAction : public BuffOnPartyAction
+    {
+    public:
+        using BuffOnPartyAction::BuffOnPartyAction;
+        bool isUseful() override;
+    };
+
     BUFF_ACTION(CastPowerWordFortitudeAction, "power word: fortitude");
-    BUFF_PARTY_ACTION(CastPowerWordFortitudeOnPartyAction, "power word: fortitude");
+    class CastPowerWordFortitudeOnPartyAction : public PriestPartyBuffAction
+    {
+    public:
+        CastPowerWordFortitudeOnPartyAction(PlayerbotAI* ai) : PriestPartyBuffAction(ai, "power word: fortitude") {}
+    };
     GREATER_BUFF_PARTY_ACTION(CastPrayerOfFortitudeOnPartyAction, "prayer of fortitude", "power word: fortitude");
+    // Tells the Fortitude-first hold (PriestMultipliers) whether a Fortitude cast went out or was refused.
+    template <class Cast>
+    class NotedFortitudeCast : public Cast
+    {
+    public:
+        NotedFortitudeCast(PlayerbotAI* ai) : Cast(ai) {}
+        bool Execute(Event& event) override
+        {
+            bool const done = Cast::Execute(event);
+            auto* refused = this->context->template GetValue<int32>("manual int", "fortitude refused");
+            refused->Set(done ? 0 : refused->Get() + 1);
+            if (done)
+                this->context->template GetValue<int32>("manual int", "fortitude landed ms")->Set(
+                    int32(WorldTimer::getMSTime()));
+            return done;
+        }
+    };
     class CastPowerWordShieldAction : public CastBuffSpellAction
     {
     public:
@@ -49,18 +94,42 @@ namespace ai
             Unit* target = GetTarget();
             if (target && ai->HasAura(6788, target))
                 return false;
-            // A shield eats the hits a rage tank lives on (absorbed hits
-            // give no rage), so above the critical band the rows fall
-            // through to direct heals, in or out of combat; the critical
+            if (target && !ShieldAllowedOn(target))
+                return false;
+            return HealPartyMemberAction::isUseful();
+        }
+        // Judged again on the unit the shield is about to land on (class test priest-holy-pws-bear-bal: a shield
+        // landed on a bear at full health).
+        bool Execute(Event& event) override
+        {
+            Unit* target = GetTarget();
+            if (target && !ShieldAllowedOn(target))
+                return false;
+            return HealPartyMemberAction::Execute(event);
+        }
+
+    private:
+        bool InTankForm(Player* player)
+        {
+            return (player->GetClass() == CLASS_WARRIOR && ai->HasAura(71, player)) ||
+                (player->GetClass() == CLASS_DRUID && (ai->HasAura(5487, player) || ai->HasAura(9634, player)));
+        }
+
+        bool ShieldAllowedOn(Unit* target)
+        {
+            // Bear form or Defensive Stance with an enemy on it: a tank whatever role is recorded, bot or player.
+            if (target->IsPlayer() && !target->getAttackers().empty() && InTankForm((Player*)target))
+                return ShouldShieldEngagedRageTank(target->GetHealthPct(), target->GetHealth(),
+                    AI_VALUE2(uint32, "incoming damage", GetTargetName()));
+            // Nobody on it yet (before and between pulls): a shield eats the hits a rage tank lives on (absorbed
+            // hits give no rage), so above the critical band the rows fall through to direct heals; the critical
             // rows keep the shield.
-            if (target && !ShouldShieldTarget(TankForShield(target->IsPlayer() && ai->IsTank((Player*)target, false),
+            return ShouldShieldTarget(TankForShield(target->IsPlayer() && ai->IsTank((Player*)target, false),
                 target->IsPlayer() && PlayerbotAI::HasExplicitNonTankRole((Player*)target),
                 target->IsPlayer() && ((Player*)target)->GetClass() == CLASS_WARRIOR && ai->HasAura(71, target),
                 target->IsPlayer() && ((Player*)target)->GetClass() == CLASS_DRUID && (ai->HasAura(5487, target) || ai->HasAura(9634, target))),
                 target->GetPowerType() == POWER_RAGE,
-                target->GetHealthPct(), float(sPlayerbotAIConfig.criticalHealth)))
-                return false;
-            return HealPartyMemberAction::isUseful();
+                target->GetHealthPct(), float(sPlayerbotAIConfig.criticalHealth));
         }
     };
     BUFF_ACTION(CastInnerFireAction, "inner fire");
@@ -88,21 +157,21 @@ namespace ai
     SPELL_ACTION_U(CastManaBurnAction, "mana burn", AI_VALUE2(uint8, "mana", "self target") < 50 && AI_VALUE2(uint8, "mana", "current target") >= 20);
     BUFF_ACTION(CastLevitateAction, "levitate");
     BUFF_ACTION(CastDivineSpiritAction, "divine spirit");
-    BUFF_PARTY_ACTION(CastDivineSpiritOnPartyAction, "divine spirit");
+    class CastDivineSpiritOnPartyAction : public PriestPartyBuffAction
+    {
+    public:
+        CastDivineSpiritOnPartyAction(PlayerbotAI* ai) : PriestPartyBuffAction(ai, "divine spirit") {}
+    };
     GREATER_BUFF_PARTY_ACTION(CastPrayerOfSpiritOnPartyAction, "prayer of spirit", "divine spirit");
 
     // disc talents
     BUFF_ACTION(CastInnerFocusAction, "inner focus");
 
-    // holy talents (Tortoise): Ascendance 52962 is the Holy capstone (needs
-    // Spirit of Redemption). Self healing-throughput cooldown, DBC-driven.
-    BUFF_ACTION(CastAscendanceAction, "ascendance");
-
     // holy
-    class CastLesserHealActionBase : public CastHealingSpellAction
+    class CastLesserHealActionBase : public CastSelfDownrankHealAction
     {
     public:
-        CastLesserHealActionBase(PlayerbotAI* ai) : CastHealingSpellAction(ai, "lesser heal") {}
+        CastLesserHealActionBase(PlayerbotAI* ai) : CastSelfDownrankHealAction(ai, "lesser heal") {}
     };
     class CastLesserHealAction : public PriestFormGatedHeal<CastLesserHealActionBase>
     {
@@ -119,10 +188,10 @@ namespace ai
     public:
         using PriestFormGatedHeal<CastLesserHealOnPartyActionBase>::PriestFormGatedHeal;
     };
-    class CastHealActionBase : public CastHealingSpellAction
+    class CastHealActionBase : public CastSelfDownrankHealAction
     {
     public:
-        CastHealActionBase(PlayerbotAI* ai) : CastHealingSpellAction(ai, "heal") {}
+        CastHealActionBase(PlayerbotAI* ai) : CastSelfDownrankHealAction(ai, "heal") {}
     };
     class CastHealAction : public PriestFormGatedHeal<CastHealActionBase>
     {
@@ -139,10 +208,10 @@ namespace ai
     public:
         using PriestFormGatedHeal<CastHealOnPartyActionBase>::PriestFormGatedHeal;
     };
-    class CastGreaterHealActionBase : public CastHealingSpellAction
+    class CastGreaterHealActionBase : public CastSelfDownrankHealAction
     {
     public:
-        CastGreaterHealActionBase(PlayerbotAI* ai) : CastHealingSpellAction(ai, "greater heal") {}
+        CastGreaterHealActionBase(PlayerbotAI* ai) : CastSelfDownrankHealAction(ai, "greater heal") {}
     };
     class CastGreaterHealAction : public PriestFormGatedHeal<CastGreaterHealActionBase>
     {
@@ -159,10 +228,10 @@ namespace ai
     public:
         using PriestFormGatedHeal<CastGreaterHealOnPartyActionBase>::PriestFormGatedHeal;
     };
-    class CastFlashHealActionBase : public CastHealingSpellAction
+    class CastFlashHealActionBase : public CastSelfDownrankHealAction
     {
     public:
-        CastFlashHealActionBase(PlayerbotAI* ai) : CastHealingSpellAction(ai, "flash heal") {}
+        CastFlashHealActionBase(PlayerbotAI* ai) : CastSelfDownrankHealAction(ai, "flash heal") {}
     };
     class CastFlashHealAction : public PriestFormGatedHeal<CastFlashHealActionBase>
     {
@@ -264,7 +333,19 @@ namespace ai
     AOE_HEAL_ACTION(CastLightwellAction, "lightwell");
 
     SPELL_ACTION(CastSmiteAction, "smite");
-    SPELL_ACTION(CastHolyNovaAction, "holy nova");
+    class CastHolyNovaAction : public CastSpellAction
+    {
+    public:
+        CastHolyNovaAction(PlayerbotAI* ai, bool requirePack = false)
+            : CastSpellAction(ai, "holy nova"), requirePack(requirePack) {}
+
+    protected:
+        Unit* GetTarget() override;
+        std::string GetReachActionName() override { return ""; }
+
+    private:
+        bool const requirePack;
+    };
 
     RESS_ACTION(CastResurrectionAction, "resurrection");
 
@@ -304,7 +385,21 @@ namespace ai
     BUFF_ACTION(CastShadowProtectionAction, "shadow protection");
     BUFF_PARTY_ACTION(CastShadowProtectionOnPartyAction, "shadow protection");
     GREATER_BUFF_PARTY_ACTION(CastPrayerOfShadowProtectionAction, "prayer of shadow protection", "shadow protection");
-    SPELL_ACTION(CastShadowWordDeathAction, "shadow word: death");
+    // Shadow Word: Death would kill this target and the priest can pay the
+    // backlash (runtime/policy/class/ShadowWordDeathPolicy.h).
+    bool ShadowWordDeathWouldFinish(PlayerbotAI* ai, Unit* target);
+
+    class CastShadowWordDeathAction : public CastSpellAction
+    {
+    public:
+        CastShadowWordDeathAction(PlayerbotAI* ai) : CastSpellAction(ai, "shadow word: death") {}
+        // Asked again at cast time: a target switch must not send a queued
+        // finisher into a healthy mob. A player's order casts as ordered.
+        bool isUseful() override
+        {
+            return (playerOrder || ShadowWordDeathWouldFinish(ai, GetTarget())) && CastSpellAction::isUseful();
+        }
+    };
 
     // shadow talents
     SPELL_ACTION(CastMindFlayAction, "mind flay");
@@ -335,8 +430,6 @@ namespace ai
     SPELL_ACTION_U(CastStarshardsAction, "starshards", (AI_VALUE2(uint8, "mana", "self target") > 50 && AI_VALUE(Unit*, "current target") && AI_VALUE2(float, "distance", "current target") > 15.0f));
     BUFF_ACTION(CastElunesGraceAction, "elune's grace");
     BUFF_ACTION(CastFeedbackAction, "feedback");
-    BUFF_ACTION(CastSymbolOfHopeAction, "symbol of hope");
-    SPELL_ACTION(CastConsumeMagicAction, "consume magic");
     SNARE_ACTION(CastChastiseAction, "chastise");
 
     class CastRemoveShadowformAction : public Action

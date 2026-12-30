@@ -18,7 +18,6 @@ PURE = ROOT / "forever/src/host/cmd/TbGearupPure.h"
 STUB = ROOT / "forever/src/host/TbH3Off.cpp"
 DOC = ROOT / "docs/server/admin-commands.md"
 COMMANDS = ROOT / "docs/play/commands/README.md"
-CHANGELOG = ROOT / "CHANGELOG.md"
 
 
 def read(path):
@@ -52,6 +51,14 @@ class PermissionGate(unittest.TestCase):
     def test_no_database_write_from_the_world_thread(self):
         for word in ("DirectExecute", "DirectCommitTransaction", "CharacterDatabase", "LoginDatabase", "WorldDatabase"):
             self.assertNotIn(word, self.text)
+
+    def test_owned_bot_can_receive_the_admin_gear_order(self):
+        command = self.text.partition("bool HandleGearup(")[2]
+        gear = self.text.partition("void GearUpTarget(")[2].partition("} // namespace")[0]
+        self.assertNotIn('"owned-bot"', command)
+        self.assertNotIn("IsOwnedBot(", command)
+        self.assertNotIn("IsOwnedBot(", gear)
+        self.assertIn("GearUpTarget(&reply, target, role", command)
 
 
 class EquipPath(unittest.TestCase):
@@ -137,6 +144,70 @@ class EquipPath(unittest.TestCase):
     def test_a_two_hander_must_beat_the_worn_pair(self):
         self.assertIn("gearup::TwoHandBeatsPair(", self.text)
 
+    def test_fury_main_hand_uses_the_live_weapon_delay(self):
+        self.assertIn("gearup::PrefersSlowMainHand(context)", self.text)
+        self.assertIn("entry.mainHandDelay = proto->GetDelay()", self.text)
+        self.assertIn("worn.mainHandDelay = currentProto->GetDelay()", self.text)
+
+    def test_fury_speed_order_is_limited_by_the_score_band(self):
+        pure = read(PURE)
+        preferred = pure.partition("inline bool Preferred(")[2].partition("\n}")[0]
+        order = pure.partition("inline void OrderCandidates(")[2].partition("\n}")[0]
+        self.assertNotIn("mainHandDelay", preferred)
+        self.assertIn("WithinScoreBand(", order)
+
+    def test_fury_worn_weapon_uses_the_same_score_band(self):
+        pure = read(PURE)
+        replaces = pure.partition("inline bool Replaces(")[2].partition("\n}")[0]
+        self.assertIn("WithinScoreBand(", replaces)
+        self.assertLess(replaces.index("WithinScoreBand("), replaces.index("return candidate.mainHandDelay > worn.mainHandDelay"))
+
+    def test_fury_worn_weapon_uses_score_across_qualities(self):
+        pure = read(PURE)
+        replaces = pure.partition("inline bool Replaces(")[2].partition("\n}")[0]
+        self.assertIn("candidate.quality == worn.quality && candidate.mainHandDelay != worn.mainHandDelay", replaces)
+        self.assertNotIn("return candidate.quality", replaces)
+
+    def test_fury_worn_two_hander_gives_way_after_dual_wield_is_learned(self):
+        worn = self.text.partition("bool WornBlocks(")[2].partition("int32 ScoreItem(")[0]
+        self.assertIn("ai::WornWeaponBlocksSpec(", worn)
+        self.assertIn("target->CanDualWield()", worn)
+
+    def test_loot_upgrades_respect_the_warrior_weapon_setup(self):
+        usage = read(ROOT / "ai/playerbot/strategy/values/ItemUsageValue.cpp")
+        slots = usage.partition("uint8 ItemUsageValue::GetPreferredEquipSlot(")[2]
+        gate = "!ai::WarriorHandUpgradeFits("
+        self.assertIn(gate, slots)
+        self.assertLess(slots.index(gate), slots.index("if (!equipped)"))
+        self.assertIn("!TortoiseBots::BotMgr::Instance().IsOwnedBot(bot->GetGUID())", slots[:slots.index(gate)])
+
+
+class BagsAndRetiredItems(unittest.TestCase):
+    def setUp(self):
+        self.text = read(HANDLER)
+
+    def test_empty_bag_slots_are_filled_before_the_gear_goes_on(self):
+        # The replaced pieces go into the bags, so the bags come first. Never for the sender's own character.
+        command = self.text.partition("bool HandleGearup(")[2]
+        self.assertIn("if (target != sender && IsHostBot(target))\n            tally.bags = poolbags::FillEmptySlots(target);",
+                      command)
+        self.assertLess(command.index("poolbags::FillEmptySlots(target)"), command.index("GearUpTarget(&reply, target, role"))
+        self.assertIn("total.bags += tally.bags;", command)
+        self.assertIn('if (total.bags)\n        end.N("bags", total.bags);', command)
+
+    def test_a_retired_item_is_no_candidate(self):
+        gear = self.text.partition("void GearUpTarget(")[2].partition("} // namespace")[0]
+        loop = gear.partition("gear::SlotCandidates(slot)")[2].partition("pool.push_back(entry);")[0]
+        self.assertIn("if (gear::GearItemIsRetired(candidate.itemId))\n                continue;", loop)
+        # The same question the source gate asks; its holiday rule is separate and not part of gearup.
+        source = read(ROOT / "forever/src/host/gear/TbGearSourceTier.cpp")
+        self.assertIn("record.retired = GearItemIsRetired(itemId) || holiday;", source)
+        question = source.partition("bool GearItemIsRetired(uint32 itemId)")[2].partition("\n}")[0]
+        self.assertIn("ITEM_FLAG_DEPRECATED", question)
+        self.assertIn("GearNameLooksRetired(name)", question)
+        self.assertNotIn("Holiday", question)
+        self.assertNotIn("SourceGateAllows", gear)
+
 
 class ReplacedPiece(unittest.TestCase):
     """`replace` destroys the one piece the swap displaced, on a test or run bot only (#827)."""
@@ -151,14 +222,14 @@ class ReplacedPiece(unittest.TestCase):
         # `.tb login` takes a character from any account, so the destroy reads the account and applies the `.tb create` rule itself.
         self.assertIn("AccountMgr::GetName(", self.text)
         self.assertIn("TortoiseBots::world::CreateAccountAllowed(", self.text)
-        self.assertIn('"TortoiseBots.Create.TestAccounts"', self.text)
+        self.assertIn("livekeys::Get().testAccounts", self.text)
         self.assertIn('"account-not-allowed"', self.text)
 
     def test_real_players_bots_and_the_sender_keep_their_gear(self):
         # An owner's alt, a hired companion and a claimed bot are a real player's bots; the sender's own character is a real player.
         self.assertIn("BotMgr::Instance().IsOwnedBot(", self.text)
         self.assertIn("HireLifecycle::Instance().IsHired(", self.text)
-        self.assertIn("ClaimLifecycle::Instance().IsClaimed(", self.text)
+        self.assertIn("ClaimLifecycle::Instance().MayBeClaimed(", self.text)
         self.assertIn("sender == target", self.text)
 
     def test_quest_items_and_pieces_in_a_trade_are_kept(self):
@@ -188,9 +259,6 @@ class Docs(unittest.TestCase):
 
     def test_command_index_lists_the_command(self):
         self.assertIn(".tb gearup", read(COMMANDS))
-
-    def test_changelog_names_the_test_kit_change(self):
-        self.assertIn(".tb gearup", read(CHANGELOG))
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 #pragma once
 
 // Spec item-leg-skip C1 (+D glue contract, F1-6/6b/6c/15-21): which items a run
-// needs, who gets them at start, and the ledger glue.
+// needs, who gets them at start, and the per-tick glue.
 //
 // - NeedsFrom: every PlanLegNeed of a leg >= the leg of fromStep (one entry per
 //   (leg, item)), plus DERIVED Blocking needs: an open (item), use_on (item) or
@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -38,6 +39,7 @@ namespace RunItemNeed
 
 struct NeedItem
 {
+    std::uint8_t leg = 0;
     std::uint32_t item = 0;
     std::string name;
     ai::LegNeedMode mode = ai::LegNeedMode::None;
@@ -46,12 +48,15 @@ struct NeedItem
     std::string how;
     std::size_t firstStep = 0; // the plan index of the first step of the leg (rows) or the step (derived)
     std::string where;         // "leg <name|n>" or "step <n>"
+    bool everyone = false;     // #1265: a sneak row's item: EVERY living bot needs its own (not one carrier for the party)
 };
 
 struct Member
 {
     std::string name;
     bool bot = false;
+    bool alive = true;
+    bool tank = false; // a bot with the tank role (the opener when a pack stands behind a door)
     std::uint32_t lockpick = 0; // SKILL_LOCKPICKING value, real players only (0 none)
     std::vector<std::uint32_t> carries; // the need items in its bags (bank not counted)
 };
@@ -104,9 +109,19 @@ inline std::vector<NeedItem> NeedsFrom(const ai::DungeonPlan& plan, std::size_t 
         std::uint8_t const fromLeg = plan.steps[fromStep].leg;
         for (const ai::PlanLegNeed& need : plan.needs)
         {
-            if (need.leg < fromLeg)
+            if (need.leg < fromLeg || !need.item) // item 0: a hand door needs nothing
+                continue;
+            bool seen = false;
+            for (const NeedItem& have : out)
+                if (have.leg == need.leg && have.item == need.item)
+                {
+                    seen = true;
+                    break;
+                }
+            if (seen)
                 continue;
             NeedItem n;
+            n.leg = need.leg;
             n.item = need.item;
             n.name = need.name;
             n.mode = need.mode;
@@ -128,6 +143,20 @@ inline std::vector<NeedItem> NeedsFrom(const ai::DungeonPlan& plan, std::size_t 
     {
         const ai::PlanStep& s = plan.steps[i];
         std::uint32_t item = 0;
+        if (s.kind == ai::PlanStepKind::Sneak)
+        {
+            // #1265: every bot drinks its own; no need row or earlier loot covers that, so it is always derived.
+            if (!s.item)
+                continue;
+            NeedItem n;
+            n.item = s.item;
+            n.mode = ai::LegNeedMode::Blocking;
+            n.firstStep = i;
+            n.where = "step " + std::to_string(i + 1);
+            n.everyone = true;
+            out.push_back(n);
+            continue;
+        }
         if (s.kind == ai::PlanStepKind::Open || s.kind == ai::PlanStepKind::UseOn)
             item = s.item;
         else if (s.kind == ai::PlanStepKind::UseItem)
@@ -183,7 +212,8 @@ inline bool MadeEarlier(const ai::DungeonPlan& plan, std::size_t fromStep, const
 }
 
 inline StartVerdict CheckStart(const ai::DungeonPlan& plan, std::size_t fromStep, const std::vector<Member>& party,
-    bool giveOn, bool botKeysForPlayers = false)
+    bool giveOn, bool botKeysForPlayers = false,
+    const std::function<std::string(std::uint32_t)>& doorName = {})
 {
     StartVerdict v;
     std::vector<NeedItem> const needs = NeedsFrom(plan, fromStep);
@@ -209,24 +239,38 @@ inline StartVerdict CheckStart(const ai::DungeonPlan& plan, std::size_t fromStep
     {
         for (const NeedItem& n : needs)
         {
-            // A bot-only party has no player to open a locked door (no bot picks a lock) and nobody to hand a blocking item to:
-            // both refuse when nobody carries what the plan needs.
-            if ((n.mode != ai::LegNeedMode::Blocking && n.mode != ai::LegNeedMode::Door) || MadeEarlier(plan, fromStep, n))
+            // A bot-only party has nobody to hand a blocking item to: it refuses when nobody carries what the run needs. A
+            // door key is never a start refusal: a rogue bot may pick it and a locked door is reported at the door later.
+            if (n.mode != ai::LegNeedMode::Blocking || MadeEarlier(plan, fromStep, n))
                 continue;
             bool carried = false;
-            for (const Member& m : party)
-                if (m.bot && Carries(m, n.item))
-                {
-                    carried = true;
-                    break;
-                }
+            std::string missing; // a sneak row: the first bot without its own
+            if (n.everyone)
+            {
+                carried = true;
+                for (const Member& m : party)
+                    if (m.bot && !Carries(m, n.item))
+                    {
+                        carried = false;
+                        missing = m.name;
+                        break;
+                    }
+            }
+            else
+                for (const Member& m : party)
+                    if (m.bot && Carries(m, n.item))
+                    {
+                        carried = true;
+                        break;
+                    }
             if (carried)
                 continue;
             v.refuse = true;
             v.text = "This run needs " + NeedDisplay(n) + " for " + n.where +
-                ": no bot of the party carries it and AiPlayerbot.DungeonRunGiveItems is 0. Give it to a bot (.additem " +
-                std::to_string(n.item) + "), then start again." +
-                (n.mode == ai::LegNeedMode::Door ? " A bot cannot pick the lock: the key has to be carried." : "");
+                (n.everyone ? ": every bot drinks its own and " + missing + " does not carry it"
+                            : ": no bot of the party carries it") +
+                " and AiPlayerbot.DungeonRunGiveItems is 0. Give it to " + (n.everyone ? "every bot" : "a bot") + " (.additem " +
+                std::to_string(n.item) + "), then start again.";
             return v;
         }
         return v;
@@ -238,19 +282,34 @@ inline StartVerdict CheckStart(const ai::DungeonPlan& plan, std::size_t fromStep
             continue;
         if (n.mode == ai::LegNeedMode::Door)
         {
-            bool playerCarries = false, rogue = false, anyoneCarries = false;
+            const Member* carrier = nullptr;
+            const Member* picker = nullptr;
+            bool anyoneCarries = false;
             for (const Member& m : party)
             {
                 if (Carries(m, n.item))
                 {
                     anyoneCarries = true;
-                    if (!m.bot)
-                        playerCarries = true;
+                    if (!m.bot && !carrier)
+                        carrier = &m;
                 }
-                if (!m.bot && n.pick > 0 && m.lockpick >= n.pick)
-                    rogue = true;
+                if (!m.bot && !picker && n.pick > 0 && m.lockpick >= n.pick)
+                    picker = &m;
             }
-            if (playerCarries || rogue || MadeEarlier(plan, fromStep, n))
+            if (carrier || picker)
+            {
+                if (!botKeysForPlayers)
+                    for (const ai::PlanLegNeed& door : plan.needs)
+                        if (door.leg == n.leg && door.item == n.item && door.mode == ai::LegNeedMode::Door)
+                        {
+                            std::string const name = doorName ? doorName(door.object) : std::string();
+                            std::string const label = name.empty() ? "door " + std::to_string(door.object) : name;
+                            warn += std::string(warn.empty() ? "" : " ") + label + " needs " + NeedDisplay(n) + ". " +
+                                (carrier ? carrier->name + " carries the key." : picker->name + " can pick the lock.");
+                        }
+                continue;
+            }
+            if (MadeEarlier(plan, fromStep, n))
                 continue;
             std::string const pickText = n.pick > 0 ? " or has Lockpicking " + std::to_string(n.pick) : "";
             std::string const howText =
@@ -276,6 +335,20 @@ inline StartVerdict CheckStart(const ai::DungeonPlan& plan, std::size_t fromStep
     }
     v.warn = warn;
     return v;
+}
+
+// #1265: the give orders of the sneak row at `step` (one instance per bot and row, given shortly before the row): every living
+// bot of `party` that carries none of the row's item. Empty for any other row.
+inline std::vector<GiveOrder> SneakGiveOrders(const ai::DungeonPlan& plan, std::size_t step, const std::vector<Member>& party)
+{
+    std::vector<GiveOrder> out;
+    if (step >= plan.steps.size() || plan.steps[step].kind != ai::PlanStepKind::Sneak || !plan.steps[step].item)
+        return out;
+    std::uint32_t const item = plan.steps[step].item;
+    for (const Member& m : party)
+        if (m.bot && !Carries(m, item))
+            out.push_back(GiveOrder{m.name, item});
+    return out;
 }
 
 // The items the glue reads the party's bags for (RunNeedParty): every item of
@@ -305,9 +378,9 @@ struct StartPlan
 };
 
 inline StartPlan PlanStart(const ai::DungeonPlan& plan, std::size_t fromStep, const std::vector<Member>& party,
-    bool giveOn, bool botKeysForPlayers)
+    bool giveOn, bool botKeysForPlayers, const std::function<std::string(std::uint32_t)>& doorName = {})
 {
-    StartVerdict const v = CheckStart(plan, fromStep, party, giveOn, botKeysForPlayers);
+    StartVerdict const v = CheckStart(plan, fromStep, party, giveOn, botKeysForPlayers, doorName);
     StartPlan p;
     p.refuse = v.refuse;
     p.refusal = v.refuse ? v.text : std::string();

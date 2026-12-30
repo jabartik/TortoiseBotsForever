@@ -29,7 +29,8 @@ namespace ai
                 Unit* unit = *i;
                 if(ai->IsSafe(unit))
                 {
-                    if ((ignoreLos || sServerFacade.IsWithinLOSInMap(bot, unit)) && AcceptUnit(unit))
+                    // The cheap test first: no sight ray for a unit the list drops anyway.
+                    if (AcceptUnit(unit) && (ignoreLos || sServerFacade.IsWithinLOSInMap(bot, unit)))
                         results.push_back(unit->GetGUID());
                 }
             }
@@ -63,7 +64,7 @@ namespace ai
             if (!unit || !unit->IsAlive() || !sServerFacade.IsHostileTo(unit, bot))
                 return false;
 
-            return unit->HasAuraType(SPELL_AURA_MOD_STEALTH) || unit->HasAuraType(SPELL_AURA_MOD_INVISIBILITY);
+            return unit->HasStealthAura() || unit->HasAuraType(SPELL_AURA_MOD_INVISIBILITY);
 
             /*uint32 dispelMask = 0;
             dispelMask |= GetDispellMask(DispelType(DISPEL_STEALTH));

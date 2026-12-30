@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "SayStrategy.h"
+#include "Player.h"
 
 using namespace ai;
 
@@ -20,4 +21,14 @@ void SayStrategy::InitCombatTriggers(std::list<TriggerNode*> &triggers)
     triggers.push_back(new TriggerNode(
         "ranged medium aoe",
         NextAction::array(0, new NextAction("say::aoe", ACTION_NORMAL), NULL)));
+}
+
+void SayStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
+{
+    if (ai->GetBot()->GetClass() != CLASS_HUNTER)
+        return;
+    // The hunter's equip-ammo trigger requires spare ammo, so it cannot report fully empty bags.
+    triggers.push_back(new TriggerNode(
+        "ammo warning empty",
+        NextAction::array(0, new NextAction("say::no ammo", ACTION_NORMAL), NULL)));
 }

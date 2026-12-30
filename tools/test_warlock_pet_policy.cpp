@@ -5,12 +5,13 @@
 // quiet instead of queueing a summon that fails isPossible. Owned/hired
 // bots (live real-player master) are never touched.
 //
-// Also covers the opt-in spec-fitting pet (AiPlayerbot.WarlockPetBySpec):
+// Also covers the spec-fitting pet (AiPlayerbot.WarlockPetBySpec):
 // Affliction/Demonology -> Felhunter -> Succubus -> Voidwalker -> Imp by what
 // is learned, Destruction -> Imp, a tankless group keeps the Voidwalker, live
-// pets only swap for pool bots, a missing shard keeps the existing fallback.
-// WarlockSpecPetWanted (the caller's early return, before the bag read) is None
-// exactly when the decision is LeaveAlone whatever the shard holds.
+// pets only swap for pool bots out of combat, and a petless shardless warlock
+// falls down the chain to the Imp. WarlockSpecPetWanted (the caller's early
+// return, before the bag read) is None exactly when the decision is LeaveAlone
+// whatever the shard holds.
 //
 // Build and run:
 //   g++ -std=c++17 -Wall -Wextra tools/test_warlock_pet_policy.cpp -o /tmp/test_warlock_pet
@@ -155,18 +156,82 @@ static void TestSpecTankRuleKeepsVoidwalker()
     in = Spec(WarlockSpec::Destruction, 60);
     in.petIsGroupTank = true;
     CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::SummonVoidwalker);
+    in = Spec(WarlockSpec::Demonology, 60);
+    in.petIsGroupTank = true;
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::SummonVoidwalker);
     // Tank rule needs the Voidwalker learned; below 10 the chain is unchanged.
     in = Spec(WarlockSpec::Affliction, 5);
     in.petIsGroupTank = true;
     CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::SummonImp);
 }
 
+static void TestSpecDemonologyDamagePet()
+{
+    WarlockSpecPetInputs in = Spec(WarlockSpec::Demonology, 60);
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::SummonFelhunter);
+    in.preferDamagePet = true;
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::SummonSuccubus);
+    in.hasSoulShard = false;
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::SummonImp);
+    in.hasSoulShard = true;
+    in.knowsSuccubus = false;
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::SummonImp);
+
+    in.knowsSuccubus = true;
+    in.hasPet = true;
+    in.currentPetEntry = WARLOCK_FELHUNTER_PET_ENTRY;
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::LeaveAlone);
+    in.canSwapLivePet = true;
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::SummonSuccubus);
+    in.inCombat = true;
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::LeaveAlone);
+    in.inCombat = false;
+    in.hasSoulShard = false;
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::SummonImp);
+
+    in.currentPetEntry = WARLOCK_IMP_PET_ENTRY;
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::LeaveAlone);
+    in.hasSoulShard = true;
+    CHECK(WarlockSpecPetWanted(in) == WarlockPetKind::None);
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::LeaveAlone);
+
+    in.currentPetEntry = WARLOCK_SUCCUBUS_PET_ENTRY;
+    in.knowsSuccubus = false;
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::LeaveAlone);
+}
+
 static void TestSpecShardGate()
 {
-    // Shardless: every demon but the Imp stays quiet (the "no pet" summon-imp
-    // fallback covers the petless case); the Imp needs none.
-    CHECK(DecideWarlockSpecPet(Spec(WarlockSpec::Affliction, 60, false)) == WarlockSpecPetDecision::LeaveAlone);
+    // Shardless: a petless warlock drops down the chain to the Imp it knows
+    // from level 1; a live demon is never swapped (for want of a shard or
+    // otherwise).
+    CHECK(DecideWarlockSpecPet(Spec(WarlockSpec::Affliction, 60, false)) == WarlockSpecPetDecision::SummonImp);
     CHECK(DecideWarlockSpecPet(Spec(WarlockSpec::Destruction, 60, false)) == WarlockSpecPetDecision::SummonImp);
+    WarlockSpecPetInputs in = Spec(WarlockSpec::Affliction, 60, false);
+    in.hasPet = true;
+    in.canSwapLivePet = true;
+    in.currentPetEntry = WARLOCK_VOIDWALKER_PET_ENTRY;
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::LeaveAlone);
+}
+
+static void TestSpecCombatNeverSwaps()
+{
+    // Mid-fight a live demon stays, even a mismatched one a pool bot could
+    // swap out of combat.
+    WarlockSpecPetInputs in = Spec(WarlockSpec::Affliction, 60);
+    in.hasPet = true;
+    in.canSwapLivePet = true;
+    in.inCombat = true;
+    in.currentPetEntry = WARLOCK_VOIDWALKER_PET_ENTRY;
+    CHECK(WarlockSpecPetWanted(in) == WarlockPetKind::None);
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::LeaveAlone);
+    // A petless fight still summons the spec demon; without a shard it falls
+    // down the chain to the Imp it knows from level 1.
+    in.hasPet = false;
+    in.currentPetEntry = 0;
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::SummonFelhunter);
+    in.hasSoulShard = false;
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::SummonImp);
 }
 
 static void TestSpecLivePetSwap()
@@ -264,8 +329,9 @@ static void TestSpecWantedStands()
 
 // Over the whole input grid: a None from WarlockSpecPetWanted decides LeaveAlone
 // with or without a shard (so skipping the bag read is exact), and any other
-// wanted demon decides its summon once a shard is held; without one only the
-// Imp, which needs no shard, still summons.
+// wanted demon decides its summon once a shard is held. Without one a petless
+// warlock still summons the Imp; a live demon is never swapped for want of a
+// shard.
 static void TestSpecWantedIsShardFree()
 {
     WarlockSpec const specs[] = { WarlockSpec::Unknown, WarlockSpec::Affliction, WarlockSpec::Demonology, WarlockSpec::Destruction };
@@ -300,7 +366,8 @@ static void TestSpecWantedIsShardFree()
         else
         {
             CHECK(withShard == DecisionFor(want));
-            CHECK(noShard == (want == WarlockPetKind::Imp ? WarlockSpecPetDecision::SummonImp : WarlockSpecPetDecision::LeaveAlone));
+            CHECK(noShard == (in.hasPet && want != WarlockPetKind::Imp
+                ? WarlockSpecPetDecision::LeaveAlone : WarlockSpecPetDecision::SummonImp));
         }
     }
 }
@@ -342,6 +409,44 @@ static void TestAutoShardlessPetlessFallsToImp()
     CHECK(DecideWarlockAutoPet(Auto(true, true, true, true, false)) == WarlockAutoPetDecision::SummonImp);
     // No Imp learned either: nothing to summon.
     CHECK(DecideWarlockAutoPet(Auto(false, true, true, true, false)) == WarlockAutoPetDecision::LeaveAlone);
+}
+
+static void TestAutoDemonologyDamagePet()
+{
+    WarlockAutoPetInputs in = Auto(true, true, true, true, true);
+    CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::SummonFelhunter);
+    in.preferDamagePet = true;
+    CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::SummonSuccubus);
+    in.hasSoulShard = false;
+    CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::SummonImp);
+    in.hasSoulShard = true;
+    in.knowsSuccubus = false;
+    CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::SummonImp);
+    in.knowsImp = false;
+    CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::LeaveAlone);
+
+    in.knowsImp = true;
+    in.knowsSuccubus = true;
+    in.hasPet = true;
+    in.currentPetEntry = WARLOCK_FELHUNTER_PET_ENTRY;
+    CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::SummonSuccubus);
+    in.hasSoulShard = false;
+    CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::SummonImp);
+
+    in.currentPetEntry = WARLOCK_IMP_PET_ENTRY;
+    CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::LeaveAlone);
+    in.hasSoulShard = true;
+    CHECK(WarlockAutoPetWanted(in) == WarlockPetKind::None);
+    CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::LeaveAlone);
+
+    in.currentPetEntry = WARLOCK_SUCCUBUS_PET_ENTRY;
+    in.knowsSuccubus = false;
+    CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::LeaveAlone);
+
+    in.currentPetEntry = WARLOCK_FELHUNTER_PET_ENTRY;
+    in.knowsSuccubus = true;
+    in.choiceOwned = true;
+    CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::LeaveAlone);
 }
 
 static void TestAutoLivePetStaysOrUpgrades()
@@ -492,8 +597,12 @@ int main()
     std::printf("  [PASS] spec petless solo\n");
     TestSpecTankRuleKeepsVoidwalker();
     std::printf("  [PASS] spec tank rule keeps voidwalker\n");
+    TestSpecDemonologyDamagePet();
+    std::printf("  [PASS] spec demonology damage pet\n");
     TestSpecShardGate();
     std::printf("  [PASS] spec shard gate\n");
+    TestSpecCombatNeverSwaps();
+    std::printf("  [PASS] spec combat never swaps\n");
     TestSpecLivePetSwap();
     std::printf("  [PASS] spec live pet swap\n");
     TestSpecConstants();
@@ -506,6 +615,8 @@ int main()
     std::printf("  [PASS] auto ladder follows the donor order\n");
     TestAutoShardlessPetlessFallsToImp();
     std::printf("  [PASS] auto shardless petless falls to the imp\n");
+    TestAutoDemonologyDamagePet();
+    std::printf("  [PASS] auto demonology damage pet\n");
     TestAutoLivePetStaysOrUpgrades();
     std::printf("  [PASS] auto live pet stays or upgrades\n");
     TestAutoPlayerChoiceWins();

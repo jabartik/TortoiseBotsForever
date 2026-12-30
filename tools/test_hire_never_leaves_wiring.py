@@ -3,11 +3,12 @@
 LeaveFarAwayAction refuses for a hire or a bot in a commanded group
 (ai/playerbot/policy/rpg/GroupHygienePolicy.h FarAwayLeaveAllowed). PlayerbotAI's
 group-master re-adoption asks runtime/HireMasterPolicy.h before it changes a
-master, and a hire whose hirer is back in the world gets that hirer back as
-its live master. The decisions are tested in tools/test_hire_master_policy.cpp
+master, and a bot whose bound master is back in the world gets that master back
+as its live master. The decisions are tested in tools/test_hire_master_policy.cpp
 and tools/test_group_hygiene_policy.cpp; this checks the call sites use them.
 """
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -29,22 +30,40 @@ class HireNeverLeavesWiringTest(unittest.TestCase):
         # Before anything can return true.
         self.assertLess(guard, fn.index("return true;"))
 
-    def test_adoption_asks_the_hire_policy(self):
+    def test_adoption_asks_the_bound_master_and_hire_policy(self):
         fn = body(AI, "bool const dungeonCrew =", "// fix bots in BG not having proper strategies")
         self.assertIn("ObjectAccessor::FindConnectedPlayer(hirerGuid)", fn)
         self.assertIn("bool const hirerBetweenMaps = hirer && !hirer->IsInWorld();", fn)
         self.assertIn(
-            "TortoiseBots::HireAllowsMasterAdoption(hired, hirerBetweenMaps, IsRealPlayer(newMaster))", fn)
+            "ObjectAccessor::FindConnectedPlayer(masterGuid)", fn)
+        self.assertIn(
+            "bool const boundMasterBetweenMaps = boundMaster && !boundMaster->IsInWorld();", fn)
+        self.assertIn(
+            "TortoiseBots::BoundMasterAllowsAdoption(boundMasterBetweenMaps, hired, hirerBetweenMaps,", fn)
+        # The strip and the adoption both skip when the bound master is between maps.
+        strip = fn.index("//Remove bot masters not in our group.")
+        condition = fn[strip:fn.index("{", strip)]
+        self.assertIn("!boundMasterBetweenMaps", condition)
+        adopt = fn.index("BoundMasterAllowsAdoption(")
+        self.assertIn("IsRealPlayer(newMaster))", fn[adopt:adopt + 300])
         # The guard sits on the adoption itself, before any BindBotMaster.
-        adopt = fn.index("HireAllowsMasterAdoption(")
-        self.assertLess(adopt, fn.index("BindBotMaster(\n                    bot->GetGUID(), newMaster->GetGUID())"))
+        self.assertRegex(fn[adopt:], r"BindBotMaster\(\s*bot->GetGUID\(\), newMaster->GetGUID\(\)\)")
+        self.assertNotIn("HireRestoresHirer(", fn)
 
-    def test_hirer_restored_before_the_master_strip(self):
-        fn = body(AI, "bool const dungeonCrew =", "// fix bots in BG not having proper strategies")
-        restore = fn.index("TortoiseBots::HireRestoresHirer(")
-        self.assertIn("record->masterGuid == hirerGuid", fn[:restore])
-        self.assertIn("masterGuid == hirerGuid", fn[:restore])
-        self.assertLess(restore, fn.index("//Remove bot masters not in our group."))
+    def test_live_bound_master_restored_for_every_bot(self):
+        update = body(AI, "void PlayerbotAI::UpdateAI(", "bool PlayerbotAI::UpdateAIReaction(")
+        revalidate = update.index("ObjectAccessor::FindPlayer(masterGuid)")
+        snippet = update[revalidate:update.index("// Issue #846", revalidate)]
+        self.assertIn("ObjectAccessor::FindConnectedPlayer(masterGuid)", snippet)
+        self.assertIn("bool const boundMasterBetweenMaps = boundMaster && !boundMaster->IsInWorld();", snippet)
+        restore = snippet.index("master = boundMaster;")
+        condition = snippet[snippet.rindex("if (", 0, restore):restore]
+        self.assertIn("!master", condition)
+        self.assertIn("boundMaster", condition)
+        self.assertTrue("!boundMasterBetweenMaps" in condition or "IsInWorld()" in condition, condition)
+        self.assertNotIn("hired", condition)
+        self.assertNotIn("hirer", condition)
+        self.assertNotIn("HireRestoresHirer(", update)
 
 
 if __name__ == "__main__":

@@ -87,7 +87,7 @@ inline Creature* RpgNpcIfCanInteractCompat(Player* bot, ObjectGuid const& guid, 
     return bot->GetNPCIfCanInteractWith(guid, static_cast<NPCFlags>(npcFlag), UNIT_NPC_FLAG_2_NONE);
 }
 
-// T keeps the duel in `m_duel`, F in the `duel` pointer (Player.h:2206).
+// T keeps the duel in `m_duel`, F in the `duel` pointer (Player.h:2243).
 inline bool RpgInDuelCompat(Player* player)
 {
     return player && player->duel != nullptr;
@@ -146,7 +146,7 @@ inline bool RpgTrainerRowEligibleCompat(Player* bot, Creature* trainer, TrainerS
 // =====================================================================================================================
 // Does the creature have gossip options at all? T reads the template's gossip_menu_id and its item bounds; F's template
 // keeps a list of menu ids (CreatureData.h:499) and the client-visible one is resolved per player
-// (Player::GetGossipMenuForSource, Player.cpp:15612), so a script-set id and every listed id are asked.
+// (Player::GetGossipMenuForSource, Player.cpp:16226), so a script-set id and every listed id are asked.
 inline bool RpgGossipMenuIdHasItems(uint32 menuId)
 {
     auto bounds = sObjectMgr->GetGossipMenuItemsMapBounds(menuId);
@@ -166,7 +166,7 @@ inline bool RpgCreatureHasGossipMenuCompat(Creature* creature, CreatureTemplate 
 }
 
 // T asks the script manager whether a script handles the gossip hello and otherwise prepares the menu itself; on F the
-// creature's own AI is the script hook (the same call WorldSession::HandleGossipHelloOpcode makes, NPCHandler.cpp:193).
+// creature's own AI is the script hook (the same call WorldSession::HandleGossipHelloOpcode makes, NPCHandler.cpp:215).
 inline void RpgPrepareGossipMenuCompat(Player* bot, Creature* creature)
 {
     if (!creature)
@@ -208,7 +208,7 @@ inline void RpgInitiateTradeCompat(Player* initiator, Player* target)
 }
 
 // Accepting a trade needs the trader's state index on F: the handler refuses a stale answer with TRADE_STATUS_STATE_CHANGED
-// (TradeHandler.cpp:267), and this call is the answer to the window the bot was just offered.
+// (TradeHandler.cpp:268), and this call is the answer to the window the bot was just offered.
 inline void RpgAcceptTradeCompat(Player* bot)
 {
     if (!bot || !bot->GetSession())

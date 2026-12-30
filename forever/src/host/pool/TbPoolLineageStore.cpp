@@ -4,6 +4,7 @@
 
 #include "ai/playerbot/policy/world/PoolCompositionPolicy.h"
 #include "host/TbCharStore.h"
+#include "host/TbCharStoreRead.h"
 
 #include "DatabaseEnv.h"
 #include "Log.h"
@@ -52,12 +53,12 @@ struct Line
 
 struct State
 {
-    bool loaded = false;
-    bool ready = false;
+    TbCharStore::ReadRetry read;
     std::unordered_map<std::uint32_t, Alt> records;
     std::unordered_map<std::uint32_t, Line> lines;
     std::int64_t lastCreatedAt = 0;
     std::vector<Alt> pending;
+    std::unordered_map<std::uint32_t, Alt> deferred;
 };
 
 State& Get()
@@ -111,19 +112,27 @@ void Index(State& s, Alt const& alt)
 void Load()
 {
     State& s = Get();
+    if (!EnsureSchema())
+    {
+        s.read.Finish(false, kTableName);
+        return;
+    }
+    QueryResult result = TbCharStore::Query(kSelect);
+    if (!result)
+    {
+        QueryResult const count = TbCharStore::Query("SELECT COUNT(*) FROM `tortoise_bots_lineage`");
+        if (!count || count->Fetch()[0].GetUInt64())
+        {
+            s.read.Finish(false, kTableName);
+            return;
+        }
+    }
     s.records.clear();
     s.lines.clear();
     s.lastCreatedAt = 0;
-    s.pending.clear();
-    s.loaded = true;
-    s.ready = false;
-    if (!EnsureSchema())
-        return;
-    s.ready = true;
-    QueryResult result = TbCharStore::Query(kSelect);
-    if (!result)                     // the core's Query is null for an empty set too
-        return;
-    do
+    if (!s.read.Waiting())
+        s.pending.clear();
+    while (result)
     {
         Field* fields = result->Fetch();
         Alt alt;
@@ -137,26 +146,74 @@ void Load()
         alt.reached60At = std::int64_t(fields[7].GetUInt64());
         if (alt.guid && alt.founderGuid)
             Index(s, alt);
-    } while (result->NextRow());
+        if (!result->NextRow())
+            break;
+    }
+    s.read.Finish(true, kTableName);
+    auto deferred = std::move(s.deferred);
+    s.deferred.clear();
+    for (auto const& entry : deferred)
+        Record(entry.second);
 }
 
-void Reset()
+bool Reset(std::vector<std::uint32_t> const& keep, bool poolIsEmpty)
 {
+    if (keep.empty() && !poolIsEmpty)
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: no lineage row deleted: nobody is named to stay and the pool was not said to be empty");
+        return false;
+    }
+    // Both probes come before anything is cleared: one without an answer is not "no table" or "no `guid` column".
+    auto const probe = [](std::set<std::string> const& columns, bool& there)
+    {
+        bool answered = false;
+        there = TbCharStore::HasColumns(kTableName, columns, &answered);
+        if (!answered)                  // one retry
+            there = TbCharStore::HasColumns(kTableName, columns, &answered);
+        return answered;
+    };
+    bool table = false;
+    bool guidColumn = false;
+    if (!probe({}, table) || (table && !keep.empty() && !probe({ "guid" }, guidColumn)))
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: no lineage row deleted: the columns of `{}` could not be asked", kTableName);
+        return false;
+    }
+    if (table && keep.empty())
+        TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `{}`", kTableName));
+    else if (table && guidColumn)       // without `guid` no row says whose it is: the table is left as it is
+    {
+        std::string list;
+        for (std::uint32_t const guid : keep)
+            list += (list.empty() ? "" : ",") + std::to_string(guid);
+        TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `{}` WHERE `guid` NOT IN ({})", kTableName, list));
+    }
+
+    // Memory follows from what it already holds, not from another read that could go unanswered.
     State& s = Get();
+    std::unordered_map<std::uint32_t, Alt> const before = std::move(s.records);
     s.records.clear();
     s.lines.clear();
     s.lastCreatedAt = 0;
     s.pending.clear();
-    if (TbCharStore::HasColumns(kTableName, {}))
-        TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `{}`", kTableName));
+    std::set<std::uint32_t> const stays(keep.begin(), keep.end());
+    for (auto it = s.deferred.begin(); it != s.deferred.end();)
+        if (!stays.count(it->first))
+            it = s.deferred.erase(it);
+        else
+            ++it;
+    for (auto const& [guid, alt] : before)
+        if (stays.count(guid))
+            Index(s, alt);
+    return true;
 }
 
 bool Ready()
 {
     State& s = Get();
-    if (!s.loaded)
+    if (!s.read.Ready() && s.read.Due())
         Load();
-    return s.ready;
+    return s.read.Ready();
 }
 
 // The reads below work before the startup load too (the pool may be enabled at runtime): one bool, the table read once.
@@ -164,10 +221,8 @@ namespace
 {
 State& Loaded()
 {
-    State& s = Get();
-    if (!s.loaded)
-        Load();
-    return s;
+    Ready();
+    return Get();
 }
 } // namespace
 
@@ -207,8 +262,12 @@ bool Record(Alt const& alt)
     if (!alt.guid || !alt.founderGuid)
         return false;
     State& s = Get();
-    if (!s.loaded)
-        Load();
+    if (!Ready())
+    {
+        // Startup reconciliation can finish a character before its lineage snapshot is available.
+        s.deferred[alt.guid] = alt;
+        return false;
+    }
     if (s.records.count(alt.guid))
         return true;
     // Every write re-probes: a table dropped after the load must switch lineages off, never reach the core's abort.
@@ -232,7 +291,7 @@ bool Record(Alt const& alt)
 
 void NoteLevel(std::uint32_t guid, std::uint32_t level, std::uint32_t maxLevel, int64_t now)
 {
-    if (!maxLevel || level < maxLevel)
+    if (!maxLevel || level < maxLevel || !Ready())
         return;
     State& s = Loaded();
     auto const itr = s.records.find(guid);

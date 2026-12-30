@@ -24,19 +24,58 @@ namespace ai
         AttackersValue(PlayerbotAI* ai, std::string name = "attackers", int interval = 2) : ObjectGuidListCalculatedValue(ai, name, interval), Qualified() { this->keepLegacyRefresh = true; }
         virtual std::list<ObjectGuid> Calculate() override;
 
-        static bool IsValid(Unit* target, Player* player, Player* owner = nullptr, bool checkInCombat = true, bool validatePossibleTarget = true);
+        static bool IsValid(Unit* target, Player* player, Player* owner = nullptr, bool checkInCombat = true, bool validatePossibleTarget = true,
+            bool ignoreFriendlyQuestGiver = false);
         static bool IgnoreTarget(Unit* target, Player* playerToCheckAgainst);
         // A training dummy (TrainingDummyPolicy.h): a listed entry, or a "Training/Target/Boss Dummy" name on a creature
         // that cannot move. IgnoreTarget passes over one unless it is the bot's explicit attack target.
         static bool IsTrainingDummyUnit(Unit* unit);
+        // The one friendly/neutral quest-giver rule (OddTargetPolicy.h): true while this target is off limits to
+        // `viewer`. Asked by IsValid, InvalidTarget, GetGroupTankTarget, CheckPullUnit and PullRequestAction; a pull
+        // preflight passes orderNamesHim for the player's own (non-run) order.
+        static bool FriendlyQuestGiverBlocked(Unit* target, Player* viewer, bool orderNamesHim = false);
         // True while `bot` passes over `target` as a training dummy nobody ordered it onto. Asked by IgnoreTarget and by
         // PossibleAttackTargetsValue::IsValid, so the tank's victim (assist) cannot bring a dummy in either.
         static bool IgnoresTrainingDummy(Unit* target, Player* bot);
+        static bool PlayerLedCharmedAlly(Unit* target, Player* bot);
+        static Unit* PlayerLedEnemyCharmer(PlayerbotAI* ai, Player* bot);
+        static std::list<ObjectGuid> NearbyTargets(PlayerbotAI* ai, bool cachedOnly = false);
         // AiPlayerbot.DungeonRunCharmYield: true while `target` is a member of `player`'s group/raid that a creature
         // currently charms (Hakkar's Cause Insanity 24327). Every pick and attack path asks this before it takes the
         // member: the charm makes it hostile, and the raid killed its own charmed damage dealers in 3-7 s without it.
         // A player charmer and a member of another group are ordinary enemies; healing the member stays allowed.
+        // A damage-break charm (Possess 17244) overrides this inside its attack window for a damage dealer (and the
+        // sole attacker inside the sole-attacker band), key on or off; below the stopping margin it is off limits.
         static bool CharmedAllyOffLimits(Unit* target, Player* player);
+        // Whether an already-running attack (`autoAttack`: melee swing, wand Shoot, hunter Auto Shot; otherwise a
+        // spell, channel or queued melee strike) aimed at `target` must stop now.
+        static bool CharmedAllyShouldStopAttack(Unit* target, Player* player, bool autoAttack, bool harmful = true);
+        // A same-group member held by a damage-break charm, at or above its stopping margin and allowed for this bot
+        // (a damage dealer, the sole attacker below the sole-attacker line, or a tank in a five-man dungeon with no
+        // free damage dealer): the party's single-target damage target, key on or off.
+        static bool CharmedAllyDamageBreakOpen(Unit* target, Player* player);
+        // The same-group possessed member the party may damage now, or null.
+        static Unit* CharmedAllyDamageBreakTarget(PlayerbotAI* ai, Player* bot);
+        // Whether this bot may act as a damage breaker for its five-man party: a damage dealer, or a tank when no
+        // free damage dealer is left (five-man dungeons only).
+        static bool CharmBreakAttackerRole(Player* player, Player* ally);
+        // The one attacker allowed inside the sole-attacker band of a damage-break member: the same-group bot picked
+        // by role/class (melee non-rogue, wand user, hunter, rogue; never a tank, healer, dead, off-map or charmed member,
+        // except a tank when no free damage dealer is left in a five-man dungeon), one shared pick per member with a
+        // bounded stall handoff, so every bot reads the same attacker on every tick.
+        static Player* CharmedAllyDamageBreakSoleAttacker(Unit* target, Player* player);
+        // A same-group member held by a damage-break charm at any health (healers stay off it while charmed).
+        static bool CharmedAllyDamageBreakCharmed(Unit* target, Player* player);
+        // Count of eligible same-group damage dealers and expected pending hit % currently in flight at `target`.
+        static std::uint32_t CharmedAllyExpectedAttackerCount(Unit* target, Player* player);
+        static std::uint32_t CharmedAllyPendingDamagePct(Unit* target, Player* viewer = nullptr);
+        // Records a launched harmful cast or resolved hit outcome on a possessed member so pending-hit margins and
+        // single-retry recovery state stay synchronized with core projectile flight.
+        static void CharmedAllyNoteSpellCast(Unit* target, Player* attacker, uint32 spellId);
+        static void CharmedAllyNoteHitOutcome(Unit* target, Unit* attacker, uint32 spellId);
+        // A member held by a damage-break charm (any health, key on or off) or any creature-charmed group member with
+        // the key on: never an area, CC, interrupt, snare, taunt or pet-attack target.
+        static bool CharmedAllyForbidsHarmful(Unit* target, Player* player);
         // True while `bot`'s own "keepout set aside" book refuses `target`
         // (a melee chase held outside a creature aura keep-out set it aside,
         // MovementAction::HoldChaseOutsideKeepout; CreatureAuraSetAsideHolds

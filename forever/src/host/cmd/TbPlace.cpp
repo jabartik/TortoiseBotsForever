@@ -21,9 +21,13 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 
+#include "TbBotMgr.h"
+#include "host/TbEngineBrain.h"
 #include "host/TbUnitHelpers.h"
 #include "host/TbH3.h"
 #include "host/TbOrdersApi.h"
+#include "host/player/TbPlayerAuthPure.h"
+#include "host/player/TbPlayerGmContext.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRun.h"
 #include "host/run/TbRunLiquid.h"
@@ -476,7 +480,10 @@ bool PickBots(Player* commander, Binding const& binding, std::vector<WhoToken> c
         {
             Rec rec("cmd");
             rec.S("bot", bot->GetName()).S("verb", verb).S("status", "refused")
-                .S("code", "not-in-group").T("msg", "the bot does not answer to this commander any more (.tb master)");
+                .S("code", "not-in-group").T("msg", ::TortoiseBots::player::BotOrGmText(
+                    ::TortoiseBots::player::CallerIsGameMaster(commander),
+                    "the bot does not answer to this commander any more (.tb master)",
+                    "the bot no longer follows you; bind it again with .bot commander bind party"));
             refusedNames.push_back(Lower(bot->GetName()));
             picked.refused.push_back(std::move(rec));
             continue;
@@ -624,7 +631,10 @@ void ReleaseRow(HoldRow const& row, Release how)
     Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot));
     if (!bot || !bot->IsInWorld())
         return;      // nothing to release
-    if (how == Release::Follow)
+    // The placement is over: back to what the player last told the bot, else `follow`.
+    MovementOrder const order = BotMgr::Instance().MovementOrderOf(bot->GetGUID());
+    bool const back = order.Holds() && !NewerOrderOwns(h3::LastOrder(bot->GetGUID()).seq, row.seq);
+    if (how == Release::Follow && !back)
     {
         // A newer order (a higher number than the row's `come`) owns the bot now: its order decides, so this release sends nothing
         // (the emergency passive below is still dropped: it never outlives the row).
@@ -637,6 +647,8 @@ void ReleaseRow(HoldRow const& row, Release how)
     }
     else
         h3::ReleasePlaceStay(bot, row.seq, row.x, row.y, row.z, row.map);
+    if (how == Release::Follow && back)
+        engine::HoldMovement(bot, order);
     if (row.disengage)
         h3::ReleasePlacePassive(bot, PassiveOwner(row));      // the emergency hold never outlives its row (cancel, death, logout, unbind), and never strips another's
 }
@@ -852,7 +864,7 @@ bool HandleFallback(ChatHandler* handler, h3::Words const& args, Player* command
     Vec2 const storedPoint = storedRally ? Vec2{ storedRally->x, storedRally->y } : Vec2{ facts.player.x, facts.player.y };
     float const storedZ = storedRally ? storedRally->z : facts.z;
     FallbackChoice const choice = ChooseFallback(command.fallbackTo, storedRally != nullptr, storedPoint, storedZ,
-        facts.player, facts.z, point, pointZ);
+        facts.player, facts.z, point, pointZ, ::TortoiseBots::player::CallerIsGameMaster(commander));
     if (!choice.ok)
         return FailRefusal(handler, args, refusal, choice.code, choice.detail);
     Vec2 const centre = choice.centre;
@@ -996,7 +1008,10 @@ bool HandleResume(ChatHandler* handler, h3::Words const& args, Player* commander
         // The row is historical: before it turns into an order, the bot must still answer to this commander.
         if (!bot || !bot->IsInWorld() || h3::CommanderGuid(bot->GetGUID()) != commander->GetGUID() || !cmd::IsCommandedBy(commander, bot))
         {
-            rec.S("status", "refused").S("code", "not-in-group").T("msg", "the bot does not answer to this commander any more (.tb master)");
+            rec.S("status", "refused").S("code", "not-in-group").T("msg", ::TortoiseBots::player::BotOrGmText(
+                ::TortoiseBots::player::CallerIsGameMaster(commander),
+                "the bot does not answer to this commander any more (.tb master)",
+                "the bot no longer follows you; bind it again with .bot commander bind party"));
             reply.Line(rec);
             ++refused;
             stale.push_back(row.bot);
@@ -1110,7 +1125,10 @@ bool Handle(ChatHandler* handler, h3::Words const& args, Refusal* refusal)
 
     Binding binding;
     if (!ReadBinding(commander->GetGUID(), binding))
-        return FailRefusal(handler, args, refusal, "not-bound", "you have no bound bots (`.tb master <bot|party> <commander>`)");
+        return FailRefusal(handler, args, refusal, "not-bound", ::TortoiseBots::player::BotOrGmText(
+            ::TortoiseBots::player::CallerIsGameMaster(commander),
+            "you have no bound bots (`.tb master <bot|party> <commander>`)",
+            "you command no bots yet: bind your own with .bot commander bind party (or .bot commander bind <LeadBot> [<Bot> ...] [inparty])"));
     {
         std::string accessCode, accessDetail;
         if (!CheckAccess(handler, binding, accessCode, accessDetail))
@@ -1190,6 +1208,15 @@ void NoteBotOrdered(Player* bot, std::string const& verb)
     }
 }
 
+bool IsPlaced(ObjectGuid bot)
+{
+    for (auto const& [commander, hold] : Memory().holds)
+        for (HoldRow const& row : hold.rows)
+            if (row.bot == KeyOf(bot))
+                return true;
+    return false;
+}
+
 bool IsPlaceText(std::string const& text)
 {
     h3::Words const args = h3::Split(text);
@@ -1197,6 +1224,7 @@ bool IsPlaceText(std::string const& text)
 }
 
 bool HandleChat(Player* sender, std::string const& text, Group* group, Refusal* refusal)
+try
 {
     if (!sender || !sender->GetSession() || !IsPlaceText(text))
         return false;
@@ -1218,6 +1246,11 @@ bool HandleChat(Player* sender, std::string const& text, Group* group, Refusal* 
     h3::Words const args = h3::Split(text);
     ChatHandler handler(sender->GetSession());
     return Handle(&handler, args, refusal);
+}
+catch (std::exception const& e)
+{
+    engine::NoteDroppedOrder(sender, text, e.what());
+    return true;
 }
 
 void OnPacket(WorldSession* session, WorldPacket& packet)
@@ -1321,6 +1354,11 @@ void Update()
     {
         uint32 const key = it->first;
         Player* commander = ObjectAccessor::FindPlayerByLowGUID(key);
+        if (!commander && ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(key)))
+        {
+            ++it;       // he is on a loading screen, not gone: his placement waits for him
+            continue;
+        }
         std::vector<std::pair<HoldRow, RowEnd>> ended;
         for (HoldRow& row : it->second.rows)
         {
@@ -1484,6 +1522,7 @@ bool Handle(ChatHandler*, h3::Words const&, Refusal*) { return false; }
 bool HandleChat(Player*, std::string const&, Group*, Refusal*) { return false; }
 bool HandleBotCommand(Player*, std::string const&) { return false; }
 void NoteBotOrdered(Player*, std::string const&) {}
+bool IsPlaced(ObjectGuid) { return false; }
 bool IsPlaceText(std::string const&) { return false; }
 void CancelPending(ObjectGuid, ChatHandler*) {}
 void NoteLogout(Player*) {}

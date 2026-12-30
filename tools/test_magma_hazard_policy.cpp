@@ -2,9 +2,11 @@
 // MovementAction::MoveTo2 and the formation station trigger):
 //   g++ -std=c++17 -Wall -Wextra -Werror tools/test_magma_hazard_policy.cpp -o /tmp/test_magma_hazard_policy && /tmp/test_magma_hazard_policy
 #include "../ai/playerbot/MagmaHazardPolicy.h"
+#include "../ai/playerbot/ReachChaseAngle.h"
 
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <vector>
 
@@ -71,6 +73,22 @@ static bool Basin(MagmaPoint const& p)
 {
     return p.x >= 10.0f && p.x <= 20.0f;
 }
+
+struct ChasePosition
+{
+    float x, y, facing;
+
+    float GetAbsoluteAngle(ChasePosition const* other) const
+    {
+        float const angle = std::atan2(other->y - y, other->x - x);
+        return angle < 0.0f ? angle + kTwoPi : angle;
+    }
+
+    float GetRelativeAngle(ChasePosition const* other) const
+    {
+        return GetAbsoluteAngle(other) - facing;
+    }
+};
 
 int main()
 {
@@ -435,21 +453,58 @@ int main()
         float const tx = 0.0f, ty = 0.0f, facing = 0.0f, distance = 2.0f;
         auto lava = [](MagmaPoint const& p) { return p.x < -1.5f; };
         MagmaPoint const radial = P(tx + distance, ty);  // target -> bot
-        MagmaPoint const behind = ChaseGoalPoint(tx, ty, facing, distance, facing + pi);
+        float const rearAngle = ai::BehindChaseAngle(0, 1);
+        MagmaPoint const behind = ChaseGoalPoint(tx, ty, facing, distance, rearAngle);
         CHECK(!lava(radial));
         CHECK(lava(behind));
         CHECK(std::fabs(behind.x + distance) < 0.01f && std::fabs(behind.y) < 0.01f);
         CHECK(!FollowSlotHolds(true, lava(radial), false));  // the dry radial point alone clears the guard
         CHECK(FollowSlotHolds(true, lava(behind), false));   // the slot the core chase walks to holds
-        // The core adds the angle to the target's facing: a target turned half
-        // around with the angle caller-side lands on the same slot.
-        MagmaPoint const turned = ChaseGoalPoint(tx, ty, facing + pi, distance, facing);
-        CHECK(std::fabs(turned.x - behind.x) < 0.01f && std::fabs(turned.y - behind.y) < 0.01f);
+        MagmaPoint const turned = ChaseGoalPoint(tx, ty, facing + pi, distance, rearAngle);
+        CHECK(std::fabs(turned.x - radial.x) < 0.01f && std::fabs(turned.y - radial.y) < 0.01f);
+
+        bool wet[kMeleeRingSamples];
+        for (int i = 0; i < kMeleeRingSamples; ++i)
+            wet[i] = i != 0;
+        MeleeRingPlan const retry = PlanMeleeRing(wet, pi);
+        CHECK(retry.step == MeleeRingStep::ChaseAngle && retry.index == 0);
+        wet[0] = true;
+        CHECK(PlanMeleeRing(wet, pi).step == MeleeRingStep::Hold);
+
         // A melee chase (distance 0) sends the bot to the creature itself,
         // whatever the angle.
-        MagmaPoint const melee = ChaseGoalPoint(tx, ty, facing, 0.0f, facing + pi);
+        MagmaPoint const melee = ChaseGoalPoint(tx, ty, facing, 0.0f, rearAngle);
         CHECK(melee.x == tx && melee.y == ty);
         std::cout << "  [PASS] the chase guard's goal is the angled MoveChase slot, not a radial point\n";
+    }
+
+    {
+        constexpr float distance = 10.0f;
+        constexpr ChasePosition bots[] = {{33.0f, 12.0f, 0.0f}, {-24.0f, 38.0f, 0.0f},
+            {-18.0f, -30.0f, 0.0f}, {45.0f, -22.0f, 0.0f}};
+        for (int i = 0; i < 8; ++i)
+        {
+            ChasePosition const target{3.0f, 7.0f, i * (kTwoPi / 8.0f)};
+            ChasePosition const turned{target.x, target.y, ((i + 4) % 8) * (kTwoPi / 8.0f)};
+            for (ChasePosition const& bot : bots)
+            {
+                float const legacy = bot.GetAbsoluteAngle(&target);
+                float const disabled = ai::ReachChaseAngle(&bot, &target, false);
+                CHECK(std::memcmp(&disabled, &legacy, sizeof(legacy)) == 0);
+
+                float const angle = ai::ReachChaseAngle(&bot, &target, true);
+                CHECK(angle >= 0.0f && angle <= kTwoPi);
+                MagmaPoint const goal = ChaseGoalPoint(target.x, target.y, target.facing, distance, angle);
+                float const dx = bot.x - target.x, dy = bot.y - target.y;
+                float const scale = distance / std::hypot(dx, dy);
+                CHECK(std::hypot(goal.x - (target.x + dx * scale), goal.y - (target.y + dy * scale)) < 0.01f);
+
+                float const turnedAngle = ai::ReachChaseAngle(&bot, &turned, true);
+                MagmaPoint const turnedGoal = ChaseGoalPoint(turned.x, turned.y, turned.facing, distance, turnedAngle);
+                CHECK(std::hypot(goal.x - turnedGoal.x, goal.y - turnedGoal.y) < 0.01f);
+            }
+            CHECK(std::isfinite(ai::ReachChaseAngle(&target, &target, true)));
+        }
     }
 
     // A zero-offset (melee) chase has no angle of its own: the core paths to
@@ -582,6 +637,106 @@ int main()
         CHECK(PlanMagmaMoveZ(true, false, false, -32.1f, -32.1f) == MagmaMoveZPlan::Move);        // clamp dry
         CHECK(PlanMagmaMoveZ(false, true, true, -29.9f, -32.1f) == MagmaMoveZPlan::Move);         // open world: unchanged
         std::cout << "  [PASS] a clamp into magma is sent at a dry navmesh floor above it, else refused\n";
+    }
+
+    // #1265 (The Shaper's Terrace step 119): a bot standing in magma walks out by the LEADING wet run of its route, however long: wet
+    // waypoints at 2, 6 and 10 yd then a dry one are launched (before: the 3 yd test refused the one at 6 yd and the bot stood in the
+    // pool); a wet waypoint after a dry one, a wet last waypoint and a bot that stands dry are refused as before.
+    {
+        auto const dispatch = [](bool botInMagma, std::vector<bool> const& wet) -> bool
+        {
+            bool dryWaypointSeen = false;
+            for (std::size_t i = 0; i < wet.size(); ++i)
+            {
+                if (wet[i] && !ai::WalkingOutOfMagma(botInMagma, dryWaypointSeen, i + 1 == wet.size()))
+                    return false;                                   // refused: nothing launches
+                if (botInMagma && !dryWaypointSeen)
+                    dryWaypointSeen = !wet[i];
+            }
+            return true;
+        };
+        CHECK(dispatch(true, {true, true, true, false}));           // wet at 2, 6 and 10 yd, then dry: launched
+        CHECK(dispatch(true, {true, true, true, true, false, false}));
+        CHECK(!dispatch(true, {false, true, false}));               // dry, then wet: a new entry
+        CHECK(!dispatch(true, {true, false, true, false}));         // out, then into a second pool
+        CHECK(!dispatch(true, {true, true, true}));                 // all wet, the last one too: no way out
+        CHECK(!dispatch(false, {true, true, false}));               // a bot that stands dry walks into no magma
+        CHECK(dispatch(false, {false, false}));                     // nothing wet: nothing to refuse
+        std::cout << "  [PASS] a bot in magma walks out by the leading wet run of its route\n";
+    }
+
+    // #1265 B2: the melee chase reads its route. A basin of 18 yd after dry ground is held, a lip of 3 yd is crossed as today, the key off
+    // decides as before, a bot that starts in the basin has no stretch (it walks out first).
+    {
+        auto const wide = [](MagmaPoint const& p) { return p.x >= 10.0f && p.x <= 28.0f; };   // 18 yd of magma
+        auto const lip = [](MagmaPoint const& p) { return p.x >= 10.0f && p.x <= 13.0f; };    // 3 yd of magma
+        ai::MagmaStretches const w = ai::RouteMagmaStretches(P(0), { P(4), P(8), P(12), P(20), P(28), P(34) }, wide);
+        CHECK(w.found && w.longestYd > 16.0f && w.longestYd < 21.0f && w.sumYd == w.longestYd);
+        CHECK(w.at.x >= 10.0f && w.at.x <= 12.1f);
+        CHECK(ai::MagmaChaseRouteHeld(true, true, w));
+        CHECK(!ai::MagmaChaseRouteHeld(false, true, w));              // key off: the old decision
+        CHECK(!ai::MagmaChaseRouteHeld(true, false, w));              // not dry: the walk-out rule owns it
+        ai::MagmaStretches const l = ai::RouteMagmaStretches(P(0), { P(4), P(8), P(12), P(16), P(20) }, lip);
+        CHECK(l.found && l.sumYd <= ai::kMagmaChaseCrossYd);
+        CHECK(!ai::MagmaChaseRouteHeld(true, true, l));
+        ai::MagmaStretches const none = ai::RouteMagmaStretches(P(0), { P(4), P(8) }, wide);
+        CHECK(!none.found && !ai::MagmaChaseRouteHeld(true, true, none));
+        // A wet start is a stretch from its first yard (the walk rule reads what is ahead); a chase from there is the walk-out's business.
+        ai::MagmaStretches const inside = ai::RouteMagmaStretches(P(12), { P(20), P(30) }, wide);
+        CHECK(inside.found && inside.sumYd > 14.0f && !inside.endsWet && !ai::MagmaChaseRouteHeld(true, false, inside));
+        // The route ends in the magma: the stretch runs to its end.
+        ai::MagmaStretches const toEnd = ai::RouteMagmaStretches(P(0), { P(8), P(26) }, wide);
+        CHECK(toEnd.found && toEnd.longestYd > 14.0f && ai::MagmaChaseRouteHeld(true, true, toEnd));
+        // Every stretch counts: two short lips are two stretches, and together they are more than the limit.
+        auto const twoLips = [](MagmaPoint const& p) { return (p.x >= 10.0f && p.x <= 12.0f) || (p.x >= 20.0f && p.x <= 24.0f); };
+        ai::MagmaStretches const t = ai::RouteMagmaStretches(P(0), { P(6), P(14), P(22), P(30) }, twoLips);
+        CHECK(t.found && t.longestYd < 7.0f && t.sumYd > t.longestYd);
+        CHECK(ai::MagmaChaseRouteHeld(true, true, t));
+        std::cout << "  [PASS] the chase route holds before a long stretch of magma, crosses a lip, key off unchanged\n";
+    }
+
+    // #1265 r3: a short lip in front of a pool is not the whole route. 0 to 22 yd with magma [2,4) and [6,18): a 2 yd lip, then 12 yd of
+    // pool; the chase holds.
+    {
+        auto const lipThenPool = [](MagmaPoint const& p) { return (p.x >= 1.9f && p.x < 3.9f) || (p.x >= 5.9f && p.x < 17.9f); };
+        ai::MagmaStretches const s = ai::RouteMagmaStretches(P(0), { P(22) }, lipThenPool);
+        CHECK(s.longestYd > 11.9f && s.longestYd < 12.1f && s.sumYd > 13.9f && s.sumYd < 14.1f);
+        CHECK(ai::MagmaChaseRouteHeld(true, true, s));
+        std::cout << "  [PASS] the pool behind a short lip holds the chase\n";
+    }
+
+    // #1265 r3: the key reads chase routes in instances; the wait of a bot that has just walked out reads them on every map with magma.
+    {
+        CHECK(ai::MagmaChaseRouteReadApplies(true, false, true));       // open world, just out of the lava
+        CHECK(ai::MagmaChaseRouteReadApplies(true, true, true));
+        CHECK(ai::MagmaChaseRouteReadApplies(false, true, true));       // the key, in an instance
+        CHECK(!ai::MagmaChaseRouteReadApplies(false, false, true));     // the key alone adds nothing outdoors
+        CHECK(!ai::MagmaChaseRouteReadApplies(true, false, false));     // a map without magma costs nothing
+        CHECK(!ai::MagmaChaseRouteReadApplies(true, true, false));
+        std::cout << "  [PASS] the personal chase wait applies on every map with magma\n";
+    }
+
+    // #1265 r5: the follow outside instances. A slot past a stream that lies in it (the leader 1 yd beyond) is replaced by dry floor beside him.
+    {
+        using ai::MagmaFollowStep;
+        CHECK(ai::PlanFollowAtMagma(false, false, false, false, false) == MagmaFollowStep::Native);
+        CHECK(ai::PlanFollowAtMagma(false, false, true, true, false) == MagmaFollowStep::Beside);    // the slot is wet: beside the leader
+        CHECK(ai::PlanFollowAtMagma(true, true, true, true, false) == MagmaFollowStep::Keep);        // in it on that walk: it goes on
+        CHECK(ai::PlanFollowAtMagma(true, true, false, false, true) == MagmaFollowStep::Keep);
+        CHECK(ai::PlanFollowAtMagma(true, false, true, true, false) == MagmaFollowStep::Beside);     // in it, the slot moved into it
+        CHECK(ai::PlanFollowAtMagma(false, false, false, false, true) == MagmaFollowStep::Wait);
+        CHECK(ai::PlanFollowAtMagma(false, false, true, true, true) == MagmaFollowStep::Wait);
+        CHECK(ai::PlanFollowAtMagma(false, false, true, false, false) == MagmaFollowStep::Wait);     // no dry floor beside him
+        CHECK(ai::PlanFollowAtMagma(true, false, true, false, false) == MagmaFollowStep::Native);    // ... and in it: the reaction's own exit
+        auto const floorAt = [](float, float, float&) { return true; };
+        auto const stream = [](float x, float, float) { return x >= 5.0f && x < 11.0f; };
+        float x = 0, y = 0, z = 0;
+        // The leader at x 12, his slot 1.5 yd behind him at 10.5, in the stream.
+        CHECK(stream(10.5f, 0, 0));
+        CHECK(ai::FindDryBesideLeader(12.0f, 0.0f, 0.0f, ai::kTwoPi / 2.0f, floorAt, stream, x, y, z));
+        CHECK(!stream(x, y, z) && std::sqrt((x - 12.0f) * (x - 12.0f) + y * y) <= 1.01f);
+        CHECK(!ai::FindDryBesideLeader(12.0f, 0.0f, 0.0f, 0.0f, floorAt, [](float, float, float) { return true; }, x, y, z));
+        std::cout << "  [PASS] a wet follow slot is replaced by dry floor beside the leader, a re-pointed walk goes on\n";
     }
 
     std::cout << "All magma hazard policy tests passed.\n";

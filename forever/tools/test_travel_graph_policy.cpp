@@ -8,12 +8,14 @@
 // TravelLinkUsableCompat and TravelMgr::LoadMapTransfers call.
 #include "ai/playerbot/policy/travel/CreatureLevelPolicy.h"
 #include "ai/playerbot/policy/travel/TravelGraphPolicy.h"
+#include "ai/playerbot/policy/travel/TravelRoutePolicy.h"
 #include "ai/playerbot/GrindSpotPolicy.h"
 #include "ai/playerbot/policy/pull/PullRegenPolicy.h"
 
 #include <cstdio>
 #include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace tg = ai::travel_graph;
@@ -55,10 +57,134 @@ bool Has(std::vector<Node*> const& v, Node const& n)
 }
 
 bool UsableAll(std::uint8_t) { return true; } // the legacy (Turtle) rule: every link type is usable
+
+std::vector<Node*> ReachLinear(Node& start, bool importantOnly, bool mapOnly, std::vector<Node*> const& ignore)
+{
+    std::vector<Node*> open{&start}, reached;
+    for (std::size_t i = 0; i < open.size(); ++i)
+    {
+        Node* current = open[i];
+        if (!importantOnly || current->important)
+            reached.push_back(current);
+        for (auto const& [next, type] : current->links)
+        {
+            if (!tg::LinkUsableOnForever(type) || (mapOnly && next->map != start.map))
+                continue;
+            if (std::find(open.begin(), open.end(), next) != open.end() ||
+                std::find(ignore.begin(), ignore.end(), next) != ignore.end())
+                continue;
+            open.push_back(next);
+        }
+    }
+    return reached;
+}
+
+using Graph = std::array<Node, 200>;
+
+void SeedGraph(Graph& graph)
+{
+    for (std::size_t i = 0; i < graph.size(); ++i)
+    {
+        graph[i].map = i / 100;
+        graph[i].important = i % 3 == 0;
+        if (i % 100)
+            Link(graph[i - 1], graph[i], tg::kWalk);
+        if (i % 100 >= 3)
+            graph[i - 3].links.emplace_back(&graph[i], tg::kFlightPath);
+    }
+    Link(graph[99], graph[100], tg::kTransport);
+    Link(graph[0], graph[199], tg::kNone);
+    graph[9].links.emplace_back(&graph[129], tg::kAreaTrigger);
+}
+
+auto PruneFixture(Graph& graph, bool indexed)
+{
+    std::vector<std::tuple<std::size_t, std::size_t, int>> remaining;
+    for (std::size_t i = 0; i < graph.size(); ++i)
+    {
+        Node& start = graph[i];
+        for (std::size_t edge = 0; edge < start.links.size();)
+        {
+            auto const [target, type] = start.links[edge];
+            if (type == tg::kFlightPath)
+            {
+                start.links.erase(start.links.begin() + edge);
+                auto reached = indexed ? Reach(start, tg::LinkUsableOnForever, false, true)
+                    : ReachLinear(start, false, true, {});
+                if (Has(reached, *target))
+                    continue;
+                start.links.insert(start.links.begin() + edge, {target, type});
+            }
+            remaining.emplace_back(i, target - graph.data(), type);
+            ++edge;
+        }
+    }
+    return remaining;
+}
 }
 
 int main()
 {
+    {
+        Node first{"first", 0, true, {}}, middle{"middle", 0, true, {}}, last{"last", 0, true, {}};
+        Link(first, middle, tg::kWalk);
+        Link(middle, last, tg::kWalk);
+        std::vector<Node*> const nodes = Reach(first, tg::LinkUsableOnForever);
+        CHECK((nodes == std::vector<Node*>{ &first, &middle, &last }));
+
+        struct Leg
+        {
+            float from;
+            float to;
+            bool sameMap;
+            bool query;
+        };
+        Leg const legs[] = {
+            { 0, 1200, true, false },     // Direct trip
+            { 0, 100, true, true },       // Join the first node
+            { 100, 600, true, false },    // Saved link to the middle node
+            { 600, 1100, true, false },   // Saved link to the last node
+            { 1100, 1200, true, true },   // Finish at the goal
+            { 0, 300, true, true },       // The limit is inclusive
+            { 0, 301, true, false },
+            { 0, 100, false, false },
+        };
+        for (Leg const& leg : legs)
+        {
+            float const gap = leg.to - leg.from;
+            CHECK(ai::CanSearchTravelPath(leg.sameMap, gap * gap) == leg.query);
+        }
+        middle.links.clear();
+        CHECK(!Has(Reach(first, tg::LinkUsableOnForever), last));
+    }
+
+    {
+        // The raise walk alone may ask past the travel limit (#1319): 517 yd in Zul'Farrak.
+        float const farYd = 516.6f;
+        CHECK(!ai::CanSearchTravelPath(true, farYd * farYd));
+        CHECK(ai::CanSearchRaisePath(true, farYd * farYd));
+        CHECK(ai::CanSearchRaisePath(true, 1500.0f * 1500.0f));
+        CHECK(!ai::CanSearchRaisePath(true, 1501.0f * 1501.0f));
+        CHECK(!ai::CanSearchRaisePath(false, 100.0f * 100.0f));
+    }
+
+    {
+        Graph oldGraph{}, newGraph{};
+        SeedGraph(oldGraph);
+        SeedGraph(newGraph);
+        for (Node& start : newGraph)
+        {
+            std::vector<Node*> const ignore{&newGraph[53], &newGraph[162]};
+            for (bool importantOnly : {false, true})
+                for (bool mapOnly : {false, true})
+                    CHECK(Reach(start, tg::LinkUsableOnForever, importantOnly, mapOnly, ignore) ==
+                        ReachLinear(start, importantOnly, mapOnly, ignore));
+        }
+        auto const before = PruneFixture(oldGraph, false);
+        CHECK(before.size() == 401);
+        CHECK(before == PruneFixture(newGraph, true));
+    }
+
     // ---- Decision 1: the two-continent graph --------------------------------------------------------------------------
     Node stormwind{ "Stormwind", 0, true, {} }, goldshire{ "Goldshire", 0, false, {} };
     Node orgrimmar{ "Orgrimmar", 1, true, {} }, crossroads{ "Crossroads", 1, false, {} }, razorHill{ "Razor Hill", 1, false, {} };

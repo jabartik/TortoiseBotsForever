@@ -8,7 +8,7 @@
 
 // ---------------------------------------------------------------------------------------------------------------
 // Unit state flags. The Turtle names (UNIT_STAT_*) are single bits of one persistent-state word (T Objects/UnitDefines.h
-// :308-379); ForeverCore keeps the same facts as UNIT_STATE_* bits (F Entities/Unit/Unit.h:285-331). The numbers differ, so
+// :308-379); ForeverCore keeps the same facts as UNIT_STATE_* bits (F Entities/Unit/Unit.h:286-332). The numbers differ, so
 // each Turtle bit is the ForeverCore bit of the same fact and every Turtle mask is the same union of those facts. The bot
 // only hands them to HasUnitState / ClearUnitState, which take the core's own words.
 //   ROOT, STUNNED, CONFUSED, FLEEING, CHASE, FOLLOW, POSSESSED: the same state (a root/stun aura, a confused/flee/chase/
@@ -42,7 +42,7 @@ public:
 };
 
 // First Aid, the skill line 129 on both cores (T SharedDefines.h; F has no name for it in its SkillType enum, but its own
-// Player.cpp:6507 says "First Aid 129" for the same line).
+// Player.cpp:9221 says "First Aid 129" for the same line).
 inline constexpr uint32 SKILL_FIRST_AID = 129;
 
 // Resurrection Sickness: T SharedDefines.h:1342 constexpr 15007; F has no name for it (the number is the Classic spell, checked live with `.tb spell 15007`

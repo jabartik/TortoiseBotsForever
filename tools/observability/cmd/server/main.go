@@ -45,7 +45,9 @@ import (
 	"tortoise-observability/internal/model"
 	"tortoise-observability/internal/model3d"
 	"tortoise-observability/internal/plans"
+	"tortoise-observability/internal/replays"
 	"tortoise-observability/internal/ringbuf"
+	"tortoise-observability/internal/scene3d"
 	"tortoise-observability/internal/state"
 	"tortoise-observability/internal/udp"
 	"tortoise-observability/internal/underperf"
@@ -235,13 +237,21 @@ func main() {
 	// Optional world-map folder for the World map tab: <map id>.json manifests, their PNG tiles, world.json and the two zone files,
 	// all produced by forever-agent's tools/mapart/export_mapart.py from your own client. Read-only and off by default.
 	mapArtDirRaw := flag.String("map-art-dir", getEnv("TBDASH_MAP_ART_DIR", ""), "Optional folder of pre-baked world-map pictures (<map id>.json, PNG tiles, world.json, zones.json) for the World map tab (env TBDASH_MAP_ART_DIR; empty = the tab explains how to make one)")
-	// The run summaries the module's run trace recorder writes (`.bot trace`, AiPlayerbot.RunTrace.Dir under LogsDir). Read-only.
+	// The run summaries the module's run trace recorder writes (`.tb trace`, AiPlayerbot.RunTrace.Dir under LogsDir). Read-only.
 	// Unset: look in the usual places (logs/traces, traces) next to where the daemon runs, and keep looking until one exists.
 	traceDir := flag.String("trace-dir", getEnv("TBDASH_TRACE_DIR", ""), "Folder of run trace summaries (<run>.summary.json) for the Dungeon runs tab; the module's AiPlayerbot.RunTrace.Dir (env TBDASH_TRACE_DIR)")
 	traceScanSec := flag.Int("trace-scan-sec", getEnvInt("TBDASH_TRACE_SCAN_SEC", 10), "How often the trace folder is checked for new or changed summaries, in seconds")
 	// Optional folder of turtle-agent run maps (`turtle-agent map`: one SVG per run, plus the single-file HTML replay with --html).
 	// Read-only and off by default: unset, the Agent maps tab is hidden and its routes 404.
 	agentMapsDirRaw := flag.String("agent-maps-dir", getEnv("TBDASH_AGENT_MAPS_DIR", ""), "Optional folder of turtle-agent run maps (`turtle-agent map` .svg and .html replays) listed in the Agent maps tab (env TBDASH_AGENT_MAPS_DIR)")
+	// Optional folder of 3D scene files (forever-agent `scene3d-export` output: per-map GLB tiles, placements, WMO/M2 models), generated
+	// locally from the operator's own game client and served read-only under /api/view3d/assets/. Unset: the view has no ground.
+	scene3dDir := flag.String("scene3d-dir", getEnv("TBDASH_SCENE3D_DIR", ""), "Optional folder of 3D scene files from `forever-agent scene3d-export` served under /api/view3d/assets/ (env TBDASH_SCENE3D_DIR)")
+	// Where the 3D view's dressed character models come from: a running forever-agent dashboard that answers
+	// GET /api/view3d/char?spec=... (the view forwards the request there). Unset: the scene folder's exported
+	// chars/ cache is served instead, and a unit without a model falls back to its race miniature.
+	view3dAgentURL := flag.String("view3d-agent-url", getEnv("TBDASH_VIEW3D_AGENT_URL", ""), "Optional URL of a forever-agent dashboard started with the server's navmesh (--mmaps-dir): the 3D view's ground (/api/view3d/scene), exported scene files and character models are forwarded there (env TBDASH_VIEW3D_AGENT_URL)")
+	view3dCharURL := flag.String("view3d-char-url", getEnv("TBDASH_VIEW3D_CHAR_URL", ""), "Optional URL of a forever-agent dashboard serving /api/view3d/char, where the 3D view gets dressed character models (env TBDASH_VIEW3D_CHAR_URL)")
 	// Optional folder of patrol paths for the plan layer (turtle-agent `trash-check --dash-out`, or a `patrol-record` tb-patrols file).
 	// Unset: the committed internal/plans/patrols.json only.
 	patrolsDir := flag.String("patrols-dir", getEnv("TBDASH_PATROLS_DIR", ""), "Optional folder of patrol path files (turtle-agent trash-check --dash-out, or a tb-patrols patrol-record file) drawn on the plan layer (env TBDASH_PATROLS_DIR)")
@@ -264,6 +274,13 @@ func main() {
 	// The fight history sits next to the activity state file by default (the same writable mount); an empty path turns it off.
 	// The default is filled after Parse: it depends on this run's -activity-state-file, which the flag package cannot see while
 	// the defaults are built.
+	replayDir := flag.String("replay-dir", getEnv("TBDASH_REPLAY_DIR", ""),
+		"Where finished fights' replays are saved; default the folder replays next to the activity state file, empty disables (env TBDASH_REPLAY_DIR)")
+	replayMaxFiles := flag.Int("replay-max-files", getEnvInt("TBDASH_REPLAY_MAX_FILES", replays.DefaultMaxFiles),
+		"Replay count limit, kept fights protected (env TBDASH_REPLAY_MAX_FILES)")
+	replayMaxMB := flag.Int("replay-max-mb", getEnvInt("TBDASH_REPLAY_MAX_MB", replays.DefaultMaxBytes>>20),
+		"Replay size limit in MiB, kept fights protected (env TBDASH_REPLAY_MAX_MB)")
+	replayMaxDays := flag.Int("replay-max-days", getEnvInt("TBDASH_REPLAY_MAX_DAYS", int(replays.DefaultMaxAge/(24*time.Hour))), "Most days a saved replay is kept (env TBDASH_REPLAY_MAX_DAYS)")
 	fightHistoryDir := flag.String("fight-history-dir", getEnv("TBDASH_FIGHT_HISTORY_DIR", ""),
 		"Where the fight history keeps its day files (<dir>/<commander>/<YYYY-MM-DD>.jsonl); default next to the activity state file, empty disables (env TBDASH_FIGHT_HISTORY_DIR)")
 	// Client zone art is not shipped: operators generate it from their own
@@ -319,6 +336,9 @@ func main() {
 	}
 	if !flagSet("fight-history-dir") && os.Getenv("TBDASH_FIGHT_HISTORY_DIR") == "" {
 		*fightHistoryDir = defaultHistoryDir(*activityStateFile)
+	}
+	if !flagSet("replay-dir") && os.Getenv("TBDASH_REPLAY_DIR") == "" && *activityStateFile != "" {
+		*replayDir = filepath.Join(filepath.Dir(*activityStateFile), "replays")
 	}
 	if art, _ := filepath.Glob(filepath.Join(*mapsDir, "*.webp")); len(art) > 0 {
 		log.Printf("[Map] Serving %d generated zone maps from %s", len(art), *mapsDir)
@@ -513,10 +533,13 @@ func main() {
 				log.Printf("[Gear] swept %d bots", len(stats))
 			}
 
-			if existing, err := armoryService.ExistingCharacters(); err != nil {
+			if existing, races, genders, err := armoryService.ExistingCharacters(); err != nil {
 				log.Printf("[Activity] character sweep failed: %v", err)
-			} else if n := store.ForgetDeletedBots(existing); n > 0 {
-				log.Printf("[Activity] forgot %d deleted bots", n)
+			} else {
+				store.SetCharacterLook(races, genders)
+				if n := store.ForgetDeletedBots(existing); n > 0 {
+					log.Printf("[Activity] forgot %d deleted bots", n)
+				}
 			}
 
 			quests, qErr := armoryService.CompletedQuestsRollup()
@@ -538,6 +561,24 @@ func main() {
 			}
 
 			time.Sleep(sweepInterval)
+		}
+	}()
+
+	// The 3D view's equipped display items: one bulk query for the live roster
+	// once a minute, so a gear change shows up without the frame route reading
+	// the character database per unit or per poll.
+	go func() {
+		const appearanceInterval = time.Minute
+		for {
+			if guids := store.LiveGUIDs(); len(guids) > 0 {
+				items, err := armoryService.EquippedItems(guids)
+				if err != nil {
+					log.Printf("[View3D] equipped-item sweep failed: %v", err)
+				} else {
+					store.SetAppearanceItems(items)
+				}
+			}
+			time.Sleep(appearanceInterval)
 		}
 	}()
 
@@ -567,7 +608,7 @@ func main() {
 	if m := dungeonIndex.Meta(); m.DirFound {
 		log.Printf("[Dungeons] %d dungeon runs from %s", m.Runs, m.Dir)
 	} else {
-		log.Printf("[Dungeons] no trace folder yet (%s); runs appear once `.bot trace` has written one (set -trace-dir / TBDASH_TRACE_DIR)", m.Dir)
+		log.Printf("[Dungeons] no trace folder yet (%s); runs appear once `.tb trace` has written one (set -trace-dir / TBDASH_TRACE_DIR)", m.Dir)
 	}
 	if *traceScanSec < 2 {
 		*traceScanSec = 2
@@ -588,6 +629,40 @@ func main() {
 		mapArt = nil
 	} else if mapArt != nil {
 		log.Printf("[WorldMap] map art served from %s", mapArt.Root())
+	}
+
+	// 3D map: the scene folder `forever-agent scene3d-export` writes from the operator's own client. Read-only and off by
+	// default; the viewer then draws the units on an empty ground.
+	scene3D, err := scene3d.New(*scene3dDir)
+	if err != nil {
+		log.Printf("[View3D] ignoring the scene folder %q: %v", *scene3dDir, err)
+		scene3D = nil
+	} else if scene3D != nil {
+		log.Printf("[View3D] scene files served from %s", scene3D.Root())
+	} else {
+		log.Printf("[View3D] no scene folder (set -scene3d-dir / TBDASH_SCENE3D_DIR to serve `forever-agent scene3d-export` output)")
+	}
+
+	// Dressed character models for the same view: forwarded to a running forever-agent dashboard when one is
+	// configured, else read from the scene folder's exported chars/ cache.
+	agentURL, agentErr := parseView3DCharURL(*view3dAgentURL)
+	if agentErr != nil {
+		log.Printf("[View3D] ignoring -view3d-agent-url %q: %v", *view3dAgentURL, agentErr)
+		agentURL = nil
+	} else if agentURL != nil {
+		log.Printf("[View3D] ground and scene files forwarded to %s", agentURL.Redacted())
+	}
+	charURL, err := parseView3DCharURL(*view3dCharURL)
+	if err == nil && charURL == nil {
+		charURL = agentURL
+	}
+	if err != nil {
+		log.Printf("[View3D] ignoring -view3d-char-url %q: %v", *view3dCharURL, err)
+	}
+	if charURL != nil {
+		log.Printf("[View3D] character models forwarded to %s", charURL.Redacted())
+	} else if scene3D != nil {
+		log.Printf("[View3D] character models read from %s (chars/), no -view3d-char-url", scene3D.Root())
 	}
 
 	// Dungeon and raid plans (the run leader's ai_dungeon_* rows, read-only, cached) for the map's plan layer, and the boss
@@ -667,6 +742,25 @@ func main() {
 	udpListener.SetLiveSink(liveHub)
 	if historyStore != nil {
 		udpListener.SetHistory(historyStore)
+	}
+	// Saved replays (internal/replays): every finished fight that has kept positions, so it replays after a restart.
+	var replayStore *replays.Store
+	if *replayDir != "" {
+		replayStore, err = replays.Open(*replayDir, replays.Limits{MaxFiles: *replayMaxFiles, MaxBytes: int64(*replayMaxMB) << 20,
+			MaxAge: time.Duration(*replayMaxDays) * 24 * time.Hour}, nil)
+		if err != nil {
+			log.Printf("[Replays] saved replays off: %v", err)
+			replayStore = nil
+		} else {
+			var next udp.HistorySink
+			if historyStore != nil {
+				next = historyStore
+			}
+			saver := newReplaySaver(replayStore, store, next)
+			udpListener.SetHistory(saver)
+			defer saver.Close()
+			log.Printf("[Replays] fight replays saved in %s (at most %d files, %d MiB, %d days)", *replayDir, *replayMaxFiles, *replayMaxMB, *replayMaxDays)
+		}
 	}
 	udpListener.SetAcceptReplay(*acceptReplay)
 	if *acceptReplay {
@@ -880,7 +974,22 @@ func main() {
 	}))
 
 	mux.Handle("/forever-art/maps/", requireAuth(noCache(serveArtSubdir(*artDir, "maps", "/forever-art/maps/")).ServeHTTP))
+	mux.Handle("/forever-art/dungeons/", requireAuth(noCache(serveArtSubdir(*artDir, "dungeons", "/forever-art/dungeons/")).ServeHTTP))
 	mux.Handle("/forever-art/icons/", requireAuth(noCache(serveArtSubdir(*artDir, "icons", "/forever-art/icons/")).ServeHTTP))
+
+	// The 3D map (`web/static/view3d/`, the agent's reusable component): one live frame from the roster the module already
+	// publishes, an empty scene (this dashboard has no navmesh reader), the exporter's scene folder read-only, and the
+	// component's own slot picker. /api/state is that picker's contract in the agent's dashboard; a request adds no
+	// world-thread work and no database read.
+	mux.HandleFunc("GET /api/state", requireAuth(view3DStateHandler(store)))
+	mux.HandleFunc("GET /api/view3d/live", requireAuth(view3DLiveHandler(store, combatStore, planSvc)))
+	mux.HandleFunc("GET /api/view3d/scene", requireAuth(view3DSceneHandler(agentURL)))
+	mux.HandleFunc("GET /api/view3d/vmap", requireAuth(view3DVmapHandler(agentURL)))
+	mux.HandleFunc("GET /api/view3d/records", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"records": []any{}})
+	}))
+	mux.HandleFunc("GET /api/view3d/assets/{path...}", requireAuth(view3DAssetsHandler(scene3D, agentURL)))
+	mux.HandleFunc("GET /api/view3d/char", requireAuth(view3DCharHandler(scene3D, charURL)))
 
 	mux.HandleFunc("GET /api/v1/uimaps", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -1011,9 +1120,9 @@ func main() {
 	// Combat fights ("a light Turtle Logs"): the module's per-fight numbers
 	// (COMBAT_FIGHT datagrams), judged here by rules.json. The list is per
 	// commander, newest first; each fight carries the v1 warnings with it.
-	// The optional combat.ListQuery params (limit, before, since, boss, deaths, outcome) page and filter the list; without
-	// them it answers as it always did. A page cut by limit answers the header X-More: 1. The run-totals route below sums one
-	// run's fights per bot for the debugger's "Total" view.
+	// The key, limit, before, since, boss, deaths and outcome parameters page and filter the list.
+	// A page cut by limit answers the header X-More: 1.
+	// The run-totals route below sums one run's fights per bot for the debugger's "Total" view.
 	mux.HandleFunc("/api/v1/combat/fights", requireAuth(combatFightsHandler(combatStore, historyStore)))
 	mux.HandleFunc("/api/v1/combat/run-totals", requireAuth(runTotalsHandler(combatStore, historyStore)))
 	// The live fight's catch-up: the held events at or after a cursor, bounded by the live row's own rings.
@@ -1022,6 +1131,10 @@ func main() {
 
 	// The fight history across nights: the night picker's days, one day's fights, and the same pack across runs. Fights the
 	// daemon still remembers and ones only on disk answer alike; the history disabled answers the empty shapes.
+	mux.HandleFunc("GET /api/v1/combat/replays", requireAuth(replayListHandler(replayStore)))
+	mux.HandleFunc("POST /api/v1/combat/replays", requireAuth(requireSameOrigin(replayKeepHandler(replayStore, combatStore, historyStore, store))))
+	mux.HandleFunc("GET /api/v1/combat/replays/{id}", requireAuth(replayOpenHandler(replayStore, combatStore)))
+	mux.HandleFunc("DELETE /api/v1/combat/replays/{id}", requireAuth(requireSameOrigin(replayDeleteHandler(replayStore))))
 	mux.HandleFunc("GET /api/v1/combat/history/days", requireAuth(history.DaysHandler(historyStore)))
 	mux.HandleFunc("GET /api/v1/combat/history/commanders", requireAuth(history.CommandersHandler(historyStore)))
 	mux.HandleFunc("GET /api/v1/combat/history", requireAuth(history.ListHandler(historyStore)))
@@ -1522,6 +1635,19 @@ func sessionGate(authService *auth.Service, noAuth bool, next func(http.Response
 	}
 }
 
+// requireSameOrigin rejects state-changing requests without a matching Origin
+// header (same rule as logout: a browser fetch always sends Origin, while a
+// cross-site form or sandboxed frame sends another or null).
+func requireSameOrigin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Origin") == "" || !ws.SameOrigin(r) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+
 // logoutHandler ends the session. Logout is POST-only: a GET or HEAD must not
 // clear the cookie, or a sandboxed page could log a GM out with a plain request.
 // POST alone is not enough: a cross-site HTML form POST is a top-level
@@ -1541,12 +1667,10 @@ func logoutHandler(authService *auth.Service) http.HandlerFunc {
 		// relies on that for non-browser clients). Logout is stricter: the
 		// dashboard's button is a same-origin fetch POST, which every current
 		// browser sends with Origin, so a POST without one is refused too.
-		if r.Header.Get("Origin") == "" || !ws.SameOrigin(r) {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		authService.ClearSessionCookie(w)
-		w.WriteHeader(http.StatusNoContent)
+		requireSameOrigin(func(w http.ResponseWriter, _ *http.Request) {
+			authService.ClearSessionCookie(w)
+			w.WriteHeader(http.StatusNoContent)
+		})(w, r)
 	}
 }
 
@@ -1660,7 +1784,7 @@ func combatLiveHandler(combatStore *combat.Store) http.HandlerFunc {
 }
 
 // combatFightsHandler serves GET /api/v1/combat/fights?commander=: the memory list, newest first, with the stored pack key and
-// non-tank seconds of each row the history knows. The optional combat.ListQuery params (limit, before, since, boss, deaths,
+// non-tank seconds of each row the history knows. The optional params (key, limit, before, since, boss, deaths,
 // outcome) page and filter it; without them it answers as it always did. A page cut by its limit answers X-More: 1, and a bad
 // param is a 400.
 func combatFightsHandler(combatStore *combat.Store, historyStore *history.Store) http.HandlerFunc {

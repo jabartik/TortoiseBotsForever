@@ -29,13 +29,14 @@ Hazard::Hazard(const WorldPosition& inPosition, uint64 inExpiration, float inRad
 
 }
 
-Hazard::Hazard(const ObjectGuid& inGuid, uint64 inExpiration, float inRadius)
+Hazard::Hazard(const ObjectGuid& inGuid, uint64 inExpiration, float inRadius, bool inCreatureAura)
 : position(WorldPosition())
 , expirationTime(time(0) + inExpiration)
 , guid(inGuid)
 , radius(inRadius)
 , hazardNavmeshArea(14)
 , previousNavmeshArea(11)
+, creatureAura(inCreatureAura)
 {
 
 }
@@ -142,7 +143,7 @@ std::list<HazardPosition> HazardsValue::Calculate()
             WorldPosition hazardPosition;
             if (hazard.GetPosition(ai, hazardPosition))
             {
-                hazards.emplace_back(std::make_pair(hazardPosition, hazard.GetRadius()));
+                hazards.push_back({hazardPosition, hazard.GetRadius(), hazard.IsCreatureAura()});
                 validHazard = true;
             }
         }

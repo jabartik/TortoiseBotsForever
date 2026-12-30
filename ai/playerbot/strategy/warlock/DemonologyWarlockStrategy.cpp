@@ -49,6 +49,11 @@ void DemonologyWarlockStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "corruption on attacker",
         NextAction::array(0, new NextAction("corruption on attacker", ACTION_NORMAL), NULL)));
 
+    if (!PlayerbotAI::IsTank(ai->GetBot()))
+        triggers.push_back(new TriggerNode(
+            "drain life for tap",
+            NextAction::array(0, new NextAction("drain life", ACTION_NORMAL - 1), NULL)));
+
     triggers.push_back(new TriggerNode(
         "no pet",
         NextAction::array(0, new NextAction("fel domination", ACTION_HIGH),
@@ -191,6 +196,12 @@ void DemonologyWarlockAoeRaidStrategy::InitNonCombatTriggers(std::list<TriggerNo
 void DemonologyWarlockBuffStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     WarlockBuffStrategy::InitCombatTriggers(triggers);
+
+    // The combat row re-links a demon resummoned mid-fight (Fel Domination, or a replacement after the pet died);
+    // the non-combat row below keeps the normal upkeep. A live link is judged by the warlock's own aura.
+    triggers.push_back(new TriggerNode(
+        "soul link",
+        NextAction::array(0, new NextAction("soul link", ACTION_NORMAL), NULL)));
 }
 
 void DemonologyWarlockBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

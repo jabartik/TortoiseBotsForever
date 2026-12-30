@@ -113,11 +113,11 @@ def check_leave_flags(src):
     text = src["forever/src/host/bg/TbBgQueue.cpp"]
     calls = re.findall(r"LeaveBattleground\(([^)]*)\)", text)
     assert calls, "BG1 leaves a match"
-    assert len(calls) == 3, f"only D5's leaves (match over, MaxMinutes, an absent master): {calls}"
+    assert len(calls) == 4, f"only D5's leaves (match over, MaxMinutes, absent master, make-room): {calls}"
     plain = [c for c in calls if c.strip() == ""]
     without = [c for c in calls if "withoutDeserterDebuff" in c and c.strip().startswith("true")]
     assert len(plain) == 1, f"the match-over leave is the plain LeaveBattleground(): {calls}"
-    assert len(without) == 2, f"MaxMinutes and master-gone leave with LeaveBattleground(true, true): {calls}"
+    assert len(without) == 3, f"MaxMinutes, master-gone and make-room leave with LeaveBattleground(true, true): {calls}"
     # the free bot's own branches in order: the match-over leave, then MaxMinutes
     assert text.index('"match-over"') < text.index('"max-minutes"'), "match-over before max-minutes"
 
@@ -283,9 +283,9 @@ def check_av_maps(src, conf):
     assert 'word == "av"' in text, "TortoiseBots.Bg.Maps must accept av"
     assert "s.mapOn[2] = maps[2];" in text, "the AV slot must be set from the parse"
     assert "std::uint32_t avMinPerTeam" in text, "the AV minimum needs its own state"
-    assert re.search(r'GetIntDefault\("TortoiseBots\.Bg\.Av\.MinPlayersPerTeam", 10\)', text), \
+    assert re.search(r'GetIntDefault\("TortoiseBots\.Bg\.Av\.MinPlayersPerTeam", 10, true\)', text), \
         "Bg.Av.MinPlayersPerTeam defaults to 10"
-    assert re.search(r'GetStringDefault\("TortoiseBots\.Bg\.Maps", "wsg,ab"\)', text), \
+    assert re.search(r'GetStringDefault\("TortoiseBots\.Bg\.Maps", "wsg,ab", true\)', text), \
         "the code default of Bg.Maps must not list av"
     assert re.search(r'^TortoiseBots\.Bg\.Maps = "wsg,ab"$', conf, re.M), "the template must ship Bg.Maps without av"
     assert re.search(r"^TortoiseBots\.Bg\.Av\.MinPlayersPerTeam = 10$", conf, re.M), \
@@ -373,7 +373,7 @@ def check_random_queue(src, conf):
     assert "bool const wasOn[4]" in text and "std::uint32_t const listIds[4] = { kWsgListId, kAbListId, kAvListId, kRandomListId };" in text, \
         "the fourth slot is random, drained on a reload like the others"
     assert "s.mapOn[3] = maps[3];" in text, "the random slot must be set from the parse"
-    assert re.search(r'GetStringDefault\("TortoiseBots\.Bg\.Maps", "wsg,ab"\)', text), \
+    assert re.search(r'GetStringDefault\("TortoiseBots\.Bg\.Maps", "wsg,ab", true\)', text), \
         "the code default of Bg.Maps must not list random"
     assert re.search(r'^TortoiseBots\.Bg\.Maps = "wsg,ab"$', conf, re.M), "the template must ship Bg.Maps without random"
 
@@ -560,20 +560,20 @@ def check_disabled_is_inert(src, conf):
     update = text[text.index("bool Update(std::uint32_t diff)"):]
     update = update[:update.index("\n}")]
     assert "if (!s.enabled)" in update and "return false;" in update, "Update must do nothing while disabled"
-    assert re.search(r'GetIntDefault\("TortoiseBots\.Bg\.Enable", 1\)', text), "the code default of Enable is 1"
+    assert re.search(r'GetIntDefault\("TortoiseBots\.Bg\.Enable", 1, true\)', text), "the code default of Enable is 1"
     assert re.search(r"^TortoiseBots\.Bg\.Enable = 1$", conf, re.M), "the template ships Enable = 1"
 
 
 def check_config_defaults(src, conf):
     text = src["forever/src/host/bg/TbBgQueue.cpp"]
-    keys = re.findall(r'GetIntDefault\("TortoiseBots\.Bg\.([A-Za-z.]+)", (-?\d+)\)', text)
+    keys = re.findall(r'GetIntDefault\("TortoiseBots\.Bg\.([A-Za-z.]+)", (-?\d+), true\)', text)
     assert len(keys) >= 7, keys
     for key, default in keys:
         match = re.search(rf"^TortoiseBots\.Bg\.{re.escape(key)} = (-?\d+)$", conf, re.M)
         assert match, f"{key} has no template line"
         assert match.group(1) == default, f"{key}: code fallback {default} != template {match.group(1)}"
         assert f"#    TortoiseBots.Bg.{key}" in conf, f"{key} has no comment block"
-    assert re.search(r'GetStringDefault\("TortoiseBots\.Bg\.Maps", "wsg,ab"\)', text)
+    assert re.search(r'GetStringDefault\("TortoiseBots\.Bg\.Maps", "wsg,ab", true\)', text)
     assert re.search(r'^TortoiseBots\.Bg\.Maps = "wsg,ab"$', conf, re.M)
 
 
@@ -984,13 +984,13 @@ class Bg1Mutations(unittest.TestCase):
     def test_enabled_default_mutation(self):
         mutated = sources()
         rel = "forever/src/host/bg/TbBgQueue.cpp"
-        mutated[rel] = mutated[rel].replace('GetIntDefault("TortoiseBots.Bg.Enable", 1)', 'GetIntDefault("TortoiseBots.Bg.Enable", 0)')
+        mutated[rel] = mutated[rel].replace('GetIntDefault("TortoiseBots.Bg.Enable", 1, true)', 'GetIntDefault("TortoiseBots.Bg.Enable", 0)')
         self.assertFails(check_disabled_is_inert, mutated, CONF.read_text())
 
     def test_config_default_mutation(self):
         mutated = sources()
         rel = "forever/src/host/bg/TbBgQueue.cpp"
-        mutated[rel] = mutated[rel].replace('GetIntDefault("TortoiseBots.Bg.MaxBots", 50)', 'GetIntDefault("TortoiseBots.Bg.MaxBots", 40)')
+        mutated[rel] = mutated[rel].replace('GetIntDefault("TortoiseBots.Bg.MaxBots", 50, true)', 'GetIntDefault("TortoiseBots.Bg.MaxBots", 40)')
         self.assertFails(check_config_defaults, mutated, CONF.read_text())
 
     def test_pool_mutation(self):
@@ -1194,7 +1194,7 @@ class Bg1Mutations(unittest.TestCase):
 
     def test_av_default_mutation(self):
         self.assertFails(check_av_maps, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
-            'GetStringDefault("TortoiseBots.Bg.Maps", "wsg,ab")', 'GetStringDefault("TortoiseBots.Bg.Maps", "wsg,ab,av")'),
+            'GetStringDefault("TortoiseBots.Bg.Maps", "wsg,ab", true)', 'GetStringDefault("TortoiseBots.Bg.Maps", "wsg,ab,av")'),
             CONF.read_text())
 
     def test_av_template_min_mutation(self):
@@ -1203,7 +1203,7 @@ class Bg1Mutations(unittest.TestCase):
 
     def test_av_avmin_mutation(self):
         self.assertFails(check_av_maps, self.mutate("forever/src/host/bg/TbBgQueue.cpp",
-            'GetIntDefault("TortoiseBots.Bg.Av.MinPlayersPerTeam", 10)',
+            'GetIntDefault("TortoiseBots.Bg.Av.MinPlayersPerTeam", 10, true)',
             'GetIntDefault("TortoiseBots.Bg.Av.MinPlayersPerTeam", 0)'), CONF.read_text())
 
     def test_av_node_count_mutation(self):

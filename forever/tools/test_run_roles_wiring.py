@@ -49,8 +49,8 @@ def check_finish(run_cpp):
         raise AssertionError("Finish must put the start's roles back: " + call)
     if body.index(call) < body.index("h3::HoldRunLead(rec.leader, false);"):
         raise AssertionError("the restore comes after the lead is released")
-    if body.index(call) > body.index("StayParty(rec)"):
-        raise AssertionError("the restore comes before the stay: SetBotRole sets follow, the stay that follows must win")
+    if body.index(call) > body.index("StayParty(rec, skipStay)"):
+        raise AssertionError("the restore comes before the stay: the end's own order must win")
 
 
 def check_remove(run_cpp):
@@ -109,6 +109,10 @@ def check_restore_offline(orders):
         if at(write) > stored:
             raise AssertionError("the offline path writes " + write + " before it answers how=stored")
     at('how = "engine";')
+    # A restored role never moves the bot: the rebuild does not send it to follow, and the player's last movement order goes back on it.
+    if at("SetBotRole(bot, role, code, detail, false)") > at("engine::HoldMovement(bot, back)"):
+        raise AssertionError("RestoreBotRole puts the player's movement order back after the kit rebuild")
+    at("BotMgr::Instance().MovementOrderOf(guid)")
     for db in ("sPlayerbotDbStore", "CharacterDatabase", "LoginDatabase", "WorldDatabase"):
         if db in body:
             raise AssertionError("RestoreBotRole touches no DB: " + db)
@@ -187,6 +191,7 @@ if __name__ == "__main__":
             ("remove-restore", lambda: check_remove(RUN_CPP.replace('RestoreStartRoles(it->second->roleChanges, "removal");', ""))),
             ("demotion-branch", lambda: check_pure(HEADER.replace("members[i].countsAsTank", "false"))),
             ("offline-path", lambda: check_restore_offline(ORDERS.replace('how = "stored";', 'how = "engine";'))),
+            ("restore-moves-bot", lambda: check_restore_offline(ORDERS.replace("SetBotRole(bot, role, code, detail, false)", "SetBotRole(bot, role, code, detail)"))),
         ]
         missed = 0
         for name, run in mutations:

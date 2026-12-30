@@ -66,16 +66,15 @@ class TestGuildOrderAccessWiring(unittest.TestCase):
     def test_rank_store_config_matches_the_shipped_template(self):
         access = read("forever/src/host/TbHostGuildOrderAccess.cpp")
         conf = read("forever/conf/tortoisebots.conf.dist")
-        self.assertIn('kConfigKey = "TortoiseBots.World.GuildOrderBotRank"', access)
-        self.assertIn("GetBoolDefault(kConfigKey, true, true)", access)
+        self.assertIn('flag("TortoiseBots.World.GuildOrderBotRank", true)', read("forever/src/host/TbLiveKeys.cpp"))
+        self.assertIn("return tbhost::livekeys::Get().guildOrderBotRank;", access)
         self.assertIn("TortoiseBots.World.GuildOrderBotRank = 1", conf)
 
     def test_missing_rank_key_defaults_on_without_the_core_warning(self):
-        # The third GetBoolDefault argument is the core's quiet flag. Without it
-        # an older tortoisebots.conf logs "Missing name ..." on every read.
+        # Read at config load with the other live keys, quiet: an older tortoisebots.conf never logs it per flush.
         access = read("forever/src/host/TbHostGuildOrderAccess.cpp")
-        self.assertIn("GetBoolDefault(kConfigKey, true, true)", access)
-        self.assertNotIn("GetBoolDefault(kConfigKey, true);", access)
+        self.assertIn("return tbhost::livekeys::Get().guildOrderBotRank;", access)
+        self.assertNotIn("sConfigMgr", access)
         # The switch has one home; the engine's unused copy is gone.
         for rel in ("ai/playerbot/PlayerbotAIConfig.cpp", "ai/playerbot/PlayerbotAIConfig.h"):
             self.assertNotIn("GuildOrderBotRank", read(rel), rel)
@@ -88,11 +87,11 @@ class TestGuildOrderAccessWiring(unittest.TestCase):
 
     def test_hired_companions_take_no_guild_orders(self):
         access = read("forever/src/host/TbHostGuildOrderAccess.cpp")
-        body = access[access.index("bool TakesGuildOrders(uint32_t guidLow)"):]
+        body = access[access.index("bool TakesGuildOrders(uint64_t counter)"):]
         body = body[:body.index("\n}\n")]
         self.assertLess(body.index("IsHired(guid)"), body.index("IsOwnedBot(guid)"))
         # The rank rule keeps its own narrower answer: a player's alt never moves rank.
-        rank = access[access.index("bool IsOrderBot(uint32_t guidLow)"):]
+        rank = access[access.index("bool IsOrderBot(uint64_t counter)"):]
         self.assertNotIn("IsOwnedBot", rank[:rank.index("\n}\n")])
         for rel in ("forever/src/host/TbAddonOrders.cpp", "forever/src/host/TbHostGuildOrders.cpp",
                     "forever/src/host/TbHostGuildOrderEnchant.cpp"):
@@ -104,7 +103,7 @@ class TestGuildOrderAccessWiring(unittest.TestCase):
         scripts = read("forever/src/TbScripts.cpp")
         # The cached verdict and its world-thread warm points.
         for symbol in ("bool BotRankBlocksManagement(uint32_t guildId)",
-                       "void RefreshBotRankManagement(uint32_t guildId, uint32_t excludeGuidLow)",
+                       "void RefreshBotRankManagement(uint32_t guildId, uint64_t excludeGuidLow)",
                        "void LoadBotRankManagementAtStartup()",
                        "void ForgetBotRankManagement(uint32_t guildId)",
                        "void AddScripts()"):
@@ -165,17 +164,14 @@ class TestGuildOrderAccessWiring(unittest.TestCase):
 
     def test_a_read_with_no_rows_still_buys_the_first_tab(self):
         access = read("forever/src/host/TbHostGuildOrderAccess.cpp")
-        # QueryGuarded's nullopt is the column guard's refusal. The characters
-        # pool answers a zero-row query with a null QueryResult
-        # (AdhocStatement.cpp), so the tab read must keep that as "no rows" —
-        # otherwise a fresh guild reads as unreadable and never buys its tab.
-        self.assertIn("std::optional<QueryResult> QueryGuarded(", access)
+        guard = access[access.index("std::optional<QueryResult> QueryGuarded("):]
+        guard = guard[:guard.index("\n}\n")]
+        self.assertIn('"SELECT COUNT(*)"', guard)
+        self.assertRegex(guard, r"if \(!count \|\| count->Fetch\(\)\[0\]\.GetUInt64\(\)\)")
         body = access[access.index("std::optional<std::vector<BankTabState>> ReadBankTabs"):]
         body = body[:body.index("\n}\n")]
-        self.assertRegex(body, r"if \(!result\)\s+return std::nullopt;")
-        self.assertRegex(body, r"if \(\*result\)")
-        self.assertNotRegex(body, r"!\*result\)\s+return std::nullopt")
-        self.assertIn("ClassifyBankTabRead(", access)
+        self.assertEqual(len(re.findall(r"if \(!result\)\s+return std::nullopt;", body)), 2)
+        self.assertIn("if (tabs.empty())", access)
 
     def test_commands_are_dispatched(self):
         orders = read("forever/src/host/TbHostGuildOrders.cpp")

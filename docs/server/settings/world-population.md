@@ -28,6 +28,7 @@ Free pool bots run the bot engine automatically once `TortoiseBots.Enable = 1` a
 | `TortoiseBots.Pool.CreatePerMinute` | `30` | How many characters `pool create` may make per minute. `0` creates nothing. |
 | `TortoiseBots.Pool.TargetOnline` | `20` | How many pool bots `.tb pool start` keeps in the world. `0` runs the schedule but logs nobody in. |
 | `TortoiseBots.Pool.LoginsPerMinute` | `1800` | Login cap per minute (and at most 30 per second). |
+| `TortoiseBots.LoginsPerPass` | `1` | Loaded bot characters that may enter the world in one world tick (0 = no limit); the rest wait a tick. |
 | `TortoiseBots.Pool.SessionMinutes.Min` / `.Max` | `30` / `90` | A session's length, rolled per login. |
 | `TortoiseBots.Pool.OfflineMinutes.Min` / `.Max` | `5` / `20` | How long a bot stays away between sessions. |
 | `TortoiseBots.Pool.PopulationLow` / `.PopulationHigh` | `10` / `50` | The presets behind `.tb pool population low` and `high`. |
@@ -45,7 +46,7 @@ Free pool bots run the bot engine automatically once `TortoiseBots.Enable = 1` a
 | `AiPlayerbot.RelocateHopelessDeaths` | `1` | `aiplayerbot.conf`: a masterless bot that keeps dying where its level cannot survive is moved once to level-fitting ground after a revival, and a sub-10 bot woken outside its band is sent home. `0` turns both off. |
 | `TortoiseBots.Pool.Reset` | `"off"` | Rebuilds the pool on world startup. Read only at startup. |
 
-The scheduler logs in one bot per second at most, alternates factions and takes the bot that has been offline longest first. The level ladder (on by default) puts the band with the largest shortfall first and the highest level inside it, with the level cap's band held to its percent of the target as a reserve of offline max-level characters; `LevelLadder = 0` turns it off. One session per account is the rule, so the online count is capped by the number of accounts the pool sits on. A bot that gets a master leaves the count and is never logged out by the pool. A lowered target logs out the newest sessions first, never a dead or fighting bot. Characters, commands and the reset's safety checks are in [The bot pool](../bot-pool.md). `.reload config` re-reads every pool key except `TortoiseBots.Pool.Reset`, which is read only at world startup.
+The scheduler logs in at most 30 bots per second, subject to the minute limit, and alternates factions. The level ladder (on by default) puts the band with the largest shortfall first and the highest level inside it, with the level cap's band held to its percent of the target as a reserve of offline max-level characters; `LevelLadder = 0` turns it off, so the bot offline longest goes first. One session per account is the rule, so the online count is capped by the number of accounts the pool sits on. A bot that gets a master leaves the count and is never logged out by the pool. A lowered target logs out the newest sessions first, never a dead or fighting bot. Characters, commands and the reset's safety checks are in [The bot pool](../bot-pool.md). `.reload config` re-reads the pool keys in `tortoisebots.conf` except `TortoiseBots.Pool.Reset`, which is read only at world startup. The pool keys in `aiplayerbot.conf` need a restart.
 
 With `AiPlayerbot.RandomBotLoginWithPlayer = 1` the pool is quiet on an empty or test realm: no random pool bot logs in until a real player is online, and when the last real player leaves the bots in the world drain at the ordinary five per second and no new login is planned. A claimed guild bot keeps its own login path. The shipped `0` keeps the pool independent of the player population. The key is read with the rest of `aiplayerbot.conf` when the engine configuration loads, so a change needs a server restart.
 
@@ -71,7 +72,8 @@ The class, spec and role kit is built at login and on every rebuild (`.tb role`,
 
 The rotation runs on the pool scheduler once a second: every `Min..MaxRandomBotChangeStrategyTime` seconds (30 minutes to 2 hours by default) the `RandomBot*` lists are re-applied to a free pool bot that is not held by a dungeon crew, not in a real player's party and carries no forced role. A bot that leaves the world starts a whole new interval when it comes back. Player orders survive: the rotation puts back only a `threat` back-off the bot already holds (so `.bot behavior <bot> threat off` stays off), and a tank's `tank assist` is never swapped for `dps assist`.
 
-TB's pool list also carries `tfish` and `rpg craft`. The slice build compiles neither the fishing rows nor the `craft spells` value, so the engine drops both names; the shipped list leaves them out until that port lands, and a list that names them today gets neither activity.
+TB's pool list also carries `tfish` and `rpg craft`. ForeverCore adds `rpg craft` to a free bot's town activity kit when
+`AiPlayerbot.AutoDoQuests` is on, and uses its own fishing rows. The shipped list leaves both names out.
 
 ## Pool health
 
@@ -80,7 +82,7 @@ Two sweeps keep a large pool useful, and one small store remembers what the bot 
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
 | `AiPlayerbot.RandomBotStallRelogMinutes` | `45` | A free pool bot below level 60 that earns no experience for this long is logged out and requeued. Battlegrounds, a bot bound to a master, a player's guild bot and a bot on an unfinished guild order are busy, not stalled. `0` turns it off. |
-| `AiPlayerbot.MinRandomBotRandomizeTime` / `MaxRandomBotRandomizeTime` | `21600` / `86400` | The unseeded-gear backstop's window: each online free pool bot is checked once per rolled interval in this range (seconds), and a level-5+ bot with zero played time and no `seeded` mark gets its one-time kit then. `0` / `0` turns it off. |
+| `AiPlayerbot.MinRandomBotRandomizeTime` / `MaxRandomBotRandomizeTime` | `21600` / unset | The unseeded-gear check runs at a random interval within this range in seconds. An online pool bot at level 5 or higher with zero played time and no `seeded` mark gets its one-time kit then. An unset maximum uses `MaxRandomRandomizeTime` (86400 seconds by default). Set both bounds to `0` to stop the checks. |
 | `AiPlayerbot.PinnedBots` | *(empty)* | Comma-separated character names the quest-travel diagnostics log for. It does not keep a bot online; the pool schedule still owns logins and logouts. |
 | `AiPlayerbot.MaxRandomBotsPriceChangeInterval` | `172800` | How long a bot keeps its rolled buy/sell price multipliers (seconds). |
 
@@ -88,7 +90,7 @@ The per-bot values behind the gear `seeded` mark, the quest-giver stall back-off
 
 ## Day rhythm
 
-`AiPlayerbot.WorldDayRhythm = 1` makes the pool's population follow the server's local time and lets a departing bot walk out of sight instead of disappearing. Off by default; with `0` every pass plans exactly what it planned before. The keys keep the `AiPlayerbot.` names the issue asked for although they live in `tortoisebots.conf.dist` with the other pool keys.
+`AiPlayerbot.WorldDayRhythm = 1` makes the pool population follow the server’s local time and lets bots walk out of sight before leaving. At `0`, the pool keeps its fixed population target. Apply with `.reload config`.
 
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
@@ -101,7 +103,7 @@ The per-bot values behind the gear `seeded` mark, the quest-giver stall back-off
 | `AiPlayerbot.WorldDayRhythm.WatchYards` | `100` | A real player inside this distance is watching: the bot walks away, and a returning bot waits while someone is this close to its old spot (30-200). |
 | `AiPlayerbot.WorldDayRhythm.InnYards` | `200` | Farthest straight-line distance to the innkeeper it walks to; with none, it looks for cover instead (50-500). |
 
-The peak is `TortoiseBots.Pool.TargetOnline` or the `.tb pool population` value; the curve is a ceiling under it. `.tb pool rhythm` prints the switch's fragment and `hour=<0-23>` pins the hour for a live check (memory only). In the last seconds of a server shutdown (as many as the bots in the world need at five logouts per second) the pool drains at that rate, so a long restart warning keeps the population playing and the final teardown normally has only the bots a player holds or a match keeps. The behaviour, the busy list and what is not done are in [The scheduler](../bot-pool.md#day-rhythm).
+The peak is `TortoiseBots.Pool.TargetOnline` or the `.tb pool population` value; the curve is a ceiling under it. `.tb pool rhythm` prints the switch's fragment and `.tb pool rhythm hour <0-23>` pins the hour for a live check (memory only). In the last seconds of a server shutdown (as many as the bots in the world need at five logouts per second) the pool drains at that rate, so a long restart warning keeps the population playing and the final teardown normally has only the bots a player holds or a match keeps. The behaviour, the busy list and what is not done are in [The scheduler](../bot-pool.md#day-rhythm).
 
 ## Free-bot behaviour (`aiplayerbot.conf`)
 
@@ -287,7 +289,7 @@ The random pause, in seconds, before a free bot releases its spirit.
 How long a pool or autonomous bot may stay in a dungeon or raid that no real player is in before the server brings it home.
 **Default:** `90` · **Values:** seconds, `0` disables · **Restart:** needed
 
-The server sweeps these instances every 15 seconds. After the grace the bot leaves its bot-only party, is revived if dead, and teleports to its home bind with its travel target cleared, so the instance copy can close. A party with no real player is disbanded over the same grace. When a real player walks out of an instance, the owned bots still inside follow through the ordinary catch-up; a remotely commanded bot stays with its commander, and a bot in a running dungeon party stays with the run.
+The server sweeps these instances every 15 seconds. After the grace the bot leaves its bot-only party, is revived if dead, and teleports to its home bind with its travel target cleared, so the instance copy can close. A party with no real player is disbanded over the same grace, except bot-only parties formed explicitly with `.tb party` (kept until disbanded or a real player joins or leaves). When a real player walks out of an instance, the owned bots still inside follow through the ordinary catch-up; a remotely commanded bot stays with its commander, and a bot in a running dungeon party stays with the run.
 
 ## Questing
 
@@ -301,7 +303,11 @@ Off leaves the grind and travel kit in place but no questing, and stops the guil
 Enables quest-log triage for pool bots: drop what a solo pool bot can never finish, keep what it can. An owned alt, a hired companion and a bot with a player master keep the normal rules.
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
 
-Failed quests, quests more than three levels over, elite, dungeon, raid and group quests, and quests belonging to another zone are dropped when slots run low. Finished quests are never dropped, grey quests that cannot progress are, and war-effort material turn-ins are refused at accept. A pool bot also hands finished quests in at one instead of five and buys a vendor weapon or shield upgrade when it can afford one; an owned alt, a hire and a bot with a player master do neither.
+The bot drops failed quests, grey quests it can no longer advance, and finished quests it cannot turn in. It
+keeps finished quests it can turn in and finished quests with a payment it cannot yet afford. When fewer
+than two slots are free, a separate check can drop incomplete quests that are more than three levels above
+the bot, require a group, or belong to another zone. This cleanup skips quests with a class restriction.
+The bot refuses war-effort material turn-ins when offered. A pool bot also hands finished quests in at one instead of five and buys a vendor weapon or shield upgrade when it can afford one; an owned alt, a hire and a bot with a player master do neither.
 
 ### `AiPlayerbot.AutoPickReward`
 How a bot picks its reward when a quest offers a choice.
@@ -327,7 +333,7 @@ Only a free, masterless pool bot gets it: an owned alt (also when it plays on it
 Scatters a fresh pool bot of level 10 or more to a zone that fits its level.
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
 
-On its first login, after the start level, the level-bound spells and the spawn kit are applied, a pool bot rolled at level 10 or above is moved once to a random generic role-play destination whose validated zone level is within five levels of its own. Capitals, isolated custom starting zones, enemy home zones, no-levelling zones and points inside a hostile guarded town are skipped; the destination must be on an overworld map with loaded terrain and navmesh and a ground or water height the point sits within. On any miss the bot stays at its race's start position and one log line says why. A relog never scatters it again, and a bot below level 10, a hired or owned bot, a grouped bot, a dead or ghost bot, a bot already being teleported and a pinned bot stay where they are.
+On its first login, after the start level, the level-bound spells and the spawn kit are applied, a pool bot rolled at `TortoiseBots.Pool.ScatterMinLevel` or above (default 10) is moved once to a random generic role-play destination whose validated zone level is within five levels of its own. Capitals, isolated custom starting zones, enemy home zones, no-levelling zones and points inside a hostile guarded town are skipped; the destination must be on an overworld map with loaded terrain and navmesh and a ground or water height the point sits within. On any miss the bot stays at its race's start position and one log line says why. A relog never scatters it again, and a bot below that floor (custom island starts included), a hired or owned bot, a grouped bot, a dead or ghost bot, a bot already being teleported and a pinned bot stay where they are.
 
 ## Gear
 
@@ -383,7 +389,7 @@ Item-level ceiling for generated gear.
 How far above the bot's own level a generated item may sit at level 60.
 **Default:** `1` · **Values:** levels · **Restart:** needed
 
-Below level 60 the one-time spawn kit and the level-up top-up target item level `level-3 .. level+5` (on Forever an item's required level is about its item level minus five, so this is gear of the bot's own level), and a slot with nothing in that band widens four item levels at a time down to its bracket floor. This key therefore governs level 60 only, and `AiPlayerbot.RandomGearMaxLevel` still caps every level.
+Below level 60 the one-time spawn kit and the level-up top-up target item level `level .. level+5` (on Forever an item's required level is about its item level minus five, so this is gear of the bot's own level and never below its level in item level; at level 60 the band is `60 .. 60+this key`), and a slot with nothing in that band widens four item levels at a time down to its bracket floor. This key therefore governs level 60 only, and `AiPlayerbot.RandomGearMaxLevel` still caps every level.
 
 A slot still empty after that pass takes the best legal piece under the same hard gates (required level, item-level cap, quality band, source gate, no duplicate in the paired ring/trinket slot, a real effect and the core's own equip check), so a re-geared bot is not left with a bare ring, neck, trinket or weapon slot when a legal item exists.
 
@@ -433,7 +439,7 @@ See the [key census](../config-keys.md) for the generated rows.
 Hunter and warlock pets train themselves on every level-up.
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
 
-Applies to every bot the module trains, pool and owned alike; there are no hired companions on this build, and `AiPlayerbot.PetAutoTrainAlts` does nothing.
+Applies to every bot the module trains, pool, owned and hired alike. `AiPlayerbot.PetAutoTrainAlts` does nothing.
 
 ### `AiPlayerbot.AutoTrainSpells`
 What a bot does at a class trainer.
@@ -467,14 +473,14 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | :--- | :---: | :--- |
 | `TortoiseBots.AutoLearnOnLevel` | `1` | Bots learn their class and class-line spells free on login and on level-up. |
 | `TortoiseBots.AutoTalentsOnLevel` | `1` | Bots spend talent points on login and level-up following a premade build, never resetting points. |
-| `TortoiseBots.ClassQuestSpells` | `0` | Bots learn the class-quest spells the running world offers (stances, forms, totems, pets, racials); a quest with no class mask counts when the spell it teaches is on the reviewed list. The class-line autotrain already covers nearly all of them. |
+| `TortoiseBots.ClassQuestSpells` | `0` | Bots learn supported class quest spells at login and level-up when a quest on the server teaches them. Regular class training also teaches many of these spells. Apply with `.reload config`. |
 | `TortoiseBots.AutoProfessions` | `1` | Level-5 pool bots learn a class-sensible pair of primary professions plus First Aid and Cooking. A trainer a pool bot passes starts only a profession from that pair, never a third primary; a free bot may learn any profession the trainer offers. |
 | `AiPlayerbot.BotProfessionSpecializations` | `2` | Pool bots at the profession's specialization gate learn its branch spells and the recipes they gate. `0` off, `1` one branch per bot (even/odd guid, never flips), `2` every branch. |
 | `TortoiseBots.AutoTools` | `1` | Missing profession tools are granted in a free bag slot. |
-| `TortoiseBots.AutoFood` | `1` | Level-fitting vendor food and water are granted on login and level-up. |
+| `TortoiseBots.AutoFood` | `1` | Level-fitting vendor food and water are granted on login and level-up to pool bots, free bots, hired companions and owned companion bots with a real-player master, and topped up when they run low. These rations cannot be sold or traded, and are gone when the bot logs out. |
 | `TortoiseBots.AutoHunterPet` | `1` | Level-10 hunters receive their race's starter pet and its spells. |
 | `TortoiseBots.World.Professions` | `1` | Bots gather herb and ore nodes they pass: a free bot for itself, a commanded bot for the party as it walks. A bot needs the matching gathering skill and tool and only picks up nodes within reach, never through a hostile pack. Off, no bot picks a node up on its own. |
-| `TortoiseBots.World.GatherTrips` | `0` | With it on (and `TortoiseBots.World.Professions` on), a free bot of level 10 or more with Mining or Herbalism that can still skill up (below its rank's maximum) and carries the tool travels to a herb or ore node up to 2500 yards away; it gathers there like any node it passes. Turning it on needs a restart (the node list and every node's area are read at start, about 2.5 s for the two continents); turning it off stops the trips on reload. Each decision is logged as a `[W7] gather-need` line. |
+| `TortoiseBots.World.GatherTrips` | `1` | Free bots of level 10 or higher can travel up to 2500 yards to gather herbs and ore with the right profession, tool and room to gain skill. Turn on automatic gathering too. Restart if either switch was off at startup. With both enabled at startup, `.reload config` can stop or resume trips. |
 | `TortoiseBots.World.Fishing` | `1` | Free bots fish near where they stand, one session an hour, at most five casts in five minutes. |
 | `TortoiseBots.World.GroupQuests` | `1` | Free bots with the same group quest form a party nearby and disband when done. |
 | `TortoiseBots.World.PoolShareMobs` | `0` | Pool bots keep out of the camps and quest mobs of real players who are actually working them: no new fight next to a working player, no quest mob he needs, no grind spot he works, and a cap on bots at one quest spot. Off by default (see below). |
@@ -488,7 +494,8 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | `TortoiseBots.World.QuestGroupOffer.BotCooldownMin` | `10` | After one bot's offer, how long before that bot offers again (1-120). |
 | `TortoiseBots.World.QuestGroupOffer.InviteExpireSec` | `60` | How long an unaccepted invite stands before it is taken down and counts as declined for the rest of the session (20-120). |
 | `TortoiseBots.World.QuestGroupOffer.MaxMinutes` | `30` | The longest a quest buddy stays in the player's group (5-120), then it leaves and returns to the pool. |
-| `TortoiseBots.World.CapitalErrands` | `1` | Bank, mailbox, trainer and auction errands, bot duels, and the fallback purchase of riding and a mount at 40/60 when the grant switch is off. |
+| `TortoiseBots.World.CapitalErrands` | `1` | Bank, mailbox, trainer and auction errands, and the fallback purchase of riding and a mount at 40/60 when the grant switch is off. Also a warlock's Grimoire purchase at a demon trainer within 150 yards (the walk there rides the mount-vendor trip). |
+| `TortoiseBots.World.DuelPercent` | `25` | Percentage of free bots that take part in bot-vs-bot duels anywhere dueling is allowed (global, independent of `CapitalErrands`): both the challenger and the target must be selected (each bot keeps one roll for its session). `0` disables bot-vs-bot duels, `100` lets every eligible bot duel; a real player may still challenge any bot. Clamped to 0-100, applied on reload. |
 | `TortoiseBots.World.Guilds` | `1` | Guild invites in both directions, charter signing by every bot that is not the player's own alt, the guild tabard, the `AiPlayerbot.GuildMaxBotLimit` line and the owner's guild whispers. |
 | `TortoiseBots.World.GuildAcceptPlayers` | `0` | A guildless player's whisper asks a bot-run guild for an invite; off by default, needs `Guilds = 1`. |
 | `TortoiseBots.World.GuildAcceptPlayers.MinLevel` | `10` | Minimum player level required for a bot-run guild invite via `GuildAcceptPlayers` (`1` = no minimum). |
@@ -502,7 +509,7 @@ These switch the host-side life of free bots. `.reload config` re-reads them.
 | `TortoiseBots.World.Disenchant` | `1` | Enchanters break down disenchantable gear they carry. |
 | `TortoiseBots.World.EnchantGear` | `1` | Enchanters apply their best permanent enchant to their own gear. |
 | `TortoiseBots.World.Auction` | `1` | Free bots use the auction house (orders and, with `AiPlayerbot.AhMarketEnabled`, their own postings). |
-| `TortoiseBots.Slice.EngineByDefault` | `0` | A bot that logs in runs the real bot engine instead of the follow/assist spike. |
+| `TortoiseBots.Slice.EngineByDefault` | `0` | At `1`, bots logged in by a game master use full bot behavior if the build includes it. At `0`, they use basic follow and assist. Apply with `.reload config` for future logins. |
 | `TortoiseBots.Slice.RestHealthPct` / `RestManaPct` | `90` / `80` | The bars at which `.tb state` reports a bot as rested. |
 
 ### `AiPlayerbot.BotProfessionSpecializations`
@@ -513,7 +520,7 @@ Pool bots never run the exclusive quest chains that players use to pick a specia
 
 ### Free-bot party and guild switches in `aiplayerbot.conf`
 
-A free bot runs a small social kit of its own: it can invite a nearby player, invite a guildmate, leave a dead party, and buy its guild tabard. These keys in `aiplayerbot.conf` decide the invites; `.reload config` re-reads them.
+A free bot runs a small social kit of its own: it can invite a nearby player, invite a guildmate, leave a dead party, and buy its guild tabard. These keys in `aiplayerbot.conf` control the invites. Restart the server to apply changes.
 
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
@@ -537,13 +544,52 @@ The work is bounded per server tick: at most 512 online players have their row r
 
 This is never self-defence: a mob already fighting the bot or its group is answered as before. Dungeons, raids, battlegrounds and arenas are never affected, and neither are quest givers, turn-ins, gathering nodes or a bot walking through a camp (it still fights what attacks it).
 
+## Camps (`aiplayerbot.conf`)
+
+Free bots camp the WoW Forever way. A bot that comes near a camp spot may walk there, light a campfire and sit by it; a bot
+that passes any campfire (one a bot or a player lit, or a fire of the world such as the adventurer camps) may sit down at
+it for a while. Sitting by a fire gives the core's own camp rest, so a bot gets the same "Camp Benefits" as a player from
+the camp features standing round it. Nothing of the TortoiseBots (Turtle) camp kit is used: no tent, no Survival skill.
+
+- **Who lights a fire:** a free bot at or above `CampMinLevel` with Cooking. It lights the best fire its Cooking rank allows
+  (Basic 1, Journeyman 90, Expert 220, read from the client data) and learns that fire's recipe if it did not know it. The
+  fire's item is made for that one use and spent by it, as ammunition is: the bot keeps nothing and is given no gold or gear.
+- **Fires follow the game's rules:** a 10 second cast, about 15 minutes of fire, the fire's own cooldown, the placer as its
+  owner. A bot that lit a fire stays at it (the pool does not log it out meanwhile, because the fire would go out with it),
+  for `CampSitDurationSec` at most and never longer than the fire burns.
+- **Spots:** the scenic spots of `ai_playerbot_camp_spot` (world database, `forever/sql/world/2026_12_21_10_tortoisebots_camp_spots.sql`).
+  A spot whose ground fails the bot's check (no floor, indoors, water, too steep, a capital) is set aside until the next
+  restart with one log line. A spot with a fire already there is a camp to sit at, not to light another.
+- **Never** in a party with a real player, a hired bot, a battleground or an instance; combat ends a camp at once.
+- **Camp features:** a bot at a fire (its own or one it joined) puts down one camp feature the camp lacks before it sits:
+  the best its professions reach (the features and their items come from the core's own list and the client data, so a
+  feature the core adds needs no change here; the higher tier at rank 140 and 300, placed over its lower tier). Only when
+  its one-hour feature cooldown is over and the fire has a free slot (Basic 3, Journeyman 5, Expert 10; a fire of the world
+  has no limit). Like the fire, the item is made for that one cast.
+- **Party `campfire` order:** the player's Campfire button or `.bot campfire` (see [Party Actions](../../play/commands/party-actions.md#campfire)).
+  Party bots sit with their player at a fire and rest with them.
+
+| Key | Default | Meaning |
+| :--- | :--- | :--- |
+| `AiPlayerbot.CampEnabled` | `1` | Free bots light and join campfires. |
+| `AiPlayerbot.CampChancePct` / `CampNightChancePct` | `15` / `30` | Chance to light a fire when a bot comes within 40 yd of a free spot, by day / from 21:00 to 06:00 server time. Rolled again after 30 s. |
+| `AiPlayerbot.CampMinLevel` | `10` | Lowest level that camps. |
+| `AiPlayerbot.CampSitDurationSec` | `900` | Longest stay at a fire the bot lit (cut to the fire's remaining time). |
+| `AiPlayerbot.CampCooldownMin` | `60` | Minutes before the same bot lights another fire. `0` = no pause. Sitting at others' fires is not limited by it. |
+| `AiPlayerbot.CampRoadsideEnabled` | `0` | Also light a fire where the bot sat down to eat or drink on the road: outdoors, out of towns, no hostile creature within 40 yd. |
+| `AiPlayerbot.CampJoinChancePct` | `30` | Chance to sit down at a fire within 30 yd that someone else lit. Not while the bot still has Camp Benefits, and only when the fire has a full minute left. |
+| `AiPlayerbot.CampJoinMinSec` / `CampJoinMaxSec` | `60` / `180` | How long a bot sits at another's fire (never under 60 s, one full rest). |
+| `AiPlayerbot.CampGreetChancePct` / `CampGreetCooldownSec` | `15` / `120` | A camping bot waves at a real player within 10 yd and says a line by this chance, at most once per this many seconds. |
+
+GameMasters manage the spots with `.tb camp` (see [Admin commands](../admin-commands.md)).
+
 ## Keys the Forever build does not act on
 
 The generated [key census](../config-keys.md) lists every advertised key and whether a compiled part of the build reads it. The keys below are shipped in the Forever template or were carried over from the Turtle version, but nothing acts on them here, so setting one changes nothing. The table names what to use instead.
 
 | Key | Why it does nothing / what to use instead |
 | :--- | :--- |
-| `AiPlayerbot.MinRandomBots` / `MaxRandomBots` | Population is the pool: `TortoiseBots.Pool.TargetOnline` and `TortoiseBots.Pool.MaxCharacters` above. |
+| `AiPlayerbot.MinRandomBots` / `AiPlayerbot.MaxRandomBots` | Population is the pool: `TortoiseBots.Pool.TargetOnline` and `TortoiseBots.Pool.MaxCharacters` above. |
 | `AiPlayerbot.RandomBotAutologin` | The pool scheduler logs bots in; start it with `.tb pool start`. |
 | `AiPlayerbot.RandomBotLoginAtStartup` | The pool schedule owns logins. |
 | `AiPlayerbot.RandomBotAutoCreate` | Pool characters are made by `.tb pool create` and the pool's refill. |
@@ -556,10 +602,10 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.RandomBotEvenStartZones` | The pool's character composition decides race and start zone. |
 | `AiPlayerbot.RandomBotStartZoneWeights` | See `RandomBotEvenStartZones`. |
 | `AiPlayerbot.RandomBotFactionRatio` | Pool composition balances the factions. |
-| `AiPlayerbot.AmmoStacksNonHunter` | There is no ammo kit on this build. |
+| `AiPlayerbot.AmmoStacksNonHunter` | ForeverCore's run and companion ammo refills use their own stack counts. |
 | `AiPlayerbot.RandomBotFormGuild` | Founding guilds is `TortoiseBots.World.GuildForming`. |
 | `AiPlayerbot.ProfessionsGrowWithLevel` | `TortoiseBots.AutoProfessions` grants the professions. |
-| `AiPlayerbot.TradeActionExcludedPrefixes` | No chat line opens a trade window on this build: add-on language chat is dropped before it reaches a bot, and the only word-driven trade window stays owner tier. The list has nothing to filter, so `AiPlayerbot.PoolBotTradeMode` above is the switch that matters. |
+| `AiPlayerbot.TradeActionExcludedPrefixes` | The engine reads the list but never uses it to filter trade requests. Use `AiPlayerbot.PoolBotTradeMode` above to control trades with free pool bots. |
 | `AiPlayerbot.BotInstantFlight` | The instant-arrival shortcut it switched on is not implemented; a bot flies the real route. |
 | `AiPlayerbot.AutoLearnQuestSpells` | Class-quest spells are `TortoiseBots.ClassQuestSpells`. |
 | `AiPlayerbot.AutoLearnQuestSpellsAlts` | See `AutoLearnQuestSpells`. |
@@ -567,19 +613,8 @@ The generated [key census](../config-keys.md) lists every advertised key and whe
 | `AiPlayerbot.PetAutoTrainAlts` | See `PetAutoTrain`: pet training covers every bot the module trains. |
 | `AiPlayerbot.RandomGearUpgradeEnabled` | Replaced: the spawn kit is `TortoiseBots.Pool.GearOnCreate`; level-up gear is `PoolGearTopUpOnLevel`. |
 | `AiPlayerbot.RandomGearSeedEpicChance` | Replaced: the spawn kit uses the module's own quality mix and never includes epics. |
-| `AiPlayerbot.RandomGearTabards` / `RandomGearTabardsChance` / `RandomGearTabardsReplaceGuild` | Replaced: the spawn kit never seeds a tabard. |
+| `AiPlayerbot.RandomGearTabards` / `AiPlayerbot.RandomGearTabardsChance` / `AiPlayerbot.RandomGearTabardsReplaceGuild` | Replaced: the spawn kit never seeds a tabard. |
 | `AiPlayerbot.RandomGearLoweringChance` | Replaced: the spawn kit's quality follows the level band and is never lowered by a roll. |
 | `AiPlayerbot.AutoPickTalents` | Talents are `TortoiseBots.AutoTalentsOnLevel`. |
-| `AiPlayerbot.CampEnabled` | Nothing acts on it: the camp action is not part of the build. The "stay at an inn hub" leisure trip still exists. |
-| `AiPlayerbot.CampChancePct` | See `CampEnabled`. |
-| `AiPlayerbot.CampNightChancePct` | See `CampEnabled`. |
-| `AiPlayerbot.CampMinLevel` | See `CampEnabled`. |
-| `AiPlayerbot.CampSitDurationSec` | See `CampEnabled`. |
-| `AiPlayerbot.CampKeepRestedXp` | See `CampEnabled`. |
-| `AiPlayerbot.CampJoinChancePct` | See `CampEnabled`. |
-| `AiPlayerbot.CampJoinMinSec` | See `CampEnabled`. |
-| `AiPlayerbot.CampJoinMaxSec` | See `CampEnabled`. |
-| `AiPlayerbot.CampGreetChancePct` | See `CampEnabled`. |
-| `AiPlayerbot.CampGreetCooldownSec` | See `CampEnabled`. |
 | `AiPlayerbot.AllowIsolatedCustomStartingZones` | Lets bots use the zones listed in `IsolatedStartZones`. The default list is empty, so it changes nothing here. |
-| `AiPlayerbot.IsolatedStartZones` | Comma-separated zone or area ids treated as isolated starting zones: the pool scatter and travel destination selection skip them unless `AllowIsolatedCustomStartingZones` is on, and a bot found standing in one triggers the death-relocation rule. That rule's own recovery destinations (the racial start, the home bind, and the validated level-fitting spot an older bot is moved to) are checked against the same list, by the destination's own zone and area ids where it has them and by the terrain of an already-loaded grid: a listed one is skipped, a destination nothing can place is skipped too, and the bot is not moved when none is usable, so a rescue never lands it back in the zone it is leaving. Character creation still uses the race's core start position. Empty by default. |
+| `AiPlayerbot.IsolatedStartZones` | Comma-separated zone or area ids treated as isolated starting zones: the pool scatter and travel destination selection skip them unless `AllowIsolatedCustomStartingZones` is on, and a bot found standing in one triggers the death-relocation rule. That rule's own recovery destinations (the racial start, the home bind, and the validated level-fitting spot an older bot is moved to) are checked against the same list, by the destination's own zone and area ids where it has them and by the terrain of an already-loaded grid: a listed one is skipped, a destination nothing can place is skipped too, and the bot is not moved when none is usable, so a rescue never lands it back in the zone it is leaving. Character creation still uses the race's core start position. An id that names no row of the area table is logged as an error at boot and does nothing. Read once at boot: a change needs a server restart. Empty by default. |

@@ -12,6 +12,7 @@
 // its own CREATE TABLE IF NOT EXISTS once (same belt-and-braces as the commander binding store); a database whose user
 // may not create tables keeps working with no persistence and one warning.
 
+#include "host/TbSavedCharKey.h"
 #include "playerbot/playerbot.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotDbStore.h"
@@ -22,9 +23,13 @@
 #include "SliceDbStorePure.h"
 #include "SliceLog.h"
 
+#include "host/TbAutoCc.h"
 #include "host/TbCharStore.h"
+#include "host/cmd/TbPlace.h"
+#include "runtime/policy/OrderGuardPolicy.h"
 #include "DatabaseEnv.h"
 
+#include <algorithm>
 #include <list>
 #include <set>
 #include <string>
@@ -86,7 +91,11 @@ namespace aistore
 
 void LoadValues(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
 {
-    if (!ai || !ai->GetAiObjectContext() || !SchemaReady())
+    if (!ai || !ai->GetAiObjectContext())
+        return;
+    if (preset.empty())
+        ai->SetDefaultValuesReadGuid(0);
+    if (!SchemaReady())
         return;
     QueryResult result = TbCharStore::Query(SelectValuesSql(guid, preset, Escape));
     if (!result)
@@ -106,7 +115,9 @@ void LoadValues(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
             continue;
         values.push_back(row);
     } while (result->NextRow());
-    ai->GetAiObjectContext()->Load(values);
+    bool const positionsRead = ai->GetAiObjectContext()->Load(values);
+    if (positionsRead && preset.empty())
+        ai->SetDefaultValuesReadGuid(guid);
 }
 
 void SaveValues(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
@@ -140,6 +151,8 @@ void LoadAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
 {
     if (!ai || !ai->GetAiObjectContext())
         return;
+    if (preset.empty())
+        ai->SetDefaultValuesReadGuid(0);
 
     ai->EndPullWindow("reload");
 
@@ -148,11 +161,12 @@ void LoadAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
         ai->ReleasePullHold();
         return;
     }
-    // A pool bot with no real player relation keeps no strategy snapshot: it
-    // always rebuilds the current kit, like a TB random bot. Values still load.
+    // Automatic rebuilds skip the store for pool bots with no player relation.
+    // If a load reaches the store anyway, keep the current kit and read only values.
     if (PoolSkipsStrategies(ai))
     {
         LoadValues(ai, guid, preset);
+        TortoiseBots::autocc::ApplyAutoCcDefault(ai->GetBot(), ai);
         ai->ReleasePullHold();
         return;
     }
@@ -160,35 +174,77 @@ void LoadAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
     if (result)
     {
         std::vector<std::pair<std::string, std::string>> rows;
+        bool combatPotionsSaved = false;
         do
         {
             Field* fields = result->Fetch();
             std::string key = fields[0].IsNull() ? std::string() : fields[0].GetString();
+            if (key.empty())
+                continue;
             std::string val = fields[1].IsNull() ? std::string() : fields[1].GetString();
+            combatPotionsSaved |= key == CombatPotionsKey;
             rows.emplace_back(std::move(key), std::move(val));
         } while (result->NextRow());
 
         // The saved lists replace the kit-built engines: an engine whose own
-        // row was read is cleared and its saved rows are replayed verbatim.
+        // row was read is cleared and its saved rows are replayed.
         // No baseline is added first (unlike TB's years-old snapshots, every
         // row here was written by the current kit), so an explicitly removed
         // kit strategy stays removed and no foreign strategy is invented.
-        LoadPlan plan = BuildLoadPlan(rows);
+        // Rows naming another class's specialization are not this bot's: the kit's own strategies stay.
+        std::string const foreign = ForeignSpecStrategy(ai->GetBot()->GetClass(), rows);
+        if (!foreign.empty())
+            ai::slice::LogWarn("TortoiseBots: the stored strategies of character " + std::to_string(guid) + " name '" + foreign
+                + "', another class's specialization: not loaded, the default strategies stay");
+        LoadPlan plan = foreign.empty() ? BuildLoadPlan(rows) : LoadPlan();
+        auto const listOf = [ai](BotState state)
+        {
+            std::vector<std::string> out;
+            for (std::string_view name : ai->GetStrategies(state))
+                out.emplace_back(name);
+            return out;
+        };
+        std::vector<std::string> const kitCombat = listOf(BotState::BOT_STATE_COMBAT);
+        std::vector<std::string> const kitNonCombat = listOf(BotState::BOT_STATE_NON_COMBAT);
         if (plan.clearCombat)
             ai->ClearStrategies(BotState::BOT_STATE_COMBAT);
         if (plan.clearNonCombat)
             ai->ClearStrategies(BotState::BOT_STATE_NON_COMBAT);
         for (LoadOp const& op : plan.ops)
         {
-            if (op.key == "co")
-                ai->ChangeStrategy(op.value, BotState::BOT_STATE_COMBAT);
-            else if (op.key == "nc")
-                ai->ChangeStrategy(op.value, BotState::BOT_STATE_NON_COMBAT);
-            else if (op.key == "dead")
-                ai->ChangeStrategy(op.value, BotState::BOT_STATE_DEAD);
-            else if (op.key == "react")
-                ai->ChangeStrategy(op.value, BotState::BOT_STATE_REACTION);
+            TortoiseBots::orderguard::Run([&]
+            {
+                if (op.key == "co")
+                    ai->ChangeStrategy(op.value, BotState::BOT_STATE_COMBAT);
+                else if (op.key == "nc")
+                    ai->ChangeStrategy(op.value, BotState::BOT_STATE_NON_COMBAT);
+                else if (op.key == "dead")
+                    ai->ChangeStrategy(op.value, BotState::BOT_STATE_DEAD);
+                else if (op.key == "react")
+                    ai->ChangeStrategy(op.value, BotState::BOT_STATE_REACTION);
+            }, [&](char const*)
+            {
+                sLog.outError("TortoiseBots: a stored strategy row of character %u was skipped: %s", guid, op.key.c_str());
+            });
         }
+        auto const restoreKit = [ai, guid](BotState state, std::vector<std::string> const& kit, char const* label)
+        {
+            if (!ai->GetStrategies(state).empty())
+                return;
+            for (std::string const& name : kit)
+                ai->ChangeStrategy("+" + name, state);
+            ai::slice::LogWarn("TortoiseBots: restored default " + std::string(label) + " strategies for character "
+                + std::to_string(guid));
+        };
+        if (plan.clearCombat)
+            restoreKit(BotState::BOT_STATE_COMBAT, kitCombat, "combat");
+        if (plan.clearNonCombat)
+            restoreKit(BotState::BOT_STATE_NON_COMBAT, kitNonCombat, "non-combat");
+
+        // Older combat lists predate the move of mana recovery to the combat engine.
+        if (plan.clearCombat && !combatPotionsSaved &&
+            !ai->HasStrategy("potions", BotState::BOT_STATE_COMBAT))
+            ai->ChangeStrategy("+potions", BotState::BOT_STATE_COMBAT);
 
         std::list<std::string> values;
         for (std::pair<std::string, std::string> const& row : rows)
@@ -201,9 +257,14 @@ void LoadAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
             if (ParseRow(row.second, name, saved) && !name.empty())
                 values.push_back(row.second);
         }
-        ai->GetAiObjectContext()->Load(values);
+        bool const positionsRead = ai->GetAiObjectContext()->Load(values);
+        if (positionsRead && preset.empty())
+            ai->SetDefaultValuesReadGuid(guid);
     }
 
+    // Snapshots written before auto cc existed (or saved in another default
+    // context) still get the current default and the explicit-off marker.
+    TortoiseBots::autocc::ApplyAutoCcDefault(ai->GetBot(), ai);
     // An anchor ("pull hold") restored from the snapshot has no pull left to end it.
     ai->ReleasePullHold();
 }
@@ -224,8 +285,7 @@ void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
         valueRows.push_back(std::move(entry));
     }
 
-    // A pool bot with no real player relation keeps no strategy snapshot: values
-    // still save, strategy rows are left alone (like c-store's SaveValues).
+    // An explicit save for a pool bot without a player relation replaces only its values.
     if (PoolSkipsStrategies(ai))
     {
         SaveStatements statements = BuildSaveStatements(guid, preset, valueRows, Escape);
@@ -234,18 +294,34 @@ void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
         all.push_back(statements.deleteSql);
         all.insert(all.end(), statements.insertSql.begin(), statements.insertSql.end());
         TbCharStore::Transaction(all);
+        if (preset.empty())
+            ai->SetDefaultValuesReadGuid(guid);
         return;
     }
 
-    auto collect = [ai](BotState state)
+    TortoiseBots::MovementOrder const move = TortoiseBots::BotMgr::Instance().MovementOrderOf(ai->GetBot()->GetGUID());
+    bool const lent = ai->RunHoldActive() || TortoiseBots::place::IsPlaced(ai->GetBot()->GetGUID());
+    bool combatPotions = true;
+    auto collect = [ai, move, lent, &combatPotions](BotState state)
     {
         std::list<std::string_view> strategies = ai->GetStrategies(state);
-        if (ai->PullWindowAdded(state))
-            strategies.remove(std::string_view("wait for attack"));
         std::vector<std::string> out;
         out.reserve(strategies.size());
         for (std::string_view s : strategies)
             out.emplace_back(s);
+        ai->GroupStrategySnapshot(state, out);
+        if (ai->PullWindowAdded(state))
+            out.erase(std::remove(out.begin(), out.end(), "wait for attack"), out.end());
+        if (state == BotState::BOT_STATE_COMBAT)
+            combatPotions = std::find(out.begin(), out.end(), "potions") != out.end();
+        // A run's temporary sight-pull hold is an overlay on the live engines, never part of the saved settings: its stay is left out and the mode it
+        // replaced is written in its place (#1248).
+        ai->SightHoldSnapshot(state, out);
+        // A stay a run or a placement put on the bot is never a saved setting: the player's movement order is (the combat engine has none).
+        if (state == BotState::BOT_STATE_NON_COMBAT || state == BotState::BOT_STATE_REACTION)
+            TortoiseBots::SavedMovement(out, move.word, lent);
+        else if (!move.Holds() && lent)
+            out.erase(std::remove(out.begin(), out.end(), std::string("stay")), out.end());
         return FormatStrategies(out);
     };
 
@@ -255,6 +331,8 @@ void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
         { "dead", collect(BotState::BOT_STATE_DEAD) },
         { "react", collect(BotState::BOT_STATE_REACTION) },
     };
+    if (!combatPotions)
+        stratRows.push_back({ CombatPotionsKey, "off" });
 
     SaveStatements statements = BuildSaveAllStatements(guid, preset, valueRows, stratRows, Escape);
     std::vector<std::string> all;
@@ -262,6 +340,8 @@ void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
     all.push_back(statements.deleteSql);
     all.insert(all.end(), statements.insertSql.begin(), statements.insertSql.end());
     TbCharStore::Transaction(all);
+    if (preset.empty())
+        ai->SetDefaultValuesReadGuid(guid);
 }
 
 void ResetAll(uint32_t guid, std::string const& preset)
@@ -285,11 +365,11 @@ QueryResult QueryValuesOnly(uint32_t guid, std::string const& preset)
     return TbCharStore::Query(BuildSelectValueOnlySql(guid, preset, Escape));
 }
 
-void DeleteAllValues(uint32_t guid)
+void DeleteDefaultValues(uint32_t guid)
 {
     if (!SchemaReady())
         return;
-    TbCharStore::Execute(BuildDeleteAllValuesSql(guid));
+    TbCharStore::Execute(BuildDeleteDefaultValuesSql(guid));
 }
 
 QueryResult QueryDistinctPresets(uint32_t guid)
@@ -307,41 +387,61 @@ void PlayerbotDbStore::Load(PlayerbotAI* ai, std::string preset)
 {
     if (!ai || !ai->GetBot())
         return;
-    ai::slice::aistore::LoadAll(ai, ai->GetBot()->GetGUID().GetCounter(), preset);
+    if (auto const key = TortoiseBots::charrows::SavedKey(ai->GetBot()->GetGUID().GetCounter()))
+    {
+        ai->ClearGroupStrategyChanges();
+        ai::slice::aistore::LoadAll(ai, *key, preset);
+    }
 }
 
 void PlayerbotDbStore::Save(PlayerbotAI* ai, std::string preset)
 {
     if (!ai || !ai->GetBot())
         return;
-    ai::slice::aistore::SaveAll(ai, ai->GetBot()->GetGUID().GetCounter(), preset);
+    auto const key = TortoiseBots::charrows::SavedKey(ai->GetBot()->GetGUID().GetCounter());
+    if (!key || (preset.empty() && ai->GetDefaultValuesReadGuid() != *key))
+        return;
+    ai::slice::aistore::SaveAll(ai, *key, preset);
+}
+
+void PlayerbotDbStore::SaveExplicit(PlayerbotAI* ai, std::string preset)
+{
+    if (!ai || !ai->GetBot())
+        return;
+    if (auto const key = TortoiseBots::charrows::SavedKey(ai->GetBot()->GetGUID().GetCounter()))
+        ai::slice::aistore::SaveAll(ai, *key, preset);
 }
 
 void PlayerbotDbStore::Reset(PlayerbotAI* ai, std::string preset)
 {
     if (!ai || !ai->GetBot())
         return;
-    ai::slice::aistore::ResetAll(ai->GetBot()->GetGUID().GetCounter(), preset);
+    if (auto const key = TortoiseBots::charrows::SavedKey(ai->GetBot()->GetGUID().GetCounter()))
+        ai::slice::aistore::ResetAll(*key, preset);
 }
 
 void PlayerbotDbStore::InvalidateStrategySnapshots(PlayerbotAI* ai)
 {
     if (!ai || !ai->GetBot())
         return;
-    ai::slice::aistore::InvalidateStrategySnapshots(ai->GetBot()->GetGUID().GetCounter());
+    if (auto const key = TortoiseBots::charrows::SavedKey(ai->GetBot()->GetGUID().GetCounter()))
+        ai::slice::aistore::InvalidateStrategySnapshots(*key);
 }
 
 QueryResult DbStoreQueryValuesCompat(uint64 guid)
 {
-    return ai::slice::aistore::QueryValuesOnly(static_cast<uint32_t>(guid), std::string());
+    auto const key = TortoiseBots::charrows::SavedKey(guid);
+    return key ? ai::slice::aistore::QueryValuesOnly(*key, std::string()) : nullptr;
 }
 
 void DbStoreDeleteValuesCompat(uint64 guid)
 {
-    ai::slice::aistore::DeleteAllValues(static_cast<uint32_t>(guid));
+    if (auto const key = TortoiseBots::charrows::SavedKey(guid))
+        ai::slice::aistore::DeleteDefaultValues(*key);
 }
 
 QueryResult DbStoreQueryPresetsCompat(uint64 guid)
 {
-    return ai::slice::aistore::QueryDistinctPresets(static_cast<uint32_t>(guid));
+    auto const key = TortoiseBots::charrows::SavedKey(guid);
+    return key ? ai::slice::aistore::QueryDistinctPresets(*key) : nullptr;
 }

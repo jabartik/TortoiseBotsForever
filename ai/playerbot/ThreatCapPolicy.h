@@ -18,6 +18,57 @@
 
 namespace ai
 {
+    constexpr std::uint32_t kThreatWipeSampleLimitMs = 2000;
+    constexpr std::uint32_t kThreatWipeRecoveryMs = 1500;
+    constexpr std::uint32_t kThreatWipeLimitMs = 6000;
+
+    struct ThreatWipeSample
+    {
+        std::uint32_t timeMs = 0;
+        std::uint64_t tank = 0;
+        float threat = 0.0f;
+    };
+
+    struct ThreatWipeState
+    {
+        ThreatWipeSample last;
+        std::uint64_t lostTank = 0;
+        std::uint32_t openedMs = 0;
+        std::uint32_t victimSinceMs = 0;
+        bool open = false;
+    };
+
+    inline bool ThreatWipeDetected(ThreatWipeSample last, std::uint32_t nowMs, float remaining,
+        bool tankAlive, bool otherTankTaunted)
+    {
+        return last.tank && nowMs - last.timeMs <= kThreatWipeSampleLimitMs && tankAlive && !otherTankTaunted &&
+            last.threat > 0.0f && remaining * 5.0f <= last.threat;
+    }
+
+    inline void UpdateThreatWipe(ThreatWipeState& state, ThreatWipeSample sample, float remaining,
+        bool previousTankAlive, bool otherTankTaunted, bool victimLeads)
+    {
+        if (state.open)
+        {
+            if (sample.tank != state.last.tank)
+                state.victimSinceMs = sample.timeMs;
+            state.open = sample.timeMs - state.openedMs < kThreatWipeLimitMs &&
+                !(sample.tank && victimLeads && sample.timeMs - state.victimSinceMs >= kThreatWipeRecoveryMs);
+        }
+        else if (ThreatWipeDetected(state.last, sample.timeMs, remaining, previousTankAlive, otherTankTaunted))
+        {
+            state.lostTank = state.last.tank;
+            state.openedMs = state.victimSinceMs = sample.timeMs;
+            state.open = true;
+        }
+        state.last = sample;
+    }
+
+    inline bool ThreatWipeDamageHeld(bool open, float damageDealerThreat, float highestTankThreat)
+    {
+        return open && damageDealerThreat * 10.0f > highestTankThreat * 7.0f;
+    }
+
     // The high-threat line, as a percentage of the reference tank's threat (ThreatValue::Calculate): the damage
     // back-off vetoes single-target attacks at or above it. Every target uses 80 %, successor bosses included.
     constexpr std::uint8_t kThreatHighLinePct = 80;
@@ -131,6 +182,35 @@ namespace ai
         return latch.Update(successorTarget, isTank, pct, refZero) && whiteRunning;
     }
 
+    // Whether one living tank has a claim on an enemy, so that the damage back-off protects something (ThreatTankHasClaim):
+    // the tank has it (threat on it, or the enemy hits him) or could take it soon (within kThreatTankCanTakeYd of it, a
+    // few seconds' run). An enemy no tank claims is fought as usual: with nobody to take it, holding damage only keeps it
+    // alive (bot benchmark 2026-12-24: a druid with an enemy on himself cast no damage spell for 60 to 90 s).
+    constexpr float kThreatTankCanTakeYd = 30.0f;
+
+    inline bool ThreatTankClaims(float tankThreat, bool enemyHitsTank, float distanceYd)
+    {
+        return tankThreat > 0.0f || enemyHitsTank || distanceYd <= kThreatTankCanTakeYd;
+    }
+
+    // One tank of the group as the claim reads him.
+    struct ThreatTankFacts
+    {
+        bool alive = false;
+        float threat = 0.0f;
+        bool enemyHitsHim = false;
+        float distanceYd = 0.0f;
+    };
+
+    // Any living one of the group's tanks. None, or only dead ones: no claim.
+    inline bool ThreatAnyTankClaims(std::vector<ThreatTankFacts> const& tanks)
+    {
+        for (ThreatTankFacts const& tank : tanks)
+            if (tank.alive && ThreatTankClaims(tank.threat, tank.enemyHitsHim, tank.distanceYd))
+                return true;
+        return false;
+    }
+
     // The percentage a damage dealer's threat reads against the reference tank's (ThreatValue::Calculate), saturated to
     // the uint8 the threat values carry. botThreat * 100 / maxThreat above 255 used to wrap (300 % read as 44 %), and
     // the cap then let the attack through exactly where the margin matters most. `maxThreat` <= 0 is the caller's "no
@@ -160,6 +240,37 @@ namespace ai
         if (maxThreat > 0 && fleeing)
             return 0;
         return ThreatPctSaturated(botThreat, maxThreat);
+    }
+
+    // AiPlayerbot.AoeIgnoresLooseTrash (#1265): whether the "aoe" threat value leaves an enemy out: a non-elite that fights
+    // somebody who is no tank of the group (the tank does not hold it, so holding the area spell back keeps nothing off
+    // that member). Never an elite, never one held down by crowd control, never one that attacks nobody, and never one that
+    // attacks this bot while it is below medium health: an area spell would turn the whole loose pack on it.
+    inline bool AoeThreatIgnores(bool key, bool elite, bool heldDown, bool hasVictim, bool victimIsGroupTank,
+        bool victimIsHurtBot)
+    {
+        return key && !elite && !heldDown && hasVictim && !victimIsGroupTank && !victimIsHurtBot;
+    }
+
+    struct DungeonRunLooseTrashFacts
+    {
+        bool keyOn = false;
+        bool botLedDungeon = false;
+        bool hasRealPlayer = false;
+        bool damageDealer = false;
+        bool normalRank = false;
+        bool eliteOrBoss = false;
+        bool heldDown = false;
+        bool victimIsLivingGroupMember = false;
+        bool victimIsGroupTank = false;
+        bool victimIsHurtBot = false;
+    };
+
+    inline bool DungeonRunLooseTrashIgnores(DungeonRunLooseTrashFacts const& facts, bool area)
+    {
+        return facts.keyOn && facts.botLedDungeon && !facts.hasRealPlayer && facts.damageDealer && facts.normalRank &&
+            AoeThreatIgnores(true, facts.eliteOrBoss, facts.heldDown, facts.victimIsLivingGroupMember,
+                facts.victimIsGroupTank, area && facts.victimIsHurtBot);
     }
 
     // One tank on the target as the caller resolved it from the raid's tank order (GetRaidTankRoles): index 0 is the

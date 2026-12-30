@@ -29,6 +29,14 @@ void AssassinationRogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
 {
     RogueStrategy::InitCombatTriggers(triggers);
 
+    // TortoiseBots.Run.RogueShank (on by default): ahead of Cold Blood as in Karrz's
+    // list, so Cold Blood is applied while Shank is on cooldown and its buff
+    // goes to the finisher; also above Death Mark, Eviscerate, Slice and Dice
+    // and the builders. The trigger is the key gate.
+    triggers.push_back(new TriggerNode(
+        "shank",
+        NextAction::array(0, new NextAction("shank", ACTION_HIGH + 5.5f), NULL)));
+
     triggers.push_back(new TriggerNode(
         "eviscerate",
         NextAction::array(0, new NextAction("eviscerate", ACTION_HIGH + 2), NULL)));
@@ -56,16 +64,16 @@ void AssassinationRogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
         NextAction::array(0, new NextAction("rupture", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "noxious assault",
-        NextAction::array(0, new NextAction("noxious assault", ACTION_NORMAL + 1), NULL)));
-
-    triggers.push_back(new TriggerNode(
         "mutilate",
         NextAction::array(0, new NextAction("mutilate", ACTION_NORMAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "backstab",
         NextAction::array(0, new NextAction("backstab", ACTION_NORMAL), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "no dagger in main hand",
+        NextAction::array(0, new NextAction("sinister strike", ACTION_NORMAL), NULL)));
 
 }
 

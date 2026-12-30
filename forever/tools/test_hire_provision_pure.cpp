@@ -144,6 +144,7 @@ int main()
         HireGateFacts noRecruiter = AllowedFacts();
         noRecruiter.hasRecruiter = false;
         CHECK(DecideHireGates(noRecruiter).verdict == HireVerdict::RecruiterRequired);
+        CHECK(DecideHireGates(noRecruiter).message.find("talk to a <Mercenary Hire> recruiter") != std::string::npos);
         noRecruiter.hireAnywhere = true;
         CHECK(DecideHireGates(noRecruiter).verdict == HireVerdict::Ok);
 
@@ -160,6 +161,43 @@ int main()
         HireGateFacts raid = AllowedFacts();
         raid.groupIsRaid = true;
         CHECK(DecideHireGates(raid).verdict == HireVerdict::GroupFull);
+
+        // The party leader must hire into a party: a non-leader is refused before the raid and room checks.
+        HireGateFacts nonLeader = AllowedFacts();
+        nonLeader.groupMembers = 2;
+        nonLeader.hirerLeadsGroup = false;
+        HireGateResult const notLeader = DecideHireGates(nonLeader);
+        CHECK(notLeader.verdict == HireVerdict::NotLeader);
+        CHECK(notLeader.message == "Only the party leader can hire a companion into the party. "
+            "Leave the party or ask its leader to hire.");
+        HireGateFacts nonLeaderRaid = AllowedFacts();
+        nonLeaderRaid.groupMembers = 2;
+        nonLeaderRaid.groupIsRaid = true;
+        nonLeaderRaid.hirerLeadsGroup = false;
+        CHECK(DecideHireGates(nonLeaderRaid).verdict == HireVerdict::NotLeader);
+        HireGateFacts nonLeaderCapped = AllowedFacts();
+        nonLeaderCapped.activeHires = 4;
+        nonLeaderCapped.hirerLeadsGroup = false;
+        CHECK(DecideHireGates(nonLeaderCapped).verdict == HireVerdict::CapReached);
+        HireGateFacts leaderRoom = AllowedFacts();
+        leaderRoom.groupMembers = 2;
+        leaderRoom.hirerLeadsGroup = true;
+        CHECK(DecideHireGates(leaderRoom).verdict == HireVerdict::Ok);
+
+        // Room facts count mustering seats; a pending hire already in the party is not counted twice.
+        CHECK(HireRoomMembers(false, true, 4, 1) == 5);
+        HireGateFacts fourPlusPending = AllowedFacts();
+        fourPlusPending.groupMembers = HireRoomMembers(false, true, 4, 1);
+        CHECK(DecideHireGates(fourPlusPending).verdict == HireVerdict::GroupFull);
+        CHECK(HireRoomMembers(false, true, 4, 0) == 4);
+        HireGateFacts fourPendingJoined = AllowedFacts();
+        fourPendingJoined.groupMembers = HireRoomMembers(false, true, 4, 0);
+        CHECK(DecideHireGates(fourPendingJoined).verdict == HireVerdict::Ok);
+        CHECK(HireRoomMembers(false, false, 0, 0) == 1);
+        HireGateFacts solo = AllowedFacts();
+        solo.groupMembers = HireRoomMembers(false, false, 0, 0);
+        CHECK(DecideHireGates(solo).verdict == HireVerdict::Ok);
+        CHECK(HireRoomMembers(true, true, 5, 3) == 0);
 
         HireGateFacts locked = AllowedFacts();
         locked.hireLevel = 60;
@@ -218,7 +256,7 @@ int main()
         HireCommandParse const mage = ParseHireCommand("mage", 40, true);
         CHECK(mage.ok && mage.classId == kHireClassMage);
         CHECK(mage.role == kHireRoleDps);
-        CHECK(mage.race == 0 && mage.gender == 0);
+        CHECK(mage.race == 0 && mage.gender == 0 && !mage.genderGiven);
         CHECK(mage.specIndex == -1 && mage.specTab == -1);
 
         HireCommandParse const frost = ParseHireCommand("frost mage", 40, true);
@@ -230,7 +268,9 @@ int main()
         CHECK(prot.specTab == -1 && prot.specIndex == -1);   // role-driven, as TortoiseBots leaves it
 
         HireCommandParse const protByName = ParseHireCommand("human female protection warrior", 40, true);
-        CHECK(protByName.ok && protByName.race == 1 && protByName.gender == 1);
+        CHECK(protByName.ok && protByName.race == 1 && protByName.gender == 1 && protByName.genderGiven);
+        HireCommandParse const male = ParseHireCommand("human male protection warrior", 40, true);
+        CHECK(male.ok && male.race == 1 && male.gender == 0 && male.genderGiven);
         CHECK(protByName.role == kHireRoleTank && protByName.specTab == 2);
 
         HireCommandParse const bear = ParseHireCommand("druid bear", 40, true);
@@ -278,6 +318,32 @@ int main()
         // Shaman tank is the one class with four recruiter rows.
         HireCommandParse const resto = ParseHireCommand("shaman resto", 40, true);
         CHECK(resto.ok && resto.role == kHireRoleHealer && resto.specTab == 2 && resto.specIndex == 0);
+    }
+
+    // 5b. Forever races only: the stock races 1-8 plus Skyborne (95 Alliance / 96 Horde). `skyborne` is
+    // faction-neutral in the parse and resolves from the hirer's team; goblin/bloodelf/draenei and ids 9-11
+    // do not exist on Forever.
+    {
+        for (uint8_t race = 1; race <= 8; ++race)
+            CHECK(ParseRaceWord(std::to_string(race)) == race);
+        CHECK(ParseRaceWord("human") == 1 && ParseRaceWord("night") == 4 && ParseRaceWord("scourge") == 5 &&
+            ParseRaceWord("troll") == 8);
+        CHECK(ParseRaceWord("skyborne") == kHireRaceSkyborne);
+        CHECK(ResolveHireRace(kHireRaceSkyborne, true) == 95);
+        CHECK(ResolveHireRace(kHireRaceSkyborne, false) == 96);
+        CHECK(ResolveHireRace(95, false) == 95 && ResolveHireRace(96, true) == 96);
+        CHECK(ResolveHireRace(5, true) == 5);
+        CHECK(ParseRaceWord("95") == 95 && ParseRaceWord("96") == 96);
+        CHECK(ParseRaceWord("goblin") == 0 && ParseRaceWord("bloodelf") == 0 && ParseRaceWord("draenei") == 0);
+        CHECK(ParseRaceWord("9") == 0 && ParseRaceWord("10") == 0 && ParseRaceWord("11") == 0);
+        HireCommandParse const sky = ParseHireCommand("mage skyborne female frost", 60, false);
+        CHECK(sky.ok && sky.race == kHireRaceSkyborne && sky.gender == 1 && sky.genderGiven);
+        CHECK(ParseHireCommand("mage 95", 60, false).race == 95);
+        CHECK(ParseHireCommand("mage 96", 60, false).race == 96);
+        // 95/96 are race ids even though a bare number >= 12 is otherwise a level.
+        HireCommandParse const ninetySix = ParseHireCommand("mage 96", 60, false);
+        CHECK(ninetySix.ok && ninetySix.requestedLevel == 0);
+        CHECK(!ParseHireCommand("mage 9", 60, false).race);
     }
 
     // 6. The gear builder's spec words: the weight scales are named beast/marks/surv, feraldps/feraltank, ...

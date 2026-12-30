@@ -5,6 +5,8 @@
 // stores, the watchdog reads them.
 #pragma once
 
+#include <cstdio>
+#include <cmath>
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
@@ -30,7 +32,9 @@ inline bool Recording()
     return g_record.load(std::memory_order_relaxed);
 }
 
-// One point in the module's work: whose step, where and what it was doing.
+// One point in the module's work: whose step, where and what it was doing. queue is the
+// engine action queue size when known (-1 unknown); checks is the number of trigger checks
+// run in the current engine trigger pass when known (-1 unknown).
 struct Mark
 {
     std::uint32_t guid = 0;
@@ -39,9 +43,13 @@ struct Mark
     char phase[kPhaseLen] = {};
     char step[kStepLen] = {};
     char detail[kDetailLen] = {};
+    std::int32_t queue = -1;
+    std::int32_t checks = -1;
 
     bool Empty() const { return bot[0] == 0 && phase[0] == 0 && step[0] == 0; }
 };
+
+inline constexpr Mark kBotMgrMark{0, 0, {}, "pass", "botmgr", {}, -1, -1};
 
 // Copy `text` into `out` (NUL terminated, truncated): whitespace and '=' become '_' so a line stays
 // `key=value` in every field whatever name the engine hands in ("reach melee").
@@ -254,8 +262,9 @@ struct SlowStepTracker
     }
 };
 
-// The pathing calls of the completed module passes: how many nested scopes opened in one pass, and the
-// pass that held the world thread longest. Plain integers and a copied mark, no allocation.
+// The pathing calls of the completed module passes: how many nested scopes opened in one pass, the pass
+// that held the world thread longest, and the longest-running piece of work inside it. Plain integers
+// and a copied mark, no allocation.
 struct WindowCounters
 {
     // The pass in progress.
@@ -266,11 +275,17 @@ struct WindowCounters
     std::uint32_t maxTravel = 0;
     std::uint32_t worstMs = 0;
     Mark worst;
+    // The longest single stretch of work in the pass running now: `worst=` names it when this pass is
+    // the window's slowest, instead of the mark the pass happened to end in.
+    std::uint32_t slowStepMs = 0;
+    Mark slowStep;
 
     void BeginPass()
     {
         paths = 0;
         travel = 0;
+        slowStepMs = 0;
+        slowStep = Mark();
     }
 
     void CountStep(char const* step)
@@ -281,18 +296,45 @@ struct WindowCounters
             ++travel;
     }
 
-    void EndPass(std::uint32_t elapsedMs, Mark const& endMark)
+    void NoteStep(std::uint32_t ms, Mark const& mark)
+    {
+        if (mark.Empty())
+            return;
+        if (ms > slowStepMs)
+        {
+            slowStepMs = ms;
+            slowStep = mark;
+        }
+        else if (slowStep.Empty())
+            slowStep = mark;   // every piece took under a millisecond: still name one
+    }
+
+    void EndPass(std::uint32_t elapsedMs)
     {
         maxPaths = std::max(maxPaths, paths);
         maxTravel = std::max(maxTravel, travel);
         if (elapsedMs > worstMs)
         {
             worstMs = elapsedMs;
-            worst = endMark;
+            worst = slowStep;
         }
     }
 
-    void Reset() { *this = WindowCounters(); }
+    // A window flush can fall in the middle of a pass (the 30 s BOTPERF line is written from inside it).
+    // Then the pass still owes its counters to the next window: keep the in-pass fields and clear only
+    // what the window had collected.
+    void Reset()
+    {
+        std::uint32_t const keepPaths = paths;
+        std::uint32_t const keepTravel = travel;
+        std::uint32_t const keepSlowMs = slowStepMs;
+        Mark const keepSlow = slowStep;
+        *this = WindowCounters();
+        paths = keepPaths;
+        travel = keepTravel;
+        slowStepMs = keepSlowMs;
+        slowStep = keepSlow;
+    }
 };
 
 // `<phase>/<step>/<detail>:<ms>` for the BOTPERF `worst=` field; `-` before the first pass ends.
@@ -438,10 +480,12 @@ inline Mark TotalMark(Mark const& mark)
     total.phase[0] = 0;
     CopyField(total.step, kStepLen, "total");
     total.detail[0] = 0;
+    total.queue = -1;
+    total.checks = -1;
     return total;
 }
 
-// One log line: `TortoiseBots: BOTSLOW ms=<n> bot=<name> guid=<n> map=<n> phase=<p> step=<s> detail=<d>`.
+// One log line: `TortoiseBots: BOTSLOW ms=<n> bot=<name> guid=<n> map=<n> phase=<p> step=<s> detail=<d> queue=<q> checks=<c>`.
 // BOTHANG uses the same shape with the pass's elapsed time. A field the mark did not fill reads `-`; the map
 // reads `-` until the bot's character is known, because 0 is Eastern Kingdoms and not an absent map.
 inline std::string Line(char const* tag, Mark const& mark, std::uint32_t ms)
@@ -462,7 +506,70 @@ inline std::string Line(char const* tag, Mark const& mark, std::uint32_t ms)
     out += mark.step[0] ? mark.step : "-";
     out += " detail=";
     out += mark.detail[0] ? mark.detail : "-";
+    out += " queue=";
+    out += mark.queue >= 0 ? std::to_string(mark.queue) : "-";
+    out += " checks=";
+    out += mark.checks >= 0 ? std::to_string(mark.checks) : "-";
     return out;
+}
+
+// One path search of a bot over kSlowPathMs writes a BOTSLOW line of its own while AiPlayerbot.PerfSlowStepMs is
+// on: where from, where to and what the core answered, which the step line cannot say.
+constexpr std::uint32_t kSlowPathMs = 100;
+
+// At most kLines such lines in any minute.
+struct SlowPathRule
+{
+    static constexpr std::size_t kLines = 10;
+    static constexpr std::int64_t kWindowMs = 60000;
+
+    std::int64_t stampsMs[kLines] = {};
+    std::size_t next = 0;
+    std::size_t count = 0;
+
+    bool ShouldLog(std::uint32_t ms, std::int64_t nowMs)
+    {
+        if (ms <= kSlowPathMs)
+            return false;
+        if (count == kLines && nowMs - stampsMs[next] < kWindowMs)
+            return false;
+        stampsMs[next] = nowMs;
+        next = (next + 1) % kLines;
+        if (count < kLines)
+            ++count;
+        return true;
+    }
+};
+
+// The core's PathType bits, the worst first.
+inline char const* PathResultName(std::uint32_t type)
+{
+    if (type & 0x08)
+        return "not-found";
+    if (type & 0x10)
+        return "not-using-path";
+    if (type & 0x04)
+        return "incomplete";
+    if (type & 0x20)
+        return "cut-off";
+    if (type & 0x02)
+        return "shortcut";
+    return (type & 0x01) ? "complete" : "none";
+}
+
+// The BOTSLOW line of one search: the mark's fields, then from, to, the straight distance and the result. A search
+// outside the bot pass has no mark: its bot reads `-`, its map is still written.
+inline std::string PathLine(Mark mark, std::uint32_t mapId, float const (&from)[3], float const (&to)[3],
+    std::uint32_t type, std::uint32_t ms)
+{
+    if (!mark.bot[0])
+        CopyField(mark.bot, kBotLen, "-");
+    mark.mapId = mapId;
+    float const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
+    char tail[192];
+    std::snprintf(tail, sizeof(tail), " from=%.1f,%.1f,%.1f to=%.1f,%.1f,%.1f dist=%.1f result=%s",
+        from[0], from[1], from[2], to[0], to[1], to[2], std::sqrt(dx * dx + dy * dy + dz * dz), PathResultName(type));
+    return Line("BOTSLOW", mark, ms) + tail;
 }
 } // namespace perfguard
 } // namespace TortoiseBots

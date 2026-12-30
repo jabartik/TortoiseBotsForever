@@ -94,6 +94,7 @@ int main()
         Login(42, 1000);
         fakeworld::nowMs = 2000;
         NoteAddonSeen(42, 0);
+        CHECK(HasSeenAddon(players.at(42).GetGUID()));
         size_t const before = Executions();
         fakeworld::nowMs = 20000;
         Tick(20000);
@@ -101,6 +102,7 @@ int main()
         CHECK(Executions() == before + 1);
         CHECK(LastStatementMentions("42"));
         CHECK(fakeworld::storedFlags.count(42) == 1);
+        CHECK(HasSeenAddon(players.at(42).GetGUID()));
         Tick(21000);
         CHECK(Executions() == before + 1);
         CHECK(fakeworld::sent.empty());
@@ -207,6 +209,23 @@ int main()
         CHECK(fakeworld::sent.size() == 5);
         CHECK(Executions() == before + 1);
         CHECK(fakeworld::storedFlags.count(51) == 1);
+    }
+
+    // Fallback remembers TBM with hints off, across logout, and only for the character that sent it.
+    {
+        sConfigMgr->bools["TortoiseBots.Player.AddonHint"] = false;
+        LoadConfig();
+        AddPlayer(52, SEC_PLAYER);
+        AddPlayer(53, SEC_PLAYER);
+        CHECK(!HasSeenAddon(players.at(52).GetGUID()));
+        CHECK(!HasSeenAddon(players.at(46).GetGUID()));
+        size_t const before = Executions();
+        NoteAddonSeen(52, 0);
+        Forget(players.at(52).GetGUID());
+        Tick(110000);
+        CHECK(HasSeenAddon(players.at(52).GetGUID()));
+        CHECK(!HasSeenAddon(players.at(53).GetGUID()));
+        CHECK(Executions() == before);
     }
 
     if (failures)

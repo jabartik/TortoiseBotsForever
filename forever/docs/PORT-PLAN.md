@@ -10,7 +10,7 @@ Read `SPIKE.md` first. This file says how the rest of the module gets onto Forev
    behaviour we port, not a second target of this one. The Turtle build and the both-core copy of TB's code were
    removed from this tree: the module compiles against ForeverCore alone.
 3. The core pin (`forever/PINNED_CORE`) moves on purpose, in its own commit, with the gates re-run. The item data is
-   the core's `ItemTemplate` store, loaded once (`LoadItemTemplates`, `World.cpp:1625`); a moved pin must re-check that
+   the core's `ItemTemplate` store, loaded once (`LoadItemTemplates`, `World.cpp:1711`); a moved pin must re-check that
    the store is still loaded there and still not reloaded.
    The spell rank chains (`forever/src/host/TbSpellChains.*`) are built once from the same hook, after
    `TortoiseBots::spells::MarkStoreReady()`; until that flag is set the chain table answers "no chain" without reading
@@ -19,7 +19,7 @@ Read `SPIKE.md` first. This file says how the rest of the module gets onto Forev
    `classic_spell_cost` rows (`host/TbSpellHelpers.h`). The core has no spell reload either at the pin:
    `LoadSpellInfoStore` and every pass that edits the `SpellInfo` objects (`LoadSpellInfoCorrections`,
    `LoadClassicSpellInfo`, `LoadSpellInfoCustomAttributes`) are called once from `World::SetInitialWorldSettings`
-   (`World.cpp:1487-1517`), and no `.reload` handler calls them again (`scripts/Commands/cs_reload.cpp` reloads
+   (`World.cpp:1554-1585`), and no `.reload` handler calls them again (`scripts/Commands/cs_reload.cpp` reloads
    `spell_required`, `spell_area`, `spell_proc` and the other side tables, never the store). A moved pin must re-check
    both halves of that: the store loaded before the hook, and no runtime path that rebuilds a `SpellInfo`.
    Re-checked at 25fc7ca (the move from 6517af05, 2026-11-19; none of the core files this rule cites changed:
@@ -28,7 +28,7 @@ Read `SPIKE.md` first. This file says how the rest of the module gets onto Forev
    (the hook, `ScriptMgr.cpp:1549`); inside it `World.cpp:1487` `LoadSpellInfoStore`, `:1474` serverside spells, `:1477`
    `LoadSpellInfoCorrections`, `:1480-1485` `LoadClassicSpellInfo` / `TwinChannels` / `SpellEffects` / `SpellValues` /
    `SpellCosts` / `ForeverVanillaAoe` (all edit `SpellInfo`, once), `:1491` `LoadSpellInfoCustomAttributes`, `:1494-1500`
-   diminishing, immunities, target caps; `:1608` `LoadItemTemplates` (definition `ObjectMgr.cpp:3649`, the only writer of
+   diminishing, immunities, target caps; `:1608` `LoadItemTemplates` (definition `ObjectMgr.cpp:3654`, the only writer of
    `_itemTemplateStore` besides `LoadClassicItemDurability`, `World.cpp:1631`, which only edits entries). A grep of `src/server` for every one of those loaders finds no caller outside
    `World.cpp`; `cs_reload.cpp` (`:812-884`) reloads only the side tables, and `.reload all item` (`:328`) reloads page
    texts and random bonus lists. `Main.cpp` calls `OnWorldInitialized` once, only after the world settings succeed.
@@ -38,7 +38,7 @@ Read `SPIKE.md` first. This file says how the rest of the module gets onto Forev
    `:1491` `LoadSpellInfoCorrections`, `:1494-1499` `LoadClassicSpellInfo` / `TwinChannels` / `SpellEffects` /
    `SpellValues` / `SpellCosts` / `ForeverVanillaAoe`, `:1505` `LoadSpellInfoCustomAttributes`, `:1508-1514`
    diminishing, immunities, target caps; `:1622` `LoadItemTemplates`, `:1628` `LoadClassicItemDurability`.
-   `Main.cpp:369/372`, `ObjectMgr.cpp:3649`, `SpellMgr.cpp` and `cs_reload.cpp` are unchanged. The new
+   `Main.cpp:369/372`, `ObjectMgr.cpp:3654`, `SpellMgr.cpp` and `cs_reload.cpp` are unchanged. The new
    `ScriptMgr::OnAfterReload` (`ChatCommand.cpp:326`) lets a module react to a successful `.reload`; it calls no loader
    and no `.reload` handler gained one, so neither store is rebuilt at runtime.
    Re-checked at d3358c21dc (0.1.39, 2026-11-21; `World.cpp`, `ObjectMgr.cpp` and `SpellMgr.cpp` are in the diff, `Main.cpp`
@@ -46,7 +46,7 @@ Read `SPIKE.md` first. This file says how the rest of the module gets onto Forev
    `LoadSpellInfoCorrections`, `:1496` the new `LoadClassicCreatureSpellTwins` (edits `SpellInfo`, once) before
    `LoadClassicSpellInfo` .. `:1502` `ForeverVanillaAoe`, `:1508` `LoadSpellInfoCustomAttributes`, `:1517` target caps;
    `:1625` `LoadItemTemplates`, `:1631` `LoadClassicItemDurability`, `:1634` the new `LoadClassicItemDamage` (fills the
-   classic damage rows `ItemTemplate::GetDPS`/`GetDamage` now read first, `ObjectMgr.cpp:3822`), `:1649` the new
+   classic damage rows `ItemTemplate::GetDPS`/`GetDamage` now read first, `ObjectMgr.cpp:3828`), `:1649` the new
    `LoadClassicVersusBonus`. Each new loader has `World.cpp` as its only caller, all run before `OnWorldInitialized`.
    The pin move added nothing that reloads either store. `forever/tools/check_core_cites.py` lists the `File.ext:LINE`
    cites in `forever/` that point into a core file a pin move changed and where the cited line went: run it with
@@ -55,6 +55,39 @@ Read `SPIKE.md` first. This file says how the rest of the module gets onto Forev
    touches no file under `src/server`, `src/common` or `sql/base`; the only additions are `src/modules/PlayerbotV2/**`, which is
    built only with `BUILD_PLAYERBOT_V2=1`, and this module's CMakeLists.txt refuses that). Every cite and every loader line
    above stands as at d3358c21dc.
+   Re-checked at 23275285f8 (0.1.41.2, 2026-12-05; `SpellInfo.cpp`, `SpellMgr.cpp` and `World.cpp` are the only files of
+   the set in the diff fed11fd515..23275285f8; `Main.cpp`, `ObjectMgr.cpp` and `cs_reload.cpp` are unchanged):
+   `Main.cpp:369` `SetInitialWorldSettings()`, `:372` `OnWorldInitialized()` (`ScriptMgr.cpp:1606`); inside it
+   `World.cpp:1515` `LoadSpellInfoStore`, `:1518` serverside spells, `:1521` `LoadSpellInfoCorrections`, and the classic
+   spell passes `:1524-1531` (`LoadClassicCreatureSpellTwins`, `LoadClassicSpellInfo`, `LoadClassicTwinChannels`,
+   `LoadClassicSpellEffects`, `LoadClassicSpellValues`, `LoadClassicSpellCosts`, the new `LoadForeverSpellApShares`,
+   `LoadForeverVanillaAoe`), `:1537` `LoadSpellInfoCustomAttributes`, `:1540-1546` diminishing, immunities and target caps;
+   `:1654` `LoadItemTemplates`, `:1660` `LoadClassicItemDurability`, `:1663` `LoadClassicItemDamage`, `:1678`
+   `LoadClassicVersusBonus`. `LoadForeverSpellApShares` fills `BonusCoefficientFromAP` on existing `SpellInfo` rows from
+   `forever_spell_ap_share` and has `World.cpp` as its only caller; no `.reload` handler gained a loader, so neither store
+   is rebuilt at runtime.
+   Re-checked at 982d177914 (0.1.43, 2026-12-18; `World.cpp`, `Main.cpp`, `ObjectMgr.cpp`, `SpellInfo.cpp` and `SpellMgr.cpp`
+   are in the diff 23275285f8..982d177914, `cs_reload.cpp` is not): `Main.cpp:374` `SetInitialWorldSettings()`, `:377`
+   `OnWorldInitialized()` (`ScriptMgr.cpp:1606`); inside it `World.cpp:1554` `LoadSpellInfoStore`, `:1557` serverside
+   spells, `:1560` `LoadSpellInfoCorrections`, the classic spell passes `:1563-1570` (`LoadClassicCreatureSpellTwins`,
+   `LoadClassicSpellInfo`, `LoadClassicTwinChannels`, `LoadClassicSpellEffects`, `LoadClassicSpellValues`,
+   `LoadClassicSpellCosts`, `LoadForeverSpellApShares`, `LoadForeverVanillaAoe`), `:1576` `LoadSpellInfoCustomAttributes`,
+   `:1579-1585` diminishing, immunities and target caps; `:1694` `LoadItemTemplates` (definition `ObjectMgr.cpp:3682`),
+   `:1700` `LoadClassicItemDurability`, `:1703` `LoadClassicItemDamage`, `:1706` `LoadClassicCrateBundles`, `:1718`
+   `LoadClassicVersusBonus`. The `LoadClassicCrateBundles` pass and the others keep `World.cpp` as their only caller; no
+   `.reload` handler calls a store loader, so neither store is rebuilt at runtime.
+   Re-checked at a7675fb9b7 (0.1.44, 2026-12-23; `Main.cpp`, `ObjectMgr.cpp` and `SpellMgr.cpp` are in the diff
+   f065b0df79..a7675fb9b7, `World.cpp`, `SpellInfo.cpp` and `cs_reload.cpp` are not): `Main.cpp:379`
+   `SetInitialWorldSettings()`, `:382` `OnWorldInitialized()`; `SpellMgr.cpp` only adds rows to
+   `LoadSpellInfoCorrections`, `ObjectMgr.cpp` only new columns and a durability rule inside loaders that already ran
+   there (`LoadItemTemplates`, definition `ObjectMgr.cpp:3682`). Every `World.cpp` line above stands.
+   Re-checked at d4a7d78362 (0.1.45, 2026-12-29; every file of the set but `cs_reload.cpp` is in the diff
+   a7675fb9b7..d4a7d78362): `Main.cpp:390` `SetInitialWorldSettings()`, `:393` `OnWorldInitialized()`; inside it
+   `World.cpp:1567` `LoadSpellInfoStore`, `:1570` serverside spells, `:1573` `LoadSpellInfoCorrections`, the classic spell
+   passes `:1576-1584` (the last one, `LoadForeverVanillaConeOfCold`, is new), `:1590` `LoadSpellInfoCustomAttributes`,
+   `:1593-1599` diminishing, immunities and target caps; `:1711` `LoadItemTemplates` (definition `ObjectMgr.cpp:3713`),
+   `:1717` `LoadClassicItemDurability`, `:1720` `LoadClassicItemDamage`, `:1723` `LoadClassicCrateBundles`, `:1735`
+   `LoadClassicVersusBonus`. No `.reload` handler changed, so neither store is rebuilt at runtime.
 4. Game data is not ported blindly. Spell ids, talents, races, zones, travel nodes and boss data are re-derived from
    ForeverCore's DB2 and world database, feature by feature.
 

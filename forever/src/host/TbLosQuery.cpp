@@ -2,6 +2,7 @@
 // (argument forms, refusal codes, rate bucket, access rule) are core-free in host/TbLosQueryPure.h and tested by
 // forever/tools/test_los_query.cpp; this file reads the world and sends the one line.
 #include "host/TbLosQuery.h"
+#include "host/TbEngineBrain.h"
 #include "host/TbH3.h"
 #include "host/TbLosQueryPure.h"
 
@@ -33,6 +34,7 @@ public:
     tortoisebots_los_player() : PlayerScript("tortoisebots_los_player") { }
 
     bool OnCommand(Player* player, std::string_view command) override
+    try
     {
         if (!player || !player->GetSession() || player->GetSession()->GetSecurity() >= SEC_GAMEMASTER)
             return false;
@@ -46,6 +48,11 @@ public:
         // option-OFF build's engine-not-built). Returning its result would let ParseCommands fall through and say the line
         // as chat after that answer.
         HandleLos(&handler, args);
+        return true;
+    }
+    catch (std::exception const& e)
+    {
+        engine::NoteDroppedOrder(player, command, e.what());
         return true;
     }
 };
@@ -201,7 +208,7 @@ void FillAccess(Resolved& resolved, ChatHandler* handler, Player* sender)
 // dimensions, and for a creature visible to that unit. CanSeeOrDetect is the core's own seer check (ForeverCore
 // src/server/game/Entities/Object/Object.cpp: 857): phase (CanNeverSee), stealth and invisibility (CanDetect), private
 // objects and spawn tracking. A pet, totem, guardian or charm of any player (a host bot included) is a player's position
-// by proxy and is refused outright (IsControlledByPlayer, Unit.h:1253).
+// by proxy and is refused outright (IsControlledByPlayer, Unit.h:1275).
 void FillLimitedAccess(Resolved& other, Resolved const& own)
 {
     if (!own.unit || !other.state.found)

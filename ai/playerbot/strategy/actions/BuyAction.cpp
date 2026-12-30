@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbPoolBags.h"
 #include "playerbot/PerformanceMonitor.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbFeedback.h"
@@ -10,6 +11,8 @@
 #include "playerbot/strategy/values/ItemCountValue.h"
 #include "playerbot/strategy/values/BudgetValues.h"
 #include "../../policy/gear/VendorWeaponUpgradePolicy.h"
+#include "../../policy/gear/VendorGearUpgradePolicy.h"
+#include "Item.h"
 #include "../../policy/gear/VendorBuyPolicy.h"
 #include "../../policy/gear/SpecWeaponPolicy.h"
 #include "runtime/policy/provision/AmmoCheatPolicy.h"
@@ -105,6 +108,21 @@ bool BuyAction::Execute(Event& event)
                 return VendorBuyRanksFirst(vendorScores[i->item], pi->GetBaseItemLevel(), vendorScores[j->item], pj->GetBaseItemLevel());
             });
 
+            bool const poolGearBuyer = !isAltBot && !ai->HasActivePlayerMaster() && !ai->HasRealPlayerMaster() &&
+                sRandomBotFacade.IsRandomBot(bot) && !TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
+            bool boughtGear = false;
+            Player* const gearBot = bot;
+            auto weakGearSlot = [gearBot](uint8 slot)
+            {
+                if (slot == EQUIPMENT_SLOT_BODY || slot == EQUIPMENT_SLOT_TABARD)
+                    return false;
+                Item* worn = gearBot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+                ItemTemplate const* wornProto = worn ? worn->GetTemplate() : nullptr;
+                return ai::VendorGearSlotWantsUpgrade(wornProto != nullptr,
+                    wornProto ? wornProto->GetQuality() : 0,
+                    wornProto ? wornProto->GetBaseItemLevel() : 0, gearBot->GetLevel());
+            };
+
             for (auto& tItem : m_items_sorted)
             {
                 if (!(tItem && tbhost::town::CheckVendorItemAllowed(bot, pCreature, *tItem)))
@@ -122,6 +140,41 @@ bool BuyAction::Execute(Event& event)
                 // trainer purse.
                 bool const canFlipAH = ai::VendorBuyAllowsAhFlip(ai->HasCheat(BotCheatMask::item)) &&
                     ItemUsageValue::IsWorthBuyingFromVendorToResellAtAH(proto, tItem->maxcount > 0);
+
+                // Pool-bot gear pass (issue #1284): an empty or clearly outdated
+                // grey/white slot is filled with the best vendor piece the bot
+                // can use now, inside its gear budget and the buyer-style item
+                // level cap. The cost is paid from the bot's own purse.
+                if (!boughtGear && poolGearBuyer &&
+                    ai::IsVendorGearUpgradeCandidate(proto->GetClass(), proto->GetSubClass()) &&
+                    !ai->HasItemInInventory(proto->GetId()) &&
+                    ai::VendorGearItemLevelAllowed(proto->GetBaseItemLevel(), bot->GetLevel(),
+                        sPlayerbotAIConfig.ahMarketBuyMaxItemLevelAboveLevel,
+                        sPlayerbotAIConfig.randomGearMaxLevel))
+                {
+                    uint8 const slot = ItemUsageValue::GetPreferredEquipSlot(bot, nullptr, proto, ai);
+                    if (slot != NULL_SLOT && weakGearSlot(slot) &&
+                        (proto->GetClass() != ITEM_CLASS_ARMOR ||
+                            sRandomItemMgr.ShouldEquipArmorForSpec(bot->GetClass(), buySpecId, proto)))
+                    {
+                        ItemQualifier gearQualifier(proto->GetId());
+                        if (ItemUsageValue::QueryItemUsageForEquip(gearQualifier, bot, ai) == ItemUsage::ITEM_USAGE_EQUIP)
+                        {
+                            RESET_AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::gear);
+                            uint32 const gearBudget = AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::gear);
+                            if (ai::VendorGearUpgradeAffordable(price, bot->GetMoney(), gearBudget) &&
+                                BuyItem(requester, pCreature, tItems, vendorguid, proto, bought, ItemUsage::ITEM_USAGE_EQUIP))
+                            {
+                                result = true;
+                                boughtGear = true;
+                                RESET_AI_VALUE2(ItemUsage, "item usage", tItem->item);
+                                RESET_AI_VALUE2(std::list<Item*>, "inventory items", ChatHelper::formatItem(proto));
+                                RESET_AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::gear);
+                                ai->DoSpecificAction("equip upgrades", event, true);
+                            }
+                        }
+                    }
+                }
 
                 // Pool-bot weapon/shield upgrade pass: runs before the usage loop so
                 // NONE-classified vendor stock is reached too. A vendor weapon or
@@ -341,11 +394,14 @@ bool BuyAction::BuyItem(Player* requester, Creature* vendor, VendorItemData cons
                 bot->SetMoney(10000000);
             }
 
-            tbhost::town::BuyItemFromVendorSlot(bot, vendor, slot, itemId, 1);
+            std::string why;
+            tbhost::town::BuyItemFromVendorSlot(bot, vendor, slot, itemId, 1, &why);
             if (ai->HasCheat(BotCheatMask::gold))
             {
                 bot->SetMoney(botMoney);
             }
+            if (why == "kit-money")
+                ai->TellError(requester, TortoiseBots::hiretrade::kHireMoneyRefusal);
 
             if (oldCount < AI_VALUE2(uint32, "item count", proto->GetDefaultLocaleName())) //BuyItem Always returns false (unless unique) so we have to check the item counts.
             {
@@ -437,6 +493,11 @@ bool BuyBackAction::Execute(Event& event)
         uint32 price = (bot)->m_activePlayerData->BuybackPrice[slot - BUYBACK_SLOT_START];
         if (bot->GetMoney() < price)
             continue;
+        if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot, price))
+        {
+            ai->TellError(requester, TortoiseBots::hiretrade::kHireMoneyRefusal);
+            continue;
+        }
 
         tbhost::town::BuyBackItem(bot, vendorguid, slot);
         if (bot->GetItemFromBuyBackSlot(slot) == nullptr)

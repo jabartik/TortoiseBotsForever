@@ -278,28 +278,37 @@ struct PlanEntry
     std::size_t unsupported = 0;
 };
 
-inline std::string RunListLine(std::vector<PlanEntry> const& plans)
+inline constexpr std::size_t kRunListMaxBytes = 4000;
+
+struct RunListReply
 {
-    if (plans.empty())
-        return "Dungeon plans: none loaded";
-    std::string line = "Dungeon plans: ";
-    bool first = true;
+    std::string text;
+    std::size_t count = 0;
+    bool useSystemChat = false;
+};
+
+inline RunListReply BuildRunList(std::vector<PlanEntry> const& plans)
+{
+    RunListReply reply{ "Dungeon plans: " };
     for (PlanEntry const& plan : plans)
     {
-        if (!first)
-            line += ", ";
-        first = false;
-        line += plan.name + " (map " + std::to_string(plan.map) + ", " + std::to_string(plan.steps) + " steps";
+        std::string entry = reply.count == 0 ? "" : ", ";
+        entry += plan.name + " (map " + std::to_string(plan.map) + ", " + std::to_string(plan.steps) + " steps";
         if (plan.unsupported > 0)
-            line += ", " + std::to_string(plan.unsupported) + " not supported yet";
-        line += ")";
+            entry += ", " + std::to_string(plan.unsupported) + " not supported yet";
+        entry += ')';
+        if (entry.size() > kRunListMaxBytes - reply.text.size())
+            break;
+        reply.text += entry;
+        ++reply.count;
     }
-    return line;
+    if (reply.count == 0)
+        reply.text += "none loaded";
+    reply.useSystemChat = reply.count < plans.size() || reply.text.size() > addon::pure::kMaxLineBytes;
+    return reply;
 }
 
-// TBM:RAID_LAYOUT|<bots>|<tanks>|<tankHealers>|<raidHealers>|<groups> (TB's
-// raid-bind shape). TBF keeps no raid bind and no roles, so everything but
-// the bot count reads "-".
+// TBM:RAID_LAYOUT|<bots>|<tanks>|<tankHealers>|<raidHealers>|<groups>.
 inline std::string RaidLayoutLine(std::string_view bots, std::string_view tanks, std::string_view tankHealers,
     std::string_view raidHealers, std::string_view groups)
 {

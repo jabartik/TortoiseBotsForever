@@ -108,6 +108,17 @@ namespace ai
         return best ? HealthstoneItem(*best, improved1, improved2) : 0;
     }
 
+    // The Create Healthstone rank to cast for a trader: the best the bot knows whose item the trader can use.
+    template <typename HasSpell>
+    inline uint32_t PickHealthstoneSpell(HasSpell hasSpell, uint32_t traderLevel)
+    {
+        uint32_t best = 0;
+        for (uint32_t i = 0; i < kHealthstoneRankCount; ++i)
+            if (kHealthstoneRanks[i].traderLevel <= traderLevel && hasSpell(kHealthstoneRanks[i].spellId))
+                best = kHealthstoneRanks[i].spellId;
+        return best;
+    }
+
     // Trader-side healthstone check: any rank or variant counts.
     inline bool IsHealthstoneItem(uint32_t itemId)
     {

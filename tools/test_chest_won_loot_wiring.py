@@ -49,6 +49,10 @@ class ChestWonLootWiringTest(unittest.TestCase):
         self.assertIn("ai::AllowActivatedChestLoot(go->GetGoType() == GAMEOBJECT_TYPE_CHEST,", do_loot)
         self.assertIn("go->getLootState() == GO_ACTIVATED, LootObject::HoldsWonLoot(bot, go)", do_loot)
 
+    def test_won_loot_fetch_mark_uses_the_pending_window(self):
+        for name in ("NoteWonLootFetch", "HasWonLootFetch", "TakeWonLootFetch"):
+            self.assertIn("WonLootFetchMarkFresh", body(STACK, name + "(ObjectGuid guid)"))
+
     def test_the_won_loot_read_is_the_corpse_rule_on_the_object_loot(self):
         holds = body(STACK, "bool LootObject::HoldsWonLoot(", "\n}\n")
         self.assertIn("go->GetLootForPlayer(bot)", holds)
@@ -80,6 +84,36 @@ class ChestWonLootWiringTest(unittest.TestCase):
         self.assertIn("ai::AllowReopenOrderedChest(", reopen)
         rule = body(POLICY, "inline bool AllowReopenOrderedChest(")
         self.assertIn("return isChest && activated && playerOrder && lootLeftForBot && !anotherLooter;", rule)
+
+    def test_player_led_dungeon_leaves_the_gunpowder_crate(self):
+        refresh = body(STACK, "void LootObject::Refresh(")
+        self.assertRegex(refresh, r"IsPlayerLedDungeonLoot\(bot\) && HasDungeonObjectItem\(go\)\)\s+this->guid.Clear\(\);")
+        check = body(STACK, "static bool HasDungeonObjectItem(")
+        for token in ("LOCK_KEY_ITEM", "ITEM_SPELLTRIGGER_ON_USE", "TARGET_FLAG_GAMEOBJECT", "GetExplicitTargetMask()"):
+            self.assertIn(token, check)
+
+    def test_order_can_still_loot_the_crate(self):
+        refresh = body(STACK, "void LootObject::Refresh(")
+        self.assertRegex(refresh, r"if \([^\n]*&& !playerOrder[^\n]*\n\s+IsPlayerLedDungeonLoot\(bot\)")
+        queue = body(STACK, "std::vector<LootObject> LootObjectStack::OrderByDistance(")
+        self.assertIn("LootObject lootObject(bot, guid, i->playerOrder);", queue)
+
+    def test_normal_chest_keeps_its_existing_checks(self):
+        refresh = body(STACK, "void LootObject::Refresh(")
+        self.assertIn("HasDungeonObjectItem(go)", refresh)
+        self.assertLess(refresh.index("IsCommonWorldProp("), refresh.index("HasDungeonObjectItem("))
+        common = body(STACK, "static bool IsCommonWorldProp(")
+        self.assertIn("ItemUsageValue::IsNeededForQuest(bot, itemId)", common)
+        check = body(STACK, "static bool HasDungeonObjectItem(")
+        self.assertIn("byEntry.try_emplace(go->GetEntry(), false)", check)
+        self.assertIn("return cached->second;", check)
+
+    def test_bot_led_run_bypasses_the_crate_check(self):
+        self.assertIn("static bool IsPlayerLedDungeonLoot(", STACK)
+        scope = body(STACK, "static bool IsPlayerLedDungeonLoot(")
+        self.assertIn("!map->IsDungeon() || map->IsRaid()", scope)
+        self.assertIn("!leader->GetSession()->IsBot()", scope)
+        self.assertIn("BotLedRunLeadOfParty(bot).IsEmpty()", scope)
 
 
 if __name__ == "__main__":

@@ -7,10 +7,11 @@
 
 // Pure decision rules for healer downranking: pick the cheapest known rank of
 // a direct heal whose estimated amount covers the target's still-missing
-// health (missing minus heals already incoming from other healers), plus a
-// safety margin. No core includes: callers in strategy/values translate game
-// state into these plain inputs, so the rules stay testable in
-// tools/test_heal_downrank_policy.cpp without the server.
+// health (missing minus heals already incoming from other healers, plus the
+// damage expected during the cast time), plus a safety margin. No core
+// includes: callers in strategy/values translate game state into these plain
+// inputs, so the rules stay testable in tools/test_heal_downrank_policy.cpp
+// without the server.
 //
 // Why this shape (owner-confirmed 1.12 behaviour): a vanilla healer matches
 // the spell to the wound - a small loss gets a low rank, a big loss the top
@@ -63,6 +64,7 @@ namespace ai
         std::uint8_t lowHealth;       // kept for callers; emergency reads criticalHealth only
         std::uint8_t criticalHealth;  // spike line: top rank regardless
         std::uint8_t incomingDamage;  // one swing per attacker in reach, as % of max health; 0 = unknown
+        std::uint32_t expectedDamageDuringCast = 0; // HP the tank is expected to lose before this cast lands; 0 = unknown
     };
 
     // Implicit-target ids the downrank gate accepts, mirroring the core's
@@ -113,29 +115,59 @@ namespace ai
 
     inline std::uint32_t HealDownrankNeed(HealDownrankState const& state)
     {
-        std::uint32_t const scaled =
-            (state.missingHealth * kHealDownrankCoverNumerator) / kHealDownrankCoverDenominator;
+        // Fit the rank to where the health will be when the cast lands, not only to the current wound: a slow heal
+        // under steady damage that covers just the missing HP lands after the tank has lost another swing or two
+        // (#1288). The expected damage over the cast time is added to the wound before the 4/5 cover margin.
+        std::uint64_t const total = std::uint64_t(state.missingHealth) + std::uint64_t(state.expectedDamageDuringCast);
+        std::uint32_t const scaled = total * kHealDownrankCoverNumerator / kHealDownrankCoverDenominator > 0xFFFFFFFFull
+            ? 0xFFFFFFFFu
+            : static_cast<std::uint32_t>(total * kHealDownrankCoverNumerator / kHealDownrankCoverDenominator);
         return std::max(scaled, kHealDownrankCoverFlatFloor);
     }
 
-    // Cheapest rank covering the need; cheapest when no wound is left, top
-    // rank on emergency or when nothing covers, 0 on an empty list (caller
-    // falls back to the old selection). Ranks MUST be cheapest-first
-    // (ascending mana); a single pass, no alloc.
-    inline std::uint32_t PickHealRank(std::vector<HealRankOption> const& ranks, HealDownrankState const& state)
+    // Cheapest rank covering the need; cheapest when no wound is left, the
+    // most expensive of the `count` ranks on emergency or when nothing
+    // covers, 0 when none are payable (caller falls back to the old
+    // selection). Ranks MUST be cheapest-first (ascending mana); a single
+    // pass, no alloc.
+    inline std::uint32_t PickHealRankFrom(std::vector<HealRankOption> const& ranks, std::size_t count,
+        HealDownrankState const& state)
     {
-        if (ranks.empty())
+        if (!count)
             return 0;
         // Emergency (at/below the danger lines): the big heal, always.
         if (HealNeedsTopRank(state))
-            return ranks.back().spellId;
+            return ranks[count - 1].spellId;
         // No wound left (incoming covers it): waste the least if forced.
         if (state.missingHealth == 0)
             return ranks.front().spellId;
         std::uint32_t const need = HealDownrankNeed(state);
-        for (HealRankOption const& rank : ranks)
-            if (rank.heal >= need)
-                return rank.spellId;
-        return ranks.back().spellId;
+        for (std::size_t i = 0; i < count; ++i)
+            if (ranks[i].heal >= need)
+                return ranks[i].spellId;
+        return ranks[count - 1].spellId;
+    }
+
+    inline std::uint32_t PickHealRank(std::vector<HealRankOption> const& ranks, HealDownrankState const& state)
+    {
+        return PickHealRankFrom(ranks, ranks.size(), state);
+    }
+
+    // Same pick over the ranks the healer can pay. The action's cast probe
+    // prices the rank the action is pointed at (the line's top rank until
+    // this pick swaps it), so an unaffordable top rank would refuse the
+    // whole line and a lower-level spell (the priest's Lesser Heal) would
+    // be cast instead; cutting the ladder at `availableMana` keeps the line
+    // usable at a cheaper rank. On emergency the most expensive affordable
+    // rank is the best available cast rather than the unaffordable top
+    // rank. Ranks MUST be cheapest-first (ascending mana), so the payable
+    // ranks are a prefix.
+    inline std::uint32_t PickHealRank(std::vector<HealRankOption> const& ranks, HealDownrankState const& state,
+        std::uint32_t availableMana)
+    {
+        std::size_t count = 0;
+        while (count < ranks.size() && ranks[count].mana <= availableMana)
+            ++count;
+        return PickHealRankFrom(ranks, count, state);
     }
 }

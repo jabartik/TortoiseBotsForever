@@ -1,5 +1,8 @@
 #pragma once
 #include "playerbot/strategy/triggers/GenericTriggers.h"
+#include "host/TbLiveKeys.h"
+#include "playerbot/policy/combat/MealGatePolicy.h"
+#include "playerbot/policy/class/MageFightClockPolicy.h"
 
 namespace ai
 {
@@ -156,15 +159,6 @@ namespace ai
         PresenceOfMindTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "presence of mind") {}
     };
 
-    // MAG-5: rupture self buff (52502/52588) absent — cast rupture so the
-    // missiles that follow hit +19%. See ArcaneRupturePolicy.h.
-    class ArcaneRuptureTrigger : public Trigger
-    {
-    public:
-        ArcaneRuptureTrigger(PlayerbotAI* ai) : Trigger(ai, "arcane rupture") {}
-        bool IsActive() override;
-    };
-
     HAS_AURA_TRIGGER(PresenceOfMindAuraTrigger, "presence of mind");
 
     // Turtle fire talent Hot Streak (51927/51928): crits stack a cast-time
@@ -278,20 +272,22 @@ namespace ai
         bool IsActive() override;
     };
 
-    // Frost's flamestrike row: same pack test as "ranged medium aoe", plus
-    // the 10 s opener gate blizzard already has (CastBlizzardAction), so a
-    // frost mage does not open a pack with a fire nuke before the tank holds
-    // it.
     class RangedMediumAoeAfterOpenerTrigger : public RangedMediumAoeTrigger
     {
     public:
         RangedMediumAoeAfterOpenerTrigger(PlayerbotAI* ai) : RangedMediumAoeTrigger(ai) {}
         std::string getName() override { return "ranged medium aoe after opener"; }
-        bool IsActive() override
-        {
-            return ai->GetCombatStartTime() && (time(0) - ai->GetCombatStartTime()) > 10 &&
-                   RangedMediumAoeTrigger::IsActive();
-        }
+    protected:
+        bool AreaOpenerReady() const override { return ai->MageAreaOpenerOver(); }
+    };
+
+    // Frost: a pack of five or more (MageFightClockPolicy.h) puts Blizzard
+    // above Flamestrike; below that the order stays Flamestrike first.
+    class RangedPackAoeTrigger : public AoeTrigger
+    {
+    public:
+        RangedPackAoeTrigger(PlayerbotAI* ai) : AoeTrigger(ai, kFrostBlizzardPackTargets) {}
+        std::string getName() override { return "ranged pack aoe"; }
     };
 
     class BlizzardChannelCheckTrigger : public Trigger
@@ -313,7 +309,7 @@ namespace ai
         }
     };
 
-    // Turtle names the talent ranks (11095/12872/12873/12874/12875) and the target
+    // Forever names the talent ranks (11095/12872/12873) and the target
     // debuff (22959) "Fire Vulnerability"; no spell is called "Improved
     // Scorch", so a name-based DebuffTrigger never matched. Id-based instead.
     class NoImprovedScorchDebuffTrigger : public Trigger
@@ -335,8 +331,8 @@ namespace ai
             Unit* target = GetTarget();
             if (target && !target->IsPlayer())
             {
-                // Required Improved Scorch talent
-                if (bot->HasSpell(11095) || bot->HasSpell(12872) || bot->HasSpell(12873) || bot->HasSpell(12874) || bot->HasSpell(12875))
+                // Required Improved Scorch talent (Forever ranks 1-3)
+                if (bot->HasSpell(11095) || bot->HasSpell(12872) || bot->HasSpell(12873))
                 {
                     // Check if have max stacks of fire vulnerability expiring in less than 7 seconds
                     Aura* aura = ai->GetAura(22959, target);
@@ -400,6 +396,15 @@ namespace ai
 
         virtual bool IsActive() override
         {
+            // The key first: with it off (the default) no inventory lookup runs on a trigger check.
+            bool const drinkFirst = tbhost::livekeys::Get().restDrinkFirst;
+            if (drinkFirst && UpkeepWaitsForDrink(
+                    drinkFirst,
+                    ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false),
+                    AI_VALUE(bool, "rest to full"),
+                    bot->GetPower(POWER_MANA) < bot->GetMaxPower(POWER_MANA),
+                    !AI_VALUE2(std::list<Item*>, "inventory items", "drink").empty()))
+                return false;
             return !ai->HasCheat(BotCheatMask::item) && AI_VALUE2(std::list<Item*>, "inventory items", "conjured food").empty();
         }
     };
@@ -411,6 +416,15 @@ namespace ai
 
         virtual bool IsActive() override
         {
+            // The key first: with it off (the default) no inventory lookup runs on a trigger check.
+            bool const drinkFirst = tbhost::livekeys::Get().restDrinkFirst;
+            if (drinkFirst && UpkeepWaitsForDrink(
+                    drinkFirst,
+                    ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false),
+                    AI_VALUE(bool, "rest to full"),
+                    bot->GetPower(POWER_MANA) < bot->GetMaxPower(POWER_MANA),
+                    !AI_VALUE2(std::list<Item*>, "inventory items", "drink").empty()))
+                return false;
             return !ai->HasCheat(BotCheatMask::item) && AI_VALUE2(std::list<Item*>, "inventory items", "conjured water").empty();
         }
     };

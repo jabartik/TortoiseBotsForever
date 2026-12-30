@@ -25,14 +25,17 @@ These settings configure class-specific artificial intelligence behaviors, abili
 | [`AiPlayerbot.EnableOffSpecStrategies`](#aiplayerbotenableoffspecstrategies) | `1` | Adds the hybrid off-spec kit by default: healers attack when the group is stable, damage specs spot-heal a low ally. |
 | [`AiPlayerbot.HolyPaladinMeleeWeave`](#aiplayerbotholypaladinmeleeweave) | `1` | Grouped Holy paladins walk into melee of non-raid targets to weave Holy Strike and Seal of Wisdom when no urgent heal is needed. |
 | [`AiPlayerbot.HunterCarveInReachOnly`](#aiplayerbothuntercarveinreachonly) | `0` | Survival hunters cast Carve only on a target already in melee reach, never walking in for it. |
+| [`AiPlayerbot.HunterSummonHawk`](#aiplayerbothuntersummonhawk) | `1` | Lets hunters cast Summon Hawk on ForeverCore 0.1.45 or newer. |
 | [`AiPlayerbot.HunterViperOnLowMana`](#aiplayerbothunterviperonlowmana) | `1` | Switches hunters to Aspect of the Viper when low on mana; on ForeverCore only a hunter granted spell 415423 can switch. |
 | [`AiPlayerbot.PaladinJudgementUpkeep`](#aiplayerbotpaladinjudgementupkeep) | `1` | Assigns paladins to maintain Judgements of Wisdom and Light on bosses. |
+| [`AiPlayerbot.PartyHealthstones`](#aiplayerbotpartyhealthstones) | `0` | A party warlock hands its own Healthstone to party bots that have none and keeps extra Soul Shards for them. |
 | [`AiPlayerbot.ProtPaladinDungeonWisdom`](#aiplayerbotprotpaladindungeonwisdom) | `1` | Keeps Seal of Wisdom on Protection paladin tanks for 5-man trash and backfills Judgement of Wisdom. |
 | [`AiPlayerbot.RogueDungeonThreatDrops`](#aiplayerbotroguedungeonthreatdrops) | `1` | Causes dungeon rogues to cast Feint and Vanish when pulling high threat. |
 | [`AiPlayerbot.SapApproachAvoidPack`](#aiplayerbotsapapproachavoidpack) | `0` | Makes rogues sneak round a pack to Sap the marked mob, or skip the Sap when there is no safe way in. |
 | [`AiPlayerbot.WarlockPetBySpec`](#aiplayerbotwarlockpetbyspec) | `1` | Selects warlock demon summons based on active talent specialization. |
 | [`AiPlayerbot.WarlockRaidRotation`](#aiplayerbotwarlockraidrotation) | `0` | Stops warlock DoTs, curses and Drain Soul from wasting casts on targets that are about to die. |
 | [`AiPlayerbot.WarriorGapCloser`](#aiplayerbotwarriorgapcloser) | `0` | Warriors Charge to open a fight and tanks Intercept to rescue a party member, swapping stance for it. |
+| [`AiPlayerbot.WarriorTankKeptRage`](#aiplayerbotwarriortankkeptrage) | `0` | A warrior tank counts all the rage Tactical Mastery keeps, so it swaps stance for Mocking Blow and Intercept. |
 
 ## Settings
 
@@ -66,6 +69,20 @@ Makes Survival hunters cast Carve only on a target that is already within melee 
 Carve is a melee cone that shares its 10 second cooldown with Multi-Shot. With the setting at `0`, the Carve row walks the hunter to its target first. At a tank-held boss that put the hunter inside the shot's dead zone, where the dead-zone step-out carried it back out, and the loop repeated every 10 seconds, costing shots and Auto Shot time.
 
 With `1`, Carve is cast only when the target is within 5 yards edge to edge. A mob on the hunter stays in reach, so Carve still fires in the solo and dungeon melee case. A manual `carve` order can still walk.
+
+</details>
+
+### `AiPlayerbot.HunterSummonHawk`
+Beast Mastery hunter bots cast *Summon Hawk* by default. It requires ForeverCore 0.1.45 or newer.
+Leave it at `0` on older cores because the server can stop.
+
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+- With `0`, bots continue their usual shots and explain the refusal if asked to cast Summon Hawk.
+- A real player's own Summon Hawk is not touched by this setting.
 
 </details>
 
@@ -106,7 +123,7 @@ Coordinates paladins in a group to maintain Judgement of Wisdom and Judgement of
 <summary>How it works in detail</summary>
 
 In a group, paladin bots coordinate to maintain debuffs on bosses, elite targets, or the tank's current target inside dungeons and raids:
-- Retribution paladins prioritize Judgement of Wisdom.
+- Retribution paladins prioritize Judgement of Wisdom, but only while a healer or caster of the group is short of mana: from below 70% until all of them are above 85% again. Otherwise they keep their damage Seal, and after a Wisdom or Light judgement they go back to it at once. A Seal a player ordered is never replaced while it lasts.
 - Holy paladins prioritize Judgement of Light.
 - If two paladins of the same specialization are present, the second takes the alternate debuff so two paladins never judge the same debuff. A third non-tank paladin maintains none.
 - Protection paladins serving as tanks never own a group judgement (keeps its own Seal for threat generation), except in 5-man dungeons with [`AiPlayerbot.ProtPaladinDungeonWisdom`](#aiplayerbotprotpaladindungeonwisdom) enabled when no non-tank paladin can own Judgement of Wisdom.
@@ -114,6 +131,20 @@ In a group, paladin bots coordinate to maintain debuffs on bosses, elite targets
 Paladins refresh their assigned judgement when ~4 seconds remain on the target debuff. Healers only judge while their mana is at least 50% and no group member is below medium health. Paladins require at least medium mana to judge. Judgements are never cast on targets below 25% health or on enemy players. A still-fresh Judgement (whoever applied it, including a player paladin) is left alone until ~4 s remain.
 
 When set to `0`, paladins use their default individual rotations without group coordination.
+
+</details>
+
+### `AiPlayerbot.PartyHealthstones`
+When enabled, a warlock in a party gives its Healthstone to each party bot that has none, then makes its own again, so the bots can use one at low health in a fight.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+- Bots only, on the warlock's map, within 40 yards, out of combat, and only a bot that can use the stone (level). The Healthstone moves out of the warlock's bags into the bot's; a real player gets one by trade instead. Another warlock makes its own.
+- The warlock gives only while it has a spare Soul Shard to make its own again, and a missing Soulstone takes the first shard.
+- The shard keep band rises from 5 to the group size plus one (at most 8) so a whole party can be covered; Drain Soul on trash refills it.
+- When set to `0`, warlocks keep their Healthstone and the band stays at 5. The trade fill follows `AiPlayerbot.AutoShareConjuredOnTrade`.
 
 </details>
 
@@ -173,10 +204,13 @@ Directs warlocks to summon the demon best matching their talent specialization r
 <summary>How it works in detail</summary>
 
 In PvE situations (open world and dungeons, excluding raids and PvP), warlocks summon demons tailored to their active talent spec:
-- Affliction and Demonology warlocks summon the Felhunter.
+- Affliction warlocks and ungrouped Demonology warlocks prefer the Felhunter.
+- Demonology damage dealers with a party tank summon the Succubus if learned and they have a Soul Shard, or the Imp
+  otherwise. They keep either demon once it is out.
 - Destruction warlocks summon the Imp.
 
-If the warlock has not yet learned its spec demon, it falls through the available summon hierarchy: Felhunter, Succubus, Voidwalker, and Imp. If the warlock is in a party that has no tank, it keeps the Voidwalker summoned to act as the group tank.
+The Felhunter preference falls through to Succubus, Voidwalker, then Imp as summons become available. A party without a
+tank keeps the Voidwalker to tank the group.
 
 The demon choice evaluates when the warlock has no active pet. Pool bots also swap an existing default demon when shards permit. A player's own pet order (`/w <BotName> co +pet imp`) or an active pet on an owned bot is never replaced. When set to `0`, warlocks summon the Voidwalker once learned, or the Imp before learning it.
 
@@ -207,10 +241,24 @@ Lets warriors close distance with *Charge* and *Intercept*, swapping stance for 
 
 - Out of combat, with its target 8-25 yards away (the spell's own range, measured edge to edge like the server does) and in line of sight, a warrior of any spec swaps to Battle Stance if needed and casts *Charge*. A tank swaps back to Defensive Stance as soon as the fight starts; Fury goes back to Berserker Stance.
 - A tank picks a mob that is already hitting a party member first (a pack a rogue or a healer pulled), then its own target. A crowd-controlled mob (a Sap, a Polymorph) or a held crowd-control mark is never charged.
-- In combat a tank uses *Intercept* (Berserker Stance, 10 rage) on a mob hitting the healer or another non-tank member 8-25 yards away, but only when the rage left after the stance swap pays for it (Tactical Mastery keeps 5 rage per rank across a swap). It then swaps back to Defensive Stance and taunts. With too little rage it runs in.
+- In combat a tank uses *Intercept* (Berserker Stance, 10 rage) on a mob hitting the healer or another non-tank member 8-25 yards away, but only when the rage left after the stance swap pays for it (see [`AiPlayerbot.WarriorTankKeptRage`](#aiplayerbotwarriortankkeptrage)). It then swaps back to Defensive Stance and taunts. With too little rage it runs in.
 - Inside a dungeon or raid an unengaged mob is charged only when it is the target of a melee pull order or an attack order; the run's own pulls open from range and stay that way.
 - A bot told to stay, or held by a pull's wait, does not charge.
 
 When set to `0`, warriors only Charge from the stance they are already in as the walk in closes (Arms), and tanks never leave Defensive Stance to close a gap.
+
+</details>
+
+### `AiPlayerbot.WarriorTankKeptRage`
+A warrior tank counts the rage Tactical Mastery really keeps across a stance swap: 10 from level 14, plus 5, 10 or 15 from *Improved Tactical Mastery*.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+- *Mocking Blow* and *Intercept* cost 10 rage and are paid after a swap, so the bot only swaps when the kept rage covers them.
+- With `0` a tank counts at most 5 kept rage: it does not leave Defensive Stance for *Mocking Blow* when *Taunt* is on cooldown, and does not *Intercept* from Defensive Stance.
+- With `1` it does both. A swap drops the rage above the kept amount, so it can cost threat; this has not been measured.
+- Damage-dealing warriors always count the real amount (Arms swaps for *Pummel*), whatever this setting says.
 
 </details>

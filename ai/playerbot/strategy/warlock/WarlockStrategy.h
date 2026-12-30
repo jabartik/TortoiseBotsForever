@@ -202,6 +202,11 @@ namespace ai
     public:
         static void InitCombatTriggers(std::list<TriggerNode*>& triggers);
         static void InitNonCombatTriggers(std::list<TriggerNode*>& triggers);
+        // The summon ladder the PvE upkeep uses (spec pick, then the
+        // shardless Voidwalker and Imp fallbacks); the affliction and
+        // destruction kits also run it in combat. Demonology keeps its own
+        // Fel Domination recovery.
+        static void InitSummonTriggers(std::list<TriggerNode*>& triggers);
     };
 
     class WarlockPetRaidStrategy
@@ -223,6 +228,18 @@ namespace ai
 
     private:
         void InitNonCombatTriggers(std::list<TriggerNode*>& triggers) override;
+    };
+
+    // The player's soulstone choice (`nc +ss self|master|tank|healer`). It carries no rows: the warlock's
+    // soulstone upkeep reads it in PartyMemberToSoulstone, and without one the group order applies.
+    class WarlockSoulstoneChoiceStrategy : public Strategy
+    {
+    public:
+        WarlockSoulstoneChoiceStrategy(PlayerbotAI* ai, std::string inName) : Strategy(ai), name(inName) {}
+        std::string getName() override { return name; }
+
+    private:
+        std::string name;
     };
 
     class WarlockCursesStrategy : public Strategy

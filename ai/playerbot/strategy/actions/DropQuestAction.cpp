@@ -41,13 +41,19 @@ bool DropQuestAction::Execute(Event& event)
         }
     }
 
+    bool removed = false;
     for (uint32 questId : questIds)
     {
-        ai->DropQuest(questId);
-        ai->TellPlayer(requester, BOT_TEXT("quest_remove"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        if (ai->DropQuest(questId))
+        {
+            ai->TellPlayer(requester, BOT_TEXT("quest_remove"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+            removed = true;
+        }
+        else
+            ai->TellPlayer(requester, ai->WhyQuestKept(questId), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
     }
 
-    return !questIds.empty();
+    return removed;
 }
 
 bool CleanQuestLogAction::IsUpkeepBot()
@@ -191,7 +197,8 @@ bool CleanQuestLogAction::Execute(Event& event)
         if (isAltBot && !TortoiseBots::AltBotService::Instance().IsTakenQuest(bot->GetGUID().GetCounter(), questId))
             continue;
 
-        ai->DropQuest(questId);
+        if (!ai->DropQuest(questId))
+            continue;
         ai->TellPlayer(requester, BOT_TEXT("quest_remove") + " " + chat->formatQuest(quest),
                        PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         dropped = true;
@@ -233,7 +240,8 @@ bool CleanQuestLogAction::Execute(Event& event)
             if (freeSlots >= 2)
                 break;
             Quest const* quest = sObjectMgr->GetQuestTemplate(candidate.second);
-            ai->DropQuest(candidate.second);
+            if (!ai->DropQuest(candidate.second))
+                continue;
             ai->TellPlayer(requester, BOT_TEXT("quest_remove") + " " + chat->formatQuest(quest),
                            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
             ++freeSlots;

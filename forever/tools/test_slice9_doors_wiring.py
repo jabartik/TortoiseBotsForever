@@ -9,6 +9,8 @@ Run: python3 -m unittest forever/tools/test_slice9_doors_wiring.py
 """
 import pathlib
 import re
+import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -39,6 +41,45 @@ def func(text, signature):
 
 
 class TaskModule(unittest.TestCase):
+    def test_guide_open_respects_orders_given_before_the_first_walk(self):
+        begin = func(TASKS, 'OrderAnswer BeginTask(')
+        self.assertIn('task.commandSeq = h3::LastCommandSeq(task.bot)', begin)
+        self.assertLess(begin.index('task.commandSeq = h3::LastCommandSeq(task.bot)'), begin.index('rt.byBot[task.bot]'))
+        ordered = func(TASKS, 'bool OrderedSince(')
+        self.assertIn('return task.Superseded();', ordered)
+        self.assertIn('h3::LastCommandSeq(bot) > std::max(commandSeq, walkSeq)', func(TASKS, 'bool Superseded('))
+        look = func(TASKS, 'bool Look(')
+        self.assertLess(look.index('guideOpen && task.Superseded()'), look.index('Advance('))
+
+    def test_guide_open_checks_party_combat_before_using_the_object(self):
+        look = func(TASKS, 'bool Look(')
+        act = look[look.index('case Do::BeginAct:'):]
+        self.assertIn('guideOpen && (!guidePlayer || !guidePlayer->IsInMap(bot) || GuideOpenBlocked(guidePlayer))', act)
+        self.assertLess(act.index('GuideOpenBlocked('), act.index('BeginObjectAct('))
+        self.assertIn('GuideFightInInstance(player, group)', func(RUNCPP, 'bool GuideOpenBlocked('))
+        self.assertIn('GuideFightInInstance(player, group)', func(RUNCPP, 'void GuideStepAct('))
+
+    def test_guide_open_rechecks_party_deaths_before_using_the_object(self):
+        look = func(TASKS, 'bool Look(')
+        act = look[look.index('case Do::BeginAct:'):]
+        self.assertIn('GuideOpenBlocked(guidePlayer)', act)
+        self.assertLess(act.index('GuideOpenBlocked(guidePlayer)'), act.index('BeginObjectAct('))
+        blocked = func(RUNCPP, 'bool GuideOpenBlocked(')
+        self.assertIn('GuideMemberHoldsOnDeath(player, member)', blocked)
+        holds = func(RUNCPP, 'bool GuideMemberHoldsOnDeath(')
+        self.assertIn('guide::HoldsOnDeath(!member->IsAlive()', holds)
+        self.assertIn('!BotMgr::Instance().IsBot(member->GetGUID())', holds)
+
+    def test_item_point_rechecks_the_live_proof_on_each_act(self):
+        act = TASKS[TASKS.index("case Do::BeginAct:"):TASKS.index("if (result.how == ActStart::Done)")]
+        self.assertIn("ReadItemPointProof(lead, *runRec)", act)
+        self.assertIn("proof.UseUnlessPresent(", act)
+        self.assertIn("ReadItemPointProof(_c.lead, *_c.rec)", func(FACTS, "fx::ProofObs ProofAt("))
+        read = func(FACTS, "ItemPointProof ReadItemPointProof(")
+        self.assertIn("IsGridLoaded(", read)
+        self.assertIn("FindContainer<Creature>()", read)
+        self.assertIn("creature->IsAlive()", read)
+
     def test_the_door_act_judges_the_lock_and_the_state_before_the_packet(self):
         body = func(TASKS, "ActResult BeginObjectAct(")
         lock = body.index("JudgeLock(")
@@ -102,6 +143,28 @@ class TaskModule(unittest.TestCase):
         self.assertIn("spec.fromRun = true", body)
         self.assertIn('spec.verb = "come"', body)
         self.assertIn("++rt.queuedOrders", body)
+
+    def test_a_lever_stand_behind_a_shut_door_takes_the_plans_stand(self):
+        # A lever beside a shut cell door: the stand on the bot's side can lie behind the leaf, and that walk is refused.
+        body = func(TASKS, "bool OrderWalk(")
+        stand = body.index("StandPoint(bot, object, spec.x, spec.y, spec.z)")
+        queue = body.index("h3::QueueOrder(")
+        computed = body.index("ai::RunTargetWalkCrossesShutDoor(AiOf(bot), bot, spec.x, spec.y, spec.z,")
+        planned = body.index("!ai::RunTargetWalkCrossesShutDoor(AiOf(bot), bot, stand->x, stand->y, stand->z,")
+        self.assertTrue(stand < computed < planned < queue)
+        self.assertIn("DungeonRun::OpenPlanStand(runRec->run, ", body[stand:planned])
+        self.assertIn("task.verb == Verb::Open", body[stand:planned])
+        self.assertIn("opened->GetGoType() != GAMEOBJECT_TYPE_DOOR", body[stand:planned])
+        branch = body[planned:body.index("}", planned)]
+        for line in ("spec.x = stand->x;", "spec.y = stand->y;", "spec.z = stand->z;", "spec.stayRangeYd = 1.0f;"):
+            self.assertIn(line, branch)
+
+    def test_only_the_tasks_look_hands_the_run_to_the_walk(self):
+        self.assertIn("OrderWalk(rt, task, bot, target.object(), code, detail, combatLootGuid, true, runRec)",
+                      func(TASKS, "bool Look("))
+        self.assertIn("OrderWalk(rt, walk, bot, go, code, detail))", func(TASKS, "void LookRitual("))
+        self.assertIn("OrderWalk(Table()[rec.leader], walk, bot, portal, code, detail, 0, false))",
+                      func(TASKS, "OrderAnswer UsePortal("))
 
     def test_a_runs_use_item_step_is_carried_out_as_a_task(self):
         # The run's own `use <item> <bot>` step (no target) goes to the task module, which casts the item from the bags;
@@ -186,6 +249,133 @@ class StartChecks(unittest.TestCase):
         self.assertLess(body.index("BagsFullForStep("), body.index("DungeonRun::Tick(run, facts, dt)"))
         self.assertLess(body.index("SnapshotStepFacts(rec, facts)"), body.index("DungeonRun::Tick(run, facts, dt)"))
 
+    def test_a_plan_item_may_use_the_last_free_slot_before_the_bags_floor_pauses(self):
+        check = func(RUNCPP, "bool BagsFullForStep(")
+        ask = check.index("CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, step.item, 1)")
+        self.assertLess(check.index("if (freeSlots > tasks::kFreeSlotsFloor)"), ask)
+        self.assertLess(ask, check.index('why = "bags-full:'))
+        self.assertIn("== EQUIP_ERR_OK", check)
+        self.assertNotIn("DestroyItem", check)
+
+        cpp = """
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+using uint32 = uint32_t;
+enum InventoryResult { EQUIP_ERR_OK = 0, EQUIP_ERR_INV_FULL = 1, EQUIP_ERR_ITEM_MAX_COUNT = 34 };
+struct ItemPosCountVec {};
+#define NULL_BAG 0
+#define NULL_SLOT 0
+namespace ai {
+enum class PlanStepKind { Loot, Open };
+struct PlanStep { PlanStepKind kind = PlanStepKind::Open; uint32 item = 0; };
+struct DungeonPlan { std::vector<PlanStep> steps; };
+}
+namespace tasks { constexpr uint32_t kFreeSlotsFloor = 2; }
+struct Player {
+    uint32 freeSlots = 0;
+    InventoryResult storeResult = EQUIP_ERR_OK;
+    mutable int storeCalls = 0;
+    mutable uint32 lastItem = 0;
+    bool IsInWorld() const { return true; }
+    uint32 GetFreeInventorySlotCount() const { return freeSlots; }
+    InventoryResult CanStoreNewItem(int, int, ItemPosCountVec&, uint32_t itemId, uint32_t count) const {
+        ++storeCalls; lastItem = itemId; return storeResult;
+    }
+};
+namespace ObjectAccessor {
+static Player* g_player = nullptr;
+inline Player* FindPlayerByName(std::string const&) { return g_player; }
+}
+namespace DungeonRun {
+struct Facts {
+    bool carrierHasItem = false, partyHasItem = false, taskBagsComplete = true;
+    std::size_t taskBagsRow = 0;
+    std::string carrier = "tank";
+};
+static bool g_torchNotNeeded = false;
+template <typename R> bool TorchRowNotNeeded(R const&, ai::PlanStep const&) { return g_torchNotNeeded; }
+}
+struct RunRec {
+    struct {
+        ai::DungeonPlan const* plan = nullptr;
+        std::size_t step = 0;
+        bool orderSent = false;
+        std::string lootRefusal;
+    } run;
+};
+
+""" + check + """
+
+int main()
+{
+    ai::DungeonPlan plan;
+    plan.steps.push_back(ai::PlanStep{ai::PlanStepKind::Loot, 11885});
+    RunRec rec;
+    rec.run.plan = &plan;
+    DungeonRun::Facts f;
+    Player bot;
+    ObjectAccessor::g_player = &bot;
+    std::string why;
+
+    bot.freeSlots = 2; bot.storeResult = EQUIP_ERR_OK;
+    assert(!BagsFullForStep(rec, f, why));
+    assert(bot.storeCalls == 1 && bot.lastItem == 11885);
+
+    bot.freeSlots = 1; bot.storeResult = EQUIP_ERR_OK;
+    assert(!BagsFullForStep(rec, f, why));
+
+    bot.freeSlots = 2; bot.storeResult = EQUIP_ERR_INV_FULL; why.clear();
+    assert(BagsFullForStep(rec, f, why));
+    assert(why.find("bags-full: tank has 2 free bag slots") == 0);
+    assert(why.find("item 11885 would be left on the corpse") != std::string::npos);
+
+    bot.freeSlots = 1; bot.storeResult = EQUIP_ERR_ITEM_MAX_COUNT; why.clear();
+    assert(BagsFullForStep(rec, f, why));
+    assert(bot.storeCalls == 4);
+
+    bot.freeSlots = 3; bot.storeResult = EQUIP_ERR_INV_FULL;
+    int const before = bot.storeCalls;
+    assert(!BagsFullForStep(rec, f, why));
+    assert(bot.storeCalls == before);
+
+    rec.run.lootRefusal = "failed";
+    bot.freeSlots = 1;
+    assert(!BagsFullForStep(rec, f, why));
+    assert(bot.storeCalls == before);
+    rec.run.lootRefusal.clear();
+
+    // #1265: a torch row no brazier still needs is passed with no order, so full bags do not pause it.
+    DungeonRun::g_torchNotNeeded = true;
+    bot.freeSlots = 1; bot.storeResult = EQUIP_ERR_INV_FULL;
+    assert(!BagsFullForStep(rec, f, why));
+    assert(bot.storeCalls == before);
+
+    std::printf("OK\\n");
+    return 0;
+}
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".cpp", delete=False) as f:
+            f.write(cpp)
+            src_path = f.name
+        exe_path = src_path[:-4]
+        try:
+            with subprocess.Popen(["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", src_path, "-o", exe_path],
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as build:
+                out = build.communicate(timeout=60)[0]
+                self.assertEqual(build.returncode, 0, out)
+            with subprocess.Popen([exe_path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as run:
+                out = run.communicate(timeout=60)[0]
+                self.assertEqual(run.returncode, 0, out)
+                self.assertIn("OK", out)
+        finally:
+            pathlib.Path(src_path).unlink(missing_ok=True)
+            pathlib.Path(exe_path).unlink(missing_ok=True)
+
     def test_the_state_record_has_the_bag_and_loot_keys(self):
         self.assertIn('rec.N("bagfree", bot->GetFreeInventorySlotCount())', STATE)
         self.assertIn('end.S("lootmethod"', STATE)
@@ -204,7 +394,7 @@ class Facts(unittest.TestCase):
     def test_the_loot_method_and_the_doors_are_read_always(self):
         self.assertIn("tasks::PolicyLootMethod(uint32(leadGroup->GetLootMethod()))", FACTS)
         self.assertIn("f.doors = InstanceDoors(rec.run.plan->map)", FACTS)
-        self.assertIn("f.lootFfaOn = false", FACTS_PURE)     # the detour stays off (spec D4)
+        self.assertIn("f.lootFfaOn = false;", FACTS_PURE)      # the FFA detour stays forced off on ForeverCore
 
     def test_a_retired_order_drops_the_task_too(self):
         body = func(FACTS, "void RetireTask()")
@@ -234,11 +424,11 @@ class Facts(unittest.TestCase):
 
     def test_an_open_proof_row_reads_its_proof_every_tick(self):
         # #1035: no glue filled Facts::proofRead / proofUp, so every open_proof row (the Sunken Temple statues) paused after its use and a resume paused again
-        # ("already open", proof never up). The pure half reads the proof for an open_proof row only; the core world answers by the row's one `entries` entry.
+        # ("already open", proof never up). The pure half reads the proof for open_proof and use_item_at; the core world answers by the row's one `entries` entry.
         self.assertIn("virtual ProofObs ProofAt(ai::PlanStep const& /*step*/)", FACTS_PURE)
         self.assertIn("f.proofRead = p.read || p.up;", FACTS_PURE)
         self.assertIn("f.proofUp = p.up;", FACTS_PURE)
-        self.assertIn("step->kind == ai::PlanStepKind::Open && step->openProof", FACTS_PURE)
+        self.assertIn("if (step->openProof)\n                ReadOpenProof", FACTS_PURE)
         self.assertIn("ReadOpenProof(f, w.ProofAt(*step));", FACTS_PURE)
         body = func(FACTS, "fx::ProofObs ProofAt(")
         self.assertIn("step.entries.front()", body)

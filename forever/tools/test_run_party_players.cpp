@@ -232,8 +232,18 @@ static void TestJudge()
     p = pp::JudgeParty(kPlayerBound, {Binder(pp::Presence::LoggedOut), Stranger(pp::Presence::LoggedOut)});
     CHECK(p.verdict == pp::Verdict::Stranger && p.member.name == "Nox");
     p = pp::JudgeParty(kPlayerBound, {OfflineBot(), Binder()});
-    CHECK(p.verdict == pp::Verdict::Stranger && pp::Waits(p) && Has(pp::WaitNote(kPlayerBound, p), "`.tb ungroup Grimbot`"));
-    CHECK(!Has(pp::WaitNote(kPlayerBound, p), "is not the player whose binding"));
+    CHECK(p.verdict == pp::Verdict::Stranger && pp::Waits(p));
+    for (pp::Member const& member : {OfflineBot(), Stranger(pp::Presence::BetweenMaps)})
+    {
+        std::string const note = pp::WaitNote(kPlayerBound, pp::JudgeParty(kPlayerBound, {member, Binder()}));
+        CHECK(note.find(member.name + " is still in the party but out of the world") != std::string::npos);
+        CHECK(Has(note, "The party leader can remove this member"));
+        CHECK(!Has(note, "/uninvite"));
+    }
+    pp::Member longName = OfflineBot();
+    longName.name = std::string(48, 'a');
+    std::string const longNote = pp::WaitNote(kPlayerBound, pp::JudgeParty(kPlayerBound, {longName, Binder()}));
+    CHECK(("TortoiseBots: run " + longName.name + ": " + longNote).size() <= 255);
     p = pp::JudgeParty(kPlayerBound, {Binder(pp::Presence::BetweenMaps)});
     CHECK(p.verdict == pp::Verdict::Away && p.member.name == "Celena" && !pp::Waits(p));
     CHECK(!pp::Waits(pp::JudgeParty(kPlayerBound, {Binder()})));
@@ -325,7 +335,8 @@ static void TestTick()
         World w;
         w.members = {Binder(), OfflineBot()};
         Tick(rec, w);
-        CHECK(rec.run.state == State::Paused && rec.pauseCode == "player-in-group" && Has(rec.run.note, "Grimbot is in the group and not in the world"));
+        CHECK(rec.run.state == State::Paused && rec.pauseCode == "player-in-group" &&
+            Has(rec.run.note, "Grimbot is still in the party but out of the world"));
         CHECK(!Has(rec.run.note, "not the player whose binding"));
         w.members = {Binder()};                         // it logged back in (a live bot again) or was taken out of the group
         Tick(rec, w);
@@ -449,10 +460,37 @@ static void TestTick()
     }
 }
 
+// A player whose bots stand in another copy of the dungeon (on the map, but not their map): the run names the copy and what to do,
+// never the stand-in yards.
+static void TestOtherCopy()
+{
+    for (bool alive : {true, false})
+    {
+        dr::PlayerFact p;
+        p.name = "Celena";
+        p.alive = alive;
+        p.onMap = true;
+        p.otherCopy = true;
+        p.yd = 1000.0f;
+        dr::Facts f;
+        f.players = {p};
+        dr::Run run = dr::Start(&Plan());
+        run.phase = dr::Phase::Begin;
+        std::string const hold = dr::PlayerHoldNote(run, f, Plan().steps[0]);
+        CHECK(Has(hold, "another copy of the dungeon: walk out and in again"));
+        CHECK(!Has(hold, "1000.0 yd"));
+        dr::Run regroup = dr::Start(&Plan());
+        CHECK(dr::RegroupPlayerWait(regroup, f, 1000));
+        CHECK(Has(regroup.note, "another copy of the dungeon: walk out and in again"));
+        CHECK(!Has(regroup.note, "1000.0 yd"));
+    }
+}
+
 int main()
 {
     TestJudge();
     TestTick();
+    TestOtherCopy();
     std::printf("%s checks=%d failures=%d\n", g_fail ? "RESULT: FAIL" : "RESULT: PASS", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

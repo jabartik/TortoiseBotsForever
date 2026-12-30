@@ -65,13 +65,15 @@ void WarlockStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     // only combat tap; the top-up band pre-taps out of combat only.
 
     triggers.push_back(new TriggerNode(
-        "no mana",
+        "wand low mana",
         NextAction::array(0, new NextAction("shoot", ACTION_NORMAL), NULL)));
 
-    // Each Turtle wand shot renews the GCD, so a running wand keeps Shadow
-    // Bolt (and Life Tap) "not ready" for as long as it runs. Stop it once
-    // Shadow Bolt is held back by that GCD alone (mana is back): above the
-    // corruption/life tap rows, below the HIGH tier, like the mage row.
+    triggers.push_back(new TriggerNode(
+        "finish with wand",
+        NextAction::array(0, new NextAction("shoot", ACTION_NORMAL), NULL)));
+
+    // ForeverCore: wand shots place no GCD, so the wand stop only answers
+    // the trigger API; WandManaMultiplier suppresses nukes in wand mode.
     triggers.push_back(new TriggerNode(
         "wand blocks nuke",
         NextAction::array(0, new NextAction("stop wand", ACTION_NORMAL + 5), NULL)));
@@ -88,6 +90,11 @@ void WarlockStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "no healthstone",
         NextAction::array(0, new NextAction("create healthstone", ACTION_NORMAL), NULL)));
+
+    // Above the make row: the Healthstone goes to a party bot first, then the warlock makes its own again.
+    triggers.push_back(new TriggerNode(
+        "give healthstone",
+        NextAction::array(0, new NextAction("give healthstone", ACTION_NORMAL + 1), NULL)));
 
     // Soul shard upkeep: keep one shard for pet summons/stones without
     // hoarding bag space. Both creators already exist in the warlock context;
@@ -226,7 +233,7 @@ void WarlockAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("cancel channel", ACTION_HIGH + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "ranged medium aoe",
+        "ranged medium aoe::rain of fire",
         NextAction::array(0, new NextAction("rain of fire", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
@@ -424,10 +431,8 @@ void WarlockCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "fear",
         NextAction::array(0, new NextAction("fear on cc", ACTION_INTERRUPT + 1), NULL)));
 
-    // Each wand shot renews the GCD, so "banish" and "fear" (they need the
-    // spell ready) never fire while a wand runs: stop the wand while one
-    // waits. Above both rows; the higher interrupt rows are not ready under
-    // the wand GCD either, or are the felhunter's.
+    // Keep the stop-wand row in the CC kit; on ForeverCore a cast interrupts
+    // the wand itself, so this only fires when the CC probe still says waiting.
     triggers.push_back(new TriggerNode(
         "wand blocks cc",
         NextAction::array(0, new NextAction("stop wand", ACTION_INTERRUPT + 3), NULL)));
@@ -477,6 +482,42 @@ void WarlockCcRaidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigg
     CcRaidStrategy::InitNonCombatTriggers(triggers);
 }
 
+// The demon summon ladder shared by the PvE upkeep and the affliction and
+// destruction combat recovery: the spec pick when the toggle is on, then the
+// shardless Voidwalker and Imp fallbacks. A fitting demon stands the spec rows
+// down, and combat never swaps a live pet (WarlockPetPolicy.h).
+void WarlockPetPveStrategy::InitSummonTriggers(std::list<TriggerNode*>& triggers)
+{
+    // Spec-fitting pet (opt-in, AiPlayerbot.WarlockPetBySpec): one row per
+    // demon above the Voidwalker default, so a petless or mismatched warlock
+    // gets the demon runtime/WarlockPetPolicy.h picks for its spec. Each
+    // trigger stands down on its own when the toggle is off, the spec is
+    // unknown, a "pet <demon>" order is set, or a shard is missing.
+    if (sPlayerbotAIConfig.warlockPetBySpec)
+    {
+        triggers.push_back(new TriggerNode(
+            "spec pet felhunter",
+            NextAction::array(0, new NextAction("summon felhunter", ACTION_NORMAL + 2), NULL)));
+        triggers.push_back(new TriggerNode(
+            "spec pet succubus",
+            NextAction::array(0, new NextAction("summon succubus", ACTION_NORMAL + 2), NULL)));
+        triggers.push_back(new TriggerNode(
+            "spec pet voidwalker",
+            NextAction::array(0, new NextAction("summon voidwalker", ACTION_NORMAL + 2), NULL)));
+        triggers.push_back(new TriggerNode(
+            "spec pet imp",
+            NextAction::array(0, new NextAction("summon imp", ACTION_NORMAL + 2), NULL)));
+    }
+
+    triggers.push_back(new TriggerNode(
+        "no pet",
+        NextAction::array(0, new NextAction("summon voidwalker", ACTION_NORMAL + 1), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "no pet",
+        NextAction::array(0, new NextAction("summon imp", ACTION_NORMAL), NULL)));
+}
+
 void WarlockPetStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     triggers.push_back(new TriggerNode(
@@ -508,7 +549,7 @@ void WarlockPetStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     // funnel row so a dying pet is healed before it is buffed.
     triggers.push_back(new TriggerNode(
         "often",
-        NextAction::array(0, new NextAction("blood pact", ACTION_NORMAL), NULL)));
+        NextAction::array(0, new NextAction("blood pact", ACTION_NORMAL), new NextAction("fire shield", ACTION_NORMAL - 1), NULL)));
 }
 
 void WarlockPetStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -521,7 +562,7 @@ void WarlockPetStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers
 
     triggers.push_back(new TriggerNode(
         "often",
-        NextAction::array(0, new NextAction("blood pact", ACTION_NORMAL), NULL)));
+        NextAction::array(0, new NextAction("blood pact", ACTION_NORMAL), new NextAction("fire shield", ACTION_NORMAL - 1), NULL)));
 
     // E01: same autonomous upkeep as hunter pets — throttled sweep plus
     // one-shot stance pin after each (re)summon.
@@ -571,43 +612,13 @@ void WarlockPetPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
 
 void WarlockPetPveStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-    // Spec-fitting pet (opt-in, AiPlayerbot.WarlockPetBySpec): one row per
-    // demon above the Voidwalker default, so a petless or mismatched warlock
-    // gets the demon runtime/WarlockPetPolicy.h picks for its spec. Each
-    // trigger stands down on its own when the toggle is off, the spec is
-    // unknown, a "pet <demon>" order is set, or a shard is missing, and the
-    // rows below then behave exactly as before.
-    if (sPlayerbotAIConfig.warlockPetBySpec)
-    {
-        triggers.push_back(new TriggerNode(
-            "spec pet felhunter",
-            NextAction::array(0, new NextAction("summon felhunter", ACTION_NORMAL + 2), NULL)));
-        triggers.push_back(new TriggerNode(
-            "spec pet succubus",
-            NextAction::array(0, new NextAction("summon succubus", ACTION_NORMAL + 2), NULL)));
-        triggers.push_back(new TriggerNode(
-            "spec pet voidwalker",
-            NextAction::array(0, new NextAction("summon voidwalker", ACTION_NORMAL + 2), NULL)));
-        triggers.push_back(new TriggerNode(
-            "spec pet imp",
-            NextAction::array(0, new NextAction("summon imp", ACTION_NORMAL + 2), NULL)));
-    }
-
-    triggers.push_back(new TriggerNode(
-        "no pet",
-        NextAction::array(0, new NextAction("summon voidwalker", ACTION_NORMAL + 1), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "no pet",
-        NextAction::array(0, new NextAction("summon imp", ACTION_NORMAL), NULL)));
+    InitSummonTriggers(triggers);
 
     // Solo default-pet upgrade (pool bots only): once the bot knows Summon
     // Voidwalker the Imp retires to backup duty. The donor resolves the same
     // choice per spec strategy; here it is one shared rule (see
     // runtime/WarlockPetPolicy.h) because the Imp->Voidwalker tier is the
-    // only transition this realm has ranks for. The summon-voidwalker node
-    // already falls back to "summon imp" when the shard is missing, so a
-    // shardless bot keeps its Imp instead of standing petless.
+    // only transition this realm has ranks for.
     triggers.push_back(new TriggerNode(
         "wrong pet",
         NextAction::array(0, new NextAction("summon voidwalker", ACTION_NORMAL), NULL)));
@@ -656,7 +667,7 @@ void WarlockCursesStrategy::InitChoiceCurseTriggers(std::list<TriggerNode*>& tri
 {
     char const* const choiceCurses[] = {
         "curse of agony", "curse of the elements", "curse of weakness", "curse of tongues",
-        "curse of shadow", "curse of recklessness", "curse of doom", "curse of exhaustion"
+        "curse of recklessness", "curse of doom", "curse of exhaustion"
     };
     for (char const* curse : choiceCurses)
         triggers.push_back(new TriggerNode(

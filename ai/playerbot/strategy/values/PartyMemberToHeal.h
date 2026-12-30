@@ -4,6 +4,7 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/Value.h"
 #include "PartyMemberValue.h"
+#include "TargetChangeNote.h"
 
 namespace ai
 {
@@ -19,8 +20,10 @@ namespace ai
         virtual bool Check(Unit* player);
 
     private:
+        friend Unit* HealSightTarget(PlayerbotAI* ai, Player* bot, bool urgentOnly, Unit* walkingTo);
         std::vector<Player*> GetPartyMembers();
-	};
+        TargetPickNote lastTargetPick;
+    };
 
     // The group's tank jobs in one order (RaidTankRolePolicy.h): raid Main
     // Tank flag, then a tank Main Assist, then promoted raid assistants

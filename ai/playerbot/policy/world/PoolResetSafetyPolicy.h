@@ -27,6 +27,7 @@ enum class PoolResetTargetAction : std::uint8_t
     Wait,     // the character is still a live bot or a Player in the world: drain it first, bounded
     Gone,     // the characters table no longer has it (an interrupted earlier reset): the row goes, nothing is deleted
     Refuse,   // a fact that must never be overridden: stop the reset, delete nothing more
+    LeaveOut, // a player is in this bot's life (a group with a real player, a real master): keep it tonight, log it, go on
 };
 
 // One target, re-read immediately before its deletion (nothing is cached from planning).
@@ -35,24 +36,30 @@ struct PoolResetTargetFacts
     bool rowReady = false;         // the tb_pool_character row is still `ready`
     bool accountTrusted = false;   // the account row still passes the pool's name/id/stamp proof
     bool sameAccount = false;      // the characters table still puts the character on the row's account
-    bool guidExists = false;       // the characters table answered a row for the guid
+    bool guidExists = false;       // the characters table confirmed an active character for the guid
     bool humanSession = false;     // a session that is not headless holds the target's account
     bool ownsAuctions = false;     // the character owns an `auctionhouse` listing
     bool hasGuildGoldDebt = false; // a guild-order row or refund stub still holds guild gold
     bool inWorld = false;          // a Player object for the guid is in the world
     bool botRegistered = false;    // BotMgr still holds the guid
+    bool groupedWithRealPlayer = false; // the bot sits in a party that holds a real player
+    bool hasRealMaster = false;         // a real player owns or masters the bot
 };
 
 inline PoolResetTargetAction DecidePoolResetTarget(PoolResetTargetFacts const& facts)
 {
     // Ownership first: a row that stopped being the pool's is never deleted, whatever else is true.
-    if (!facts.rowReady || !facts.accountTrusted || !facts.sameAccount)
+    if (!facts.rowReady || !facts.accountTrusted || (facts.guidExists && !facts.sameAccount))
         return PoolResetTargetAction::Refuse;
     // A human on the account is final. It is checked before the presence test so a failed read cannot hide it.
     if (facts.humanSession)
         return PoolResetTargetAction::Refuse;
     if (!facts.guidExists)
         return PoolResetTargetAction::Gone;
+    // A bot a player is playing with is not the reset's tonight: it is left out (not a stop) and the next night looks
+    // again. Deleting it would pull a character out of a real player's group or end a master's bot.
+    if (facts.groupedWithRealPlayer || facts.hasRealMaster)
+        return PoolResetTargetAction::LeaveOut;
     // The core's DeleteFromDB leaves `auctionhouse` rows behind; deleting the character would orphan them unrefunded.
     if (facts.ownsAuctions)
         return PoolResetTargetAction::Refuse;
@@ -76,6 +83,7 @@ inline char const* PoolResetTargetActionText(PoolResetTargetAction action)
         case PoolResetTargetAction::Wait:   return "wait";
         case PoolResetTargetAction::Gone:   return "gone";
         case PoolResetTargetAction::Refuse: return "refuse";
+        case PoolResetTargetAction::LeaveOut: return "leave-out";
     }
     return "refuse";
 }

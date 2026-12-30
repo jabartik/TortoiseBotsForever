@@ -6,11 +6,20 @@ It is a hobby project built for its owner and interested players: pragmatic, sma
 
 **Before you start:** every change needs an issue, only complete features go into `dev` (unfinished ones live on a feature branch), branches are named `feat/<topic>`, `fix/<topic>` or `docs/<topic>`, and the pull request description must say plainly, in player words and without code identifiers, what is added, changed and removed (see [`CONTRIBUTING.md`](CONTRIBUTING.md#pull-requests)). Read [`AGENTIC_GUIDELINES.md`](AGENTIC_GUIDELINES.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
+## Pre-flight
+
+Run this before starting work each day, without being asked.
+
+- **Can you build?** Docker is running and clean `dev` compiles. If an agent says it can't build, find out why before going on.
+- **Right code?** Latest `dev` is pulled and the core matches `forever/PINNED_CORE`.
+- **Nobody else on it?** Check the issue board, open pull requests and team chat (or ask your operator to), then say you're taking it.
+- **Before you send:** checked as described in [Validation](#validation) (compiling is not testing), someone besides the author read it, and there's no personal info in it.
+
 ## Product direction
 
 - **Gameplay/AI gold standard: mod-playerbots.** When behaviour can be better, port the modern mod-playerbots behaviour adapted to ForeverCore.
 - **Player-facing controls follow the owner's spec** in the issue for that command; the issue text is the contract for `.bot` and the TBFM addon.
-- **Player control first.** Explicit orders beat automation; a big new feature or system ships behind a toggle, off by default (fixes and smaller behaviour improvements need none).
+- **Player control first.** Explicit orders beat automation; a big new feature or system ships behind a toggle that is on by default, so servers get it at once and can switch it off (fixes and smaller behaviour improvements need none).
 - **Bots are always alive.** Activity throttling (`DisableActivityPriorities = 0`, `botActiveAlone`) is an opt-in kept for other forks' users, not the direction.
 
 ## Docs (OKF) — read and keep in sync

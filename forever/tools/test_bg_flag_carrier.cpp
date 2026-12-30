@@ -7,10 +7,10 @@
 //
 // Core citations (ForeverCore b441bf74e0, forever/PINNED_CORE):
 //   src/server/scripts/Battlegrounds/WarsongGulch/battleground_warsong_gulch.cpp:51-54    SPELL_WARSONG_FLAG = 23333, SPELL_SILVERWING_FLAG = 23335
-//   .../battleground_warsong_gulch.cpp:647-648   "SPELL_WARSONG_FLAG = 23333 // Horde flag carried by an Alliance player"
-//   .../battleground_warsong_gulch.cpp:706       CarrierSpell(TEAM_ALLIANCE) = SPELL_SILVERWING_FLAG, CarrierSpell(TEAM_HORDE) = SPELL_WARSONG_FLAG
-//   .../battleground_warsong_gulch.cpp:925       PickUpFlag: player->CastSpell(player, CarrierSpell(flagTeam), true)  <- the aura the module reads
-//   .../battleground_warsong_gulch.cpp:1048      RemoveAurasDueToSpell(CarrierSpell(flagTeam))                        <- dropped, captured, returned
+//   .../battleground_warsong_gulch.cpp:648-649   "SPELL_WARSONG_FLAG = 23333 // Horde flag carried by an Alliance player"
+//   .../battleground_warsong_gulch.cpp:717       CarrierSpell(TEAM_ALLIANCE) = SPELL_SILVERWING_FLAG, CarrierSpell(TEAM_HORDE) = SPELL_WARSONG_FLAG
+//   .../battleground_warsong_gulch.cpp:938       PickUpFlag: player->CastSpell(player, CarrierSpell(flagTeam), true)  <- the aura the module reads
+//   .../battleground_warsong_gulch.cpp:1061      RemoveAurasDueToSpell(CarrierSpell(flagTeam))                        <- dropped, captured, returned
 // The two aura sites in the module (pinned by forever/tools/test_bg2_wiring.py):
 //   ai/playerbot/strategy/values/EnemyPlayerValue.cpp  candidate.isFlagCarrier = enemy->HasAura(enemyCarrierAura)   (the enemy carrier)
 //                                                      victim->HasAura(ownCarrierAura)                            (an enemy hitting OUR carrier)

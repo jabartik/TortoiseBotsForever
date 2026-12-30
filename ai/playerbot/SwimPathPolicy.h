@@ -49,6 +49,8 @@ namespace ai
     constexpr std::uint32_t kLiquidWaterWalk = 0x2;
     constexpr std::uint32_t kLiquidInWater = 0x4;
     constexpr std::uint32_t kLiquidUnderWater = 0x8;
+    constexpr std::uint32_t kSwimWetStatus = kLiquidWaterWalk | kLiquidInWater | kLiquidUnderWater;
+    constexpr std::uint32_t kSwimLiquidStatus = kLiquidAboveWater | kSwimWetStatus;
 
     // The core's liquid type flags (GridMapDefines.h MAP_LIQUID_TYPE_*), mirrored.
     constexpr std::uint32_t kLiquidTypeMagma = 0x01;
@@ -75,6 +77,7 @@ namespace ai
     // step, or the move keeps the navmesh path.
     constexpr float kSwimSampleYd = 2.0f;
     constexpr float kSwimMaxLineYd = 80.0f;
+    constexpr float kPlayerFollowSwimPathRatio = 1.5f;
 
     enum class PathStepVerdict
     {
@@ -100,17 +103,59 @@ namespace ai
         return PathStepVerdict::KeepIfSwimLine;
     }
 
-    // One sample of a swim line: in water at or below the surface.
     // One sample of a swim line: in water at or below the surface, and the
     // liquid there neither magma nor slime (typeFlags: the answer's type flags,
     // read only when the status is not NO_WATER).
-    inline bool SwimSampleInWater(std::uint32_t liquidStatus, std::uint32_t typeFlags)
+    inline bool SwimSampleInWater(std::uint32_t liquidStatus, std::uint32_t typeFlags, bool combinedStatus = false)
     {
-        if (liquidStatus != kLiquidInWater && liquidStatus != kLiquidUnderWater && liquidStatus != kLiquidWaterWalk)
+        if (!(liquidStatus & kSwimWetStatus) || (!combinedStatus && (liquidStatus & ~kSwimWetStatus)))
             return false;
         // Water or ocean, and neither magma nor slime (a raw id LiquidType.dbc does
         // not know reads type flags 0x01, magma, and is refused).
         return (typeFlags & (kLiquidTypeWater | kLiquidTypeOcean)) && !(typeFlags & (kLiquidTypeMagma | kLiquidTypeSlime));
+    }
+
+    inline bool SwimApproachSample(std::uint32_t status, std::uint32_t flags, float z, float level, float floor,
+        float bodyHeight, bool combinedStatus = false)
+    {
+        if (BotSwimPolicy::UnderGround(z, floor) || (!combinedStatus && (status & ~kSwimLiquidStatus)))
+            return false;
+        if ((status & (kLiquidAboveWater | kLiquidWaterWalk)) && !BotSwimPolicy::IsDeep(level, floor, bodyHeight))
+            return false;
+        // A swimmer can start a leg at the breath watchdog's landing.
+        if ((status & kLiquidAboveWater) && z <= level + BotSwimPolicy::kSurfaceAbove + BotSwimPolicy::kRouteLowerSlack)
+            status = kLiquidWaterWalk;
+        return SwimSampleInWater(status, flags, combinedStatus);
+    }
+
+    inline constexpr float kPlayerSwimDryEntryDropYd = 8.0f;
+
+    inline bool PlayerSwimEntryAllowed(float distanceSq, float edge, float surface, float floor, float height,
+        std::uint32_t flags, bool playerWet, bool wading = false)
+    {
+        return playerWet && distanceSq <= 36.0f && SwimSampleInWater(kLiquidWaterWalk, flags) &&
+            (BotSwimPolicy::IsDeep(surface, floor, height) ?
+                surface <= edge + (wading ? height : 0.0f) &&
+                    edge - surface <= (wading ? 4.0f : kPlayerSwimDryEntryDropYd) : wading && floor <= edge);
+    }
+
+    inline float SwimApproachFraction(float distance, float stopYd, float legYd)
+    {
+        float const stop = std::max(stopYd, 0.0f);
+        return distance > stop ? std::min(distance - stop, legYd) / distance : 0.0f;
+    }
+
+    inline float SwimRescueLegLimit(float slotDistance, float maxLeg, std::uint32_t failedWalks)
+    {
+        // The leader can lie on the same ray as the failed slot.
+        return std::min(slotDistance, maxLeg) / (1.0f + failedWalks);
+    }
+
+    inline float SwimFormationSlotZ(float z, float ground, float level, float floor, float bodyHeight)
+    {
+        if (!BotSwimPolicy::IsDeep(level, std::max(ground, floor), bodyHeight))
+            return z;
+        return std::min(z, BotSwimPolicy::SwimZ(level, bodyHeight));
     }
 
     // How many samples a line of `length` yd takes (both ends included), at most
@@ -120,6 +165,30 @@ namespace ai
         if (!(length > 0.0f))
             return 1;
         return static_cast<std::uint32_t>(std::ceil(length / kSwimSampleYd)) + 1;
+    }
+
+    enum class ShoreSample { Dry, Water, Refuse };
+    inline constexpr float kShoreSwimMaxLineYd = 25.0f;
+
+    template <class Point, class ReadAt>
+    inline bool ShoreSwimLine(Point const& a, Point const& b, ReadAt&& readAt, float maxLength = kShoreSwimMaxLineYd)
+    {
+        float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        float const groundLength = std::hypot(dx, dy);
+        float const length = std::hypot(groundLength, dz);
+        if (!(length <= maxLength && dz <= 0.0f))
+            return false;
+        std::uint32_t const samples = SwimSampleCount(length);
+        bool enteredWater = false;
+        for (std::uint32_t i = 0; i < samples; ++i)
+        {
+            float const t = samples == 1 ? 0.0f : static_cast<float>(i) / static_cast<float>(samples - 1);
+            ShoreSample const sample = readAt(a.x + dx * t, a.y + dy * t, a.z + dz * t);
+            if (sample == ShoreSample::Refuse || (sample == ShoreSample::Dry && (enteredWater || groundLength * t > 12.0f)))
+                return false;
+            enteredWater = sample == ShoreSample::Water;
+        }
+        return enteredWater;
     }
 
     // The first sample of the straight line a -> b that is not in water: its index (0 at a), and its

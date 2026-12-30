@@ -6,6 +6,7 @@
 #include "ItemTemplate.h"
 
 #include "playerbot/AiFactory.h"
+#include "playerbot/strategy/values/ItemUsageValue.h"
 
 #include "host/TbPoolGearHost.h"
 #include "host/TbUnitHelpers.h"
@@ -68,7 +69,7 @@ bool UpdateGearAction::isUseful()
         sPlayerbotAIConfig.randomGearProgression,
         tbs_poolgear::IsPoolBot(bot),
         tbs_poolgear::IsHired(bot),
-        TortoiseBots::ClaimLifecycle::Instance().IsClaimed(uint32(bot->GetGUID().GetCounter())),
+        TortoiseBots::ClaimLifecycle::Instance().MayBeClaimed(uint32(bot->GetGUID().GetCounter())),
         master && isRealPlayer_Helper(master),
         master && IsInGroup_Helper(bot, master),
         bot->GetLevel());
@@ -89,7 +90,7 @@ bool UpdateGearAction::Execute(Event& /*event*/)
         spec = 3;
 
     uint8 const avgPhase = GetMasterAverageProgressionLevel();
-    uint32 const cap = TortoiseBots::BotGearService::Instance().PinnedCap(uint32(bot->GetGUID().GetCounter()));
+    uint32 const cap = TortoiseBots::BotGearService::Instance().PinnedCap(bot->GetGUID().GetCounter());
     uint32 changed = 0;
     for (uint8 slot = 0; slot < EQUIPMENT_SLOT_END; ++slot)
     {
@@ -123,6 +124,8 @@ bool UpdateGearAction::Execute(Event& /*event*/)
             continue;
         if (TortoiseBots::GearBlacklistBlocks(sPlayerbotAIConfig.randomGearBlacklist, uint32(itemId)))
             continue;
+        if (!ItemUsageValue::ShootsAfterRangedSwap(bot, ai, proto))
+            continue; // the table's weapon has no ammunition in these bags
         if (TortoiseBots::gear::EquipGearItemForSlot(bot, slot, uint32(itemId)))
             ++changed;
     }

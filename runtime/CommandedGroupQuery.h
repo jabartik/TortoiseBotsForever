@@ -8,6 +8,7 @@
 // thread only); the AI includes this header instead of the command layer.
 
 #include "ObjectGuid.h"
+#include "RunDoorWatchPolicy.h"
 
 #include <cstdint>
 #include <list>
@@ -16,6 +17,7 @@
 
 class Player;
 class PlayerbotAI;
+namespace ai { struct ApproachPoint; }
 
 namespace TortoiseBots {
 namespace BotCommands {
@@ -26,6 +28,17 @@ bool IsInCommandedGroup(Player* bot);
 // control then takes only the run's ordered mark, never a free pick
 // (CcTargetValue). Cheap: a look over the few runs.
 bool IsInRunningDungeonRun(Player* bot);
+// The same, for a run the server leads: not one a player leads.
+bool IsInServerLedDungeonRun(Player* bot);
+// The bot's running run has an active walk covering it (a party move/follow or a walk/summon naming it).
+// Cheap: the same run lookup plus two stored fields; true while the run orders the walk, not for a whole run.
+bool IsInRunWalk(Player* bot);
+// The run's own tank (its IsTankMember read: a stored tank role on a class
+// whose kit cannot tank is no tank), standing inside that run's instance: on
+// the plan's map and in the copy of it the run started in. A member back
+// outside the entrance, or in another copy of the map, is in an ordinary fight
+// there and answers false. Cheap: the same run lookup plus a class and role read.
+bool IsRunTankInInstance(Player* bot);
 // The running run of the bot's party lists this creature entry kill_first.
 bool IsRunKillFirst(Player* bot, uint32_t entry);
 // The area triggers the bot's running or paused run has armed (null = none): a
@@ -38,12 +51,32 @@ uint32_t BoundRunPlanMap(Player* bot);
 // The NPC an escort event of the bot's running run protects (the Disciple of Naralex, while he is alive): the unit a
 // tank's taunt takes a mob off him. Empty = no run, no escort event, or the NPC is not read alive. One lookup.
 ObjectGuid RunEscortNpc(Player* bot);
+// The living boss of the bot-led run's kill order boss row that is first in the order and in the fight (five-man parties
+// only). The tank keeps it as its target (TankTargetValue). Empty = none. One lookup.
+ObjectGuid RunKillFirstBoss(Player* bot);
 // The leader of the bot-led run its party is in (a live run, paused included), empty when there is none or the run is
 // player-led. Its party follows this bot, and the lead itself follows nobody: the binding's commander is never the
 // crew's movement target (host/run/TbRunFollowPure.h). One lookup, world thread.
 ObjectGuid BotLedRunLead(Player* bot);
+// The same, also when a bound player leads the party (the follow's wait at a shut gate).
+ObjectGuid BotLedRunLeadOfParty(Player* bot);
+// The shut DOOR game objects with a collision model near a member of the bot's running bot-led run, as the
+// door watch cached them once a second (null: none, not a bot-led running run). World thread only.
+std::vector<DoorWatch::NearDoor> const* RunNearShutDoors(Player* bot);
+// Loaded doors with collision models in the run's instance, including open doors, cached for one second.
+// The reader checks the door's live state. World thread only.
+std::vector<DoorWatch::NearDoor> const* RunNearGates(Player* bot);
+// The lead bot's door trail, oldest first.
+std::vector<ai::ApproachPoint> const* RunLeadTrail(Player* bot);
+// A shut door blocked a bot's route. The run writes at most one `door-veto` event per member every 5 s.
+// Safe from a map thread; nothing in no run.
+void NoteDoorVeto(Player* member, std::uint32_t door, std::string const& action, float yd);
 // A bot fired an area trigger: the run that armed it disarms it for good.
 void NoteRunAreaTriggerFired(Player* bot, uint32_t id);
+// The bot AI teleported a bot (kind: place-unstick | ride-place | catch-up): a bot of a live run gets a run event of that
+// kind, so no move of a run goes unrecorded. Nothing for any other bot; it moves nobody. World thread only.
+void NoteRunBotMoved(Player* bot, char const* kind, float fromX, float fromY, float fromZ, float toX, float toY, float toZ,
+    char const* why);
 
 // A real player's chat command (whisper, `.bot command`, party chat) reached
 // this bot and passed its authorization. While a run leader (`.bot run`) drives

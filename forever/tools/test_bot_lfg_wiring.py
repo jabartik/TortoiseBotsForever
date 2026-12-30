@@ -45,6 +45,16 @@ class Wiring(unittest.TestCase):
         self.assertIn('WorldScript("tortoisebots_bot_lfg")', SERVICE)
         self.assertIn("void RegisterScripts() { }", OFF)   # the OFF build still answers lfg and registers nothing
 
+    def test_the_start_question_waits_for_every_world_initialized(self):
+        # The main script reads the engine's settings in its OnWorldInitialized; asked in ours, a good start
+        # logged the error.
+        world = strip_comments(SERVICE[SERVICE.index("class BotLfgWorldScript"):SERVICE.index("void RegisterScripts()")])
+        self.assertNotIn("OnWorldInitialized", world)
+        start = world[world.index("void OnStartup() override"):world.index("void OnUpdate(")]
+        self.assertIn("if (!engine::ConfigReady())", start)
+        self.assertIn("TortoiseBots: bot LFG: the engine configuration is not loaded;", start)
+        self.assertIn("else\n            LoadConfig();", start)
+
     def test_header_is_core_free_for_both_builds(self):
         for forbidden in ("Group.h", "Player.h", "ObjectGuid.h", "Define.h", "playerbot/"):
             self.assertNotIn(forbidden, strip_comments(HEADER), forbidden)

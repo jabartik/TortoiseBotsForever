@@ -1,3 +1,4 @@
+#include "host/TbSavedCharKey.h"
 #include "host/TbHostGuildOrderDeliver.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildOrderFarm.h"
@@ -29,6 +30,8 @@
 #include <mutex>
 #include <unordered_map>
 #include <vector>
+
+using TortoiseBots::charrows::SavedKey;
 
 // The prelude's sLog is its printf proxy, which TC_LOG_*'s `Log* logInstance = sLog;` cannot take; put the core's
 // logger back for this file's own lines (as TbHostGuildOrderFarm.cpp).
@@ -430,7 +433,7 @@ SetTargetOutcome SetTarget(Player* bot, Trip& trip)
         return SetTargetOutcome::Unavailable;
     ai::Value<ai::TravelTarget*>* value = context->GetValue<ai::TravelTarget*>("travel target");
     ai::TravelTarget* target = value ? value->Get() : nullptr;
-    if (!target)
+    if (!target || target->IsTbPinned())
         return SetTargetOutcome::Unavailable;
 
     Candidate const& candidate = trip.candidates[trip.index];
@@ -847,7 +850,10 @@ bool WalkState(Player* bot, DeliveryWalkState& out)
     out = DeliveryWalkState();
     if (!bot)
         return false;
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return false;
+    uint32_t const botGuidLow = *key;
     std::lock_guard<std::mutex> lock(TripMutex());
     auto const it = Trips().find(botGuidLow);
     if (it == Trips().end() || !it->second)
@@ -889,7 +895,10 @@ void ClearTrip(Player* bot)
 {
     if (!bot)
         return;
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return;
+    uint32_t const botGuidLow = *key;
     TortoiseBots::GuildOrders::ForgetDeliveryDeathWatch(botGuidLow);
     std::lock_guard<std::mutex> lock(TripMutex());
     auto it = Trips().find(botGuidLow);
@@ -932,7 +941,10 @@ bool TickDeliveryWatch(Player* bot)
         return false;
     if (!TortoiseBots::GuildOrders::DeliveryWalkExpired(walk.walkedSec))
         return false;
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return false;
+    uint32_t const botGuidLow = *key;
     if (!TortoiseBots::GuildOrders::NoteDeliveryWalkOverdue(botGuidLow))
         return false;
     TC_LOG_INFO("tortoisebots",

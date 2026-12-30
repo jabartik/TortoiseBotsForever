@@ -258,7 +258,7 @@ class Wiring(unittest.TestCase):
         update = function_body(read(MGR), UPDATE_ENTRY)
         entering = update.index('if (e.phase == "entering")')
         refused = update.index('FailEntry(bot, "teleport-refused"', entering)
-        timeout = update.index('FailEntry(bot, "timeout"')
+        timeout = update.index("if (e.ageMs > EntryTimeoutMs)")
         self.assertLess(refused, timeout, "a refused static-trigger teleport runs into the timeout")
         self.assertIn("e.enteringMs > ServerAtEnteringGraceMs", update[entering:refused],
                       "the refused teleport has no bounded wait")
@@ -331,6 +331,19 @@ class Wiring(unittest.TestCase):
         self.assertLess(partition, refused, "members can be refused for their leader before the leader is ordered")
         self.assertIn("StartEntryAt(", self.body, "the server-at path does not use the entry job")
 
+    def test_object_entry_preflights_the_whole_party(self):
+        self.assertIn("StartObjectEntries(order, guid, mapId)", self.body)
+        start = function_body(read(MGR), r"BotMgr::EntryStart BotMgr::StartObjectEntries\(")
+        check, commit = start.split("Bot& bot = _bots.at")
+        for guard in ("entry.active", "IsBeingTeleported()", "IsInCombat()", "engine::InFlight(",
+                      "GetGameObjectIfCanInteractWith(", "CheckEntry(me, targetMap)", "StartObjectParty("):
+            self.assertIn(guard, check)
+        self.assertNotIn("bot.entry =", check)
+        self.assertLess(commit.index("engine::InFlight("), commit.index("me->StopMoving()"))
+        self.assertLess(commit.index("me->StopMoving()"), commit.index("DropBrain(bot)"))
+        update = function_body(read(MGR), UPDATE_ENTRY)
+        self.assertLess(update.index("CheckEntry(me, e.targetMap)"), update.index("UseGameObject(me, object)"))
+
     def test_followers_wait_for_the_leader(self):
         update = function_body(read(MGR), UPDATE_ENTRY)
         leader = update.index('FailEntry(bot, "leader-refused"')
@@ -349,7 +362,7 @@ class Wiring(unittest.TestCase):
     # ---- the switch ----
 
     def test_the_key_defaults_to_off_and_keeps_the_old_answer(self):
-        key = 'sConfigMgr->GetBoolDefault("TortoiseBots.Run.EnterServerAreaTriggers", false)'
+        key = 'tbhost::livekeys::Get().enterServerAreaTriggers'
         self.assertIn(key, self.body, "the key is not read, or not with its shipped default (0)")
         # The key-off path answers exactly as before, before any spawn is read or the index is asked.
         guard = self.body.index('if (!' + key + ')')

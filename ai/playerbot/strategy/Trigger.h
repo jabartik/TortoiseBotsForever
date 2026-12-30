@@ -1,8 +1,10 @@
 #pragma once
+#include <cstdint>
 #include <initializer_list>
 #include "Event.h"
 #include "Value.h"
 #include "AiObject.h"
+#include "../policy/combat/AreaCheckHoldPolicy.h"
 
 class Unit;
 
@@ -28,22 +30,24 @@ namespace ai
         virtual Event Check();
         virtual void ExternalEvent(std::string param, Player* owner = NULL) {}
         virtual void ExternalEvent(WorldPacket &packet, Player* owner = NULL) {}
-        virtual void ExternalEventForce(std::string param, Player* owner = NULL)
-        {
-            this->param = param;
-            this->owner = owner;
-            this->triggered = true;
-        }
+        virtual void ExternalEventForce(std::string param, Player* owner = nullptr);
         virtual bool IsActive() { return false; }
+        std::string const& TurnCostName() const { return name; }
         virtual bool IsAlreadyTriggered() { return triggered; }
+        // Set by ExternalEventHelper for an owner's chat/command or packet
+        // while the event is live: the handler is an order, not a world
+        // observation, so a queued basket must never be revalidated away.
+        bool IsExternalEvent() const { return externalEvent; }
+        virtual bool CanHoldExternalEvent() const { return IsExternalEvent(); }
+        void SetExternalEvent(bool value) { externalEvent = value; }
         virtual NextAction** getHandlers() { return NULL; }
         void Update() {}  //Nonfunctional see AiObjectContext::Update() to enable.
-        virtual void Reset() { triggered = false; }
+        virtual void Reset() { triggered = false; externalEvent = false; ownerGuid = ObjectGuid::Empty; }
         virtual Unit* GetTarget();
         virtual Value<Unit*>* GetTargetValue();
         virtual std::string GetTargetName() { return "self target"; }
 
-		bool needCheck() {
+		virtual bool needCheck() {
 		    // During an out-of-combat force-rebuff pass, buff triggers
 		    // bypass the check interval and evaluate every tick (donor
 		    // Trigger::needCheck) via the IsBuffTrigger hook below.
@@ -51,13 +55,11 @@ namespace ai
 		        return true;
 		    if (checkInterval < 2) return true;
 
-		    time_t now = time(0);
-			if (!lastCheckTime || now - lastCheckTime >= checkInterval) {
-			    lastCheckTime = now;
-				return true;
-			}
-			return false;
+		    return ai::TriggerCheckDue(lastCheckTime, time(0), checkInterval, HoldCheck());
 		}
+
+		// True while a due check must wait instead of being used up (the area damage triggers: the bot cannot cast).
+		virtual bool HoldCheck() { return false; }
 
 		// Donor parity: buff triggers opt into the force-rebuff per-tick
 		// bypass. Base says no; BuffTrigger overrides below. Non-virtual
@@ -78,7 +80,8 @@ namespace ai
 		time_t lastCheckTime;
         std::string param;
         bool triggered;
-        Player* owner = nullptr;
+        bool externalEvent = false;
+        ObjectGuid ownerGuid;
 	};
 
 
@@ -98,6 +101,10 @@ namespace ai
         Trigger* getTrigger() { return trigger; }
         Trigger* GetTrigger() { return getTrigger(); }
         void setTrigger(Trigger* trigger) { this->trigger = trigger; }
+        // The bot's contexts had no trigger by this name: the engine does not ask again every turn (each miss walked every
+        // context and took the missing-key log's mutex) until a trigger context is added (generation changes).
+        bool isMissing(uint32_t generation) const { return missing && missingGeneration == generation; }
+        void setMissing(uint32_t generation) { missing = true; missingGeneration = generation; }
         std::string getName() { return name; }
         std::string GetName() { return getName(); }
 
@@ -113,6 +120,8 @@ namespace ai
         std::string name;
         Trigger* trigger;
         NextAction** handlers;
+        bool missing = false;
+        uint32_t missingGeneration = 0;
     };
 }
 

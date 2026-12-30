@@ -33,6 +33,8 @@ struct Selection
     uint8 level = 0;       // 0 = the hirer's level (runtime/HireLevelPolicy.h clamps)
     bool anyFaction = false;
     bool raidSlot = false; // one seat of an accepted `.bot hire raid`: the group checks are the job's, and the login may join a raid
+    uint32 raidMap = 0;    // the raid that job is for (0: it names none): its entry rule is judged again before the fee
+    uint32 raidBatch = 0;  // that job's own id: a later refusal stops and counts this batch only
 };
 
 enum class Status
@@ -43,6 +45,7 @@ enum class Status
     RecruiterRequired,
     InvalidChoice,
     GroupFull,
+    NotLeader,
     CapReached,
     Poor,
     TierLocked,
@@ -88,11 +91,15 @@ struct RaidOutcome
     uint32 planDps = 0;
     uint8 tier = 0;
     uint64 quote = 0;     // copper for the whole planned roster
+    bool free = false;
     bool capped = false;
     bool convertedToRaid = false;
 };
 
-RaidOutcome Raid(Player* hirer, std::string_view args);
+RaidOutcome Raid(Player* hirer, std::string_view args, bool quoteOnly = false);
+bool StopRaid(Player* hirer);
+std::string HireInfo(Player* hirer);
+void SendRaidQuoteAddonLine(Player* hirer, RaidOutcome const& out);
 // Emits the add-on's refused TBM:HIRE_RAID frame so all wire formatting stays in TbHireRaid.cpp.
 void SendRaidRefusedAddonLine(Player* hirer, RaidOutcome const& out);
 // Steps every queued raid job (two hires per 250 ms); called by Update.

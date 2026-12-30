@@ -2,10 +2,10 @@
 
 When the navmesh cannot reach a stored leg's end, the route replay keeps the stored points (a straight line). A bad
 travel point thousands of yards above the ground (z 17478 over Northshire) then lifted pool bots into the sky until the
-stuck teleport. The fallback checks the end and the highest stored point against the ground or water under it and walks
-the stored prefix before a floating point instead of flying it. A map with no static surface under a point answers
-INVALID_HEIGHT: that is a missing sample, not ground far below, so a taxi-landed bot standing on Rut'theran's dock (z
-26, surface -200000) is not refused every tick.
+stuck teleport. The fallback checks every stored point past the head, in path order, against the ground or water under
+it and walks only the grounded prefix before the first floating point instead of flying it. A map with no static
+surface under a point answers INVALID_HEIGHT: that is a missing sample, not ground far below, so a taxi-landed bot
+standing on Rut'theran's dock (z 26, surface -200000) is not refused every tick.
 
 The refusal also had no way out when the stored point floated right ahead: the travel action's mesh-hop rescue reset the
 move-retry budget on every hop, so the 6-fail drop never fired (Rageie, 1781 refusals in 17 min). A repeated hop to the
@@ -38,19 +38,40 @@ class StoredLegAirGuard(unittest.TestCase):
         start = MOVE.index("if (singlePointMove)")
         branch = MOVE[start:MOVE.index("bool const hazardRewrote =", start)]
         air_idx = branch.index("DispatchPointAirborne(bot, movePosition,")
-        self.assertLess(air_idx, branch.index("mm.MovePoint("))
+        self.assertLess(air_idx, branch.index("ai::RunDoorPoint(ai, bot, movePosition.GetMapId(),"))
         self.assertLess(air_idx, branch.index("WalkChecked("))
         self.assertIn("dispatchMove.moveFailReason = MOVE_FAIL_INVALID_DEST;", branch)
 
     def test_multi_point_guard_runs_after_replay_for_all_branches(self):
-        start = MOVE.index("if (ReplayStoredLeg(bot, botPos, path, replayedGoal, replayPath))")
-        section = MOVE[start:MOVE.index("route replay kept the stored leg", start)]
-        self.assertIn("for (std::size_t i = 1; i < path.size(); ++i)", section)
-        self.assertIn("DispatchPointAirborne(bot, path[i], surface)", section)
-        self.assertIn("path.resize(airAt);", section)
-        self.assertIn("if (path.size() < 2)", section)
-        self.assertIn("replayLog.moveFailReason = MOVE_FAIL_INVALID_DEST;", section)
-        self.assertIn("return false;", section)
+        start = MOVE.index("bool MovementAction::DispatchMovement(")
+        dispatch = MOVE[start:MOVE.index("\n}\n", start)]
+        replay = dispatch.index("if (ReplayStoredLeg(bot, botPos, path, replayedGoal, replayPath))")
+        replay_end = dispatch.index("\n    }\n    bool const liveNavmeshType =", replay)
+        after_replay = dispatch[replay_end:dispatch.index("std::vector<G3D::Vector3> pointPath =", replay_end)]
+        air_scan = after_replay.index("\n    std::size_t const airAt = drop ? path.size() : "
+                                      "ai::FirstAirborneIndex(path.size(),")
+        self.assertIn("bool drop = followRim;", after_replay[:air_scan])
+        self.assertIn("if (!drop && dropTarget", after_replay[:air_scan])
+        self.assertEqual(after_replay[:air_scan].count("drop ="), 2)
+        self.assertRegex(after_replay[:air_scan], r"auto line = botPos\.toPointsArray\(path\);\s*"
+                         r"if \(\(drop = ai::GroundDropRoute\(bot, dropTarget, line, followIsland, followIsland\)\)\)\s*"
+                         r"path = botPos\.fromPointsArray\(line\);")
+        air_trim = after_replay.index("\n    if (airAt < path.size())", air_scan)
+        scan = after_replay[air_scan:air_trim]
+        self.assertIn("!swimLeg && !recordedRunFollow && DispatchPointAirborne(bot, path[i], surface)", scan)
+        self.assertIn("return airborne;", scan)
+        self.assertIn("bool const recordedRunFollow = exactRoute && leadTrackPath;", dispatch)
+        self.assertIn("bool leadTrackPath = recordedRunFollow && exactPath;", MOVE)
+        start = MOVE.index("MovementAction::WalkStalledRunFollow(Unit* target, bool probeOnly)")
+        stalled = MOVE[start:MOVE.index("\n}\n", start)]
+        floor = stalled.index("return RunFollowFloorSupported(bot, position(p));")
+        route = stalled.index("safePoint, clearJoin, floor")
+        self.assertLess(floor, route)
+        self.assertLess(route, stalled.index("MoveTo2(route.back()"))
+        air = after_replay[air_trim:after_replay.index("\n    }", air_trim)]
+        self.assertRegex(air, r"path\.resize\(airAt\);\s*if \(path\.size\(\) < 2\)\s*\{\s*"
+                         r"replayLog\.moveFailReason = groundLeader \? MOVE_FAIL_NO_LAND_PATH : MOVE_FAIL_INVALID_DEST;\s*"
+                         r"dispatchMove\.setPath\(TravelPath\(\)\);\s*return false;")
 
     def test_stair_restore_never_restores_airborne_z(self):
         start = MOVE.index("bool const stairAirborne =")
@@ -68,6 +89,8 @@ class StoredLegAirGuard(unittest.TestCase):
         self.assertIn("constexpr float kStoredLegMaxAirYd = 15.0f;", POLICY)
         self.assertIn("inline bool StoredLegHangsInTheAir(float pointZ, float surfaceZ)", POLICY)
         self.assertIn("inline bool DispatchPointHangsInTheAir(", POLICY)
+        self.assertIn("std::size_t FirstAirborneIndex(std::size_t pointCount, Airborne&& airborne)", POLICY)
+        self.assertIn("for (std::size_t i = 1; i < pointCount; ++i)", POLICY)
         self.assertIn("if (surfaceZ <= -100000.0f)\n            return false;", POLICY)
         self.assertNotIn("static constexpr float kStoredLegMaxAirYd", MOVE)
 

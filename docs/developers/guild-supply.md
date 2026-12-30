@@ -75,14 +75,29 @@ A craft order's reagent leg records the first reagent it found no source for (`H
 - `host/TbHostGuildOrderQueues.cpp` is the refund queue: a row holding `guildGoldHeld` is walked to a guild banker and the money repaid; a repaid stub is deleted. Funds withdrawn for a pending auction purchase stay reserved while the buy is pending (`CanRefundOrderHeldGold`); once released, finished, or cancelled, the refund pass pays them back and reduces `guildGoldWithdrawn` alongside `guildGoldHeld` (`ApplyGuildGoldRefund`) so refunded copper never counts as spent against `gold=`.
 - `host/TbHostGuildOrders.cpp` owns `TickRelistLedger`, the relist ledger's idle pass. It settles the auction sale or expiry mail into the bot's hands wherever it stands, then — only while the bot has no working order — walks it to a guild banker and deposits the row's gold and a whole returned stack. The reserve is written before the bank is asked, so a crash between the two loses value rather than paying it twice; whatever the bank refuses goes back on the row, and a bot that left the row's guild drops it.
 - Replacing an active order or cancelled refund stub while `guildGoldHeld > 0` moves the unspent debt atomically into `tortoise_bots_guild_order_refund` (`forever/sql/characters/2026_11_27_01_tb_guild_order_refund.sql`), or rejects the replacement if that table is unavailable, so no guild refund claim is lost. A reassign checks that table before its first write, then calls `MoveOrderRow`: the destination row, the child links that follow it, the refund carry a replaced target row needs and the source's refund stub (or its removal) go in one transaction and are read back. Memory follows the rows only when the read-back confirms them; a row the database cannot answer for is indeterminate, so the store reconciles just the rows that move touched (other orders and their auction reservations stay as they are) and the reassign answers from that second read. Every order-row write of the store is synchronous, so no earlier queued row write can land after a move and undo it. Held gold is therefore never both on the row and in the ledger, and the order never disappears after a restart.
-- An unresolved reassign (the rows may have landed but cannot be confirmed) drops every row it touched from memory and re-reads the refund ledger; nothing pays held guild gold from a row the table may no longer hold. The pool reset refuses to delete a character that still holds guild gold or owes a refund, because the deletion takes the purse and the module rows that record the debt.
+- An unresolved reassign drops the affected rows from memory and pauses guild work until both stores can be read again.
+  The pool reset refuses to delete a character that still holds guild gold or owes a refund.
+- Startup journals and removes orders, refunds, relists and disenchant rows for permanently deleted characters.
+- Guild work, bot purchases, paid repairs, training and refunds wait until both the orders and refund ledger can be read.
+- A confirmed missing order table disables guild orders for the run. Bots can still be created, log in and spend gold.
+- A guild bank visit reports no guild order work when the order table is missing.
+- A new bot starts without an earlier character's orders, refund debts or relist rows. The creation transaction clears them.
+- Bot creation requires an answer to each cleanup read and logs any held copper and items before the transaction.
+- Restorable characters keep their orders and debts. Store reads skip missing characters and leave row cleanup to startup.
+- The log records uncertain character checks and older orders that still hold gold.
+- A replacement verifies the new order and refund before either is used. Replacement and reassignment both refuse a
+  refund balance that exceeds the ledger limit.
 - The cap is `goldCap - (own gold spent + guild gold spent)` (`guild_order_supply::OrderCapRemaining`): guild gold still held is not spent yet. An order without `gold=` is uncapped for its own gold and never draws guild gold, and `gold=0` lets it spend nothing.
 
 ## Permissions and the bot rank
 
 - `host/TbHostGuildOrderAccess.cpp` implements the permission check (`MayGiveOrders`) and the access report. A real player in the bot's guild whose rank may edit officer notes may give orders.
 - The switch is `TortoiseBots.World.GuildOrderBotRank` in `tortoisebots.conf`.
-- A bot joining a guild with a real player is moved to the stored bot rank (always a real rank above the guild master). `ApplyGuildBankAccessAtStartup` runs `EnsureGuildBankAccess` for every loaded guild and again from the guild master's login, a bot join and the `.tb guildorder rank` command. A guild whose master is a bot and has no tab buys tab 1 through `Guild::HandleBuyBankTab` (100 g from the guild bank; the master's purse is topped up for the shortfall and deposited through `Guild::HandleMemberDepositMoney`); a player-owned guild is never bought for. The bot rank then gets the deposit mask and the largest daily slot budget the field holds on every bought tab, never lowering an existing right or a positive limit the master set, and the rows are loaded into the running guild through `Guild::HandleSetRankInfo`. A tab bought while the server runs is verified from the core's buy-tab event, because the characters row commits asynchronously: the same pass grants it and never deposits or buys a second time; a guild whose leader is offline keeps the stored rows for that leader's login. `BuildAccessReport` reads the same rows and reports which tabs the bot rank reaches. `HasUsableGuildBank(bot, guildId, GuildBankOp)` is the one delivery/craft gate: a bought tab plus the rank's deposit (`VIEW|PUT`) or withdrawal (`VIEW` and a positive slot budget) right, the guild master passing on a tab alone; it does not check a vault in reach.
+- Guild orders, guild refund and relist ledgers, and the disenchant queue retry unreadable snapshots after 30 seconds.
+  An empty snapshot needs a count of zero. While a snapshot is unknown, its held gold and stock wait.
+- A bot joining a guild with a real player is moved to the stored bot rank (always a real rank above the guild master). `ApplyGuildBankAccessAtStartup` runs `EnsureGuildBankAccess` for every loaded guild and again from the guild master's login, a bot join and the `.tb guildorder rank` command. A guild whose master is a bot and has no tab buys tab 1 through `Guild::HandleBuyBankTab` (100 g from the guild bank; the master's purse is topped up for the shortfall and deposited through `Guild::HandleMemberDepositMoney`); a player-owned guild is never bought for. The bot rank then gets the deposit mask and the largest daily slot budget the field holds on every bought tab, never lowering an existing right or a positive limit the master set, and the rows are loaded into the running guild through `Guild::HandleSetRankInfo`.
+  A bank tab purchase schedules checks after 2, 6 and 20 seconds. Each check grants missing access on all saved tabs.
+  An unanswered read keeps the 30-second retry. A guild whose leader is offline keeps the stored rights for that leader’s login. `BuildAccessReport` reads the same rows and reports which tabs the bot rank reaches. `HasUsableGuildBank(bot, guildId, GuildBankOp)` is the one delivery/craft gate: a bought tab plus the rank's deposit (`VIEW|PUT`) or withdrawal (`VIEW` and a positive slot budget) right, the guild master passing on a tab alone; it does not check a vault in reach.
 - `IsOrderBot` decides which characters the rank rule may touch: pool characters, online or offline, never a player's own character.
 - **Management gate:** `BotRankBlocksManagement` is a cache read only (`host/TbHostGuildOrderAccess.cpp`), so no bot tick touches the roster or the database. It is true exactly when the guild has a real player member and the bots hold the bot rank. The world thread keeps it warm: the `GuildScript` add, remove and disband hooks, the `.tb guildorder rank` command and a startup sweep over the loaded guilds (it moves no member). The owner's `guild invite`, `guild promote`, `guild demote` and `guild remove` words are refused while it is set, and the bot answers with its own line; `guild join`, `guild leave` and `guild leader` are not roster changes and still run. An all-bot guild has no real player member, so the gate stays clear and its bots manage themselves.
 - `AccessLine` (`host/TbAddonOrdersPure.h`) formats the access report into `TBM:ORDER_ACCESS`; no bank row means no tabs.
@@ -98,7 +113,11 @@ A craft order's reagent leg records the first reagent it found no source for (`H
 
 ## Enchant orders
 
-One enchant order is one row of type `Enchant` whose `itemId` is the enchant spell. `HandleEnchantCreate` (GM and addon share it) stores the spell, the optional hours, `gold=` cap and `bring=` list, and the giver; `AiPlayerbot.GuildOrderEnchants` supplies the permanent-enchant catalogue and each spell's reagents. `TickEnchantOrder` (`host/TbHostGuildOrderEnchant.cpp`, called from the bot manager's pass) owns the lifecycle after that:
+One enchant order is one row of type `Enchant` whose `itemId` is the enchant spell.
+`HandleEnchantCreate` (GM and addon share it) stores the spell, the optional hours, `gold=` cap and `bring=` list, and
+the giver. `GuildOrderEnchants()` supplies the permanent-enchant catalogue and `GuildOrderEnchantReagents()` supplies
+each spell's reagents. `TickEnchantOrder` (`host/TbHostGuildOrderEnchant.cpp`, called from the bot manager's pass) owns
+the lifecycle after that:
 
 1. Materials are counted from the bot's bags only. With one cast together the row is `Ready` and the giver is whispered; otherwise it waits `Waiting`/`needitems` with the missing reagents and stops here. There is no bank or auction leg for enchant reagents.
 2. `HandleEnchantMeet` checks the giver's capital, the failed-meeting cooldown, the bot's tie-up state and the missing materials, then records the Meet request in memory.
@@ -119,8 +138,13 @@ The hours clock is memory-only: it survives neither a restart nor a relog, like 
 
 ## Not in this build
 
-The Turtle order engine's own travel values (`guild order`, `has guild travel order`, `guild order farm item`) are not registered on this core: the host farm leg above owns the zone plan and the move. Sub-orders, the need list, keep/restock rounds, the order time limit and the relist ledger are all wired in the single host store above.
+The Turtle order engine's `guild order` and `guild order farm item` values are not registered on this core. The slice
+registers `has guild travel order` and `has guild order delivery` backed by the host order row. The host farm leg
+above owns the zone plan and the move. Sub-orders, the need list, keep/restock rounds, the order time limit and the
+relist ledger are all wired in the single host store above.
 
-The nearby-management errand (`guild manage nearby`) is not registered here either: the legacy action is outside the slice, so no bot promotes, demotes or invites members on its own. The owner's whispered roster words above are the only path, and the management gate refuses those in a mixed guild.
+The `guild manage nearby` action is registered and can invite nearby unguilded players automatically with
+`AiPlayerbot.RandomBotGuildNearby` on. It cannot promote or demote members. The management gate refuses the
+automatic invite and the owner's whispered roster changes in a mixed guild where bots hold the bot rank.
 
 The host also has no craft-leftover deposit pass: a bought reagent the craft did not consume, or a surplus whose relist was refused, stays in the bot's bags.

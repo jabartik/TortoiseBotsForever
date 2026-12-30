@@ -18,6 +18,8 @@ FACTS = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text()
 FACTS_PURE = (ROOT / "forever/src/host/run/TbRunFactsPure.h").read_text()
 UNITS = (ROOT / "forever/src/host/run/TbPlanUnits.cpp").read_text()
 UNITS_HEADER = (ROOT / "forever/src/host/run/TbPlanUnits.h").read_text()
+# an unloaded spawn's life asks its pool (`.tb plan check`, the loot-ahead pack rows)
+assert "UnloadedSpawnAlive(" in UNITS and "GetPoolData().IsSpawnedObject<Creature>(spawnId)" in UNITS
 POLICY = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
 COMMANDS_DOC = (ROOT / "forever/docs/TB-COMMANDS.md").read_text()
 
@@ -34,7 +36,7 @@ class RunEventsExplainTheStep(unittest.TestCase):
         self.assertIn("rec.run.stepEndNote.empty() ? run.note : rec.run.stepEndNote", observe)
         self.assertNotIn('Note(rec, nowMs, "step", int32(run.step));', observe)
         # the note is the one NextStep ended the step with, kept apart from Run::note
-        self.assertIn("r.stepEndNote = full;", body(POLICY, "inline void NextStep(Run& r, const std::string& note)", "\n}\n"))
+        self.assertIn("r.stepEndNote = full;", body(POLICY, "TB_RUN_FN void NextStep(Run& r, const std::string& note)", "\n}\n"))
 
     def test_hold_event_starts_and_ends(self):
         observe = body(RUN, "void Observe(RunRec& rec", "\n}\n")
@@ -48,8 +50,8 @@ class RunEventsExplainTheStep(unittest.TestCase):
         self.assertIn("`hold` (", COMMANDS_DOC)
 
     def test_policy_sets_the_hold_text_for_the_step_it_ticked(self):
-        tick = body(POLICY, "inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds)\n{",
-                    "r.stepFoughtStep = r.step;")
+        start = POLICY.rindex("inline std::string TickBody(")
+        tick = POLICY[start:POLICY.index("r.stepFoughtStep = r.step;", start)]
         self.assertIn("r.stepFoughtStep != r.step", tick)
         after = POLICY[POLICY.index("r.holdText = StepHoldText(r, f);"):][:120]
         self.assertIn("r.holdStep = r.step;", after)
@@ -71,7 +73,7 @@ class WaitClearReadsItsSpawns(unittest.TestCase):
         # #946: a waypoint walker is still listed, marked, so the wait may finish it when it runs (GuardFleeFinishable).
         self.assertIn("fact.walksPath = addon && addon->PathId;", read)
         ctor = body(FACTS, "if (step->kind == ai::PlanStepKind::WaitClear)", "_waitRows.push_back")
-        self.assertIn("MatchedSpawnsOfStep(*held, before.leg, before.seq)", ctor)
+        self.assertIn("BoundSpawnsOfStep(*held, rows, c.map, before.leg, before.seq, &c.rec->repullShared)", ctor)
         self.assertIn("SpawnsAroundOnMap(c.map, step->x, step->y, step->z", ctor)
         self.assertIn("kWaitGuardZYd", ctor)
 

@@ -260,6 +260,17 @@ def tier_of(player_ai_text, word):
     raise AssertionError("no tier return after %r" % word)
 
 
+def doc_tier_of(doc_text, word):
+    """The tier cell of the whispers table row whose first cell is word."""
+    for line in doc_text.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) >= 3 and cells[0].strip("`") == word:
+            return cells[2]
+    raise AssertionError("no table row for %r in docs/play/commands/whispers.md" % word)
+
+
 class Grammar(unittest.TestCase):
     def setUp(self):
         self.gen = read(GEN)
@@ -307,6 +318,19 @@ class Grammar(unittest.TestCase):
                 self.assertTrue(actions_of(key, nodes, words), "chat word %r reaches no node or action (dead word)" % key)
                 for action in actions_of(key, nodes, words):
                     self.assertIn(action, reg["action"], "trigger %r fires unregistered action %r" % (key, action))
+
+    def test_pullback_tier_matches_the_doc(self):
+        text = read("ai/playerbot/PlayerbotAI.cpp")
+        doc = read("docs/play/commands/whispers.md")
+        self.assertEqual(doc_tier_of(doc, "pullback"), "Owner or GM")
+        self.assertEqual(doc_tier_of(doc, "pull back"), "Group member")
+        self.assertEqual(tier_of(text, "pullback"), "OwnerOrGm")
+        self.assertEqual(tier_of(text, "pull"), "Tactical")
+        doc_tier = {"Group member": "Tactical", "Owner or GM": "OwnerOrGm", "GM only": "GmOnly"}
+        for word in ("follow", "stay", "attack", "pull", "guard"):
+            with self.subTest(word=word):
+                self.assertEqual(doc_tier[doc_tier_of(doc, word)], tier_of(text, word),
+                                 "whispers.md tier for %r disagrees with AuthTierForCommand" % word)
 
     def test_r5_permission_tiers(self):
         text = read("ai/playerbot/PlayerbotAI.cpp")

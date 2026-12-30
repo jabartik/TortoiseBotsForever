@@ -25,7 +25,8 @@ namespace aistore
 inline char const* ValueKey() { return "value"; }
 
 // TB row shape. Encode is what AiObjectContext::Save produces; Parse is what its Load accepts: a row that does not
-// split into one or two parts (data holding '>') is dropped on load. Returns false for a row to skip.
+// split into one or two parts (data holding '>') is dropped on load. The places a player named are one row, so a '>' in
+// one name must not cost the others: that row is split at its first '>' only. Returns false for a row to skip.
 inline std::string EncodeRow(std::string const& name, std::string const& saved) { return name + ">" + saved; }
 
 inline bool ParseRow(std::string const& row, std::string& name, std::string& saved)
@@ -37,7 +38,7 @@ inline bool ParseRow(std::string const& row, std::string& name, std::string& sav
         saved.clear();
         return true;
     }
-    if (row.find('>', at + 1) != std::string::npos)
+    if (row.find('>', at + 1) != std::string::npos && row.compare(0, at, "position") != 0)
         return false;
     name = row.substr(0, at);
     saved = row.substr(at + 1);
@@ -49,7 +50,10 @@ inline bool ParseRow(std::string const& row, std::string& name, std::string& sav
 inline std::string SelectValuesSql(uint32_t guid, std::string preset, std::function<void(std::string&)> const& escape)
 {
     escape(preset);
-    return "SELECT `key`,`value` FROM `ai_playerbot_db_store` WHERE `guid` = " + std::to_string(guid) +
+    // The empty-key row distinguishes a successful empty read from a failed query. Its columns need names of their own:
+    // the core stops the server on a result with two columns of the same name.
+    return "SELECT '' AS `key`, '' AS `value` UNION ALL "
+        "SELECT `key`,`value` FROM `ai_playerbot_db_store` WHERE `guid` = " + std::to_string(guid) +
         " AND `preset` = '" + preset + "'";
 }
 
@@ -99,6 +103,8 @@ inline std::string FormatStrategies(std::vector<std::string> const& strategies)
 // TB's baseline guards years-old snapshots; this table is new and kit changes
 // invalidate snapshots on the role/spec path, so verbatim replace is exact.
 // A bot with no saved rows gets an empty plan: its kit stands untouched.
+inline constexpr char CombatPotionsKey[] = "combat_potions";
+
 struct LoadOp
 {
     std::string key;    // one of co, nc, dead, react
@@ -146,6 +152,64 @@ inline std::string DropEmptyCustomAttach(std::string const& row)
         from = comma + 1;
     }
     return out;
+}
+
+// The first stored strategy that names a specialization of another class ("destruction pve", "aoe destruction raid" on a
+// shaman), or empty. Such rows were written for another character (a number handed out again), so LoadAll replays none of
+// them. Only the "<spec> pve|pvp|raid" names are judged: a strategy a player sets by hand never carries another class's.
+inline std::string ForeignSpecStrategy(std::uint32_t classId, std::vector<std::pair<std::string, std::string>> const& rows)
+{
+    struct Spec { char const* word; std::uint32_t classes; };
+    auto const of = [](std::uint32_t id) { return std::uint32_t(1) << id; };
+    std::uint32_t const warrior = of(1), paladin = of(2), hunter = of(3), rogue = of(4), priest = of(5), shaman = of(7), mage = of(8),
+        warlock = of(9), druid = of(11);
+    Spec const specs[] = {
+        { "arms", warrior }, { "fury", warrior }, { "protection", warrior | paladin },
+        { "holy", paladin | priest }, { "retribution", paladin },
+        { "beast mastery", hunter }, { "marksmanship", hunter }, { "survival", hunter },
+        { "assassination", rogue }, { "combat", rogue }, { "subtlety", rogue },
+        { "discipline", priest }, { "shadow", priest },
+        { "elemental", shaman }, { "enhancement", shaman }, { "restoration", shaman | druid }, { "tank shaman", shaman },
+        { "arcane", mage }, { "fire", mage }, { "frost", mage },
+        { "affliction", warlock }, { "demonology", warlock }, { "destruction", warlock },
+        { "balance", druid }, { "feral", druid },
+    };
+    // A class this table knows nothing about is not judged.
+    if (classId >= 32 || !((warrior | paladin | hunter | rogue | priest | shaman | mage | warlock | druid) & of(classId)))
+        return std::string();
+    for (std::pair<std::string, std::string> const& row : rows)
+    {
+        if (row.first != "co" && row.first != "nc" && row.first != "dead" && row.first != "react")
+            continue;
+        std::size_t from = 0;
+        while (from <= row.second.size())
+        {
+            std::size_t comma = row.second.find(',', from);
+            if (comma == std::string::npos)
+                comma = row.second.size();
+            std::string name = row.second.substr(from, comma - from);
+            from = comma + 1;
+            if (!name.empty() && (name[0] == '+' || name[0] == '-' || name[0] == '~'))
+                name.erase(0, 1);
+            // A player's own custom strategy may be called anything.
+            std::size_t const space = name.compare(0, 8, "custom::") == 0 ? std::string::npos : name.rfind(' ');
+            if (space == std::string::npos)
+                continue;
+            std::string const mode = name.substr(space + 1);
+            if (mode != "pve" && mode != "pvp" && mode != "raid")
+                continue;
+            std::string const base = name.substr(0, space);
+            for (Spec const& spec : specs)
+            {
+                std::string const word = spec.word;
+                bool const named = base == word || (base.size() > word.size()
+                    && base.compare(base.size() - word.size() - 1, std::string::npos, " " + word) == 0);
+                if (named && !(spec.classes & of(classId)))
+                    return name;
+            }
+        }
+    }
+    return std::string();
 }
 
 inline LoadPlan BuildLoadPlan(std::vector<std::pair<std::string, std::string>> const& rows)
@@ -218,7 +282,7 @@ inline std::string BuildResetSql(uint32_t guid, std::string preset, std::functio
 inline std::string BuildInvalidateStrategySnapshotsSql(uint32_t guid)
 {
     return "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = " + std::to_string(guid) +
-        " AND `key` IN ('co','nc','dead','react')";
+        " AND `key` IN ('co','nc','dead','react','" + CombatPotionsKey + "')";
 }
 
 inline std::string BuildSelectValueOnlySql(uint32_t guid, std::string preset,
@@ -229,9 +293,10 @@ inline std::string BuildSelectValueOnlySql(uint32_t guid, std::string preset,
         " AND `preset` = '" + preset + "' AND `key` = 'value'";
 }
 
-inline std::string BuildDeleteAllValuesSql(uint32_t guid)
+inline std::string BuildDeleteDefaultValuesSql(uint32_t guid)
 {
-    return "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = " + std::to_string(guid) + " AND `key` = 'value'";
+    return "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = " + std::to_string(guid) +
+        " AND `preset` = '' AND `key` = 'value'";
 }
 
 inline std::string BuildSelectDistinctPresetsSql(uint32_t guid)

@@ -1,5 +1,5 @@
 // The `totem` addon verb's core-free half (TBF #133 piece c-totem): TB's
-// `.bot totem` grammar (TortoiseBots/commands/Totem.cpp:229-464) over the TBM
+// `.bot totem` grammar (TortoiseBots/commands/Totem.cpp:235-470) over the TBM
 // addon channel. No core header and no legacy type; tested standalone by
 // forever/tools/test_addon_totem.cpp. The live half that reads the live
 // objects and the bot AIs is host/TbAddonTotem.cpp.
@@ -22,7 +22,7 @@ namespace totem
 {
 // One parsed `totem <scope> ...` tail: `<bot|party|raid>
 // <slot> <totem|auto|none> | set <e>,<f>,<w>,<a> | mode <auto|prepull|manual>
-// | drop | status` (TB's usage string, Totem.cpp:255-256). `stored` holds the
+// | drop | status` (TB's usage string, Totem.cpp:261-262). `stored` holds the
 // canonical stored form ("", "auto" or the totem name); `mode` the canonical
 // drop mode ("auto", "prepull", "manual"). `error` is the TB ERR code
 // ("invalid", "unknown-totem") with the human reason in `message`.
@@ -145,7 +145,7 @@ inline Request ParseTotemRequest(std::string_view args)
     return out;
 }
 
-// TB's status words (Totem.cpp:124-138): an empty stored order reads "none",
+// TB's status words (Totem.cpp:130-144): an empty stored order reads "none",
 // an empty drop mode reads "auto".
 inline std::string DisplaySlot(std::string const& stored)
 {
@@ -157,7 +157,7 @@ inline std::string DisplayMode(std::string const& stored)
     return stored.empty() ? "auto" : stored;
 }
 
-// TB's `known` field (Totem.cpp:144-160): every trained totem once, slot
+// TB's `known` field (Totem.cpp:150-166): every trained totem once, slot
 // order earth..air, joined by '+' ("fire resistance totem" is on two slots'
 // lists, so it must dedup).
 inline std::string JoinKnown(std::vector<std::string> const& names)
@@ -174,7 +174,7 @@ inline std::string JoinKnown(std::vector<std::string> const& names)
     return out;
 }
 
-// One TBM:TOTEM record (Totem.cpp:161-163), the line BotTotem.lua parses.
+// One TBM:TOTEM record (Totem.cpp:167-169), the line BotTotem.lua parses.
 // TB sends the whole `known` list over chat (no length cap); the addon
 // channel caps at 255 bytes, so a shaman that trained half of Alterac
 // would truncate mid-list and the panel would offer a broken subset. A
@@ -190,10 +190,46 @@ inline std::string FormatTotemLine(std::string const& bot, std::string const& ea
     return full.size() <= addon::pure::kMaxLineBytes ? full : core;
 }
 
-// TB's ACK scope (Totem.cpp:291): "party" for a party/raid scope, else the bot.
+// TB's ACK scope (Totem.cpp:297): "party" for a party/raid scope, else the bot.
 inline std::string AckScope(bool partyScope, std::string const& bot)
 {
     return partyScope ? "party" : "bot:" + bot;
+}
+
+// Joins party-scope `drop` refusal texts so the full TBM:ACTION_ERR line
+// fits the 255-byte addon limit without mid-sentence truncation.
+inline std::string JoinDropRefusals(std::string_view code, std::vector<std::string> const& texts)
+{
+    std::string_view const effectiveCode = code.empty() ? std::string_view("nothing") : code;
+    std::size_t const prefixLen = std::string_view("TBM:ACTION_ERR|totem drop|").size() +
+        addon::pure::Safe(effectiveCode).size() + 1;
+    std::size_t const maxMsg = addon::pure::kMaxLineBytes > prefixLen ? addon::pure::kMaxLineBytes - prefixLen : 0;
+    if (texts.empty())
+        return std::string(std::string_view("No totems could be queued.").substr(0, maxMsg));
+    std::string out;
+    std::size_t included = 0;
+    for (std::size_t i = 0; i < texts.size(); ++i)
+    {
+        std::string const candidate = out.empty() ? texts[i] : out + " " + texts[i];
+        std::size_t const remaining = texts.size() - 1 - i;
+        std::string const suffix = remaining ? " (+" + std::to_string(remaining) + " more)" : std::string();
+        if (candidate.size() + suffix.size() > maxMsg)
+            break;
+        out = candidate;
+        ++included;
+    }
+    if (included < texts.size())
+    {
+        std::string const suffix = " (+" + std::to_string(texts.size() - included) + " more)";
+        if (out.empty())
+        {
+            std::string const singleSuffix = texts.size() > 1 ? " (+" + std::to_string(texts.size() - 1) + " more)" : "";
+            std::size_t const room = maxMsg > singleSuffix.size() ? maxMsg - singleSuffix.size() : 0;
+            return texts.front().substr(0, room) + (singleSuffix.size() <= maxMsg ? singleSuffix : std::string());
+        }
+        out += suffix;
+    }
+    return out;
 }
 } // namespace totem
 } // namespace TortoiseBots

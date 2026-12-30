@@ -14,12 +14,15 @@ void CombatRogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("riposte", ACTION_HIGH + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "surprise attack",
-        NextAction::array(0, new NextAction("surprise attack", ACTION_HIGH + 3), NULL)));
-
-    triggers.push_back(new TriggerNode(
         "expose armor",
         NextAction::array(0, new NextAction("expose armor", ACTION_HIGH), NULL)));
+
+    // TortoiseBots.Run.RogueShank (on by default): Shank goes ahead of Riposte,
+    // Slice and Dice, Death Mark, Eviscerate and the builders, and behind the
+    // combat cooldowns (Karrz's classic list). The trigger is the key gate.
+    triggers.push_back(new TriggerNode(
+        "shank",
+        NextAction::array(0, new NextAction("shank", ACTION_HIGH + 3.5f), NULL)));
 
     // Almost-dead finisher dump (donor DpsRogueStrategy HIGH+2, no CP gate):
     // outbids the gated SnD/eviscerate nodes only while the target is nearly

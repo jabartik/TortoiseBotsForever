@@ -30,11 +30,14 @@ namespace guild_orders
 
 // Startup read of the whole table, once, from TbScripts's load hook.
 void LoadDisenchantQueue();
-// False when the table is missing (the service is off for this session).
+void RetryDisenchantQueueRead();
+// False until the queue has been read completely.
 bool IsDisenchantStoreAvailable();
 
 // The bot's queued items, oldest first. Safe on any thread.
-std::vector<TortoiseBots::GuildOrders::DisenchantQueueEntry> DisenchantQueued(uint32_t botGuidLow);
+std::vector<TortoiseBots::GuildOrders::DisenchantQueueEntry> DisenchantQueued(uint64_t botGuidLow);
+void ForgetCreatedCharacterDisenchant(uint32_t botGuidLow);
+bool DisenchantProtectsItem(uint64_t guid, uint32_t itemId);
 // Writes one row synchronously and reads it back: false means the table did
 // not take it, so the caller must not treat the item as queued. Memory
 // changes only when the write landed.
@@ -59,7 +62,7 @@ void TickDisenchantService(Player* bot, uint32_t diffMs);
 // True while the bot walks to a mailbox for the service (the engine pauses).
 bool HasActiveDisenchantErrand(Player* bot);
 // The bot is leaving the world: its in-memory walk/cast state goes.
-void DisenchantForgetBot(uint32_t botGuidLow);
+void DisenchantForgetBot(uint64_t guid);
 
 } // namespace guild_orders
 } // namespace tbhost

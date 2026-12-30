@@ -84,6 +84,7 @@ constexpr size_t kMaxBotsPerBinding = 40;   // a raid binding is the only bound 
 constexpr size_t kMaxBotsPerPayload = 64;   // all bindings together: the heaviest raid plus a party, or four parties
 constexpr size_t kMaxMobsPerBinding = 24; // the perception feed's own cap (kMaxHostiles)
 constexpr size_t kMaxMobsPerPayload = 64; // all bindings together: the datagram stays well under 64 KiB
+constexpr size_t kMaxOwnedPerBinding = 24; // a binding's pets, totems and other summons
 constexpr size_t kMaxMobOverlaysPerPayload = 16; // boss/elite rows carrying facing, cast and shape: keeps the worst datagram under the UDP limit
 constexpr size_t kMaxMobAuras = 8;   // the auras an overlay row carries (a boss's forms and buffs)
 constexpr size_t kMaxBotDebuffs = 4; // the boss debuffs a bot row carries
@@ -91,6 +92,8 @@ constexpr size_t kMaxMobName = 24;
 constexpr size_t kMaxCastName = 24;     // a spell name
 constexpr size_t kMaxActionName = 32;   // the bot's newest action name
 constexpr size_t kMaxTargetName = 24;
+constexpr size_t kMaxWhyCode = 16;      // the short code of a refused cast
+constexpr size_t kMaxTraceText = 96;    // the newest tick of a running `.tb why` trace
 constexpr size_t kMaxRunWord = 32;      // plan, state, leg, kind and phase names of a run
 constexpr size_t kMaxRunNote = 120;     // what the run does now, or why it paused
 constexpr size_t kMaxRunNotes = 30;     // the run's last status lines (a notes ring per run)
@@ -151,6 +154,13 @@ inline char CcKind(bool stunned, bool confused, bool fleeing, bool rooted)
     return stunned ? 's' : confused ? 'c' : fleeing ? 'f' : rooted ? 'r' : 0;
 }
 
+// Whether a bot attacks, as one letter: r it shoots (auto shot or wand), m it swings at its victim, c it is set to
+// attack but is out of melee reach; 0 none of these.
+inline char AttackKind(bool autoRepeat, bool meleeOn, bool inMeleeReach)
+{
+    return autoRepeat ? 'r' : meleeOn ? (inMeleeReach ? 'm' : 'c') : 0;
+}
+
 // A creature's rank as one letter: b boss (world boss rank, one that binds the instance, or a dungeon boss), e elite,
 // r rare (or rare elite); 0 = an ordinary unit. A five-man boss carries rank 1 and no instance bind in the core's data
 // (Lord Cobrahn 3669, Oggleflint 11517), so `planBoss` makes it a boss: DungeonPlanTable::IsBossEntry, the entry of a
@@ -190,9 +200,30 @@ struct AuraRead
     bool hostileCaster = false; // the caster is a creature or a player outside the bot's own group
 };
 
+// Adds one aura of a spell to a selector's list: an id already present merges into that row (the stacks add up and the
+// longest time left wins), so a debuff or buff applied by several casters is one row. False when the id is new.
+inline bool MergeAura(std::vector<AuraInfo>& out, AuraInfo const& aura)
+{
+    for (AuraInfo& cur : out)
+        if (cur.id == aura.id)
+        {
+            uint64_t const total = uint64_t(cur.stacks ? cur.stacks : 1) + uint64_t(aura.stacks ? aura.stacks : 1);
+            cur.stacks = total > 0xFFFFFFFFull ? 0xFFFFFFFFu : uint32_t(total);
+            if (aura.leftMs > cur.leftMs)
+                cur.leftMs = aura.leftMs;
+            if (!cur.dispelType)
+                cur.dispelType = aura.dispelType;
+            cur.spreading = cur.spreading || aura.spreading;
+            if (cur.name.empty())
+                cur.name = aura.name;
+            return true;
+        }
+    return false;
+}
+
 // A boss's own auras for its overlay row: the positive ones (buffs, forms) before the negative ones, so a stack of debuffs a
 // player put on the boss cannot fill the cap and hide the phase buffs; holder map order inside each group, passive and
-// deleted holders skipped, at most max.
+// deleted holders skipped, one row per spell id (stacks add, longest time left), at most max.
 inline std::vector<AuraInfo> SelectUnitAuras(std::vector<AuraRead> const& reads, size_t max = kMaxMobAuras)
 {
     std::vector<AuraInfo> out;
@@ -202,6 +233,8 @@ inline std::vector<AuraInfo> SelectUnitAuras(std::vector<AuraRead> const& reads,
         for (AuraRead const& r : reads)
         {
             if (r.aura.id == 0 || r.passive || r.negative != negative)
+                continue;
+            if (MergeAura(out, r.aura))
                 continue;
             if (out.size() >= max)
                 return out;
@@ -218,7 +251,8 @@ inline std::vector<AuraInfo> SelectBotDebuffs(std::vector<AuraRead> const& reads
     std::vector<AuraInfo> out;
     for (AuraRead const& r : reads)
         if (r.aura.id != 0 && !r.passive && r.negative && r.hostileCaster)
-            out.push_back(r.aura);
+            if (!MergeAura(out, r.aura))
+                out.push_back(r.aura);
     std::stable_sort(out.begin(), out.end(), [](AuraInfo const& a, AuraInfo const& b)
     {
         bool const da = a.dispelType != 0, db = b.dispelType != 0;
@@ -352,15 +386,47 @@ private:
     std::deque<uint64_t> m_arrival; // commanders in the order they first noted an order
 };
 
+// One unit owned or controlled by a bound bot or the binding's commander. `owner` is the owner's guid counter
+// (the low guid a bot row carries).
+struct OwnedInfo
+{
+    uint64_t id = 0;       // raw guid (decimal string on the wire)
+    uint32_t owner = 0;    // owner's guid counter
+    uint32_t entry = 0;
+    std::string name;
+    char kind = 'p';       // 'p' pet, 't' totem, 'g' guardian/minion/other summon
+    uint32_t hpPct = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    float o = 0.0f;        // facing, radians
+};
+
+// The kind of an owned unit: pet first, then totem, else a guardian or other summon; 0 when none of these holds.
+inline char OwnedKind(bool isPet, bool isTotem, bool isGuardian, bool isSummon)
+{
+    if (isPet)
+        return 'p';
+    if (isTotem)
+        return 't';
+    if (isGuardian || isSummon)
+        return 'g';
+    return 0;
+}
+
 // One hostile-ish unit near the lead, as the dashboard shows it.
 struct MobInfo
 {
     uint64_t id = 0;       // raw guid (a decimal string on the wire: 64 bits do not fit a JSON number)
     uint32_t entry = 0;
+    uint32_t spawn = 0;    // the creature's spawn id in the world database, 0 = none (a summoned unit)
     std::string name;
     uint32_t hpPct = 0;
+    uint32_t hp = 0;       // current health
+    uint32_t maxHp = 0;    // maximum health
     float x = 0.0f;
     float y = 0.0f;
+    float z = 0.0f;
     uint64_t victim = 0;   // who the unit targets (raw guid), 0 = nobody
     char reaction = 'h';   // h hostile, n neutral, f friendly (to the bound bots)
     char kind = 0;         // 0 ordinary, 'k' critter, 'v' civilian, 'g' guard, 'u' unattackable
@@ -389,6 +455,7 @@ struct RunStepInfo
     std::string kind;      // move, move_direct, pull, boss, loot, open, use_item, wait_object, wait_clear, rest, ritual
     float x = 0.0f;
     float y = 0.0f;
+    float z = 0.0f;
     float radius = 0.0f;   // pull, boss and wait_clear: the area the step cares about
     uint32_t entry = 0;    // the creature or object the step is about (a boss, a chest), 0 = none
     std::string name;      // that creature's name when known, empty = unknown
@@ -623,10 +690,17 @@ struct BotExtra
     std::string action;     // the engine's newest action verdict name
     char result = '-';      // O ok, F failed, I impossible, U useless, P prereq, V vetoed, - none
     std::string cast;       // spell being cast or channelled, empty = none
+    uint32_t castId = 0;    // the spell being cast or channelled, 0 = none
+    uint32_t castLeftMs = 0;  // time left of that cast (or of the channel) when the report was read
+    uint32_t castTotalMs = 0; // the cast's own time, or the channel's duration
+    bool castChannel = false;
     char cc = 0;            // CcKind
     char rest = 0;          // 'd' drinking, 'e' eating, 0 neither
     bool moving = false;
     std::string targetName; // name of its target, empty = none or unknown
+    char attack = 0;        // AttackKind
+    std::string why;        // the refusal code of the newest verdict's cast check (oom, range, los, ...), empty = none
+    std::string trace;      // the newest tick of a `.tb why` trace of this bot, empty = none runs
     uint64_t castTarget = 0; // the unit the spell being cast is aimed at (raw guid), 0 = none or not a unit
     std::vector<AuraInfo> debuffs; // boss debuffs it carries, up to kMaxBotDebuffs (dispellable first)
     bool mc = false;        // charmed or mind-controlled
@@ -668,6 +742,8 @@ struct BindingRef
     bool mobsReported = false;    // the mob list was read (it may be empty)
     uint32_t mobsMap = 0;         // the map the mobs are on (the lead's)
     std::vector<MobInfo> mobs;
+    bool ownedReported = false;   // the owned list was read (it may be empty)
+    std::vector<OwnedInfo> owned;
     std::vector<BotExtra> botExtras; // one per bot read from the view snapshot, matched by id
     int64_t boundAt = 0;             // unix seconds the binding was first seen standing, 0 = unknown
     RunInfo run;                     // the run leader's run of this binding, when it has one
@@ -726,6 +802,8 @@ struct BindingInfo
     bool mobsReported = false;
     uint32_t mobsMap = 0;
     std::vector<MobInfo> mobs;
+    bool ownedReported = false;
+    std::vector<OwnedInfo> owned;
     int64_t boundAt = 0;
     RunInfo run;
     RaidLayoutInfo layout;
@@ -835,10 +913,14 @@ inline std::string CleanFlagLetters(std::string const& flags)
 // per-datagram cap).
 inline void AppendMobJson(std::ostringstream& ss, MobInfo const& m, bool overlay = true)
 {
-    ss << "{\"id\":\"" << m.id << "\",\"entry\":" << m.entry
-       << ",\"name\":\"" << JsonEscape(Clip(m.name, kMaxMobName)) << "\""
-       << ",\"hp\":" << m.hpPct
-       << ",\"x\":" << m.x << ",\"y\":" << m.y;
+    ss << "{\"id\":\"" << m.id << "\",\"entry\":" << m.entry;
+    if (m.spawn)
+        ss << ",\"sp\":" << m.spawn;
+    ss << ",\"name\":\"" << JsonEscape(Clip(m.name, kMaxMobName)) << "\""
+       << ",\"hp\":" << m.hpPct;
+    if (m.maxHp)
+        ss << ",\"mhp\":" << m.maxHp << ",\"chp\":" << m.hp;
+    ss << ",\"x\":" << m.x << ",\"y\":" << m.y << ",\"z\":" << m.z;
     if (m.victim)
         ss << ",\"victim\":\"" << m.victim << "\"";
     ss << ",\"reaction\":\"" << (m.reaction == 'n' || m.reaction == 'f' ? m.reaction : 'h') << "\"";
@@ -898,6 +980,19 @@ inline void AppendMobJson(std::ostringstream& ss, MobInfo const& m, bool overlay
     ss << "}";
 }
 
+// One owned unit as COMMANDERS writes it: the stream must be set to fixed, precision 1.
+inline void AppendOwnedJson(std::ostringstream& ss, OwnedInfo const& u)
+{
+    char const kind = u.kind == 'p' || u.kind == 't' || u.kind == 'g' ? u.kind : 'g';
+    ss << "{\"id\":\"" << u.id << "\",\"owner\":" << u.owner
+       << ",\"entry\":" << u.entry
+       << ",\"name\":\"" << JsonEscape(Clip(u.name, kMaxMobName)) << "\""
+       << ",\"k\":\"" << kind << "\""
+       << ",\"hp\":" << u.hpPct
+       << ",\"x\":" << u.x << ",\"y\":" << u.y << ",\"z\":" << u.z
+       << ",\"o\":" << Fixed2(u.o) << "}";
+}
+
 // The COMMANDERS datagram. An empty list is a valid payload: it tells the
 // daemon the last binding ended. The boss lists go in last, binding by binding, only while the datagram stays within
 // kPayloadByteBudget; a binding whose list does not fit leaves `bosses_map` and `bosses` out (the dashboard falls back).
@@ -906,7 +1001,8 @@ inline void AppendMobJson(std::ostringstream& ss, MobInfo const& m, bool overlay
 // sections of a binding that alone cannot fit a datagram (see TrimSectionName) and marks it `trimmed`.
 inline std::string BuildPayloadOf(int protocolVersion, uint64_t session, uint64_t seq, int64_t ts,
                                   std::vector<BindingInfo const*> const& bindings, int64_t tsMs = 0,
-                                  int part = 0, int parts = 1, std::vector<uint8_t> const* trimLevels = nullptr)
+                                  int part = 0, int parts = 1, std::vector<uint8_t> const* trimLevels = nullptr,
+                                  bool pathsOff = false)
 {
     std::ostringstream ss;
     ss.setf(std::ios::fixed);
@@ -919,6 +1015,8 @@ inline std::string BuildPayloadOf(int protocolVersion, uint64_t session, uint64_
     ss << ",\"ts\":" << ts;
     if (tsMs)
         ss << ",\"ts_ms\":" << tsMs;
+    if (pathsOff)
+        ss << ",\"paths_off\":true";
     ss << ",\"type\":\"COMMANDERS\",\"commanders\":[";
     size_t shown = 0;
     size_t mobsTotal = 0;
@@ -991,6 +1089,10 @@ inline std::string BuildPayloadOf(int protocolVersion, uint64_t session, uint64_
                 if (!x.cast.empty())
                 {
                     ss << ",\"cast\":\"" << JsonEscape(Clip(x.cast, kMaxCastName)) << "\"";
+                    if (x.castId)
+                        ss << ",\"cid\":" << x.castId << ",\"cleft\":" << x.castLeftMs << ",\"ctot\":" << x.castTotalMs;
+                    if (x.castChannel)
+                        ss << ",\"ch\":1";
                     if (x.castTarget)
                         ss << ",\"ctgt\":\"" << x.castTarget << "\"";
                 }
@@ -1002,6 +1104,12 @@ inline std::string BuildPayloadOf(int protocolVersion, uint64_t session, uint64_
                     ss << ",\"mv\":true";
                 if (!x.targetName.empty())
                     ss << ",\"tname\":\"" << JsonEscape(Clip(x.targetName, kMaxTargetName)) << "\"";
+                if (x.attack == 'm' || x.attack == 'c' || x.attack == 'r')
+                    ss << ",\"atk\":\"" << x.attack << "\"";
+                if (!x.why.empty())
+                    ss << ",\"why\":\"" << JsonEscape(Clip(x.why, kMaxWhyCode)) << "\"";
+                if (!x.trace.empty())
+                    ss << ",\"trace\":\"" << JsonEscape(Clip(x.trace, kMaxTraceText)) << "\"";
                 if (trim < 1 && !x.debuffs.empty())
                 {
                     size_t listed = 0;
@@ -1079,7 +1187,7 @@ inline std::string BuildPayloadOf(int protocolVersion, uint64_t session, uint64_
                         ss << ",";
                     ++stepsTotal;
                     ss << "{\"i\":" << st.index << ",\"k\":\"" << JsonEscape(Clip(st.kind, kMaxRunWord)) << "\""
-                       << ",\"x\":" << st.x << ",\"y\":" << st.y;
+                       << ",\"x\":" << st.x << ",\"y\":" << st.y << ",\"z\":" << st.z;
                     if (st.radius > 0.0f)
                         ss << ",\"r\":" << st.radius;
                     if (st.entry)
@@ -1148,6 +1256,18 @@ inline std::string BuildPayloadOf(int protocolVersion, uint64_t session, uint64_
                     ss << ",";
                 ++mobsTotal;
                 AppendMobJson(ss, b.mobs[i], overlay[i] != 0);
+            }
+            ss << "]";
+        }
+        if (b.ownedReported)
+        {
+            ss << ",\"owned\":[";
+            size_t const listed = std::min(b.owned.size(), kMaxOwnedPerBinding);
+            for (size_t i = 0; i < listed; ++i)
+            {
+                if (i)
+                    ss << ",";
+                AppendOwnedJson(ss, b.owned[i]);
             }
             ss << "]";
         }
@@ -1291,7 +1411,7 @@ inline std::vector<std::vector<size_t>> PartitionBindings(std::vector<BindingInf
 // over the cap drops that binding's optional sections in kMaxTrimLevel steps, and every trim is appended to `trimLog`.
 inline std::vector<std::string> BuildPayloadParts(int protocolVersion, uint64_t session, uint64_t seq, int64_t ts,
                                                   std::vector<BindingInfo> const& bindings, int64_t tsMs = 0,
-                                                  std::vector<TrimEvent>* trimLog = nullptr)
+                                                  std::vector<TrimEvent>* trimLog = nullptr, bool pathsOff = false)
 {
     std::vector<std::string> out;
     auto const build = [&](std::vector<size_t> const& slice, int part, int parts,
@@ -1301,7 +1421,7 @@ inline std::vector<std::string> BuildPayloadParts(int protocolVersion, uint64_t 
         refs.reserve(slice.size());
         for (size_t const index : slice)
             refs.push_back(&bindings[index]);
-        return BuildPayloadOf(protocolVersion, session, seq, ts, refs, tsMs, part, parts, trimLevels);
+        return BuildPayloadOf(protocolVersion, session, seq, ts, refs, tsMs, part, parts, trimLevels, pathsOff);
     };
     // The widest part fields a cycle can write: at most kMaxCommandersReported parts, so the measure never undercounts.
     int const widestPart = static_cast<int>(kMaxCommandersReported) - 1;
@@ -1313,7 +1433,7 @@ inline std::vector<std::string> BuildPayloadParts(int protocolVersion, uint64_t 
     std::vector<std::vector<size_t>> const parts = PartitionBindings(bindings, measure);
     if (parts.empty())
     {
-        out.push_back(BuildPayloadOf(protocolVersion, session, seq, ts, {}, tsMs));
+        out.push_back(BuildPayloadOf(protocolVersion, session, seq, ts, {}, tsMs, 0, 1, nullptr, pathsOff));
         return out;
     }
     out.reserve(parts.size());
@@ -1370,11 +1490,23 @@ struct PosMob
     uint64_t id = 0;
     float x = 0.0f;
     float y = 0.0f;
+    float z = 0.0f;
     uint32_t hpPct = 0;
     uint64_t victim = 0;
 };
 
-// One binding's positions: the COMMANDERS name, whether the group fights, and its bots and enemies.
+// One owned unit's place in the position report: the raw guid as a decimal string, place, facing and health percent.
+struct PosOwned
+{
+    uint64_t id = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    float o = 0.0f;
+    uint32_t hpPct = 0;
+};
+
+// One binding's positions: the COMMANDERS name, whether the group fights, and its bots, enemies and owned units.
 struct PosRef
 {
     std::string commander;
@@ -1382,10 +1514,12 @@ struct PosRef
     bool combat = false;
     std::vector<PosBot> bots;
     std::vector<PosMob> mobs;
+    std::vector<PosOwned> owned;
 };
 
 constexpr size_t kMaxPosBots = 40;     // a raid binding's cap, as in COMMANDERS
 constexpr size_t kMaxPosMobs = 24;     // the perception feed's own cap (kMaxMobsPerBinding)
+constexpr size_t kMaxPosOwned = 24;    // kMaxOwnedPerBinding
 constexpr size_t kPosByteBudget = 16000; // one datagram's share of the 16 KiB UDP budget
 constexpr size_t kMaxPosBindings = 20; // one datagram per commander, 1..20 commanders
 
@@ -1396,6 +1530,7 @@ inline std::string BuildPosPayload(int protocolVersion, uint64_t session, uint64
 {
     size_t bots = std::min(ref.bots.size(), kMaxPosBots);
     size_t mobs = std::min(ref.mobs.size(), kMaxPosMobs);
+    size_t owned = std::min(ref.owned.size(), kMaxPosOwned);
     for (;;)
     {
         std::ostringstream ss;
@@ -1420,14 +1555,25 @@ inline std::string BuildPosPayload(int protocolVersion, uint64_t session, uint64
             PosMob const& mob = ref.mobs[i];
             if (i)
                 ss << ",";
-            ss << "{\"id\":\"" << mob.id << "\",\"x\":" << mob.x << ",\"y\":" << mob.y << ",\"hp\":" << mob.hpPct
-               << ",\"v\":\"" << (mob.victim ? std::to_string(mob.victim) : std::string()) << "\"}";
+            ss << "{\"id\":\"" << mob.id << "\",\"x\":" << mob.x << ",\"y\":" << mob.y << ",\"z\":" << mob.z
+               << ",\"hp\":" << mob.hpPct << ",\"v\":\"" << (mob.victim ? std::to_string(mob.victim) : std::string()) << "\"}";
+        }
+        ss << "],\"owned\":[";
+        for (size_t i = 0; i < owned; ++i)
+        {
+            PosOwned const& u = ref.owned[i];
+            if (i)
+                ss << ",";
+            ss << "{\"id\":\"" << u.id << "\",\"x\":" << u.x << ",\"y\":" << u.y << ",\"z\":" << u.z
+               << ",\"o\":" << Fixed2(u.o) << ",\"hp\":" << u.hpPct << "}";
         }
         ss << "]}";
         std::string out = ss.str();
         if (out.size() <= kPosByteBudget)
             return out;
-        if (mobs)
+        if (owned)
+            --owned;
+        else if (mobs)
             --mobs;
         else if (bots)
             --bots;

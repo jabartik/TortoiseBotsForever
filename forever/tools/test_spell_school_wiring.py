@@ -58,6 +58,7 @@ def sources():
         "class_mage": (ROOT / "docs" / "classes" / "mage.md").read_text(),
         "engine": (ROOT / "ai/playerbot/strategy/Engine.cpp").read_text(),
         "queue": (ROOT / "ai/playerbot/strategy/Queue.cpp").read_text(),
+        "queue_merge": (ROOT / "ai/playerbot/strategy/QueueMerge.h").read_text(),
     }
     for path in FILLER_ROWS:
         out["kit:" + path] = (ROOT / "ai/playerbot/strategy" / path).read_text()
@@ -93,7 +94,7 @@ def check_conf_says_points(s):
     conf = s["conf"]
     start = conf.index("#    TortoiseBots.SpellSchool.VulnerableMinPct")
     block = conf[start:conf.index("TortoiseBots.SpellSchool.VulnerableMinPct =", start)]
-    assert "percentage points above the main school's taken percent" in block, \
+    assert "percentage points above the main school's damage taken" in block, \
         "the conf description must say the gain is added to the main school's percent, not a share of it"
     assert "in percent of the main school" not in block, "the relative wording describes a rule the code does not use"
 
@@ -253,10 +254,12 @@ def check_action_keeps_the_base_gates(s):
     assert "return cast != kSchoolStepAside;" in body, "an immune main school with no replacement stands the slot down"
 
     for method, following in (("isUseful", "if (FankrissBlocksAoe"),
-                              ("isPossible", 'if (spellName == "mount")'),
+                              ("isPossible", "if (HasTankAreaPoint())"),
                               ("Execute", "if (bot->GetMapId() == 533")):
         fn = function_body(s["spells_cpp"], "bool CastSpellAction::%s(" % method)
-        head = "{\n    if (!RefreshSchoolSwitch())\n        return false;\n    " + following
+        # isUseful first drops the area pack of the last check, so that a refused slot leaves no old point behind
+        reset = "    tankAreaPack = {};\n" if method == "isUseful" else ""
+        head = "{\n" + reset + "    if (!RefreshSchoolSwitch())\n        return false;\n    " + following
         assert head in fn, "CastSpellAction::%s must settle the slot first and then run on the spell it picked" % method
 
 
@@ -314,7 +317,7 @@ def check_only_the_filler_swaps(s):
         "the shadow priest filler asks the switch with the spec's main nuke, Mind Blast"
     # The other kits' proc / debuff rows, by name: they stay plain.
     assert 'NextAction("shadow bolt", ACTION_HIGH + 2)' in s["strategy:warlock"], "the Nightfall row is the plain action"
-    assert 'NextAction("wrath", ACTION_HIGH + 3)' in s["kit:druid/BalanceDruidStrategy.cpp"], "the Eclipse row is the plain action"
+    assert 'NextAction("starfire", ACTION_HIGH + 3)' in s["kit:druid/BalanceDruidStrategy.cpp"], "the Eclipse row is the plain action"
     assert 'NextAction("fireball", ACTION_NORMAL + 1)' in s["kit:mage/FireMageStrategy.cpp"], "the Fireball debuff row is the plain action"
 
     # The filler row's node is the plain action's node under its own name, so alternatives (wand, Smite) survive.
@@ -328,7 +331,7 @@ def check_filler_keeps_its_turn(s):
     # would own the tick and the filler (the only row that asks the switch) would never run - the live case of a fire mage that
     # read pick=frost and cast nothing, because its Fireball row could not land. With the switch on the filler keeps its own
     # entry; with it off the two are the same cast and share one entry, exactly as dev's merge by name had them.
-    body = function_body(s["queue"], "void Queue::Push(")
+    body = function_body(s["queue"], "ActionBasket* Queue::Push(")
     assert "inline std::string_view QueueEntry(std::string_view name, bool switchOn)" in s["policy"], \
         "the policy defines the queue entry the switch state decides"
     assert "if (switchOn)\n            return name;" in s["policy"], \
@@ -337,7 +340,11 @@ def check_filler_keeps_its_turn(s):
     assert "std::string_view const entry = QueueEntry(name, switchOn);" in body, "Push compares queue entries, not row names"
     assert "if (entry != QueueEntry(queued->getAction()->getName(), switchOn))" in body, \
         "one basket per spell while the switch is off: \"shadow bolt filler\" merges into the queued \"shadow bolt\""
-    assert "basket->setAction(action->getAction());" in body, \
+    merge = function_body(s["queue_merge"], "inline void MergeIntoEntry(")
+    assert ("if (name != basket->getAction()->getName())\n"
+            "        {\n"
+            "            delete basket->getAction();\n"
+            "            basket->setAction(action->getAction());") in merge, \
         "when the higher-relevance request is the plain row, its action is the one the entry runs"
     assert "TORTOISEBOTS_CORE_FOREVER" not in body, \
         "the queue asks the seam: the key at 0 and the Turtle build keep dev's one-entry queue"
@@ -366,11 +373,14 @@ def check_one_basket_after_a_switch_reload(s):
     # from the on state and "<spell>" now. Push folds the later basket into the first before merging a request (the merge's own
     # higher-relevance rule), so one entry holds one basket again and the cast cannot be tried twice a tick while the stale
     # basket lives (Queue::RemoveExpired would drop it after its lifetime; the fold makes it immediate).
-    body = function_body(s["queue"], "void Queue::Push(")
+    body = function_body(s["queue"], "ActionBasket* Queue::Push(")
     assert "iter = actions.erase(iter);" in body, "a second basket for the entry is removed by the fold"
-    assert "delete queued->getAction();" in body and "delete queued;" in body, \
-        "the folded basket's node and basket are freed (never leaked)"
-    assert "queued->setAction(nullptr);" in body, \
+    # The fold goes through the push's own merge (MergeIntoEntry), which consumes the folded basket: it frees the basket,
+    # and frees its node only when the entry did not take that node over (never leaked, never freed twice).
+    merge = function_body(s["queue_merge"], "inline void MergeIntoEntry(")
+    assert "MergeIntoEntry(basket, queued);" in body, "the fold merges the later basket with the push's own rule"
+    assert "delete action;" in merge, "the folded basket is freed (never leaked)"
+    assert "if (basket->getAction() != action->getAction())" in merge and "delete actionNode;" in merge, \
         "the node the fold takes over is not freed twice"
     assert body.index("iter = actions.erase(iter);") < body.index("actions.push_back(action);"), \
         "the fold runs before the request is queued"
@@ -429,7 +439,7 @@ MUTATIONS = {
     # An early BuildIndex, before the config load, is the bug this pin is about.
     "config_before_build": ("scripts", "        BotMgr::Instance().LoadConfig();\n",
                             "        BotMgr::Instance().LoadConfig();\n        TortoiseBots::school::BuildIndex();\n"),
-    "conf_says_points": ("conf", "percentage points above the main school's taken percent",
+    "conf_says_points": ("conf", "percentage points above the main school's damage taken",
                          "in percent of the main school's own taken percent"),
     "policy_adds_points": ("policy", "mainTaken + minGainPct", "mainTaken * (100 + minGainPct) / 100"),
     "policy_step_aside": ("policy", "return mainImmune ? kSchoolStepAside : kSchoolCastMain;", "return kSchoolCastMain;"),
@@ -473,7 +483,9 @@ MUTATIONS = {
     # The filler row's own queue entry: two baskets let it retry a plain row's failed cast after every other row.
     "queue_merge_off": ("queue", "if (entry != QueueEntry(queued->getAction()->getName(), switchOn))",
                         "if (entry != queued->getAction()->getName())"),
-    "queue_node_kept": ("queue", "basket->setAction(action->getAction());", ""),
+    "queue_node_kept": ("queue_merge",
+                        "            delete basket->getAction();\n            basket->setAction(action->getAction());",
+                        "            delete basket->getAction();"),
     "queue_entry_key": ("policy", "inline std::string_view QueueEntry(std::string_view name, bool switchOn)",
                         "inline std::string_view QueueEntryX(std::string_view name, bool switchOn)"),
     "queue_switch_ignored": ("queue", "std::string_view const entry = QueueEntry(name, switchOn);",

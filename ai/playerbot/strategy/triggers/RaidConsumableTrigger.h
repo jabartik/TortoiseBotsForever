@@ -1,7 +1,7 @@
 // Raid consumables for bots (issue #22 round 2): the trigger that fires when the table says one of the bot's categories is
 // due. The due answer is the host's own (`.tb state consmiss=` asks the same list): feature on, the map of the category
 // (a raid, a dungeon with the key, or the open world for levelling food), alive, out of combat, a role, the level of the
-// row, no aura of the category held, a held flask covering both elixirs and a held elixir keeping the flask away, and a
+// row, no aura of the category held (a flask and the elixirs stack, so each is its own category), and a
 // group that holds a real player - except for the open-world levelling food of #1074, which needs no group. Round 1 owns
 // every one of those rules (ai/playerbot/policy/raid/RaidConsumablePolicy.h + forever/src/host/TbRaidConsumables.cpp); the
 // trigger never restates them.

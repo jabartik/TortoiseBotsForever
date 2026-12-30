@@ -745,3 +745,44 @@ func TestAnnotateRaids(t *testing.T) {
 	}
 	s.AnnotateRaids(nil) // no panic
 }
+
+// TestLiveStartMsStable: the module's start_ms drifts by a few ms between the datagrams of one fight; the live row keeps
+// the first, so the events' times (offsets from it) do not move between two reads of the tail.
+func TestLiveStartMsStable(t *testing.T) {
+	s := newLiveStore(t)
+	h := liveHeader()
+	first := h.StartMs
+	s.ApplyEvents(liveEvents(h, castEvent(1, "Poison Cloud")), liveNow)
+	h2 := liveHeader()
+	h2.StartMs = first + 4
+	dg := liveEvents(h2, castEvent(2, "Poison Cloud"))
+	dg.Seq++
+	s.ApplyEvents(dg, liveNow)
+	d, ok := s.LiveSince("Gbmage", 0, "")
+	if !ok || d.StartMs != first {
+		t.Fatalf("start_ms = %d, want the first %d", d.StartMs, first)
+	}
+}
+
+func TestTrimmedProvisionalReplacementStaysSeen(t *testing.T) {
+	s := newLiveStore(t)
+	f := Fight{Commander: "c", ID: "older", Boss: 1}
+	s.addLocked(7, f, true)
+	for i := 0; i < 50; i++ {
+		s.Add(7, Fight{Commander: f.Commander, ID: jsonInt(i)})
+	}
+
+	f.Boss = 0
+	if !s.Add(7, f) {
+		t.Fatal("the first final record must replace the provisional record")
+	}
+	if _, _, ok := s.Get(f.Commander, 7, f.ID); ok {
+		t.Fatal("the older fight without a boss must be trimmed")
+	}
+	if s.Add(7, f) {
+		t.Fatal("the duplicate final record must stay out of the list")
+	}
+	if !s.Add(8, f) {
+		t.Fatal("the same ID must be available in a new session")
+	}
+}

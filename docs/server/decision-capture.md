@@ -95,14 +95,18 @@ decisions/<captureId>/seg-0002.jsonl
 One JSON object per line, version 1. `seq` counts ticks of the capture from 1 and never resets across segments.
 
 ```text
-{"k":"hdr","v":1,"schema":"<16 hex>","capture":"<id>","seg":3,"module":"<version>","commander":"Fionaa",
+{"k":"hdr","v":1,"schema":"<16 hex>","capture":"<id>","seg":3,"module":"<version>","commander":"<leader>",
  "startedUnixMs":...,"settings":{...},"plan":{"name":...,"map":...,"hash":...,"body":{...}},
  "tactics":{"set":true,"rows":[...]}}
 {"k":"tick","seq":1242,"t":<unix ms>,"dt":1000,"key":false,
  "facts":{<changed fields, or all when key>},
  "run":{<run fields written between ticks, or all when key>},
  "out":{"order":"...","state":0,"phase":4,"step":322,"note":"...","say":""},
- "post":{<run fields this tick changed>},"capUs":412}
+ "post":{<run fields this tick changed>},
+ "tune":{"restLines":{...},"lightRestLines":{...},"walkFloorHealthPct":50,"restCapMs":120000,"patrolWaitMs":60000,
+         "patrolPullCycleMs":90000,"patrolLapMaxWaitMs":1800000,"pullStallMs":180000,"idleStallMs":90000,
+         "walkMovingCapMs":120000,"deepUnitYd":5,"wadeDepthYd":2.03128},
+ "capUs":412}
 {"k":"stub","seq":1243,"t":...,"bytes":612345}
 {"k":"gap","seq":1250,"dropped":3}
 {"k":"end","t":...,"reason":"stopped","records":...,"dropped":...}
@@ -110,11 +114,30 @@ One JSON object per line, version 1. `seq` counts ticks of the capture from 1 an
 
 - `hdr` opens every segment. It carries the schema hash, the whole plan (by value) and the boss tactic rows, so a replay needs no database and no plan file.
 - `tick` carries only the top-level fields that changed. A keyframe (`"key":true`) carries all of them. `run` holds what was written between ticks (stand searches, refusals, pause/resume orders); `post` holds what the tick itself changed.
+- `tune` is the run's live tuning ([`TortoiseBots.Run.*`](configuration.md), the numbers of [`DungeonRunTuning.h`](../../runtime/DungeonRunTuning.h)) as that tick read it, written whole on every tick rather than as a delta: the run reads those numbers where it uses them, so a tick recorded under custom keys, or across a `.reload config`, decided on numbers the rest of the record cannot show. A replay applies the tick's `tune` before it runs the tick, so a fixture cut from any window of the file replays on the numbers that tick saw. A capture or fixture from before this member replays on the shipped defaults.
 - `stub` replaces a record over `RecordKiB`; the next tick is a keyframe.
 - `gap` says how many lines the disk could not take; the next tick is a keyframe.
 - `end` closes the capture.
 
 `capUs` is the microseconds the tick spent encoding its two snapshots (budget 2 ms).
+The recorder reuses the encoded text of unchanged member and unit rows. A changed list still writes the whole list.
+
+- The standalone codec test measures thread CPU time for recorder calls after 60 warm-up ticks. It uses the median of five
+  200-tick averages so a brief slowdown has less effect and recurring work such as keyframes still counts.
+- Strict mode requires under 2,000 us per tick and a 2x speedup for cached plan-pointer encoding against full plan hashing,
+  using median batched CPU timings.
+- `TB_RELAX_TIMING=1` enforces under 2,300 us per tick and reports the plan timings without enforcing their ratio.
+  This allows 300 us of headroom and stays below the reported pre-fix range of 2,400 to 7,700 us.
+- Both modes print the measured tick time, limit, and mode on one line.
+
+Build and run the standalone codec test once in strict mode on the build server. Read `recorder tick median` on the `strict`
+line and check that it is below 2,000 us per tick. Run the same binary in relaxed mode to check the shared-build setup.
+
+```sh
+g++ -std=c++17 -O2 -Wall -Wextra tools/test_decision_capture_codec.cpp -o /tmp/test_decision_capture_codec
+env -u TB_RELAX_TIMING /tmp/test_decision_capture_codec
+TB_RELAX_TIMING=1 /tmp/test_decision_capture_codec
+```
 
 Round-trip rules:
 
@@ -142,7 +165,9 @@ A 20-bot Zul'Gurub tick in a fight is about 20 member facts and up to 30 unit fa
 
 ## Reading the rows in game
 
-`.tb run decisions <leader|run> [since=<seq>] [limit=<n>]` prints the run's decision rows over the command link, for the Forever agent's `decisions pull`: the newest 512 rows of the run's capture (its live window, or the kept window of a run that has just ended), oldest first, one row per line, with a header line carrying `count=`, `next=`, `more=` and, for an ended run, `ended=yes`. A row is the decision of one tick (its `seq`, `t` and `dt`, and the `out` values the record carries: `state`, `phase`, `step`, `order`, `note`, `say`); `since=` is the cursor, `limit=` defaults to 50 and is clamped to 1..200. The reply grammar (percent-encoded values, the 3,000-byte line cap) applies, so a value over 240 bytes is cut and the row says `trunc=yes`; one row is never split over continuation lines. The full text, the facts and the plan are in the capture's files, not in a row.
+`.tb run decisions <leader|run> [since=<seq>] [limit=<n>]` prints the run's decision rows over the command link, for the Forever agent's `decisions pull`: the newest 512 rows of the run's capture (its live window, or the kept window of a run that has just ended), oldest first, one row per line, with a header line carrying `count=`, `next=`, `more=` and, for an ended run, `ended=yes`. A row is the decision of one tick (its `seq`, `t` and `dt`, and the `out` values the record carries: `state`, `phase`, `step`, `order`, `note`, `say`); `since=` is the cursor, `limit=` defaults to 50 and is clamped to 1..200. The reply grammar (percent-encoded values, the 3,000-byte line cap) applies, so a value over 240 bytes ends in `...` within that limit and the row says `trunc=yes`. Each row fits on one line. The full text, the facts and the plan are in the capture's files, not in a row.
+
+Values at exactly 240 bytes stay whole, and longer values are cut between UTF-8 characters.
 
 A row exists for every tick the capture saw, even when the file has no record for it (a header the sink refused, a record the writer dropped, a `stub` over the size cap): the row is the decision, the record is the evidence, and the row's `record=tick|stub|dropped` says which of the three happened, so a reader never mistakes an unwritten decision for a durable one. A repeated `done` tick is not a new decision and has no row.
 

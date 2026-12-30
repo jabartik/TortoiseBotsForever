@@ -1,7 +1,9 @@
 // The `craft` and `wts` whisper words: the world half. A craft plan is per bot and lives only in memory; the trade
 // window is driven here, so the reagent hand-over and the fee never race the generic addon `trade` driver (which asks
 // HandlesTrade before it acts). All state is world-thread only; the tick walks the open plans, never all bots.
+#include "host/TbPlayerGiven.h"
 #include "host/TbHostCraftWhisper.h"
+#include "host/TbRunLent.h"
 #include "host/TbCraftWhisperPure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -254,6 +256,7 @@ void AcceptTrade(Player* bot, TradeData* his)
         return;
     WorldPackets::Trade::AcceptTrade accept{ WorldPacket(CMSG_ACCEPT_TRADE) };
     accept.StateIndex = his->GetServerStateIndex();
+    tbhost::playergiven::NoteTradeOffer(bot);
     bot->GetSession()->HandleAcceptTradeOpcode(accept);
 }
 
@@ -291,7 +294,7 @@ bool PlaceItem(Player* bot, TradeData* mine, Item* item)
 
 void CastCraft(Player* bot, std::uint32_t spellId)
 {
-    if (!bot || !bot->GetSession())
+    if (!bot || !bot->GetSession() || TortoiseBots::SpendsLentItem(bot, spellId, nullptr))
         return;
     if (bot->IsMounted())
         bot->Dismount();
@@ -309,7 +312,7 @@ bool IsWtsBot(Player* bot)
     ObjectGuid const guid = bot->GetGUID();
     return TortoiseBots::BotMgr::Instance().IsFreePoolBot(guid) &&
         !TortoiseBots::HireLifecycle::Instance().IsHired(guid) &&
-        !TortoiseBots::ClaimLifecycle::Instance().IsClaimed(std::uint32_t(guid.GetCounter()));
+        !TortoiseBots::ClaimLifecycle::Instance().MayBeClaimed(std::uint32_t(guid.GetCounter()));
 }
 
 std::string_view FirstWord(std::string_view text, std::string_view& rest)

@@ -11,6 +11,7 @@
 #include "Log.h"
 #include "StringFormat.h"
 
+#include "host/TbCharStore.h"
 #include "host/pool/TbPoolLineageStore.h"
 
 #include <algorithm>
@@ -30,6 +31,7 @@ namespace
 void Setup()
 {
     CharacterDatabase = FakePoolDatabase();
+    TbCharStore::ForgetColumnCounts();
     CharacterDatabase.extraTables["tortoise_bots_lineage"] = { "guid", "parent_guid", "founder_guid", "name", "race", "class", "created_at", "reached_60_at" };
     store::Load();
 }
@@ -110,8 +112,14 @@ int main()
     CHECK(store::LineageSize(200) == 4);
     CharacterDatabase.failLineageInserts = false;
 
+    // An empty keep list is not "keep nobody": a caller whose read failed hands one over, and nothing may go.
+    std::size_t const rowsBefore = CharacterDatabase.lineageRows.size();
+    store::Reset({});
+    CHECK(CharacterDatabase.lineageRows.size() == rowsBefore && rowsBefore != 0);
+    CHECK(store::IsAlt(201));
+
     // The pool reset clears the rows and the memory.
-    store::Reset();
+    store::Reset({}, store::kPoolIsEmpty);
     CHECK(CharacterDatabase.lineageRows.empty());
     CHECK(!store::IsAlt(201) && !store::IsAlt(203));
     CHECK(store::LineageSize(200) == 1);
@@ -122,6 +130,17 @@ int main()
     SeedRows();
     store::Load();
     CHECK(store::Ready() && store::Count(6000).alts == 2 && store::LastCreatedAt() == 5000);
+
+    CharacterDatabase.failNextLineageRead = true;
+    store::Load();
+    CHECK(!store::Ready());
+    CHECK(!store::Record(alt));
+    CHECK(CharacterDatabase.lineageRows.size() == 2);
+    store::Load();
+    CHECK(store::Ready() && store::FounderOf(201) == 200);
+    CHECK(store::LastCreatedAt() == alt.createdAt && store::LineageSize(200) == 4);
+    CHECK(store::AltClassMask(200) == ((1u << 0) | (1u << 1) | (1u << 3)));
+    CHECK(CharacterDatabase.lineageRows.size() == 3);
 
     if (g_fail)
     {

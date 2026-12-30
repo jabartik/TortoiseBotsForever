@@ -29,17 +29,17 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,warrior,fury,8,156,3,Flurry,aotc 60: 100.0% (usual 3/3)
 70959 trait tree,warrior,fury,9,105977,2,Improved Whirlwind,aotc 60: 96.7% (usual 2/2); trait node id
 70959 trait tree,warrior,fury,10,1542,2,Improved Execute,aotc 60: 75.2% (usual 2/2)
-70959 trait tree,warrior,fury,11,1541,1,Improved Berserker Rage,aotc 60: 72.2% (usual 2/2)
-70959 trait tree,warrior,fury,12,167,1,Bloodthirst,aotc 60: 99.7% (usual 1/1)
-70959 trait tree,warrior,fury,13,124,3,Improved Heroic Strike,aotc 60: 73.1% (usual 3/3)
-70959 trait tree,warrior,fury,14,127,3,Improved Rend,aotc 60: 83.7% (usual 3/3)
-70959 trait tree,warrior,fury,15,641,3,Improved Tactical Mastery,aotc 60: 95.6% (usual 3/3)
-70959 trait tree,warrior,fury,16,131,2,Improved Overpower,aotc 60: 71.0% (usual 2/2)
-70959 trait tree,warrior,fury,17,137,1,Anger Management,aotc 60: 90.6% (usual 1/1)
-70959 trait tree,warrior,fury,18,121,3,Deep Wounds,aotc 60: 81.7% (usual 3/3)
-70959 trait tree,warrior,fury,19,662,2,Impale,aotc 60: 72.4% (usual 2/2)
+70959 trait tree,warrior,fury,11,167,1,Bloodthirst,aotc 60: 99.7% (usual 1/1)
+70959 trait tree,warrior,fury,12,124,3,Improved Heroic Strike,aotc 60: 73.1% (usual 3/3)
+70959 trait tree,warrior,fury,13,127,3,Improved Rend,aotc 60: 83.7% (usual 3/3)
+70959 trait tree,warrior,fury,14,641,3,Improved Tactical Mastery,aotc 60: 95.6% (usual 3/3)
+70959 trait tree,warrior,fury,15,131,2,Improved Overpower,aotc 60: 71.0% (usual 2/2)
+70959 trait tree,warrior,fury,16,137,1,Anger Management,aotc 60: 90.6% (usual 1/1)
+70959 trait tree,warrior,fury,17,121,3,Deep Wounds,aotc 60: 81.7% (usual 3/3)
+70959 trait tree,warrior,fury,18,662,2,Impale,aotc 60: 72.4% (usual 2/2)
+70959 trait tree,warrior,fury,19,160,1,Piercing Howl,TB Fury 98 rank 1 -> Forever 160 (matched by spell); point from Improved Berserker Rage (forever-only)
 70959 trait tree,warrior,protection,1,1601,5,Shield Specialization,aotc 60: 100.0% (usual 5/5)
-70959 trait tree,warrior,protection,2,147,3,Improved Revenge,aotc 60: 99.8% (usual 3/3)
+70959 trait tree,warrior,protection,2,147,3,Improved Revenge,aotc 60: 99.8% (usual 3/3); replaces TB 89 (Revenge damage and rage refund)
 70959 trait tree,warrior,protection,3,128,3,Improved Thunder Clap,aotc 60: 76.0% (usual 3/3)
 70959 trait tree,warrior,protection,4,105971,2,Master of Defense,aotc 60: 99.8% (usual 2/2); trait node id
 70959 trait tree,warrior,protection,5,144,3,Defiance,aotc 60: 95.0% (usual 3/3)
@@ -64,7 +64,7 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,paladin,holy,7,105324,2,Divine Precision,aotc 60: 85.0% (usual 2/2); trait node id
 70959 trait tree,paladin,holy,8,110873,1,Infusion of Light,aotc 60: 97.9% (usual 2/2); trait node id
 70959 trait tree,paladin,holy,9,105330,1,Oath of Light,aotc 60: 99.2% (usual 1/1); trait node id
-70959 trait tree,paladin,holy,10,105323,1,Holy Shock,aotc 60: 99.9% (usual 1/1); trait node id
+70959 trait tree,paladin,holy,10,105323,1,Holy Shock,replaces TB 456 (Holy Shock critical strike chance); aotc 60: 99.9% (usual 1/1); trait node id
 70959 trait tree,paladin,holy,11,113631,2,Boundless Light,aotc 60: 97.1% (usual 2/2); trait node id
 70959 trait tree,paladin,holy,12,110873,1,Infusion of Light,aotc 60: 97.9% (usual 2/2); trait node id
 70959 trait tree,paladin,holy,13,1627,5,Holy Power,aotc 60: 97.9% (usual 5/5)
@@ -72,7 +72,7 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,paladin,holy,15,1449,5,Divine Intellect,aotc 60: 97.9% (usual 5/5)
 70959 trait tree,paladin,holy,16,1407,5,Benediction,aotc 60: 98.3% (usual 5/5)
 70959 trait tree,paladin,holy,17,1411,3,Conviction,aotc 60: 95.1% (usual 3/3)
-70959 trait tree,paladin,holy,18,105701,3,Sanctified Judgement,aotc 60: 60.2% (usual 3/3); trait node id
+70959 trait tree,paladin,holy,18,105701,3,Sanctified Judgement,replaces TB 446 (Holy Judgement: Judgement shortens the next Holy Light); aotc 60: 60.2% (usual 3/3); trait node id
 70959 trait tree,paladin,holy,19,1634,2,Pursuit of Justice,aotc 60: 84.4% (usual 2/2)
 70959 trait tree,paladin,holy,20,105632,2,Sacred Duty,aotc 60: 45.3% (usual 2/2); trait node id
 70959 trait tree,paladin,protection,1,1421,5,Redoubt,aotc 60: 99.8% (usual 5/5)
@@ -116,7 +116,7 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,hunter,beastmastery,2,104975,2,Focused Fire,aotc 60: 98.6% (usual 2/2); trait node id
 70959 trait tree,hunter,beastmastery,3,1389,1,Endurance Training,aotc 60: 98.1% (usual 1/5)
 70959 trait tree,hunter,beastmastery,4,1625,2,Improved Revive Pet,aotc 60: 59.2% (usual 2/2)
-70959 trait tree,hunter,beastmastery,5,1396,5,Unleashed Fury,aotc 60: 99.9% (usual 5/5)
+70959 trait tree,hunter,beastmastery,5,1396,5,Unleashed Fury,replaces TB 385 (Scent of Blood: pet rage proc for +40% pet damage); aotc 60: 99.9% (usual 5/5)
 70959 trait tree,hunter,beastmastery,6,1391,1,Bestial Swiftness,aotc 60: 100.0% (usual 1/1)
 70959 trait tree,hunter,beastmastery,7,104966,1,Summon Hawk,aotc 60: 93.9% (usual 1/1); trait node id
 70959 trait tree,hunter,beastmastery,8,1393,5,Ferocity,aotc 60: 100.0% (usual 5/5)
@@ -140,9 +140,9 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,hunter,marksmanship,7,105004,1,Trueshot Aura,aotc 60: 99.6% (usual 1/1); trait node id
 70959 trait tree,hunter,marksmanship,8,1349,5,Mortal Shots,aotc 60: 99.1% (usual 5/5)
 70959 trait tree,hunter,marksmanship,9,105007,1,Lone Wolf,aotc 60: 86.5% (usual 1/1); trait node id
-70959 trait tree,hunter,marksmanship,10,1347,3,Barrage,aotc 60: 95.2% (usual 3/3)
-70959 trait tree,hunter,marksmanship,11,1362,5,Ranged Weapon Specialization,aotc 60: 81.8% (usual 5/5)
-70959 trait tree,hunter,marksmanship,12,104997,1,Sniper Shot,aotc 60: 76.7% (usual 1/1); trait node id
+70959 trait tree,hunter,marksmanship,10,104997,1,Sniper Shot,aotc 60: 76.7% (usual 1/1); trait node id
+70959 trait tree,hunter,marksmanship,11,1347,3,Barrage,aotc 60: 95.2% (usual 3/3)
+70959 trait tree,hunter,marksmanship,12,1362,5,Ranged Weapon Specialization,replaces TB 419 (Endless Quiver: 6% chance of a free extra ranged shot); aotc 60: 81.8% (usual 5/5)
 70959 trait tree,hunter,marksmanship,13,104999,2,Rapid Recuperation,aotc 60: 88.1% (usual 2/2); trait node id
 70959 trait tree,hunter,marksmanship,14,1382,5,Deadly Aspects,aotc 60: 72.1% (usual 5/5)
 70959 trait tree,hunter,marksmanship,15,1623,5,Improved Tracking,aotc 60: 83.9% (usual 5/5)
@@ -167,20 +167,21 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,rogue,assassination,3,277,3,Improved Slice and Dice,aotc 60: 92.8%
 70959 trait tree,rogue,assassination,4,269,2,Lethality,aotc 60: 99.3%
 70959 trait tree,rogue,assassination,5,382,2,Vigor,aotc 60: 89.7%
-70959 trait tree,rogue,assassination,6,276,3,Coup de Grace,aotc 60: 90.9%
-70959 trait tree,rogue,assassination,7,105718,1,Blood Splatter,aotc 60: 67.0%
-70959 trait tree,rogue,assassination,8,280,1,Cold Blood,aotc 60: 91.7%
-70959 trait tree,rogue,assassination,9,268,5,Improved Poisons,aotc 60: 85.8%
-70959 trait tree,rogue,assassination,10,105712,1,Venom,aotc 60: 99.1%
-70959 trait tree,rogue,assassination,11,682,5,Vile Poisons,aotc 60: 77.9%
-70959 trait tree,rogue,assassination,12,283,3,Seal Fate,aotc 60: 98.7%
-70959 trait tree,rogue,assassination,13,281,5,Relentless Strikes,aotc 60: 98.0%
-70959 trait tree,rogue,assassination,14,105709,1,Mutilate,aotc 60: 94.3%
-70959 trait tree,rogue,assassination,15,261,1,Opportunity,aotc 60: 77.5%
-70959 trait tree,rogue,assassination,16,186,2,Lightning Reflexes,aotc 60: 61.1%
-70959 trait tree,rogue,assassination,17,105719,3,Puncturing Wounds,aotc 60: 85.4%
-70959 trait tree,rogue,assassination,18,181,3,Precision,aotc 60: 86.3%
-70959 trait tree,rogue,assassination,19,204,2,Endurance,aotc 60: 66.8%
+70959 trait tree,rogue,assassination,6,105718,1,Blood Splatter,aotc 60: 67.0%
+70959 trait tree,rogue,assassination,7,280,1,Cold Blood,aotc 60: 91.7%
+70959 trait tree,rogue,assassination,8,268,5,Improved Poisons,aotc 60: 85.8%
+70959 trait tree,rogue,assassination,9,105712,1,Venom,aotc 60: 99.1%
+70959 trait tree,rogue,assassination,10,682,5,Vile Poisons,aotc 60: 77.9%
+70959 trait tree,rogue,assassination,11,283,2,Seal Fate,aotc 60: 98.7%
+70959 trait tree,rogue,assassination,12,105709,1,Mutilate,aotc 60: 94.3%
+70959 trait tree,rogue,assassination,13,276,3,Coup de Grace,aotc 60: 90.9%
+70959 trait tree,rogue,assassination,14,283,1,Seal Fate,aotc 60: 98.7%
+70959 trait tree,rogue,assassination,15,281,5,Relentless Strikes,aotc 60: 98.0%
+70959 trait tree,rogue,assassination,16,261,1,Opportunity,aotc 60: 77.5%
+70959 trait tree,rogue,assassination,17,186,2,Lightning Reflexes,aotc 60: 61.1%
+70959 trait tree,rogue,assassination,18,105719,3,Puncturing Wounds,aotc 60: 85.4%
+70959 trait tree,rogue,assassination,19,181,3,Precision,aotc 60: 86.3%
+70959 trait tree,rogue,assassination,20,204,2,Endurance,aotc 60: 66.8%
 70959 trait tree,rogue,combat,1,201,2,Efficient Strikes,aotc 60: 99.7%
 70959 trait tree,rogue,combat,2,276,3,Coup de Grace,aotc 60: 98.6%
 70959 trait tree,rogue,combat,3,181,3,Precision,aotc 60: 99.9%
@@ -206,12 +207,12 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,rogue,subtlety,3,244,3,Camouflage,aotc 60: 96.1%
 70959 trait tree,rogue,subtlety,4,1123,3,Serrated Blades,aotc 60: 92.3%
 70959 trait tree,rogue,subtlety,5,265,2,Dirty Deeds,aotc 60: 96.2%
-70959 trait tree,rogue,subtlety,6,303,1,Ghostly Strike,aotc 60: 91.5%
+70959 trait tree,rogue,subtlety,6,303,1,Ghostly Strike,replaces TB 153 (Improved Ghostly Strike); aotc 60: 91.5%
 70959 trait tree,rogue,subtlety,7,381,1,Premeditation,aotc 60: 97.2%
 70959 trait tree,rogue,subtlety,8,245,3,Initiative,aotc 60: 96.1%
 70959 trait tree,rogue,subtlety,9,681,1,Hemorrhage,aotc 60: 91.4%
 70959 trait tree,rogue,subtlety,10,284,1,Preparation,aotc 60: 99.7%
-70959 trait tree,rogue,subtlety,11,201,2,Efficient Strikes,aotc 60: 92.4%
+70959 trait tree,rogue,subtlety,11,201,2,Efficient Strikes,replaces TB 162 (Bloody Mess: Hemorrhage energy cost); aotc 60: 92.4%
 70959 trait tree,rogue,subtlety,12,247,2,Elusiveness,aotc 60: 74.9%
 70959 trait tree,rogue,subtlety,13,105757,2,Dirty Tricks,aotc 60: 76.2%
 70959 trait tree,rogue,subtlety,14,276,3,Coup de Grace,aotc 60: 95.4%
@@ -219,7 +220,7 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,rogue,subtlety,16,110867,1,Quick Getaway,aotc 60: 70.8%
 70959 trait tree,rogue,subtlety,17,222,2,Improved Sprint,aotc 60: 61.2%
 70959 trait tree,rogue,subtlety,18,273,3,Ruthlessness,aotc 60: 60.4%
-70959 trait tree,rogue,subtlety,19,203,3,Improved Gouge,aotc 60: 69.0%
+70959 trait tree,rogue,subtlety,19,203,3,Improved Gouge,replaces TB 148 (Improved Gouge: longer Gouge); aotc 60: 69.0%
 70959 trait tree,rogue,subtlety,20,105718,1,Blood Splatter,aotc 60: 66.3%
 70959 trait tree,rogue,subtlety,21,269,2,Lethality,aotc 60: 70.5%
 70959 trait tree,rogue,subtlety,22,382,2,Vigor,aotc 60: 67.9%
@@ -248,11 +249,11 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,priest,holy,6,408,3,Improved Healing,aotc 60: 99.5%
 70959 trait tree,priest,holy,7,105856,1,Holy Binding,aotc 60: 65.5%
 70959 trait tree,priest,holy,8,402,5,Spiritual Guidance,aotc 60: 99.7%
-70959 trait tree,priest,holy,9,105849,5,Twin Disciplines,aotc 60: 99.6%
-70959 trait tree,priest,holy,10,404,3,Spiritual Healing,aotc 60: 97.8%
-70959 trait tree,priest,holy,11,1561,1,Spirit of Redemption,aotc 60: 82.4%
-70959 trait tree,priest,holy,12,105855,2,Litany of Light,aotc 60: 94.8%
-70959 trait tree,priest,holy,13,105851,1,Prayer of Mending,aotc 60: 79.4%
+70959 trait tree,priest,holy,9,404,3,Spiritual Healing,aotc 60: 97.8%
+70959 trait tree,priest,holy,10,1561,1,Spirit of Redemption,aotc 60: 82.4%
+70959 trait tree,priest,holy,11,105851,1,Prayer of Mending,aotc 60: 79.4%
+70959 trait tree,priest,holy,12,105849,5,Twin Disciplines,aotc 60: 99.6%
+70959 trait tree,priest,holy,13,105855,2,Litany of Light,aotc 60: 94.8%
 70959 trait tree,priest,holy,14,1201,5,Mental Strength,aotc 60: 97.8%
 70959 trait tree,priest,holy,15,347,3,Meditation,aotc 60: 99.4%
 70959 trait tree,priest,holy,16,348,1,Inner Focus,aotc 60: 91.8%
@@ -268,13 +269,14 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,priest,shadow,8,484,1,Vampiric Embrace,aotc 60: 100.0%
 70959 trait tree,priest,shadow,9,461,3,Shadow Weaving,aotc 60: 99.6%
 70959 trait tree,priest,shadow,10,105819,2,Devouring Contagion,aotc 60: 98.9%
-70959 trait tree,priest,shadow,11,105823,5,Dark Inspiration,aotc 60: 74.4%
-70959 trait tree,priest,shadow,12,462,5,Darkness,aotc 60: 99.8%
-70959 trait tree,priest,shadow,13,521,1,Shadowform,aotc 60: 99.9%
-70959 trait tree,priest,shadow,14,541,1,Silence,aotc 60: 76.9%
-70959 trait tree,priest,shadow,15,105849,5,Twin Disciplines,aotc 60: 98.6%
-70959 trait tree,priest,shadow,16,1201,5,Mental Strength,aotc 60: 85.9%
-70959 trait tree,priest,shadow,17,347,3,Meditation,aotc 60: 87.5%
+70959 trait tree,priest,shadow,11,105823,4,Dark Inspiration,aotc 60: 74.4%
+70959 trait tree,priest,shadow,12,521,1,Shadowform,aotc 60: 99.9%
+70959 trait tree,priest,shadow,13,105823,1,Dark Inspiration,aotc 60: 74.4%
+70959 trait tree,priest,shadow,14,462,5,Darkness,aotc 60: 99.8%
+70959 trait tree,priest,shadow,15,541,1,Silence,aotc 60: 76.9%
+70959 trait tree,priest,shadow,16,105849,5,Twin Disciplines,aotc 60: 98.6%
+70959 trait tree,priest,shadow,17,1201,5,Mental Strength,aotc 60: 85.9%
+70959 trait tree,priest,shadow,18,347,3,Meditation,aotc 60: 87.5%
 70959 trait tree,mage,arcane,1,80,5,Improved Channeling,aotc 60: 99.2%
 70959 trait tree,mage,arcane,2,105809,2,Missile Barrage,aotc 60: 99.8%
 70959 trait tree,mage,arcane,3,75,5,Arcane Concentration,aotc 60: 99.8%
@@ -283,7 +285,7 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,mage,arcane,6,113627,1,Arcane Wrath,aotc 60: 99.5%
 70959 trait tree,mage,arcane,7,1142,3,Arcane Meditation,aotc 60: 99%
 70959 trait tree,mage,arcane,8,81,3,Arcane Impact,aotc 60: 97%
-70959 trait tree,mage,arcane,9,77,5,Arcane Mind,aotc 60: 100%
+70959 trait tree,mage,arcane,9,77,5,Arcane Mind,aotc 60: 100%; 2 top-up points replace TB 54 (custom 5-rank arcane talent)
 70959 trait tree,mage,arcane,10,86,1,Presence of Mind,aotc 60: 99.5%
 70959 trait tree,mage,arcane,11,1649,3,Precision,aotc 60: 98.1%
 70959 trait tree,mage,arcane,12,421,3,Arcane Instability,aotc 60: 99.7%
@@ -311,7 +313,7 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,mage,fire,15,74,2,Arcane Subtlety,aotc 60: 54.8%
 70959 trait tree,mage,fire,16,105809,2,Missile Barrage,aotc 60: 51.8%
 70959 trait tree,mage,fire,17,105806,1,Arcane Blast,aotc 60: 43.1%
-70959 trait tree,mage,fire,18,1142,1,Arcane Meditation,aotc 60: 46.4%
+70959 trait tree,mage,fire,18,32,1,Blast Wave,TB Fire 13 -> 32 (matched by spell); the cc row casts it inside 10 yd
 70959 trait tree,mage,frost,1,37,5,Improved Frostbolt,aotc 60: 89.5%
 70959 trait tree,mage,frost,2,1649,3,Precision,aotc 60: 93.6%
 70959 trait tree,mage,frost,3,73,5,Ice Shards,aotc 60: 99.7%
@@ -358,13 +360,14 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,shaman,enhancement,9,104742,2,Improved Stormstrike,aotc 60: 99.4%
 70959 trait tree,shaman,enhancement,10,616,1,Spirit Weapons,aotc 60: 91.9%
 70959 trait tree,shaman,enhancement,11,104744,2,Mental Quickness,aotc 60: 99.6%
-70959 trait tree,shaman,enhancement,12,104741,5,Maelstrom Weapon,aotc 60: 90.8%
-70959 trait tree,shaman,enhancement,13,593,5,Tidal Focus,aotc 60: 82.3%
-70959 trait tree,shaman,enhancement,14,104740,1,Rage of the Farseer,aotc 60: 79.1%
-70959 trait tree,shaman,enhancement,15,563,5,Concussion,aotc 60: 85.2%
-70959 trait tree,shaman,enhancement,16,1645,3,Elemental Devastation,aotc 60: 84.9%
-70959 trait tree,shaman,enhancement,17,561,3,Call of Flame,aotc 60: 66.7%
-70959 trait tree,shaman,enhancement,18,574,1,Elemental Focus,aotc 60: 63.2%
+70959 trait tree,shaman,enhancement,12,104741,2,Maelstrom Weapon,aotc 60: 90.8%
+70959 trait tree,shaman,enhancement,13,104740,1,Rage of the Farseer,aotc 60: 79.1%
+70959 trait tree,shaman,enhancement,14,104741,3,Maelstrom Weapon,aotc 60: 90.8%
+70959 trait tree,shaman,enhancement,15,593,5,Tidal Focus,aotc 60: 82.3%
+70959 trait tree,shaman,enhancement,16,563,5,Concussion,aotc 60: 85.2%
+70959 trait tree,shaman,enhancement,17,1645,3,Elemental Devastation,aotc 60: 84.9%
+70959 trait tree,shaman,enhancement,18,561,3,Call of Flame,aotc 60: 66.7%
+70959 trait tree,shaman,enhancement,19,574,1,Elemental Focus,aotc 60: 63.2%
 70959 trait tree,shaman,restoration,1,593,5,Tidal Focus,aotc 60: 97.6%
 70959 trait tree,shaman,restoration,2,104734,3,Mindfulness,aotc 60: 99.8%
 70959 trait tree,shaman,restoration,3,586,5,Improved Healing Wave,aotc 60: 94.9%
@@ -375,8 +378,8 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,shaman,restoration,8,1648,3,Healing Way,aotc 60: 99.4%
 70959 trait tree,shaman,restoration,9,594,5,Tidal Mastery,aotc 60: 98.1%
 70959 trait tree,shaman,restoration,10,591,1,Nature's Swiftness,aotc 60: 99.3%
-70959 trait tree,shaman,restoration,11,592,5,Purification,aotc 60: 98.4%
-70959 trait tree,shaman,restoration,12,104724,1,Riptide,aotc 60: 97.6%
+70959 trait tree,shaman,restoration,11,104724,1,Riptide,aotc 60: 97.6%
+70959 trait tree,shaman,restoration,12,592,5,Purification,aotc 60: 98.4%
 70959 trait tree,shaman,restoration,13,588,5,Restorative Totems,aotc 60: 62.3%
 70959 trait tree,shaman,restoration,14,614,5,Ancestral Knowledge,aotc 60: 96.9%
 70959 trait tree,shaman,restoration,15,613,5,Thundering Strikes,aotc 60: 88.8%
@@ -399,11 +402,11 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,warlock,affliction,1,1003,5,Improved Corruption,aotc 60: 100%
 70959 trait tree,warlock,affliction,2,1005,5,Suppression,aotc 60: 96.8%
 70959 trait tree,warlock,affliction,3,1284,2,Improved Bane of Agony,aotc 60: 93.2%
-70959 trait tree,warlock,affliction,4,105917,3,Pandemic,aotc 60: 98.9%
+70959 trait tree,warlock,affliction,4,105917,3,Pandemic,aotc 60: 98.9% (replaces TB 340 Resilient Shadows: -5%/rank Affliction dispel chance; no Forever dispel node)
 70959 trait tree,warlock,affliction,5,1002,2,Nightfall,aotc 60: 88.2%
 70959 trait tree,warlock,affliction,6,110876,5,Malevolence,aotc 60: 97%
 70959 trait tree,warlock,affliction,7,1041,1,Siphon Life,aotc 60: 99.9%
-70959 trait tree,warlock,affliction,8,1004,3,Soul Siphon,aotc 60: 96.5%
+70959 trait tree,warlock,affliction,8,1004,3,Soul Siphon,aotc 60: 96.5% (replaces TB 348 Soul Siphon: +2% drain damage per Affliction effect)
 70959 trait tree,warlock,affliction,9,1042,5,Shadow Mastery,aotc 60: 98.7%
 70959 trait tree,warlock,affliction,10,105909,1,Wrack,aotc 60: 93.7%
 70959 trait tree,warlock,affliction,11,1007,2,Improved Life Tap,aotc 60: 81.2%
@@ -414,7 +417,7 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,warlock,affliction,16,1281,1,Demonic Sacrifice,aotc 60: 69.8%
 70959 trait tree,warlock,affliction,17,944,5,Improved Shadow Bolt,aotc 60: 52.6%
 70959 trait tree,warlock,demonology,1,1262,5,Unholy Power,aotc 60: 91.6%
-70959 trait tree,warlock,demonology,2,105899,2,Demonic Energies,aotc 60: 99.1%
+70959 trait tree,warlock,demonology,2,105899,2,Demonic Energies,aotc 60: 99.1% (replaces TB 364 Improved Stones: +25%/rank stone effect; no Forever stone node)
 70959 trait tree,warlock,demonology,3,1242,3,Fel Vitality,aotc 60: 97.2%
 70959 trait tree,warlock,demonology,4,1227,2,Master Summoner,aotc 60: 88.4%
 70959 trait tree,warlock,demonology,5,1281,1,Demonic Sacrifice,aotc 60: 100%
@@ -437,7 +440,7 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,warlock,destruction,4,963,1,Shadowburn,aotc 60: 98.9%
 70959 trait tree,warlock,destruction,5,967,5,Ruin,aotc 60: 99.2%
 70959 trait tree,warlock,destruction,6,105880,1,Conflagrate,aotc 60: 97.8%
-70959 trait tree,warlock,destruction,7,965,3,Agonizing Flames,aotc 60: 97.6%
+70959 trait tree,warlock,destruction,7,965,3,Agonizing Flames,aotc 60: 97.6% (replaces TB 323 Demonic Swiftness: faster Imp Firebolt and Succubus Lash of Pain; no Destruction pet node)
 70959 trait tree,warlock,destruction,8,105877,3,Fire and Brimstone,aotc 60: 88.6%
 70959 trait tree,warlock,destruction,9,105876,1,Bane of Havoc,aotc 60: 89.9%
 70959 trait tree,warlock,destruction,10,105875,5,Shadow and Flame,aotc 60: 96.6%
@@ -448,23 +451,24 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,warlock,destruction,15,1242,3,Fel Vitality,aotc 60: 55.3%
 70959 trait tree,warlock,destruction,16,105902,2,Demonic Aegis,aotc 60: 55.1%
 70959 trait tree,warlock,destruction,17,1281,1,Demonic Sacrifice,aotc 60: 54.3%
-70959 trait tree,druid,balance,1,762,5,Improved Wrath,aotc 60: 98%
+70959 trait tree,druid,balance,1,762,5,Starlight Wrath,aotc 60: 98%
 70959 trait tree,druid,balance,2,104924,2,Genesis,aotc 60: 71.2%
 70959 trait tree,druid,balance,3,783,3,Moonglow,aotc 60: 97.9%
 70959 trait tree,druid,balance,4,104927,2,Nature's Majesty,aotc 60: 99.9%
-70959 trait tree,druid,balance,5,763,2,Improved Moonfire,aotc 60: 99.9%
+70959 trait tree,druid,balance,5,763,2,Moon and Stars,aotc 60: 99.9%
 70959 trait tree,druid,balance,6,764,2,Nature's Reach,aotc 60: 99.3%
 70959 trait tree,druid,balance,7,104928,1,Nature's Splendor,aotc 60: 99%
 70959 trait tree,druid,balance,8,827,1,Insect Swarm,aotc 60: 99%
 70959 trait tree,druid,balance,9,792,5,Vengeance,aotc 60: 99%
 70959 trait tree,druid,balance,10,789,1,Nature's Grace,aotc 60: 99%
 70959 trait tree,druid,balance,11,104935,3,Eclipse,aotc 60: 93.2%
-70959 trait tree,druid,balance,12,790,5,Moonfury,aotc 60: 96.9%
+70959 trait tree,druid,balance,12,104924,3,Genesis,the 3 points Improved Starfire lost (25 November rework); not measured on the dummy yet; trait node id
 70959 trait tree,druid,balance,13,793,1,Moonkin Form,aotc 60: 93.7%
-70959 trait tree,druid,balance,14,784,5,Improved Starfire,aotc 60: 92.4%
-70959 trait tree,druid,balance,15,823,5,Nature's Focus,aotc 60: 83%
-70959 trait tree,druid,balance,16,829,3,Reflection,aotc 60: 90.2%
-70959 trait tree,druid,balance,17,824,5,Naturalist,aotc 60: 93.9%
+70959 trait tree,druid,balance,14,784,2,Improved Starfire,aotc 60: 92.4% at 5 ranks; the node has 2 ranks since the client rework of 25 November
+70959 trait tree,druid,balance,15,104936,5,Dreamstate,the node that was Moonfury until the client rework of 25 November (aotc 60: 96.9% then); trait node id
+70959 trait tree,druid,balance,16,823,5,Nature's Focus,aotc 60: 83%
+70959 trait tree,druid,balance,17,829,3,Reflection,aotc 60: 90.2%
+70959 trait tree,druid,balance,18,824,5,Naturalist,aotc 60: 93.9%
 70959 trait tree,druid,feral,1,796,5,Ferocity,aotc 60: 96.3%
 70959 trait tree,druid,feral,2,807,2,Feral Swiftness,aotc 60: 97.8%
 70959 trait tree,druid,feral,3,799,3,Feral Instinct,aotc 60: 60.8%
@@ -472,7 +476,7 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,druid,feral,5,104944,1,Feral Charge,aotc 60: 94.7%
 70959 trait tree,druid,feral,6,798,2,Sharpened Claws,aotc 60: 99.9%
 70959 trait tree,druid,feral,7,803,3,Predatory Strikes,aotc 60: 99.5%
-70959 trait tree,druid,feral,8,801,2,Blood Frenzy,aotc 60: 93.5%
+70959 trait tree,druid,feral,8,801,2,Blood Frenzy,replaces TB 276 (Primal Fury: extra rage and combo points on crit); aotc 60: 93.5%
 70959 trait tree,druid,feral,9,809,1,Leader of the Pack,aotc 60: 99.8%
 70959 trait tree,druid,feral,10,104951,1,Predatory Discipline,aotc 60: 76.8%
 70959 trait tree,druid,feral,11,104950,2,Natural Instinct,aotc 60: 97.4%
@@ -509,15 +513,16 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,druid,restoration,3,824,5,Naturalist,aotc 60: 99.8%
 70959 trait tree,druid,restoration,4,104918,1,Bloom,aotc 60: 99.4%
 70959 trait tree,druid,restoration,5,823,5,Nature's Focus,aotc 60: 47.8%
-70959 trait tree,druid,restoration,6,828,5,Gift of Nature,aotc 60: 96.3%
-70959 trait tree,druid,restoration,7,844,1,Swiftmend,aotc 60: 99.8%
-70959 trait tree,druid,restoration,8,830,3,Improved Rejuvenation,aotc 60: 98%
-70959 trait tree,druid,restoration,9,104911,3,Living Spirit,aotc 60: 97.5%
-70959 trait tree,druid,restoration,10,831,1,Nature's Swiftness,aotc 60: 98.5%
-70959 trait tree,druid,restoration,11,104924,5,Genesis,aotc 60: 97.4%
-70959 trait tree,druid,restoration,12,825,5,Improved Regrowth,aotc 60: 95%
-70959 trait tree,druid,restoration,13,104910,1,Wild Growth,aotc 60: 89.2%
-70959 trait tree,druid,restoration,14,104927,2,Nature's Majesty,aotc 60: 96.7%
-70959 trait tree,druid,restoration,15,783,3,Moonglow,aotc 60: 77.7%
-70959 trait tree,druid,restoration,16,104928,1,Nature's Splendor,aotc 60: 90.8%
-70959 trait tree,druid,restoration,17,764,2,Nature's Reach,aotc 60: 64.1%
+70959 trait tree,druid,restoration,6,844,1,Swiftmend,aotc 60: 99.8%
+70959 trait tree,druid,restoration,7,828,5,Gift of Nature,aotc 60: 96.3%
+70959 trait tree,druid,restoration,8,830,2,Improved Rejuvenation,aotc 60: 98%
+70959 trait tree,druid,restoration,9,104911,3,Living Spirit,replaces TB 295 (Aessina's Bloom: faster and cheaper Healing Touch after a HoT heal); aotc 60: 97.5%
+70959 trait tree,druid,restoration,10,104910,1,Wild Growth,aotc 60: 89.2%
+70959 trait tree,druid,restoration,11,831,1,Nature's Swiftness,aotc 60: 98.5%
+70959 trait tree,druid,restoration,12,830,1,Improved Rejuvenation,aotc 60: 98%
+70959 trait tree,druid,restoration,13,104924,5,Genesis,aotc 60: 97.4%
+70959 trait tree,druid,restoration,14,825,5,Improved Regrowth,aotc 60: 95%
+70959 trait tree,druid,restoration,15,104927,2,Nature's Majesty,aotc 60: 96.7%
+70959 trait tree,druid,restoration,16,783,3,Moonglow,replaces TB 304 (Sylvan Blessing: mana regen while casting after a kill); aotc 60: 77.7%
+70959 trait tree,druid,restoration,17,104928,1,Nature's Splendor,aotc 60: 90.8%
+70959 trait tree,druid,restoration,18,764,2,Nature's Reach,aotc 60: 64.1%

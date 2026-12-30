@@ -168,6 +168,14 @@ inline ParsedAction ParseAction(std::string_view args)
         out.intent = first + " " + mark;
         return out;
     }
+    // `campfire [Bot ...]`: the party's fire and features; the names (case kept) pick the bots, none = every party bot.
+    if (first == "campfire")
+    {
+        out.ok = true;
+        out.intent = "campfire";
+        out.option = remainder;
+        return out;
+    }
     if (first == "corpse")
     {
         if (Lower(remainder) != "run")
@@ -378,6 +386,45 @@ inline std::string ScopeName(bool single, std::string_view botName)
 // How the live half runs the intent: Order queues one h3 order per scope bot, Interrupt picks one bot (tactics::PickInterruptBot) and queues there,
 // FocusSkull queues a focus order, ComeAt a come order at the requester's spot, CcClear runs h8::ClearCcOrder, CcMark assigns a crowd-control mark
 // (h8::ApplyCcOrder), Toggle sets a host toggle now (tactics::ApplyToggle), Unsupported answers Err unsupported.
+// One bot of a `campfire` order and the camp upgrade the player chose for it (empty: the bot's own pick).
+struct CampfireChoice
+{
+    std::string bot;
+    std::string feature;
+};
+
+// `Bot1 Bot2` names bots; `Bot1=Rock Garden; Bot2` also chooses upgrades (their names hold spaces, so ';' parts the bots).
+inline std::vector<CampfireChoice> ParseCampfireChoices(std::string_view option)
+{
+    auto trim = [](std::string_view text)
+    {
+        while (!text.empty() && (text.front() == ' ' || text.front() == '\t'))
+            text.remove_prefix(1);
+        while (!text.empty() && (text.back() == ' ' || text.back() == '\t'))
+            text.remove_suffix(1);
+        return text;
+    };
+    bool const chosen = option.find_first_of("=;") != std::string_view::npos;
+    std::string_view const separators = chosen ? ";" : " \t,";
+    std::vector<CampfireChoice> out;
+    while (!option.empty())
+    {
+        std::size_t const end = option.find_first_of(separators);
+        std::string_view const part = trim(option.substr(0, end));
+        option.remove_prefix(end == std::string_view::npos ? option.size() : end + 1);
+        std::size_t const eq = part.find('=');
+        std::string_view const bot = trim(part.substr(0, eq));
+        if (bot.empty())
+            continue;
+        CampfireChoice choice;
+        choice.bot = std::string(bot);
+        if (eq != std::string_view::npos)
+            choice.feature = std::string(trim(part.substr(eq + 1)));
+        out.push_back(std::move(choice));
+    }
+    return out;
+}
+
 enum class ExecKind
 {
     Order,
@@ -391,6 +438,7 @@ enum class ExecKind
     UseObject,   // the nearest usable object to the requester, used by one scoped bot (the object task engine)
     TradeWindow, // the trade window with the selected (or named) bot
     ReadyCheck,  // the engine's own "ready check" action per scoped bot: report readiness and answer the party's check
+    Campfire,    // the party campfire order (ai::camp::StartPartyOrder): one fire, then each bot's camp feature
     Unsupported,
 };
 
@@ -416,6 +464,8 @@ inline ExecKind Classify(std::string_view intent)
         return ExecKind::TradeWindow;
     if (intent == "ready")
         return ExecKind::ReadyCheck;
+    if (intent == "campfire")
+        return ExecKind::Campfire;
     if (intent == "attack" || intent == "stop" || intent == "follow" || intent == "stay" || intent == "flee" ||
         intent == "guard" || intent == "stance" || intent == "engage" || intent == "rebuff" || intent == "pull" ||
         intent == "pullback" || intent == "end pull" || intent == "free" || intent == "release" || intent == "repair" ||
@@ -478,7 +528,7 @@ inline std::vector<std::string> const& SupportedIntents()
         "attack", "stop", "follow", "stay", "flee", "guard", "stance", "engage", "rebuff", "interrupt", "pull",
         "pullback", "end pull", "come", "hold", "comestay", "free", "focus skull", "cc clear", "release", "repair",
         "sell", "learn", "rest", "drink", "eat", "aoe", "loot", "auto cc", "sap", "corpse run", "trade", "use",
-        "ready", "raid status", "raid tankface", "raid douse",
+        "ready", "raid status", "raid tankface", "raid douse", "campfire",
     };
     return intents;
 }
@@ -502,6 +552,33 @@ inline bool IsSupported(std::string_view intent)
 inline std::string AdvertiseToken(std::string_view intent)
 {
     return "action:" + std::string(intent);
+}
+
+struct ScopeRefusal
+{
+    std::string code;
+    std::string message;
+};
+
+// Classifies an empty target scope so bots in a running dungeon run report `in-run`,
+// unowned bots report `not-allowed`, and an empty group or non-bot party reports `no-bots`.
+inline ScopeRefusal ClassifyEmptyScope(bool sawInRun, bool sawNotAllowed)
+{
+    if (sawInRun && !sawNotAllowed)
+        return { "in-run", "Those bots are in a running dungeon run." };
+    if (sawNotAllowed)
+        return { "not-allowed", "You may not order those bots." };
+    return { "no-bots", "No live owned party bots are controllable." };
+}
+
+// Maps order-queue target codes onto the addon wire codes (`no-target`, `dead-target`).
+inline std::string NormalizeRefusalCode(std::string_view code)
+{
+    if (code == "target-not-found")
+        return "no-target";
+    if (code == "target-dead")
+        return "dead-target";
+    return std::string(code);
 }
 } // namespace action
 } // namespace TortoiseBots

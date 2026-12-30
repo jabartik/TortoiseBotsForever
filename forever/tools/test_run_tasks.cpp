@@ -3,6 +3,7 @@
 // It runs next to the run leader's own header (runtime/DungeonRunPolicy.h) so that every answer text is checked against the policy's parsers.
 #include "forever/src/host/run/TbRunOrdersPure.h"
 #include "forever/src/host/run/TbRunTasksPure.h"
+#include "forever/src/host/run/TbItemPointProof.h"
 #include "runtime/DungeonRunPolicy.h"
 #include "forever/src/host/run/TbRunRitualPure.h"
 
@@ -43,6 +44,14 @@ static void TestGrammar()
     CHECK(p.task.itemId == 5397 && p.task.bot == "Mtank");
     p = Parse("loot " + DR::EntryArg(17155, -96.0f, -722.0f, 18.0f) + " Mtank 5397");
     CHECK(p.task.spec.entry == 17155 && p.task.itemId == 5397);
+    // The plan-point retry after the row's own corpse answered gone or empty (DungeonRunPolicy.h LootOrderText): the order
+    // leaves that body out of the task half's corpse search, with and without the item, and carries every handle named.
+    p = Parse("loot " + DR::EntryArg(17155, -96.0f, -722.0f, 18.0f) + " Mtank 5397 skip:" + DR::GuidArg(3));
+    CHECK(p.task.spec.entry == 17155 && p.task.spec.hasPoint && p.task.itemId == 5397 && p.task.skip.size() == 1 && p.task.skip[0] == 3);
+    p = Parse("loot " + DR::EntryArg(17155, -96.0f, -722.0f, 18.0f) + " Mtank skip:" + DR::GuidArg(3) + "+" + DR::GuidArg(4));
+    CHECK(p.task.itemId == 0 && p.task.skip.size() == 2 && p.task.skip[0] == 3 && p.task.skip[1] == 4);
+    p = Parse("loot " + DR::GuidArg(12) + " Mtank skip:" + DR::GuidArg(3));
+    CHECK(!p.task.spec.ByEntry() && p.task.skip.size() == 1 && p.task.skip[0] == 3);
     // the free-for-all detour and its restore (the policy builds them from RemoteCommander::LootMethodName)
     p = Parse("lootmethod ffa");
     CHECK(p.verb == od::Verb::LootMethod && p.task.method == RC::kLootFfa && !p.task.hasThreshold);
@@ -56,7 +65,10 @@ static void TestGrammar()
     p = Parse("use 5397 Mtank");
     CHECK(p.verb == od::Verb::Use && p.task.itemId == 5397 && p.task.bot == "Mtank");
     // broken ones are `invalid`, never accepted
-    for (char const* bad : { "loot", "loot 12", "loot entry:0 Mtank", "loot 12 Mtank x", "open", "open 12", "open entry:1@1,2 Mtank", "lootmethod", "lootmethod sideways", "lootmethod group 9 9", "use 5397", "use abc Mtank" })
+    for (char const* bad : { "loot", "loot 12", "loot entry:0 Mtank", "loot 12 Mtank x", "open", "open 12", "open entry:1@1,2 Mtank", "lootmethod", "lootmethod sideways", "lootmethod group 9 9", "use 5397", "use abc Mtank",
+             "loot entry:1@1,2,3 Mtank skip:", "loot entry:1@1,2,3 Mtank skip:0xzz", "loot entry:1@1,2,3 Mtank 5397 5398",
+             "loot entry:1@1,2,3 Mtank skip:0x1 skip:0x2", "loot entry:1@1,2,3 Mtank 5397 5398 5399",
+             "loot entry:1@1,2,3 Mtank skip:0x1,0x2", "loot entry:1@1,2,3 Mtank skip:0x1+" })
     {
         od::Parsed q;
         std::string code, message;
@@ -94,6 +106,19 @@ static void TestMethod()
     CHECK(tk::PolicyLootMethod(0) == RC::kLootFfa && tk::PolicyLootMethod(1) == RC::kLootRoundRobin && tk::PolicyLootMethod(2) == RC::kLootMaster);
     CHECK(tk::PolicyLootMethod(3) == RC::kLootGroup && tk::PolicyLootMethod(4) == RC::kLootNeedBeforeGreed);
     CHECK(tk::PolicyLootMethod(5) == -1 && tk::PolicyLootMethod(6) == -1 && tk::PolicyLootMethod(200) == -1);
+    // The detour's saved method is restored only while the same group still runs free-for-all: a group change
+    // or a method a player chose since is never overwritten.
+    CHECK(tk::LootRestoreStillFfa(0));
+    CHECK(!tk::LootRestoreStillFfa(1) && !tk::LootRestoreStillFfa(2) && !tk::LootRestoreStillFfa(3) &&
+        !tk::LootRestoreStillFfa(4) && !tk::LootRestoreStillFfa(5) && !tk::LootRestoreStillFfa(200));
+    CHECK(tk::JudgeLootRestore(101, 101, 0) == tk::LootRestoreCheck::Restore);
+    CHECK(tk::JudgeLootRestore(101, 0, 0) == tk::LootRestoreCheck::WaitNoGroup);
+    CHECK(tk::JudgeLootRestore(101, 202, 0) == tk::LootRestoreCheck::ClearDrop);
+    CHECK(tk::JudgeLootRestore(0, 202, 0) == tk::LootRestoreCheck::ClearDrop);
+    CHECK(tk::JudgeLootRestore(101, 101, 3) == tk::LootRestoreCheck::ClearDrop);
+    CHECK(tk::LootRestoreLogDue(1000, 0));
+    CHECK(!tk::LootRestoreLogDue(1000 + tk::kLootRestoreRefusedLogMs - 1, 1000));
+    CHECK(tk::LootRestoreLogDue(1000 + tk::kLootRestoreRefusedLogMs, 1000));
     std::string why;
     CHECK(tk::RunLootMethodOk(RC::kLootGroup, why));
     CHECK(tk::RunLootMethodOk(RC::kLootNeedBeforeGreed, why));
@@ -312,6 +337,46 @@ static void TestUseItem()
     o.casting = false;
     s = tk::Advance(r, o, RC::kTaskTickMs);
     CHECK(s.what == tk::Do::Succeed && s.message == "used");
+    tk::TaskRec point = tk::MakeRec(tk::Kind::Use, false, false, 0, 9.0f, false, true);
+    CHECK(point.state.walks);
+    tk::Obs approach;
+    approach.distance = 9.0f;
+    CHECK(tk::Advance(point, approach, RC::kTaskTickMs).what == tk::Do::OrderWalk);
+    approach.inRange = true;
+    approach.distance = tk::kItemPointReach;
+    approach.moving = true;
+    CHECK(tk::Advance(point, approach, RC::kTaskTickMs).what == tk::Do::Wait);
+    approach.moving = false;
+    for (unsigned elapsed = RC::kTaskTickMs; elapsed < tk::kItemPointSettleMs; elapsed += RC::kTaskTickMs)
+        CHECK(tk::Advance(point, approach, RC::kTaskTickMs).what == tk::Do::Wait);
+    CHECK(tk::Advance(point, approach, RC::kTaskTickMs).what == tk::Do::BeginAct);
+    // Between dispatch and BeginAct another player can summon the boss,
+    // or the proof grid can become unreadable. A retry needs a fresh read.
+    using TortoiseBots::run::ItemPointProof;
+    using TortoiseBots::run::UniqueItemSummon;
+    int casts = 0;
+    auto cast = [&] { ++casts; return 1; };
+    using TortoiseBots::run::LivingItemSummon;
+    ItemPointProof proof{true, LivingItemSummon(2959, 247032, 247032, true, 45, 10)};
+    CHECK(!LivingItemSummon(2959, 247032, 247032, false, 2, 10));
+    CHECK(!LivingItemSummon(36, 247032, 247032, true, 45, 10));
+    CHECK(!LivingItemSummon(2959, 247032, 247126, true, 2, 10));
+    CHECK(proof.UseUnlessPresent(-1, 0, cast) == 0 && casts == 0);
+    proof = {};
+    CHECK(proof.UseUnlessPresent(-1, 0, cast) == -1 && casts == 0);
+    proof = {true, false};
+    CHECK(proof.UseUnlessPresent(-1, 0, cast) == 1 && casts == 1);
+    proof.up = true;
+    CHECK(proof.UseUnlessPresent(-1, 0, cast) == 0 && casts == 1);
+    CHECK(UniqueItemSummon(2959, 247032));
+    CHECK(!UniqueItemSummon(2959, 247126) && !UniqueItemSummon(36, 247032));
+    tk::TaskRec moved = point;
+    tk::NoteActStart(moved, false, true, "moving", "moving");
+    approach.inRange = false;
+    CHECK(tk::Advance(moved, approach, RC::kTaskTickMs).what == tk::Do::Fail);
+    tk::NoteActStart(point, true, false, "", "");
+    CHECK(tk::Advance(point, approach, RC::kTaskTickMs).what == tk::Do::Succeed);
+
     // An instant use (no current spell after the cast began) is over on the next look too.
     tk::TaskRec quick = tk::MakeRec(tk::Kind::Use, false, false, 7740, 0.0f);
     tk::Obs qo;
@@ -478,6 +543,97 @@ static void TestLoot()
     r.state.walkBudgetMs = 1000000;
     s = Run(r, o, 400);
     CHECK(s.what == tk::Do::Fail);
+}
+
+// #1265, live on Uldaman's Baelog chest: the retry after a fight was refused too-far 11 yd out. Every try is a task of its own, so it starts
+// with the walk; a too-far act on a loot object or corpse is answered by one more walk, and a second one is the answer the run pauses on.
+// #1265: "nobody has the quest" is only said of a ready chest with every member read: a chest not ready yet answers no
+// member's quest use, so the order is asked as before and the member who has the quest loots it once the chest is ready.
+static void TestQuestChestJudgedOnlyWhenReadyAndAllRead()
+{
+    tk::QuestChestMember const none{true, true, false};
+    tk::QuestChestMember const has{true, true, true};
+    tk::QuestChestMember const unread;
+    std::vector<tk::QuestChestMember> const nobody{none, none}, one{none, has}, away{none, unread},
+        dead{none, {true, false, true}};
+    // Not ready yet: the core answers false for everybody.
+    CHECK(!tk::QuestChestNobodyCanUse(tk::kLootStateNotReady, nobody));
+    // Ready now, and one member has the quest: looted.
+    CHECK(!tk::QuestChestNobodyCanUse(tk::kLootStateReady, one));
+    CHECK(tk::QuestChestNobodyCanUse(tk::kLootStateReady, nobody));
+    CHECK(!tk::QuestChestNobodyCanUse(tk::kLootStateReady, away));
+    CHECK(tk::QuestChestNobodyCanUse(tk::kLootStateReady, dead));
+}
+
+static void TestLootTooFarWalksOnce()
+{
+    tk::Obs away = Walking(11.2f);
+    away.inRange = false;
+    tk::Obs at = Walking(3.0f);
+    at.inRange = true;
+    // the first try is cut by the fight on the way; the next one is a fresh task: it walks and loots
+    tk::TaskRec r = tk::MakeRec(tk::Kind::Loot, true, false, 7740, 11.2f);
+    CHECK(tk::Advance(r, away, RC::kTaskTickMs).what == tk::Do::OrderWalk);
+    tk::Obs fight = away;
+    fight.inCombat = true;
+    tk::Step s = tk::Advance(r, fight, RC::kTaskTickMs);
+    CHECK(s.what == tk::Do::Fail && s.code == RC::kCodeInCombat);
+    r = tk::MakeRec(tk::Kind::Loot, true, false, 7740, 11.2f);
+    CHECK(tk::Advance(r, away, RC::kTaskTickMs).what == tk::Do::OrderWalk);
+    CHECK(tk::Advance(r, at, RC::kTaskTickMs).what == tk::Do::BeginAct);
+    tk::NoteActStart(r, true, false, "", "");
+    tk::Obs done = at;
+    done.watchFound = done.windowFinished = true;
+    done.itemsTaken = 1;
+    CHECK(tk::Advance(r, done, RC::kTaskTickMs).what == tk::Do::Succeed);
+    // the act refused too-far with the bot out of reach: one walk, then the act again
+    r = tk::MakeRec(tk::Kind::Loot, true, false, 7740, 3.0f);
+    CHECK(tk::Advance(r, at, RC::kTaskTickMs).what == tk::Do::BeginAct);
+    tk::NoteActStart(r, false, false, RC::kCodeTooFar, "The bot is not close enough to open it.");
+    s = tk::Advance(r, away, RC::kTaskTickMs);
+    CHECK(s.what == tk::Do::OrderWalk && r.state.stage == RC::TaskStage::Walk);
+    CHECK(tk::Advance(r, at, RC::kTaskTickMs).what == tk::Do::BeginAct);
+    // still too far after that walk: the refusal stands
+    tk::NoteActStart(r, false, false, RC::kCodeTooFar, "The bot is not close enough to open it.");
+    s = tk::Advance(r, away, RC::kTaskTickMs);
+    CHECK(s.what == tk::Do::Fail && s.code == RC::kCodeTooFar);
+    CHECK(r.rewalks == 1);
+}
+
+// #1265: a chest answers 'in use' at 3 yd and the bot is 11 yd off before the retry. Whatever the last answer was, a retry asks where the
+// bot stands now: out of the loot range it is walked back, inside the same limits.
+static void TestLootRetryWalksWhateverTheAnswer()
+{
+    tk::Obs away = Walking(11.0f);
+    away.inRange = false;
+    tk::Obs at = Walking(3.0f);
+    at.inRange = true;
+    for (char const* code : { RC::kCodeBusy, RC::kCodeFailed, RC::kCodeTooFar })
+    {
+        tk::TaskRec r = tk::MakeRec(tk::Kind::Loot, true, false, 7740, 3.0f);
+        CHECK(tk::Advance(r, at, RC::kTaskTickMs).what == tk::Do::BeginAct);
+        tk::NoteActStart(r, false, false, code, "Someone else is opening or looting it right now.");
+        tk::Step s = tk::Advance(r, away, RC::kTaskTickMs);
+        CHECK(s.what == tk::Do::OrderWalk && r.state.stage == RC::TaskStage::Walk);
+        CHECK(tk::Advance(r, at, RC::kTaskTickMs).what == tk::Do::BeginAct);
+    }
+    // the walks are bounded: a bot that is off again each time ends with the last answer
+    tk::TaskRec r = tk::MakeRec(tk::Kind::Loot, true, false, 7740, 3.0f);
+    CHECK(tk::Advance(r, at, RC::kTaskTickMs).what == tk::Do::BeginAct);
+    for (std::uint32_t i = 0; i < tk::kActRewalks; ++i)
+    {
+        tk::NoteActStart(r, false, false, RC::kCodeBusy, "busy");
+        CHECK(tk::Advance(r, away, RC::kTaskTickMs).what == tk::Do::OrderWalk);
+        CHECK(tk::Advance(r, at, RC::kTaskTickMs).what == tk::Do::BeginAct);
+    }
+    tk::NoteActStart(r, false, false, RC::kCodeBusy, "busy");
+    tk::Step const s = tk::Advance(r, away, RC::kTaskTickMs);
+    CHECK(s.what == tk::Do::Fail && s.code == RC::kCodeBusy);
+    // in place and in range it is still asked again where it stands
+    tk::TaskRec near = tk::MakeRec(tk::Kind::Loot, true, false, 7740, 3.0f);
+    tk::Advance(near, at, RC::kTaskTickMs);
+    tk::NoteActStart(near, false, false, RC::kCodeBusy, "busy");
+    CHECK(tk::Advance(near, at, RC::kTaskTickMs).what == tk::Do::BeginAct && near.rewalks == 0);
 }
 
 static void TestChestCastBudget()
@@ -877,11 +1033,246 @@ static void TestRitualEndReleasesTheWalk()
     CHECK(!R::EndRelease(true, false, 7, 7).interruptCast);
 }
 
+// An ended `open` gives its walk back: the queued walk dropped, the stay cleared, the bot following again.
+static void TestOpenWalkEnds()
+{
+    auto const end = [](tk::Verb verb, uint32_t seq, bool runLead, bool stayOurs)
+    {
+        std::string did;
+        tk::EndOpenWalk(verb, seq, runLead, [&] { did += "cancel "; },
+            [&] { did += "release "; return stayOurs; }, [&] { did += "follow"; });
+        return did;
+    };
+    CHECK(end(tk::Verb::Open, 7, false, true) == "cancel release follow");
+    // A newer order owns the bot (or the walk never ran): no follow over it.
+    CHECK(end(tk::Verb::Open, 7, false, false) == "cancel release ");
+    // The bot stood in range: no walk was ordered.
+    CHECK(end(tk::Verb::Open, 0, false, true).empty());
+    // A bot-led run's lead bot follows nobody.
+    CHECK(end(tk::Verb::Open, 7, true, true).empty());
+    // Only the open order: a loot or NPC walk keeps its own rules.
+    CHECK(end(tk::Verb::Loot, 7, false, true).empty());
+    CHECK(end(tk::Verb::Gossip, 7, false, true).empty());
+}
+
+// The quest step's two orders (DungeonRunPolicy.h QuestStep): the vendor buy and the hand-in, read by the same executor.
+static void TestQuestGrammar()
+{
+    od::Parsed p = Parse("buy 9499 Mtank 11325 2");
+    CHECK(p.verb == od::Verb::Buy && p.task.verb == tk::Verb::Buy && p.task.bot == "Mtank");
+    CHECK(p.task.spec.ByEntry() && p.task.spec.entry == 9499 && !p.task.spec.hasPoint);
+    CHECK(p.task.itemId == 11325 && p.task.count == 2);
+    Parse("buy 9499 Mtank 11325 0", false);
+    Parse("buy 9499 Mtank 11325 256", false);
+    Parse("buy 9499 Mtank 0 2", false);
+    Parse("buy 9499 Mtank", false);
+    p = Parse("quest 9503 Mtank 4295");
+    CHECK(p.verb == od::Verb::Quest && p.task.verb == tk::Verb::Quest && p.task.bot == "Mtank");
+    CHECK(p.task.spec.ByEntry() && p.task.spec.entry == 9503 && p.task.itemId == 4295);
+    Parse("quest 9503 Mtank", false);
+    Parse("quest 0 Mtank 4295", false);
+    Parse("quest 9503 Mtank 0", false);
+    CHECK(std::string(tk::VerbName(tk::Verb::Buy)) == "buy");
+    CHECK(std::string(tk::VerbName(tk::Verb::Quest)) == "quest");
+    // Both walk around an NPC and answer Done inside BeginAct: the object task's walk machine carries them.
+    CHECK(tk::MakeRec(tk::Kind::Buy, false, false, 11325, 3.0f).state.kind == RC::TaskKind::Open);
+    CHECK(tk::MakeRec(tk::Kind::Quest, false, false, 4295, 3.0f).state.kind == RC::TaskKind::Open);
+}
+
+// An NPC that walked out of range after a refused act: the task walks to its current position again a bounded number
+// of times instead of spending its act tries in place.
+static void TestBuyRewalkAndVendorPrice()
+{
+    tk::TaskRec r = tk::MakeRec(tk::Kind::Buy, false, false, 11325, 3.0f);
+    tk::Obs o;
+    o.inRange = true;
+    o.distance = 3.0f;
+    tk::Step s = tk::Advance(r, o, RC::kTaskTickMs);
+    CHECK(s.what == tk::Do::BeginAct && r.state.stage == RC::TaskStage::Act);
+    tk::NoteActStart(r, false, false, RC::kCodeUnreachable, "The bot is not within the vendor's interaction range.");
+    tk::Obs away = o;
+    away.inRange = false;
+    away.distance = 8.0f;
+    for (uint32_t i = 0; i < tk::kActRewalks; ++i)
+    {
+        s = tk::Advance(r, away, RC::kTaskTickMs);
+        CHECK(s.what == tk::Do::OrderWalk && r.state.stage == RC::TaskStage::Walk && r.rewalks == i + 1);
+        CHECK(r.actTries == 0);
+        s = tk::Advance(r, o, RC::kTaskTickMs);
+        CHECK(s.what == tk::Do::BeginAct && r.state.stage == RC::TaskStage::Act);
+        tk::NoteActStart(r, false, false, RC::kCodeUnreachable, "The bot is not within the vendor's interaction range.");
+    }
+    s = tk::Advance(r, away, RC::kTaskTickMs);
+    CHECK(s.what == tk::Do::Fail && s.code == RC::kCodeUnreachable &&
+        s.message == "The bot is not within the vendor's interaction range.");
+
+    // A terminal purchase failure (no money, out of stock) stays failed when the vendor walks out of range:
+    // the next look answers with the refusal instead of walking back and buying again.
+    r = tk::MakeRec(tk::Kind::Buy, false, false, 11325, 3.0f);
+    o = tk::Obs();
+    o.inRange = true;
+    o.distance = 3.0f;
+    s = tk::Advance(r, o, RC::kTaskTickMs);
+    CHECK(s.what == tk::Do::BeginAct && r.state.stage == RC::TaskStage::Act);
+    tk::NoteActStart(r, false, true, "no-money", "The bot carries 340 copper; 2 x item 11325 cost 1200 copper at this vendor.");
+    s = tk::Advance(r, away, RC::kTaskTickMs);
+    CHECK(s.what == tk::Do::Fail && s.code == "no-money" &&
+        s.message == "The bot carries 340 copper; 2 x item 11325 cost 1200 copper at this vendor.");
+    CHECK(r.rewalks == 0 && r.state.stage == RC::TaskStage::Act);
+
+    r = tk::MakeRec(tk::Kind::Buy, false, false, 11325, 3.0f);
+    o.inRange = true;
+    s = tk::Advance(r, o, RC::kTaskTickMs);
+    CHECK(s.what == tk::Do::BeginAct);
+    tk::NoteActStart(r, false, true, "out-of-stock",
+        "The vendor sold 1 of the 2 11325 asked for and has no more in stock right now; the rest waits for a restock.");
+    s = tk::Advance(r, away, RC::kTaskTickMs);
+    CHECK(s.what == tk::Do::Fail && s.code == "out-of-stock" &&
+        s.message.find("sold 1 of the 2") != std::string::npos);
+    CHECK(r.rewalks == 0);
+
+    // A retryable refusal that is not out-of-range is retried in place, never walked.
+    r = tk::MakeRec(tk::Kind::Buy, false, false, 11325, 3.0f);
+    o.inRange = true;
+    s = tk::Advance(r, o, RC::kTaskTickMs);
+    CHECK(s.what == tk::Do::BeginAct);
+    tk::NoteActStart(r, false, false, "busy", "The bot is busy casting another spell.");
+    s = tk::Advance(r, away, RC::kTaskTickMs);
+    CHECK(s.what == tk::Do::BeginAct && r.rewalks == 0);
+
+    // The affordability estimate matches the core's charge: reputation discount, the vendor-price aura, the
+    // classic legacy percentage and the one-copper floor, in the core's order.
+    CHECK(tk::VendorUnitPrice(600, 1, 1.0f) == 600);
+    CHECK(tk::VendorUnitPrice(600, 1, 0.9f) == 540);
+    CHECK(tk::VendorUnitPrice(1, 5, 1.0f) == 1);
+    CHECK(tk::VendorUnitPrice(100, 3, 1.0f) == 34);
+    CHECK(tk::VendorUnitPrice(100, 1, 1.0f, 10.0f) == 90);
+    CHECK(tk::VendorUnitPrice(100, 1, 1.0f, 10.0f, 10) == 99);
+    CHECK(tk::VendorUnitPrice(100, 1, 1.0f, 0.0f, -25) == 75);
+    CHECK(tk::VendorUnitPrice(100, 1, 0.9f, 10.0f, -10) == 73);
+    CHECK(tk::VendorUnitPrice(100, 1, 1.0f, 100.0f) == 1);
+    CHECK(tk::VendorUnitPrice(105, 1, 0.5f) == 52);
+    std::string const money = tk::VendorMoneyShortText("Rnwar", 340, 2, 11325, 1200);
+    CHECK(money.find("Rnwar") != std::string::npos);
+    CHECK(money.find("340") != std::string::npos);
+    CHECK(money.find("1200") != std::string::npos);
+    CHECK(money.find("2 x item 11325") != std::string::npos);
+    CHECK(money.size() <= 255);
+}
+
+static void TestCaveBring()
+{
+    std::vector<std::uint64_t> ids{11, 22, 33};
+    std::vector<int> bots{11, 33, 22}, moved;
+    auto identify = [](int bot) { return bot; };
+    int busy = 22;
+    auto ready = [&](int bot) { return bot != busy; };
+    auto move = [&](int bot) { moved.push_back(bot); return true; };
+    CHECK(!tk::BringPortalParty(ids, bots, 11, identify, ready, move));
+    busy = 0;
+    CHECK(!tk::BringPortalParty(ids, bots, 44, identify, ready, move));
+    CHECK(!tk::BringPortalParty(ids, std::vector<int>{11, 22, 22}, 11, identify, ready, move));
+    CHECK(!tk::BringPortalParty(ids, std::vector<int>{11, 22, 44}, 11, identify, ready, move));
+    CHECK(moved.empty());
+    CHECK(tk::BringPortalParty(ids, bots, 11, identify, ready, move) == 3);
+    CHECK(moved == std::vector<int>({33, 22, 11}));
+    CHECK(tk::BringPortalParty(ids, bots, 11, identify, ready, [](int bot) { return bot != 22; }) == 1);
+}
+
+static void TestPortalClicks()
+{
+    std::vector<std::uint64_t> const sent{11, 22};
+    std::vector<int> clicks;
+    auto identify = [](int id) { return id; };
+    auto click = [&](int id) { clicks.push_back(id); return true; };
+    CHECK(!tk::ClickPortalParty(sent, std::vector<int>{11}, identify, click));
+    CHECK(!tk::ClickPortalParty(sent, std::vector<int>({11, 33}), identify, click));
+    CHECK(!tk::ClickPortalParty(sent, std::vector<int>({11, 11}), identify, click));
+    CHECK(clicks.empty());
+    CHECK(tk::ClickPortalParty(sent, std::vector<int>({22, 11}), identify, [](int) { return false; }) == 0);
+    CHECK(tk::ClickPortalParty(sent, std::vector<int>({22, 11}), identify, [](int id) { return id == 22; }) == 1);
+    CHECK(tk::ClickPortalParty(sent, std::vector<int>({22, 11}), identify, click) == 2);
+    CHECK(clicks == std::vector<int>({22, 11}));
+}
+
+static void TestPlayerLedFollowerTaskOwnership()
+{
+    // Bot-led: tank lead is owned directly; follower needs commander == lead.
+    CHECK(tk::RunTaskBotOwned(false, true, false, false));
+    CHECK(tk::RunTaskBotOwned(false, false, false, true));
+    CHECK(!tk::RunTaskBotOwned(false, false, false, false));
+
+    // Player-led: tank and accepted followers keep human commander; unaccepted joiners or lost bindings are rejected.
+    CHECK(tk::RunTaskBotOwned(true, true, false, true));
+    CHECK(!tk::RunTaskBotOwned(true, true, false, false));
+    CHECK(tk::RunTaskBotOwned(true, false, true, true));
+    CHECK(!tk::RunTaskBotOwned(true, false, false, true));
+    CHECK(!tk::RunTaskBotOwned(true, false, true, false));
+
+    // Task retirement matches only the abandoned carrier and source order.
+    CHECK(tk::MatchesTaskCancel("Healy", "loot 0x1 Healy 11885", "Healy", "loot 0x1 Healy 11885"));
+    CHECK(!tk::MatchesTaskCancel("Healy", "loot 0x2 Healy 7741", "Healy", "loot 0x1 Healy 11885"));
+    CHECK(!tk::MatchesTaskCancel("Tanky", "loot 0x1 Healy 11885", "Healy", "loot 0x1 Healy 11885"));
+    CHECK(!tk::MatchesTaskCancel("Healy", "loot 0x1 Healy 11885", "", "loot 0x1 Healy 11885"));
+    CHECK(!tk::MatchesTaskCancel("Healy", "loot 0x1 Healy 11885", "Healy", ""));
+}
+
+// A lever beside a shut cell door (Shadowfang Keep, lever 101811, map 33): where the computed stand lies behind
+// the leaf, the walk takes the plan's own stand before the open row. The two shut-door questions are the host's.
+static void TestOpenPlanStand()
+{
+    float const reach = 5.0f - RC::kInteractMargin; // INTERACTION_DISTANCE less the margin
+    float const x = -245.598f, y = 2132.320f, z = 82.805f;
+    DR::DungeonPlan plan;
+    plan.map = 33;
+    DR::PlanStep move;
+    move.kind = DR::PlanStepKind::Move;
+    move.x = -242.3f;
+    move.y = 2133.4f;
+    move.z = 81.3f;
+    DR::PlanStep open;
+    open.kind = DR::PlanStepKind::Open;
+    open.entry = 101811;
+    plan.steps = { move, open };
+    DR::Run r;
+    r.plan = &plan;
+    r.step = 1;
+    CHECK(DR::OpenPlanStand(r, 101811, 33, x, y, z, reach) == &plan.steps[0]);
+    CHECK(!DR::OpenPlanStand(r, 101812, 33, x, y, z, reach));    // another entry
+    CHECK(!DR::OpenPlanStand(r, 101811, 36, x, y, z, reach));    // not the plan's map
+    r.step = 0;
+    CHECK(!DR::OpenPlanStand(r, 101811, 33, x, y, z, reach));    // the run is not on the open row
+    r.step = 1;
+    plan.steps[0].kind = DR::PlanStepKind::MoveDirect;
+    CHECK(DR::OpenPlanStand(r, 101811, 33, x, y, z, reach) == &plan.steps[0]);
+    plan.steps[0].leg = 1;
+    CHECK(!DR::OpenPlanStand(r, 101811, 33, x, y, z, reach));    // the move row belongs to another leg
+    plan.steps[0].leg = 0;
+    plan.steps[0].kind = DR::PlanStepKind::Rest;
+    CHECK(!DR::OpenPlanStand(r, 101811, 33, x, y, z, reach));    // no move row before the open
+    plan.steps = { open };
+    r.step = 0;
+    CHECK(!DR::OpenPlanStand(r, 101811, 33, x, y, z, reach));    // nothing before the open
+    move.x = x + 6.0f;
+    move.y = y;
+    move.z = z;
+    plan.steps = { move, open };
+    r.step = 1;
+    CHECK(!DR::OpenPlanStand(r, 101811, 33, x, y, z, reach));    // a stand 6 yd from the object
+    plan.steps[0].x = x;
+    plan.steps[0].z = z + 6.0f;
+    CHECK(!DR::OpenPlanStand(r, 101811, 33, x, y, z, reach));    // 6 yd above it: the reach is 3D
+}
+
 int main()
 {
+    TestOpenPlanStand();
+    TestCaveBring();
+    TestPortalClicks();
     TestRunRitual();
     TestRitualGatherTimeoutText();
     TestRitualEndReleasesTheWalk();
+    TestOpenWalkEnds();
     TestRitualRetryFromFail();
     TestGrammar();
     TestGossip();
@@ -893,6 +1284,9 @@ int main()
     TestGoober();
     TestUseItem();
     TestLoot();
+    TestQuestChestJudgedOnlyWhenReadyAndAllRead();
+    TestLootTooFarWalksOnce();
+    TestLootRetryWalksWhateverTheAnswer();
     TestLootRefusalText();
     TestChestCastBudget();
     TestLootTimeoutEvidence();
@@ -900,6 +1294,9 @@ int main()
     TestExecutorTexts();
     TestGossip();
     TestGossipAndCommanderP6();
+    TestQuestGrammar();
+    TestBuyRewalkAndVendorPrice();
+    TestPlayerLedFollowerTaskOwnership();
     std::printf("test_run_tasks: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

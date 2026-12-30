@@ -284,6 +284,10 @@ struct BotSample
 {
     uint64_t guid = 0;
     bool alive = true;
+    bool ghost = false;
+    float ghostSpeed = 0;
+    bool speedBoost = false;
+    float runSpeed = 7.0f;
     bool inCombat = false;
     char state = 'n';  // c combat engine, n non-combat, d dead, r reaction
     uint32_t hp = 0, maxHp = 0;
@@ -326,7 +330,35 @@ struct Event
     int64_t v = 0;
     std::string s;
     std::string s2;
+    std::string aoe;
 };
+
+// `follow_place` (#1319): where a formation station or follow walk wants a bot (s2 `to`), where the one followed
+// stands (s2 `player`) and why that place (s). Written at most once per kFollowPlaceEveryMs a bot and reason.
+constexpr uint32_t kFollowPlaceEveryMs = 1000;
+inline constexpr char kRunTrackRefused[] = "run-track-refused";
+
+inline uint32_t FollowPlaceIntervalMs(std::string_view why)
+{
+    return why == kRunTrackRefused ? 5000 : why.substr(0, 5) == "swim-" ? 2000 : kFollowPlaceEveryMs;
+}
+
+inline Event FollowPlaceEvent(uint64_t bot, char const* why, float x, float y, float z, float px, float py, float pz,
+    char const* check = nullptr)
+{
+    Event e;
+    e.ev = "follow_place";
+    e.a = bot;
+    e.s = why;
+    e.s2 = "to " + FixedStr(x, 1) + " " + FixedStr(y, 1) + " " + FixedStr(z, 1) + " player " + FixedStr(px, 1) + " " +
+        FixedStr(py, 1) + " " + FixedStr(pz, 1);
+    if (check)
+    {
+        e.s2 += " check ";
+        e.s2 += check;
+    }
+    return e;
+}
 
 struct ActionRecord
 {
@@ -425,6 +457,8 @@ public:
             l.Str("s", e.s);
         if (!e.s2.empty())
             l.Str("s2", e.s2);
+        if (!e.aoe.empty())
+            l.Str("aoe", e.aoe);
         return l.End();
     }
 
@@ -496,6 +530,12 @@ private:
         l.Guid("g", b.guid).B("al", b.alive).B("cb", b.inCombat).Str("st", std::string(1, b.state))
             .U("hp", b.hp).U("mhp", b.maxHp).U("pw", b.power).U("mpw", b.maxPower).U("pt", b.powerType)
             .F("x", b.x, 1).F("y", b.y, 1).F("z", b.z, 1).B("mv", b.moving);
+        if (b.ghost)
+            l.B("ghost", true).F("ghost_speed", b.ghostSpeed, 2);
+        if (b.speedBoost)
+            l.B("speed_boost", true);
+        if (b.alive && b.runSpeed != 7.0f)
+            l.F("run_speed", b.runSpeed, 2);
         if (b.target)
             l.Guid("tg", b.target);
         if (b.facing >= 0)
@@ -634,17 +674,6 @@ inline bool MaySeeRunDetail(bool requesterIsGm, bool isStarter)
     return requesterIsGm || isStarter;
 }
 
-// `.bot trace stop [<run_id>]`: a named run id must be the running trace's
-// own. Null when the stop may go on (no id given, or the running trace's),
-// else the refusal code. The reply names the running run id (the requester
-// here is a GameMaster or the starter, so nothing leaks).
-inline char const* StopRunIdRefusal(std::string const& active, std::string const& asked)
-{
-    if (asked.empty() || asked == active)
-        return nullptr;
-    return "other-run";
-}
-
 // A run needs both the bot AI (AiPlayerbot.Enabled) and the trace switch
 // (AiPlayerbot.RunTrace.Enabled): null when it may start or go on, else the
 // message. A running trace whose switch goes off (a config reload) ends with
@@ -658,10 +687,10 @@ inline char const* TraceOffReason(bool aiEnabled, bool traceEnabled)
     return nullptr;
 }
 
-// One run at a time. Ending a run only queues the end marker (the writer
-// thread writes the end record and the summary and closes the file), so a run
-// is `Finishing` until the world thread sees the writer done; a new start is
-// refused until then.
+// One run per lifecycle (the service holds one per trace slot). Ending a run
+// only queues the end marker (the writer thread writes the end record and the
+// summary and closes the file), so a run is `Finishing` until the world thread
+// sees the writer done; a new start on that slot is refused until then.
 enum class RunPhase
 {
     Idle,

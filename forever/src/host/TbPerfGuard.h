@@ -16,6 +16,8 @@
 
 #include <cstdint>
 
+class PathGenerator;
+
 namespace TortoiseBots
 {
 namespace perfguard
@@ -39,8 +41,12 @@ public:
 };
 
 // What the pass is doing now: `phase` is session/login/entry/think/engine/pass, `step` the piece of
-// work (ai, values, triggers, action, pathfind, travel, movement), `detail` the action or trigger name.
-void Work(char const* phase, char const* step, char const* detail);
+// work (ai, values, triggers.isactive, triggers.stale, triggers.handlers, triggers.queue, defaults,
+// revalidate, why, select, check, action, pathfind, travel, movement), `detail` the action or trigger name.
+// queue is the engine action queue size and checks the trigger checks run in the current trigger pass
+// (-1 when not read); both are published for BOTHANG so a stall names the queue and check count.
+void Work(char const* phase, char const* step, char const* detail, std::int32_t queue = -1,
+    std::int32_t checks = -1);
 
 // AiPlayerbot.PerfSlowStepMs as loaded (0 = off): a caller times a part only when it is on.
 std::uint32_t SlowStepMs();
@@ -87,7 +93,8 @@ private:
 
 // The whole mark for the length of one call that must not leave it behind: an explicit action or command
 // run inside another step restores the caller's phase, step and detail on every return, and its time is
-// part of the enclosing span.
+// part of the enclosing BOTSLOW span. For worst= each stretch competes separately. An action with
+// 25 ms before and after a 40 ms pathfind reports pathfind as its longest stretch.
 class ScopedWork
 {
 public:
@@ -100,8 +107,27 @@ private:
     char _phase[kPhaseLen];
     char _step[kStepLen];
     char _detail[kDetailLen];
+    std::int32_t _queue = -1;
+    std::int32_t _checks = -1;
     bool _nested = false;
     bool _active = false;
+};
+
+// One path search of a bot, timed: construct before the core's CalculatePath, Done after it. A search over
+// kSlowPathMs writes its own BOTSLOW line, at most SlowPathRule::kLines a minute. Any thread; off with
+// AiPlayerbot.PerfSlowStepMs = 0.
+class PathSearchClock
+{
+public:
+    PathSearchClock();
+    void TilesLoaded();
+    void QueryStarted();
+    void Done(PathGenerator const& path, std::uint32_t mapId) const;
+
+private:
+    std::int64_t _startMs = 0;
+    std::int64_t _tilesLoadedMs = 0;
+    std::int64_t _queryStartedMs = 0;
 };
 
 // One bot's update step. The caller keeps the bot's last BOTSLOW time in its own record; a piece of

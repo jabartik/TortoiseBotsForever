@@ -218,7 +218,7 @@ class R5CrashFix(unittest.TestCase):
                          "ChooseTravelTargetAction.cpp dereferences a raw GetValue result without a null test")
         # #260/#583: the mount purpose gets its vendor list from this world's data through the host seam, so it no
         # longer reads the unregistered `available mount vendors` value at all; the branch still skips on an empty list.
-        self.assertIn("tbhost::travel::MountVendorEntries(bot)", text)
+        self.assertIn("tbhost::travel::MountTripVendorEntries(bot)", text)
         self.assertRegex(text, r'if\s*\(\s*mountVendorEntries\.empty\(\)\s*\)')
         self.assertNotRegex(chk.strip_comments(text), r'"available mount vendors"')
 

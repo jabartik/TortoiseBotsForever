@@ -7,10 +7,13 @@
 // the `.tb role` commit). Nothing here reads or writes sLFGMgr: the listing board is the core's, the fill and its timer
 // are the module's.
 #include "host/TbHostLfgFill.h"
+#include "host/TbCoreGlue.h"
 #include "host/TbGroupFinderPure.h"
 #include "host/TbH3.h"
 #include "host/TbHostBotLfg.h"
+#include "behavior/PlayerConvenience.h"
 #include "host/TbHostGroupFinder.h"
+#include "host/TbHostLfgRoles.h"
 #include "host/TbLfgFillPure.h"
 #include "host/TbOrdersApi.h"
 #include "host/player/TbPlayerCmd.h"
@@ -20,14 +23,17 @@
 #include "TbBotMgr.h"
 
 #include "Config.h"
+#include "CreatureData.h"
 #include "DB2Stores.h"
 #include "Group.h"
 #include "LFG.h"
+#include "MapManager.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "StringFormat.h"
 #include "WorldSession.h"
+#include "RBAC.h"
 #include "playerbot/PlayerbotAIConfig.h"
 
 #include <algorithm>
@@ -51,6 +57,7 @@ struct Claim
     ObjectGuid bot;
     std::uint8_t role = 0;
     bool owned = false;   // the player's own bot: release keeps its master, it does not become a free pool bot
+    std::string bringRefusal;   // last instance-bring refusal code logged for this claim (throttles the log line)
 };
 
 // The queue of one player. A player has one entry: joining again is refused (`already-queued`).
@@ -65,6 +72,10 @@ struct Entry
     std::uint8_t size = 5;
     bool listing = false;            // the entry came from a Group Finder listing
     bool complete = false;
+    // The run's instance this cap release is deferring for (#1257): kept across a trip outside so the release waits
+    // for the run's instance to be gone, not only for the party to stand physically inside it.
+    std::uint32_t deferredMapId = 0;
+    std::int32_t deferredInstanceId = 0;
     groupfinder::FillTimer timer;
     std::vector<Claim> claims;
     std::set<std::uint8_t> reported;   // roles whose "no candidate" or refusal was already logged, so the pass is not noisy
@@ -82,12 +93,43 @@ struct State
     bool logged = false;
     bool loggedOn = false;
     std::map<std::uint64_t, Entry> entries;
+    std::uint64_t passKey = 0;     // the entry Update is filling or bringing (PassGuard); 0 = none
+    bool passTakenDown = false;    // that entry's listing came down, or its player left the queue, during the pass
+    bool passErase = false;        // and today's rule would erase it: Update does so after the pass
 };
 
 State& S()
 {
     static State state;
     return state;
+}
+
+// Joining and bringing a bot run core code that can take the listing down on this same thread while the pass still holds
+// a reference to its entry. So that entry is never erased under the pass: it is only marked, and erased afterwards.
+struct PassGuard
+{
+    explicit PassGuard(std::uint64_t key)
+    {
+        S().passKey = key;
+        S().passTakenDown = false;
+        S().passErase = false;
+    }
+    ~PassGuard() { S().passKey = 0; }
+    PassGuard(PassGuard const&) = delete;
+    PassGuard& operator=(PassGuard const&) = delete;
+};
+
+// False when `itr` is not the pass's entry, and the caller erases as usual. `erase` says today's rule would.
+bool TakeDownInPass(std::map<std::uint64_t, Entry>::iterator itr, bool erase)
+{
+    State& s = S();
+    if (itr->first != s.passKey)
+        return false;
+    itr->second.listing = false;
+    groupfinder::CancelTimer(itr->second.timer);
+    s.passTakenDown = true;
+    s.passErase = s.passErase || erase;
+    return true;
 }
 } // namespace
 
@@ -101,12 +143,87 @@ bool FillHoldsBot(ObjectGuid const& guid)
     return false;
 }
 
+bool FillClaimsBotFor(ObjectGuid const& player, ObjectGuid const& bot)
+{
+    auto itr = S().entries.find(player.GetCounter());
+    if (itr == S().entries.end())
+        return false;
+    for (Claim const& claim : itr->second.claims)
+        if (claim.bot == bot)
+            return true;
+    return false;
+}
+
 // The core's own switch (#1079), read at config load (LoadConfig) rather than on every ask: the fill asks it for every
-// slot and TryForm asks it per search, and a config without the key would warn on every ask (Config.cpp:345). The pinned
+// slot and TryForm asks it per search, and a config without the key would warn on every ask (Config.cpp:364). The pinned
 // core defaults it on; an older core without the key keeps the default.
 bool CarryXpBlockOn()
 {
     return S().carryXpBlock;
+}
+
+namespace
+{
+// Builds every five-player dungeon's mob band in one spawn-store pass, joining the encounter-script creatures that have
+// no static spawn. Every map is seeded first, so an empty band is cached too and a cold lookup never rescans the world.
+std::map<std::uint32_t, lfgfill::XpBand> BuildDungeonMobBands()
+{
+    std::map<std::uint32_t, lfgfill::XpBand> bands;
+    for (groupfinder::Activity const& activity : groupfinder::kActivities)
+    {
+        if (activity.kind != groupfinder::ActivityKind::Dungeon || activity.size != 5 || !activity.mapId)
+            continue;
+        MapEntry const* mapEntry = sMapStore.LookupEntry(activity.mapId);
+        if (!mapEntry || !mapEntry->IsNonRaidDungeon() || !groupfinder::LowestDungeon(activity.mapId))
+            continue;
+        bands.emplace(activity.mapId, lfgfill::XpBand{});
+    }
+    for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
+    {
+        auto itr = bands.find(data.mapId);
+        if (itr == bands.end())
+            continue;
+        CreatureTemplate const* tmpl = sObjectMgr->GetCreatureTemplate(data.id);
+        if (!tmpl)
+            continue;
+        if (!lfgfill::MobGivesKillXp(CreatureIsCivilianCompat(tmpl), CreatureNeverAggrosCompat(tmpl),
+                tmpl->type == CREATURE_TYPE_CRITTER, (tmpl->flags_extra & CREATURE_FLAG_EXTRA_NO_XP) != 0,
+                tmpl->ModExperience <= 0.0f))
+            continue;
+        lfgfill::XpBand mob;
+        if (auto const* spawnClassic = sObjectMgr->GetCreatureClassicSpawnLevel(spawnId))
+            mob = lfgfill::MobLevelBand(true, spawnClassic->first, spawnClassic->second, false, 0, 0);
+        else if (auto const* entryClassic = sObjectMgr->GetCreatureClassicLevel(data.id))
+            mob = lfgfill::MobLevelBand(false, 0, 0, true, entryClassic->first, entryClassic->second);
+        lfgfill::MergeXpBand(itr->second, mob);
+    }
+    for (lfgfill::EncounterMob const& mob : lfgfill::kEncounterOnlyMobs)
+    {
+        auto itr = bands.find(mob.mapId);
+        if (itr == bands.end())
+            continue;
+        CreatureTemplate const* tmpl = sObjectMgr->GetCreatureTemplate(mob.entry);
+        if (!tmpl)
+            continue;
+        if (!lfgfill::MobGivesKillXp(CreatureIsCivilianCompat(tmpl), CreatureNeverAggrosCompat(tmpl),
+                tmpl->type == CREATURE_TYPE_CRITTER, (tmpl->flags_extra & CREATURE_FLAG_EXTRA_NO_XP) != 0,
+                tmpl->ModExperience <= 0.0f))
+            continue;
+        if (auto const* entryClassic = sObjectMgr->GetCreatureClassicLevel(mob.entry))
+            lfgfill::MergeXpBand(itr->second,
+                lfgfill::MobLevelBand(false, 0, 0, true, entryClassic->first, entryClassic->second));
+    }
+    return bands;
+}
+} // namespace
+
+lfgfill::XpBand DungeonMobBand(std::uint32_t mapId)
+{
+    if (!mapId)
+        return lfgfill::XpBand{};
+    static std::map<std::uint32_t, lfgfill::XpBand> const bands = BuildDungeonMobBands();
+    auto const itr = bands.find(mapId);
+    return itr == bands.end() ? lfgfill::XpBand{} : itr->second;
 }
 
 namespace
@@ -132,19 +249,20 @@ std::string BotName(ObjectGuid guid)
     return bot ? bot->GetName() : guid.ToString();
 }
 
-// The role of one member who is not the listing's player: the group's own LFG bit first, then the bot's own spec, then
-// the player's specialization. A missing role counts as damage, so a partial group never asks for a fifth member.
+// The role of one member who is not the listing's player: a bot this fill claimed, a bot's group LFG bit then its
+// natural spec, and for a human the same fallback the listing player uses (LFG/listing role, party role, remembered
+// role, specialization). A missing role counts as damage, so a partial group never asks for a fifth member.
 std::uint8_t MemberRole(Group* group, ObjectGuid guid, Entry const& entry)
 {
     for (Claim const& claim : entry.claims)
         if (claim.bot == guid)
             return claim.role;
-    if (group)
-        if (std::uint8_t const core = lfgfill::EngineRoleOfCore(group->GetLfgRoles(guid)))
-            return core;
-    if (Player* member = ObjectAccessor::FindPlayer(guid))
+    if (BotMgr::Instance().IsBot(guid))
     {
-        if (BotMgr::Instance().IsBot(guid))
+        if (group)
+            if (std::uint8_t const core = lfgfill::EngineRoleOfCore(group->GetLfgRoles(guid)))
+                return core;
+        if (Player* member = ObjectAccessor::FindPlayer(guid))
         {
             std::uint8_t const natural = h3::BotNaturalRoles(member);
             if (natural & lfgfill::RoleTank)
@@ -153,11 +271,12 @@ std::uint8_t MemberRole(Group* group, ObjectGuid guid, Entry const& entry)
                 return lfgfill::RoleHealer;
             if (natural & lfgfill::RoleDps)
                 return lfgfill::RoleDps;
+            if (ChrSpecializationEntry const* spec = member->GetPrimarySpecializationEntry())
+                return groupfinder::RoleOfSpecializationRole(spec->Role);
         }
-        if (ChrSpecializationEntry const* spec = member->GetPrimarySpecializationEntry())
-            return groupfinder::RoleOfSpecializationRole(spec->Role);
+        return lfgfill::RoleDps;
     }
-    return lfgfill::RoleDps;
+    return lfgroles::RoleOfGuid(guid, group);
 }
 
 // The roles the other members already hold. A real player who joined while the listing's timer ran is counted here, so
@@ -314,30 +433,43 @@ void ReleaseClaims(Entry& entry, char const* why)
 // teleport counts. A wipe leaves every member a ghost on the continent while the corpses lie in the instance: the run is
 // not over, so a dead member and a corpse in an instance count too. A connected member between maps has no map to read
 // (GetMap() would assert): its location is not known yet, so that defers as well.
-bool PartyInInstance(Group* group)
+struct PartyInstance
 {
+    bool defer = false;
+    std::uint32_t mapId = 0;
+    std::int32_t instanceId = 0;
+};
+
+PartyInstance PartyInInstance(Group* group)
+{
+    PartyInstance out;
     if (!group)
-        return false;
+        return out;
     for (Group::MemberSlot const& slot : group->GetMemberSlots())
     {
         Player* member = ObjectAccessor::FindConnectedPlayer(slot.guid);
         if (!member)
             continue;
-        if (member->IsBeingTeleported())
-            return true;
-        if (!member->IsAlive())
-            return true;
-        if (member->HasCorpse())
+        bool const isBot = BotMgr::Instance().IsBot(slot.guid);
+        bool const teleporting = member->IsBeingTeleported();
+        bool const dead = !member->IsAlive();
+        bool corpseInInstance = false;
+        if (isBot && member->HasCorpse())
             if (MapEntry const* corpseMap = sMapStore.LookupEntry(member->GetCorpseLocation().GetMapId()))
                 if (corpseMap->Instanceable())
-                    return true;
+                    corpseInInstance = true;
         Map* const map = member->FindMap();
-        if (!map)
-            return true;
-        if (map->Instanceable())
-            return true;
+        if (lfgfill::MemberDefersCapRelease(isBot, teleporting, dead, corpseInInstance, map && map->Instanceable(), !map))
+            out.defer = true;
+        // A battleground or arena shares Instanceable() but has no run lifetime to protect: remember only a dungeon, and
+        // keep the first one rather than letting a later slot overwrite the run.
+        if (map && map->IsDungeon() && !out.mapId)
+        {
+            out.mapId = member->GetMapId();
+            out.instanceId = member->GetInstanceId();
+        }
     }
-    return false;
+    return out;
 }
 
 // A re-post for a lower dungeon drops the cap under bots this fill already added: they go so the new listing keeps its
@@ -349,7 +481,55 @@ bool PartyInInstance(Group* group)
 void ReleaseClaimsAboveCap(Entry& entry, Player* player, std::uint32_t cap)
 {
     Group* playerGroup = player ? player->GetGroup() : nullptr;
-    bool const defer = PartyInInstance(playerGroup);
+    PartyInstance const partyInst = PartyInInstance(playerGroup);
+    // Any live fill-owned claim above the cap is a pending release, inside the instance or not: a re-post made while the
+    // party is inside must remember that run so the release waits for it to end; with none, a loaded instance must not
+    // suppress a later lower listing's release.
+    bool pending = false;
+    if (playerGroup)
+    {
+        for (Claim const& claim : entry.claims)
+        {
+            Player* bot = ObjectAccessor::FindConnectedPlayer(claim.bot);
+            bool const away = !bot || (!bot->IsBeingTeleported() && !bot->IsInWorld());
+            if (away || bot->GetGroup() != playerGroup)
+                continue;
+            if (lfgfill::ClaimOverCap(bot->GetLevel(), claim.owned, cap))
+            {
+                pending = true;
+                break;
+            }
+        }
+    }
+    bool const hasStored = entry.deferredMapId && entry.deferredInstanceId;
+    bool const partyInside = partyInst.mapId && partyInst.instanceId;
+    bool storedRunning = false;
+    if (pending && hasStored && !partyInside && !partyInst.defer && player)
+    {
+        bool const loaded = sMapMgr->FindMap(entry.deferredMapId, std::uint32_t(entry.deferredInstanceId)) != nullptr;
+        // A saved instance missing from the map registry still runs for the party; only a reset or a replaced instance
+        // ends the deferral. FindInstanceIdForPlayer can return a temporary pre-boss lock that survives a reset, so use
+        // the party's recent instance, which Group::ResetInstances forgets.
+        Group* const group = player->GetGroup();
+        std::uint32_t const recent = group ? group->GetRecentInstanceId(entry.deferredMapId)
+            : player->GetRecentInstanceId(entry.deferredMapId);
+        bool const resolves = recent == std::uint32_t(entry.deferredInstanceId);
+        storedRunning = lfgfill::StoredInstanceStillRunning(true, loaded, resolves);
+    }
+    lfgfill::CapReleasePlan const plan = lfgfill::PlanCapRelease(pending, partyInside, hasStored, storedRunning,
+        partyInst.defer);
+    // Remember the run's instance: a spirit-healer revive outside or a repair trip is still this run.
+    if (plan.remember)
+    {
+        entry.deferredMapId = partyInst.mapId;
+        entry.deferredInstanceId = partyInst.instanceId;
+    }
+    else if (plan.clear)
+    {
+        entry.deferredMapId = 0;
+        entry.deferredInstanceId = 0;
+    }
+    bool const defer = plan.defer;
     for (auto itr = entry.claims.begin(); itr != entry.claims.end();)
     {
         Player* bot = ObjectAccessor::FindConnectedPlayer(itr->bot);
@@ -398,6 +578,51 @@ void DropLostClaims(Entry& entry, Player* player)
     }
 }
 
+// A claim bot still outside while its player is inside a dungeon copy is brought in beside the player, through the
+// group-summon service (which claims an unowned copy for the party and refuses, with its reason logged once per
+// code, a locked/full/other-party copy or a fight). The engine's own catch-up never crosses maps (PlayerbotAI.cpp:
+// the dungeon entry and the run's summons own that), so the fill brings its own claims in.
+void BringClaimsIntoPlayerInstance(Entry& entry, Player* player)
+{
+    if (!player || !player->IsAlive() || player->IsBeingTeleported() || player->IsInFlight())
+        return;
+    Map* const playerMap = player->FindMap();
+    if (!playerMap || !playerMap->IsDungeon())
+        return;
+    Group* const group = player->GetGroup();
+    if (!group)
+        return;
+
+    for (Claim& claim : entry.claims)
+    {
+        Player* const bot = ObjectAccessor::FindConnectedPlayer(claim.bot);
+        if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || bot->IsInFlight() || !bot->IsAlive() ||
+            bot->GetGroup() != group)
+            continue;
+        if (bot->GetMapId() == player->GetMapId() && bot->GetInstanceId() == player->GetInstanceId())
+            continue;
+
+        TortoiseBots::SummonConditions conditions;
+        conditions.cooldown = 20;
+        TortoiseBots::PlayerConvenience::SummonOutcome const outcome =
+            TortoiseBots::PlayerConvenience::Instance().RequestGroupSummon(player, bot, conditions,
+                /*requireMaster*/ false, /*joinDestParty*/ true);
+        if (outcome.started)
+        {
+            claim.bringRefusal.clear();
+            LogLine(bot->GetName() + " brought into " + entry.playerName + "'s instance");
+        }
+        else if (outcome.code != claim.bringRefusal)
+        {
+            claim.bringRefusal = outcome.code;
+            // The pass right after a started summon finds its cooldown: the bot is on its way, not refused.
+            if (outcome.code != "on-cooldown")
+                LogLine(bot->GetName() + " cannot enter " + entry.playerName + "'s instance yet: " +
+                    (outcome.text.empty() ? outcome.code : outcome.text));
+        }
+    }
+}
+
 // The party's own level for the cap: the lowest among its online real players. A bot member never lowers it (the fill's
 // own bots are the side the cap holds back), and an offline member is skipped: their level is not current.
 std::uint32_t XpJudgeLevel(Player* player)
@@ -410,7 +635,9 @@ std::uint32_t XpJudgeLevel(Player* player)
         memberLevels.reserve(group->GetMembersCount());
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
             if (!BotMgr::Instance().IsBot(slot.guid))
-                if (Player* member = ObjectAccessor::FindPlayer(slot.guid))
+                // A member in a far teleport is off its old map but still connected: FindPlayer would drop it and
+                // temporarily clear the cap, releasing the deferred run.
+                if (Player* member = ObjectAccessor::FindConnectedPlayer(slot.guid))
                     memberLevels.push_back(member->GetLevel());
     }
     return lfgfill::LowestLevel(player->GetLevel(), memberLevels);
@@ -433,8 +660,17 @@ std::uint32_t XpMobLevel(Entry const& entry, Player* player)
     if (entry.listing)
         return lfgfill::EffectiveXpFloor(partyLevel, entry.xpBands);
     if (LFGDungeonsEntry const* dungeon = sLFGDungeonsStore.LookupEntry(entry.dungeon))
-        return lfgfill::EffectiveXpFloor(partyLevel, groupfinder::LowestDungeonFloor(std::uint32_t(dungeon->MapID)),
-            groupfinder::HighestDungeonCeiling(std::uint32_t(dungeon->MapID)));
+    {
+        std::uint32_t const mapId = std::uint32_t(dungeon->MapID);
+        if (!groupfinder::MapHasSeparateDungeonBands(mapId))
+        {
+            lfgfill::XpBand const band = DungeonMobBand(mapId);
+            if (band.floor)
+                return lfgfill::EffectiveXpFloor(partyLevel, band.floor, band.ceiling);
+        }
+        return lfgfill::EffectiveXpFloor(partyLevel, groupfinder::LowestDungeonFloor(mapId),
+            groupfinder::HighestDungeonCeiling(mapId));
+    }
     return partyLevel;
 }
 
@@ -471,10 +707,11 @@ void Fill(Entry& entry, Player* player, std::uint32_t& budget)
             continue;
         bool const owned = BotMgr::Instance().MasterOf(guid) == entry.player;
         pool.push_back(guid);
-        facts.push_back(BotFacts(bot, playerTeam, ClaimedByAnother(guid, entry), owned));
+        facts.push_back(BotFacts(bot, ClaimedByAnother(guid, entry), owned));
     }
 
-    while (budget)
+    // A takedown during a join leaves that bot its claim, so the release rules let it go later; no further bot is asked.
+    while (budget && !S().passTakenDown)
     {
         std::vector<std::uint8_t> const missing = lfgfill::MissingSlots(entry.role, FilledRoles(entry, player));
         if (missing.empty())
@@ -484,7 +721,7 @@ void Fill(Entry& entry, Player* player, std::uint32_t& budget)
         // (Classic.DungeonCarryXpBlock); the cap is dropped only when the player is past the dungeon's highest mobs.
         lfgfill::Choice const choice =
             lfgfill::PickCandidate(facts, need, player->GetLevel(), playerTeam, S().allowBorrow, XpMobLevel(entry, player));
-        if (choice.index < 0)
+        if (choice.index < 0 || std::size_t(choice.index) >= facts.size() || std::size_t(choice.index) >= pool.size())
         {
             if (entry.reported.insert(need).second)
                 LogLine("no free " + std::string(lfgfill::RoleName(need)) + " candidate for " + entry.playerName + " (" +
@@ -524,6 +761,9 @@ void Fill(Entry& entry, Player* player, std::uint32_t& budget)
             group->SetLfgRoles(entry.player, lfgfill::CoreRoleBits(entry.role) | lfgfill::CoreRoleLeader);
         }
         entry.claims.push_back(Claim{ botGuid, need, facts[index].owned });
+        // In the party it takes no second seat: GroupWith answers "" for a member, so a later pick must not see it.
+        pool.erase(pool.begin() + std::ptrdiff_t(index));
+        facts.erase(facts.begin() + std::ptrdiff_t(index));
         entry.complete = false;
         entry.reported.clear();
         --budget;
@@ -580,6 +820,13 @@ void Update(std::uint32_t diff)
             continue;
         }
         DropLostClaims(entry, player);
+        // A listing that is down and has lost its last bot holds nothing, and would refuse the player's next queue join.
+        // A waiting `.bot lfg` entry is no listing either, but its timer is armed.
+        if (!entry.listing && !entry.timer.armed && entry.claims.empty())
+        {
+            itr = s.entries.erase(itr);
+            continue;
+        }
         // The listing belongs to the player's group as it was when posted. If the player joined another group and does
         // not lead it, stop filling; the entry stays to release the bots it already grouped when the player leaves.
         if (entry.listing && player->GetGroup() && !player->GetGroup()->IsLeader(entry.player))
@@ -604,10 +851,17 @@ void Update(std::uint32_t diff)
         // fill, so a full party outside the instance is not left with bots above the listing's cap.
         if (entry.listing)
             ReleaseClaimsAboveCap(entry, player, XpMobLevel(entry, player));
-        // A posted listing waits its timer out, so a real player who applies meanwhile takes the seat first.
-        if (budget && groupfinder::TimerDue(entry.timer))
-            Fill(entry, player, budget);
-        ++itr;
+        {
+            PassGuard const pass(itr->first);
+            // A posted listing waits its timer out, so a real player who applies meanwhile takes the seat first.
+            if (budget && groupfinder::TimerDue(entry.timer))
+                Fill(entry, player, budget);
+            BringClaimsIntoPlayerInstance(entry, player);
+        }
+        if (s.passErase && entry.claims.empty())
+            itr = s.entries.erase(itr);
+        else
+            ++itr;
     }
 }
 
@@ -633,7 +887,9 @@ public:
         LoadConfig();
     }
 
-    void OnWorldInitialized() override
+    // Asked in OnStartup: the main script reads the engine's settings in its OnWorldInitialized, which can run after ours.
+    // The core calls OnStartup after every OnWorldInitialized (Main.cpp:393, then Main.cpp:460).
+    void OnStartup() override
     {
         if (!engine::Built() || !BotMgr::Instance().Enabled())
             return;
@@ -650,12 +906,13 @@ public:
 
     void OnShutdown() override
     {
-        S().entries.clear();
+        for (auto itr = S().entries.begin(); itr != S().entries.end();)
+            itr = TakeDownInPass(itr, true) ? std::next(itr) : S().entries.erase(itr);
     }
 };
 } // namespace
 
-lfgfill::CandidateFacts BotFacts(Player* bot, std::uint32_t playerTeam, bool claimed, bool owned)
+lfgfill::CandidateFacts BotFacts(Player* bot, bool claimed, bool owned)
 {
     lfgfill::CandidateFacts facts;
     ObjectGuid const guid = bot->GetGUID();
@@ -676,7 +933,7 @@ lfgfill::CandidateFacts BotFacts(Player* bot, std::uint32_t playerTeam, bool cla
     facts.inCombat = bot->IsInCombat();
     facts.alive = bot->IsAlive();
     facts.level = bot->GetLevel();
-    facts.team = playerTeam ? playerTeam : std::uint32_t(bot->GetTeam());
+    facts.team = std::uint32_t(bot->GetTeam());
     facts.naturalRoles = h3::BotNaturalRoles(bot);
     facts.classId = unsigned(bot->GetClass());
     facts.claimed = claimed;
@@ -740,6 +997,9 @@ ListingFill StartListingFill(Player* player, std::uint32_t activity, std::string
     {
         Entry& entry = itr->second;
         bool const listed = entry.listing;
+        // Posted again while its pass runs: the entry stays.
+        if (itr->first == S().passKey)
+            S().passErase = false;
         // A re-post carries the new listing: the pending fill keeps its timer but follows the newest dungeon and its
         // bands, so a switch to a lower-level dungeon cannot leave the old floors in place (#1079).
         entry.dungeon = activity;
@@ -810,7 +1070,8 @@ void CancelListingFill(Player* player)
         return;
     itr->second.listing = false;
     groupfinder::CancelTimer(itr->second.timer);
-    if (itr->second.claims.empty())
+    bool const unused = itr->second.claims.empty();
+    if (!TakeDownInPass(itr, unused) && unused)
     {
         S().entries.erase(itr);
         return;
@@ -918,7 +1179,8 @@ LeaveResult Leave(Player* player)
     for (Claim const& claim : itr->second.claims)
         result.released.push_back(BotName(claim.bot));
     ReleaseClaims(itr->second, "player left");
-    S().entries.erase(itr);
+    if (!TakeDownInPass(itr, true))
+        S().entries.erase(itr);
     return result;
 }
 
@@ -983,12 +1245,17 @@ bool HandleLfg(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     }
     if (verb == "status")
     {
+        WorldSession* session = handler->GetSession();
+        bool const gm = !session || session->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
+        Player* sender = h3::SenderPlayer(handler);
         std::string const target = args.w.size() >= 2 ? args.w[1] : std::string();
         h3::Reply reply(handler, args, "lfg");
         reply.Begin();
         std::uint32_t shown = 0;
         for (StatusRow const& row : Rows())
         {
+            if (!gm && (!sender || h3::Lower(row.player) != h3::Lower(sender->GetName())))
+                continue;
             if (!target.empty() && h3::Lower(row.player) != h3::Lower(target))
                 continue;
             h3::Rec rec("lfg");

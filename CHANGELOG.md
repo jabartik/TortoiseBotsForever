@@ -2,6 +2,303 @@
 
 All notable changes to TortoiseBotsForever are documented here.
 
+## Unreleased (1.0)
+
+### For players
+
+- Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
+- Followers can use a complete walking route on stairs when the height data misses the floor.
+- Your tank and melee bots fight Cannon Master Willey's riflemen without stepping away from the harmless cannonball between them.
+- After a wipe, followers keep trying routes after a failed rescue and report idle enemies in party chat.
+- After releasing in a dungeon you lead, bots walk back in checked legs even when a path search reaches only partway.
+- Returning bots check whether the next leg would wake an enemy and check again within ten seconds while waiting.
+- Healers resume following you after ten seconds without getting two yards closer to the body or casting the resurrection.
+- Distant followers wait to walk for buffs that would take them farther from you.
+- Swimming followers keep their swim and wait in the water when a leg is blocked.
+- Followers on shore look for a way into the water near the closest point on your recorded swim.
+- In five-player dungeons you lead, followers can walk to your route and continue across shallows and dry islands.
+- Followers beside your recorded route aim for the next point toward you.
+- Followers check floor and water at the height you crossed, including below low rock.
+- Followers take later points on your water route and can walk to you as soon as a safe ground route is available.
+- Followers keep the latest 120 swim track points after you leave the water. If they catch up while you are still swimming
+  and in sight, they start a fresh route at your current position.
+- Dry followers keep using swim points ahead until they reach the last swim point or a later dry step.
+- A nearby swim point stays available as an entry while the follower is still ashore.
+- Once their swim leg ends, followers can use your checked shore exit even if earlier swim points are hidden.
+- After a straight swim, followers can resume from the latest visible point within three yards of where they arrived.
+- After a swim shortcut, followers go straight to your recorded shore exit when the way is clear.
+- Swimming followers can rejoin the next reachable point of your route when they lose sight of you under an arch.
+- Followers avoid cutting through deep water between dry steps and swim through deep water when your recorded step ends in water.
+- Followers can enter shallow or deep water from a recorded step just above the surface.
+- Movement traces show which recorded point was refused and why.
+- In five-player dungeons you lead, followers standing in shallow water can take a checked entry into deeper water.
+- Dungeon swim legs check the water visible to the follower.
+- Followers remember how far they walked along your recorded route when they have to join it again.
+- After ten seconds and failed retries, a follower stuck above you can retrace up to eight yards of its own steps to its
+  last level spot, checking each part of the walk for danger.
+- Followers in dungeons you lead remember their last level spot on dry ground during fights so they can return to it afterward.
+- Followers check for raised formation places and can return to their last level spot while you wade in shallow water.
+- Solid walls stop followers between recorded steps, and thorns let them pass. Followers can rejoin beyond a blocked section if they can reach it.
+- Stuck followers beside your steps try the checked trail before retrying the formation walk.
+- Swimming followers check for idle enemies along every swim leg, including legs on the player's trail.
+- Swimming followers check the whole direct line before taking a shortcut and swim forward along your recorded route if blocked.
+- Tanks and melee bots pause automatic walks toward an enemy during the opening hold.
+- Healers check for clouds around the ally before choosing whom to walk to.
+- In five-player dungeons you lead, a checked shortcut can replace a long walk from up to 40 yards away.
+- Distant followers can take a safe route around a bend even if the first leg leads away from you.
+- In five-player dungeons you lead, a floor that blocks an idle enemy's sight lets bots follow and move into formation.
+- Creature aura escape checks and cloud height based on the effect radius apply only in player-led five-player dungeons.
+- Formation floor checks start fresh after a map transition.
+- A follower already on a checked route clears its previous formation move request.
+- Dungeon entrance travel for players is off by default. Set `TortoiseBots.Player.DungeonTeleport = 1` to let eligible groups use `.bot dungeon <name>`.
+- `.bot summon` tells you why a bot could not come.
+- `.bot uninvite` or Kick from group removes a bot you control and leaves it online.
+- Refused orders can tell you why they failed and what to try next.
+- The party leader can hire a companion when there is a free seat. A companion still getting ready holds its seat.
+- Where raid hiring is allowed, get a price quote before hiring a whole raid in chat or in the addon.
+- Hired bots come with bags and get the raid entry keys and attunements you have. They keep their own gold, and dismissing one keeps your other hires.
+- Bots remember who told them to wait, and keep that player as their leader during a map change.
+- Automatic return of your own party bots after a disconnect is off by default. Set `TortoiseBots.Player.ReturnBotsMinutes = 10` for a ten-minute window.
+- Bots help with supported altars, including the ones in Uldaman, until the ritual finishes, combat starts or you give them another order.
+- Summoning portals get only the extra clicks they need, once per helper in reach. The bot being summoned cannot help. Automatic helpers wait for you to be on the portal's map, in the same copy if it is a dungeon.
+- With party chat enabled, bots tell you when they drink, are ready or need a resurrection.
+- An attack order stops fishing and puts the bot's weapons back.
+- Priests, druids and mages give the party the Fortitude, Mark of the Wild or Arcane Intellect they can afford before starting another drink.
+- Healers use cheaper spells at low mana and can use mana potions, Prayer of Mending and Mana Tide.
+- Mages, hunters and warlocks use area spells on packs the tank holds, while avoiding crowd-controlled and idle enemies.
+- Bots use the highest spell ranks they know and keep spells taught by their trainers.
+- Beast Mastery hunter bots use Summon Hawk by default. It requires ForeverCore 0.1.45 or newer.
+  On older cores, leave `AiPlayerbot.HunterSummonHawk` at `0` because the server can stop.
+- Automatic Healthstones for party bots are off by default. Set `AiPlayerbot.PartyHealthstones = 1` to let warlock bots give them out.
+- Bots board boats and zeppelins and get off at the right stop.
+- Free bots can travel to gather herbs and ore, and can flee or use crowd control when a pack is too much for them.
+- Free bots join campfires more often and take shorter rests there.
+- Free bots giving up battleground seats for players is off by default. Set `TortoiseBots.Bg.MakeRoomForPlayers = 1` to enable it.
+- Bots shop more often at the auction house. The offline seller can pick up where it left off after a restart.
+- New free bots start with gold based on their level. Free bot supplies cannot be sold or traded.
+- `.bot version` shows the module version and which core it was built for.
+
+### Dungeons
+
+- In five-player dungeons you lead, tanks stay on the kill-first boss you have selected while you fight it.
+- Only a boss they can damage holds melee companions. Tanks can go after a shooter targeting a party healer below 35% health.
+- In five-player dungeons you lead, bots focus bosses the dungeon plan says to kill first. The tank takes one melee attacker off the healer at a time and can switch targets if the boss is out of reach.
+- In five-player dungeons you lead, followers joining your trail after a jump check the floor along the whole join.
+- A swimmer that gets stuck short of a recorded point retries the swim after ten seconds without getting two yards nearer.
+- After surfacing, followers resume normal follow after three cut dives or ten seconds without getting two yards closer.
+- Followers rejoining your swim route check that they can finish a shortened leg before taking it.
+- Swimming followers keep using the entry checks to finish a long join and can try later points if rock blocks it.
+- A refused walk can try another checked route after ten seconds without getting two yards nearer.
+- Followers rest within ten yards on your floor when they can see you or have a formation place.
+- Followers keep their recorded landing as a recovery point within one yard in the same instance.
+- Shortcuts beside you require a checked route back to you. Followers keep the original route if no shortcut passes.
+
+- In five-player dungeons you lead, bots take a formation place only when they can walk back to you from it.
+- Between fights, bots skip formation places they cannot walk down from. They try a spot behind you or resume following.
+- In five-player dungeons you lead, followers only take higher formation and spacing places near a step you walked at that height, including adjusted landings.
+- A bot whose route is blocked checks its next step before moving again.
+- Nearby bots take at most one formation place after you stop and can step aside once by up to two yards.
+- Between fights in five-player dungeons you lead, followers can walk a checked part of a route before a gap.
+- Followers that cannot go farther try to join your recorded steps on their own floor.
+- A follower still stuck after ten seconds can try the existing rescue once from that spot.
+- Bots can lead a party through the [shipped dungeon routes](docs/play/dungeon-reference.md#shipped-plans).
+- Where a route is available, an optional guide can give directions while you tank and pull for the bots.
+- Player boss plans are off by default. Set `TortoiseBots.Player.BossPlans = 1` to set the kill order, area spells, fear, crowd control and tank position from chat or the addon.
+- Bot-only parties can borrow potions, and eligible party bots can refill ammunition.
+- After you enter a dungeon, nearby bots stop eating or drinking to follow you. A bot attacked outside tries again after combat.
+- Between fights in five-player dungeons you lead, bots finish each checked leg of a long route before moving into formation.
+- When a checked leg cannot start, bots use their usual follow routes, stair repairs and warnings.
+- When no route is found, bots can wait up to a second before checking again.
+- Between fights in a five-player dungeon you lead, bots following you get up from a meal after 4 seconds more than 25 yards away, or right away beyond 35 yards. Stay, guard, following someone else and an active meal order take priority.
+- A bot following you waits until it is within 25 yards before starting a meal on its own, even if you stop moving.
+- The four seconds start over when you return within 25 yards, the bot changes leaders, combat starts, or more than 2 seconds pass between distance checks.
+- Followers in a five-player dungeon you lead can retry a blocked stair walk along connected floor.
+- A follower stepping back onto the walking map in a five-player dungeon you lead checks that the landing leads to you.
+- In dungeons you lead, stalled followers can step or hop down up to eight yards to safe floor with a route to you.
+- When a formation spot fails while you stand still in a five-player dungeon, followers on your floor within 10 yards and in sight stay where they are.
+- While you stand, distant followers can catch up in legs that get closer. The five-yard formation limit applies when they start within ten yards, and every leg checks for idle enemies.
+- Steps to make room in the same party use those destination limits and are at most two yards while you stand.
+- A follow destination on a different floor needs a route back to the dungeon leader, even beyond six yards.
+- A leader moving or a formation spot changing during a checked step off isolated ground no longer interrupts that step.
+- A follower keeps retrying from isolated floor while its player leader waits nearby.
+- Bot-led parties use their usual formation walks and ledge recovery.
+- In five-player dungeons you lead, melee bots stop chasing across gaps unless a walking route or your recorded steps lead to the enemy.
+- In those dungeons, bots that sink over 1.5 yards with no floor within three yards below return to confirmed floor or one of your recorded steps.
+- An ordinary drop needs a path to the landing. A stalled follower recovering from isolated ground can step to safe floor with a path onward to you.
+- Followers reject footing and landings if the way onward would take them into lava.
+- Followers can cross solid ground where the walking map has a gap and check the way back from each landing on the map.
+- A formation walk with no route uses one of three attempts and checks the floor under the follower.
+- A follower on isolated floor within a yard and a half of its spot can start recovery while its player leader waits.
+- Followers reconsider refused formation spots after recovery or a change of floor.
+- Formation spots more than two yards above or below the leader need a short way back.
+- A shut gate blocks a return route even around a corner, and followers reconsider the route when the gate changes.
+- Following close to the leader still checks the actual place where the bot would walk.
+- Followers can try stepping off a perch when the walking map has floor only below their feet.
+- A pending landing check no longer sends a follower to the leader's feet.
+- Followers can cross short, clear connections marked on the walking map between two supported points.
+- Bots that join you inside go to your wing. Bots tell you if they are too far from the entrance, including when they are away on an errand.
+- Living bots stay in your five-player dungeon while you are a ghost and for ten minutes after you revive outside. A follow order ends the wait.
+- A healer can walk around corners to reach hurt allies, take a clear detour to a body, and tell you if the way is blocked.
+- Bots walk down the entrance stairs of Scholomance on ForeverCore 0.1.45 when their player is already far ahead, also after a wipe.
+- In Scholomance, a trapped bot fights idle guardians even when its player is trapped with it, heals itself first when below half health, and resumes following when the gate opens.
+- In Scholomance, a healer who runs out of mana behind a shut side-room gate can start fighting a visible guardian with a wand.
+- Bot-led Scholomance runs use the bot-led side-room rules even when a player leads the party.
+- In Scholomance, a trapped bot keeps fighting visible guardians after you release outside while the dungeon waits for your return.
+- Side-room checks search the active runs only in Scholomance when a player leads the party.
+- In five-player dungeons you lead, a healer with mana can stop drinking and take a safe route to a fighting member below 80% when its usual healing choice is absent or at 80% or higher.
+- The healer follows focus assignments and skips temporarily refused routes.
+- The healer checks for damaging ground effects around distant hidden members before choosing whom to help.
+- The healer stops a detour if another healer can cover the member, unless the member is at critical health.
+- The detour ends if the member leaves the group or the healer's focus list, or can no longer be healed.
+- A healer below 50% health gives priority to healing itself and skips or stops this detour.
+- The detour ends immediately if another usual healing choice falls below 80%, or if the member being approached stops fighting or reaches 80% health.
+- A member still in combat with a living enemy after casting a hostile spell can qualify for the detour.
+- In those dungeons, a checked healing detour can be up to 80 yards at any health.
+- With the player-tank guide on, bots trapped in Scholomance can attack visible guardians before the tank hits them.
+- In dungeons and raids you lead, bots retry blocked walks to attack, heal or raise after two seconds or two yards of movement.
+- Dead bots can wait up to 15 seconds longer for a resurrection that a party member is already casting.
+- After you release in a five-player dungeon you lead, bots get two seconds to release together once the fight is over and a wipe is confirmed. A member with self-resurrection ready gets up to 30 seconds.
+- Bots that release after a wipe revive at your dungeon entrance, even when the graveyard is outdoors. Bots already at the graveyard try to follow you back in within a minute.
+- A dead bot can still release after you leave the dungeon. You can return through the entrance while the healer raises fallen bots inside.
+- After a win with one or two losses, a bot-led party can wait up to four minutes for members raised at the entrance, healer first. It goes back if they are attacked or blocked.
+- A bot-led party can regroup after the player it was waiting for leaves and combat ends. A dead lead bot can pause a run that includes a player.
+- A living party already gathered at the tank's firing spot can resume from there.
+- Against five or more attackers with a player in the same dungeon copy, healers pause mana-costing damage spells. Holy Nova, Judgement, wands, interrupts and attack orders keep their usual rules.
+- Tanks pick up extra enemies when it is safe to leave their marked target. Bots can shoot or interrupt a caster from where they are when the way is blocked.
+- A tank can step closer and retry a pull that starts no fight, wait up to 30 seconds for a wandering enemy to clear the way, or fetch a lone enemy from a nearby blind corner.
+- A bot-led tank can walk to a standing pack after a failed pull even if the party is still marked in combat due to an enemy left in the water.
+- Bots and their pets can leave enemies that keep resetting in water and move on. They fight back if those enemies hurt the party, and a paused run accepts attack orders against them.
+- Bot-led groups can end combat with enemies left in the water after at least 60 seconds of calm, more than 40 yards away. The calm count starts over while a player is fighting.
+- A rest held up by combat can wait up to a minute and still take place at the next quiet stop.
+- A swimming tank can head straight to a nearby route point in the same pool when the way is clear. The run lets the tank catch its breath before trying to help it back to solid ground.
+- Bot-only parties can open supported locked doors with a key or rogue, even when another member is away.
+- Bot-only parties wait at takeoff and landing during chains of three or more hops.
+- Bots that return after a wipe regroup and walk back before waiting at a locked door. A party already back on its feet can reopen a gate that closes again.
+- Bots check the way they will walk so they can pass a closed side door. A bot opening a door has to reach it from its own side.
+- Bot-led parties can reopen a timed gate that cuts them off from the fight and try another bot if needed.
+- Bots step out of damage left by dead enemies. Melee bots find a clear side, tanks try to draw the enemy out, and ranged bots and healers stay out of the cloud.
+- In five-player dungeons you lead, tanks and melee bots give a fresh pull near idle enemies up to six seconds to come closer.
+  - Bots can approach an enemy attacking a living party member below 60% health.
+  - The wait ends for the fight when an enemy comes within 8 yards of you or the tank.
+  - A landed melee hit on a party member ends the wait even if it is fully absorbed.
+  - Bots stop their own chases during the wait, including chases that start moving after the pull.
+- Tanks and melee bots approach enemies that stand and shoot as soon as they can see them and the way is clear of sleeping groups.
+- After ten seconds of refused approaches, tanks and melee bots try a reachable enemy in the same fight or stay near you.
+- In dungeons you lead, melee bots give a useless approach a quarter second before trying the same enemy again.
+- In dungeons and raids you lead, bots can use nearby walkable ground when the floor is hard to find and step down short, checked drops to follow, fight, heal or raise.
+- Bots can turn back to nearby solid ground if they lose their footing. They avoid unsupported climbs or drops of more than six yards while following you.
+- Between fights, bots that fall behind can catch up while others keep their places. If a walk fails, followers try your steps and can then try another bot's steps or move aside in five-player dungeons.
+- Followers retry a blocked walk after two seconds or a yard of movement and tell you when they have waited at least ten seconds without a way.
+- Followers check for doors, idle enemies and harmful clouds before taking shortcuts, stepping aside or heading into water.
+- A bot-led follower close to its tank can wait and retry a shorter walk before taking a long way round. Player-led followers also check for shorter ways to reach you between fights.
+- Near the start of a swim, dry followers can walk to your entry point and dive once the way is clear. A bot in the air finishes its dive even if you change maps.
+- A dry follower tries your recorded swim first and can enter deep water within six yards across and eight yards down.
+- With swim tracking enabled, followers can retrace your swim and leave the water where you did. They fall back to ordinary follow if that gives them no way to move.
+- Followers in a five-player dungeon you lead stay with your swim through shallows.
+- Followers take shorter legs along your recorded swim and wait where they are if the way ahead stays blocked.
+- While you swim, swimming followers stay in the water and wait there if the way ahead is blocked.
+- Followers keep swimming with you when you fight underwater until they enter combat themselves.
+- Run traces show why a follower could not enter the water or continue a swim, at most once every two seconds per bot.
+- After coming up for air, swimming followers can dive along your route again.
+- An underwater follower can swim up to a nearby dry party member instead of taking a long loop. It finishes climbing out before taking another follow order.
+- Bots coming up for air wait for a full breath before following a healer to a fallen party member.
+- At the Shaper's Terrace entrance, bots on foot can retrace the lead bot's way down the slope, including short drops and the last place it stopped.
+- In a dungeon party of only bots, a stuck follower with no floor underfoot can drop onto the lead's recent route if clear.
+- Followers stay on foot or dismount when they can rejoin the route this way.
+- The Drowned City tank pulls a raised enemy from a lower spot and can try again after a failed shot.
+- The Uldaman tank starts the scorpid pull farther back on the ramp to make room for a shot.
+- The Wailing Caverns party walks around the cave on the way out.
+- The Hall of Thanes route goes through the north room to avoid the locked hall door.
+- The Alcaz Prison route gets the party through the second gate before the bow pull and gives it room at doors that close on their own.
+- The Shadowfang Keep party frees its faction's prisoner, waits for the courtyard door, makes pulls from solid paving and walks around gaps in the upper floor.
+- The Razorfen Kraul party crosses the terrace gap on jumps, pulls the packs beyond it and walks back the same way.
+
+### For server owners
+
+- From 0.4.1, back up and update the module, the pinned ForeverCore 0.1.45 build and the core database files together. See the [update guide](docs/server/install.md#updating).
+- The first start applies pending module SQL when the updater is enabled. For a manual update, include `2026_12_27_00_tb_character_row_audit.sql` so character cleanup can finish.
+- Explicit config values stay in effect. Remove a line to use the new default. See the [changes since 0.4.1](docs/server/install.md#defaults-that-changed-since-the-last-release). The startup log flags dungeon settings that differ from the tested defaults.
+- The new guarded route files keep rows you edited. City of Dalaran pulls from a dry ramp, Dire Maul North uses crowd control in the Reaver room, and Sunken Temple uses more stairs and ring paths.
+- The new Drowned City and Uldaman route files also check the rows and skip their update if you changed them. The server logs these skips.
+- Chase and movement safety around idle enemies is on in five-player dungeons you lead. Set `TortoiseBots.Player.KeepClearOfIdle = 0` to turn it off.
+- Automatic altar and summoning help is on when no value is set. Set `TortoiseBots.RitualFill.Enable = 0` to turn it off.
+- In a partly cleared dungeon, a run can start at the first unfinished step. Set `TortoiseBots.Run.MidBindResume = 0` to turn that off.
+- Free bots can make gathering trips by default. Set `TortoiseBots.World.GatherTrips = 0` to turn them off.
+- Dungeon bots share interrupts by default. Set `AiPlayerbot.DungeonRunInterruptOrder = 0` to turn this off.
+- Dungeon tanks can pull casters around corners by default. Set `AiPlayerbot.DungeonRunLosPull = 0` to turn this off.
+- Dungeon bots follow special rules for boss auras by default. Set `AiPlayerbot.DungeonRunAuraTactics = 0` to turn this off.
+- Runs can pause when a walk fails repeatedly. Set `AiPlayerbot.DungeonRunStallGuards = 0` to turn this off.
+- `AiPlayerbot.DungeonRunMaxMinutes` goes from `180` to `720`, raising the default run limit from three to twelve hours.
+- `AiPlayerbot.DungeonRunAutoCc` defaults to off in five-player runs. Set `AiPlayerbot.AvoidAoeKeepLanding = 0` to turn off the new default that lets bots finish a move out of danger.
+- Swim tracking ships off. Set `AiPlayerbot.FollowPlayerWaterTrack = 1` to let bots retrace a player's swim.
+- Saved boat and zeppelin route updates ship off. Set `AiPlayerbot.UpgradeStoredShipRoutes = 1` to update those routes.
+- The offline auction buyer ships off as `AiPlayerbot.AhBot.Buyer.Enabled = 0`. See the [settings guide](docs/server/switches.md) for other optional features.
+- The dashboard runs on Windows and its 3D fight view fits on smaller screens.
+
+### For addon and Lua authors
+
+- The addon receives bag space, longer spell lists and mail results, and can fetch lists over chat if the addon channel is unavailable.
+- The server sends extra addon capability messages when the list is too long for one message.
+- The addon can request the full dungeon plan list and use the same hire quotes and raid hiring controls as chat.
+- Lua scripts using bot API 2.1 can handle named dungeon steps. A step reports when Lua support is unavailable or the script fails.
+
+### Repairs
+
+- In player-led dungeons, companions skip area taunts, shouts, and Thunder Clap near sleeping enemies.
+- Companions avoid waking sleeping enemies when flanking, charging or blinking away in these dungeons.
+- Companions avoid waking sleeping enemies when flanking or charging in these dungeons.
+- In five-player dungeons you lead, the idle-enemy check uses Blink Back's actual landing. A direct order bypasses it and its pause.
+- Companions choose their next target from the party's fight or from an enemy you attack or mark.
+
+- A stalled swimmer first checks a straight swim to you, then a reachable point past the blocked leg, then a water entry.
+- A follower outside combat keeps counting toward a swim retry while you fight and it has an active swim track.
+- A follower in sight and within follow range stops beside you unless you are in deep water and it needs to enter.
+- In player-led five-player dungeons, bots defend nearby active escorts even when a player is the tank.
+- Party bots continue playing in battlegrounds and arenas without trying to catch up with the party by entering a dungeon.
+- A dungeon follower already in the air can finish a knockback even if another fight starts during the return after a wipe.
+- Logging out clears the wait before a follower can notify you again that it has fallen behind.
+- A rogue ordered to attack can go straight into melee if the stealth opener is blocked. Rogues resume their usual attacks when Stealth ends, even with automatic Stealth off.
+- Shaman bots leave travel form in combat, and druids avoid starting Prowl in the middle of a party fight.
+- Bots recover their pets' previous stance after holding them back.
+- Replacing a bag keeps the items inside. A bot passes up a bow or gun it has no ammunition for.
+- When saved resistance gear cannot be read, bots keep their current gear on and finish restoring it before swapping again.
+- Resetting a bot keeps positions and wait times saved in named presets.
+- Owned and hired bots refuse duels from strangers.
+- Bots check that the trade window is open before offering conjured items. Stopping bots clears any pending warlock trades.
+- Mail and trade reject badly formed gold amounts. Guild orders count every item in an eligible mail stack.
+- Orders with numbers the server cannot read are ignored and logged.
+- Cancelled and reassigned guild orders keep gold due back to the guild bank. Reassignment waits if the refund cannot be saved in full.
+- Guild orders wait for saved orders and refunds before moving gold. Surplus listings and disenchant requests wait for their saved records too.
+- Guild bank grants wait for verified ranks, tabs and rights. After a new tab is bought, bots check for missing access on all tabs again.
+- A bot promoted to guild master keeps the rank if its old join rank was still pending.
+- A Group Finder listing stays up while bots are still filling it or joining the party.
+- A bot whose saved data could not be loaded waits outside the world and retries without saving over it.
+- Startup records each saved row it removes for a permanently deleted character. Restorable characters and records with IDs too large for the bot tables are kept.
+- If startup cleanup fails, a config reload retries it. The startup warning points to the missing SQL update or the incomplete table.
+- Hire contracts show saved boss kills once cleanup finishes and wait for the old kills to load before counting new ones.
+- Purchases, paid repairs and training wait for saved guild orders and refunds to load. If the guild order table is missing, bot spending and login still work.
+- A guild bank visit reports no work when the order table is missing. The log flags uncertain character records and older orders that still hold guild gold.
+- Pool creation waits for complete counts and verifies a new or recovered bot before marking it ready. Checks still unanswered after 30 seconds leave the work for a later retry.
+- Pool cleanup waits for complete lists and for proof that unfinished records can be removed. A preview leaves the saved records alone.
+- A pool reset verifies removals and clears records for missing or deleted characters. It retries incomplete reads, follows renames, refuses transfers and keeps bots claimed into a guild after planning.
+- Shutdown stops new pool work, including work already scheduled.
+- Free bots wait for saved family history before creating more alts, choosing a starting kit or moving to a new zone.
+
+### For developers
+
+- Expanded dungeon checks and replays cover doors, walking, swimming, portal entry, wipes and resurrection.
+- The follow replay checks a winding corridor with and without sleeping enemies along the route.
+- The water replay uses the shared run role when checking shallow water and a swim around a wall.
+- The player-led run checker measures the tank's response only when the tank can act and counts a cast once, including when it hits several enemies.
+- Spell checks account for spell power, attack power, combo points, damage and healing over time, and mana bonuses.
+- Run reports count recorded swings and shots, flag crossings through shut doors and explain why a walk failed.
+- Run traces give the check and location when a section of a recorded walk is refused.
+- Run traces name the spell, source type, location and radius when a bot tries to step out of an area effect.
+- The dashboard keeps saved fight replays after a restart.
+- The server clears old records from area spell checks and walks to buff party members.
+- The route guard tools run on Python 3.9.
+- Release checks cover saved settings, pool work, travel, gear, guild orders and refunds, and shutdown.
+
 ## v0.4.1 (2026-12-10)
 
 - Razorfen Downs: proven end to end (full run 488/488), dungeon guide [!1191](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1191)
@@ -162,6 +459,30 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Run: a held lead joins when its own pull or boss row's pack aggroes a member near the lead behind `TortoiseBots.Run.HeldLeadJoinsOwnRow` (default off)
+- Run leader: a no-walk stand pull whose shot walk takes the tank more than 10 yd off its stand with no fight yet calls the pull off and walks the tank back; a second such recall pauses the row naming the unit, so the stand can be fixed.
+- Run: a party pet is kept at the stand during a stand pull (AiPlayerbot.DungeonRunStandPullPetStay, default off)
+- Run leader: a plain move row's own in-sight walk whose partial-route budget is spent now takes the move skip (teleport to its point, counted in the 3 approach skips) before pausing with `stall:partial`.
+- Blackfathom Deeps: added a player guide for the proven seven-leg route (388 steps, 142 pulls) through Ghamoo-ra, Lady Sarevess, Gelihast, Twilight Lord Kelris and Aku'mai at level 26; Old Serra'kis is left alone and the run needs the swimmer-bring run fix that ships with this release.
+- Mage: Conjure Water and Conjure Food cast the highest rank that makes at least ten items per cast instead of always the newest rank. The newest rank makes only 2 items on the level it is learned (a level 50 mage got 2 Conjured Sparkling Water per 585-mana cast while rank 5 made 20), so a party never held a drink and every full rest ended short of mana (Maraudon orange, 90 casts in one run).
+- Run leader: the rest that keeps a party member under 50% health from walking on is no longer cut short by the step's summed skirmish rest; it keeps its own 60 s, so a passing enemy that hurts someone cannot send the party on at low health.
+- Run leader: the party now rests its full 60 s after a real fight (the row's pack, a boss attempt, a wipe) on a step where passing enemies had already spent the step's summed skirmish rest; before, that rest ended at once and the party went on at 30 % health.
+- Run leader: a step's rest time after its first joiner skirmish is summed to one 60 s cap, so a passing enemy that walks in every few seconds no longer restarts the rest each time and holds the step's pull or walk (Maraudon's Spewed Larva held a pull step 665 s until the idle pause).
+- Run leader: a fight with only a passing enemy that runs off no longer holds the step's pull or counts toward the "fight ends kill nothing" pause (Maraudon's Spewed Larva).
+- Run prekill: a row bound to one member of a spawn pool now kills the live pool member standing at its spot when the pool picked another alternate (the core creates no spawn the pool did not pick), so the pack before the start is cleared as the run will meet it; the reply counts them as `pool stand-ins`, and a spot with no live member as `pooled out`.
+- Dungeon run: the live tuning keys for rest lines, patrol waits and laps, the pull and idle stall clocks, the walk moving cap and floor, and the deep-water depth now change the decisions they name, including waits already running, after `.reload config`.
+- Run leader, stand pulls: a pull's hold no longer pauses the run for a patrol that has since walked away from the unit; a unit at the stand that the tank cannot hit and the party cannot hurt is now the same stall as one farther out; and a player's or a GM's explicit attack order walks and chases as it would without the stand's fight leash or its tank chase veto.
+- Run prekill: the test setup now opens the doors and objects the rows before the placed start would open — a `gossip` row's `door`, an `open` or `use_on` row's object — to the state the plan's own `wait_object` row expects, at the point that row names, through the core's GM state on the leader's instance, so a segment start does not wait forever at a door whose opener is behind it (Dire Maul East's Conservatory). An object a row at or after the start still uses is never touched, a door whose lock asks for a key item or a lock skill is left to the run, and the reply counts `doors opened` and `door rows skipped` and names every skipped row.
+- Run prekill: the test setup loads the grids of every row it reads (the rows before the start and the rows after it that protect them) before it decides what to kill, so the encounter of a creature is read from the loaded creature and a pack the instance never loaded is killed instead of being left alive for the run; the reply counts them as `grids loaded`.
+- Paladins ([#1247](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1247)): *Blessing of Protection* is in every paladin's kit, Protection included, not only the Holy kit and the off-heal kit a damage spec may not run. The target pick and the cast-time recheck both skip a tank, a member already carrying the blessing and one under *Forbearance*, so a *Forbearance* that lands after the pick no longer makes the paladin keep trying a cast the game refuses.
+- Warlocks ([#1247](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1247)): a Demonology warlock re-applies *Soul Link* when its demon is resummoned during a fight (Fel Domination, or a replacement after the pet died), not only out of combat, so the new demon is linked for the rest of the fight.
+- Healers ([#1247](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1247)): a direct heal whose top rank the healer cannot pay is now cast at the most expensive rank the mana covers, the rank the cast check prices, instead of the whole line being refused and a lower-level spell taking its place. A priest short of the top *Heal* rank casts that rank of *Heal* rather than falling back to *Lesser Heal*.
+- Priest ([#1247](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1247)): *Lesser Heal* stays out of automatic selection while the priest can pay the cheapest rank of the *Heal* line, not only its most expensive one, and the priest's own direct heals now downrank like the party heals. A priest at 160–304 mana casts an affordable *Heal* rank instead of *Lesser Heal*, and a self heal at short mana no longer falls through to *Lesser Heal*.
+- Run leader: a bot that stays in combat while it fights nothing (no target, full health, no member or engaged unit losing hp, and the party's engagement read showing no live unit of the step's pack and nothing engaged anywhere) drops that flag after 30 s on a step that is not a boss step and outside an event, so the 180 s fight ceiling no longer pauses the run on it; a flag that comes back after three such drops still pauses the run naming the bot.
+- Test kit: `.tb gearup` now gives an Assassination or Subtlety rogue a dagger in each hand, the weapon Mutilate and Backstab/Ambush need, instead of the best-scoring fist or sword; Combat still takes the one-handers its proficiency allows ([#1247](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1247)).
+- Proximity mines: a tank in combat now steps out of a Dark Iron Land Mine before it can fire, starting early enough before the mine finishes arming for the walk out (about 2.5 seconds at normal run speed) and dragging its target along instead of taking the blast; the keep-out ring now follows the core's real detonation range (its 10-yard trigger plus both combat reaches) and follow and chase stop outside it (Gnomeregan, [#1133](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1133)).
+- Run leader: a stand-pull row's tank no longer chases the next packs of its leg. From the row's pullback from the stand, once the row's fight has begun, until the step ends, a unit more than 40 yd from the stand and within 50 yd of one of the next four pull or boss rows is never walked or chased to by the tank (before the fight the tank walks out to the unit the pull selected), whatever the target is (fleeing, on another member, after the hold is lifted and after the fight's leash has ended): it stands, its other actions go on, and `[BOT] stand-chase-veto` names it. Gnomeregan step 170 used to lift the tank's hold 10 s into the fight, run 105 yd off the stand and wipe the party there. A creature of the row's own pack is never held, wherever it stands: it is the row's authored units, the spawns of its entries in its radius and every member of the formations those units walk in (the same set the pack read uses), plus every unit the row's fight recorded as its own survivor (a joiner with no spawn or formation of the row's), so the tank still reaches the pack it pulled (Maraudon Orange's dryad pair spawns 59 yd from its stand and 21 yd from the later larva row's point).
+- Bots follow WoW Forever consumable stacking — a flask and elixirs are kept up together, a bot no longer drinks an elixir or reads a scroll whose stat a stronger buff (Arcane Intellect, Power Word: Fortitude, Divine Spirit or a better elixir) already covers, and a weaker elixir already up no longer hides a stronger one (#1250).
 - Dungeon runs: an Uldaman full run's three pauses come from the run code, not its plan rows. A loot bot whose window opened and took nothing (the act timed out with the window up and `items-taken=0`) releases that window and the next untried bot is asked before the run pauses; a `move_direct` step refused `too-far` after a fight moved the party off its way walks the lead bot back like a no-line-of-sight refusal; and a ritual whose gather times out names the party bots not at the altar and is retried once on the same step without them; the retry's note names only the bots that are really left out, and says it retries with the same bots when the party has no spare bot to put in their place.
 - Dungeon plans: Uldaman's Archaedas event no longer loses the fight to its own adds. The party kills the Earthen Custodians (their heal on Archaedas) and then the Guardians first, and once the two Vault Warders wake it burns Archaedas, whose death despawns them and every statue; the healer and the ranged bots stand east of him instead of on the guardian statues, closer to the tank than to either warder, and the tank fights beside his spawn ([#1163](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1163)).
 - Boot log: one INFO line (`server.loading`) names Forever's `Classic.*` rules in effect (`EnemyDamage.*`, `CreatureHealth.*`, `DungeonCarryXpBlock`, `Respawn.Level*Pct`), with `unset` for a key the conf or the core lacks; five-player Group Finder fills keep every bot within 12 levels of the dungeon's lowest mobs (the cap goes only once the player is more than 12 levels above the dungeon's highest mobs and the party has no kill XP left to keep, and listing a lower dungeon releases the bots the fill itself added above the new cap), and a player-led `.tb run start` warns once per member past that line because the party gets no kill XP there — only while `Classic.DungeonCarryXpBlock` is on ([#1079](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1079)).
@@ -181,7 +502,11 @@ All notable changes to TortoiseBotsForever are documented here.
 - Paladin: Blessing of Protection never lands on a marked Main Tank or Main Assist (whatever its spec) or the run's lead tank, on the boss-escape path and the ordinary emergency rotation alike; the emergency rotation also keeps the boss-escape duty and only-target vetoes, and picks the lowest-health victim it can cast on now (in range, in sight, same floor) [#1065](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1065)
 - Boot log: the talent line now says the legacy premade-spec loader is not ported and that TbTalents spends talent points (TortoiseBots.AutoTalentsOnLevel), instead of "premade talent specs are not ported" [#1067](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1067)
 - Dungeon runs: a hold with the new crew-guard flag (33554432, `item` = the event's key NPC) defends the event's friendly NPCs. A unit on a friendly NPC of the event is fought at once, wherever it stands in the read (before: only after the 120 s sweep, while Sergeant Bly's crew at the Zul'Farrak ramp head died alone), the tank's fight leash lets it stand beside that fight (within radius + 10 yd of the spot), the row's read and sweeps stay within radius + 10 yd, and the key NPC's death (Weegli Blastfuse: no End Door for about 5 h) pauses the run at once with that reason instead of the gossip finding him missing minutes later. The plan rows come in a separate plan PR (#1055).
+- Razorfen Kraul: the roogug leg's pulls no longer bring their neighbours. Packs that stand 12-18 yd apart are now one pull each (rows 28-41 become 28-36, the Roogug boss row moves up to 37) so a pull no longer drags in a pack it did not plan for ([#1045](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1045)). Not live-checked.
+- Dungeon runs: a member that dies far from the lead bot is no longer revived on its body, in the pack that killed it, to die again. In a bot-only party the run now raises its body by the teleport that puts it beside the lead bot, before the party's revive goes out ([#1045](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1045)).
 - Dungeon plans: Zul'Farrak's stairs-base wait (after Nekrum and Sezz'ziz) no longer pauses a run begun past leg 10 on a Witch Doctor it never pulled. The wait guards that spawn (27 yd from its spot), and nothing pulled it in a run that started at the pyramid, so the run paused every 180 s before Weegli; a pull row for the Witch Doctor now comes right before the wait (a full run finds it already dead). Fixes #1034.
+- Dungeon runs: a map whose plan flags a row as deep water (Blackfathom Deeps) now has the swim mode on whatever `AiPlayerbot.DungeonRunSwim` says. A live run with the key at its default 0 stopped at step 17 (a flagged move refused as "crosses or ends in liquid: no walkable path avoids it") and a bot drowned on each resume, because the key also switches the breath watch off; the flagged row now swims, in legs when it is far, and the breath watch runs. A map with no flagged row still follows the key alone, so a liquid move there still refuses. TBF #1032
+- Dungeon groups: in a stand pull the party now holds the stand until the pulled pack is at it. One rule decides every walk of a member (a healer's walk to a patient, a follow, a flee, a Blink, a point move, the pet's attack) while the pack is on its way and while it fights: a walk ends within the stand's edge or is not made, and none takes a route through an idle pack's aggro range; a pet stays at its owner until the pack is there; a checked route cannot be replaced mid-walk by an unchecked one, and a swim hand-off is checked from the swimmer's own height. The waiting before the pack arrives no longer ends after 7 seconds, so a slow pack (Maraudon's Creeping Sludge) no longer meets casters that opened on it early and a healer that walked out after its patients.
 - Dungeon groups: a melee damage dealer no longer runs to a kill target that would wake a pack nobody has pulled. When the straight walk to a mob (the tank's target or its own pick) goes deeper into a live, unpulled pack's aggro reach (plus 3 yd, and only a pack with sight of the walk, so one behind a wall does not count) than the bot already stands, the bot takes another mob, or waits by the tank when none is left, so one pull stops waking the next pack and the wipe loops that followed it. A mob within 6 yd of the bot is fought where it stands, a bot already inside a reach is not stranded, and tanks, healers, ranged bots, raids, a player's attack order and raid marks are unchanged; nothing changes when no unpulled pack is near. A creature that already fights, has a victim, is passive or cannot be attacked is no idle pack, a raid-marked target (the skull included) is never refused, a mob that hits a party member who is no tank is never refused while no tank lives or a member is below half health, and a refusal of one mob lasts at most 8 seconds. Design idea from Karrz's bots ([#954](https://github.com/TortoiseBots/TortoiseBotsForever/issues/954))
 - Dungeon runs: a creature in water more than 5 yd under the liquid surface (Blackfathom Deeps' mid pool crabs, 7-12 yd under it) is out of the party's reach: a walk's hop pull leaves it alone, and a fight held by such units alone ends after the usual grace, with the members' combat dropped, instead of pausing the run ("a fight lasted more than 180 s and no engaged unit lost hp in 60 s"). A creature near the surface, one that reaches a party bot (in melee reach of it, casting at it, or having hurt the party in the last 5 seconds), and a boss step are unchanged. TBF #975
 - Blackfathom Deeps: the plan now reaches Old Serra'kis. He stands in 19 yd of water that the north pool does not connect to, so after step 299 the plan walks back along three ledge rows to the middle pool and swims 15 flagged points (about 175 yd, west around the rock bands, every hop at most 16 yd) to 8 yd from him; the boss row is step 318 now (373 steps). New migration `2026_12_08_00_tortoisebots_plan_blackfathom_deeps_serrakis_swim_route.sql`; run with `AiPlayerbot.DungeonRunSwim = 1`. TBF #975
@@ -200,7 +525,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs: a healer the run holds for a pull no longer follows the tank off the stand while the tank walks in to the pack or tags it from afar (it was let go at 20-30 yd or without sight and walked into the pulled unit's path); it is let go for distance or sight only once an enemy is within melee range of the tank. A bot that is hit in a dungeon or raid (every group, not only a run's) no longer runs to a group member when the way there or the spot it lands on is inside the wake range of a pack nobody has pulled; it steps away on ground that wakes nothing instead (the path is read to the member and the check is not repeated every tick after a refusal) ([#947](https://github.com/TortoiseBots/TortoiseBotsForever/issues/947)). The melee kill-target half of that issue is the pack-safe kill pick of #954.
 - Dungeon runs: stand pulls work on Forever. On a plan row marked as a stand pull, a tank with a ranged pull of 20 yards or more now waits at the stand while a patrolling unit of the pack is out of its shot or out of sight, and pulls it from the stand with its ranged weapon or ranged pull spell once it is in range and in sight; with `AiPlayerbot.DungeonRunStragglerPull = 0` (the default) a patrol that has not come into shot and sight within 90 seconds (one loop) is pulled as before as a plain pull instead of holding the row, and with it on the row keeps the straggler pull and its pause; a unit that walks no patrol and is in shot is pulled from the stand at once, and one out of shot or out of sight is pulled as before after one tick. A boss stand pull waits at the stand for the boss to come into shot and sight, then pulls him from there; if he never comes within 600 seconds the run pauses (a boss row has no 90 second fallback). The stand also waits for another patrol walking near the tank or the pull's way (for example a lane patrol beside the stand) to walk off before it pulls; with `AiPlayerbot.DungeonRunStragglerPull = 0`, if it never leaves, the row's pull goes out after 180 seconds anyway (from the stand when the unit is in shot, otherwise as a plain pull, the same for units that walk no patrol) and the run does not pause, except on a boss row. A stand-pull row no longer counts its pack cleared while its own patrolling group is alive out of range; it waits at the stand and pulls the group where it walks after 180 seconds (600 seconds and a pause on a boss row); a row whose pack lies out of sight of its stand now holds at the stand instead of walking off toward the pack, and a nearby unit of another group no longer ends that wait early. When such a row does count its pack cleared, the run's note says whether the row's own group is dead and whether the unit it names belongs to another group. A tank with no ranged pull (or only one under 20 yards) pulls these rows as before ([#942](https://github.com/TortoiseBots/TortoiseBotsForever/issues/942)).
 - `.tb spec <tab>` (and `.bot role <spec>`) re-spends the bot's talents into the chosen tree when the spec changes or a spent point sits outside it: a Fury warrior told `protection` was left with its 31 Fury points, and `.tb talents` read `spent=31 (0/31/0) applied=0`. A bare role word never respecs ([#927](https://github.com/TortoiseBots/TortoiseBotsForever/issues/927))
-- Dungeon runs: a stand pull's fight stays at the stand. While a stand-pull row waits at its stand, a party member more than 6 yards from the tank is walked back to the stand, and the pull (with its crowd control) waits up to 10 seconds for everyone to be there before it goes out anyway; the crowd control of that pull is cast only by a caster standing at the stand. During the fight that pull starts, ranged members and healers stay within 6 yards of the stand instead of walking into the room to get in range or in sight of a unit that is not attacking anyone in the party (the pulled units come to them), and melee stay there too for the first 8 seconds; after that, melee may step toward a unit that did not come, but never more than 10 yards from the stand, and they always go for the tank's own target. A walk toward a unit beyond that limit stops at the limit instead of following the unit, and a member past the limit is walked back to it. A member that stands past the limit is walked back inside it every few seconds even when its target is in range, the limit holds from the moment the pull goes out (before the tank's first hit), and the tank's own walk to its shot (about 12 yards off the stand) does not end it. Anything attacking a party member is answered, but a member that can reach it from inside the limit, and see it from there, stays inside it (a member is never walked to a spot that cannot see its target, or while it is casting); nothing is held while the tank is dead or out of the fight, and the limit ends with that fight, or when the tank has been more than 20 yards from the stand for 15 seconds in a row (its own run out to pull a unit does not end it, and a pull sent while the tank stands up to 20 yards from the stand gets the limit too). The tank is held at the stand too, for the whole fight: it does not walk toward a unit more than 10 yards from the stand that is not attacking another party member, nor toward one attacking a member that is more than 40 yards from the stand (the pulled units come to it, so the fight no longer happens 12 to 22 yards off the stand); it goes for a unit within 10 yards, one attacking another member within 40 yards (a caster on the healer), and a unit that runs from the fight, as before. If no enemy of the fight has come within 10 yards of the stand for 20 seconds and none has lost health in that time, the hold is released and the tank goes to the unit (the run logs `stand-pull hold released: <entry> stayed away 20 s`); an enemy that comes within 10 yards ends the release. Each unit's health counts once in that check, and the party's members are not held or walked back while the tank is more than 20 yards from the leash's anchor or after the release. A pull sent while the tank stands more than 8 yards off the stand anchors the leash where the tank stands. Every other row is unchanged ([#945](https://github.com/TortoiseBots/TortoiseBotsForever/issues/945)).
+- Dungeon runs: a stand pull's fight stays at the stand. While a stand-pull row waits at its stand, a party member more than 6 yards from the tank is walked back to the stand, and the pull (with its crowd control) waits up to 10 seconds for everyone to be there before it goes out anyway; the crowd control of that pull is cast only by a caster standing at the stand. During the fight that pull starts, ranged members and healers stay within 6 yards of the stand instead of walking into the room to get in range or in sight of a unit that is not attacking anyone in the party (the pulled units come to them), and melee stay there too for the first 8 seconds; after that, melee may step toward a unit that did not come, but never more than 10 yards from the stand, and they always go for the tank's own target. A walk toward a unit beyond that limit stops at the limit instead of following the unit, and a member past the limit is walked back to it. A member that stands past the limit is walked back inside it every few seconds even when its target is in range, the limit holds from the moment the pull goes out (before the tank's first hit), and the tank's own walk to its shot (about 12 yards off the stand) does not end it. Anything attacking a party member is answered, but a member that can reach it from inside the limit, and see it from there, stays inside it (a member is never walked to a spot that cannot see its target, or while it is casting); nothing is held while the tank is dead or out of the fight, and the limit ends with that fight, or when the tank has been more than 20 yards from the stand for 15 seconds in a row (its own run out to pull a unit does not end it, and a pull sent while the tank stands up to 20 yards from the stand gets the limit too). The tank is held at the stand too, for the whole fight: it does not walk toward a unit more than 10 yards from the stand that is not attacking another party member, nor toward one attacking a member that is more than 40 yards from the stand (the pulled units come to it, so the fight no longer happens 12 to 22 yards off the stand); it goes for a unit within 10 yards, one attacking another member within 40 yards (a caster on the healer), and a unit that runs from the fight, as before. If no enemy of the fight has lost health for 20 seconds (a unit at the stand that only stands there is no progress either), the hold is released and the tank goes to the unit (the run logs `stand-pull hold released after 20 s without damage (nearest <entry>)`); damage to an enemy at the stand ends the release. Each unit's health counts once in that check, and the party's members are not held or walked back while the tank is more than 20 yards from the leash's anchor or after the release. A pull sent while the tank stands more than 8 yards off the stand anchors the leash where the tank stands. Every other row is unchanged ([#945](https://github.com/TortoiseBots/TortoiseBotsForever/issues/945)).
 - Dungeon runs: a fight-end event line now names the enemies the fight engaged and its kills even when the fight's last tick also ended the step. The step change used to wipe the fight's shape first, so most lines read `engaged none; kills 0` and a run's log could not show which units a fight took ([#961](https://github.com/TortoiseBots/TortoiseBotsForever/issues/961)). A fight that goes on into the next row keeps one shape too, and the deaths of its enemies after the step change count as kills. A unit the step's own fight record finds dead during the fight now counts as a kill on the line too, once (two lines in a live run read `kills 0` next to a record that named the unit dead), and a unit is never counted twice.
 - Dungeon plans: Gnomeregan's pull group 9 (the Dark Iron Agents above the lower chamber, run step 159) is pulled from a stand on the west edge of its ramp, 17.6 yards from the pack and 6 yards nearer to it than to the patrolling agent of the floor below, so the party's pull picks the pack and not an agent it can only meet after a long walk through the wall's front. ([#919](https://github.com/TortoiseBots/TortoiseBotsForever/issues/919))
 - Dungeon plans: Dire Maul East no longer wipes the party at its opening, where the tangler group and the stomper walk patrol loops through the whip lasher camp: the opening is now one pack per fight (stomper, then the tangler and its two treants, then the phase lasher and the whip lashers) from a new stand 32 yards off both loops, and on the strip at y -200 the second tangler group is pulled and killed before the phase lasher instead of walking into that fight; the strip's stomper, phase lasher and crusher are each pulled alone from a stand, at the first satyr camp (now pulled from a stand 23 yards off) or on the leg-1 walk west, which met three live satyr camps at once: each is now pulled once, east to west, before the walk reaches it; the run's second look at the opening moves the phase lasher and whip lashers ahead of the stomper, pulls the static tangler camp at -159 -286 on its own after the tangler group, from a stand on the walk the party can reach (its old stand was off the navmesh and the run stalled there), and the lone tangler at -36 -205 with the phase lasher beside it, and puts the two tangler stand-pull rows' points on their own loops so the run no longer walks off the stand ([#931](https://github.com/TortoiseBots/TortoiseBotsForever/issues/931)).
@@ -281,9 +606,21 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon plans: Zul'Farrak's pyramid event holds (leg 12 seq 17, leg 13 seq 0) now stand with Sergeant Bly's crew at the ramp head (radius 8) and carry the crew-guard flag with Weegli as the key NPC, so the party defends the crew and Weegli lives for the End Door (zf-16: the crew died alone behind the party's circle, Weegli with it). Needs the crew-guard run change to act (#1055, #1020).
 - Paladin tank signal: with `AiPlayerbot.SubstituteTank = 0` only a talented tank is read from its Righteous Fury / Bear Form (a protection paladin, a druid in Bear Form), so a retribution or holy paladin wearing the aura no longer takes the party's tank role; and a forced tank spec (a protection paladin, a protection warrior) now gives way to a `dps` or `healer` role its owner ordered, so a protection hire ordered `.tb role <bot> dps` runs the damage kit instead of recasting Righteous Fury after a raise, while a role a run, the dungeon finder or a group fill sets for a while leaves the tank kit and the protection spec in place; a paladin bot holds Righteous Fury only on the protection kit, so a `.tb spec` change out of protection drops the aura too; a role order and a protection-tab spec order settle each other so the command written last decides the kit ([#1029](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1029))
 - Run leader: a direct step whose own order is refused for no line of sight (a fight moved the party off the leg's way, Uldaman leg 5 step 42) now walks the lead bot back to the leg's previous plain move point and sends the direct step once more, instead of pausing for good while a resume sent the same order from the same spot; the walk back never crosses another direct step, and a second refusal, no such point in the leg or a direct step on the way back pauses with the same text as before ([#1139](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1139)).
+- Run leader: a stealthed rogue or a prowling druid under water now comes up for breath. The stealth and prowl multipliers and the wait-for-attack multiplier let `surface for breath` through, so the breath watch's order is no longer zeroed and the bot does not drown while it stays stealthed (bfd-full-1500).
+- Run leader: a lead bot left off the floor is now teleported to the last reached point out of combat when the 30 s ceiling is reached, bounded once a step and 3 tries like the other stuck-lead rescues, and the walk back goes on from there; in combat, with the step's rescue already used or with no reached point the run still pauses with both heights (bfd-full-1500).
 - Run leader: the walk back a direct step gets after its order was refused for no line of sight now handles its edges: a lead bot already standing on the point is not walked to it again (the leg's earlier point is tried instead, and with none the run pauses without repeating the refused order), an island read no longer takes the walk back over with a hop or an island pause (the earlier point is tried, then the run pauses with the step's own refusal), a point given up in an earlier walk back no longer counts as a second one given up from the same spot, and a walk that had to stop inside the party's follow range counts as arrived so the direct step is tried from there ([#1164](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1164)).
 - Dungeon runs: the fight tether no longer leaves a healer standing still when a fire covers only the end of its walk back (the walk now stops at the fire's edge on its own side), only picks a target its walk can actually reach, and holds the core's plain chase to the tether as well ([#1141](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1141))
+- Dungeon runs: a bot that falls through a dungeon's floor and ends up far below the party is brought back to the lead bot. The run watches it down there for 30 seconds first, counting only the time the bot was really seen below the floor, dry, out of a fight, without a hold, on a reading of its way back that found no route up: a fight, a hold, an unread member slot or a reading that could not be taken starts that count again, so a bot is never brought on time it spent elsewhere, and never on a reading that could not be taken at all (a bot on a lift, boat or platform, in the air or in water, or a failed query). A bot on another floor with a walkable way back (a ramp or stairs) is walked, never brought.
+- Dungeon runs: a fallen bot that is still in the air (falling, or thrown down) is not brought back until it has landed, however far below the party it is for the moment; the wait that ends in a pause counts only the time the bot's way back answered nothing, so a stretch of good readings before one failed query no longer makes the run give up on the bot.
 - Dungeon runs: on a sweeping hold's event fight (Zul'Farrak's pyramid) the tank no longer chases a unit past the hold's fight edge (radius + 6 yd): its reach ends that chase and it fights what comes to the spot; on a crew-guard hold any unit within radius + 10 yd is still free, whatever its victim, while a hold without the crew flag has only the radius + 6 yd return edge (zf-stairs-2010: the tank followed a Sandfury 50 yd down the ramp, with the party behind it).
+- Run leader: after a wipe on a stand-pull pull row the party goes back to the row's own stand, never to the row's own point where the pack stands: a full wipe on such a row used to be sent to that point and its landing failed three times, about 33 yd off the stand. When the pack still holds the stand, the return settles on the previous safe point of the way it came, the party walks back there first and only then eats or drinks, and a stand that stays held pauses with the reason and `.bot run resume` as the way on.
+
+- Dungeon runs: on a stand pull against a pack with a keep-out ring (Maraudon's Creeping Sludge) the tank no longer walks out to meet a pack that already stands on the stand: the pack is met in front of the stand only while its nearest ringed unit is more than 11 yards from it, and the tank holds the stand otherwise. A pack that is still out is met as soon as the tank's pull is handed off, before the party's join delay runs out (waiting for the join loses the meeting point, because the join ends once the pack is on the stand). A ringed member steps out only to a point within 10 yards of the stand and never to one nearer to a pack nobody has pulled than its own spot, and keeps its place and takes the aura when there is none: the nearest such point is looked for on every heading around it, not only on the line away from the creature, so a ring whose outward side lies past the stand's bound is left on its other side. The plain step-out of a creature's keep-out aura no longer moves a member of a stand pull out of the ring (another hazard on the same bot, such as a mine or a spinning boss, still does). (Maraudon purple step 171 used to push the party 11+ yards off the stand, let the tank go at 48 % health and run the fight into the next packs, 8 dead).
+- Dungeon runs: on a sweeping hold's event fight (Zul'Farrak's pyramid) the tank no longer chases a unit past the hold's fight edge (radius + 6 yd): its reach ends that chase and it fights what comes to the spot; on a crew-guard hold any unit within radius + 10 yd is still free, whatever its victim, while a hold without the crew flag has only the radius + 6 yd return edge (zf-stairs-2010: the tank followed a Sandfury 50 yd down the ramp, with the party behind it).- Run leader: after a wipe on a stand-pull pull row the party goes back to the row's own stand, never to the row's own point where the pack stands: a full wipe on such a row used to be sent to that point and its landing failed three times, about 33 yd off the stand. When the pack still holds the stand, the return settles on the previous safe point of the way it came, the party walks back there first and only then eats or drinks, and a stand that stays held pauses with the reason and `.bot run resume` as the way on.
+
+- Dungeon runs: the party's tank no longer panic-flees at critical health while it is inside the run's own instance (the plan's map, in the copy of it the run started in). The panicked warrior used to run ~40 yd off the pack and die out of the healer's reach; the tank now stays with the pack and keeps its defensive cooldowns (Last Stand, Shield Wall). Outside that instance — back at the entrance, or in another copy of the map — it flees like before, and so do a healer or damage bot of the run and every bot outside a running run.
+- Dungeon runs: on a stand pull against a pack with a keep-out ring (Maraudon's Creeping Sludge) the tank no longer walks out to meet a pack that already stands on the stand: the pack is met in front of the stand only while its nearest ringed unit is more than 11 yards from it, and the tank holds the stand otherwise. A pack that is still out is met as soon as the tank's pull is handed off, before the party's join delay runs out (waiting for the join loses the meeting point, because the join ends once the pack is on the stand). A ringed member steps out only to a point within 10 yards of the stand and never to one nearer to a pack nobody has pulled than its own spot, and keeps its place and takes the aura when there is none: the nearest such point is looked for on every heading around it, not only on the line away from the creature, so a ring whose outward side lies past the stand's bound is left on its other side, and each heading is tested against the walkable mesh, a floor within 2 yards and the member's sight, so a point it cannot walk to is passed over for the next. The plain step-out of a creature's keep-out aura no longer moves a member of a stand pull out of the ring (another hazard on the same bot, such as a mine or a spinning boss, still does, whichever order the scan lists them in). (Maraudon purple step 171 used to push the party 11+ yards off the stand, let the tank go at 48 % health and run the fight into the next packs, 8 dead).
+- Run leader: after a wipe on a stand-pull pull row the party goes back to the row's own stand, never to the row's own point where the pack stands: a full wipe on such a row used to be sent to that point and its landing failed three times, about 33 yd off the stand. When the pack still holds the stand, the return settles on the previous safe point of the way it came, the party walks back there first and only then eats or drinks, and a stand that stays held pauses with the reason and `.bot run resume` as the way on. Every route point walked back to that stand is read for live hostiles first, and the party rests only once it has reached the retreat point: a bot stopped a few yards short is sent on again instead of counting it reached.
 
 ## v0.2.0-beta (2026-12-02)
 
@@ -586,6 +923,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- In a bot-led dungeon pull, an enemy in the water that the row does not list and that hurts nobody stops counting as a fight after 20 seconds without a hit from the party or damage to the party: the group walks on with the route and the enemy evades when the party is far enough.
 - A guild charter you offer one of your own alt-bots is no longer lost when another player offers that bot a different charter first: the bot keeps each offer on its own, so it still signs yours and refuses the other instead of dropping both.
 - A bot-led dungeon run no longer stalls on a harmless critter: a rat or another one-hp ambient creature that happens to be in combat with the party is never counted as a fight, so a finished pull ends the fight instead of being paused at the fight time limit.
 - A pool bot no longer lets a trainer it walks past start a primary profession outside the pair it is given at level 5: the nearby-service trainer visit keeps to the bot's own two primaries, so a passing skinning or herbalism trainer can no longer use the slot the pair was meant for. A bot nobody owns still learns any profession a trainer offers, as before. The nearby-service, trainer-trip and trainer-visit checks now share that rule, so a bot does not walk to a trainer that will refuse it.
@@ -625,7 +963,6 @@ All notable changes to TortoiseBotsForever are documented here.
 - The dashboard works with the server's shipped settings: with the log folder left empty its files and the dashboard's own log stay in the server's folder instead of the root folder, the optional ssl flag in a database setting no longer becomes part of a database name, a server folder with a space in its name starts the dashboard on Windows, the dashboard runs in the server's own working folder so relative folders stay relative, the busy-port check looks at the address the dashboard actually binds, and the server no longer crashes at exit when it stops early during startup.
 - The dashboard the server starts never takes a port the server opens itself (`WorldServerPort`, `Ra.Port`, `SOAP.Port`, `StatusServer.Port`, read the way the core reads them, so an out-of-range value is reserved where the core really listens), even when `TortoiseBots.Dashboard.HttpPort` names one. Before, a server whose world port was 8095 (the dashboard's default) or one of the nine after it could not start: the dashboard took that port first. The auto-started dashboard now binds exactly the port the server chose (`-http-port-exact`, a new dashboard flag): if that port is taken by then, it exits instead of moving to a higher port.
 - On Windows the server now stops the dashboard it started cleanly: it closes the dashboard's input pipe, the dashboard takes that as a stop request and saves the fights it had queued, and the server ends it only if it is still running after that shutdown. A dashboard program from before this change does not read the request and is ended as before. Linux is unchanged (it sends a stop signal).
-
 
 - A dungeon run resumed after a player pause no longer walks the party back to the entrance when the lead bot was moved off its last spot: the walk back starts from the nearest route point the party had already reached, and from the point before a direct-step hole when the pause moved the lead bot behind one; when the way there is cut by such a hole, or only partly walkable, the plan's own points are replayed from before it. The whole way is still walked from the first move point when the lead bot was brought back there. A revive or summon hold on a bot right after the resume no longer loses the walk the pause interrupted, and a resume that needs no walk back no longer lends the pause's recovery to a later wipe.
 - The offline auction house can now buy as well as sell: with `AiPlayerbot.AhBot.Buyer.Enabled = 1` (off by default) the seller's characters buy players' listings out at a fair price, never above it, never above a vendored item's sell price (trade goods exempt), and never a listing younger than `AiPlayerbot.AhBot.Buyer.MinListingAgeSeconds` (300). Bids wait for a later round, and pool bots' listings are skipped unless `AiPlayerbot.AhBot.Buyer.IncludeBotListings = 1`. `.tb ahbot status` shows `Bought=`, `SkippedBid=`, `SkippedPrice=` and `Spent=`. A buyout is one transaction (the sale's gold and any old bidder's refund) whose bought item is removed once it is confirmed, and it is counted only once the database has it; a listing whose commit did not land comes back unchanged and pays nobody, and a listing is only taken while its poster and any bidder are offline, so no gold can be claimed from a sale that did not happen.

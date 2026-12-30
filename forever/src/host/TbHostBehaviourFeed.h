@@ -5,6 +5,9 @@
 //
 // Unit* is enough for the caller: the checks and the AI call live in the .cpp.
 
+#include <cstdint>
+
+class Player;
 class Unit;
 
 namespace tbhost
@@ -13,9 +16,15 @@ namespace botai
 {
 
 // The last non-self unit that damaged the victim.
-void NoteDamager(Unit* victim, Unit* attacker);
+void NoteDamager(Unit* victim, Unit* attacker, std::uint32_t damage);
+void NotePlayerChaseContact(Unit* attacker, Unit* victim, bool damage = false, bool melee = false);
+void NoteDungeonPullHit(Unit* attacker, Unit* victim, bool ability = false);
+void FilterPlayerLedCharmDamage(Unit* attacker, Unit* victim, std::uint32_t& damage);
 // The killing blow, recorded before the death is handled.
 void NoteKiller(Unit* victim, Unit* killer);
+// Possession hit/cast tracking forwarded to the slice AI when SLICE1 is enabled.
+void NoteCharmedAllySpellCast(Player* attacker, Unit* target, std::uint32_t spellId);
+void NoteCharmedAllyHitOutcome(Unit* victim, Unit* attacker, std::uint32_t spellId);
 
 } // namespace botai
 } // namespace tbhost

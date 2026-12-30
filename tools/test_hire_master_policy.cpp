@@ -10,6 +10,7 @@
     } \
 } while (0)
 
+using TortoiseBots::BoundMasterAllowsAdoption;
 using TortoiseBots::HireAllowsMasterAdoption;
 using TortoiseBots::HireRestoresHirer;
 
@@ -42,6 +43,19 @@ int main()
     CHECK(!HireRestoresHirer(true, false, false, true));
     CHECK(!HireRestoresHirer(false, true, false, true));
     std::cout << "  [PASS] hirer back in world is restored\n";
+
+    // Any bot whose bound master is between maps keeps its binding: no adoption,
+    // hire or not. Otherwise the hire rules decide.
+    CHECK(!BoundMasterAllowsAdoption(true, false, false, false));
+    CHECK(!BoundMasterAllowsAdoption(true, false, false, true));
+    CHECK(!BoundMasterAllowsAdoption(true, true, false, false));
+    CHECK(!BoundMasterAllowsAdoption(true, true, false, true));
+    CHECK(BoundMasterAllowsAdoption(false, false, false, false));
+    CHECK(BoundMasterAllowsAdoption(false, false, false, true));
+    CHECK(!BoundMasterAllowsAdoption(false, true, true, true));
+    CHECK(!BoundMasterAllowsAdoption(false, true, false, false));
+    CHECK(BoundMasterAllowsAdoption(false, true, false, true));
+    std::cout << "  [PASS] bound master between maps keeps any bot\n";
 
     std::cout << "All TortoiseBots hire-master tests passed.\n";
     return 0;

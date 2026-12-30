@@ -82,6 +82,18 @@ class TestGuildOrderRefundWiring(unittest.TestCase):
         reassign = read("forever/src/host/TbHostGuildOrderReassign.cpp")
         self.assertIn("stub.cancelled = true;", reassign)
 
+    def test_repeat_cancel_keeps_unpaid_guild_gold(self):
+        orders = read("forever/src/host/TbHostGuildOrders.cpp")
+        cancel = orders.split("bool CancelBranchRow(", 1)[1].split("if (CancelledChildDeposits(", 1)[0]
+        remove = cancel.index("return DeleteOrderRow(row.botGuidLow);")
+        self.assertRegex(cancel[:remove],
+                         r'if \(row\.guildGoldHeld > 0\)\s*\{\s*outAction = "refund-stub";\s*return true;')
+
+    def test_paid_guild_gold_is_recorded_before_cancel(self):
+        refund = service_text().split("void ApplyHeldGoldRefund(", 1)[1].split("RefundRun PayHeldGold(", 1)[0]
+        self.assertRegex(refund, r"if \(!GiveOrder\(\*row\)\)\s*return;")
+        self.assertLess(refund.index("GiveOrder(*row)"), refund.index("CancelOrder(botGuidLow)"))
+
     def test_compiled_refund_queue_behaviour(self):
         gxx = shutil.which("g++")
         if not gxx:
@@ -111,8 +123,31 @@ class TestGuildOrderRefundWiring(unittest.TestCase):
         # must either preserve the debt in the separate refund ledger or reject.
         self.assertIn("IsOrderReplacement", give_body)
         self.assertIn("existing.guildGoldHeld > 0", give_body)
-        self.assertIn("tortoise_bots_guild_order_refund", give_body)
-        self.assertIn("return false;", give_body)
+        self.assertRegex(give_body, r"if \(!EnsureOrdersLoadedLocked\(s\)\)\s+return false;")
+        self.assertRegex(give_body, r"if \(!existing\.guildId\)\s+return false;")
+        refund = "statements.push_back(RefundCreditSql(record.botGuidLow, carryGuildId, carryGold, now));"
+        self.assertLess(give_body.index("carryGold = existing.guildGoldHeld;"), give_body.index(refund))
+        delete = "statements.push_back(OrderDeleteKeySql(record.botGuidLow, *replacedKey));"
+        upsert = "statements.push_back(OrderUpsertSql(record));"
+        transaction = give_body.index("TbCharStore::Transaction(statements);")
+        for statement in (delete, refund, upsert):
+            self.assertLess(give_body.index(statement), transaction)
+        self.assertLess(transaction, give_body.index("s.refunds[RefundKey(carryRefund->"))
+        credit = orders.split("std::string RefundCreditSql(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("INSERT INTO `tortoise_bots_guild_order_refund`", credit)
+        self.assertIn("`gold_owed` + VALUES(`gold_owed`)", credit)
+
+    def test_replacement_checks_the_refund_before_exposing_it(self):
+        orders = read("forever/src/host/TbHostGuildOrders.cpp")
+        give = orders.split("bool GiveOrderImpl(OrderRecord record)", 1)[1].split("\n}", 1)[0]
+        write = give.index("TbCharStore::Transaction(statements);")
+        self.assertRegex(give[:write], r"if \(carryGold > UINT32_MAX - currentOwed\)\s+return false;")
+        confirm = give[write:give.index("s.refunds[RefundKey(carryRefund->")]
+        self.assertIn("ReadRefundOwed(carryRefund->botGuidLow, carryRefund->guildId)", confirm)
+        self.assertIn("ReadOrderRow(record.botGuidLow, record.createdAt)", confirm)
+        self.assertIn("OrderRowPresence(record.botGuidLow, *replacedKey) != RowPresence::Absent", confirm)
+        self.assertIn("ForgetOrderMemoryLocked(s, record.botGuidLow);", confirm)
+        self.assertRegex(confirm, r"s\.orderRead\.Finish\(false, kOrderAndRefundReads\);\s+return false;")
 
         # Reassign must not copy the target row's held gold onto the moved
         # order (it may only read the row to check the refund ledger first).

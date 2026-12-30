@@ -12,7 +12,10 @@ Run:
   python3 forever/tools/test_guild_order_auction_far_leg_wiring.py --mutate   # must FAIL
 """
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -68,6 +71,14 @@ class TestGuildOrderAuctionFarLeg(unittest.TestCase):
         trip = function_body(orders, "bool TeleportToAuctioneer(")
         self.assertIn("TeleportTo(spawn.mapId, spawn.x, spawn.y, spawn.z, spawn.o)", trip)
 
+    def test_counter_trip_does_not_steal_a_pinned_travel_journey(self):
+        orders = read(ORDERS)
+        trip = function_body(orders, "bool TeleportToAuctioneer(")
+        guard = "HasPinnedTravelTarget(bot)"
+        self.assertIn(guard, trip)
+        self.assertLess(trip.index(guard), trip.index("DropTravelTarget(bot)"))
+        self.assertLess(trip.index(guard), trip.index("bot->TeleportTo("))
+
     def test_market_query_falls_back_to_the_bot_house(self):
         auction = read(AUCTION)
         query = function_body(auction, "std::vector<AhListingView> QueryMarketByItemId(")
@@ -78,6 +89,47 @@ class TestGuildOrderAuctionFarLeg(unittest.TestCase):
         self.assertIn("AuctionHouseSpawnData().push_back", travel)
         self.assertIn("GetAuctionHouseEntry(info.faction, &houseId)", travel)
 
+    def test_pinned_travel_suspends_auction_work_and_visit_clocks(self):
+        orders = read(ORDERS)
+        tick = function_body(orders, "void TickBotOrder(Player* bot)")
+        pin = tick.index("HasPinnedTravelTarget(bot)")
+        self.assertLess(pin, tick.index("AuctionBuy().NoteAuctionLegLeft(botGuidLow);"))
+        self.assertLess(pin, tick.index("DecideOrderStep(in)"))
+        self.assertIn("AuctionBuy().SuspendForPinnedTravel(botGuidLow, true", tick)
+        self.assertIn("AuctionBuy().SuspendForPinnedTravel(botGuidLow, false", tick)
+
+        clock = function_body(orders, "void TickOrderWorkClock(Player* bot, uint32_t elapsedMs)")
+        self.assertIn("HasPinnedTravelTarget(bot)", clock)
+
+        reach = member_body(orders, "static CounterResult ReachCounter(")
+        self.assertIn("HasPinnedTravelTarget(bot)", reach)
+        self.assertIn("DecideAuctionCounter(facts)", reach)
+        self.assertLess(reach.index("DecideAuctionCounter(facts)"), reach.index("TeleportToAuctioneer(bot)"))
+        self.assertLess(reach.index("DecideAuctionCounter(facts)"), reach.index("MovePoint("))
+        self.assertIn("AuctionCounterAction::Suspended", reach)
+        self.assertIn("UpdatePinnedClock(mem.visit, true, nowMs)", reach)
+
+        buy = member_body(orders, "bool StepBuyOnAuction(")
+        self.assertIn("HasPinnedTravelTarget(bot)", buy)
+        self.assertLess(buy.index("HasPinnedTravelTarget(bot)"), buy.index("ReachCounter("))
+        relist = member_body(orders, "bool StepRelistOnAuction(")
+        self.assertIn("HasPinnedTravelTarget(bot)", relist)
+        self.assertLess(relist.index("HasPinnedTravelTarget(bot)"), relist.index("ReachCounter("))
+
+    def test_auction_pin_policy_builds_and_passes(self):
+        gxx = shutil.which("g++")
+        if not gxx:
+            self.skipTest("no g++")
+        with tempfile.TemporaryDirectory(prefix="guild-order-auction-policy-") as tmp:
+            exe = os.path.join(tmp, "test_guild_order_auction_policy")
+            built = subprocess.run(
+                [gxx, "-std=c++17", "-O1", "-Wall", "-Wextra",
+                 os.path.join(ROOT, "tools", "test_guild_order_auction_policy.cpp"), "-o", exe],
+                capture_output=True, text=True, timeout=180)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            ran = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+            self.assertIn("guild order auction policy: all tests passed", ran.stdout)
 
 if __name__ == "__main__":
     if "--mutate" in sys.argv:

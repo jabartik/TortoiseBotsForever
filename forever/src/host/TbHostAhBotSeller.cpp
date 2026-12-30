@@ -1,6 +1,7 @@
 // The offline seller's account and characters (TBF #304, ported from TB runtime/AhBotSellerAccount.cpp, itself
 // ported from mod-ah-bot-plus AuctionHouseBot.cpp@f6858329). World thread only.
 #include "host/TbCoreGlue.h"
+#include "ai/playerbot/policy/world/ForeverRacePairs.h"
 #include "host/TbHostAhBotSeller.h"
 
 
@@ -9,12 +10,14 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/BotNameService.h"
 #include "runtime/policy/ah/AhBotSellerAccountPolicy.h"
+#include "runtime/policy/infra/CharacterCreationPolicy.h"
 
 #include "AccountMgr.h"
 #include "CharacterCache.h"
 #include "DatabaseEnv.h"
 #include "Log.h"
 #include "ObjectMgr.h"
+#include "QueryResult.h"
 #include "SharedDefines.h"
 #include "StringFormat.h"
 #include "host/TbCharStore.h"
@@ -39,7 +42,6 @@ namespace
 constexpr std::uint32_t kRetryMs = 10000;
 constexpr std::uint32_t kCreateGraceMs = 1000;
 constexpr std::uint32_t kPendingCreateTimeoutMs = 60000;
-constexpr std::uint32_t kMailDeleteChunk = 100;
 
 char const* const kCreateTableSql =
     "CREATE TABLE IF NOT EXISTS `tortoise_bots_ahbot_seller` ("
@@ -80,27 +82,6 @@ std::string RandomStamp()
     return stamp;
 }
 
-std::string JoinIds(std::vector<std::uint32_t> const& ids, std::size_t start, std::size_t end)
-{
-    std::string out;
-    for (std::size_t i = start; i < end; ++i)
-    {
-        if (i > start)
-            out += ',';
-        out += std::to_string(ids[i]);
-    }
-    return out;
-}
-
-void DeleteInChunks(char const* statement, std::vector<std::uint32_t> const& ids)
-{
-    for (std::size_t offset = 0; offset < ids.size(); offset += kMailDeleteChunk)
-    {
-        std::size_t const end = std::min(offset + kMailDeleteChunk, ids.size());
-        TbCharStore::Execute(Trinity::StringFormat(fmt::runtime(statement), JoinIds(ids, offset, end)));
-    }
-}
-
 std::vector<std::uint8_t> ClassesForRace(std::uint8_t race)
 {
     static std::uint8_t const kClasses[] = {
@@ -109,7 +90,7 @@ std::vector<std::uint8_t> ClassesForRace(std::uint8_t race)
     };
     std::vector<std::uint8_t> classes;
     for (std::uint8_t cls : kClasses)
-        if (sObjectMgr->GetPlayerInfo(race, cls))
+        if (sObjectMgr->GetPlayerInfo(race, cls) && TortoiseBots::world::IsForeverPair(race, cls))
             classes.push_back(cls);
     return classes;
 }
@@ -173,6 +154,8 @@ void Seller::MarkStale()
     m_guids.clear();
     m_creatingAlliance.clear();
     m_creatingHorde.clear();
+    m_refreshRead.reset();
+    m_characterRows.reset();
     m_forceRefresh = true;
     m_refreshMs = 0;
 }
@@ -209,6 +192,8 @@ bool Seller::CreateCharacter(bool alliance, std::string& name)
     }
 
     std::string const error = TortoiseBots::BotMgr::Instance().CreateCharacter(m_accountId, name, race, cls, gender);
+    if (error == TortoiseBots::creation::kStopping)
+        return false;
     if (!error.empty())
     {
         LogOnce("create-failed", Trinity::StringFormat(
@@ -222,50 +207,53 @@ bool Seller::CreateCharacter(bool alliance, std::string& name)
     return true;
 }
 
-bool Seller::RefreshCharacters()
+std::optional<bool> Seller::RefreshCharacters()
 {
-    EnsureRegistry();
+    if (!m_refreshRead)
+    {
+        std::string const account = std::to_string(m_accountId);
+        std::string sql = "SELECT 0 AS `recorded`, c.`guid`, c.`race`, c.`name` FROM (SELECT 1) AS `ready` "
+            "LEFT JOIN `characters` c ON c.`account` = " + account + " AND c.`deleteDate` IS NULL";
+        if (m_registry)
+            sql += " UNION ALL SELECT 1, `guid`, 0, '' FROM `tortoise_bots_ahbot_seller` "
+                "WHERE `account_id` = " + account;
+        sql += " ORDER BY `recorded`, `guid`";
+        m_refreshRead.emplace(TbCharStore::QueryAsync(sql));
+        m_refreshRead->WithCallback([this](QueryResult rows) { m_characterRows = std::move(rows); });
+        return std::nullopt;
+    }
+    if (!m_refreshRead->InvokeIfReady())
+        return std::nullopt;
 
-    auto countResult = TbCharStore::Query(Trinity::StringFormat(
-        "SELECT COUNT(*) FROM `characters` WHERE `account` = {} AND `deleteDate` IS NULL", m_accountId));
-    if (!countResult)
+    m_refreshRead.reset();
+    QueryResult const rows = std::move(m_characterRows);
+    if (!rows)
     {
         LogOnce("char-read", "the characters database did not answer for the seller account; the seller retries");
-        m_retryMs = kRetryMs;
         return false;
     }
-    std::uint32_t const liveCount = countResult->Fetch()[0].GetUInt32();
 
     std::vector<std::uint32_t> liveAlliance;
     std::vector<std::uint32_t> liveHorde;
     std::unordered_map<std::string, std::uint32_t> liveByName;
-    if (liveCount > 0)
+    std::vector<std::uint32_t> recorded;
+    do
     {
-        auto rows = TbCharStore::Query(Trinity::StringFormat(
-            "SELECT `guid`, `race`, `name` FROM `characters` WHERE `account` = {} AND `deleteDate` IS NULL ORDER BY `guid`",
-            m_accountId));
-        if (!rows)
+        Field* fields = rows->Fetch();
+        if (fields[1].IsNull())
+            continue;
+        std::uint32_t const guid = fields[1].GetUInt32();
+        if (fields[0].GetUInt8())
         {
-            LogOnce("char-read", "the characters database did not answer for the seller account; the seller retries");
-            m_retryMs = kRetryMs;
-            return false;
+            recorded.push_back(guid);
+            continue;
         }
-        do
-        {
-            Field* fields = rows->Fetch();
-            std::uint32_t const guid = fields[0].GetUInt32();
-            std::uint8_t const race = fields[1].GetUInt8();
-            std::string const name = fields[2].GetString();
-            ai::SellerFaction faction{};
-            if (!guid || !ai::FactionForSellerRace(race, faction))
-                continue;
-            if (faction == ai::SellerFaction::Alliance)
-                liveAlliance.push_back(guid);
-            else
-                liveHorde.push_back(guid);
-            liveByName[name] = guid;
-        } while (rows->NextRow());
-    }
+        ai::SellerFaction faction{};
+        if (!guid || !ai::FactionForSellerRace(fields[2].GetUInt8(), faction))
+            continue;
+        (faction == ai::SellerFaction::Alliance ? liveAlliance : liveHorde).push_back(guid);
+        liveByName[fields[3].GetString()] = guid;
+    } while (rows->NextRow());
 
     // A creation whose row has landed is no longer pending.
     {
@@ -292,42 +280,26 @@ bool Seller::RefreshCharacters()
 
     if (m_registry)
     {
-        // Rows of this account that name a live character are kept; a row whose character is gone (or moved) is
-        // removed, and its listings go with `retired`.
-        std::vector<std::uint32_t> recorded;
-        if (auto rows = TbCharStore::Query(Trinity::StringFormat(
-                "SELECT `guid` FROM `tortoise_bots_ahbot_seller` WHERE `account_id` = {}", m_accountId)))
-        {
-            do
-                recorded.push_back(rows->Fetch()[0].GetUInt32());
-            while (rows->NextRow());
-        }
-
         std::unordered_set<std::uint32_t> liveSet(liveAlliance.begin(), liveAlliance.end());
         liveSet.insert(liveHorde.begin(), liveHorde.end());
-
-        std::vector<std::uint32_t> stale;
-        for (std::uint32_t const guid : recorded)
-        {
+        for (std::uint32_t guid : recorded)
             if (liveSet.count(guid) == 0)
-            {
-                stale.push_back(guid);
-                m_retired.push_back(guid);
-            }
-        }
-        if (!stale.empty())
-            DeleteInChunks("DELETE FROM `tortoise_bots_ahbot_seller` WHERE `guid` IN ({})", stale);
+                m_retired.insert(guid);
 
-        for (std::size_t i = 0; i < liveAlliance.size(); ++i)
-            TbCharStore::Execute(Trinity::StringFormat(
-                "INSERT INTO `tortoise_bots_ahbot_seller` (`guid`, `account_id`, `faction`) VALUES ({}, {}, 'alliance') "
-                "ON DUPLICATE KEY UPDATE `account_id` = VALUES(`account_id`), `faction` = VALUES(`faction`)",
-                liveAlliance[i], m_accountId));
-        for (std::size_t i = 0; i < liveHorde.size(); ++i)
-            TbCharStore::Execute(Trinity::StringFormat(
-                "INSERT INTO `tortoise_bots_ahbot_seller` (`guid`, `account_id`, `faction`) VALUES ({}, {}, 'horde') "
-                "ON DUPLICATE KEY UPDATE `account_id` = VALUES(`account_id`), `faction` = VALUES(`faction`)",
-                liveHorde[i], m_accountId));
+        if (!liveSet.empty())
+        {
+            std::string sql = "INSERT INTO `tortoise_bots_ahbot_seller` (`guid`, `account_id`, `faction`) VALUES ";
+            auto append = [&](std::vector<std::uint32_t> const& guids, char const* faction)
+            {
+                for (std::uint32_t guid : guids)
+                    sql += "(" + std::to_string(guid) + ", " + std::to_string(m_accountId) + ", '" + faction + "'),";
+            };
+            append(liveAlliance, "alliance");
+            append(liveHorde, "horde");
+            sql.pop_back();
+            sql += " ON DUPLICATE KEY UPDATE `account_id` = VALUES(`account_id`), `faction` = VALUES(`faction`)";
+            TbCharStore::ExecuteAsync(sql);
+        }
     }
 
     bool const changed = liveAlliance != m_alliance || liveHorde != m_horde;
@@ -343,8 +315,22 @@ bool Seller::RefreshCharacters()
     return true;
 }
 
+void Seller::Prepare()
+{
+    EnsureRegistry();
+    if (m_accountId == 0 &&
+        ai::IsValidSellerAccountName(sPlayerbotAIConfig.ahBotAccountName, sPlayerbotAIConfig.randomBotAccountPrefix))
+    {
+        EnsureAccount();
+        m_forceRefresh = true;
+    }
+}
+
 void Seller::Update(std::uint32_t diff)
 {
+    if (TortoiseBots::BotMgr::Instance().CharacterCreationRefusal())
+        return;
+
     m_nowMs += diff;
     if (m_retryMs > 0)
     {
@@ -377,16 +363,10 @@ void Seller::Update(std::uint32_t diff)
     }
 
     std::uint32_t const target = std::max<std::uint32_t>(1, sPlayerbotAIConfig.ahBotSellersPerFaction);
-    if (m_forceRefresh)
-    {
-        m_forceRefresh = false;
-        if (!RefreshCharacters())
-            return;
-    }
     auto const needAlliance = [&] { return m_alliance.size() + m_creatingAlliance.size() < target; };
     auto const needHorde = [&] { return m_horde.size() + m_creatingHorde.size() < target; };
 
-    if ((needAlliance() || needHorde()) && m_refreshMs == 0)
+    if (!m_forceRefresh && !m_refreshRead && (needAlliance() || needHorde()) && m_refreshMs == 0)
     {
         bool const alliance = needAlliance();
         std::string name;
@@ -396,14 +376,18 @@ void Seller::Update(std::uint32_t diff)
         return;
     }
 
-    if (m_refreshMs > diff)
+    if (!m_forceRefresh && m_refreshMs > diff)
     {
         m_refreshMs -= diff;
         return;
     }
     m_refreshMs = 0;
 
-    if (!RefreshCharacters())
+    auto const refreshed = RefreshCharacters();
+    if (!refreshed)
+        return;
+    m_forceRefresh = false;
+    if (!*refreshed)
     {
         m_refreshMs = kRetryMs;
         return;
@@ -459,68 +443,9 @@ ObjectGuid Seller::PickGuid(std::uint32_t houseId) const
     return ObjectGuid::Create<HighGuid::Player>((*pool)[urand(0, std::uint32_t(pool->size() - 1))]);
 }
 
-std::uint32_t Seller::PurgeMail(std::uint32_t maxMails)
+std::unordered_set<std::uint32_t> Seller::TakeRetired()
 {
-    if (maxMails == 0)
-        return 0;
-    std::vector<std::uint32_t> const sellers = Guids();
-    if (sellers.empty())
-        return 0;
-
-    std::string const receivers = JoinIds(sellers, 0, sellers.size());
-    if (!m_registry)
-        EnsureRegistry();
-
-    auto mails = TbCharStore::Query(Trinity::StringFormat(
-        "SELECT `id`, `has_items` FROM `mail` WHERE `receiver` IN ({}) LIMIT {}", receivers, maxMails));
-    if (!mails)
-        return 0;
-
-    std::vector<std::uint32_t> mailIds;
-    std::vector<std::uint32_t> withItems;
-    do
-    {
-        Field* fields = mails->Fetch();
-        std::uint32_t const mailId = fields[0].GetUInt32();
-        if (!mailId)
-            continue;
-        mailIds.push_back(mailId);
-        if (fields[1].GetUInt8() != 0)
-            withItems.push_back(mailId);
-    } while (mails->NextRow());
-
-    if (mailIds.empty())
-        return 0;
-
-    if (!withItems.empty())
-    {
-        std::vector<std::uint32_t> itemGuids;
-        for (std::size_t offset = 0; offset < withItems.size(); offset += kMailDeleteChunk)
-        {
-            std::size_t const end = std::min(offset + kMailDeleteChunk, withItems.size());
-            if (auto items = TbCharStore::Query(Trinity::StringFormat(
-                    "SELECT `item_guid` FROM `mail_items` WHERE `mail_id` IN ({})", JoinIds(withItems, offset, end))))
-            {
-                do
-                {
-                    std::uint32_t const itemGuid = items->Fetch()[0].GetUInt32();
-                    if (itemGuid)
-                        itemGuids.push_back(itemGuid);
-                } while (items->NextRow());
-            }
-        }
-        if (!itemGuids.empty())
-            DeleteInChunks("DELETE FROM `item_instance` WHERE `guid` IN ({})", itemGuids);
-        DeleteInChunks("DELETE FROM `mail_items` WHERE `mail_id` IN ({})", withItems);
-    }
-
-    DeleteInChunks("DELETE FROM `mail` WHERE `id` IN ({})", mailIds);
-    return std::uint32_t(mailIds.size());
-}
-
-std::vector<std::uint32_t> Seller::TakeRetired()
-{
-    std::vector<std::uint32_t> out;
+    std::unordered_set<std::uint32_t> out;
     out.swap(m_retired);
     return out;
 }

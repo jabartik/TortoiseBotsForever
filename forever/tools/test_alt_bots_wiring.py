@@ -111,9 +111,26 @@ class StartRules(unittest.TestCase):
         out = body(ALT, "void OnOwnerLogout(Player* owner)")
         self.assertIn("awayBaseline = SnapshotAway", out)
         self.assertIn("altBotsLogoutWithOwner", out)
-        self.assertIn("BotMgr::Instance().Logout(", out)
         self.assertIn("FormatAltBotAwayLine(", ALT)
         self.assertIn("AltBotEnd::PlayerLogin", ALT)
+
+    def test_autonomous_alts_stay_online_with_logout_setting_off(self):
+        logout = body(MGR, "void BotMgr::OnPlayerLogout(Player* player)")
+        added_alt = re.search(r"auto const autonomous = .*?if \(guid == leaving", logout, re.S)
+        self.assertIsNotNone(added_alt)
+        self.assertIn("return tbhost::altbots::IsAutonomous(id);", added_alt.group())
+        self.assertRegex(added_alt.group(), r"bool const addedAlt = player::LeavesWithAdder\([^;]*, autonomous\);")
+        rule = (ROOT / "forever/src/host/player/TbAddedAltPure.h").read_text()
+        self.assertIn("&& !autonomous();", rule)
+        out = body(ALT, "void OnOwnerLogout(Player* owner)")
+        self.assertRegex(out, r"if \(!sPlayerbotAIConfig.altBotsLogoutWithOwner\)\s+return;")
+        self.assertLess(out.index("awayBaseline = SnapshotAway"), out.index("altBotsLogoutWithOwner"))
+
+    def test_autonomous_own_alts_leave_with_logout_setting_on(self):
+        out = body(ALT, "void OnOwnerLogout(Player* owner)")
+        self.assertRegex(out, r"if \(kv.second.ownerBnet != ownerBnet\)\s+continue;")
+        self.assertRegex(out, r"if \(!sPlayerbotAIConfig.altBotsLogoutWithOwner\)\s+return;\s+for")
+        self.assertRegex(out, r"if \(master.IsEmpty\(\) \|\| manager.IsBot\(master\)\)\s+manager.Logout\(guid,")
 
     def test_player_commands(self):
         self.assertIn('if (verb == "alts")', PLAYER)
@@ -195,6 +212,26 @@ class Config(unittest.TestCase):
     def test_the_info_window_shows_the_switch(self):
         self.assertIn("tbhost::altbots::FeatureLines()", read("forever/src/host/TbAddonInfo.cpp"))
         self.assertIn('FeatureLine("alt-bots"', ALT)
+
+
+class PlayerAnswers(unittest.TestCase):
+    def test_a_player_is_told_no_tb_command(self):
+        cmd = read("forever/src/host/player/TbPlayerCmd.cpp")
+        # every call says whether the bot is a hire: a hire is never told to log out (that deletes it)
+        hired = "HireLifecycle::Instance().IsHired(%s)"
+        for verb, name, guid in (('"add", "takeback-refused"', "entry->Name", "guid"),
+                                 ('"add", "login-refused"', "entry->Name", "guid"),
+                                 ('"invite", "refused"', "bot->GetName()", "bot->GetGUID()")):
+            self.assertIn("Refuse(player, %s, caller.gm ? error : playercmd::PlayerJoinWords(error, %s, %s));"
+                          % (verb, name, hired % guid), cmd)
+        self.assertEqual(cmd.count("text = playercmd::PlayerJoinWords(text, bot->GetName(), %s);" % (hired % "bot->GetGUID()")), 2)
+        self.assertIn("PlayerUngroupWords(", read("forever/src/host/player/TbPlayerCmdRun.cpp"))
+        # the phrases the rewrite looks for are the ones BotMgr writes
+        mgr = read("forever/src/TbBotMgr.cpp")
+        for phrase in ("the bot is already in another party (use .tb ungroup first)", " (.tb login <bot> <master> joins a raid)",
+                       ": .tb login <bot> <master> makes a raid", " (.tb group or .tb party add to a raid)",
+                       ": .tb group or .tb party make it a raid"):
+            self.assertIn(phrase, mgr)
 
 
 class Header(unittest.TestCase):

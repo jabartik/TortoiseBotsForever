@@ -426,9 +426,19 @@ std::string ChatHelper::formatGameobject(const GameObject* go)
 
 std::string ChatHelper::formatWorldobject(const WorldObject* wo)
 {
+    if (!wo)
+        return "";
     std::ostringstream out;
     int loc_idx = sPlayerbotTextMgr.GetLocalePriority();
-    std::string name = (wo->IsGameObject() ? ((GameObject*)wo)->GetGOInfo()->name : wo->GetName());
+    std::string name;
+    if (wo->IsGameObject())
+    {
+        GameObjectTemplate const* info = ((GameObject*)wo)->GetGOInfo();
+        if (info)
+            name = info->name;
+    }
+    else
+        name = wo->GetName();
     if (name.empty()) name = "unknown:" + std::to_string(wo->GetEntry());
     if (loc_idx >= 0 && wo->IsGameObject())
     {
@@ -1109,8 +1119,8 @@ std::string ChatHelper::formatWorldPosition(const WorldPosition& pos, const Worl
     {
         out << pos.getX() << "," << pos.getY() << "," << pos.getZ();
 
-        if (pos.GetMap(pos.GetFirstInstanceId()))
-            out << " in " << pos.GetMap(pos.GetFirstInstanceId())->GetMapName();
+        if (Map* map = pos.GetMap(pos.GetFirstInstanceId()))
+            out << " in " << map->GetMapName();
         else
             out << " map:" << pos.GetMapId();
     }

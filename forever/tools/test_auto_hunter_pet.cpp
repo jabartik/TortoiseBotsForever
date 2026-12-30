@@ -88,6 +88,15 @@ int main()
         CHECK("teleporting far", A::Decide(in) == A::Verdict::SkipNotInWorld);
     }
 
+    // Lone Wolf keeps the hunter petless and never gets a starter pet; pet-control spells still teach.
+    {
+        A::Input in = EligibleHunter();
+        in.loneWolfKeepsPetAway = true;
+        CHECK("lone wolf skips grant", A::Decide(in) == A::Verdict::SkipLoneWolf);
+        auto const missing = A::MissingPetControlSpells(in, [](uint32_t) { return false; });
+        CHECK("lone wolf still teaches pet-control spells", missing.size() == 6);
+    }
+
     // Never replace a live pet (e.g. hired hunter or already-seeded pool hunter).
     {
         A::Input in = EligibleHunter();

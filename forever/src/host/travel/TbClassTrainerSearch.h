@@ -26,8 +26,11 @@ ai::PartitionedTravelList ClassTrainerSearch(ai::WorldPosition const& center, ai
 // Null means the normal chooser accepts the point; otherwise its rejection reason.
 // World-thread reads of the bot's memory and route gates, shared with the need probe.
 // routeCacheOnly (the need probe): read the route verdict from the cache only; none cached returns kTrainerRouteCold.
+// routeDeferred (the sliced pick): a route not cached yet goes to the travel path workers; *routeDeferred is then set and
+// the answer is null, and the caller asks again on a later visit.
 char const* ClassTrainerPointRejection(PlayerbotAI* ai, Player* bot,
-    ai::TravelDestination* destination, ai::WorldPosition* position, bool routeCacheOnly = false);
+    ai::TravelDestination* destination, ai::WorldPosition* position, bool routeCacheOnly = false,
+    bool* routeDeferred = nullptr);
 
 } // namespace travel
 } // namespace tbhost

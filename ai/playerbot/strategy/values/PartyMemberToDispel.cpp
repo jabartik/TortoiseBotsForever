@@ -5,6 +5,7 @@
 
 #include "playerbot/policy/heal/DispelTargetPolicy.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/BossTacticsFiveManPolicy.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"
@@ -143,7 +144,8 @@ Unit* PartyMemberToDispel::Calculate()
     // The fight's dispel_priority rows: read only under the key, on a map that has one, and with the strategy on, so a
     // fight without a row keeps the plain predicate (no ranking, no early-return change).
     ActiveBossRows dispelRows;
-    if (sPlayerbotAIConfig.dungeonRunAuraTactics && GetBossTactics().HasDispelMap(bot->GetMapId()) &&
+    if (AuraTacticsOnMap(bot->GetMapId(), sPlayerbotAIConfig.dungeonRunAuraTactics, sPlayerbotAIConfig.dungeonRunRaidAuraTactics) &&
+        GetBossTactics().HasDispelMap(bot->GetMapId()) &&
         ai->HasStrategy("boss tactics", BotState::BOT_STATE_COMBAT))
     {
         const BossTacticsFight fight = ScanBossTactics(ai, bot);

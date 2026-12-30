@@ -37,6 +37,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace ai
 {
@@ -283,6 +284,16 @@ inline std::unordered_map<uint32_t, AhBotAdvancedGroup> DefaultVanillaAdvancedGr
     });
 
     return m;
+}
+
+// Every item id the default advanced-group map prices, one entry per id (the boot id check resolves them
+// through the item store).
+inline std::vector<uint32_t> DefaultVanillaAdvancedGroupItemIds()
+{
+    std::vector<uint32_t> ids;
+    for (auto const& row : DefaultVanillaAdvancedGroupMap())
+        ids.push_back(row.first);
+    return ids;
 }
 
 inline AhBotPricingConfig MakeDefaultVanillaPricingConfig()

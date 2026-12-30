@@ -24,8 +24,8 @@ int g_fail = 0;
 constexpr uint8_t kArmor = 4;
 constexpr uint8_t kCloth = 1, kLeather = 2, kMail = 3, kPlate = 4, kShield = 6;
 constexpr uint8_t kChest = 5, kMainHand = 15, kOffhand = 16;
-constexpr uint8_t kInvShield = 14, kInvHoldable = 23, kInvOneHand = 13, kInvTwoHand = 17;
-constexpr uint8_t kWeapon = 2, kSword = 7;
+constexpr uint8_t kInvShield = 14, kInvHoldable = 23, kInvOneHand = 13, kInvTwoHand = 17, kInvOffhand = 22;
+constexpr uint8_t kWeapon = 2, kSword = 7, kFist = 13, kDagger = 15;
 
 g::Candidate Make(uint32_t id, uint8_t quality, uint16_t ilvl, uint8_t required, uint8_t invType,
                   uint8_t itemClass, uint8_t subClass, int32_t score = 0)
@@ -42,11 +42,13 @@ g::Candidate Make(uint32_t id, uint8_t quality, uint16_t ilvl, uint8_t required,
     return c;
 }
 
-g::Context Slot(uint8_t playerClass, g::Role role, uint32_t level, uint8_t slot, bool dual = false, bool twoHand = false)
+g::Context Slot(uint8_t playerClass, g::Role role, uint32_t level, uint8_t slot, bool dual = false, bool twoHand = false,
+                int specTab = -1)
 {
     g::Context c;
     c.playerClass = playerClass;
     c.role = role;
+    c.specTab = specTab;
     c.level = level;
     c.slot = slot;
     c.canDualWield = dual;
@@ -157,6 +159,134 @@ void TestWeaponChoice()
             Make(1101, g::kQualityRare, 40, 38, kInvOneHand, kWeapon, kSword),
         };
         CHECK(g::ChooseBest(pool, Slot(1, g::Role::Melee, 38, kMainHand)) == 1101);
+    }
+}
+
+void TestFuryWeaponChoice()
+{
+    g::Candidate slow = Make(1200, g::kQualityRare, 60, 55, kInvOneHand, kWeapon, kSword, 50);
+    g::Candidate fast = Make(1201, g::kQualityRare, 60, 55, kInvOneHand, kWeapon, kSword, 100);
+    slow.mainHandDelay = 2600;
+    fast.mainHandDelay = 1500;
+    g::Candidate const twoHander = Make(1202, g::kQualityRare, 60, 55, kInvTwoHand, kWeapon, 8, 200);
+    g::Candidate const shield = Make(1203, g::kQualityRare, 60, 55, kInvShield, kArmor, kShield, 300);
+    g::Context const main = Slot(1, g::Role::Melee, 60, kMainHand, true, true, 1);
+    g::Context const off = Slot(1, g::Role::Melee, 60, kOffhand, true, false, 1);
+
+    CHECK(g::PrefersSlowMainHand(main));
+    CHECK(!g::PrefersSlowMainHand(off));
+    CHECK(g::ChooseBest({fast, slow, twoHander}, main) == fast.itemId);
+    CHECK(g::Replaces(fast, slow));
+    CHECK(!g::Replaces(slow, fast));
+    CHECK(g::ChooseBest({fast, slow}, main, &fast) == 0);
+
+    slow.score = 94;
+    CHECK(g::ChooseBest({slow, fast}, main) == fast.itemId);
+    CHECK(!g::Replaces(slow, fast));
+    slow.score = 95;
+    CHECK(g::ChooseBest({fast, slow}, main) == slow.itemId);
+    CHECK(g::Replaces(slow, fast));
+    CHECK(!g::Replaces(fast, slow));
+
+    g::Candidate slower = slow;
+    slower.itemId = 1204;
+    slower.score = 92;
+    slower.mainHandDelay = 2800;
+    std::vector<g::Candidate> attempts{slower, fast, slow};
+    g::OrderCandidates(attempts);
+    CHECK(attempts[0].itemId == slow.itemId);
+    CHECK(attempts[1].itemId == fast.itemId);
+    CHECK(attempts[2].itemId == slower.itemId);
+    CHECK(g::GrantableAttempts(attempts, &slow).empty());
+    CHECK(g::ChooseBest(attempts, main, &slow) == 0);
+    attempts[1].canGrant = false;
+    CHECK(g::GrantableAttempts(attempts, &slow).empty());
+    CHECK(g::ChooseBest({attempts[1]}, main) == 0);
+
+    g::Candidate green = slow;
+    green.itemId = 1205;
+    green.quality = g::kQualityUncommon;
+    green.score = 200;
+    CHECK(g::ChooseBest({green, fast}, main) == fast.itemId);
+    CHECK(g::Replaces(green, fast));
+
+    CHECK(!g::Eligible(shield, off, true));
+    CHECK(ai::WornWeaponBlocksSpec(1, "fury", kMainHand, kInvTwoHand, kWeapon, 8, true));
+    CHECK(ai::WornWeaponBlocksSpec(1, "fury", kOffhand, kInvShield, kArmor, kShield, true));
+    CHECK(!ai::WornWeaponBlocksSpec(1, "fury", kMainHand, kInvTwoHand, kWeapon, 8, false));
+    CHECK(!ai::WarriorHandUpgradeFits("fury", kOffhand, kInvShield, kArmor, true, false));
+    CHECK(ai::WarriorHandUpgradeFits("fury", kOffhand, kInvOneHand, kWeapon, true, false));
+}
+
+void TestFuryWornPair()
+{
+    g::Context const main = Slot(1, g::Role::Melee, 35, kMainHand, true, false, 1);
+    g::Context const off = Slot(1, g::Role::Melee, 35, kOffhand, true, false, 1);
+    g::Candidate green = Make(1210, g::kQualityUncommon, 34, 34, kInvOneHand, kWeapon, kSword, 100);
+    g::Candidate blue = Make(1211, g::kQualityRare, 24, 24, kInvOneHand, kWeapon, kSword, 60);
+    green.mainHandDelay = 1500;
+    blue.mainHandDelay = 2600;
+    CHECK(g::GrantableAttempts({blue, green}, &green).empty());
+
+    blue.score = 99;
+    CHECK(!g::Replaces(blue, green));
+    CHECK(g::Replaces(green, blue));
+
+    g::Candidate epic = green;
+    epic.itemId = 1212;
+    epic.quality = 4;
+    epic.score = 99;
+    auto const mainAttempts = g::GrantableAttempts({blue, green}, &epic);
+    CHECK(mainAttempts.size() == 1);
+    if (mainAttempts.empty())
+        return;
+    g::Candidate const& firstMain = mainAttempts.front();
+    CHECK(firstMain.itemId == green.itemId);
+
+    g::Candidate const offhand = Make(1213, g::kQualityRare, 34, 34, kInvOffhand, kWeapon, kSword, 110);
+    std::vector<g::Candidate> offPool{blue, offhand};
+    offPool.front().mainHandDelay = 0;
+    g::OrderCandidates(offPool);
+    auto const offAttempts = g::GrantableAttempts(offPool, nullptr);
+    CHECK(!offAttempts.empty());
+    if (offAttempts.empty())
+        return;
+    g::Candidate const& firstOff = offAttempts.front();
+    CHECK(firstOff.itemId == offhand.itemId);
+
+    CHECK(g::ChooseBest({blue, green}, main, &firstMain) == 0);
+    CHECK(g::ChooseBest(offPool, off, &firstOff) == 0);
+}
+
+void TestArmsKeepsTwoHander()
+{
+    g::Candidate const twoHander = Make(1202, g::kQualityRare, 60, 55, kInvTwoHand, kWeapon, 8, 10);
+    g::Candidate const oneHander = Make(1200, g::kQualityRare, 60, 55, kInvOneHand, kWeapon, kSword, 100);
+    g::Context const arms = Slot(1, g::Role::Melee, 60, kMainHand, true, true, 0);
+    CHECK(g::ChooseBest({oneHander, twoHander}, arms, &twoHander) == 0);
+    CHECK(!ai::WarriorHandUpgradeFits("arms", kMainHand, kInvOneHand, kWeapon, true, true));
+}
+
+// Assassination and Subtlety need a dagger in each hand (Mutilate, Backstab, Ambush); a higher-scoring fist or sword is not a candidate
+// for them. Combat keeps the one-handers its proficiency allows.
+void TestRogueDaggerSpecs()
+{
+    for (int tab : { 0, 2 })
+    {
+        std::vector<g::Candidate> pool = {
+            Make(1700, g::kQualityRare, 60, 55, kInvOneHand, kWeapon, kFist, 500),
+            Make(1701, g::kQualityRare, 60, 55, kInvOneHand, kWeapon, kDagger, 100),
+        };
+        CHECK(g::ChooseBest(pool, Slot(4, g::Role::Melee, 60, kMainHand, true, false, tab)) == 1701);
+        CHECK(g::ChooseBest(pool, Slot(4, g::Role::Melee, 60, kOffhand, true, false, tab)) == 1701);
+    }
+    {
+        std::vector<g::Candidate> pool = {
+            Make(1702, g::kQualityRare, 60, 55, kInvOneHand, kWeapon, kFist, 500),
+            Make(1703, g::kQualityRare, 60, 55, kInvOneHand, kWeapon, kDagger, 100),
+        };
+        CHECK(g::ChooseBest(pool, Slot(4, g::Role::Melee, 60, kMainHand, true, false, 1)) == 1702);
+        CHECK(g::ChooseBest(pool, Slot(4, g::Role::Melee, 60, kOffhand, true, false, 1)) == 1702);
     }
 }
 
@@ -388,7 +518,39 @@ void TestWords()
     CHECK(g::SpecForRole(5, g::Role::Caster) == "shadow");
     CHECK(g::SpecForRole(11, g::Role::Tank) == "feraltank");
     CHECK(g::SpecForRole(7, g::Role::Tank) == "shamantank");
+    CHECK(g::SpecForRole(4, g::Role::Melee) == "combat");          // no talents: the class reading
+    CHECK(g::SpecForRole(4, g::Role::Melee, 0) == "assas");
+    CHECK(g::SpecForRole(4, g::Role::Melee, 1) == "combat");
+    CHECK(g::SpecForRole(4, g::Role::Melee, 2) == "subtle");
     CHECK(std::string(g::RoleName(g::Role::Healer)) == "healer");
+}
+
+// The spec a gearup judges by is the one the bot is being given: a `.tb spec` order still waiting in the queue beats the talents.
+void TestQueuedSpecTab()
+{
+    CHECK(g::GearupSpecTab(0, 1) == 0);    // queued Assassination over the combat tree it still has
+    CHECK(g::GearupSpecTab(2, -1) == 2);   // and with no talents at all
+    CHECK(g::GearupSpecTab(-1, 1) == 1);   // nothing queued
+    CHECK(g::GearupSpecTab(-1, -1) == -1);
+}
+
+// The second look after a spec: three tries out of a fight, then nothing until the level or the hands change.
+void TestRejudgeTries()
+{
+    CHECK(g::RejudgeMayTry(0, false));
+    CHECK(g::RejudgeMayTry(2, false));
+    CHECK(!g::RejudgeMayTry(3, false));
+    CHECK(g::RejudgeMayTry(3, true));
+}
+
+// A worn weapon of the wrong kind for the spec never keeps its slot against a lower-scored piece of the right kind.
+void TestWrongKindGivesWay()
+{
+    std::vector<g::Candidate> pool = { Make(1700, g::kQualityRare, 63, 58, 13, kWeapon, 15, 100) };
+    g::Candidate const fist = Make(22317, g::kQualityRare, 63, 58, 13, kWeapon, 13, 900);
+    CHECK(g::GrantableAttempts(pool, &fist).empty());
+    CHECK(g::GrantableAttempts(pool, &fist, false).empty());
+    CHECK(g::GrantableAttempts(pool, &fist, true).size() == 1);
 }
 
 // `.tb gearup ... replace` destroys the piece its swap put in the bags, on a test or run bot only, and only when the character's account is a
@@ -764,6 +926,10 @@ int main()
     TestRoleWeights();
     TestQualityAndDeterminism();
     TestWeaponChoice();
+    TestFuryWeaponChoice();
+    TestFuryWornPair();
+    TestArmsKeepsTwoHander();
+    TestRogueDaggerSpecs();
     TestOffhandRoom();
     TestSlotReservation();
     TestPairedSlots();
@@ -777,6 +943,9 @@ int main()
     TestLevelCap();
     TestWords();
     TestReplacedPieceDestroy();
+    TestQueuedSpecTab();
+    TestWrongKindGivesWay();
+    TestRejudgeTries();
     TestRoleWordsPerClass();
     TestRoleFromTalents();
     TestAgilityAndRangedWeights();

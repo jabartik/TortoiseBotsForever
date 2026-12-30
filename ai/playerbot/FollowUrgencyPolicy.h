@@ -11,16 +11,18 @@
 // server.
 
 #include <cmath>
+#include "FollowDeadZonePolicy.h"
 
 namespace ai
 {
     // Distance past which a bot must be moving to its master instead of
-    // doing downtime. Mirrors the follow trigger's own dead zone: the
-    // "update follow" trigger fires past 5 yd from the master, and past the
-    // follow leash (free-move range) the "out of free move range" row runs
-    // at ACTION_NORMAL. Below both, the bot is in place and may buff/drink.
+    // doing downtime. Mirrors the shared follow dead zone: the
+    // "update follow" trigger fires past kFollowDeadZoneYd from the master,
+    // and past the follow leash (free-move range) the "out of free move range"
+    // row runs at ACTION_NORMAL. Below both, the bot is in place and may
+    // buff/drink.
     inline bool FollowOverridesDowntime(float botToMasterYd, float followRangeYd,
-        float stationDeadZoneYd = 5.0f)
+        float stationDeadZoneYd = kFollowDeadZoneYd)
     {
         if (!std::isfinite(botToMasterYd) || !std::isfinite(followRangeYd) ||
             !std::isfinite(stationDeadZoneYd))
@@ -31,6 +33,17 @@ namespace ai
         float const dead = stationDeadZoneYd > 0.0f ? stationDeadZoneYd : 0.0f;
         float const limit = range > dead ? range : dead;
         return botToMasterYd > limit;
+    }
+
+    // While the master moves, a bot may start eating or drinking within
+    // EatDrinkMaxDistance of the master. Farther than that it follows first.
+    // Both the in-place band (inside EatDrinkMinDistance + the group's follow
+    // distance) and the band between that and the maximum are allowed.
+    inline bool EatDrinkAllowedByMasterDistance(float botToMasterYd, float eatDrinkMaxDistance)
+    {
+        if (!std::isfinite(botToMasterYd) || !std::isfinite(eatDrinkMaxDistance))
+            return false;
+        return botToMasterYd <= eatDrinkMaxDistance;
     }
 
     // A buff cast-time spell must not stop a bot that should be following:

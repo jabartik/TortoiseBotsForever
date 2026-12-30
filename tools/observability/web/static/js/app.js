@@ -100,6 +100,7 @@
     botsFaction: '',
     botsRace: '',
     botsProf: '',
+    botsCamp: '',
     botsSort: { key: null, dir: 1 }, // null = online first, then by name
     anomalyTypeFilter: 'all',
     anomalySeverityFilter: 'all',
@@ -3143,6 +3144,70 @@
     cell: r => (r.live && r.live.activity ? `<span class="mono">${esc(r.live.activity[key] || 0)}</span>` : DASH)
   });
 
+  // Camp summary the server sends per bot: "Expert fire · Toxin Study T2 / Reagent Bot",
+  // either part optional, " ..." at the end when the list was cut, "-" for none.
+  function parseCampSummary(text) {
+    const out = { fire: '', features: [], more: false };
+    let t = String(text == null ? '' : text).trim();
+    if (!t || t === '-') return out;
+    const cut = t.match(/^(.*?)\s*(?:\.\.\.|\u2026)$/);
+    if (cut) {
+      out.more = true;
+      t = cut[1].replace(/\s*[\u00b7/]$/, '').trim();
+    }
+    let featureText = t;
+    const dot = t.indexOf(' \u00b7 ');
+    if (dot !== -1) {
+      out.fire = t.slice(0, dot).trim();
+      featureText = t.slice(dot + 3);
+    } else if (/^\S+ fire$/.test(t)) {
+      out.fire = t;
+      featureText = '';
+    }
+    featureText.split(' / ').forEach(part => {
+      const f = part.trim();
+      if (!f) return;
+      const m = f.match(/^(.+?)\s+T(\d+)$/);
+      out.features.push(m ? { name: m[1], tier: parseInt(m[2], 10) } : { name: f, tier: 0 });
+    });
+    return out;
+  }
+
+  // Fire and each upgrade as its own badge, the cooldown apart; wraps instead of cutting off.
+  function campBadges(live) {
+    const camp = live && live.camp ? live.camp : '';
+    const cd = live && live.camp_cd_s ? live.camp_cd_s : 0;
+    if (!camp && !cd) return DASH;
+    const p = parseCampSummary(camp);
+    const parts = [];
+    if (p.fire) parts.push(`<span class="badge badge-warn camp-badge" title="Best campfire">${esc(p.fire)}</span>`);
+    p.features.forEach(f => {
+      const tier = f.tier ? ` <span class="camp-tier">T${esc(f.tier)}</span>` : '';
+      parts.push(`<span class="badge badge-info camp-badge" title="${esc(f.name + (f.tier ? ' tier ' + f.tier : ''))}">${esc(f.name)}${tier}</span>`);
+    });
+    if (p.more) parts.push('<span class="cell-muted" title="More upgrades than fit in the line">…</span>');
+    if (cd > 0) parts.push(`<span class="camp-cd" title="Shared Camping cooldown">CD ${esc(fmtDuration(cd))}</span>`);
+    return `<div class="camp-cell" title="${esc(camp + (cd > 0 ? ` (Camping cooldown ${fmtDuration(cd)})` : ''))}">${parts.join('')}</div>`;
+  }
+
+  // Values the Camp filter offers for one bot: each upgrade by name (no tier) and the campfire kind.
+  function campNames(r) {
+    const p = parseCampSummary(r.live && r.live.camp);
+    const names = p.features.map(f => f.name);
+    if (p.fire) names.push(p.fire);
+    return [...new Set(names)];
+  }
+
+  function campsEnabled() {
+    return !!(state.serverInfo && state.serverInfo.bots && String(state.serverInfo.bots.camps_enabled) === '1');
+  }
+
+  // One Camp line for the bot profile (professions tab).
+  function campLineHtml(live) {
+    if (!live || !(live.camp || live.camp_cd_s)) return '<div class="empty-hint">No camp skills.</div>';
+    return campBadges(live);
+  }
+
   const BOT_COLS = {
     name: {
       label: 'Name',
@@ -3174,6 +3239,12 @@
       title: 'Trade professions with skill level; cooking, fishing and first aid muted',
       sort: r => r.profs.map(p => skillNameById(p.skill)).join(' ').toLowerCase(),
       cell: profCell
+    },
+    camp: {
+      label: 'Camp',
+      title: 'Best campfire, placeable camp features with tiers, and remaining Camping cooldown',
+      sort: r => (r.live && r.live.camp ? r.live.camp : '').toLowerCase(),
+      cell: r => campBadges(r.live)
     },
     level: { label: 'Lvl', sort: r => r.level || 0, cell: r => esc(r.level) },
     state: {
@@ -3286,7 +3357,8 @@
   const BOT_VIEWS = {
     live: ['name', 'race', 'class', 'level', 'state', 'hp', 'power', 'target', 'zone', 'guild', 'prof'],
     progress: ['name', 'race', 'class', 'level', 'xp', 'gear', 'gold', 'prof'],
-    activity: ['name', 'race', 'class', 'level', 'quests', 'loot', 'notable', 'kills', 'deaths', 'money', 'vendors', 'repairs', 'giveups', 'gather', 'ah']
+    activity: ['name', 'race', 'class', 'level', 'quests', 'loot', 'notable', 'kills', 'deaths', 'money', 'vendors', 'repairs', 'giveups', 'gather', 'ah'],
+    camp: ['name', 'class', 'level', 'state', 'guild', 'camp']
   };
 
   function renderBotChips(base, issues, stateOk, classOk) {
@@ -3404,7 +3476,11 @@
     if (!el.rosterTable) return;
     paintSeg(el.presenceSeg, state.botsPresence);
     paintSeg(el.kindSeg, state.botsKind);
-    paintSeg(el.viewSeg, state.botsView);
+    // The saved view may be Camp on a server that has camps off: show Live there, keep the choice.
+    const view = state.botsView === 'camp' && !campsEnabled() ? 'live' : state.botsView;
+    const campViewBtn = document.getElementById('bots-view-camp');
+    if (campViewBtn) campViewBtn.style.display = campsEnabled() ? '' : 'none';
+    paintSeg(el.viewSeg, view);
 
     const rows = botRows();
     const issues = issueSet();
@@ -3426,18 +3502,28 @@
     const guildOk = r => !state.botsGuild || (state.botsGuild === '-' ? !r.guild : r.guild === state.botsGuild);
     const raceOk = r => !state.botsRace || r.race === state.botsRace;
     const factionOk = r => !state.botsFaction || r.faction === state.botsFaction;
+    const campsOn = campsEnabled();
+    // A hidden filter must not keep hiding rows.
+    if (!campsOn) state.botsCamp = '';
+    // "-" means an online bot that reported no camp skills; offline bots have nothing reported at all.
+    const campOk = r => !state.botsCamp || (state.botsCamp === '-' ? !!r.live && !campNames(r).length : campNames(r).includes(state.botsCamp));
     const profOk = r => !state.botsProf || (state.botsProf === '-' ? !r.profs.length : profNames(r).includes(state.botsProf));
     paintSelectFilter('bots-guild', rows, r => (r.guild ? [r.guild] : []), 'Any guild', 'No guild', state.botsGuild);
     paintSelectFilter('bots-faction', rows, r => (r.faction ? [r.faction] : []), 'Any faction', '', state.botsFaction);
     paintSelectFilter('bots-race', rows.filter(factionOk), r => (r.race ? [r.race] : []), 'Any race', '', state.botsRace);
     paintSelectFilter('bots-prof', rows, profNames, 'Any profession', 'No profession', state.botsProf);
+    const campSel = document.getElementById('bots-camp');
+    if (campSel) {
+      campSel.style.display = campsOn ? '' : 'none';
+      paintSelectFilter('bots-camp', campsOn ? rows : [], campNames, 'Any camp upgrade', 'No camp skills', state.botsCamp);
+    }
 
-    const base = rows.filter(r => presenceOk(r) && segOk(r) && queryOk(r) && guildOk(r) && factionOk(r) && raceOk(r) && profOk(r));
+    const base = rows.filter(r => presenceOk(r) && segOk(r) && queryOk(r) && guildOk(r) && factionOk(r) && raceOk(r) && profOk(r) && campOk(r));
     renderBotChips(base, issues, stateOk, classOk);
     renderKindChips(base);
     const list = base.filter(r => kindOk(r) && stateOk(r) && classOk(r) && specOk(r) && issueOk(r) && pvpOk(r));
 
-    const cols = BOT_VIEWS[state.botsView] || BOT_VIEWS.live;
+    const cols = BOT_VIEWS[view] || BOT_VIEWS.live;
     const sortKey = cols.includes(state.botsSort.key) ? state.botsSort.key : null;
     const dir = state.botsSort.dir;
     const sortFn = sortKey ? BOT_COLS[sortKey].sort : r => 0;
@@ -4379,6 +4465,8 @@
     if (raceSel) raceSel.addEventListener('change', () => { state.botsRace = raceSel.value; renderRoster(); });
     const profSel = document.getElementById('bots-prof');
     if (profSel) profSel.addEventListener('change', () => { state.botsProf = profSel.value; renderRoster(); });
+    const campSel = document.getElementById('bots-camp');
+    if (campSel) campSel.addEventListener('change', () => { state.botsCamp = campSel.value; renderRoster(); });
     bindSeg(el.viewSeg, v => {
       state.botsView = v;
       try { localStorage.setItem(BOTS_VIEW_STORAGE_KEY, v); } catch (e) {}
@@ -5364,6 +5452,8 @@
     if (state.profileGuid === null) return;
     renderProfileHeader();
     renderProfileOverview();
+    const campLine = document.getElementById('profile-camp-line');
+    if (campLine) campLine.innerHTML = campLineHtml(liveBot(state.profileGuid));
   }
 
   function showOnMap() {
@@ -6226,9 +6316,9 @@
       host.innerHTML = `<div class="empty-hint">No professions learned yet.</div>`;
       return;
     }
-    let html = '';
+    let html = campsEnabled() ? `<div class="section-label" style="margin: 0 0 8px;">CAMP</div><div id="profile-camp-line">${campLineHtml(liveBot(state.profileGuid))}</div>` : '';
     if (profSkills.length) {
-      html += `<div class="section-label" style="margin: 0 0 8px;">PROFESSIONS · ${profSkills.length}</div>${skillTable(profSkills)}`;
+      html += `<div class="section-label" style="margin: ${html ? '14px' : '0'} 0 8px;">PROFESSIONS · ${profSkills.length}</div>${skillTable(profSkills)}`;
     }
     if (spells.length) {
       const active = spells.filter(sp => !sp.passive);
@@ -8213,9 +8303,7 @@
     Object.keys(cmdFd).forEach(k => { if (cmdFd[k].liveKey && !fdLive[k]) fdLiveReconcile(k); });
   }
 
-  // The SSE `fight` frame is a notification, not the only way to the filed fight: when frames were lost, or the live row is gone
-  // (404), look the live key up in the filed fights of its commander and hand over when it is there. The lookup is bounded (the
-  // newest 50 rows, a 10 s limit) and asked once at a time per view; the card forgets its live key once the row is found.
+  // If the finish notification was missed, check the exact key. A live row may still be present for that key.
   function fdLiveReconcile(name) {
     const st = fdLive[name], fd = cmdFd[name];
     const key = (st && st.key) || (fd && fd.liveKey) || null;
@@ -8223,7 +8311,7 @@
     if (!key || !cmd || fdLiveReconciling[name]) return;
     fdLiveReconciling[name] = true;
     const gen = st ? st.gen : 0;
-    fdLiveJson('/api/v1/combat/fights?commander=' + encodeURIComponent(cmd) + '&limit=50')
+    fdLiveJson('/api/v1/combat/fights?commander=' + encodeURIComponent(cmd) + '&key=' + encodeURIComponent(key))
       .then(res => {
         const list = res.json;
         if (st && (fdLive[name] !== st || st.gen !== gen)) return; // the view moved on to another fight meanwhile
@@ -9248,7 +9336,9 @@
   // The committed boss table is one file for every raid; its phase latch is remembered per fight, so a boss that healed back
   // over an hp< threshold keeps the phase the group saw. Missing file or an older daemon: no panel and no map changes.
   const cmdBossPhase = {};
-  // phaseKey -> {start: the live fight's start ms, times: {phase name: ms since it when first seen}}
+  // phaseKey -> {start: the live fight's start ms, times: {phase name: ms since it when entered},
+  // phase: the panel's last processed phase (separate from the map's cmdBossPhase latch), repeats: phases re-entered,
+  // since: each repeated phase's current-cycle evidence bound (the last confirmed intervening phase's time)}
   const cmdBossPhaseAt = {};
   const cmdBossSeen = {}; // commander -> entry -> {name, seenAt}: a boss the fight had and the reports now leave out
   function cmdBossTable() {
@@ -9292,13 +9382,20 @@
         || b.adds.some(a => a.entry === x.entry))) : [];
       const phaseKey = bind.commander + '|' + (fight ? fight.id : 'live') + '|' + b.entry;
       const kept = fight ? null : cmdBossPhaseAt[phaseKey];
-      // A kept phase-start map belongs to the fight that recorded it: a new pull starts more than 5 s from it.
-      const phaseAt = fight ? null : kept && Math.abs(kept.start - startMs) > 5000 ? {} : (kept && kept.times) || {};
+      // A kept phase-start map and the panel's prior phase belong to the fight that recorded them: a new pull starts
+      // more than 5 s from them. The map's cmdBossPhase latch may already hold the current phase when the map drew first.
+      const sameFight = !fight && kept && Math.abs(kept.start - startMs) <= 5000;
+      const phaseAt = fight ? null : sameFight ? kept.times || {} : {};
+      const priorPhase = fight ? (cmdBossPhase[phaseKey] || null) : sameFight ? (kept.phase || null) : null;
+      const phaseRepeats = fight ? null : sameFight ? kept.repeats || null : null;
+      const phaseSince = fight ? null : sameFight ? kept.since || null : null;
       const model = panel.model(table, Object.assign({}, m, { adds: adds, copies: copies }), events || [], startMs, nowMs,
-        { priorPhase: cmdBossPhase[phaseKey] || null, phaseAt: phaseAt });
+        { priorPhase: priorPhase, phaseAt: phaseAt, phaseRepeats: phaseRepeats, phaseSince: phaseSince });
       if (!model) return;
-      if (model.phase) cmdBossPhase[phaseKey] = model.phase;
-      if (!fight) cmdBossPhaseAt[phaseKey] = { start: startMs, times: model.phaseAt || {} };
+      if (model.phase && !m.ghost) cmdBossPhase[phaseKey] = model.phase;
+      if (!fight) cmdBossPhaseAt[phaseKey] = { start: startMs, times: model.phaseAt || {},
+        phase: m.ghost && kept ? (kept.phase || null) : (model.phase || null),
+        repeats: model.phaseRepeats || null, since: model.phaseSince || null };
       out.push(model);
     });
     return out.sort((a, b) => (a.boss.order - b.boss.order) || (a.boss.entry - b.boss.entry));
@@ -9357,7 +9454,7 @@
     const byId = {};
     (bind.bots || []).forEach(b => { if (b && (b.id != null || b.guid != null)) byId[String(b.id != null ? b.id : b.guid)] = b.name; });
     const named = mobs.map(m => (m && m.ctg && byId[String(m.ctg)] ? Object.assign({}, m, { ctargetName: byId[String(m.ctg)] }) : m));
-    const start = bind.combat.fight_ms > 0 ? now - bind.combat.fight_ms * 1000 : now;
+    const start = bind.combat.fight_ms > 0 ? now - bind.combat.fight_ms : now;
     const evs = ((typeof cmdLiveEvents !== 'undefined' && cmdLiveEvents[bind.commander]) || []).map(x => x.ev).filter(Boolean);
     return cmdBossPanels(bind, null, named.concat(vanished), evs, start, now);
   }
@@ -10497,7 +10594,7 @@
           </div>
           <section class="fd-meters" data-fd-panel="meters" aria-label="Meters" hidden><h3 class="cmd-h">Meters <span class="fd-mtnote"></span></h3><div class="fd-mtbody"></div></section>
           <section class="fd-checks" data-fd-panel="checks" aria-label="Checks" hidden><div class="fd-head"><h3 class="cmd-h fd-title" aria-live="polite"></h3><span class="fd-whole" hidden title="not filtered by the range">whole fight</span><div class="fd-chips"></div></div><p class="fd-checkfor" hidden></p><ol class="fd-checklist"></ol><section class="fd-pack" aria-label="Same pack across runs" hidden></section></section>
-          <section class="fd-timeline" data-fd-panel="timeline" aria-label="Timeline and death recap" hidden><h3 class="cmd-h">Timeline</h3><div class="fd-livebar" aria-live="off" hidden><span class="fd-livetitle"></span><span class="fd-livemech cell-muted"></span><label class="fd-livewin">Window <select data-fd-livewin aria-label="Live window">${FdLive.WINDOWS.map(w => `<option value="${w}">${fdLiveWinLabel(w)}</option>`).join('')}</select></label></div><div class="fd-rangebar"></div><div class="fd-play" role="group" aria-label="Fight replay"></div><div class="fd-tl" data-fd-seekbar></div><div class="fd-lanes" data-fd-seekbar aria-label="Who each enemy targeted"></div><div class="fd-recap"></div></section>
+          <section class="fd-timeline" data-fd-panel="timeline" aria-label="Timeline and death recap" hidden><h3 class="cmd-h">Timeline</h3><div class="fd-livebar" aria-live="off" hidden><span class="fd-livetitle"></span><span class="fd-livemech cell-muted"></span><label class="fd-livewin">Window <select data-fd-livewin aria-label="Live window">${FdLive.WINDOWS.map(w => `<option value="${w}">${fdLiveWinLabel(w)}</option>`).join('')}</select></label></div><div class="fd-rangebar"></div><div class="fd-play" role="group" aria-label="Fight replay"></div><div class="fd-decnow" hidden></div><div class="fd-saved" hidden></div><div class="fd-tl" data-fd-seekbar></div><div class="fd-lanes" data-fd-seekbar aria-label="Who each enemy targeted"></div><div class="fd-recap"></div></section>
           <section class="fd-auras" data-fd-panel="auras" aria-label="Aura uptime" hidden><h3 class="cmd-h">Auras</h3><div class="fd-aubody"></div></section>
           <section class="fd-events" data-fd-panel="events" aria-label="Events" hidden><h3 class="cmd-h">Events <span class="fd-evcount"></span></h3><div class="fd-evfilter"></div><div class="fd-evlist"></div></section>
         </div>
@@ -10722,6 +10819,14 @@
       if (!fd || !card.classList.contains('fd-on')) return;
       if (Date.now() - fd.dragEnd < 300) return; // the click that ends a drag is not a seek
       if (e.target.closest && e.target.closest('[data-fd-copylink]')) { fdCopyLink(key, fd); return; }
+      const sbtn = e.target.closest && e.target.closest('[data-fd-keep], [data-fd-saved-open], [data-fd-saved-del]');
+      if (sbtn) {
+        const id = sbtn.dataset.fdSavedDel;
+        if (sbtn.dataset.fdSavedOpen) fdSavedOpen(card, key, sbtn.dataset.fdSavedOpen, true);
+        else if (id) { if (window.confirm('Delete this saved replay?')) fdSavedChange(card, key, 'DELETE', '/api/v1/combat/replays/' + encodeURIComponent(id), 'Deleted.'); }
+        else if (fd.sel && fd.sel !== 'live') fdSavedChange(card, key, 'POST', '/api/v1/combat/replays?key=' + encodeURIComponent(fd.sel), 'Saved.');
+        return;
+      }
       const rbtn = e.target.closest && e.target.closest('[data-fd-range-clear], [data-fd-range-zoom], [data-fd-follow], [data-fd-range-set]');
       if (rbtn) {
         if (rbtn.dataset.fdRangeZoom != null) {
@@ -11109,7 +11214,7 @@
   }
 
   function fdState(key) {
-    if (!cmdFd[key]) cmdFd[key] = { mode: 'live', sel: null, userSel: false, liveWin: FdLive.DEFAULT_WINDOW, liveKey: null, liveRange: null, view: FdView.create(null), dragEnd: 0, drag: null, au: { key: null, sid: null, marker: null, userSid: false, userMark: false }, filter: FdFilter.empty(), evShown: FD_EV_PAGE, evWhy: '', evFor: null, evCtx: null, evKeep: null, evTimer: 0, evPending: null, evPaintedT: -1, bot: null, focus: null, death: null, readyOpen: false, details: {}, failed: {}, loading: false, loadingKey: null, list: [], day: '', days: [], daysAt: 0, hist: {}, histPending: {}, packs: {}, packPending: {}, packAll: false, tracks: {}, trackAt: {}, rp: { on: false, t: 0, playing: false, speed: 1, timer: 0, key: null }, run: { on: false, t: null, playing: false, timer: 0, model: null, track: undefined, loading: false, key: null } };
+    if (!cmdFd[key]) cmdFd[key] = { mode: 'live', sel: null, userSel: false, liveWin: FdLive.DEFAULT_WINDOW, liveKey: null, liveRange: null, view: FdView.create(null), dragEnd: 0, drag: null, au: { key: null, sid: null, marker: null, userSid: false, userMark: false }, filter: FdFilter.empty(), evShown: FD_EV_PAGE, evWhy: '', evFor: null, evCtx: null, evKeep: null, evTimer: 0, evPending: null, evPaintedT: -1, bot: null, focus: null, death: null, readyOpen: false, details: {}, failed: {}, saved: null, savedAt: 0, savedBusy: false, savedOpening: false, savedTried: {}, savedSig: '', loading: false, loadingKey: null, list: [], day: '', days: [], daysAt: 0, hist: {}, histPending: {}, packs: {}, packPending: {}, packAll: false, tracks: {}, trackAt: {}, rp: { on: false, t: 0, playing: false, speed: 1, timer: 0, key: null }, run: { on: false, t: null, playing: false, timer: 0, model: null, track: undefined, loading: false, key: null } };
     return cmdFd[key];
   }
 
@@ -11594,6 +11699,7 @@
         fd.loading = false;
         fd.loadingKey = null;
         delete fd.failed[row.key];
+        res.fight.decisions = res.decisions || [];
         fd.details[row.key] = res;
         // A history card that opened on a filed fight with no night in its link shows the night that holds the fight.
         if (bind.history && !fd.day && fd.userSel && fd.sel === row.key && typeof FightHistory !== 'undefined' && res.fight.start > 0) {
@@ -11684,6 +11790,8 @@
   // A selected fight has no kept positions: its night is past, its detail came from the history file (hist: true), or the
   // fight belongs to another commander's binding (the card's track is not that fight's).
   function fdFightHist(selRow, det, fight, bind) {
+    // A saved replay brought its own positions, so an earlier night's fight plays like a fresh one.
+    if (det && det.saved && det.saved.track) return !!(fight && fight.commander && fight.commander !== (bind && bind.commander));
     return !!(selRow && selRow.hist) || !!(det && det.hist)
       || !!(fight && fight.commander && fight.commander !== (bind && bind.commander));
   }
@@ -11691,6 +11799,7 @@
   function renderFightDebug(card, bind) {
     if (!card || !bind || typeof FightDebug === 'undefined') return;
     const key = bind.commander, fd = fdState(key), layout = bind.layout || null;
+    fd.lastBind = bind;
     // A chosen night lists its own stored fights; Tonight is today's stored fights with the live list on top.
     const list = fd.day ? (fd.list || []) : (bind.history ? (fd.list || []) : fdTonightRows(fd, key));
     fd.list = list;
@@ -11698,6 +11807,7 @@
     fdSyncSel(fd, bind, list, details, layout);
     if (fd.rp.key !== fd.sel) {
       fdReplayStop(fd);
+      fd.savedTried = {};
       fd.rp = { on: false, t: 0, playing: false, speed: fd.rp.speed, timer: 0, key: fd.sel };
     }
     const live = FightDebug.liveSummary(bind);
@@ -11733,6 +11843,13 @@
     // positions and no lanes; the pack table carries the stored non-tank seconds instead.
     const selRow = !selLive && fd.sel ? list.find(r => r && r.key === fd.sel) || null : null;
     const hist = fdFightHist(selRow, det, fight, bind);
+    // The saved replays; a picked fight whose positions left memory (or that is of an earlier night) is read from its saved one.
+    fdSavedLoad(card, bind.commander);
+    fdSavedSync(card, fd);
+    fdDecisionsSync(card, fd, fight);
+    const gone = hist || !!(fight && fd.tracks[fd.sel] && fd.tracks[fd.sel] !== 'loading' && !FightReplay.window(fd.tracks[fd.sel].prep, fight).ok);
+    const savedRow = det && !det.saved && gone && fd.saved ? fd.saved.list.find(r => r.key === fd.sel && r.track) : null;
+    if (savedRow && !fd.savedTried[savedRow.id]) fdSavedOpen(card, bind.commander, savedRow.id, false);
     if (fd.death != null && fight && !(fight.deaths || [])[fd.death]) fd.death = null;
     const recaps = fight ? FightDebug.deathRecaps(fight) : [];
     // No fight yet: one line where the fight panels would be, and none of their empty boxes (the run strip, checks, timeline
@@ -13835,8 +13952,129 @@
     const track = fight ? fd.tracks[fd.sel] : null;
     fdPlaySync(card, fd, fight, track && track !== 'loading' ? track : null, fdHasMeters(det));
     fdCursorSync(card, fd);
+    fdDecisionsSync(card, fd, fight);
     if (fight) fdMetersSync(card, fdMetersInputs(fd, null, null)); // the meters follow the play head (their body only, no card render)
     drawCmdMap(key);
+  }
+
+  // The verdict of a bot's newest action, as the module sends it.
+  const FD_DEC_RESULT = { O: 'ok', F: 'failed', I: 'impossible', U: 'useless', P: 'waiting', V: 'vetoed' };
+
+  // What each bot was doing at a moment of the fight: its newest decision change at or before tMs, by name.
+  function fdDecisionsAt(decisions, tMs) {
+    const last = new Map();
+    (Array.isArray(decisions) ? decisions : []).forEach(d => { if (d && d.t <= tMs) last.set(d.g, d); });
+    return Array.from(last.values()).sort((a, b) => String(a.n || '').localeCompare(String(b.n || '')));
+  }
+
+  function fdDecisionsHtml(decisions, tMs) {
+    const rows = fdDecisionsAt(decisions, tMs);
+    if (!rows.length) return '';
+    return `<table class="data-table fd-dectable"><caption>Decisions at ${esc(fdEvTime(tMs))}</caption><thead><tr><th>Bot</th><th>Action</th><th>Target</th><th>Why it holds back</th></tr></thead><tbody>`
+      + rows.map(d => `<tr><td>${esc(d.n || '')}</td><td>${esc((d.a || 'nothing') + (FD_DEC_RESULT[d.r] ? ' (' + FD_DEC_RESULT[d.r] + ')' : ''))}</td><td>${esc(d.tg || '')}</td><td>${esc(d.why || '')}</td></tr>`).join('')
+      + '</tbody></table>';
+  }
+
+  // The block follows the replay; hidden while there is none, or the fight carries no decisions.
+  function fdDecisionsSync(card, fd, fight) {
+    const node = card && card.querySelector('.fd-decnow');
+    if (!node) return;
+    const html = fd.rp.on && fight ? fdDecisionsHtml(fight.decisions, fd.rp.t) : '';
+    node.hidden = !html;
+    fdSet(node, html);
+  }
+
+  // Saved replays: the button for the picked fight and the list; '' while the dashboard saves none.
+  function fdSavedHtml(saved, sel) {
+    if (!saved || !saved.enabled) return '';
+    const list = Array.isArray(saved.list) ? saved.list : [];
+    const mine = list.find(r => r.key === sel);
+    const kept = !!(mine && mine.kept);
+    const rows = list.map(r => {
+      const when = new Date((r.start || 0) * 1000).toLocaleString();
+      const label = [r.boss || 'trash', when, fdEvTime(r.dur_ms)].concat(r.kept ? ['kept'] : [], r.track ? [] : ['no positions']).join(' · ');
+      return `<li><span>${esc(label)}</span> <button type="button" class="fd-evbtn" data-fd-saved-open="${esc(r.id)}">Open</button> <button type="button" class="fd-evbtn" data-fd-saved-del="${esc(r.id)}">Delete</button></li>`;
+    }).join('');
+    const keepTitle = 'Kept fights still expire at the age limit. If there is no room, the save is refused.';
+    const disabled = !sel || sel === 'live' || kept ? ' disabled' : '';
+    return `<button type="button" class="fd-evbtn" data-fd-keep title="${keepTitle}"${disabled}>`
+      + (kept ? 'Kept' : 'Keep this fight') + '</button>'
+      + (saved.note ? ` <span class="empty-hint" role="status">${esc(saved.note)}</span>` : '')
+      + `<details class="fd-savedlist"${saved.open ? ' open' : ''}><summary>Saved replays (${list.length})</summary><ul>${rows || '<li class="empty-hint">None yet.</li>'}</ul>`
+      + (saved.damaged ? `<p class="empty-hint">${esc(saved.damaged)} damaged file(s) skipped; see the dashboard log.</p>` : '')
+      + '</details>';
+  }
+
+  function fdSavedSync(card, fd) {
+    const node = card && card.querySelector('.fd-saved');
+    if (!node) return;
+    if (node.querySelector('.fd-savedlist') && fd.saved) fd.saved.open = node.querySelector('.fd-savedlist').open;
+    const html = fdSavedHtml(fd.saved, fd.sel);
+    node.hidden = !html;
+    fdSet(node, html);
+  }
+
+  const FD_SAVED_EVERY_MS = 30000;
+
+  // A card drawn again from its own answers: a read-only history card has no binding to look up, so the last one is kept.
+  function fdSavedRender(card, commander) {
+    const fd = cmdFd[commander], bind = cmdFindBind(commander) || (fd && fd.lastBind);
+    if (card && bind) renderFightDebug(card, bind);
+  }
+
+  // The list of a commander's saved replays, asked for at most every 30 s (and after a change).
+  function fdSavedLoad(card, commander, force) {
+    const fd = cmdFd[commander];
+    if (!fd || fd.savedBusy || (!force && fd.savedAt && Date.now() - fd.savedAt < FD_SAVED_EVERY_MS)) return;
+    fd.savedBusy = true;
+    fetch('/api/v1/combat/replays?commander=' + encodeURIComponent(commander), { credentials: 'same-origin' }).then(jsonOrThrow)
+      .then(res => { fd.saved = { enabled: !!res.enabled, list: res.replays || [], damaged: res.damaged || 0, open: !!(fd.saved && fd.saved.open), note: fd.saved && fd.saved.note }; })
+      .catch(() => {})
+      .then(() => {
+        fd.savedBusy = false;
+        fd.savedAt = Date.now();
+        // A list that changed may hold the picked fight's positions: draw the card again, not only the list.
+        const sig = ((fd.saved && fd.saved.list) || []).map(r => r.id).join(',');
+        if (sig !== fd.savedSig) { fd.savedSig = sig; fdSavedRender(card, commander); }
+        else fdSavedSync(card, fd);
+      });
+  }
+
+  // Puts a saved fight on screen: its detail and its positions, so the replay plays it like a fight still in memory. pick:
+  // the reader asked for it (Open); without it only the picked fight's positions are filled in and the pick rule stands.
+  function fdSavedOpen(card, commander, id, pick) {
+    const fd = cmdFd[commander];
+    if (!fd || fd.savedOpening) return;
+    fd.savedOpening = true;
+    fd.savedTried[id] = true;
+    fetch('/api/v1/combat/replays/' + encodeURIComponent(id), { credentials: 'same-origin' }).then(jsonOrThrow)
+      .then(res => {
+        const entry = ((fd.saved && fd.saved.list) || []).find(r => r.id === id);
+        if (!res || !res.fight || !entry) return;
+        res.fight.decisions = res.decisions || [];
+        fd.details[entry.key] = Object.assign({}, fd.details[entry.key], res);
+        if (res.track) fd.tracks[entry.key] = { raw: res.track, prep: FightReplay.prep(res.track) };
+        if (pick) { fd.sel = entry.key; fd.userSel = true; }
+      })
+      .catch(() => { if (fd.saved) fd.saved.note = 'That saved fight could not be opened.'; })
+      .then(() => { fd.savedOpening = false; fdSavedRender(card, commander); });
+  }
+
+  // Why a keep or delete was refused. A login or an origin refusal writes nothing to the dashboard's log, so it is said here.
+  function fdSavedRefused(status, reason) {
+    if (status === 401) return 'Your login ran out: log in again.';
+    if (status === 403) return "Refused: the request's origin is not the dashboard's address (a proxy must pass the Host header on).";
+    return 'That did not work: ' + (reason || 'HTTP ' + status + ', see the dashboard log') + '.';
+  }
+
+  // Keep and delete, then the list again.
+  function fdSavedChange(card, commander, method, url, done) {
+    const fd = cmdFd[commander];
+    if (!fd) return;
+    fetch(url, { method, credentials: 'same-origin' })
+      .then(r => r.ok ? done : r.json().catch(() => null).then(j => fdSavedRefused(r.status, j && j.error)))
+      .catch(() => 'That did not work: the dashboard did not answer.')
+      .then(note => { if (fd.saved) fd.saved.note = note; fd.savedAt = 0; fdSavedLoad(card, commander, true); });
   }
 
   function fdReplayStop(fd) {

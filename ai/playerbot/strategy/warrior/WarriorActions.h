@@ -6,13 +6,20 @@
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/values/CcMarkHoldPolicy.h"
+#include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "playerbot/WarriorWwStancePolicy.h"
+#include "playerbot/WarriorRageGatePolicy.h"
+#include "playerbot/BattleShoutPolicy.h"
+#include "playerbot/GroupMembers.h"
 #include "WarriorGapCloser.h"
 #include "playerbot/policy/combat/RaidSnarePolicy.h"
+#include "playerbot/LedgeHoldGlue.h"
+#include "playerbot/strategy/values/TankTargetValue.h"   // HeldBossLetsTankTake, BoundTankLeavesTaunt
 
 namespace ai
 {
     bool PatchwerkThreatTank(PlayerbotAI* ai, Unit* target);
+    bool CanSpendRageBeforeShieldBash(PlayerbotAI* ai, std::string const& spender);
 
     // stances
     BUFF_ACTION_U(CastBattleStanceAction, "battle stance", !ai->IsTank(bot) && CastBuffSpellAction::isUseful());
@@ -47,9 +54,7 @@ namespace ai
             if (!CastBuffSpellAction::isUseful())
                 return false;
             uint32 whirlwind = AI_VALUE2(uint32, "spell id", "whirlwind");
-            unsigned tmRank = TacticalMasteryRank(bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_1),
-                bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_2), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_3),
-                bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_4), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_5));
+            unsigned tmRank = WarriorTacticalMasteryRank(ai, bot);
             Group* group = bot->GetGroup();
             return ShouldWhirlwindStanceDance(whirlwind && sServerFacade.IsSpellReady(bot, whirlwind),
                 ai->HasAura("berserker stance", bot),
@@ -73,9 +78,7 @@ namespace ai
                 return false;
             uint32 pummel = AI_VALUE2(uint32, "spell id", "pummel");
             Unit* target = AI_VALUE(Unit*, "interrupt target::pummel");
-            unsigned tmRank = TacticalMasteryRank(bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_1),
-                bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_2), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_3),
-                bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_4), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_5));
+            unsigned tmRank = WarriorTacticalMasteryRank(ai, bot);
             return ShouldPummelStanceDance(pummel && sServerFacade.IsSpellReady(bot, pummel),
                 ai->HasAura("berserker stance", bot),
                 AI_VALUE2(uint8, "rage", "self target"), tmRank,
@@ -87,8 +90,90 @@ namespace ai
     };
 
     // shouts
-    MELEE_ACTION_U(CastBattleShoutTauntAction, "battle shout", CastSpellAction::isUseful()); // useful to rebuff
-    MELEE_DEBUFF_ACTION_R(CastDemoralizingShoutAction, "demoralizing shout", 8.0f); // low range debuff
+    // The Protection threat shout is Battle Shout, a self buff: aimed at the melee row's "current target" the cast gate
+    // refused it on the enemy every time (134), so it targets the warrior itself. It has no cooldown, so the action is
+    // useful only for a real pack: Protection, in combat, 3+ enemies within 10 yd, 40+ rage, and 10 s after the last threat
+    // cast (WarriorRageGatePolicy.h). The row sits below Shield Slam, Revenge, Thunder Clap and Taunt.
+    class CastBattleShoutTauntAction : public CastMeleeSpellAction
+    {
+    public:
+        CastBattleShoutTauntAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "battle shout") {}
+        virtual std::string GetTargetName() override { return "self target"; }
+        virtual bool isUseful() override
+        {
+            if (!bot->IsInCombat() || ai->GetTalentSpec() != PlayerTalentSpec::TALENT_SPEC_WARRIOR_PROTECTION)
+                return false;
+            uint32 enemiesNear = 0;
+            bool looseEnemy = false, otherThreatReady = false;
+            for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+            {
+                Unit* enemy = ai->GetUnit(guid);
+                if (enemy && enemy->IsAlive() && bot->GetDistance(enemy) <= WARRIOR_BATTLE_SHOUT_THREAT_RANGE_YD)
+                {
+                    ++enemiesNear;
+                    if (enemy->GetVictim() && enemy->GetVictim() != bot)
+                    {
+                        looseEnemy = true;
+                        otherThreatReady = otherThreatReady || ai->CanCastSpell("taunt", enemy) ||
+                            ai->CanCastSpell("thunder clap", enemy);
+                    }
+                }
+            }
+            return ShouldBattleShoutForThreat(true, true, enemiesNear, AI_VALUE2(uint8, "rage", "self target"),
+                       BattleShoutThreatGapElapsed(lastCastMs, WorldTimer::getMSTime())) &&
+                ShouldThreatShoutOver(OtherShoutAp(), OwnShoutAp(), looseEnemy, otherThreatReady) &&
+                CastSpellAction::isUseful();
+        }
+        virtual bool Execute(Event& event) override
+        {
+            bool const cast = CastMeleeSpellAction::Execute(event);
+            if (cast)
+                lastCastMs = WorldTimer::getMSTime();
+            return cast;
+        }
+
+    private:
+        // Attack power this bot's shout would give, its talents included.
+        int32 OwnShoutAp()
+        {
+            SpellInfo const* info = sSpellMgr->GetSpellInfo(AI_VALUE2(uint32, "spell id", "battle shout"), DIFFICULTY_NONE);
+            if (info)
+                for (SpellEffectInfo const& effect : info->GetEffects())
+                    if (effect.ApplyAuraName == SPELL_AURA_MOD_ATTACK_POWER)
+                        return int32(effect.CalcValue(bot));
+            return 0;
+        }
+        // The strongest Battle Shout of somebody else on a group member the shout reaches (30 yd with Booming Voice).
+        int32 OtherShoutAp()
+        {
+            int32 strongest = 0;
+            for (Player* member : LiveGroupMembers(bot->GetGroup()))
+            {
+                if (!member->IsAlive() || !bot->IsWithinDistInMap(member, 30.0f))
+                    continue;
+                for (AuraEffect const* effect : member->GetAuraEffectsByType(SPELL_AURA_MOD_ATTACK_POWER))
+                    if (BattleShoutAttackPower(effect->GetId()) && effect->GetCasterGUID() != bot->GetGUID())
+                        strongest = std::max<int32>(strongest, int32(effect->GetAmount()));
+            }
+            return strongest;
+        }
+
+        uint32 lastCastMs = 0; // WorldTimer ms of the last threat cast, 0 for never
+    };
+    class CastDemoralizingShoutAction : public CastMeleeDebuffSpellAction
+    {
+    public:
+        CastDemoralizingShoutAction(PlayerbotAI* ai) : CastMeleeDebuffSpellAction(ai, "demoralizing shout")
+        {
+            range = 8.0f;
+        }
+
+        bool isUseful() override
+        {
+            return CastMeleeDebuffSpellAction::isUseful() &&
+                (!ai->IsTank(bot) || CanSpendRageBeforeShieldBash(ai, GetSpellName()));
+        }
+    };
     // The AoE taunt: re-walks the loose-add count at cast time, uncached, because a shout queued while loose adds
     // were on a non-tank outlives its reach prerequisite and would otherwise fire after the pack settled, inside
     // the "trigger active" value's one-second cache.
@@ -162,16 +247,40 @@ namespace ai
         }
         bool isUseful() override
         {
+            return StanceAndSpecAllow() && CastMeleeDebuffSpellAction::isUseful();
+        }
+
+    protected:
+        bool StanceAndSpecAllow()
+        {
             if (!ThunderClapStanceAvailable(ai->HasAura("battle stance", bot), ai->HasAura("defensive stance", bot)))
                 return false;
             Group* group = bot->GetGroup();
-            if (ShouldSkipThunderClapForArms(ai->IsTank(bot),
+            return !ShouldSkipThunderClapForArms(ai->IsTank(bot),
                 ai->HasStrategy("arms", BotState::BOT_STATE_COMBAT),
                 group && !group->isBGGroup(),
-                bot->InBattleground() || ai->HasStrategy("pvp", BotState::BOT_STATE_COMBAT)))
-                return false;
-            return CastMeleeDebuffSpellAction::isUseful();
+                bot->InBattleground() || ai->HasStrategy("pvp", BotState::BOT_STATE_COMBAT));
         }
+    };
+    // The Protection pack row: the same clap without the "target lost the debuff" rule (ShouldThunderClapPack). These
+    // extra casts also hold for an idle enemy in the blast, which a tank's own area is otherwise not judged for, and they
+    // never walk the tank anywhere. A sheeped or sleeping one stops every clap (CastSpellAction::isUseful).
+    class CastThunderClapOnPackAction : public CastThunderClapAction
+    {
+    public:
+        CastThunderClapOnPackAction(PlayerbotAI* ai) : CastThunderClapAction(ai) {}
+        std::string getName() override { return "thunder clap on pack"; }
+        bool isUseful() override
+        {
+            if (!StanceAndSpecAllow() || !CastSpellAction::isUseful())
+                return false;
+            return playerOrder || !CcGuard(ai).UninvolvedEnemyNear(bot->GetPositionX(), bot->GetPositionY(),
+                bot->GetPositionZ(), WARRIOR_THUNDER_CLAP_RADIUS_YD + kAreaUninvolvedMarginYd,
+                sSpellMgr->GetSpellInfo(GetSpellID(), DIFFICULTY_NONE));
+        }
+
+    protected:
+        std::string GetReachActionName() override { return ""; }
     };
     class CastThunderClapSnareAction : public CastSnareSpellAction
     {
@@ -207,7 +316,8 @@ namespace ai
         virtual bool isUseful() override
         {
             return CastMeleeSpellAction::isUseful() && !TauntRefusedByGate(ai, bot, GetTarget(), "mocking blow") &&
-                !TauntTargetHeldByOtherTank(bot, GetTarget());
+                !TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+                !BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
         }
     };
     class CastRetaliationAction : public CastBuffSpellAction
@@ -265,6 +375,9 @@ namespace ai
                 return false;
             if (!ai->HasAura("battle stance", bot))
                 return false;
+            // The copied swings would pull an idle creature in melee reach.
+            if (!playerOrder && CcGuard(ai).UninvolvedEnemyInSwingReach())
+                return false;
             return !SweepingStrikesNearCc(ai, bot, CcSweepingStrikesRadius);
         }
     };
@@ -300,6 +413,12 @@ namespace ai
         CastInterceptOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "intercept") {}
         bool isUseful() override
         {
+            if (PlayerChaseHeld(ai, bot, GetTarget(), 0.0f))
+                return false;
+            if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "intercept") || PlayerDungeonLeapShut(ai, bot, GetTarget()))
+                return false;
+            if (IdleClearReachHeld(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance, true))
+                return false;
             return CastSpellOnEnemyHealerAction::isUseful() &&
                 !(sPlayerbotAIConfig.avoidCreatureAuras && PossibleTriggersValue::GapCloserIntoKeepout(ai, GetSpellName(), GetTarget()));
         }
@@ -329,6 +448,10 @@ namespace ai
         {
             Unit* target = nullptr;
             if (DecideWarriorGapCloser(ai, &target) != kind || !target)
+                return false;
+            if (PlayerChaseHeld(ai, bot, target, 0.0f))
+                return false;
+            if (IdleClearReachHeld(ai, bot, target, sPlayerbotAIConfig.meleeDistance, true))
                 return false;
             if (sPlayerbotAIConfig.avoidCreatureAuras && PossibleTriggersValue::GapCloserIntoKeepout(ai, GetSpellName(), target))
                 return false;
@@ -398,6 +521,12 @@ namespace ai
         CastInterceptOnSnareTargetAction(PlayerbotAI* ai) : CastSnareSpellAction(ai, "intercept") {}
         bool isUseful() override
         {
+            if (PlayerChaseHeld(ai, bot, GetTarget(), 0.0f))
+                return false;
+            if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "intercept") || PlayerDungeonLeapShut(ai, bot, GetTarget()))
+                return false;
+            if (IdleClearReachHeld(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance, true))
+                return false;
             return CastSnareSpellAction::isUseful() &&
                 !(sPlayerbotAIConfig.avoidCreatureAuras && PossibleTriggersValue::GapCloserIntoKeepout(ai, GetSpellName(), GetTarget()));
         }
@@ -433,38 +562,135 @@ namespace ai
     //
     // A refused Howl is useless in a raid (HowlGate::Skip): the engine
     // pushes a node's alternatives (Hamstring in both dps specs) only after
-    // an impossible or failed action, never after a useless one.
+    // an impossible or failed action, never after a useless one. A raid cast
+    // that does fail after it was allowed (the movement facing gate) still
+    // stands the Hamstring fallback down (isAlternativeAllowed).
     // In a dungeon the refusal stays impossible (HowlGate::FallBack) so the
-    // Hamstring fallback runs. A warrior without the talent fails the base
-    // isPossible on the same path.
+    // Hamstring fallback runs, and every reason not to cast the Howl (the
+    // area guard beside an ignored or crowd-controlled mob, a school-immune
+    // target) is a refusal too: the node stays useful and isPossible refuses,
+    // so Hamstring's own targeting and safety decide the fallback. A runner
+    // already carrying this bot's daze fails the base usefulness check, so
+    // the Howl never recasts on it; in a raid that also drops the row. The
+    // talent is not in every managed build a live bot already spent its
+    // points on, so a bot without it refuses the Howl before the core
+    // check: no NOT_KNOWN cast every tick.
+    // The Howl's area is centred on the warrior, so the runner the gate picked
+    // is the cast target: the core wants a hostile target for the cast, and
+    // the reach check must measure the unit the AoE has to cover, never the
+    // current combat target. No reach prerequisite can move the warrior
+    // either: the runner is already inside the area.
     class CastPiercingHowlAction : public CastMeleeDebuffSpellAction
     {
     public:
         CastPiercingHowlAction(PlayerbotAI* ai) : CastMeleeDebuffSpellAction(ai, "piercing howl")
         {
-            range = 8.0f;
+            // The spell's area, not the melee reach of the cast target: the
+            // row fires for any runner the gate allows inside the Howl.
+            range = PIERCING_HOWL_RADIUS_YD;
         }
 
         bool isUseful() override
         {
-            return CastMeleeDebuffSpellAction::isUseful() && Gate() != HowlGate::Skip;
+            // Resolve the id before the base check: its area guard reads it.
+            RefreshHowl();
+            // A raid keeps the row useless unless it would really cast: the
+            // engine runs prerequisites and then isPossible, so a Howl that
+            // only fails there would still push the Hamstring alternative
+            // and its reach walk. Outside a raid the node must survive any
+            // refusal so the engine can queue its Hamstring alternative.
+            if (InRaid())
+                return CastMeleeDebuffSpellAction::isUseful() && Gate() == HowlGate::Cast &&
+                    CastMeleeDebuffSpellAction::isPossible();
+            return true;
         }
 
         bool isPossible() override
         {
+            if (!RefreshHowl())
+                return false;
+            // "Can cast" includes the cast-usefulness checks (the shared
+            // area guard among them): a Howl they refuse is impossible, not
+            // useless, so the node's alternative runs.
+            if (!CastMeleeDebuffSpellAction::isUseful())
+                return false;
             return CastMeleeDebuffSpellAction::isPossible() && Gate() == HowlGate::Cast;
         }
 
+        // A raid Howl that passed isUseful can still fail in execution (a
+        // moving bot without a real player master needs a turn first), and
+        // the engine would then queue the Hamstring alternative and its
+        // reach walk. Raid positioning refuses that fallback whatever
+        // stopped the cast; a dungeon keeps it.
+        // A runner the Howl already slows gets no Hamstring on top either.
+        bool isAlternativeAllowed() override { return HowlFallbackAllowed(InRaid()) && !RunnerDazed(); }
+
+    protected:
+        // The same unit Gate reads: the base usefulness check finds the daze
+        // on it (no recast while the runner stays slowed) and the base reach
+        // check measures it against the area.
+        std::string GetTargetName() override { return "snare target"; }
+        std::string GetTargetQualifier() override { return "hamstring"; }
+        std::string GetReachActionName() override { return ""; }
+
     private:
+        bool InRaid() const
+        {
+            Group* group = bot->GetGroup();
+            return group && group->isRaidGroup();
+        }
+
+        bool RunnerDazed()
+        {
+            Unit* snare = GetTarget();
+            return snare && ai->HasAura("piercing howl", snare, false, true);
+        }
+
+        // Actions are cached singletons: the id resolved at construction
+        // stays 0 for a bot that had not learned the talent then, and a live
+        // `.bot talents reset` teaches it without rebuilding the action. The
+        // "spell id" value caches its lookup for 10 s too, so the first
+        // evaluation after the teach must not read that cache either. Resolve
+        // the id before the base checks, then put back the 8-yd reach this
+        // row casts from. Only isPossible treats an unknown talent as
+        // impossible; isUseful ignores the answer so the node's Hamstring
+        // alternative still runs.
+        bool RefreshHowl()
+        {
+            if (!KnowsHowl())
+                return false;
+            if (!GetSpellID())
+                ai->GetAiObjectContext()->GetValue<uint32>("spell id", "piercing howl")->Reset();
+            float const reach = range;
+            SetSpellName("piercing howl", "spell id", true);
+            range = reach;
+            return true;
+        }
+
+        // The spellbook, never the cached "spell id" value: the knowledge
+        // check must see a talent learned on this tick. The name→ids list is
+        // fixed for the session, so it is resolved once; a bot that never
+        // learns the talent costs one spellbook lookup per rank per tick.
+        bool KnowsHowl()
+        {
+            if (howlIds.empty())
+                howlIds = ChatHelper::SpellIds("piercing howl");
+            for (uint32 const id : howlIds)
+                if (bot->HasSpell(id))
+                    return true;
+            return false;
+        }
+
         HowlGate Gate()
         {
             Unit* snare = AI_VALUE2(Unit*, "snare target", "hamstring");
-            Group* group = bot->GetGroup();
             bool fleeing = snare && (snare->GetMotionMaster()->GetCurrentMovementGeneratorType() == FLEEING_MOTION_TYPE ||
                 snare->GetMotionMaster()->GetCurrentMovementGeneratorType() == TIMED_FLEEING_MOTION_TYPE);
             return PiercingHowlGate(snare != nullptr, snare ? sServerFacade.GetDistance2d(bot, snare) : 0.0f,
-                                    group && group->isRaidGroup(), fleeing);
+                                    InRaid(), fleeing, KnowsHowl());
         }
+
+        std::vector<uint32> howlIds;
     };
 
     // protection
@@ -477,7 +703,8 @@ namespace ai
         virtual bool isUseful() override
         {
             return GetTarget() && GetTarget()->GetVictim() && GetTarget()->GetVictim() != bot &&
-                !TauntRefusedByGate(ai, bot, GetTarget(), "taunt") && !TauntTargetHeldByOtherTank(bot, GetTarget());
+                !TauntRefusedByGate(ai, bot, GetTarget(), "taunt") && !TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+                !BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
         }
     };
     // The snare-target taunt: the same gate as the taunt row. Stands down at cast time when the mob is already on another tank (TauntHeldTargetPolicy.h).
@@ -489,7 +716,9 @@ namespace ai
         virtual bool isUseful() override
         {
             return CastSnareSpellAction::isUseful() && !TauntRefusedByGate(ai, bot, GetTarget(), "taunt") &&
-                !TauntTargetHeldByOtherTank(bot, GetTarget());
+                !TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+                HeldBossLetsTankTake(ai, bot, HeldKillFirstBoss(ai, bot), GetTarget()) &&
+                !BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
         }
     };
 
@@ -505,7 +734,8 @@ namespace ai
         virtual bool isUseful() override
         {
             return CastSnareSpellAction::isUseful() && !TauntRefusedByGate(ai, bot, GetTarget(), "taunt") &&
-                !TauntTargetHeldByOtherTank(bot, GetTarget());
+                !TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+                !BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
         }
 
     protected:
@@ -519,12 +749,57 @@ namespace ai
     BUFF_ACTION(CastShieldBlockAction, "shield block");
     MELEE_DEBUFF_ACTION_U(CastDisarmAction, "disarm", GetTarget() && GetTarget()->IsPlayer() ? !ai->IsRanged((Player*)GetTarget()) : CastMeleeDebuffSpellAction::isUseful());
     MELEE_DEBUFF_ENEMY_ACTION(CastDisarmOnAttackerAction, "disarm");
-    BUFF_ACTION(CastShieldWallAction, "shield wall");
+    // The tank's long defensives: not the second within moments of the first, so one gets to work.
+    class CastTankDefensiveAction : public CastBuffSpellAction
+    {
+    public:
+        CastTankDefensiveAction(PlayerbotAI* ai, std::string spell, std::string other, bool lowRowShieldWall = false)
+            : CastBuffSpellAction(ai, spell), other(other), lowRowShieldWall(lowRowShieldWall) {}
+
+        bool isUseful() override
+        {
+            Aura* aura = ai->GetAura(other, bot);
+            bool const running = aura && aura->GetMaxDuration() > 0;
+            uint32 const ageMs = running ? uint32(std::max(0, aura->GetMaxDuration() - aura->GetDuration())) : 0;
+            return TankDefensiveAllowed(lowRowShieldWall, lowRowShieldWall && ai->HasSpell("last stand"), running, ageMs) &&
+                CastBuffSpellAction::isUseful();
+        }
+
+    private:
+        std::string other;
+        bool lowRowShieldWall;
+    };
+
+    class CastShieldWallAction : public CastTankDefensiveAction
+    {
+    public:
+        CastShieldWallAction(PlayerbotAI* ai) : CastTankDefensiveAction(ai, "shield wall", "last stand") {}
+    };
+
+    // The low-health row's Shield Wall: only for a tank without Last Stand.
+    class CastEarlyShieldWallAction : public CastTankDefensiveAction
+    {
+    public:
+        CastEarlyShieldWallAction(PlayerbotAI* ai) : CastTankDefensiveAction(ai, "shield wall", "last stand", true) {}
+    };
     // protection utility
-    PROTECT_ACTION(CastInterveneAction, "intervene");
+    class CastInterveneAction : public CastProtectSpellAction
+    {
+    public:
+        CastInterveneAction(PlayerbotAI* ai) : CastProtectSpellAction(ai, "intervene") {}
+        // A leap to a party member: in a group a real player leads, not across a shut door.
+        bool isUseful() override
+        {
+            return CastProtectSpellAction::isUseful() && !PlayerDungeonLeapShut(ai, bot, GetTarget());
+        }
+    };
 
     // protection talents
-    BUFF_ACTION(CastLastStandAction, "last stand");
+    class CastLastStandAction : public CastTankDefensiveAction
+    {
+    public:
+        CastLastStandAction(PlayerbotAI* ai) : CastTankDefensiveAction(ai, "last stand", "shield wall") {}
+    };
     MELEE_ACTION(CastShieldSlamAction, "shield slam");
     MELEE_ACTION(CastConcussionBlowAction, "concussion blow");
 
@@ -561,10 +836,12 @@ namespace ai
             if (!target)
                 return false;
 
+            const bool isTank = ai->IsTank(bot);
+            if (isTank && !CanSpendRageBeforeShieldBash(ai, GetSpellName()))
+                return false;
+
             if (PatchwerkThreatTank(ai, target))
                 return !ai->CanCastSpell("shield slam", target) && !ai->CanCastSpell("revenge", target);
-
-            const bool isTank = ai->IsTank(bot);
 
             if (isTank)
             {

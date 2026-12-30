@@ -11,8 +11,16 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
+#include "TbBotMgr.h"
 #include "host/TbAddonChannel.h"
+#include "host/TbAutogear.h"
+#include "host/TbBossPlanStore.h"
+#include "host/TbHostCamp.h"
+#include "host/TbHostDowntime.h"
+#include "host/hire/TbHire.h"
 #include "host/player/TbPlayerCmd.h"
+#include "host/player/TbPlayerDungeonTele.h"
+#include "host/player/TbUpkeep.h"
 
 #include <string>
 #include <string_view>
@@ -54,6 +62,7 @@ void HandleLogout(Player* requester, std::string_view args) { RunVerb("logout", 
 void HandleRemove(Player* requester, std::string_view args) { RunVerb("remove", requester, args); }
 void HandleSummon(Player* requester, std::string_view args) { RunVerb("summon", requester, args); }
 void HandleInvite(Player* requester, std::string_view args) { RunVerb("invite", requester, args); }
+void HandleUninvite(Player* requester, std::string_view args) { RunVerb("uninvite", requester, args); }
 void HandleRevive(Player* requester, std::string_view args) { RunVerb("revive", requester, args); }
 void HandleStats(Player* requester, std::string_view args) { RunVerb("stats", requester, args); }
 void HandleWho(Player* requester, std::string_view args) { RunVerb("who", requester, args); }
@@ -77,6 +86,7 @@ void HandleRelease(Player* requester, std::string_view args) { RunVerb("release"
 void HandleCorpse(Player* requester, std::string_view args) { RunVerb("corpse", requester, args); }
 void HandleCorpseRun(Player* requester, std::string_view args) { RunVerb("corpserun", requester, args); }
 void HandleLearn(Player* requester, std::string_view args) { RunVerb("learn", requester, args); }
+void HandleDungeon(Player* requester, std::string_view args) { RunVerb("dungeon", requester, args); }
 
 } // namespace
 
@@ -87,6 +97,7 @@ void RegisterAddonVerbsPassthrough()
     addon::RegisterVerb("remove", &HandleRemove);
     addon::RegisterVerb("summon", &HandleSummon);
     addon::RegisterVerb("invite", &HandleInvite);
+    addon::RegisterVerb("uninvite", &HandleUninvite);
     addon::RegisterVerb("revive", &HandleRevive);
     addon::RegisterVerb("stats", &HandleStats);
     addon::RegisterVerb("who", &HandleWho);
@@ -110,10 +121,26 @@ void RegisterAddonVerbsPassthrough()
     addon::RegisterVerb("corpse", &HandleCorpse);
     addon::RegisterVerb("corpserun", &HandleCorpseRun);
     addon::RegisterVerb("learn", &HandleLearn);
+    addon::RegisterVerb("dungeon", &HandleDungeon);
     // The Armory tab lights once this server answers its verb (host/TbArmory.cpp).
     addon::AdvertiseCap("armory");
-    // The Camp chore `.bot downtime` (host/player/TbPlayerOps.cpp -> host/TbHostDowntime.h).
-    addon::AdvertiseCap("downtime");
+    // Direct per-bot focus mark (`focus` verb + TBM:BOTSTATE focus= field).
+    addon::AdvertiseCap("focus-mark");
+}
+
+void AppendDynamicVerbCaps(std::vector<std::string>& caps)
+{
+    AppendFeatureCaps(caps, tbhost::downtime::Enabled(), autogear::IsEnabled(), upkeep::IsEnabled());
+    AppendHireRaidCap(caps, hire::Enabled(), hire::HireAnywhere(), BotMgr::Instance().RaidsEnabled());
+    if (player::dungeontele::Enabled())
+        caps.push_back("dungeon-teleport");
+    if (bossplan::Enabled())
+        caps.push_back("boss-plans");
+    if (tbhost::camp::Enabled())
+    {
+        caps.push_back("campfire");
+        caps.push_back("campfire-pick");
+    }
 }
 
 } // namespace addonverbs
@@ -126,6 +153,7 @@ namespace TortoiseBots
 namespace addonverbs
 {
 void RegisterAddonVerbsPassthrough() { }
+void AppendDynamicVerbCaps(std::vector<std::string>& /*caps*/) { }
 } // namespace addonverbs
 } // namespace TortoiseBots
 

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <string>
 
 #define CHECK(x) do { \
     if (!(x)) { \
@@ -70,10 +71,46 @@ int main()
     // that cannot prowl (no spell, cooldown, already fighting) never stalls.
     StealthOpenerFacts opener;
     opener.hasStealthKit = true;
+    opener.knowsOpener = true;
     opener.hasProwlSpell = true;
     opener.spellReady = true;
     opener.hasFightTarget = true;
     CHECK(HoldsSwingForStealth(opener));
+    // A party fight counts as combat although the bot's own flag is off: no Stealth is coming, so the swing is not held.
+    StealthOpenerFacts partyFight = opener;
+    partyFight.inCombat = StealthOpenerInCombat(false, true);
+    CHECK(!HoldsSwingForStealth(partyFight));
+    ProwlFacts inPartyFight = ready;
+    inPartyFight.inCombat = StealthOpenerInCombat(false, true);
+    CHECK(!ShouldProwl(inPartyFight)); // no Prowl in the middle of a party fight
+    CHECK(StealthOpenerInCombat(true, false));
+    CHECK(!StealthOpenerInCombat(false, false)); // a quiet approach still waits for it
+    // Knowing no usable opener means no hold at all (a low-level cat/rogue).
+    StealthOpenerFacts noOpener = opener;
+    noOpener.knowsOpener = false;
+    CHECK(!HoldsSwingForStealth(noOpener));
+    CHECK(!KeepsStealthHold(noOpener));
+    // Opener knowledge is by spell book, not level: druid Ravage/Pounce, rogue Ambush/Garrote/Cheap Shot.
+    CHECK(KnowsStealthOpener(StealthOpenerClass::Druid, [](char const* s) { return std::string(s) == "ravage"; }));
+    CHECK(KnowsStealthOpener(StealthOpenerClass::Druid, [](char const* s) { return std::string(s) == "pounce"; }));
+    CHECK(!KnowsStealthOpener(StealthOpenerClass::Druid, [](char const*) { return false; }));
+    CHECK(KnowsStealthOpener(StealthOpenerClass::Rogue, [](char const* s) { return std::string(s) == "ambush"; }));
+    CHECK(KnowsStealthOpener(StealthOpenerClass::Rogue, [](char const* s) { return std::string(s) == "garrote"; }));
+    CHECK(KnowsStealthOpener(StealthOpenerClass::Rogue, [](char const* s) { return std::string(s) == "cheap shot"; }));
+    CHECK(!KnowsStealthOpener(StealthOpenerClass::Rogue, [](char const*) { return false; }));
+    // A stealthed hold also expires after the bounded wait.
+    StealthOpenerFacts stealthedHold = opener;
+    stealthedHold.hasAura = true;
+    CHECK(KeepsStealthHold(stealthedHold));
+    CHECK(!HoldsSwingForStealth(stealthedHold));
+    StealthOpenerFacts expired = stealthedHold;
+    expired.holdElapsedMs = kStealthHoldTimeoutMs;
+    CHECK(!KeepsStealthHold(expired));
+    StealthOpenerFacts pendingExpired = opener;
+    pendingExpired.holdElapsedMs = kStealthHoldTimeoutMs - 1;
+    CHECK(HoldsSwingForStealth(pendingExpired));
+    pendingExpired.holdElapsedMs = kStealthHoldTimeoutMs;
+    CHECK(!HoldsSwingForStealth(pendingExpired));
 
     StealthOpenerFacts noKit = opener;
     noKit.hasStealthKit = false;

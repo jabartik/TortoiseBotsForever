@@ -104,8 +104,9 @@ kill latch. This is the same "alive beats dead beats unknown" order the Turtle b
 
 * The Turtle view snapshot is cut (D5), so a bot's newest action and its verdict (`act`/`res`) and the AI state 'r' (reaction) are not sent; the state
   letter is combat/not/dead only.
-* The ready check's **consumable bits are always 0**: `SpellMgr::GetSpellElixirMask` is a Turtle table and ForeverCore has none, so a flask, elixir or
-  well-fed aura cannot be recognised (the potion family still sets the elixir bit). The row under-reports consumables; it never invents them.
+* The ready check's consumable bits come from Forever's own stacking groups: a flask (spell group 1400922) sets the flask bit and Well Fed (group 1001)
+  the well-fed bit; every other elixir is recognised only by the potion family, so an elixir of another family is under-reported, never invented. The
+  Turtle elixir-mask table (`SpellMgr::GetSpellElixirMask`) does not exist on ForeverCore and is not read.
 * The mob list is the grid around the lead, not the bots' perception lists (the Turtle build read those). A hostile the bots see but the sweep does
   not (out of `MobRange`) is not listed.
 * The hostile visit is bounded at `kMobVisitBound` = 512 candidates (in the radius, hostile or attackable, not a critter); past the bound the visit

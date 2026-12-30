@@ -35,7 +35,16 @@
 // every tick. Ranged first (#1018): a failed step is retried farther, never
 // answered with a melee trade for a mob that is not on the hunter.
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <tuple>
+#include <vector>
+
+#include "policy/combat/MoveOutCollisionPolicy.h"
 
 namespace ai
 {
@@ -78,7 +87,8 @@ namespace ai
     // trade except out-of-ammo waits for the kit dwell (dwellElapsed).
     inline bool ShouldSwitchToMelee(bool hasRangedKit, bool victimOnBot, bool immobilized,
         bool fastOrFinisher, float distanceYd, bool hasAmmo,
-        bool stuckInDeadZone = false, bool dwellElapsed = true)
+        bool stuckInDeadZone = false, bool dwellElapsed = true,
+        bool losMeleeFallback = false)
     {
         if (!hasAmmo)
             return true;
@@ -86,6 +96,8 @@ namespace ai
         (void)stuckInDeadZone;
         if (!hasRangedKit)
             return false;
+        if (losMeleeFallback)
+            return dwellElapsed;
         return dwellElapsed && victimOnBot && !immobilized &&
             distanceYd <= kHunterMeleeGlueYd;
     }
@@ -113,11 +125,14 @@ namespace ai
     // dwell and the ranged kit's step-out moves the hunter out.
     inline bool ShouldSwitchToRanged(bool hasCloseKit, bool targetOffBot, bool immobilized,
         bool tooSlowToFollow, float distanceYd, bool hasAmmo,
-        bool stepOutBlocked = false, bool dwellElapsed = true)
+        bool stepOutBlocked = false, bool dwellElapsed = true,
+        bool losMeleeActive = false)
     {
         if (!(hasCloseKit && hasAmmo))
             return false;
         if (!dwellElapsed)
+            return false;
+        if (losMeleeActive)
             return false;
         if (immobilized)
             return true;
@@ -140,6 +155,11 @@ namespace ai
     // episode runs out and a fresh one starts.
     inline constexpr uint32_t kHunterStepOutRetryMs = 10000;
     inline constexpr uint8_t kHunterStepOutMaxAttempts = 3;
+    // After an attempt that did not move, the next one waits this long (HunterStepOutRealRange).
+    inline constexpr uint32_t kHunterStepOutRetryGapMs = 1000;
+    inline constexpr uint32_t kHunterStepOutRingGapMs = 3000;
+    inline constexpr float kHunterStepOutRingMaxYd = 25.0f;
+    inline constexpr std::size_t kHunterStepOutRingPointCount = 24;
     // The step aims this far from the target (edge to edge): well clear of
     // the 8 yd dead zone, so a small move of the mob or the tank does not put
     // the hunter straight back inside (#1018; it used to aim edge + 3 yd).
@@ -151,6 +171,10 @@ namespace ai
     // Step length bounds: never a shuffle, never a run across the map.
     inline constexpr float kHunterStepOutMinYd = 4.0f;
     inline constexpr float kHunterStepOutMaxYd = 20.0f;
+    inline constexpr float kHunterCloseInMaxYd = 8.0f;
+    inline constexpr uint32_t kHunterCloseInRetryMs = 3000;
+
+    inline constexpr uint32_t kHunterLosMeleeFallbackMs = 10000;
 
     // Per-bot bookkeeping for the rules above (the "hunter kit state" value).
     // Times are WorldTimer ms, compared with wrap-safe uint32 subtraction;
@@ -163,7 +187,53 @@ namespace ai
         // Current attempt inside the episode (1-based) and when it began.
         uint8_t stepOutAttempt = 0;
         uint32_t stepOutAttemptMs = 0;
+        // Last step attempt did not move (WorldTimer ms; 0: none): the next attempt waits
+        // kHunterStepOutRetryGapMs when HunterStepOutRealRange is on.
+        bool stepOutFailed = false;
+        uint32_t stepOutFailedMs = 0;
+        std::optional<uint32_t> stepOutRingMs;
+        std::optional<uint32_t> closeInRefusedMs;
+        uint64_t closeInTarget = 0;
+        uint32_t closeInSplineId = 0;
+        // Out-of-LOS melee fallback episode (per target).
+        uint64_t losMeleeTarget = 0;
+        uint32_t losMeleeStartMs = 0;
+        // When he last stood up from his own Feign Death (LeaderFightJoinPolicy.h: the approach waits a moment).
+        std::optional<uint32_t> feignStandMs;
+        // The CC target of a freezing trap walk the walk rule granted (HunterTrapCcChoice); 0: none under way.
+        uint64_t trapWalkTarget = 0;
     };
+
+    inline void BeginHunterLosMeleeFallback(HunterKitState& state, uint64_t target, uint32_t nowMs)
+    {
+        state.losMeleeTarget = target;
+        state.losMeleeStartMs = nowMs ? nowMs : 1;
+    }
+
+    inline void ClearHunterLosMeleeFallback(HunterKitState& state)
+    {
+        state.losMeleeTarget = 0;
+        state.losMeleeStartMs = 0;
+    }
+
+    inline bool HunterLosMeleeFallbackActive(HunterKitState const& state, uint64_t target,
+        uint32_t nowMs, bool inLos, float distanceYd, float minRangeYd)
+    {
+        (void)nowMs;
+        if (state.losMeleeTarget == 0 || state.losMeleeTarget != target)
+            return false;
+        if (state.losMeleeStartMs == 0)
+            return false;
+        // End the melee fallback only once LOS is restored AND the target sits
+        // clearly outside the dead zone / return margin so the hunter cannot
+        // flip-flop between ranged and melee on a timer.
+        float const clearDistYd = (minRangeYd > 0.0f && minRangeYd + 1.0f > kHunterRangedReturnYd)
+            ? (minRangeYd + 1.0f)
+            : kHunterRangedReturnYd;
+        if (inLos && distanceYd > clearDistYd)
+            return false;
+        return true;
+    }
 
     inline bool HunterKitDwellElapsed(HunterKitState const& state, uint32_t nowMs)
     {
@@ -196,6 +266,7 @@ namespace ai
             state.stepOutTarget = target;
             state.stepOutStartMs = stamp;
             state.stepOutAttempt = 1;
+            state.closeInRefusedMs.reset();
         }
         state.stepOutAttemptMs = stamp;
     }
@@ -212,7 +283,7 @@ namespace ai
     enum class HunterDeadZoneStep { None, StepOut, Hold, Stuck };
 
     inline HunterDeadZoneStep DecideHunterDeadZoneStep(HunterKitState const& state, uint64_t target,
-        uint32_t nowMs, bool inDeadZone, bool victimOnBot, bool moving)
+        uint32_t nowMs, bool inDeadZone, bool victimOnBot, bool moving, bool retryBlocked = false)
     {
         if (!inDeadZone || victimOnBot)
             return HunterDeadZoneStep::None;
@@ -221,8 +292,75 @@ namespace ai
         if (moving && nowMs - state.stepOutAttemptMs < kHunterStepOutWindowMs)
             return HunterDeadZoneStep::Hold;
         if (state.stepOutAttempt < kHunterStepOutMaxAttempts)
-            return HunterDeadZoneStep::StepOut;
+            return retryBlocked ? HunterDeadZoneStep::Hold : HunterDeadZoneStep::StepOut;
         return HunterDeadZoneStep::Stuck;
+    }
+
+    // A step attempt that did not move waits kHunterStepOutRetryGapMs before the next (key
+    // HunterStepOutRealRange: attempts were burning three deep in 0.1 s from one spot).
+    inline void NoteHunterStepOutResult(HunterKitState& state, bool moved, uint32_t nowMs)
+    {
+        state.stepOutFailed = !moved;
+        state.stepOutFailedMs = !moved ? (nowMs ? nowMs : 1) : 0;
+    }
+
+    inline bool HunterStepOutRetryWait(HunterKitState const& state, uint32_t nowMs)
+    {
+        return state.stepOutFailed && state.stepOutFailedMs != 0 &&
+            nowMs - state.stepOutFailedMs < kHunterStepOutRetryGapMs;
+    }
+
+    inline bool TryHunterStepOutRing(HunterKitState& state, bool realRange, uint32_t nowMs)
+    {
+        if (!realRange || (state.stepOutRingMs && nowMs - *state.stepOutRingMs < kHunterStepOutRingGapMs))
+            return false;
+        state.stepOutRingMs = nowMs;
+        return true;
+    }
+
+    inline std::array<StandPullWalkPoint, kHunterStepOutRingPointCount> HunterStepOutRingPoints(
+        StandPullWalkPoint const& target, float minCenterRange)
+    {
+        constexpr float angleStep = 3.14159265358979323846f / 6;
+        std::array<StandPullWalkPoint, kHunterStepOutRingPointCount> points;
+        std::size_t index = 0;
+        for (float const margin : {1.5f, 5.0f})
+        {
+            float const radius = minCenterRange + margin;
+            for (int angle = 0; angle < 12; ++angle)
+                points[index++] = {target.x + radius * std::cos(angle * angleStep),
+                    target.y + radius * std::sin(angle * angleStep), target.z};
+        }
+        return points;
+    }
+
+    inline bool HunterStepOutRingWalkWithinLimit(float length)
+    {
+        return length > 0.0f && length <= kHunterStepOutRingMaxYd;
+    }
+
+    inline std::vector<std::size_t> HunterStepOutRingOrder(std::array<float, kHunterStepOutRingPointCount> const& lengths)
+    {
+        std::vector<std::size_t> order;
+        for (std::size_t i = 0; i < lengths.size(); ++i)
+            if (HunterStepOutRingWalkWithinLimit(lengths[i]))
+                order.push_back(i);
+        std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return lengths[a] < lengths[b]; });
+        return order;
+    }
+
+    inline bool HunterStepOutRingCrossesMelee(std::vector<StandPullWalkPoint> const& route,
+        StandPullWalkPoint const& enemy, float reach)
+    {
+        for (std::size_t i = 1; i < route.size(); ++i)
+            if (StandPullSegmentDistanceYd(route[i - 1], route[i], enemy) < reach)
+                return true;
+        return false;
+    }
+
+    inline bool HunterCloseInRetryWait(HunterKitState const& state, uint32_t nowMs)
+    {
+        return state.closeInRefusedMs && nowMs - *state.closeInRefusedMs < kHunterCloseInRetryMs;
     }
 
     // Straight-back step from edgeDistYd that lands kHunterStepOutTargetYd
@@ -244,15 +382,52 @@ namespace ai
     }
 
     // Explosive / frost / immolation trap on the current target: the hunter
-    // lays it at its own feet after Feign Death and no longer walks to the
-    // target first (#1018: 22-29 "reach melee" walks per Zul'Farrak run, 0
-    // traps cast). So the trap is only laid when the target is already in
-    // melee reach of the hunter (edge to edge) - the solo case, a mob on the
-    // hunter. A mob the tank holds 12 yd away gets no trap and no walk.
+    // lays it at its own feet (in combat too, no Feign Death) and does not walk
+    // to the target first (#1018: 22-29 "reach melee" walks per Zul'Farrak run,
+    // 0 traps cast). A mob the tank holds 12 yd away gets no trap and no walk.
     inline constexpr float kHunterTrapReachYd = 5.0f;
     inline constexpr bool HunterTrapTargetInReach(float edgeDistYd)
     {
         return edgeDistYd <= kHunterTrapReachYd;
+    }
+
+    // The freezing trap on a CC target the bot picked itself, in a dungeon led by a player: the longest walk to it,
+    // edge to edge. A walk of 29 yd woke two more groups.
+    inline constexpr float kHunterTrapWalkMaxYd = 8.0f;
+
+    // A laid trap fires on an enemy whose centre is within this radius plus its
+    // own combat reach, and it stands 60 s.
+    inline constexpr float kHunterTrapRadiusYd = 2.5f;
+    inline constexpr bool HunterTrapGoesOff(float centerDistYd, float enemyReachYd)
+    {
+        return centerDistYd - enemyReachYd < kHunterTrapRadiusYd;
+    }
+
+    // Whether a trap laid at the hunter's feet catches the enemy: it goes off at
+    // once, or the enemy comes at the hunter from close by and walks over it.
+    inline constexpr bool HunterTrapCatches(float centerDistYd, float enemyReachYd, float edgeDistYd, bool comingAtHunter)
+    {
+        return HunterTrapGoesOff(centerDistYd, enemyReachYd) || (comingAtHunter && HunterTrapTargetInReach(edgeDistYd));
+    }
+
+    // How the freezing trap on a CC target goes on.
+    enum class HunterTrapChoice : uint8_t
+    {
+        LayHere,    // it catches from where the hunter stands: no walk
+        Walk,       // the walk to the target, then the trap
+        Hold        // the trap row is not useful: the lower rows (shots) run
+    };
+
+    // `ownPick`: the bot chose the target itself, no player's CC mark and no player's order. Every other case walks as
+    // before (marked or ordered targets, bot-led runs, the open world, raids, battlegrounds).
+    inline constexpr HunterTrapChoice HunterTrapCcChoice(bool playerLedDungeon, bool ownPick, bool catchesNow,
+        float edgeDistYd, bool wakesGroup)
+    {
+        if (!playerLedDungeon || !ownPick)
+            return HunterTrapChoice::Walk;
+        if (catchesNow)
+            return HunterTrapChoice::LayHere;
+        return edgeDistYd <= kHunterTrapWalkMaxYd && !wakesGroup ? HunterTrapChoice::Walk : HunterTrapChoice::Hold;
     }
 
     // Raptor Strike / Mongoose Bite / Wing Clip against a mob that is already
@@ -271,6 +446,73 @@ namespace ai
         return distToCreature >= aggroDistance;
     }
 
+    // The gate for the two hunter cures: only in a dungeon, never a raid. In a run led by bots (RunRoleOf == BotLed)
+    // the run's own key decides; in a group a real player leads outside a run (InPlayerLedDungeon) the key
+    // TortoiseBots.Player.HunterDeadZone does. Solo hunters, the open world and raids stay as they are.
+    inline bool HunterStepOutKeyAllowed(bool keyOn, bool dungeon, bool raid, bool botLed,
+        bool playerKeyOn = false, bool playerLed = false)
+    {
+        return dungeon && !raid && ((keyOn && botLed) || (playerKeyOn && playerLed));
+    }
+
+    // A candidate point against a sleeping pack: key off keeps the flat 2D aggro-distance rule; key on
+    // uses the route rule (3D waking range, pack floor height and line of sight) over the whole walk.
+    inline bool HunterStepOutPackAllowed(bool realRange, float flatDistYd, float aggroDistanceYd,
+        std::vector<StandPullWalkPoint> const& route, StandPullIdlePack const& pack)
+    {
+        if (!realRange)
+            return IsShootingSpotSafeFromUnpulled(flatDistYd, aggroDistanceYd);
+        return !MoveOutCollisionRouteRefused(route, &pack, 1);
+    }
+
+    // The dead-zone decision: shoot (out of the zone, or the mob is on the hunter: other rows own it),
+    // step out, wait, or after three attempts under HunterStuckMelee, melee or close in on a party-held mob.
+    enum class HunterStepOutChoice { Shoot, StepOut, Melee, Wait, CloseIn };
+
+    struct HunterStepOutChoiceFacts
+    {
+        bool inDeadZone = false;
+        bool victimOnBot = false;
+        bool episodeOpen = false;
+        bool moving = false;
+        uint32_t attemptAgeMs = 0;
+        uint8_t attempts = 0;
+        bool retryBlocked = false;
+        bool stuckMeleeAllowed = false;
+        bool inMeleeReach = false;
+        bool targetInFight = false;
+        bool targetControlled = false;
+    };
+
+    inline HunterStepOutChoice DecideHunterStepOut(HunterStepOutChoiceFacts const& f)
+    {
+        if (!f.inDeadZone || f.victimOnBot)
+            return HunterStepOutChoice::Shoot;
+        if (!f.episodeOpen)
+            return HunterStepOutChoice::StepOut;
+        if (f.moving && f.attemptAgeMs < kHunterStepOutWindowMs)
+            return HunterStepOutChoice::Wait;
+        if (f.attempts < kHunterStepOutMaxAttempts)
+            return f.retryBlocked ? HunterStepOutChoice::Wait : HunterStepOutChoice::StepOut;
+        if (f.stuckMeleeAllowed && f.targetInFight && !f.targetControlled)
+            return f.inMeleeReach ? HunterStepOutChoice::Melee : HunterStepOutChoice::CloseIn;
+        return HunterStepOutChoice::Wait;
+    }
+
+    struct HunterStepOutRefusals
+    {
+        uint32_t idlePack = 0;
+        uint32_t sight = 0;
+        uint32_t path = 0;
+        uint32_t tether = 0;
+        uint32_t floor = 0;
+        uint32_t tooNear = 0;
+        uint32_t tooFar = 0;
+        uint32_t melee = 0;
+        uint32_t door = 0;
+        uint32_t move = 0;
+    };
+
     // Evaluates whether a candidate shooting spot is outside an active enemy's dead zone
     // and does not step closer to an approaching enemy targeting the bot.
     inline bool IsShootingSpotSafeFromEnemy(float distToEnemy, float minRange,
@@ -288,5 +530,39 @@ namespace ai
     inline float ScoreShootingSpot(float minEnemyDist, float angleOffset)
     {
         return minEnemyDist - (angleOffset < 0.0f ? -angleOffset : angleOffset) * 0.5f;
+    }
+
+    struct ShootingSpotCandidate
+    {
+        float heading;
+        bool seesTarget;
+        float score;
+        bool refused = false;
+        bool partySide = false;
+    };
+
+    inline std::size_t ChooseShootingSpot(std::vector<ShootingSpotCandidate> const& candidates)
+    {
+        constexpr float pi = 3.14159265358979323846f;
+        std::size_t best = candidates.size();
+        std::tuple<bool, bool, bool, float> bestRank{};
+        for (std::size_t i = 0; i < candidates.size(); ++i)
+        {
+            ShootingSpotCandidate const& candidate = candidates[i];
+            if (candidate.refused)
+                continue;
+
+            bool const separated = std::none_of(candidates.begin(), candidates.end(), [&](ShootingSpotCandidate const& other)
+            {
+                return other.refused && std::abs(std::remainder(candidate.heading - other.heading, 2 * pi)) < pi / 3;
+            });
+            auto const rank = std::make_tuple(separated, candidate.seesTarget, candidate.partySide, candidate.score);
+            if (best == candidates.size() || rank > bestRank)
+            {
+                best = i;
+                bestRank = rank;
+            }
+        }
+        return best;
     }
 }

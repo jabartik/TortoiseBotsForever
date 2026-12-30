@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/GroupBuffPolicy.h"
+#include <utility>
 #include "playerbot/ForceRebuffPolicy.h"
 
 #include "PartyMemberWithoutAuraValue.h"
@@ -91,20 +92,29 @@ bool PetRefusesAnyBuff(std::vector<std::string> const& auras)
 }
 }
 
+namespace ai
+{
+    // BuffWalkPolicy.h; defined in strategy/actions/ReachTargetActions.cpp.
+    bool BuffTargetPassedOver(PlayerbotAI* ai, Unit* unit);
+}
+
 class PlayerWithoutAuraPredicate : public FindPlayerPredicate, public PlayerbotAIAware
 {
 public:
-    PlayerWithoutAuraPredicate(PlayerbotAI* ai, std::string aura) :
-        PlayerbotAIAware(ai), FindPlayerPredicate(), auras(split(aura, ',')) {}
+    PlayerWithoutAuraPredicate(PlayerbotAI* ai, std::string aura, bool playersOnly = false, std::string groupAura = {}) :
+        PlayerbotAIAware(ai), FindPlayerPredicate(), auras(split(aura, ',')), playersOnly(playersOnly),
+        groupAura(std::move(groupAura)) {}
 
 public:
     virtual bool Check(Unit* unit) override
     {
         Pet* pet = dynamic_cast<Pet*>(unit);
-        if (pet && (pet->getPetType() == SUMMON_PET || PetRefusesAnyBuff(auras)))
+        if (pet && (playersOnly || pet->getPetType() == SUMMON_PET || PetRefusesAnyBuff(auras)))
             return false;
 
         if (!sServerFacade.IsAlive(unit)) return false;
+        if (ai::BuffTargetPassedOver(ai, unit)) return false;
+        if (!groupAura.empty() && ai->HasAura(groupAura, unit)) return false;
 
         for (std::vector<std::string>::iterator i = auras.begin(); i != auras.end(); ++i)
         {
@@ -144,6 +154,8 @@ public:
 
 private:
     std::vector<std::string> auras;
+    bool playersOnly;
+    std::string groupAura;
 };
 
 Unit* FriendlyUnitWithoutAuraValue::Calculate()
@@ -165,16 +177,27 @@ Unit* FriendlyUnitWithoutAuraValue::Calculate()
 Unit* PartyMemberWithoutAuraValue::Calculate()
 {
     bool ignoreTank = false;
+    bool playersOnly = false;
     std::string auras = qualifier;
 
     size_t paramPos = qualifier.find("-");
     if (paramPos != std::string::npos)
     {
         auras = qualifier.substr(0, paramPos);
-        ignoreTank = std::stoi(qualifier.substr(paramPos + 1));
+        std::string params = qualifier.substr(paramPos + 1);
+        std::string const suffix(kPartyBuffPlayersOnlySuffix);
+        if (params.size() > suffix.size() && params.compare(params.size() - suffix.size(), suffix.size(), suffix) == 0)
+        {
+            playersOnly = true;
+            params.resize(params.size() - suffix.size());
+        }
+        ignoreTank = std::stoi(params);
     }
 
-	PlayerWithoutAuraPredicate predicate(ai, auras);
+    std::string groupAura;
+    if (!bot->IsInCombat() && ai::IsPrimaryPartyBuff(auras))
+        groupAura = ai::GroupBuffVariantFor(auras);
+    PlayerWithoutAuraPredicate predicate(ai, auras, playersOnly, std::move(groupAura));
     return FindPartyMember(predicate, true, ignoreTank);
 }
 
@@ -232,7 +255,7 @@ public:
 public:
     virtual bool Check(Unit* unit) override
     {
-        if (unit && unit->IsPlayer() && sServerFacade.IsAlive(unit))
+        if (unit && unit->IsPlayer() && sServerFacade.IsAlive(unit) && !ai::BuffTargetPassedOver(ai, unit))
         {
             if (ai->IsTank((Player*)unit))
             {

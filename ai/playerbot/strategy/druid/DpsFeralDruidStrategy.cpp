@@ -1,5 +1,7 @@
 
 #include "playerbot/playerbot.h"
+#include "host/run/TbRunPlan.h"  // RunRoleOf
+#include "Map.h"
 #include "DruidMultipliers.h"
 #include "DpsFeralDruidStrategy.h"
 
@@ -110,8 +112,8 @@ void DpsFeralDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
         NextAction::array(0, new NextAction("shifting power", ACTION_HIGH - 2), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "faerie fire (feral)",
-        NextAction::array(0, new NextAction("faerie fire (feral)", ACTION_NORMAL + 5), NULL)));
+        "faerie fire",
+        NextAction::array(0, new NextAction("faerie fire", ACTION_NORMAL + 5), NULL)));
 
     // mod-playerbots parity (DRU-5): execute-bite outranks everything
     // below (a dying target dies now); strictly above the faerie-fire row
@@ -641,6 +643,9 @@ public:
     float GetValue(Action* action) override
     {
         // Only allow stealth actions
+        // "reach leader", "return to pull position" and the boss tactic walks stay refused: a bot-led run orders none of
+        // them to a stealthed member. Its orders walk a member by "come"/"walk", "return to pull position" runs only under
+        // "pull back" (the run orders pulls to its tank alone), and the other two are the bot's own walks, not orders.
         const std::string& actionName = action->GetName();
         if ((actionName == "unstealth") ||
             (actionName == "check stealth") ||
@@ -654,6 +659,15 @@ public:
             (actionName == "dps assist") ||
             (actionName == "select new target") ||
             (actionName == "follow") ||
+            // A run's `come` and `walk` (its moves, gathers, walk-outs and recalls) are walked by this action; a walk casts nothing
+            // and takes nobody out of stealth.
+            (actionName == "return to stay position") ||
+            // The follow's walk to a formation slot: "follow" steps aside for it, so a veto leaves the bot standing.
+            // Outside a bot-led run (a player leads his own bots) the slot is read against sleeping packs too, so the
+            // bot walks to its place stealthed. A bot-led run keeps its dungeon-only check.
+            ((actionName == "formation station") &&
+                (TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed ||
+                    (bot->GetMap()->IsDungeon() && !bot->GetMap()->IsRaid()))) ||
             (actionName == "release pull hold") ||
             (actionName == "reach melee") ||
             (actionName == "prowl behind") ||
@@ -672,6 +686,8 @@ public:
             (actionName == "bg check flag") ||
             (actionName == "attack enemy flag carrier") ||
             (actionName == "attack enemy player") ||
+            // A prowling druid drowned under water in Blackfathom Deeps (bfd-full-1500): the breath watch's order must land.
+            (actionName == "surface for breath") ||
             (actionName == "update raid strats"))
         {
             return 1.0f;

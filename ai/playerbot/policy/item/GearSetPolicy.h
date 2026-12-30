@@ -1,10 +1,12 @@
 #pragma once
 
 #include "GearReplacementsData.h"
+#include "../gear/RogueWeaponPolicy.h"
 #include "runtime/GearEffectiveLevelPolicy.h"
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -223,12 +225,20 @@ inline bool IsTankShieldSpec(uint8_t playerClass, std::string_view specName)
            (playerClass == 7 && specName == "shamantank");
 }
 
-// The one spec whose off hand is a second weapon rather than a shield or a
-// frill: fury. Only once Dual Wield is learned; before that the core refuses
-// every off-hand weapon and the spec levels on a two-hander.
+// Fury requires a second weapon once Dual Wield is learned, so a two-hander is a stand-in until then.
 inline bool IsDualWieldSpec(uint8_t playerClass, std::string_view specName)
 {
     return playerClass == 1 && specName == "fury";
+}
+
+inline bool WarriorHandUpgradeFits(std::string_view spec, uint8_t slot, uint8_t inventoryType,
+    uint8_t itemClass, bool canDualWield, bool mainHandIsTwoHanded)
+{
+    if (slot == 15 && spec == "arms" && mainHandIsTwoHanded)
+        return inventoryType == 17; // keep the two-hander once Arms has one
+    if (slot == 16 && spec == "fury" && canDualWield)
+        return itemClass == 2; // nothing but a weapon replaces the second blade
+    return true;
 }
 
 inline bool ClassCanWearArmorSubClass(uint8_t playerClass, std::string_view specName, uint32_t level, uint8_t slot, uint8_t subClass)
@@ -330,6 +340,8 @@ inline bool ClassCanWearWeaponForSlot(uint8_t playerClass, std::string_view spec
         return subClass == 0 || subClass == 1 || subClass == 6 || subClass == 7 ||
                subClass == 8 || subClass == 10 || subClass == 13 || subClass == 15;
     case 4: // Rogue
+        if (RogueSpecWantsDaggers(specName) && (slot == 15 || slot == 16))
+            return subClass == 15; // Mutilate and Backstab take nothing else (RogueWeaponPolicy.h)
         return subClass == 4 || subClass == 7 || subClass == 13 || subClass == 15;
     case 5: // Priest
         return subClass == 4 || subClass == 10 || subClass == 15;
@@ -344,6 +356,22 @@ inline bool ClassCanWearWeaponForSlot(uint8_t playerClass, std::string_view spec
     default:
         return false;
     }
+}
+
+// A worn item that blocks the spec's weapon setup does not keep its slot by score.
+inline bool WornWeaponBlocksSpec(uint8_t playerClass, std::string_view rawSpec, uint8_t slot, uint8_t invType,
+    uint8_t itemClass, uint8_t subClass, bool canDualWield = false)
+{
+    if (slot != 15 && slot != 16)
+        return false;
+    std::string const spec = CanonicalSpecName(playerClass, rawSpec);
+    if (canDualWield && IsDualWieldSpec(playerClass, spec))
+        return slot == 15 ? invType == 17 : itemClass == 4;
+    if (itemClass != 2 /* weapon */)
+        return false;
+    if (playerClass == 4 && RogueSpecWantsDaggers(spec))
+        return subClass != 15; // dagger
+    return slot == 15 && invType == 17 && IsTankShieldSpec(playerClass, spec);
 }
 
 inline bool CandidateFitsSlotPolicy(GearItemCandidate const& c,

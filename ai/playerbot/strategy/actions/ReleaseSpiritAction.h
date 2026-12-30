@@ -7,6 +7,7 @@
 #include "playerbot/strategy/Action.h"
 #include "runtime/BotActivityLease.h"
 #include "runtime/BotManager.h"
+#include "runtime/HireLifecycle.h"
 #include "runtime/RunReleaseHold.h"
 #include "Group.h"
 #include "MovementActions.h"
@@ -14,18 +15,26 @@
 #include "ReviveFromCorpseAction.h"
 #include "MiscPackets.h"
 #include "SpellPackets.h"
+#include "MovementPackets.h"
 #include "SpellMgr.h"
 #include "InstanceScript.h"
 #include "Corpse.h"
 #include "Globals/ObjectMgr.h"
 #include "Map.h"
+#include "MotionMaster.h"
 #include "host/TbH3.h"
+#include "host/TbRaiseCast.h"
+#include "host/TbHostPartyChat.h"
 #include "host/TbGraveyardGuard.h"
+#include "host/TbDungeonReleaseWaitPolicy.h"
+#include "host/TbEntrancePure.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/policy/travel/GraveyardTeleportPolicy.h"
 #include "playerbot/policy/travel/LongStuckRescuePolicy.h"
 #include "playerbot/policy/rpg/GroupHygienePolicy.h"
 #include "playerbot/policy/death/DeathReleasePausePolicy.h"
+#include "playerbot/policy/death/PartyGhostPolicy.h"
+#include "TbBotMgr.h"
 
 namespace ai
 {
@@ -33,6 +42,20 @@ namespace ai
     {
     public:
         ReleaseSpiritAction(PlayerbotAI* ai, std::string name = "release") : ChatCommandAction(ai, name) {}
+
+        static bool ReleaseAtDungeonEntrance(Player* bot, PlayerbotAI* ai, char const*& reason)
+        {
+            if (bot->IsAlive() || !bot->GetSession() || !bot->GetSession()->IsBot())
+                return false;
+            reason = "I was still loading";
+            if (bot->IsBeingTeleported() || tbhost::pet::PetLoadPending(bot))
+                return false;
+            reason = "an effect prevented resurrection";
+            if (bot->HasAuraType(SPELL_AURA_PREVENT_RESURRECTION))
+                return false;
+            reason = "the entrance revive was refused";
+            return RepopRequest(bot, ai, WakeStaleCorpseBones(bot), &reason);
+        }
 
     public:
         virtual bool Execute(Event& event) override
@@ -51,8 +74,18 @@ namespace ai
             WakeStaleCorpseBones();
 
             WorldPacket& p = event.GetPacket();
+            Map const* const map = bot->GetMap();
+            bool const entranceRelease = map && map->IsDungeon() && InstanceEntranceKnown() &&
+                !tbhost::pet::PetLoadPending(bot) && RepopZoneSafe(bot);
             if (!p.empty() && p.GetOpcode() == CMSG_REPOP_REQUEST)
                 ai->TellPlayerNoFacing(requester, "Releasing...", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+            else if (entranceRelease)
+            {
+                std::string const entranceLine =
+                    TortoiseBots::partychat::Text("party_chat_release_entrance", "I will come back from the entrance.");
+                ai->TellPlayerNoFacing(requester, entranceLine.empty() ? "Meet me at the graveyard" : entranceLine,
+                    PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+            }
             else
                 ai->TellPlayerNoFacing(requester, "Meet me at the graveyard", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 
@@ -70,6 +103,13 @@ namespace ai
         // The core's release handler (WorldSession::HandleRepopRequest); true when the bot is a ghost or alive afterwards.
         bool RepopRequest()
         {
+            uint32 const door = repopDoor_;
+            repopDoor_ = 0;
+            return RepopRequest(bot, ai, door);
+        }
+
+        static bool RepopRequest(Player* bot, PlayerbotAI* ai, uint32 savedDoor, char const** wipeRefusal = nullptr)
+        {
             WorldSession* const session = bot->GetSession();
             if (!session)
                 return false;
@@ -84,11 +124,49 @@ namespace ai
             // corpse to read. The core's repop reads the instance script's entrance, which is
             // shared with every player in the instance, so swap in the pick for this release
             // and clear it again: the same-map teleport has already copied its destination.
-            uint32 const door = repopDoor_
-                ? repopDoor_
+            uint32 door = savedDoor
+                ? savedDoor
                 : PickRepopEntrance(bot, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
-            InstanceScript* const script = door ? bot->GetInstanceScript() : nullptr;
-            if (script)
+            // A fresh instance has no entrance until a lock saves one (Map.cpp only restores it), and the host sets one only for a
+            // commanded crew: a player-led party (a Group Finder fill) would revive at the zone's graveyard outside. Revive this
+            // release at the map's own entrance trigger instead (#1272), for this release only.
+            WorldLocation const* landing = nullptr;
+            if (!door)
+                door = MapEntranceFallbackDoor(bot, wipeRefusal ? &landing : nullptr);
+            InstanceScript* const script = (door || wipeRefusal) ? bot->GetInstanceScript() : nullptr;
+            if (wipeRefusal)
+            {
+                uint32 const entranceId = door ? door : script ? script->GetEntranceLocation() : 0;
+                WorldSafeLocsEntry const* const safe = sObjectMgr->GetWorldSafeLoc(entranceId);
+                if (safe && safe->Loc.GetMapId() == bot->GetMapId())
+                    landing = &safe->Loc;
+                else if (!landing)
+                    if (auto const* listed = sObjectMgr->GetWorldSafeLoc(TortoiseBots::entrance::LandingOf(bot->GetMapId()));
+                        listed && listed->Loc.GetMapId() == bot->GetMapId())
+                        landing = &listed->Loc;
+
+                using namespace tbhost::dungeonwait;
+                bool const coreEntrance = script && safe && safe->Loc.GetMapId() == bot->GetMapId() &&
+                    !bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+                switch (EntranceForWipe(coreEntrance, landing != nullptr))
+                {
+                    case WipeEntrance::Missing:
+                        *wipeRefusal = "there is no landing inside this dungeon";
+                        return false;
+                    case WipeEntrance::Portal:
+                        bot->GetMotionMaster()->Clear();
+                        bot->StopMoving();
+                        if (!bot->TeleportTo(*landing, TELE_REVIVE_AT_TELEPORT, bot->GetInstanceId()))
+                            return false;
+                        if (bot->IsAlive())
+                            bot->SpawnCorpseBones();
+                        RelocateDungeonRevive(0, bot, ai, landing);
+                        return bot->IsAlive();
+                    case WipeEntrance::Graveyard:
+                        break;
+                }
+            }
+            if (script && door)
                 script->SetTemporaryEntranceLocation(door);
             // The core's repop asks the zone's closest graveyard when the map has no battlefield or instance entrance, and that
             // lookup asserts the zone's AreaTable row: below the map with no zone it is row 0 and takes the worldserver down.
@@ -98,37 +176,91 @@ namespace ai
                 WorldPackets::Misc::RepopRequest packet{ WorldPacket(CMSG_REPOP_REQUEST) };
                 session->HandleRepopRequest(packet);
                 released = bot->IsAlive() || bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+                if (released)
+                    RelocateDungeonRevive(script ? script->GetEntranceLocation() : 0, bot, ai);
             }
-            else
+            else if (!wipeRefusal)
                 released = RepopAtHomebind(bot);
-            if (script)
+            if (script && door)
                 script->SetTemporaryEntranceLocation(0);
-            repopDoor_ = 0;
             return released;
         }
 
+    public:
+        // #1296: a dungeon release revives the bot at once (RepopAtGraveyard teleports with TELE_REVIVE_AT_TELEPORT), but live
+        // the bot stayed on its body, inside the pack that had killed it, and died again every few seconds (BFD, 2026-12-18). When
+        // the bot is alive, no teleport is under way and it is still away from the entrance, send it there with a plain teleport
+        // (the path `.tb tele` takes, which lands). The log line says which case it was.
+        static void RelocateDungeonRevive(uint32 entranceId, Player* bot, PlayerbotAI* ai,
+            WorldLocation const* landing = nullptr)
+        {
+            // R3: a bot revived by a release in a player-led five-man party waits at the entrance.
+            if (ai && ai->InPlayerLedDungeon() && bot->IsAlive())
+                ai->SetPartyReturnWait();
+            Map const* const map = bot->FindMap();
+            if (!map || !map->IsDungeon() || !bot->IsAlive())
+                return;
+            if (WorldSafeLocsEntry const* const loc = entranceId ? sObjectMgr->GetWorldSafeLoc(entranceId) : nullptr)
+                landing = &loc->Loc;
+            if (!landing || landing->GetMapId() != bot->GetMapId())
+                return;
+            float const distBefore = bot->GetDistance(*landing);
+            uint32 const stateBefore = static_cast<uint32>(bot->GetTeleportState());
+            // The revive's own same-map teleport waits for the client's answer: give it now, as the bot session would on its tick.
+            if (bot->GetTeleportState() == TeleportState::WaitingForTeleportAck)
+            {
+                WorldPackets::Movement::MoveTeleportAck ack{ WorldPacket(CMSG_MOVE_TELEPORT_ACK) };
+                ack.MoverGUID = bot->GetGUID();
+                bot->GetSession()->HandleMoveTeleportAck(ack);
+                if (ai && EnemyScanForgetsAtDirectAck(sPlayerbotAIConfig.sharedEnemyScan))
+                    ai->NoteTeleportAcked();
+            }
+            float const dist = bot->GetDistance(*landing);
+            bool const relocate = dist >= 15.0f && !bot->IsBeingTeleported();
+            sLog.outString("[1296] dungeon-revive bot=%s entrance=%u dist=%.1f->%.1f tele-state=%u->%u relocate=%s", bot->GetName().c_str(),
+                entranceId, distBefore, dist, stateBefore, static_cast<uint32>(bot->GetTeleportState()), relocate ? "yes" : "no");
+            if (relocate)
+                bot->TeleportTo(*landing);
+        }
+
+    protected:
         // A dead, non-ghost player with a corpse on its own map cannot release (BuildPlayerRepop refuses it): wake it as bones.
         // The door pick runs first: SpawnCorpseBones clears the corpse and its location, so the body's position is only
         // readable here.
         void WakeStaleCorpseBones()
         {
-            if (!bot || bot->IsAlive() || bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) || !bot->HasCorpse())
-                return;
-            if (bot->GetCorpseLocation().GetMapId() != bot->GetMapId())
-                return;
-            if (Corpse* const corpse = bot->GetCorpse())
-                repopDoor_ = PickRepopEntrance(bot, corpse->GetMapId(), corpse->GetPositionX(), corpse->GetPositionY(), corpse->GetPositionZ());
-            bot->SpawnCorpseBones();
+            repopDoor_ = WakeStaleCorpseBones(bot);
         }
 
-        // Does a release inside this bot's dungeon come back at the dungeon's entrance?
+        static uint32 WakeStaleCorpseBones(Player* bot)
+        {
+            if (!bot || bot->IsAlive() || bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) || !bot->HasCorpse())
+                return 0;
+            if (bot->GetCorpseLocation().GetMapId() != bot->GetMapId())
+                return 0;
+            uint32 door = 0;
+            if (Corpse* const corpse = bot->GetCorpse())
+                door = PickRepopEntrance(bot, corpse->GetMapId(), corpse->GetPositionX(),
+                    corpse->GetPositionY(), corpse->GetPositionZ());
+            bot->SpawnCorpseBones();
+            return door;
+        }
+
+        // The map's first entrance trigger (areatrigger_teleport into this map), when the instance script has no entrance of its own:
+        // 0 when the instance has one, has no script, or no trigger leads in.
+        uint32 FallbackEntrance() const
+        {
+            return MapEntranceFallbackDoor(bot);
+        }
+
+        // Does a release inside this bot's dungeon come back at the dungeon's entrance (its own, or the map's entrance trigger)?
         bool InstanceEntranceKnown() const
         {
             Map const* const map = bot->FindMap();
             if (!map || !map->IsDungeon())
                 return true;
             InstanceScript const* const script = bot->GetInstanceScript();
-            return script && sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation()) != nullptr;
+            return script && (sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation()) != nullptr || FallbackEntrance() != 0);
         }
 
         // The door this release revives at (world_safe_locs id, 0 = the instance's own entrance), picked before the corpse is woken.
@@ -138,7 +270,16 @@ namespace ai
     class AutoReleaseSpiritAction : public ReleaseSpiritAction
     {
     public:
-        // Any living group member on the bot's map whose class can resurrect?
+        // A bot revived at the dungeon entrance by a release waits there; it is not a raiser for the
+        // bodies it left and does not hold the wipe release.
+        static bool MarkedAtEntrance(Player* member)
+        {
+            PlayerbotAI* const other = member ? PlayerbotAIStorage::Instance().GetAI(member) : nullptr;
+            return other && other->PartyReturnWaitMarked();
+        }
+
+        // Any living group member on the bot's map whose class can resurrect (spell book only: a healer
+        // who must drink first still counts as a raiser; mana is asked only by the wipe clock)?
         bool DungeonCrewHasLivingResurrecter() const
         {
             Group* group = bot->GetGroup();
@@ -148,10 +289,37 @@ namespace ai
             {
                 if (member == bot || !member->IsAlive() || member->GetMapId() != bot->GetMapId())
                     continue;
+                if (MarkedAtEntrance(member))
+                    continue;
                 switch (member->GetClass())
                 {
                     case CLASS_PRIEST: case CLASS_PALADIN: case CLASS_SHAMAN: case CLASS_DRUID:
                         if (TortoiseBots::h3::MemberKnowsOocResurrection(member))   // the host asks the member's spell book
+                            return true;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            return false;
+        }
+
+        // Any living group member on the bot's map who can pay for its raise now (a host bot needs the mana)?
+        bool DungeonCrewHasManaResurrecter() const
+        {
+            Group* group = bot->GetGroup();
+            if (!group)
+                return false;
+            for (Player* member : LiveGroupMembers(group))
+            {
+                if (member == bot || !member->IsAlive() || member->GetMapId() != bot->GetMapId())
+                    continue;
+                if (MarkedAtEntrance(member))
+                    continue;
+                switch (member->GetClass())
+                {
+                    case CLASS_PRIEST: case CLASS_PALADIN: case CLASS_SHAMAN: case CLASS_DRUID:
+                        if (TortoiseBots::h3::MemberCanCastOocResurrection(member, bot))
                             return true;
                         break;
                     default:
@@ -225,16 +393,42 @@ namespace ai
         {
             if (!sServerFacade.UnitIsDead(bot))
             {
+                deathClock_.Reset();
+                wipeClock_.Reset();
+                raiseCast_.Reset();
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
                 return false;
             }
+            uint32 const nowMs = WorldTimer::getMSTime();
+            if (deathClock_.Observe(nowMs, ai->DeathSerial()))
+            {
+                wipeClock_.Reset();
+                raiseCast_.Reset();
+                TortoiseBots::ResetDeathReleasePause(deathPause_);
+            }
+            auto const castHolds = [&]()
+            {
+                return raiseCast_.Hold(GroupMemberCastingRaiseOn(bot), nowMs);
+            };
 
+            bool const comingToRaise = ai->PartyPlayerComingToRaise();
+            bool const playerLed = ai->InPlayerLedDungeon();
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            auto const& manager = TortoiseBots::BotMgr::Instance();
+            Player* const leader = playerLed ? manager.DungeonWipeLeader(bot) : nullptr;
+            if (leader &&
+                (comingToRaise || manager.MovementOrderOf(bot->GetGUID()).On(bot->GetMapId()) == "stay"))
+                return false;
+#else
+            Player* const leader = nullptr;
+#endif
             if (bot->GetCorpse())
             {
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
                 // A dead body with a stale corpse on its own map can release after the bones (BuildPlayerRepop refuses otherwise).
                 return !bot->IsAlive() && !bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) && bot->HasCorpse() &&
-                    bot->GetCorpseLocation().GetMapId() == bot->GetMapId();
+                    bot->GetCorpseLocation().GetMapId() == bot->GetMapId() &&
+                    !TortoiseBots::RunReleaseHold::HeldByRun(bot) && !castHolds();
             }
 
 
@@ -243,6 +437,9 @@ namespace ai
 
             if (bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))
             {
+                deathClock_.Reset();
+                wipeClock_.Reset();
+                raiseCast_.Reset();
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
                 return false;
             }
@@ -250,6 +447,12 @@ namespace ai
             // graveyard OUTSIDE (Player::RepopAtGraveyard); until the host has set the entrance the bot waits at its body.
             if (!InstanceEntranceKnown())
                 return false;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // The host's wipe release owns the dead bots of a released leader's group for its window,
+            // including a fallen member's 30 s self-raise grace: the bot waits for it.
+            if (playerLed && TortoiseBots::BotMgr::Instance().DungeonWipeReleasePending(bot))
+                return false;
+#endif
             // A dungeon crew (another module holds the Dungeon activity lease) waits for
             // its own resurrection while a living group member of a resurrecting class is
             // on its map; only a wipe releases. Stock bots without a player master release
@@ -257,40 +460,110 @@ namespace ai
             // A hired bot bound to an active dungeon run waits at its body until the run's
             // regroup (or the player) releases it; once the run is over the stock rules
             // below decide again (runtime/RunReleaseHold.h).
+            bool const livingRezzer = DungeonCrewHasLivingResurrecter();
+            bool const crewCombat = DungeonCrewInCombat();
+            uint32 const deadMs = deathClock_.DeadMs(nowMs);
+            bool const raiserOnWay = playerLed && ai->PartyRaiserOnWay();
+            Player* const master = ai->GetLiveMaster();
+            Group* const group = bot->GetGroup();
+            Player* const player = leader ? leader : master;
+            bool const playerIsBody = playerLed && player && !player->IsAlive() &&
+                !player->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+            bool const playerReleased = playerLed && player && (player->IsAlive() ||
+                player->HasPlayerFlag(PLAYER_FLAGS_GHOST));
+            bool const crewCanCastNow = playerIsBody && livingRezzer && DungeonCrewHasManaResurrecter();
+            // A dead player's body with no living member able to cast a raise now runs the
+            // same 60 s clock (a healer who knows the spell but has no mana still counts as a
+            // raiser for Decide and only runs this clock).
+            bool allGroupDead = false;
+            if (group)
+            {
+                allGroupDead = true;
+                int seen = 0;
+                for (Player* member : LiveGroupMembers(group))
+                {
+                    if (!member)
+                        continue;
+                    // A bot revived at the entrance after a release is not a body left to raise.
+                    if (member->IsAlive() && MarkedAtEntrance(member))
+                        continue;
+                    ++seen;
+                    if (member->IsAlive())
+                    {
+                        allGroupDead = false;
+                        break;
+                    }
+                }
+                if (!seen)
+                    allGroupDead = false;
+            }
+            if (leader && wipeClock_.Complete() && !allGroupDead && (livingRezzer || crewCombat))
+                wipeClock_.Reset();
+            uint32 const wipeMs = wipeClock_.Tick(nowMs, allGroupDead, playerIsBody, crewCanCastNow, crewCombat);
+            bool const wipeComplete = wipeClock_.Complete();
+            bool const playerComing = playerLed && comingToRaise;
             TortoiseBots::RunReleaseHold::AutoRelease const verdict = TortoiseBots::RunReleaseHold::Decide(
                 TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter()),
-                TortoiseBots::RunReleaseHold::HeldByRun(bot), DungeonCrewHasLivingResurrecter(), DungeonCrewInCombat(),
-                bot->GetMap() && bot->GetMap()->Instanceable());
+                TortoiseBots::RunReleaseHold::HeldByRun(bot), livingRezzer, crewCombat,
+                bot->GetMap() && bot->GetMap()->Instanceable(), playerLed, deadMs, raiserOnWay, playerIsBody, wipeMs,
+                wipeComplete, playerReleased, playerComing);
             if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Wait)
                 return false;
             if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Release)
-                return true;
+                return !castHolds();
+            if (leader && (livingRezzer || crewCombat))
+                return false;
+            if (DeadAtGraveyardBesidePlayer())
+                return !castHolds();
 
             if (!bot->GetGroup())
-                return !ShouldHoldFreeDeathRelease();
+                return !ShouldHoldFreeDeathRelease() && !castHolds();
 
             if (!ai->GetGroupMaster())
-                return !ShouldHoldFreeDeathRelease();
+                return !ShouldHoldFreeDeathRelease() && !castHolds();
 
             if (ai->GetGroupMaster() == bot)
-                return !ShouldHoldFreeDeathRelease();
+                return !ShouldHoldFreeDeathRelease() && !castHolds();
 
             if (!ai->HasActivePlayerMaster())
-                return !ShouldHoldFreeDeathRelease();
+                return !ShouldHoldFreeDeathRelease() && !castHolds();
 
-            if (ai->HasActivePlayerMaster() && ai->GetGroupMaster()->GetMapId() == bot->GetMapId() && (bot->GetMap()->IsRaid() || bot->GetMap()->IsDungeon()))
-                return false;
+            if (ai->HasActivePlayerMaster() && ai->GetGroupMaster()->GetMapId() == bot->GetMapId() &&
+                (bot->GetMap()->IsRaid() || bot->GetMap()->IsDungeon()))
+                return TortoiseBots::RunReleaseHold::PlayerMasterInstanceRelease(livingRezzer, crewCombat, playerIsBody, wipeMs, playerComing) ==
+                    TortoiseBots::RunReleaseHold::AutoRelease::Release && !castHolds();
 
             if(sServerFacade.UnitIsDead(ai->GetGroupMaster()))
-                return true;
+                return !castHolds();
 
             if (sServerFacade.IsDistanceGreaterThan(AI_VALUE2(float, "distance", "master target"), sPlayerbotAIConfig.sightDistance))
-                return true;
+                return !castHolds();
 
             return false;
         }
 
     private:
+        // Outdoors in a player's party the stock rule keeps a body beside the living player; at the graveyard it releases.
+        bool DeadAtGraveyardBesidePlayer() const
+        {
+            Player* const master = ai->GetLiveMaster();
+            if (!TortoiseBots::partyghost::Applies(ai->PlayerPartyRaiseScope()) || !master || !master->IsAlive() ||
+                bot->IsResurrectRequested())
+                return false;
+            WorldSafeLocsEntry const* const grave = ClosestGraveyardCompat(bot);
+            if (!grave || grave->Loc.GetMapId() != bot->GetMapId())
+                return false;
+            bool botRaiserReady = false;
+            if (Group* const group = bot->GetGroup())
+                for (Player* member : LiveGroupMembers(group))
+                    if (member != bot && member->IsAlive() && member->GetMapId() == bot->GetMapId() &&
+                        PlayerbotAIStorage::Instance().GetAI(member) &&
+                        TortoiseBots::h3::MemberCanCastOocResurrection(member, bot))
+                        botRaiserReady = true;
+            return TortoiseBots::partyghost::ReleaseAtGraveyard(true, true, WorldPosition(bot).fDist(WorldPosition(grave)),
+                botRaiserReady, sPlayerbotAIConfig.sightDistance);
+        }
+
         bool ShouldHoldFreeDeathRelease() const
         {
             return !ai->HasActivePlayerMaster() &&
@@ -300,6 +573,9 @@ namespace ai
         }
 
         mutable TortoiseBots::DeathReleasePauseState deathPause_;
+        TortoiseBots::RunReleaseHold::DeathClock deathClock_;
+        TortoiseBots::RunReleaseHold::WipeClock wipeClock_;
+        TortoiseBots::RunReleaseHold::RaiseCastHold raiseCast_;
     };
 
     // "corpse run" chat command: set the "corpse run" flag so FindCorpseAction ignores the
@@ -351,7 +627,9 @@ namespace ai
 
             if (ai::RepopLeavesGroup(ai->HasRealPlayerMaster(),
                     TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter()) ==
-                        TortoiseBots::BotActivity::Dungeon))
+                        TortoiseBots::BotActivity::Dungeon,
+                    ai->IsInBotLedBotParty(),
+                    TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())))
             {
                 if (Group* group = bot->GetGroup())
                 {
@@ -461,6 +739,10 @@ namespace ai
             WorldSession* const session = bot ? bot->GetSession() : nullptr;
             if (!session)
                 return false;
+            // A player's party outdoors never comes back among enemies; a whispered order does.
+            if (!event.GetOwner() && TortoiseBots::partyghost::Applies(ai->PlayerPartyRaiseScope()) &&
+                !PartyReviveSafeHere(bot))
+                return false;
             // The list is the core's own priority order; the core either resurrects the player or consumes the spell.
             for (int32 spellId : bot->m_activePlayerData->SelfResSpells)
             {
@@ -469,6 +751,8 @@ namespace ai
                 WorldPackets::Spells::SelfRes packet{ WorldPacket(CMSG_SELF_RES) };
                 packet.SpellID = spellId;
                 session->HandleSelfResOpcode(packet);
+                if (bot->IsAlive() && !event.GetOwner())
+                    ai->StartPartyReclaimHold();
                 bool const used = bot->IsAlive() || bot->m_activePlayerData->SelfResSpells.FindIndex(spellId) < 0;
                 // A whispered word answers; the dead-engine row runs with no owner and stays quiet.
                 if (event.GetOwner())

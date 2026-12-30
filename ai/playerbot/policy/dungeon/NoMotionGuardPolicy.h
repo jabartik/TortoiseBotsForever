@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 
 namespace ai
@@ -18,24 +19,38 @@ namespace ai
 namespace stall
 {
 
+constexpr float kNoMotionMinMoveYd = 3.0f;
+constexpr float kNoMotionPlannedShare = 0.8f;
+constexpr std::uint32_t kNoMotionWindowMs = 8000u;
+constexpr std::uint32_t kNoMotionMaxWindows = 4u;   // ~32 s of asking without moving
+
+// TBF addition: the no-motion threshold scaled to the planned move (TortoiseBots.Run.StallShortStepOff). Off, or with
+// no planned distance, the goal still needs the full kNoMotionMinMoveYd.
+inline float NoMotionMinMoveYd(bool shortStepOff, float plannedYd)
+{
+    return !shortStepOff || !(plannedYd > 0.0f) ? kNoMotionMinMoveYd
+                                                : std::min(kNoMotionMinMoveYd, kNoMotionPlannedShare * plannedYd);
+}
+
 struct NoMotionGuard
 {
     std::uint64_t goalKey = 0;
     float x = 0.0f, y = 0.0f;       // where the bot stood when the current window opened
     std::uint32_t sinceMs = 0;
     std::uint32_t windows = 0;      // windows in a row without motion
+    float minMoveYd = kNoMotionMinMoveYd;   // TBF addition: the goal's motion threshold, set when the goal starts
 };
 
-constexpr float kNoMotionMinMoveYd = 3.0f;
-constexpr std::uint32_t kNoMotionWindowMs = 8000u;
-constexpr std::uint32_t kNoMotionMaxWindows = 4u;   // ~32 s of asking without moving
-
 // Call on every move request toward `goalKey` from (x, y) at `nowMs`. True = carry on, false = abandon this goal.
-inline bool NoMotionAllows(NoMotionGuard& g, std::uint64_t goalKey, float x, float y, std::uint32_t nowMs)
+inline bool NoMotionAllows(NoMotionGuard& g, std::uint64_t goalKey, float x, float y, std::uint32_t nowMs,
+    float minMoveYd = kNoMotionMinMoveYd)
 {
     float const dx = x - g.x, dy = y - g.y;
-    if (g.goalKey != goalKey || g.sinceMs == 0 || dx * dx + dy * dy >= kNoMotionMinMoveYd * kNoMotionMinMoveYd)
+    bool const freshGoal = g.goalKey != goalKey || g.sinceMs == 0;
+    if (freshGoal || dx * dx + dy * dy >= g.minMoveYd * g.minMoveYd)
     {
+        if (freshGoal)
+            g.minMoveYd = minMoveYd;
         g.goalKey = goalKey;
         g.x = x;
         g.y = y;

@@ -5,7 +5,8 @@ The run leader already lets a fight go when every unit engaged with the party is
 `in-fight`, a run gossip/open task refused `in-combat` and paused the run, and `.tb tele` refused `in-combat`.
 The pins here prove each gate reads the policy's own answer. The skip's check calls
 `DungeonRun::CombatLetGoAllowsSkip` beside its party-combat read, so a later merge that swaps that read
-(#856, #813) keeps the let-go rule or fails this pin.
+(#856, #813) keeps the let-go rule or fails this pin. A run loot task lets the in-combat gate go on only
+when `DungeonRun::LootAheadInCombatAllows` names its order (`TortoiseBots.Run.LootAheadInCombat`).
 
 `tools/test_dungeon_run_policy.cpp` proves the pure half: the grace elapses only for that shape, and a rest does not
 wait its cap while the party is held by such a unit.
@@ -39,13 +40,15 @@ class TheFightIsLetGoForTheHostGates(unittest.TestCase):
     def test_a_run_task_does_not_refuse_or_stop_on_it(self):
         tasks = text("host/run/TbRunTasks.cpp")
         order = block(tasks, "RunRec* const runRec = ownerKind == OwnerKind::Run ? Find(owner) : nullptr;",
-                      "if (ownerKind == OwnerKind::Run && bot != lead")
+                      "if (ownerKind == OwnerKind::Run)")
         self.assertIn("DungeonRun::CombatLetGo(runRec->run)", order)
-        self.assertIn("bot->IsInCombat() && !combatLetGo", order)
+        self.assertIn("DungeonRun::LootAheadInCombatAllows(runRec->run, order.sourceOrder)", order)
+        self.assertIn("bot->IsInCombat() && !combatLetGo && !inCombatLoot", order)
         look = block(tasks, "RunRec* const runRec = task.ownerKind == OwnerKind::Run ? Find(owner) : nullptr;",
                      "o.botAvailable =")
         self.assertIn("DungeonRun::CombatLetGo(runRec->run)", look)
-        self.assertIn("o.inCombat = bot->IsInCombat() && !combatLetGo;", tasks)
+        self.assertIn("DungeonRun::LootAheadInCombatAllows(runRec->run, task.order)", look)
+        self.assertIn("o.inCombat = bot->IsInCombat() && !combatLetGo && !inCombatLoot;", tasks)
 
     def test_the_setup_teleport_lets_a_held_member_out(self):
         h4 = text("host/TbH4.cpp")
@@ -59,13 +62,13 @@ class TheFightIsLetGoForTheHostGates(unittest.TestCase):
         skip = block(run, "SkipOutcome SkipRun(RunRec& rec", "if (IsPlayerLed(rec) && rec.pl.picked == PlayerLed::kNone)")
         self.assertIn("DungeonRun::CombatLetGoAllowsSkip(rec.run,", skip)
         policy = (ROOT / "runtime" / "DungeonRunPolicy.h").read_text()
-        helper = block(policy, "inline bool CombatLetGoAllowsSkip(const Run& r, bool fighting)",
+        helper = block(policy, "TB_RUN_FN bool CombatLetGoAllowsSkip(const Run& r, bool fighting)",
                        "// One tick of that grace")
         self.assertIn("CombatLetGo(r)", helper)
 
     def test_the_policy_reads_its_own_tick_and_the_rest_stands_down(self):
         policy = (ROOT / "runtime" / "DungeonRunPolicy.h").read_text()
-        self.assertIn("inline bool CombatLetGo(const Run& r)", policy)
+        self.assertIn("TB_RUN_FN bool CombatLetGo(const Run& r)", policy)
         rest = block(policy, "bool const combatLetGo = CombatLetGo(r) && !r.heldCombatDue;", "// A pull that brings many joiners")
         self.assertIn("if (combatLetGo)", rest)
         self.assertIn("rest skipped: the party is in combat with units it cannot attack only", rest)

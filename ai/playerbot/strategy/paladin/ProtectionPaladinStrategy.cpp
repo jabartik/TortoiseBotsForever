@@ -45,13 +45,14 @@ void ProtectionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
     // tank keeps the Seal up for the whole fight ("prot seal of fury" below), so a lost mob is simply judged back, at the
     // warrior Taunt's priority; a mob on a non-tank member is judged back the same way. Without Seal of Fury (not learned
     // yet) the plain Judgement stays as the ranged threat it always was. Hand of Reckoning is only a leftover rune spell
-    // here and Righteous Defense does not exist.
+    // here and Righteous Defense does not exist. While Judgement is on cooldown, Swift Judgement is the second taunt.
     triggers.push_back(new TriggerNode(
         "lose aggro",
-        NextAction::array(0, new NextAction("fury judgement", ACTION_INTERRUPT + 1), new NextAction("judgement", ACTION_MOVE), NULL)));
+        NextAction::array(0, new NextAction("fury judgement", ACTION_INTERRUPT + 1), new NextAction("fury swift judgement", ACTION_INTERRUPT), new NextAction("judgement", ACTION_MOVE), NULL)));
     triggers.push_back(new TriggerNode(
         "party member attacked",
-        NextAction::array(0, new NextAction("fury judgement on attacker", ACTION_INTERRUPT + 1), NULL)));
+        NextAction::array(0, new NextAction("fury judgement on attacker", ACTION_INTERRUPT + 1),
+                             new NextAction("fury swift judgement on attacker", ACTION_INTERRUPT), NULL)));
 
     triggers.push_back(new TriggerNode(
         "holy shield",
@@ -63,6 +64,21 @@ void ProtectionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
     triggers.push_back(new TriggerNode(
         "low health",
         NextAction::array(0, new NextAction("templar's bulwark", ACTION_EMERGENCY - 1), NULL)));
+
+    // Protection heals itself the way Retribution does: Lay on Hands is the
+    // base row above, then the bubble and a Holy Light at the critical line,
+    // and Holy Light through the low band. Without these rows the spec had no
+    // heal of its own: an arena sweep (2026-12-11) logged no Holy Light, Flash
+    // of Light or Lay on Hands cast in 12 protection fights, and three of the
+    // four two-mob fights were lost with the tank dead and no heal spent.
+    triggers.push_back(new TriggerNode(
+        "critical health",
+        NextAction::array(0, new NextAction("divine shield", ACTION_EMERGENCY + 1),
+                             new NextAction("holy light", ACTION_EMERGENCY), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "low health",
+        NextAction::array(0, new NextAction("holy light", ACTION_MEDIUM_HEAL), NULL)));
 
     triggers.push_back(new TriggerNode(
         "hammer of the righteous",

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "playerbot/HunterSwitchPolicy.h"
+#include "playerbot/HunterFlarePolicy.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/Value.h"
 #include "playerbot/strategy/AiObjectContext.h"
@@ -28,6 +29,29 @@ namespace ai
     {
         AiObjectContext* context = ai ? ai->GetAiObjectContext() : nullptr;
         Value<HunterKitState&>* value = context ? context->GetValue<HunterKitState&>("hunter kit state") : nullptr;
+        return value ? &value->Get() : nullptr;
+    }
+
+    // Last seen spots of the attackers the bot tracks, for Flare (HunterFlarePolicy.h). `guids` mirrors the policy's slots,
+    // because the policy keys a unit by GuidKeyCompat, which cannot be turned back into a guid. Hunter-only, as the kit state.
+    struct HunterFlareState
+    {
+        FlareSightMemory memory;
+        ObjectGuid guids[kFlareSightSlots];
+    };
+
+    class HunterFlareStateValue : public ManualSetValue<HunterFlareState&>
+    {
+    public:
+        HunterFlareStateValue(PlayerbotAI* ai) : ManualSetValue<HunterFlareState&>(ai, data, "hunter flare state") {}
+    private:
+        HunterFlareState data = HunterFlareState();
+    };
+
+    inline HunterFlareState* GetHunterFlareState(PlayerbotAI* ai)
+    {
+        AiObjectContext* context = ai ? ai->GetAiObjectContext() : nullptr;
+        Value<HunterFlareState&>* value = context ? context->GetValue<HunterFlareState&>("hunter flare state") : nullptr;
         return value ? &value->Get() : nullptr;
     }
 }

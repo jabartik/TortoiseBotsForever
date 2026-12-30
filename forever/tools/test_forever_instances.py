@@ -8,16 +8,18 @@ generated table's own numbers must come from the pinned text.
 """
 import io
 import os
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import forever_instances as fi  # noqa: E402
+from test_plan_rows_forever import REPLAY_COUNTS, run_counted_tests  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
@@ -26,6 +28,20 @@ FIXTURE_CORE = os.path.join(FIXTURE, "core")
 FIXTURE_MODULE = os.path.join(FIXTURE, "module")
 FIXTURE_CSV = os.path.join(FIXTURE, "new-forever-bosses.csv")
 MMAPS = os.path.join(FIXTURE_MODULE, "mmaps.txt")
+
+
+def setUpModule():
+    dml = fi._DML
+
+    class CountedDml:
+        def finditer(self, *args, **kwargs):
+            for match in dml.finditer(*args, **kwargs):
+                REPLAY_COUNTS['statements'] += 1
+                yield match
+
+    patch = mock.patch.object(fi, '_DML', CountedDml())
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
 
 
 def fixture_rows(live="live-empty.csv", tdb=None, core=FIXTURE_CORE):
@@ -40,6 +56,11 @@ def fixture_rows(live="live-empty.csv", tdb=None, core=FIXTURE_CORE):
     )
 
 
+def call_main(argv, stderr=None):
+    with redirect_stdout(io.StringIO()), redirect_stderr(stderr if stderr is not None else io.StringIO()):
+        return fi.main(argv)
+
+
 def row(rows, map_id):
     for r in rows:
         if r["map"] == str(map_id):
@@ -51,6 +72,14 @@ class FixtureTable(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.rows = fixture_rows()
+
+    def test_markdown_command_uses_a_shell_safe_core_path(self):
+        command = fi.render_md(self.rows).split("```", 2)[1].partition("\n")[2]
+        args = shlex.split(command.replace("\\\n", ""))
+        core = args[args.index("--core") + 1]
+        self.assertNotIn("<", core)
+        self.assertNotIn(">", core)
+        self.assertEqual(args[args.index("--core") + 2], "--bosses")
 
     def test_server_at_entry_is_not_client_at(self):
         rol = row(self.rows, 2999)
@@ -127,6 +156,15 @@ class FixtureTable(unittest.TestCase):
 
     def test_game_object_entry(self):
         self.assertEqual(row(self.rows, 2998)["entry"], "object")
+        # A game-object script is an entrance only to its verified destination (ValidObjectEntry: object 656283 into map 2959).
+        self.assertEqual(row(self.rows, 2998)["enter_cmd"], "no")
+        self.assertEqual(row(self.rows, 2998)["verdict"], "no")
+
+    def test_object_entry_only_to_verified_destination(self):
+        self.assertTrue(fi.entry_supported("object", 2959))
+        self.assertFalse(fi.entry_supported("object", 2998))
+        self.assertTrue(fi.entry_supported("server-at", 2998))
+        self.assertTrue(fi.entry_supported("client-at", 2998))
 
     def test_sql_header_flags_become_the_note(self):
         self.assertEqual(row(self.rows, 2999)["note"], "INFERRED, No sniff")
@@ -188,6 +226,131 @@ class FixtureTable(unittest.TestCase):
 
 
 TDB_ENTRANCE = os.path.join(FIXTURE, "tdb-entrance.sql")
+
+
+class MultiScriptFile(unittest.TestCase):
+    """A script file may register more than one instance map."""
+
+    def test_two_scripts_in_one_file_are_named_and_counted(self):
+        core = tempfile.mkdtemp(prefix="fi-core-raids")
+        self.addCleanup(shutil.rmtree, core, True)
+        shutil.copytree(FIXTURE_CORE, core, dirs_exist_ok=True)
+        raids = os.path.join(core, "src", "server", "scripts", "Custom", "Classic", "instances", "forever_raids")
+        os.makedirs(raids)
+        with open(os.path.join(raids, "classic_instance_forever_raids.cpp"), "w", encoding="utf-8") as handle:
+            handle.write("""\
+// Classic 1.60 (Forever): the two raids live opened on 9 Dec 2026, Hyjal Summit (map 2981, 20 players, 13 bosses) and
+// The Barrow Deeps (map 3052, 10 players, 8 bosses). Fixture.
+#include "ScriptMgr.h"
+
+namespace
+{
+constexpr uint32 CLASSIC_HYJAL_SUMMIT_MAP_ID = 2981;
+constexpr uint32 CLASSIC_BARROW_DEEPS_MAP_ID = 3052;
+
+constexpr ClassicDungeonBossEntry ClassicHyjalSummitBossEntries[] =
+{
+    { 0, 249790 }, // Bandalar
+    { 1, 8387004 } // Stormwraith
+};
+
+constexpr ClassicDungeonBossEntry ClassicBarrowDeepsBossEntries[] =
+{
+    { 0, 259867 }, // Chillhowl
+    { 1, 259904 }, // Elder Tangleclaw
+    { 2, 259902 }  // Khalith
+};
+}
+
+class classic_instance_hyjal_summit : public InstanceMapScript
+{
+public:
+    classic_instance_hyjal_summit() : InstanceMapScript("classic_instance_hyjal_summit", CLASSIC_HYJAL_SUMMIT_MAP_ID) { }
+
+    struct classic_instance_hyjal_summit_InstanceScript : public InstanceScript
+    {
+        classic_instance_hyjal_summit_InstanceScript(InstanceMap* map) : InstanceScript(map) { }
+
+        ClassicDungeonEncounterTracker _encounterTracker{ *this, ClassicHyjalSummitBossEntries };
+    };
+};
+
+class classic_instance_barrow_deeps : public InstanceMapScript
+{
+public:
+    classic_instance_barrow_deeps() : InstanceMapScript("classic_instance_barrow_deeps", CLASSIC_BARROW_DEEPS_MAP_ID) { }
+
+    struct classic_instance_barrow_deeps_InstanceScript : public InstanceScript
+    {
+        classic_instance_barrow_deeps_InstanceScript(InstanceMap* map) : InstanceScript(map) { }
+
+        ClassicDungeonEncounterTracker _encounterTracker{ *this, ClassicBarrowDeepsBossEntries };
+    };
+};
+""")
+        with open(os.path.join(core, "sql", "custom", "world", "2026_01_02_00_world_test_raids.sql"),
+                  "w", encoding="utf-8") as handle:
+            handle.write("""\
+INSERT INTO `instance_template` (`map`,`parent`,`script`) VALUES
+(2981,0,'classic_instance_hyjal_summit'),
+(3052,0,'classic_instance_barrow_deeps');
+INSERT INTO `creature` (`guid`,`id`,`map`) VALUES
+(48181000,259867,3052),
+(48181001,249790,2981);
+""")
+        rows = fixture_rows(core=core)
+        hyjal = row(rows, 2981)
+        self.assertEqual(hyjal["instance"], "Hyjal Summit")
+        self.assertEqual(hyjal["script"], "classic_instance_hyjal_summit")
+        self.assertEqual(hyjal["bosses"], "2")
+        self.assertEqual([b["entry"] for b in hyjal["boss_detail"]], [249790, 8387004])
+        self.assertEqual([b["spawns"] for b in hyjal["boss_detail"]], [1, 0])
+        barrow = row(rows, 3052)
+        self.assertEqual(barrow["instance"], "Barrow Deeps")
+        self.assertEqual(barrow["script"], "classic_instance_barrow_deeps")
+        self.assertEqual(barrow["bosses"], "3")
+        self.assertEqual([b["entry"] for b in barrow["boss_detail"]], [259867, 259904, 259902])
+        self.assertEqual([b["spawns"] for b in barrow["boss_detail"]], [1, 0, 0])
+        missing = [r["instance"] for r in rows if r["present"] == "no"
+                   and fi.fold_name(r["instance"]) in (fi.fold_name("Hyjal Summit"), fi.fold_name("Barrow Deeps"))]
+        self.assertEqual(missing, [])
+        self.assertNotIn("so no bot can go there", fi.render_md(rows))
+
+
+class TempTableDeletes(unittest.TestCase):
+    """A multi-table DELETE by a temporary table removes the rows the snapshot selected."""
+
+    def test_multi_table_delete_join_removes_the_snapshot_rows(self):
+        core = tempfile.mkdtemp(prefix="fi-core-temp")
+        self.addCleanup(shutil.rmtree, core, True)
+        shutil.copytree(FIXTURE_CORE, core, dirs_exist_ok=True)
+        with open(os.path.join(core, "sql", "custom", "world", "2026_01_03_00_world_test_temp.sql"),
+                  "w", encoding="utf-8") as handle:
+            handle.write("""\
+CREATE TEMPORARY TABLE `tmp_fixture_old` (`guid` BIGINT UNSIGNED PRIMARY KEY) SELECT `guid` FROM `creature` WHERE `map` = 2999;
+DELETE c FROM `creature` c JOIN `tmp_fixture_old` t ON t.`guid` = c.`guid`;
+DROP TEMPORARY TABLE `tmp_fixture_old`;
+INSERT INTO `creature` (`guid`,`id`,`map`) VALUES (21300099,250483,2999);
+""")
+        rows = fixture_rows(core=core)
+        witherfang = [b for b in row(rows, 2999)["boss_detail"] if b["entry"] == 250483][0]
+        self.assertEqual(witherfang["spawns"], 1)  # the three snapshot rows go; the row inserted after the delete stays
+
+    def test_a_later_creature_id_update_moves_the_spawn_to_the_new_boss(self):
+        core = tempfile.mkdtemp(prefix="fi-core-renumber")
+        self.addCleanup(shutil.rmtree, core, True)
+        shutil.copytree(FIXTURE_CORE, core, dirs_exist_ok=True)
+        with open(os.path.join(core, "sql", "custom", "world", "2026_01_03_10_world_test_renumber.sql"),
+                  "w", encoding="utf-8") as handle:
+            handle.write("""\
+DELETE FROM `creature` WHERE `map` = 2999 AND `id` = 250483;
+INSERT INTO `creature` (`guid`,`id`,`map`) VALUES (48181000,8387000,2999);
+UPDATE `creature` SET `id` = 250483 WHERE `id` = 8387000 AND `guid` BETWEEN 48181000 AND 48181099;
+""")
+        rows = fixture_rows(core=core)
+        witherfang = [b for b in row(rows, 2999)["boss_detail"] if b["entry"] == 250483][0]
+        self.assertEqual(witherfang["spawns"], 1)  # inserted under a placeholder id, renumbered by the UPDATE
+        self.assertNotEqual(witherfang["pull"], "event")
 
 
 class EntranceRows(unittest.TestCase):
@@ -334,21 +497,29 @@ def read_text(path):
 
 
 class CoreInputs(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.fixture_checkout = None
+
+    @classmethod
+    def read_only_checkout(cls):
+        if cls.fixture_checkout is None:
+            tmp = tempfile.TemporaryDirectory(prefix="fi-core")
+            cls.addClassCleanup(tmp.cleanup)
+            cls.fixture_checkout = tmp.name, make_checkout(tmp.name)
+        return cls.fixture_checkout
+
     def test_a_checkout_subdirectory_reads_the_worktree_root(self):
-        tmp = tempfile.mkdtemp(prefix="fi-core")
-        try:
-            head = make_checkout(tmp)
-            from_root = (os.path.join(tmp, "out", "root.csv"), os.path.join(tmp, "out", "root.md"))
-            from_src = (os.path.join(tmp, "out", "src.csv"), os.path.join(tmp, "out", "src.md"))
-            with mock.patch.object(fi, "read_pin", return_value=head):
-                self.assertEqual(fi.main(["--core", tmp, "--bosses", FIXTURE_CSV,
-                                          "--out", from_root[0], "--md", from_root[1]]), 0)
-                self.assertEqual(fi.main(["--core", os.path.join(tmp, "src"), "--bosses", FIXTURE_CSV,
-                                          "--out", from_src[0], "--md", from_src[1]]), 0)
-            self.assertEqual(read_text(from_root[0]), read_text(from_src[0]))
-            self.assertEqual(read_text(from_root[1]), read_text(from_src[1]))
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
+        tmp, head = self.read_only_checkout()
+        from_root = (os.path.join(tmp, "out", "root.csv"), os.path.join(tmp, "out", "root.md"))
+        from_src = (os.path.join(tmp, "out", "src.csv"), os.path.join(tmp, "out", "src.md"))
+        with mock.patch.object(fi, "read_pin", return_value=head):
+            self.assertEqual(call_main(["--core", tmp, "--bosses", FIXTURE_CSV,
+                                        "--out", from_root[0], "--md", from_root[1]]), 0)
+            self.assertEqual(call_main(["--core", os.path.join(tmp, "src"), "--bosses", FIXTURE_CSV,
+                                        "--out", from_src[0], "--md", from_src[1]]), 0)
+        self.assertEqual(read_text(from_root[0]), read_text(from_src[0]))
+        self.assertEqual(read_text(from_root[1]), read_text(from_src[1]))
 
     def test_a_checkout_without_its_inputs_writes_nothing(self):
         for scripts, sql in ((True, False), (False, True)):
@@ -358,7 +529,7 @@ class CoreInputs(unittest.TestCase):
                 out = os.path.join(tmp, "out", "table.csv")
                 md = os.path.join(tmp, "out", "table.md")
                 with mock.patch.object(fi, "read_pin", return_value=head):
-                    code = fi.main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md])
+                    code = call_main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md])
                 self.assertEqual(code, 2)
                 self.assertFalse(os.path.exists(out), out)
                 self.assertFalse(os.path.exists(md), md)
@@ -370,7 +541,7 @@ class CoreInputs(unittest.TestCase):
         out = os.path.join(tmp, "out", "clean.csv")
         md = os.path.join(tmp, "out", "clean.md")
         with mock.patch.object(fi, "read_pin", return_value=head):
-            self.assertEqual(fi.main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md]), 0)
+            self.assertEqual(call_main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md]), 0)
         return out, md
 
     def test_a_local_sql_edit_is_reported_and_ignored(self):
@@ -384,8 +555,8 @@ class CoreInputs(unittest.TestCase):
             out = os.path.join(tmp, "out", "table.csv")
             md = os.path.join(tmp, "out", "table.md")
             stderr = io.StringIO()
-            with mock.patch.object(fi, "read_pin", return_value=head), redirect_stderr(stderr):
-                code = fi.main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md])
+            with mock.patch.object(fi, "read_pin", return_value=head):
+                code = call_main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md], stderr=stderr)
             self.assertEqual(code, 0)
             self.assertIn("2026_01_06_00_world_test_edit.sql", stderr.getvalue())
             self.assertEqual(read_text(clean[0]), read_text(out))
@@ -404,8 +575,8 @@ class CoreInputs(unittest.TestCase):
             out = os.path.join(tmp, "out", "table.csv")
             md = os.path.join(tmp, "out", "table.md")
             stderr = io.StringIO()
-            with mock.patch.object(fi, "read_pin", return_value=head), redirect_stderr(stderr):
-                code = fi.main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md])
+            with mock.patch.object(fi, "read_pin", return_value=head):
+                code = call_main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md], stderr=stderr)
             self.assertEqual(code, 0)
             self.assertIn("world_database.sql", stderr.getvalue())
             self.assertEqual(read_text(clean[0]), read_text(out))
@@ -428,7 +599,7 @@ class CoreInputs(unittest.TestCase):
             out = os.path.join(tmp, "out", "table.csv")
             md = os.path.join(tmp, "out", "table.md")
             with mock.patch.object(fi, "read_pin", return_value=head):
-                self.assertEqual(fi.main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md]), 0)
+                self.assertEqual(call_main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md]), 0)
             self.assertEqual(read_text(clean[0]), read_text(out))
             self.assertEqual(read_text(clean[1]), read_text(md))
         finally:
@@ -445,8 +616,8 @@ class CoreInputs(unittest.TestCase):
             out = os.path.join(tmp, "out", "table.csv")
             md = os.path.join(tmp, "out", "table.md")
             stderr = io.StringIO()
-            with mock.patch.object(fi, "read_pin", return_value=head), redirect_stderr(stderr):
-                code = fi.main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md])
+            with mock.patch.object(fi, "read_pin", return_value=head):
+                code = call_main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md], stderr=stderr)
             self.assertEqual(code, 2)
             self.assertIn("2026_01_06_00_world_test_bad_entry.sql", stderr.getvalue())
             self.assertIn("LIKE", stderr.getvalue())
@@ -463,27 +634,23 @@ class CoreInputs(unittest.TestCase):
             out = os.path.join(tmp, "out", "table.csv")
             md = os.path.join(tmp, "out", "table.md")
             with mock.patch.object(fi, "read_pin", return_value=head):
-                code = fi.main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md])
+                code = call_main(["--core", tmp, "--bosses", FIXTURE_CSV, "--out", out, "--md", md])
             self.assertEqual(code, 2)
             self.assertFalse(os.path.exists(out) or os.path.exists(md))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_a_missing_required_input_writes_nothing(self):
-        tmp = tempfile.mkdtemp(prefix="fi-core")
-        try:
-            head = make_checkout(tmp)
-            out = os.path.join(tmp, "out", "table.csv")
-            md = os.path.join(tmp, "out", "table.md")
-            stderr = io.StringIO()
-            with mock.patch.object(fi, "read_pin", return_value=head), redirect_stderr(stderr):
-                code = fi.main(["--core", tmp, "--bosses", os.path.join(tmp, "missing.csv"),
-                                "--out", out, "--md", md])
-            self.assertEqual(code, 2)
-            self.assertIn("--bosses", stderr.getvalue())
-            self.assertFalse(os.path.exists(out) or os.path.exists(md))
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
+        tmp, head = self.read_only_checkout()
+        out = os.path.join(tmp, "out", "table.csv")
+        md = os.path.join(tmp, "out", "table.md")
+        stderr = io.StringIO()
+        with mock.patch.object(fi, "read_pin", return_value=head):
+            code = call_main(["--core", tmp, "--bosses", os.path.join(tmp, "missing.csv"),
+                              "--out", out, "--md", md], stderr=stderr)
+        self.assertEqual(code, 2)
+        self.assertIn("--bosses", stderr.getvalue())
+        self.assertFalse(os.path.exists(out) or os.path.exists(md))
 
 
 class PinCheck(unittest.TestCase):
@@ -501,48 +668,106 @@ class PinCheck(unittest.TestCase):
                                   capture_output=True, text=True).stdout.strip()
             self.assertTrue(fi.pin_matches(tmp, head))
             self.assertFalse(fi.pin_matches(tmp, "0" * 40))
-            self.assertEqual(fi.main(["--core", tmp, "--bosses", FIXTURE_CSV,
-                                      "--out", os.path.join(tmp, "o.csv"),
-                                      "--md", os.path.join(tmp, "o.md")]), 2)
+            result = subprocess.run([sys.executable, os.path.join(HERE, "forever_instances.py"),
+                                     "--core", tmp, "--bosses", FIXTURE_CSV, "--out", os.path.join(tmp, "o.csv"),
+                                     "--md", os.path.join(tmp, "o.md")], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
 
 @unittest.skipUnless(os.environ.get("FOREVER_CORE"), "set FOREVER_CORE to run against the pinned core")
 class PinnedCore(unittest.TestCase):
-    def core_files(self):
+    @classmethod
+    def core_files(cls):
         """The pinned commit's tree, as the CLI reads it: a sparse checkout on disk has no sql/ folder."""
-        root = fi.worktree_root(os.environ["FOREVER_CORE"])
-        self.assertIsNotNone(root)
-        return fi.GitTreeFiles(root, fi.read_pin())
+        cls.core_root = fi.worktree_root(os.environ["FOREVER_CORE"])
+        if cls.core_root is not None:
+            return fi.GitTreeFiles(cls.core_root, fi.read_pin())
 
-    def test_map_2999_bosses_and_spawns(self):
-        rows = fi.build(
-            core=self.core_files(),
+    @classmethod
+    def setUpClass(cls):
+        core = cls.core_files()
+        if core is None:
+            return
+        start = REPLAY_COUNTS['statements']
+        cls.rows = fi.build(
+            core=core,
             bosses_csv=os.path.join(ROOT, "forever", "data", "aotc", "new-forever-bosses.csv"),
             abilities_csv=os.path.join(ROOT, "data", "boss", "boss_abilities.csv"),
             plans_dir=os.path.join(ROOT, "forever", "sql", "world"),
             mmaps_list=os.path.join(ROOT, "forever", "data", "forever-instances", "mmaps-7509ecbf.txt"),
             live_csv=os.path.join(ROOT, "forever", "data", "forever-instances", "live.csv"),
         )
+
+        cls.statement_count = REPLAY_COUNTS['statements'] - start
+        cls.used_rows = False
+
+    def setUp(self):
+        self.assertIsNotNone(self.core_root)
+        cls = type(self)
+        if cls.used_rows:
+            REPLAY_COUNTS['reused'] += cls.statement_count
+        cls.used_rows = True
+
+    def test_map_2999_bosses_and_spawns(self):
+        rows = self.rows
         rol = row(rows, 2999)
         self.assertEqual(int(rol["bosses"]), 6)
         rath = [b for b in rol["boss_detail"] if b["name"] == "Rath'mael"][0]
         self.assertEqual(rath["spawns"], 1)
 
     def test_ruins_of_lordaeron_plan_is_shipped_and_untested(self):
-        rows = fi.build(
-            core=self.core_files(),
-            bosses_csv=os.path.join(ROOT, "forever", "data", "aotc", "new-forever-bosses.csv"),
-            abilities_csv=os.path.join(ROOT, "data", "boss", "boss_abilities.csv"),
-            plans_dir=os.path.join(ROOT, "forever", "sql", "world"),
-            mmaps_list=os.path.join(ROOT, "forever", "data", "forever-instances", "mmaps-7509ecbf.txt"),
-            live_csv=os.path.join(ROOT, "forever", "data", "forever-instances", "live.csv"),
-        )
+        rows = self.rows
         rol = row(rows, 2999)
         self.assertEqual(rol["plan"], "ruins_of_lordaeron")
         self.assertEqual(rol["verdict"], "untested")  # a plan, the server-side entrance and the mmap; no live row yet
 
+    def test_hyjal_and_barrow_deeps_are_named_and_counted(self):
+        rows = self.rows
+        hyjal = row(rows, 2981)
+        self.assertEqual(hyjal["instance"], "Hyjal Summit")
+        self.assertEqual(hyjal["bosses"], "22")  # core 0.1.44; the same count as forever/docs/FOREVER-INSTANCES.md
+        barrow = row(rows, 3052)
+        self.assertEqual(barrow["instance"], "Barrow Deeps")
+        self.assertEqual(barrow["bosses"], "11")  # as above
+        self.assertFalse([r for r in rows if r["present"] == "no"
+                          and fi.fold_name(r["instance"]) in (fi.fold_name("Hyjal Summit"), fi.fold_name("Barrow Deeps"))])
+        cazass = [b for b in row(rows, 2994)["boss_detail"] if b["entry"] == 255997][0]
+        self.assertEqual(cazass["spawns"], 1)  # the live layout's multi-table DELETE removes the old layout's row
+
+    def test_alcaz_prison_plan_is_shipped_and_untested(self):
+        rows = self.rows
+        alcaz = row(rows, 2994)
+        self.assertEqual(alcaz["plan"], "alcaz_prison")
+        self.assertEqual(alcaz["verdict"], "untested")  # a plan, the server-side entrance and the mmap; no live row yet
+
+    def test_kroldok_stronghold_plan_is_shipped_and_untested(self):
+        rows = self.rows
+        kds = row(rows, 3039)
+        self.assertEqual(kds["plan"], "kroldok_stronghold")
+        self.assertEqual(kds["verdict"], "untested")  # a plan, the server-side entrance and the mmap; no live row yet
+
+    def test_the_drowned_city_plan_is_shipped_and_untested(self):
+        rows = self.rows
+        tdc = row(rows, 2970)
+        self.assertEqual(tdc["plan"], "the_drowned_city")
+        self.assertEqual(tdc["verdict"], "untested")  # a plan, the server-side entrance and the mmap; no live row yet
+
+    def test_hall_of_thanes_plan_is_shipped_and_untested(self):
+        rows = self.rows
+        hot = row(rows, 3065)
+        self.assertEqual(hot["plan"], "hall_of_thanes")
+        self.assertEqual(hot["verdict"], "untested")  # a plan, the server-side entrance and the mmap; no live row yet
+        self.assertEqual(hot["kill_data"], "4/4 smart")  # Faldrim, Magmatus, Plunder and Durgen each have ability rows
+        self.assertEqual([b["entry"] for b in hot["boss_detail"]], [261306, 261316, 261311, 261319])
+
+    def test_the_shapers_terrace_plan_is_shipped_and_untested(self):
+        rows = self.rows
+        shp = row(rows, 3001)
+        self.assertEqual(shp["plan"], "the_shapers_terrace")
+        self.assertEqual(shp["verdict"], "untested")  # a plan, the server-side entrance and the mmap; no live row yet
+
 
 if __name__ == "__main__":
-    unittest.main()
+    sys.exit(run_counted_tests())

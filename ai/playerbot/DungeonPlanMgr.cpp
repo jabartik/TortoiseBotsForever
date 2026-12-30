@@ -2,7 +2,9 @@
 #include "DungeonPlanMgr.h"
 #include "BossTacticsMgr.h"
 #include "DungeonPlanDataCheck.h"
+#include "host/run/TbRunSneakQuery.h"
 
+#include "Creature.h"
 #include "DB2Stores.h"
 
 #include <array>
@@ -23,6 +25,26 @@ static ReloadableTable<DungeonPlanTable>& DungeonPlanHolder()
 DungeonPlanTable& ai::GetDungeonPlans()
 {
     return DungeonPlanHolder().Current();
+}
+
+std::shared_ptr<DungeonPlanTable const> ai::DungeonPlanSnapshot()
+{
+    return DungeonPlanHolder().Snapshot();
+}
+
+bool ai::IsBossUnit(Unit* unit)
+{
+    Creature* creature = unit ? unit->ToCreature() : nullptr;
+    // Trash can have boss-tactics interrupt or dispel rows without being a plan boss.
+    return creature && (creature->isWorldBoss() ||
+        DungeonPlanSnapshot()->IsBossEntry(creature->GetMapId(), creature->GetEntry()));
+}
+
+bool ai::DungeonRunSwimOn(std::uint32_t mapId)
+{
+    // The map threads call this every AI tick: only the published accepted marks, never the plan table (a reload on the
+    // world thread swaps it without any lock).
+    return PublishedSwimModeOn(sPlayerbotAIConfig.dungeonRunSwim, mapId);
 }
 
 namespace
@@ -90,6 +112,7 @@ namespace
         world.hasGameObject = [](std::uint32_t entry) { return sObjectMgr->GetGameObjectTemplate(entry) != nullptr; };
         world.hasItem = [](std::uint32_t entry) { return sObjectMgr->GetItemTemplate(entry) != nullptr; };
         world.hasAreaTrigger = [](std::uint32_t entry) { return sAreaTriggerStore.LookupEntry(entry) != nullptr; };
+        world.itemSummons = [](std::uint32_t entry) { return TortoiseBots::run::sneakrow::ItemUseSummons(entry); };
         world.hasSpawnOnMap = [&spawns](std::uint32_t map, std::uint32_t entry)
         {
             auto it = spawns.find((static_cast<std::uint64_t>(map) << 32) | entry);
@@ -195,9 +218,17 @@ static void ReadDungeonPlanRows(DungeonPlanTable& table, PlanLoadCounts& counts,
     }
 
     std::uint32_t& skippedSteps = counts.skippedSteps;
-    if (auto result = WorldQueryCompat(
-        "SELECT `plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `flags`, "
-        "`timeout_s`, `entries`, `comment`, `door` FROM `ai_dungeon_step`"))
+    // `ledge` is an optional column: a database that has not applied the migration still loads its plans (the field
+    // stays empty, the row's ledge hold off) instead of losing every step to the schema guard.
+    bool const haveLedge = WorldSchemaHasCompat("ai_dungeon_step", {"ledge"});
+    std::string stepQuery = "SELECT `plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `flags`, "
+        "`timeout_s`, `entries`, `comment`, `door`, `vendor`, `vendor_item`, `vendor_count`, `object_state`, "
+        "`stand_leash_yd`, `step_off_yd`, `patrol_wait_s`, `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, "
+        "`rest_mana_pct`, `hook`";
+    if (haveLedge)
+        stepQuery += ", `ledge`";
+    stepQuery += " FROM `ai_dungeon_step`";
+    if (auto result = WorldQueryCompat(stepQuery.c_str()))
     {
         do
         {
@@ -219,15 +250,40 @@ static void ReadDungeonPlanRows(DungeonPlanTable& table, PlanLoadCounts& counts,
             step.timeoutS = fields[12].GetUInt16();
             step.label = fields[14].GetString();
             step.door = fields[15].GetUInt32();
+            step.vendor = fields[16].GetUInt32();
+            step.vendorItem = fields[17].GetUInt32();
+            step.vendorCount = fields[18].GetUInt32();
+            step.objectState = fields[19].GetUInt32();
+            if (!fields[20].IsNull())
+                step.standLeashYd = fields[20].GetFloat();
+            if (!fields[21].IsNull())
+                step.stepOffYd = fields[21].GetFloat();
+            if (!fields[22].IsNull())
+                step.patrolWaitS = fields[22].GetUInt16();
+            if (!fields[23].IsNull())
+                step.patrolClearYd = fields[23].GetFloat();
+            if (!fields[24].IsNull())
+                step.pullNoHealer = fields[24].GetUInt8();
+            if (!fields[25].IsNull())
+                step.restHpPct = fields[25].GetUInt8();
+            if (!fields[26].IsNull())
+                step.restManaPct = fields[26].GetUInt8();
+            if (!fields[27].IsNull())
+                step.hook = fields[27].GetString();
+            if (haveLedge)
+                step.ledge = fields[28].GetString();
+            std::string detail;
             PlanStepRefusal refusal = ParsePlanEntries(fields[13].GetString(), step.entries)
-                ? table.AddStep(plan, step) : PlanStepRefusal::BadEntries;
+                ? table.AddStep(plan, step, &detail) : PlanStepRefusal::BadEntries;
             if (refusal != PlanStepRefusal::None)
             {
                 ++skippedSteps;
+                std::string const reason = detail.empty() ? std::string(PlanStepRefusalName(refusal))
+                                                          : std::string(PlanStepRefusalName(refusal)) + " (" + detail + ")";
                 counts.Note("ai_dungeon_step '" + plan + "' leg " + std::to_string(uint32(step.leg)) + " seq " +
-                    std::to_string(uint32(step.seq)) + " (" + fields[3].GetString() + "): " + PlanStepRefusalName(refusal));
+                    std::to_string(uint32(step.seq)) + " (" + fields[3].GetString() + "): " + reason);
                 sLog.outError("ai_dungeon_step: plan '%s' leg %u seq %u (%s) skipped (%s)", plan.c_str(),
-                    uint32(step.leg), uint32(step.seq), fields[3].GetString().c_str(), PlanStepRefusalName(refusal));
+                    uint32(step.leg), uint32(step.seq), fields[3].GetString().c_str(), reason.c_str());
             }
         } while (result->NextRow());
     }
@@ -311,6 +367,24 @@ static void ReadDungeonPlanRows(DungeonPlanTable& table, PlanLoadCounts& counts,
     }
 }
 
+// The route updates that found changed rows and left them (forever/tools/route_guard.py writes `ai_route_skip`).
+static void ReportSkippedRouteUpdates()
+{
+    if (!WorldSchemaHasCompat("ai_route_skip", {"file", "map", "skipped"}))
+        return;
+    auto result = WorldQueryCompat("SELECT `map`, `file` FROM `ai_route_skip` WHERE `skipped` = 1 ORDER BY `file`");
+    if (!result)
+        return;
+    do
+    {
+        Field* fields = result->Fetch();
+        std::string const file = fields[1].GetString();
+        sLog.outError("dungeon %u: rows differ from the shipped ones (your edit, or another core than the pinned "
+            "one), so the update %s was not applied; see "
+            "docs/server/install.md, \"Dungeon routes you changed\"", fields[0].GetUInt32(), file.c_str());
+    } while (result->NextRow());
+}
+
 void ai::LoadDungeonPlans()
 {
     DungeonPlanTable& table = GetDungeonPlans();
@@ -319,7 +393,9 @@ void ai::LoadDungeonPlans()
     PlanLoadCounts counts;
     LoadBossTactics(); // the tactics first (nothing when the startup already read them): the boss steps join them
     ReadDungeonPlanRows(table, counts, GetBossTactics());
+    table.PublishSwimMaps();   // TBF #1032: the startup table is the accepted one
     sLog.outString(">> %s", PlanLoadSummary(table, counts).c_str());
+    ReportSkippedRouteUpdates();
     sLog.outString();
 }
 
@@ -364,11 +440,16 @@ PlanReloadReport ai::ReloadDungeonPlans(std::vector<DungeonPlan const*> const& i
     std::string planColumns = "`plan`, `map`, `cc_priority`, `cc_always`, `kill_first`, `cc_never`";
     if (WorldSchemaHasCompat("ai_dungeon_plan", {"interrupt_spells"}))
         planColumns += ", `interrupt_spells`";
+    std::string stepColumns = "`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `flags`, "
+        "`timeout_s`, `entries`, `comment`, `door`, `vendor`, `vendor_item`, `vendor_count`, `object_state`, "
+        "`stand_leash_yd`, `step_off_yd`, `patrol_wait_s`, `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, "
+        "`rest_mana_pct`, `hook`";
+    if (WorldSchemaHasCompat("ai_dungeon_step", {"ledge"}))
+        stepColumns += ", `ledge`";
     ReloadTable const reloadTables[] = {
         {"ai_dungeon_plan", planColumns},
         {"ai_dungeon_leg", "`plan`, `leg`, `name`"},
-        {"ai_dungeon_step", "`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `flags`, "
-            "`timeout_s`, `entries`, `comment`, `door`"},
+        {"ai_dungeon_step", stepColumns},
         {"ai_dungeon_leg_need", "`plan`, `leg`, `item`, `mode`, `pick`, `object`, `name`, `how`"},
         {"ai_dungeon_boss", "`map`, `entry`"},
         {"ai_boss_tactic", "`map`, `boss_entry`, `kind`, `target_entry`, `spell_id`, `priority`, `param`, `burn_order`, "
@@ -421,7 +502,10 @@ PlanReloadReport ai::ReloadDungeonPlans(std::vector<DungeonPlan const*> const& i
         skippedTactics, reads, inUse, reconcile ? std::function<void(const BossTacticTable&)>(reconcile) : std::function<void(const BossTacticTable&)>(),
         haveHost ? &extra : nullptr);
     if (report.outcome.swapped)
+    {
+        GetDungeonPlans().PublishSwimMaps();   // TBF #1032: the committed table (a refused candidate marks nothing)
         sLog.outString(">> %s, %u boss tactic rows (reloaded by .bot run reloadplans)", report.summary.c_str(), report.tacticRows);
+    }
     else
         sLog.outError(".bot run reloadplans refused, the old dungeon plans stay: %s", report.outcome.reason.c_str());
     return report;

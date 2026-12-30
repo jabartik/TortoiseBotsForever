@@ -1,0 +1,31 @@
+# Key	Reason
+AiPlayerbot.AhMarketSyntheticSupply	The synthetic supply system is unused.
+AiPlayerbot.AutoPickTalents	The module uses TortoiseBots.AutoTalentsOnLevel.
+AiPlayerbot.ConfigFile	The module reads this path from worldserver.conf before loading the engine config.
+AiPlayerbot.DungeonRunFactJudgeCharmedLead	An uncharmed bot supplies the facts whenever the lead is charmed.
+AiPlayerbot.DungeonRunRaidHealerGuard	Raid runs do not use the healer guard.
+AiPlayerbot.DungeonRunRezHold	A run always holds for a safe resurrection when a living bot can raise a party member.
+AiPlayerbot.DungeonRunStandPullPreCc	Stand pulls use the plan's approach points without a search for crowd-control positions.
+AiPlayerbot.MaxRandomBotInWorldTime	The pool has its own session lengths.
+AiPlayerbot.MaxRandomBots	The module uses TortoiseBots.Pool.MaxCharacters.
+AiPlayerbot.MinRandomBots	The module uses TortoiseBots.Pool.TargetOnline.
+AiPlayerbot.PetAutoTrainAlts	The pet training setting already covers alts.
+AiPlayerbot.ProfessionsGrowWithLevel	The module uses TortoiseBots.AutoProfessions.
+AiPlayerbot.RandomBotAutoCreate	The pool and its create command handle character creation.
+AiPlayerbot.RandomBotAutologin	The pool scheduler handles logins.
+AiPlayerbot.RandomBotBgAutonomous	The module uses TortoiseBots.Bg.Autonomous.
+AiPlayerbot.RandomBotBgAutonomousMaxInstances	The module uses TortoiseBots.Bg.MaxInstancesWithBots.
+AiPlayerbot.RandomBotBgMaxQueuePerInterval	The battleground fill has a fixed limit per pass.
+AiPlayerbot.RandomBotBgQueueInterval	The battleground fill uses the five-second player fill interval.
+AiPlayerbot.RandomBotEvenStartZones	Pool character composition decides races and starting zones.
+AiPlayerbot.RandomBotLoginAtStartup	The pool scheduler handles startup logins.
+AiPlayerbot.RandomBotPoolReset	The module uses TortoiseBots.Pool.Reset.
+AiPlayerbot.RandomGearLoweringChance	The spawn kit picks gear quality by level band.
+AiPlayerbot.RandomGearSeedEpicChance	The spawn kit does not include epic items.
+AiPlayerbot.RandomGearTabards	The spawn kit does not include tabards.
+AiPlayerbot.RandomGearTabardsChance	The spawn kit does not include tabards.
+AiPlayerbot.RandomGearTabardsReplaceGuild	The spawn kit does not include tabards.
+AiPlayerbot.RandomGearUpgradeEnabled	The module has separate settings for spawn gear and level-up gear.
+AiPlayerbot.TradeActionExcludedPrefixes	Only the owner can open a trade through a bot command.
+AiPlayerbot.TransportTeleportType	Bots ride to their route's destination dock using the server's transport paths.
+AiPlayerbot.WsgFlagRoles	Bots do not use battleground objective roles.

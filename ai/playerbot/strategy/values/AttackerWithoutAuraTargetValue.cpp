@@ -3,6 +3,7 @@
 #include "AttackerWithoutAuraTargetValue.h"
 #include "TargetValue.h"
 #include "CcMarkHoldPolicy.h"
+#include "host/TbAutoCc.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/warlock/WarlockSpreadTargeting.h"
 #include "playerbot/policy/class/WarlockHavocPolicy.h"
@@ -20,9 +21,11 @@ namespace ai
 bool DotTargetBlockedByCc(PlayerbotAI* botAi, Unit* unit)
 {
     CcGuard ccGuard(botAi);
-    bool const ccMarkOrControlled = sPlayerbotAIConfig.dungeonRunAutoCc &&
-        (ccGuard.IsCcMarkedUnit(unit) || ccGuard.IsCrowdControlledUnit(unit));
-    return !CcDotTargetAllowed(sPlayerbotAIConfig.dungeonRunAutoCc, ccGuard.IsHeldCcMark(unit), ccMarkOrControlled);
+    bool const autoCcRule = TortoiseBots::autocc::KeyOn(botAi->GetBot()) ||
+        botAi->HasStrategy("auto cc", BotState::BOT_STATE_COMBAT);
+    bool const ccMarkOrControlled = ccGuard.IsCcMarkedUnit(unit) ||
+        FindNonCcTargetStrategy::SkipsCrowdControlledTarget(botAi, unit);
+    return !CcDotTargetAllowed(autoCcRule, ccGuard.IsHeldCcMark(unit), ccMarkOrControlled);
 }
 }
 

@@ -25,18 +25,37 @@
 #include <vector>
 
 class GameObject;
+class Map;
 class Player;
 
 namespace TortoiseBots
 {
+namespace DoorWatch
+{
+struct DoorBox;
+struct Spot;
+}
+
 namespace run
 {
 struct RunRec;
 
 namespace tasks
 {
+// The Lockpicking the object's lock row asks (the row `.tb cmd open` is judged by); 0: it has no picking row.
+std::uint32_t LockpickingNeeded(Player* bot, GameObject* go);
+// Whether the object's lock takes a key or a skill; `keyItem` the key it names (0: none), `opens` whether `bot` passes it
+// (the rule `open` is judged by).
+bool Locked(Player* bot, GameObject* go, std::uint32_t& keyItem, bool& opens);
+// Whether the bot of the running task has got another order since the task sent it walking.
+bool OrderedSince(ObjectGuid leader, std::string const& botName);
+
 // `open` and `loot`: judged now (the bot, the target, the reach, the lock), accepted when a task could be queued. `bots` = the host bots of the party on the
 // lead's map and instance, the lead first (the executor's party). A refusal changes nothing.
+OrderAnswer UsePortal(RunRec& rec, Player* lead, std::vector<Player*> const& bots, bool gather);
+// The party landing's own check of a spot: the living hostile that would wake on it (the largest waking reach of any of
+// `bots` on `map`, plus 5 yd) as a refusal's text; empty when it is clear. A read that fails is no clear spot.
+std::string LandingHostileAt(std::vector<Player*> const& bots, Map* map, float x, float y, float z);
 OrderAnswer Begin(RunRec& rec, Player* lead, std::vector<Player*> const& bots, TaskOrder const& order, uint32 nowMs);
 
 // One owned group uses the current ritual step's altar; ACK requires its instance event to start.
@@ -45,6 +64,8 @@ OrderAnswer BeginRitual(RunRec& rec, Player* lead, std::vector<Player*> const& b
 
 // `gossip`: the bot talks to the NPC through the two packets a client sends (hello, then the option), the choice judged on the menu the core built
 // (GossipOrder). Only the NPC a gossip step of the run's own plan names, or one of AiPlayerbot.BotGossipNpcs, may be talked to.
+// `buy` and `quest`: the run's own quest step's errands. The bot walks to the row's vendor and buys the item (the bags are the proof), or walks to
+// the row's quest giver, accepts the quest when it is not in the log and turns it in, reading the core's own quest log back before it answers.
 OrderAnswer BeginGossip(RunRec& rec, Player* lead, std::vector<Player*> const& bots, TaskOrder const& order, uint32 nowMs);
 
 // Commander P6: shared task entry points for `.tb cmd loot|open|use|gossip|lootmethod|state` on the same task engine.
@@ -57,6 +78,13 @@ OrderAnswer BeginCommander(ObjectGuid commander, Player* lead, std::vector<Playe
 OrderAnswer SetLootMethod(RunRec& rec, Player* lead, std::vector<Player*> const& bots, TaskOrder const& order);
 OrderAnswer SetLootMethodForParty(Player* lead, Player* caller, std::vector<Player*> const& bots, TaskOrder const& order);
 
+// Restores the group's loot method and threshold saved by the policy's free-for-all detour (Run::lootFfaLive,
+// Run::lootRestore, Run::lootRestoreThreshold), only while the group still runs free-for-all: a method changed since
+// is never overwritten, the saved state is dropped instead. Called by the host when the run pauses, stops or ends;
+// nowMs throttles the refused-restore log. True when the restore was carried out; false when no restore was owed,
+// the group had moved on, or the group refused it.
+bool RestoreLootMethod(RunRec& rec, uint32 nowMs);
+
 // Called once per world tick from run::Update: looks at every running task every kTaskTickMs (never while none runs).
 void Update(uint32 diffMs);
 
@@ -64,8 +92,14 @@ void Update(uint32 diffMs);
 // the baseline). True once per queued order.
 bool TakeQueuedOrders(ObjectGuid leader);
 
+// Drop only the portal gather's pending orders and owned stays.
+void ReleasePortalWalks(ObjectGuid leader);
+
 // Ends every task of a run: the answers are dropped (the run is paused, stopped or over), the loot watches are given back.
 void Cancel(ObjectGuid leader);
+
+// Cancels only the running task matching `botName` and `sourceOrder`, releasing its loot watch and walk.
+bool CancelMatching(ObjectGuid leader, std::string const& botName, std::string const& sourceOrder);
 
 // Drops a run's task state (the end of the run; next to run::ForgetRun).
 void Forget(ObjectGuid leader);
@@ -77,6 +111,8 @@ struct TaskState
     bool busy = false;          // a task runs for `carrier`
     int reply = 0;              // 0 none yet, 1 ACK, 2 ERR (the policy's Facts::taskReply)
     std::string text;           // the payload of an ACK ("opened", "5397:1,copper:30") or "<code>: <message>" of an ERR
+    std::string order;          // the raw order the newest task belongs to (the policy tells a loot-ahead answer from its step's)
+    bool lootCorpse = false;
 };
 TaskState StateOf(ObjectGuid leader);
 
@@ -87,7 +123,7 @@ struct BotTaskState
     std::string botName;
     bool busy = false;
     int reply = 0;              // 0 none, 1 ok (done), 2 err (failed)
-    std::string verb;           // open | loot | use | gossip
+    std::string verb;           // open | loot | use | gossip | buy | quest
     uint32_t entry = 0;
     std::string text;
 };
@@ -95,6 +131,8 @@ std::vector<BotTaskState> BotStatesOf(ObjectGuid owner, std::vector<Player*> con
 
 // Whether a task runs for this bot (a bot has one at a time).
 bool Busy(ObjectGuid leader, ObjectGuid bot);
+// The game object an active `open` task of `bot` targets (empty: none): the shut-door veto skips that gate for the opener.
+ObjectGuid OpenGateTarget(Player* bot);
 
 // For `.tb run` / the state records: how many tasks run, and the totals since boot.
 struct Totals
@@ -105,6 +143,9 @@ Totals const& TotalsSinceBoot();
 
 // The typed `GameObjUse` packet into the core's handler, for a gathered node that needs no spell (the packet's sender stays in this file).
 bool SendGameObjectUse(Player* bot, GameObject* go);
+bool ClickHeldGate(Player* bot, GameObject* door, Player* runLead, bool keyed = false);
+bool WalkHeldGate(Player* bot, GameObject* door, DoorWatch::DoorBox const& box,
+    DoorWatch::Spot point, bool crossing);
 }
 }
 }

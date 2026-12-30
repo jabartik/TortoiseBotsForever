@@ -7,6 +7,7 @@
 // capturing ChatHandler and reshape their stable `.tb` records into TBM lines,
 // so the two transports cannot drift. Mutations call the same store functions
 // the `.tb` verbs call, with the same permission gates.
+#include "host/TbSavedCharKey.h"
 #include "host/TbAddonOrders.h"
 #include "host/TbAddonOrdersPure.h"
 
@@ -53,6 +54,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+using TortoiseBots::charrows::SavedKey;
 
 namespace TortoiseBots
 {
@@ -248,6 +251,11 @@ AccessView AccessFor(std::uint32_t guildId, Player* requester)
 
 void SendOrderList(Player* requester, std::uint32_t guildId)
 {
+    if (!tbhost::guild_orders::IsOrderStoreAvailable())
+    {
+        addon::Err(requester, kIntent, "store-unavailable", "The order store is not available.");
+        return;
+    }
     std::vector<OrderRecord> const orders = tbhost::guild_orders::ListOrdersForGuild(guildId);
     std::vector<std::string> lines;
     lines.push_back(OrderBegin(static_cast<std::uint32_t>(orders.size())));
@@ -448,6 +456,11 @@ void HandleReassign(Player* requester, std::vector<std::string> const& words)
         addon::Err(requester, kIntent, code, detail);
         return;
     }
+    if (!tbhost::guild_orders::IsOrderStoreAvailable())
+    {
+        addon::Err(requester, kIntent, "store-unavailable", "The order store is not available.");
+        return;
+    }
     if (!tbhost::guild_orders::ReassignOrder(bot->GetGUID().GetCounter(),
             newBot->GetGUID().GetCounter(), code, detail))
     {
@@ -478,7 +491,18 @@ void HandleCancel(Player* requester, std::vector<std::string> const& words)
         addon::Err(requester, kIntent, code, detail);
         return;
     }
-    std::uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const botKey = SavedKey(bot->GetGUID().GetCounter());
+    if (!botKey)
+    {
+        addon::Err(requester, kIntent, "invalid", "Character number is too large for a saved order.");
+        return;
+    }
+    std::uint32_t const botGuidLow = *botKey;
+    if (!tbhost::guild_orders::IsOrderStoreAvailable())
+    {
+        addon::Err(requester, kIntent, "store-unavailable", "The order store is not available.");
+        return;
+    }
     if (!tbhost::guild_orders::FindOrder(botGuidLow))
     {
         addon::Err(requester, kIntent, "not-found", "That bot has no order.");
@@ -632,6 +656,13 @@ void HandleCreate(Player* requester, std::string_view tail)
         addon::Err(requester, kIntent, "not-guild", "The bot is not in a guild.");
         return;
     }
+    auto const botKey = SavedKey(bot->GetGUID().GetCounter());
+    auto const giverKey = SavedKey(requester->GetGUID().GetCounter());
+    if (!botKey || !giverKey)
+    {
+        addon::Err(requester, kIntent, "invalid", "Character number is too large for a saved order.");
+        return;
+    }
     if (!tbhost::guild_order_access::TakesGuildOrders(bot->GetGUID().GetCounter()))
     {
         addon::Err(requester, kIntent, "hired", "Only the guild's own bots and your alts take guild orders, not a hired companion.");
@@ -670,9 +701,9 @@ void HandleCreate(Player* requester, std::string_view tail)
     }
 
     OrderRecord record;
-    record.botGuidLow = bot->GetGUID().GetCounter();
+    record.botGuidLow = *botKey;
     record.guildId = guildId;
-    record.giverGuidLow = requester ? requester->GetGUID().GetCounter() : record.botGuidLow;
+    record.giverGuidLow = *giverKey;
     record.rootGiverGuidLow = record.giverGuidLow;
     record.giverCanWithdrawGold = tbhost::guild_orders::GiverMayDrawGuildGold(record.guildId, record.giverGuidLow);
     record.type = args.kind == "craft" ? OrderType::Craft

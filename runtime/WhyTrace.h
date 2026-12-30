@@ -86,6 +86,11 @@ public:
     void NoteVerdict(uint64_t botRaw, Verdict const& verdict);
     // Cheap test for the engine's once-per-tick snapshot hook.
     bool Traces(PlayerbotAI* ai) const;
+    // The newest traced tick in plain words, for the dashboard's unit panel (read only). Empty unless a trace of this
+    // bot runs now.
+    std::string LatestFor(uint64_t botRaw) const { return session_.active() && botRaw == botGuid_ ? latest_ : std::string(); }
+    // A free-form line for the traced bot (a value's reasoning the tick line cannot show). Budgeted like the rest.
+    void Note(PlayerbotAI* ai, std::string const& what, std::string const& detail);
     // The engine's queue right after this tick's triggers and default actions
     // were pushed, before the action loop: only these baskets are candidates
     // that could have lost. Work the loop itself pushes (a successful action's
@@ -136,6 +141,7 @@ private:
     std::string requesterName_;
     std::vector<Verdict> verdicts_;
     std::vector<std::pair<std::string, float>> tickStart_;
+    std::string latest_;
     // Last emitted strategy list per engine state, keyed by BotState's value.
     std::map<uint8_t, std::string> engineStrategies_;
     uint32_t strategyCheckAccumMs_ = 0;

@@ -2,6 +2,7 @@
 #include "Mail.h"
 #include "playerbot/playerbot.h"
 #include "host/TbBackpackSlots.h"
+#include "host/TbPoolBags.h"
 #include "MailAction.h"
 #include "Player.h"
 #include "host/TbTownHelpers.h"
@@ -11,6 +12,7 @@
 #include "runtime/GuildOrderRelistPolicy.h"
 #include "runtime/GuildOrderStore.h"
 #include "host/TbHostGuildOrderDisenchant.h"
+#include "host/TbHostGuildOrders.h"
 #include "host/TbHostThievery.h"
 #include "host/ModuleLog.h"
 
@@ -166,6 +168,19 @@ private:
     std::list<std::string> tells;
 };
 
+bool RelistMailMustWait(Mail const* mail)
+{
+    if (!mail || mail->messageType != MAIL_AUCTION)
+        return false;
+    uint32_t itemId = 0;
+    uint32_t state = 0;
+    if (!ParseAuctionSubject(mail->subject, itemId, state))
+        return false;
+    using namespace TortoiseBots::GuildOrders;
+    return (state == kRelistMailSuccessful || state == kRelistMailExpired) &&
+        tbhost::guild_orders::RelistLedgerReadPending();
+}
+
 class TakeMailProcessor : public MailProcessor
 {
 public:
@@ -192,7 +207,7 @@ public:
 
         // A guild member's `disenchant` mail is the host service's: taking it
         // here would put the item in the bags with no queue row and no shield.
-        if (tbhost::guild_orders::IsDisenchantServiceMail(bot, mail))
+        if (RelistMailMustWait(mail) || tbhost::guild_orders::IsDisenchantServiceMail(bot, mail))
             return true;
         // A guild bot's `lockbox` mail belongs to the thievery service: the
         // box must be opened and its contents mailed back, not looted here.
@@ -227,6 +242,8 @@ public:
             }
         }
 
+        if (mail && !mail->items.empty() && mail->COD && !TortoiseBots::poolbags::HireMoneyMayLeave(bot, mail->COD))
+            ai->TellError(requester, TortoiseBots::hiretrade::kHireMoneyRefusal);
         if (mail && !mail->items.empty())
         {
             std::list<uint32> guids;
@@ -358,14 +375,19 @@ uint32_t ai::TakeOrderMail(PlayerbotAI* ai, uint32_t itemId)
         return 0;
     uint32_t taken = 0;
     time_t curTime = time(nullptr);
-    for (auto itr = owner->GetMails().begin(); itr != owner->GetMails().end(); ++itr)
+    // Ids, not pointers: a take saves the mailbox, and the core then frees every letter already marked deleted.
+    std::vector<uint64_t> mailIds;
+    for (Mail const* listed : owner->GetMails())
+        if (listed)
+            mailIds.push_back(listed->messageID);
+    for (uint64_t const mailId : mailIds)
     {
-        Mail* mail = *itr;
+        Mail* mail = owner->GetMail(mailId);
         if (!mail || mail->state == MAIL_STATE_DELETED || curTime < mail->deliver_time)
             continue;
         if (!mail || mail->items.empty())
             continue;
-        if (tbhost::guild_orders::IsDisenchantServiceMail(bot, mail))
+        if (RelistMailMustWait(mail) || tbhost::guild_orders::IsDisenchantServiceMail(bot, mail))
             continue;
         if (tbhost::thievery::IsLockboxServiceMail(bot, mail))
             continue;
@@ -386,7 +408,7 @@ uint32_t ai::TakeOrderMail(PlayerbotAI* ai, uint32_t itemId)
         if (bot->CanStoreItem(NULL_BAG, NULL_SLOT, dest, item, false) != EQUIP_ERR_OK)
             break;
         uint32_t const beforeInv = ai->GetInventoryItemsCountWithId(itemId);
-        if (!(mail && tbhost::town::TakeMailItem(bot, mailbox, mail->messageID, wantedGuid)))
+        if (!tbhost::town::TakeMailItem(bot, mailbox, mailId, wantedGuid))
             break;
         uint32_t const afterInv = ai->GetInventoryItemsCountWithId(itemId);
         if (afterInv <= beforeInv)
@@ -395,10 +417,10 @@ uint32_t ai::TakeOrderMail(PlayerbotAI* ai, uint32_t itemId)
         taken += gained;
         if (senderLow)
             TortoiseBots::GuildOrders::NoteTakenMailSender(senderLow, itemId, gained);
-        Mail* current = owner->GetMail( mail->messageID);
+        Mail* current = owner->GetMail(mailId);
         if (current && current->money == 0 && current->items.empty() && !ai->HasActivePlayerMaster())
         {
-            tbhost::town::DeleteMail(bot, mail->messageID);
+            tbhost::town::DeleteMail(bot, mailId);
         }
     }
     return taken;
@@ -447,9 +469,9 @@ bool TakeRelistValue(PlayerbotAI* ai, Player* bot, ObjectGuid mailbox, Mail* mai
 }
 
 void DeleteEmptyRelistMail(PlayerbotAI* ai, Player* owner, ObjectGuid mailbox,
-    uint32_t messageId)
+    uint64_t messageId)
 {
-    Mail* current = owner->GetMail( messageId);
+    Mail* current = owner->GetMail(messageId);
     if (current && current->money == 0 && current->items.empty() && !ai->HasActivePlayerMaster())
     {
         tbhost::town::DeleteMail(ai->GetBot(), messageId);
@@ -492,7 +514,8 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
         RelistLedgerEntry& entry = entries[i];
         if (entry.state != RelistState::Claimed)
             continue;
-        Mail* mail = owner->GetMail( entry.claimMailId);
+        uint64_t const mailId = entry.claimMailId;
+        Mail* mail = owner->GetMail(mailId);
         RelistMail view;
         if (mail && mail->state != MAIL_STATE_DELETED)
             view = MakeRelistMailView(mail, owner);
@@ -515,19 +538,24 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
             continue;
         RelistNoteMailReceived(entry, kind, gold, items);
         ++settled;
-        DeleteEmptyRelistMail(ai, owner, mailbox, mail->messageID);
+        DeleteEmptyRelistMail(ai, owner, mailbox, mailId);
     }
 
-    for (auto itr = owner->GetMails().begin(); itr != owner->GetMails().end(); ++itr)
+    // Ids, not pointers: a take saves the mailbox, and the core then frees every letter already marked deleted.
+    std::vector<uint64_t> mailIds;
+    for (Mail const* listed : owner->GetMails())
+        if (listed)
+            mailIds.push_back(listed->messageID);
+    for (uint64_t const mailId : mailIds)
     {
-        Mail* mail = *itr;
+        Mail* mail = owner->GetMail(mailId);
         if (!mail || mail->state == MAIL_STATE_DELETED || curTime < mail->deliver_time)
             continue;
         if (!mail->money && (!mail || mail->items.empty()))
             continue;
         // A claimed row already owns this mail: its retry pass takes it.
         size_t claimed = 0;
-        if (RelistClaimedIndex(entries, mail->messageID, claimed))
+        if (RelistClaimedIndex(entries, mailId, claimed))
             continue;
         RelistMail view = MakeRelistMailView(mail, owner);
         if (!view.auction)
@@ -554,7 +582,7 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
         // promises, so a take whose received write fails is still known. A
         // failed claim write leaves the mail untouched for the next read.
         RelistLedgerEntry claim = entry;
-        RelistNoteMailClaimed(claim, mail->messageID, view, kind);
+        RelistNoteMailClaimed(claim, mailId, view, kind);
         if (!TortoiseBots::GuildOrders::NoteRelistClaimed(bot->GetGUID().GetCounter(), entry.seq,
                 claim.claimMailId, claim.heldGold, claim.heldCount))
             continue;
@@ -568,7 +596,7 @@ uint32_t ai::TakeRelistMail(PlayerbotAI* ai)
             continue;
         RelistNoteMailReceived(entry, kind, gold, items);
         ++settled;
-        DeleteEmptyRelistMail(ai, owner, mailbox, mail->messageID);
+        DeleteEmptyRelistMail(ai, owner, mailbox, mailId);
     }
     return settled;
 }
@@ -578,6 +606,8 @@ class DeleteMailProcessor : public MailProcessor
 public:
     bool Process(Player* requester, int index, Mail* mail, PlayerbotAI* ai, Event& event) override
     {
+        if (RelistMailMustWait(mail))
+            return true;
         std::ostringstream out;
         out << "|cffffffff" << mail->subject << "|cffff0000 deleted";
         RemoveMail(ai->GetBot(), mail->messageID, FindMailbox(ai));

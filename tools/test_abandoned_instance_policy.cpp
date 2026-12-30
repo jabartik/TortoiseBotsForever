@@ -111,6 +111,7 @@ static void TestOrphan()
              [](ab::GroupFacts& f) { f.pinned = true; },
              [](ab::GroupFacts& f) { f.dungeonCrew = true; },
              [](ab::GroupFacts& f) { f.commandedGroup = true; },
+             [](ab::GroupFacts& f) { f.explicitParty = true; },
              [](ab::GroupFacts& f) { f.inGroup = false; },
              [](ab::GroupFacts& f) { f.groupHasRealPlayer = true; },
     };
@@ -120,6 +121,25 @@ static void TestOrphan()
         edit(f);
         CHECK(!ab::IsOrphanedInBotGroup(f));
     }
+}
+
+// A released bot in a party nobody formed with `.tb party`: a real player online keeps it, one who only logged out is
+// waited for as long as a master is, and a party without a player is left after the sweep's own grace.
+static void TestOrphanWithPlayer()
+{
+    ab::GroupFacts online = Orphan();
+    online.groupHasRealPlayer = true;
+    CHECK(!ab::IsOrphanedInBotGroup(online));
+
+    CHECK(ab::OrphanGraceSec(false, 90, 300) == 90);    // bot-only party: as before
+    CHECK(ab::OrphanGraceSec(true, 90, 300) == 300);    // the player logged out
+    CHECK(ab::OrphanGraceSec(true, 90, 0) == 90);       // no master wait set
+    CHECK(ab::OrphanGraceSec(true, 600, 300) == 600);   // never shorter than the sweep's grace
+    CHECK(ab::OrphanGraceSec(true, 0, 300) == 0);       // 0 still disables the sweep
+    CHECK(ab::OrphanGraceSec(false, 0, 300) == 0);
+    // Freed at last: the wait ends.
+    CHECK(!ab::GraceElapsed(100, 399, ab::OrphanGraceSec(true, 90, 300)));
+    CHECK(ab::GraceElapsed(100, 400, ab::OrphanGraceSec(true, 90, 300)));
 }
 
 static ab::MapChangeFacts MapChange()
@@ -159,6 +179,7 @@ int main()
     TestAbandoned();
     TestGrace();
     TestOrphan();
+    TestOrphanWithPlayer();
     TestMapChange();
     std::printf("abandoned-instance policy: %d checks passed\n", checks);
     return 0;

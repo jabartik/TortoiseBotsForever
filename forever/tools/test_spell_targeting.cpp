@@ -41,6 +41,52 @@ void SwiftJudgementIsHarmful()
     Check(TargetsEnemy(20271, true), "Judgement is an enemy spell though the core calls it positive");
 }
 
+void AreaChannelsAreHarmful()
+{
+    // Blizzard (mage) and Volley (hunter) are ground-area channels that damage enemies; the core calls them positive, so
+    // the gate answered SPELL_FAILED_TARGET_ENEMY (134) on every hostile target. Every rank a level 1-60 bot can learn
+    // (forever/data/spell-audit/class-spells.csv: Blizzard 10;6141;8427;10185;10186;10187, Volley 1510;14294;14295)
+    // is an enemy spell whatever the core says.
+    std::uint32_t const ids[] = {10, 6141, 8427, 10185, 10186, 10187, 1510, 14294, 14295};
+    for (std::uint32_t id : ids)
+    {
+        char what[96];
+        std::snprintf(what, sizeof what, "area channel %u is an enemy spell though the core calls it positive", id);
+        Check(TargetsEnemy(id, true), what);
+        std::snprintf(what, sizeof what, "area channel %u is an enemy spell if the core ever flips its answer", id);
+        Check(TargetsEnemy(id, false), what);
+    }
+    // The neighbouring ranks and spells keep the core's answer: Flamestrike (2120) already passes, a heal stays friendly.
+    Check(!TargetsEnemy(2120, true), "an unlisted area spell keeps the core's answer");
+    Check(TargetsEnemy(2120, false), "an unlisted harmful area spell stays harmful");
+    Check(!TargetsEnemy(139, true), "Renew stays friendly");
+}
+
+void ThreatAndGroundSpellsAreHarmful()
+{
+    // The same refusal (134) on spells aimed at the enemy that the core reads positive: Rain of Fire, Hurricane (ground
+    // channels), Flare (reveals stealthed enemies), Feint (negative threat on the enemy), Disengage (threat drop on the
+    // enemy), Slice and Dice (its first effect needs the enemy that holds the combo points). Ids: spell-audit class list.
+    std::uint32_t const ids[] = {5740, 6219, 11677, 11678, 16914, 17401, 17402, 1543, 1966, 6768, 8637, 11303, 25302,
+        781, 14272, 14273, 5171, 6774};
+    for (std::uint32_t id : ids)
+    {
+        char what[96];
+        std::snprintf(what, sizeof what, "spell %u is an enemy spell though the core calls it positive", id);
+        Check(TargetsEnemy(id, true), what);
+        std::snprintf(what, sizeof what, "spell %u is an enemy spell if the core ever flips its answer", id);
+        Check(TargetsEnemy(id, false), what);
+    }
+    // Not part of this list: Battle Shout (every rank), Consecration and an explosive trap keep the core's answer.
+    std::uint32_t const unlisted[] = {5242, 6192, 6673, 11549, 11550, 11551, 25289, 20116, 13812};
+    for (std::uint32_t id : unlisted)
+    {
+        char what[96];
+        std::snprintf(what, sizeof what, "spell %u keeps the core's positive answer", id);
+        Check(!TargetsEnemy(id, true), what);
+    }
+}
+
 void ViperSelfBuffStaysFriendly()
 {
     // 415423 is a self mana-regen aspect; the core reads it as harmful and the
@@ -73,6 +119,8 @@ int main()
 {
     VictoryRushIsHarmful();
     SwiftJudgementIsHarmful();
+    AreaChannelsAreHarmful();
+    ThreatAndGroundSpellsAreHarmful();
     ViperSelfBuffStaysFriendly();
     PositiveSpellStaysOffEnemies();
     HarmfulSpellStaysOnEnemies();

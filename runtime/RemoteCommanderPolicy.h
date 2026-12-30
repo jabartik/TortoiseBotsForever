@@ -1496,26 +1496,71 @@ inline bool PickNearestEntry(std::vector<EntryCandidate> const& candidates, floa
     return found;
 }
 
-// cmd loot <corpse-or-go-guid|entry:id[@x,y,z]> <bot> [itemId]
+// cmd loot <corpse-or-go-guid|entry:id[@x,y,z]> <bot> [itemId] [skip:<handle>[+<handle>...]]
 struct LootOrder
 {
     uint64_t guid = 0;      // the GUID form (0 when the target is by entry)
     TargetSpec spec;        // the target as typed
     std::string bot;
     uint32_t itemId = 0; // 0 = everything
+    // `skip:<handle>[+<handle>...]`: units the order's own search must not select, by the handle of an earlier read (the
+    // corpse this run already answered gone or empty, still lying at the plan's point). Only the entry form uses them.
+    // `+` joins them: SplitOrderArgs splits on commas and semicolons (an entry target's point keeps its own).
+    std::vector<uint64_t> skip;
 };
 
+constexpr size_t kLootSkipMax = 8;              // handles one order may leave out
+constexpr char const* kLootSkipPrefix = "skip:";
+
+// "skip:<handle>[+<handle>...]": the units to leave out. Empty, a bad handle or more than kLootSkipMax: false.
+inline bool ParseLootSkip(std::string const& token, std::vector<uint64_t>& out)
+{
+    std::string const prefix = kLootSkipPrefix;
+    if (token.compare(0, prefix.size(), prefix) != 0)
+        return false;
+    std::string const rest = token.substr(prefix.size());
+    std::vector<uint64_t> handles;
+    size_t from = 0;
+    for (;;)
+    {
+        size_t const plus = rest.find('+', from);
+        std::string const one = rest.substr(from, plus == std::string::npos ? std::string::npos : plus - from);
+        uint64_t handle = 0;
+        if (!ParseGuid(one, handle) || !handle || handles.size() >= kLootSkipMax)
+            return false;
+        handles.push_back(handle);
+        if (plus == std::string::npos)
+            break;
+        from = plus + 1;
+    }
+    out = handles;
+    return true;
+}
+
+// cmd loot <go-guid|entry:id[@x,y,z]> <bot> [itemId] [skip:<handle>[+<handle>...]]
 inline bool ParseLootOrder(std::vector<std::string> const& parts, LootOrder& out)
 {
-    if (parts.size() < 2 || parts.size() > 3)
+    if (parts.size() < 2 || parts.size() > 4)
         return false;
     LootOrder order;
     if (!ParseTargetSpec(parts[0], order.spec))
         return false;
     order.guid = order.spec.guid;
     order.bot = parts[1];
-    if (parts.size() == 3 && !ParseItemId(parts[2], order.itemId))
-        return false;
+    bool haveItem = false, haveSkip = false;
+    for (size_t i = 2; i < parts.size(); ++i)
+    {
+        if (parts[i].rfind(kLootSkipPrefix, 0) == 0)
+        {
+            if (haveSkip || !ParseLootSkip(parts[i], order.skip))
+                return false;
+            haveSkip = true;
+        }
+        else if (haveItem || !ParseItemId(parts[i], order.itemId))
+            return false;
+        else
+            haveItem = true;
+    }
     out = order;
     return true;
 }
@@ -1991,9 +2036,17 @@ inline char const* MoveVerdictCode(MoveVerdict verdict)
 // walk to that floor, not to the point's z. There is no navmesh on the line, so
 // the lead bot must also see the point (line of sight from kDirectLosHeight above
 // it to kDirectLosHeight above the floor there): no step cuts through a wall.
-// The limits keep a step from crossing half a dungeon.
+// The limits keep a step from crossing half a dungeon. A run's own plan row may drop
+// farther down (kDirectMaxVerticalRunDown, below the core's 14.57 yd fall damage
+// start: Player::HandleFall), and a drop must land on a floor within
+// kDirectDropFloorYd of the row's z; a person's `.tb cmd move ... direct` keeps
+// kDirectMaxVertical up or down. The actual fall from the lead bot to the floor
+// it lands on stays below kDirectMaxDropYd, also below the 14.57 yd damage start.
 constexpr float kDirectMaxDistance = 25.0f;
 constexpr float kDirectMaxVertical = 8.0f;
+constexpr float kDirectMaxVerticalRunDown = 14.0f;
+constexpr float kDirectDropFloorYd = 1.5f;
+constexpr float kDirectMaxDropYd = 14.5f;
 constexpr float kDirectGroundTolerance = 3.0f;
 constexpr float kDirectGroundSlack = 0.5f;
 constexpr float kDirectLosHeight = 2.0f;
@@ -2007,11 +2060,62 @@ constexpr float kDirectLosHeight = 2.0f;
 // behind a corner thus never walks its own straight line through it (Uldaman's
 // scorpid pit: the followers stood on the pit floor, a 2.5 yd ledge below the
 // ramp, and saw the point over it). Its AI sleeps for the walk, at most
-// kDirectMaxSleepMs, so a bot attacked on the way still reacts.
+// kDirectMaxSleepMs (the lead's cap: a bot attacked on the way still reacts);
+// a follower's crossing is one spline across the hole, so its sleep covers the
+// whole spline up to kDirectFollowerMaxSleepMs and the follow does not wake
+// mid-crossing to plan a navmesh route along the break.
 constexpr float kDirectNearLead = 5.0f;
 constexpr float kDirectNearLeadVertical = 1.0f;
 constexpr uint32_t kDirectMaxSleepMs = 4000;
+constexpr uint32_t kDirectFollowerMaxSleepMs = 10000;
 constexpr float kDirectMaxGatherPath = 40.0f;
+// #direct-gather: the shared direct-step across-landing rule (DirectAcrossFollower). The plan policy and the
+// order executor both call it: the run policy's plain gather and the server's `move ... direct` judge one rule.
+constexpr float kCrossedFellBelowYd = 3.0f;        // a member this far below the landing's floor is fallen, never across
+constexpr float kLandingWalkablePathYd = 12.0f;    // ... or, where the landing area slopes, with a fresh walkable path of at most this to the landing point
+
+// How long a direct step's action sleeps for its straight walk: the whole
+// spline at the bot's run speed plus the reaction delay, capped at the lead's
+// 4 s or a follower's 10 s. A speed below 1 yd/s falls back to 7 yd/s.
+inline uint32_t DirectMoveSleepMs(float lengthYd, float speedYdPerSec, uint32_t reactDelayMs, bool follower)
+{
+    float const speed = speedYdPerSec > 1.0f ? speedYdPerSec : 7.0f;
+    uint32_t const whole = static_cast<uint32_t>(lengthYd / speed * 1000.0f) + reactDelayMs;
+    return std::min<uint32_t>(whole, follower ? kDirectFollowerMaxSleepMs : kDirectMaxSleepMs);
+}
+
+// True while the spline a direct follower launched is still the one running:
+// a woken follow must not clear it before the follower lands.
+inline bool DirectFollowerSplineRunning(bool splineInitialized, bool splineFinalized, uint32_t splineId, uint32_t directFollowerSplineId)
+{
+    return directFollowerSplineId != 0 && splineInitialized && !splineFinalized && splineId == directFollowerSplineId;
+}
+
+// The action clock Run leaves after an order's wake cleanup: ClearActionClock
+// erases a sleep set before the wake (OrderWakesBot accepts every nonempty
+// verb), so the direct step's sleep is applied after it. Combat keeps none.
+inline uint32_t DirectMoveClockAfterWake(bool woke, uint32_t sleepBeforeWakeMs, uint32_t directSleepMs, bool inCombat)
+{
+    uint32_t const surviving = woke ? 0u : sleepBeforeWakeMs;
+    uint32_t const clock = directSleepMs != 0 ? directSleepMs : surviving;
+    return inCombat ? 0u : clock;
+}
+
+// A direct follower's crossing starts only on a positive launch duration: a
+// zero launch left the old spline in place, so it claims no spline id and
+// starts no crossing sleep.
+struct DirectFollowerLaunch
+{
+    uint32_t splineId = 0;
+    uint32_t sleepMs = 0;
+};
+
+inline DirectFollowerLaunch DirectFollowerLaunchResult(int32_t launchDurationMs, uint32_t splineId, uint32_t wantedSleepMs)
+{
+    if (launchDurationMs <= 0)
+        return {};
+    return { splineId, wantedSleepMs };
+}
 
 struct MoveOrder
 {
@@ -2052,13 +2156,54 @@ enum class DirectVerdict : uint8_t
 };
 
 // One bot's distance to the point: horizontal yards and the height difference
-// (either sign). A bound exactly on the limit is allowed.
-inline DirectVerdict CheckDirectStep(float horizontal, float vertical)
+// (either sign). A bound exactly on the limit is allowed. runOwned: a run's own
+// plan row or a member's own direct crossing, which may drop to
+// kDirectMaxVerticalRunDown; up stays kDirectMaxVertical for everybody.
+inline DirectVerdict CheckDirectStep(float horizontal, float vertical, bool runOwned = false)
 {
+    float const maxDown = runOwned ? kDirectMaxVerticalRunDown : kDirectMaxVertical;
     if (!std::isfinite(horizontal) || !std::isfinite(vertical) ||
-        horizontal > kDirectMaxDistance || std::fabs(vertical) > kDirectMaxVertical)
+        horizontal > kDirectMaxDistance || vertical > kDirectMaxVertical || vertical < -maxDown)
         return DirectVerdict::TooFar;
     return DirectVerdict::Ok;
+}
+
+// A follower's direct-step landing: within arriveYd horizontally of the order's point and within a tight vertical
+// tolerance of the destination's resolved ground (a follower 2.5 yd under a ramp is not on the landing). groundValid
+// false (no verified floor): never landed.
+constexpr float kDirectLandingFloorYd = 1.0f;
+inline bool DirectLandedOnGround(float fx, float fy, float fz, float x, float y, float z, float arriveYd,
+    bool groundValid, float groundZ)
+{
+    if (!groundValid || !std::isfinite(fx) || !std::isfinite(fy) || !std::isfinite(fz) || !std::isfinite(x) ||
+        !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(groundZ))
+        return false;
+    float const dx = fx - x, dy = fy - y, dz = fz - groundZ;
+    return dx * dx + dy * dy <= arriveYd * arriveYd && std::fabs(dz) <= kDirectLandingFloorYd;
+}
+
+// #direct-gather: a living follower is already across a plain five-man direct step's landing: on the same map copy,
+// not airborne, with no join to the lead bot (`joined`: ChooseDirectJoin found one, so he crosses with the lead as
+// always), nearer the landing than the cross's start row (2D), on the landing's floor (at most kCrossedFellBelowYd
+// above or below it) and with a complete walking path of at most kLandingWalkablePathYd to the landing point. Being
+// near the landing without that path is never enough (a break, a pillar, a shut door). One rule for the run policy's
+// gather and the order executor's `move ... direct`; DungeonRun::DirectAcrossRow says on which rows it applies.
+inline bool DirectAcrossFollower(bool alive, bool sameMapCopy, bool airborne, bool joined,
+    float fx, float fy, float fz, float landingX, float landingY, float groundZ,
+    float startX, float startY, bool pathReaches, float pathLengthYd)
+{
+    if (!alive || !sameMapCopy || airborne || joined)
+        return false;
+    if (!std::isfinite(fx) || !std::isfinite(fy) || !std::isfinite(fz) || !std::isfinite(landingX) ||
+        !std::isfinite(landingY) || !std::isfinite(groundZ) || !std::isfinite(startX) || !std::isfinite(startY))
+        return false;
+    if (std::fabs(fz - groundZ) > kCrossedFellBelowYd)
+        return false;
+    float const ldx = fx - landingX, ldy = fy - landingY;
+    float const sdx = fx - startX, sdy = fy - startY;
+    if (ldx * ldx + ldy * ldy > sdx * sdx + sdy * sdy)
+        return false;
+    return pathReaches && std::isfinite(pathLengthYd) && pathLengthYd >= 0.0f && pathLengthYd <= kLandingWalkablePathYd;
 }
 
 // The map height under the point (Map::GetHeight, searched down from just above
@@ -2068,6 +2213,29 @@ inline DirectVerdict CheckDirectGround(float groundZ, float pointZ)
 {
     if (!std::isfinite(groundZ) || groundZ <= -50000.0f ||
         groundZ > pointZ + kDirectGroundSlack || groundZ < pointZ - kDirectGroundTolerance)
+        return DirectVerdict::NoGround;
+    return DirectVerdict::Ok;
+}
+
+// A run's own plan drop must really land: the floor under the target within
+// kDirectDropFloorYd of the row's z (the tighter vertical tolerance the hop
+// landing uses too), and still inside CheckDirectGround.
+inline DirectVerdict CheckDirectDropGround(float groundZ, float pointZ)
+{
+    if (CheckDirectGround(groundZ, pointZ) != DirectVerdict::Ok ||
+        std::fabs(groundZ - pointZ) > kDirectDropFloorYd)
+        return DirectVerdict::NoGround;
+    return DirectVerdict::Ok;
+}
+
+// A run's drop lands safely only when the actual fall from the lead bot's height (vertical to the row's point)
+// to the floor under it stays below kDirectMaxDropYd: a 14 yd row over a floor 1.5 yd lower drops 15.5 yd,
+// past the core's 14.57 yd fall damage start.
+inline DirectVerdict CheckDirectDropLanding(float vertical, float groundZ, float pointZ)
+{
+    if (CheckDirectDropGround(groundZ, pointZ) != DirectVerdict::Ok)
+        return DirectVerdict::NoGround;
+    if (-vertical + (pointZ - groundZ) > kDirectMaxDropYd)
         return DirectVerdict::NoGround;
     return DirectVerdict::Ok;
 }
@@ -2101,6 +2269,13 @@ inline bool OwnDirectLineFits(float horizontalToPoint, float verticalToLead, boo
 {
     return seesPoint && std::isfinite(horizontalToPoint) && std::isfinite(verticalToLead) &&
         horizontalToPoint <= kDirectMaxDistance && std::fabs(verticalToLead) <= kDirectOwnLineVertical;
+}
+
+// A follower's own line drops from the follower's own height to the floor under the point; it may not fall farther than
+// the plan row (kDirectMaxDropYd), even though the follower may stand kDirectOwnLineVertical above the lead bot.
+inline bool DirectOwnLineDropOk(float followerZ, float groundZ)
+{
+    return std::isfinite(followerZ) && std::isfinite(groundZ) && followerZ - groundZ <= kDirectMaxDropYd;
 }
 
 // horizontal / vertical: the follower's distance to the lead bot; seesLead: line

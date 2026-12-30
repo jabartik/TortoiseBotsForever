@@ -1,4 +1,5 @@
 #include "host/TbHostGuild.h"
+#include "host/TbPoolBags.h"
 #include "host/TbCharStore.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildPure.h"
@@ -83,6 +84,8 @@ bool BuyPetition(Player* bot, ObjectGuid const& petitionerNpcGuid, std::string c
         return SetFail(failReason, "empty-name");
     if (!bot->GetNPCIfCanInteractWith(petitionerNpcGuid, UNIT_NPC_FLAG_PETITIONER, UNIT_NPC_FLAG_2_NONE))
         return SetFail(failReason, "cannot-interact-petitioner");
+    if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot, sWorld->getIntConfig(CONFIG_CHARTER_COST_GUILD)))
+        return SetFail(failReason, "kit-money");
 
     WorldPackets::Petition::PetitionBuy packet{ WorldPacket(CMSG_PETITION_BUY) };
     packet.Unit = petitionerNpcGuid;
@@ -466,6 +469,8 @@ bool DepositMoney(Player* bot, ObjectGuid const& bankerGuid, uint64_t copper, st
         return SetFail(failReason, "zero-amount");
     if (!bot->HasEnoughMoney(copper))
         return SetFail(failReason, "not-enough-money");
+    if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot, copper))
+        return SetFail(failReason, "kit-money");
     if (!bot->GetGameObjectIfCanInteractWith(bankerGuid, GAMEOBJECT_TYPE_GUILD_BANK))
         return SetFail(failReason, "cannot-interact-bank");
 
@@ -562,6 +567,8 @@ bool DepositItem(Player* bot, ObjectGuid const& bankerGuid, uint8_t tabId, Item*
         return SetFail(failReason, "not-in-guild");
     if (!item)
         return SetFail(failReason, "null-item");
+    if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
+        return SetFail(failReason, "kit-item");
     if (!bot->GetGameObjectIfCanInteractWith(bankerGuid, GAMEOBJECT_TYPE_GUILD_BANK))
         return SetFail(failReason, "cannot-interact-bank");
 
@@ -764,6 +771,9 @@ bool SendMail(Player* sender, ObjectGuid const& mailboxGuid, std::string const& 
         return SetFail(failReason, "not-in-world");
     if (targetName.empty())
         return SetFail(failReason, "empty-target");
+    for (ObjectGuid const& attachment : attachmentGuids)
+        if (!TortoiseBots::poolbags::HireItemMayLeave(sender, sender->GetItemByGuid(attachment)))
+            return SetFail(failReason, "kit-item");
     if (attachmentGuids.size() > MAX_CLIENT_MAIL_ITEMS)
         return SetFail(failReason, "too-many-attachments");
 
@@ -776,6 +786,8 @@ bool SendMail(Player* sender, ObjectGuid const& mailboxGuid, std::string const& 
     uint32_t const postage = attachmentGuids.empty() ? 30u : uint32_t(30u * attachmentGuids.size());
     if (!sender->HasEnoughMoney(copper + postage))
         return SetFail(failReason, "not-enough-money");
+    if (!TortoiseBots::poolbags::HireMoneyMayLeave(sender, copper + postage))
+        return SetFail(failReason, "kit-money");
 
     uint64_t const beforeMoney = sender->GetMoney();
     uint32_t trackEntry = 0;
@@ -822,6 +834,9 @@ bool SendMailNow(Player* sender, std::string const& targetName, std::string cons
         return SetFail(failReason, "not-in-world");
     if (targetName.empty())
         return SetFail(failReason, "empty-target");
+    for (ObjectGuid const& attachment : attachmentGuids)
+        if (!TortoiseBots::poolbags::HireItemMayLeave(sender, sender->GetItemByGuid(attachment)))
+            return SetFail(failReason, "kit-item");
     if (attachmentGuids.empty())
         return SetFail(failReason, "no-items");
     if (attachmentGuids.size() > MAX_CLIENT_MAIL_ITEMS)

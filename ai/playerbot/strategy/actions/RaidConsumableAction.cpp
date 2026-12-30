@@ -76,8 +76,7 @@ bool RaidConsumableAction::Pick()
         return false;
 
     // The host owns the due list (it already refuses the feature off, the wrong map, death, combat and a group without a
-    // real player), so the action never restates a rule: a category that is held, or that a held flask or elixir covers,
-    // is not on it.
+    // real player), so the action never restates a rule: a category the bot already holds is not on it.
     std::vector<int> const due = tbhost::raidcons::DueCategories(bot);
     if (due.empty())
         return false;

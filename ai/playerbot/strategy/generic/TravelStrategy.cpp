@@ -3,11 +3,29 @@
 #include "TravelStrategy.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/TravelRepickPolicy.h"
+#include "playerbot/policy/travel/TravelRequestGatePolicy.h"
 #include "playerbot/policy/travel/IsolatedMapPortalPolicy.h"
 #include "playerbot/strategy/actions/ChooseTravelTargetAction.h"
+#include "playerbot/strategy/actions/MoveToTravelTargetAction.h"
+#include "playerbot/policy/travel/MesaLiftPolicy.h"
 #include "playerbot/strategy/values/MaintenanceValues.h"
 
 using namespace ai;
+
+static_assert(uint32(TravelDestinationPurpose::Vendor) == ai::kRowVendor);
+static_assert(uint32(TravelDestinationPurpose::Mail) == ai::kRowMail);
+static_assert(uint32(TravelDestinationPurpose::GatherMining) == ai::kRowGatherMining);
+static_assert(uint32(TravelDestinationPurpose::GatherHerbalism) == ai::kRowGatherHerbalism);
+static_assert(uint32(TravelDestinationPurpose::GatherFishing) == ai::kRowGatherFishing);
+
+float LiftRideMultiplier::GetValue(Action* action)
+{
+    // A lift ride owns the bot until it steps off: nothing else may act meanwhile.
+    if (action && ai::LiftRideVetoesAction(MoveToTravelTargetAction::RidingLift(ai),
+            dynamic_cast<MoveToTravelTargetAction*>(action) != nullptr))
+        return 0.0f;
+    return 1.0f;
+}
 
 float TravelActionMultiplier::GetValue(Action* action)
 {
@@ -17,6 +35,9 @@ float TravelActionMultiplier::GetValue(Action* action)
     // Only travel requests are vetoed here; every other action leaves at once.
     if (name.compare(0, 7, "request") != 0)
         return 1.0f;
+    TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+    if (travelTarget && ai::TbTravelBlocksOtherTravel(travelTarget->IsTbPinned()))
+        return 0.0f;
     bool hasTarget = AI_VALUE(bool, "travel target active");
 
     // Orders and meetings pass both vetoes below (a held trip, a starved
@@ -94,6 +115,7 @@ float TravelActionMultiplier::GetValue(Action* action)
 
 void TravelStrategy::InitNonCombatMultipliers(std::list<Multiplier*>& multipliers)
 {
+    multipliers.push_back(new LiftRideMultiplier(ai));
     multipliers.push_back(new TravelActionMultiplier(ai));
 }
 
@@ -139,9 +161,10 @@ void TravelStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
     for (auto& [condition, purpose, relevance] : PurposeActions)
     {
         std::string trigger = condition.empty() ? "val::need travel purpose::" + std::to_string((uint32)purpose) : condition;
+        std::string const action = "request travel target::" + std::to_string((uint32)purpose);
         triggers.push_back(new TriggerNode(
-            trigger,
-            NextAction::array(0, new NextAction("request travel target::" + std::to_string((uint32)purpose), relevance), NULL)));
+            ai::TravelRowTrigger(trigger, action),
+            NextAction::array(0, new NextAction(action, relevance), NULL)));
     }
 
     // An isolated map (nothing but vehicle links off it) is left through one of its portals. The leave-outgrown Grind
@@ -198,7 +221,7 @@ void TravelStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
     for (auto& [trigger, action, relevance] : StringActions)
     {
         triggers.push_back(new TriggerNode(
-            trigger,
+            ai::TravelRowTrigger(trigger, action),
             NextAction::array(0, new NextAction(action, relevance), NULL)));
     }
 
@@ -209,6 +232,11 @@ void TravelStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "val::not::travel target active",
         NextAction::array(0, new NextAction("reset travel target", 6.0f), NULL)));
+
+    // A bot on a lift car keeps riding whatever its travel target says meanwhile.
+    triggers.push_back(new TriggerNode(
+        "val::riding lift",
+        NextAction::array(0, new NextAction("move to travel target", 10.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "val::travel target ready",

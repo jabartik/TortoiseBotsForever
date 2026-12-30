@@ -6,13 +6,14 @@
 // beats a switch, the switch beats the world, and the caller's own binding beats the party it points at.
 #pragma once
 
-#include "host/player/TbPlayerAuthPure.h"
+#include "TbPlayerAuthPure.h"
 #include "runtime/RemoteCommanderPolicy.h"
 
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <regex>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -52,6 +53,7 @@ enum class BindRefusal : uint8_t
     NotOwned,
     HireEnding,
     HireOutOfParty,
+    FillOutOfParty,
     Foreign,
 };
 
@@ -60,7 +62,7 @@ enum class BindRefusal : uint8_t
 // Battle.net account, so Decide answers not-yours for it; the in-party shape is the only one that takes a hire);
 // `pendingDismissal` says that hire's end is already queued (it was removed from its group and has not been deleted yet);
 // `foreign` is h3::CheckBotAccess refusing the bot (another commander binds it, or another player leads its party), with
-// the code that check answered.
+// the code that check answered; `fillOfCaller` says the Group Finder fill still claims the bot for the caller's entry.
 struct Member
 {
     std::string name;
@@ -69,6 +71,7 @@ struct Member
     bool pendingDismissal = false;
     bool foreign = false;
     std::string foreignCode;
+    bool fillOfCaller = false;
 };
 
 struct BindFacts
@@ -80,6 +83,7 @@ struct BindFacts
     std::string leadName;
     std::size_t nameCount = 0;                 // the lead plus every named bot
     bool callerInBg = false;
+    bool callerGm = false;                     // the caller holds the GameMaster right: keep the `.tb` command words
     bool leadFound = false;
     bool leadIsBot = false;
     bool leadInBg = false;
@@ -104,14 +108,14 @@ struct BindDecision
     std::string name;   // the bot a member refusal is about, else ""
 };
 
-// A member passes the owner row when Decide allows it, or when the caller hired it: the recorded hirer is the caller, so
-// the binding takes the companion as it takes an owned character. Only the not-yours row is covered; an in-run or non-bot
-// hire keeps Decide's own refusal.
+// A member passes the owner row when Decide allows it, or when the caller hired it or the Group Finder fill placed it for
+// the caller's party: the recorded hirer or fill claim is the caller's, so the binding takes the bot as it takes an owned
+// character. Only the not-yours row is covered; an in-run or non-bot bot keeps Decide's own refusal.
 inline bool MemberOwned(Member const& member)
 {
     if (member.verdict == Verdict::Allowed)
         return true;
-    return member.hireOfCaller && member.verdict == Verdict::NotYours;
+    return (member.hireOfCaller || member.fillOfCaller) && member.verdict == Verdict::NotYours;
 }
 
 // The first member the owner rule refuses, the lead included.
@@ -147,6 +151,18 @@ inline Member const* FirstHireOutOfParty(BindFacts const& facts)
     return nullptr;
 }
 
+// The first bot the caller's Group Finder fill placed in a Remote bind. Leaving the party ends the fill and the fill lets
+// its bots go, so a fill bot is taken only in the in-party shape, where the caller stays in the party.
+inline Member const* FirstFillOutOfParty(BindFacts const& facts)
+{
+    if (facts.inPartyWord)
+        return nullptr;
+    for (std::size_t i = 0; i < facts.members.size(); ++i)
+        if (facts.members[i].fillOfCaller)
+            return &facts.members[i];
+    return nullptr;
+}
+
 // The first member the ownership guard refuses (another commander's bot, or another player's party).
 inline Member const* FirstForeign(BindFacts const& facts)
 {
@@ -162,7 +178,7 @@ inline bool OwnerOfAll(BindFacts const& facts)
     return FirstNotOwned(facts) == nullptr;
 }
 
-inline std::string MemberRefusalText(Member const& member)
+inline std::string MemberRefusalText(Member const& member, bool gm = false)
 {
     switch (member.verdict)
     {
@@ -170,7 +186,9 @@ inline std::string MemberRefusalText(Member const& member)
         case Verdict::NotABot: return member.name + " is not a bot of this server.";
         case Verdict::NotYours: return member.name + " is not one of your characters.";
         case Verdict::InRun:
-            return member.name + " is in a running dungeon run (a GameMaster pauses it with .tb run pause).";
+            return member.name + BotOrGmText(gm,
+                " is in a running dungeon run (a GameMaster pauses it with .tb run pause).",
+                " is in a running dungeon run; pause it with .bot run pause, or wait for it to end.");
     }
     return std::string();
 }
@@ -184,6 +202,21 @@ struct LeadCandidate
     bool canTank = false;
     bool online = true;        // a bot of the party out of the world is never bound, and naming it says so
 };
+
+// `.bot run start` on a party no bot of which can tank, or with `tank <own name>` (live 12-23: a player tank was told to
+// name the tank, named himself and was told he is not a bot): a player cannot be the tank of a run yet, and what to type.
+constexpr char const* kRunNeedsBotTank =
+    "This run needs a bot as tank (a player cannot be its tank yet). Make a warrior, druid or paladin bot of your party the "
+    "tank with .bot run start [<plan>] tank <Bot> (to lead the run yourself: .bot run start [<plan>] lead=player tank <Bot>), or hire one at a companion recruiter with .bot hire warrior tank "
+    "(a full party needs a free place first: /uninvite <Bot>).";
+
+inline bool NamesSelfAsTank(std::vector<std::string> const& words, std::string const& self)
+{
+    for (std::size_t i = 0; i + 1 < words.size(); ++i)
+        if (LowerWord(words[i]) == "tank" && LowerWord(words[i + 1]) == LowerWord(self))
+            return true;
+    return false;
+}
 
 struct LeadPick
 {
@@ -267,8 +300,9 @@ inline BindDecision JudgeBind(BindFacts const& facts)
     if (facts.nameCount == 0 || facts.nameCount > kMaxParty)
         return fixed(BindRefusal::Usage, "usage", ".bot commander bind party [<LeadBot>] | .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
     if (facts.raidWord)
-        return fixed(BindRefusal::Unsupported, "unsupported",
-            "the player surface binds a party, not a raid; a GameMaster uses .tb master and .tb layout");
+        return fixed(BindRefusal::Unsupported, "unsupported", BotOrGmText(facts.callerGm,
+            "the player surface binds a party, not a raid; a GameMaster uses .tb master and .tb layout",
+            "the player surface binds a party of up to five bots, not a raid; a GameMaster sets up a raid"));
     RC::BindingKind const kind = facts.inPartyWord ? RC::BindingKind::InParty : RC::BindingKind::Remote;
     if (!RC::BindingKindEnabled(kind, facts.gates))
         return fixed(BindRefusal::Disabled, "disabled", facts.inPartyWord
@@ -318,7 +352,7 @@ inline BindDecision JudgeBind(BindFacts const& facts)
         BindDecision decision;
         decision.refusal = BindRefusal::NotOwned;
         decision.code = CodeOf(member->verdict);
-        decision.text = MemberRefusalText(*member);
+        decision.text = MemberRefusalText(*member, facts.callerGm);
         decision.name = member->name;
         return decision;
     }
@@ -337,6 +371,15 @@ inline BindDecision JudgeBind(BindFacts const& facts)
         decision.refusal = BindRefusal::HireOutOfParty;
         decision.code = "hire-in-party";
         decision.text = member->name + " is a companion you hired: bind it with inparty, because leaving its party ends the hire.";
+        decision.name = member->name;
+        return decision;
+    }
+    if (Member const* member = FirstFillOutOfParty(facts))
+    {
+        BindDecision decision;
+        decision.refusal = BindRefusal::FillOutOfParty;
+        decision.code = "fill-in-party";
+        decision.text = member->name + " is a Group Finder fill bot: bind it with inparty, because leaving the party lets the fill release it.";
         decision.name = member->name;
         return decision;
     }
@@ -362,6 +405,84 @@ inline BindRefusal DecideBind(BindFacts const& facts)
 // The order words the player surface takes: `.tb cmd`'s player-safe set and nothing more, after the two-word folds below.
 // Anything else is refused, so a future GameMaster-only `.tb cmd` verb never leaks to players (`#` words are refused
 // before this by the caller). The list is the one `.bot help` prints, so the two cannot drift apart.
+// The run's texts are the GameMaster surface's. Most count steps from 1, as the status line does; these few count from 0 (the plan
+// index, what `.tb run` takes). A player reads every step from 1, the number `.bot run start ... from step` takes.
+inline std::string PlayerStepNumbers(std::string text)
+{
+    // A sentence that counts from 0: `before` the number and `after` it ("" = anything), only past `anchor` ("" = anywhere) where the
+    // same words elsewhere already count from 1.
+    struct FromZero { char const* anchor; char const* before; char const* after; };
+    static constexpr FromZero kFromZero[] = {
+        { "", "step ", ": move unreachable " },
+        { "", "step=", "" },                                            // step=, open-step=, resume-step=
+        { "", "left to the loot row at step ", "" },
+        { "", "stand pull step ", "" },
+        { "", "the run left step ", "" },
+        { "the run left step ", " for step ", "" },
+        { "", " for step ", ", body " },                                // a loot-ahead record
+        { "", "after step ", "" },
+        { "", "restarted at step ", "" },
+        { "(died as an add) for item ", " before step ", "" },          // never `stopped before step N`
+    };
+    auto const digit = [&text](std::size_t i) { return i < text.size() && text[i] >= '0' && text[i] <= '9'; };
+    for (FromZero const& sentence : kFromZero)
+    {
+        std::string const before = sentence.before;
+        std::string const after = sentence.after;
+        std::size_t pos = text.find(sentence.anchor);
+        while (pos != std::string::npos && (pos = text.find(before, pos)) != std::string::npos)
+        {
+            pos += before.size();
+            std::size_t end = pos;
+            while (digit(end) && end - pos < 9)
+                ++end;
+            if (end == pos || text.compare(end, after.size(), after) != 0)
+                continue;
+            std::string const shown = std::to_string(std::stoul(text.substr(pos, end - pos)) + 1);
+            text.replace(pos, end - pos, shown);
+            pos += shown.size();
+        }
+    }
+    return text;
+}
+
+inline std::string PlayerRunReason(std::string text, bool convertSteps = true)
+{
+    // Renumber before stripping details because some step rules match the words around the number.
+    if (convertSteps)
+        text = PlayerStepNumbers(std::move(text));
+
+    static const std::regex laterSpawn(R"(\bspawn [0-9]+ \(([0-9]+)\) left to later row)");
+    static const std::regex entryDetails(R"(\b([0-9]+)(?: (?:spawn [0-9]+|0x[0-9a-fA-F]{16})\b)+)");
+    static const std::regex fields(
+        R"( (?:spawn=[0-9]+|guid(?:=| )(?:0x[0-9a-fA-F]{16}|[0-9]+)|target=[0-9a-fA-F]{32})\b)"
+        R"(| (?:slotZ|targetZ)=-?[0-9]+\.[0-9]+| end=\((?:-?[0-9]+\.[0-9]+, ){2}-?[0-9]+\.[0-9]+\))"
+        R"(| \((?:handle |formations? )?0x[0-9a-fA-F]{16}(?:, 0x[0-9a-fA-F]{16})*\))"
+        R"(|; engaged but judged not the row's: 0x[0-9a-fA-F]{16}(?:, 0x[0-9a-fA-F]{16})*)");
+    static const std::regex spawnId(R"((\bspawn) [0-9]+\b)");
+    static const std::regex guid(R"(\b(?:unit )?0x[0-9a-fA-F]{16}\b|\b[0-9a-fA-F]{32}\b)");
+    static const std::regex pointInParens(R"( \((?:-?[0-9]+\.[0-9]+ ){2}-?[0-9]+\.[0-9]+\))");
+    static const std::regex point(R"((^|[ (])(?:-?[0-9]+\.[0-9]+ ){2}-?[0-9]+\.[0-9]+\b)");
+
+    text = std::regex_replace(text, laterSpawn, "entry $1 left to later row");
+    text = std::regex_replace(text, entryDetails, "$1");
+    text = std::regex_replace(text, fields, "");
+    text = std::regex_replace(text, spawnId, "$1");
+    text = std::regex_replace(text, guid, "that unit");
+    text = std::regex_replace(text, pointInParens, "");
+    return std::regex_replace(text, point, "$1that point");
+}
+
+// What a status line says after the step: why a run stopped; why it is paused and what to type; what a player-led run waits for.
+inline std::string RunStatusWhy(std::string const& state, bool playerLed, std::string const& stopReason, std::string const& note)
+{
+    if (state == "stopped")
+        return stopReason;
+    if (state == "paused")
+        return (note.empty() ? std::string() : note + " ") + "(.bot run resume goes on, .bot run skip leaves this step out)";
+    return state == "running" && playerLed ? note : std::string();
+}
+
 inline std::vector<std::string> const& PlayerCmdVerbs()
 {
     static std::vector<std::string> const kVerbs = {
@@ -462,6 +583,7 @@ struct OrderFacts
     RC::BindingKind kind = RC::BindingKind::Remote;
     std::string verb;                        // already folded and lower case
     bool callerInBg = false;
+    bool callerGm = false;                   // the caller holds the GameMaster right: keep the `.tb` command words
     std::vector<Member> members;             // the lead first
 };
 
@@ -490,15 +612,18 @@ inline std::string OrderMemberText(Member const& member)
 // The player order surface's own off text. The shared OrderOffText promises the run leader's in-game words (`enter`, `summon`),
 // which `.bot cmd` does not carry (they are `unknown-verb` here), and names the remote commander for a player-led card whose
 // switch is really the self-clear one; this text names the key that blocks the order and offers no word the allowlist refuses.
-inline std::string PlayerOrderOffText(RC::BindingKind kind, RC::FeatureGates const& gates)
+inline std::string PlayerOrderOffText(RC::BindingKind kind, RC::FeatureGates const& gates, bool gm = false)
 {
     switch (kind)
     {
         case RC::BindingKind::Remote:
             return "The remote commander is off (AiPlayerbot.RemoteCommander = 0).";
         case RC::BindingKind::InParty:
-            return "With AiPlayerbot.RemoteCommander = 0 an in-party binding takes no .bot cmd orders; a GameMaster gives them "
-                "with .tb cmd, or set AiPlayerbot.RemoteCommander = 1.";
+            return BotOrGmText(gm,
+                "With AiPlayerbot.RemoteCommander = 0 an in-party binding takes no .bot cmd orders; a GameMaster gives them "
+                "with .tb cmd, or set AiPlayerbot.RemoteCommander = 1.",
+                "With AiPlayerbot.RemoteCommander = 0 an in-party binding takes no .bot cmd orders; set "
+                "AiPlayerbot.RemoteCommander = 1 to give them.");
         case RC::BindingKind::PlayerLed:
             if (!gates.dungeonSelfClear)
                 return "Player-led groups are off (AiPlayerbot.DungeonSelfClear = 0).";
@@ -511,7 +636,8 @@ inline std::string PlayerOrderOffText(RC::BindingKind kind, RC::FeatureGates con
 }
 
 // The order's decision, in the order the docs print it: the surface switch, the caller's card, the card's own switch, the
-// battleground, then every member (the lead included) under the owner rule, a hire of the caller counting as its own.
+// battleground, then every member (the lead included) under the owner rule, a hire or fill bot of the caller counting as
+// its own.
 inline OrderDecision JudgeOrder(OrderFacts const& facts)
 {
     auto fixed = [](OrderRefusal refusal, char const* code, std::string text)
@@ -527,10 +653,11 @@ inline OrderDecision JudgeOrder(OrderFacts const& facts)
         return fixed(OrderRefusal::Disabled, "disabled",
             "The player commander is off (AiPlayerbot.RemoteCommander = 0 and AiPlayerbot.DungeonSelfClear = 0).");
     if (!facts.bound)
-        return fixed(OrderRefusal::NotBound, "not-bound",
-            "You command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
+        return fixed(OrderRefusal::NotBound, "not-bound", BotOrGmText(facts.callerGm,
+            "You command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]",
+            "You command no bots yet; bind your own with .bot commander bind party (or use .bot follow <Bot> for one bot, or .bot action <order> on your party)"));
     if (!RC::OrderAllowed(facts.kind, facts.gates, false, facts.verb))
-        return fixed(OrderRefusal::Disabled, "disabled", PlayerOrderOffText(facts.kind, facts.gates));
+        return fixed(OrderRefusal::Disabled, "disabled", PlayerOrderOffText(facts.kind, facts.gates, facts.callerGm));
     if (facts.callerInBg)
         return fixed(OrderRefusal::Battleground, "battleground", "Orders are not given from a battleground or arena.");
     for (Member const& member : facts.members)
@@ -664,6 +791,14 @@ inline bool AutoBindsParty(std::string const& verb, bool bound, bool inGroup, RC
 {
     return verb == "start" && !bound && inGroup && RC::RunSurfaceOn(gates) &&
         RC::BindingKindEnabled(RC::BindingKind::InParty, gates) && RC::RunAllowed(RC::BindingKind::InParty, gates);
+}
+
+// A binding the party has moved on from (bots logged out and added again after a stopped run): its lead stands in the caller's own
+// party, which the caller leads, and may not lead a run there. A start drops it and binds the party as if there were none, when it
+// could bind (`couldBind`: AutoBindsParty with no binding) and no run holds the lead.
+inline bool StaleStartBinding(bool callerLeads, bool leadInParty, bool leadMayLead, bool liveRun, bool couldBind)
+{
+    return callerLeads && leadInParty && !leadMayLead && !liveRun && couldBind;
 }
 
 enum class StartPath : std::uint8_t

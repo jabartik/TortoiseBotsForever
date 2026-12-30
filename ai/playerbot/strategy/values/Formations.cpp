@@ -7,8 +7,13 @@
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/policy/group/LineTargetPolicy.h"
 #include "playerbot/FollowSpotSafetyPolicy.h"
+#include "playerbot/SwimPathPolicy.h"
 #include "playerbot/RaidFollowWedgePolicy.h"
+#include "playerbot/ExitTriggerSpotPolicy.h"
+#include "host/TbH4.h"
+#include "playerbot/policy/move/FloorLevelPolicy.h"
 #include "Arrow.h"
+#include <G3D/Vector3.h>
 #include "Map.h"
 #include "PhasingHandler.h"
 #include "../../../../runtime/BotManager.h"
@@ -68,46 +73,151 @@ bool ai::UsesRaidFollowWedge(PlayerbotAI* ai)
     return map && (map->IsDungeon() || map->IsRaid());
 }
 
+// Whether the unit would be inside an exit trigger of this instance at the point (no margin).
+static bool InExitShape(Player* bot, Map* map, float x, float y, float z)
+{
+    return bot && map && map->IsDungeon() &&
+        TortoiseBots::h4::InExitTrigger(map->GetId(), x, y, z, bot->GetCombatReach());
+}
+
 // One ground/LOS guard for every formation. The spot's floor is searched from
 // above the center's elevation (crypt stairs), a floor far below the center is
 // a ledge and refuses the spot, and the result is kept within the same window
 // and clear of terrain. NearFormation carried these; chaos, circle, line,
 // shield, arrow, custom and the plain follow formations now share them.
 bool ai::FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, float fromZ,
-    float x, float y, float& z, bool refuseVoid)
+    float& spotX, float& spotY, float& z, bool refuseVoid)
 {
     if (!map || !bot)
         return false;
 
-    float const ground = TerrainHeight(map, x, y, fromZ + kStairSearchHeadroom);
-    // A spot with no floor under it hangs over a void: the formations that always refused one keep refusing it.
-    if (refuseVoid && ground <= INVALID_HEIGHT)
-        return false;
-    if (ai::FollowSpotGroundRejected(fromZ, ground))
-        return false;
-    if (ground > INVALID_HEIGHT && fabs(ground - fromZ) <= kMaxGroundDrop)
-        z = ground;
-
-    // Prevent going into terrain.
-    LosHitPosition(map, fromX, fromY, fromZ + bot->GetCollisionHeight(), x, y, z, -0.5f);
-
-    if (!bot->IsFlying() && !bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_SWIMMING))
+    float const bodyHeight = bot->GetCollisionHeight();
+    auto const readWater = [&](float x, float y, LiquidData& liquid)
     {
-        z += CONTACT_DISTANCE;
-        bot->UpdateAllowedPositionZ(x, y, z);
+        auto const status = map->GetLiquidStatus(bot->GetPhaseShift(), x, y, fromZ, {}, &liquid);
+        auto const flags = liquid.type_flags;
+        return status != LIQUID_MAP_NO_WATER &&
+            (flags.HasFlag(map_liquidHeaderTypeFlags::Water) || flags.HasFlag(map_liquidHeaderTypeFlags::Ocean)) &&
+            !flags.HasFlag(map_liquidHeaderTypeFlags::DarkWater) && !flags.HasFlag(map_liquidHeaderTypeFlags::Magma) &&
+            !flags.HasFlag(map_liquidHeaderTypeFlags::Slime);
+    };
+    LiquidData center{};
+    bool const floating = bot->GetMap() == map && !bot->GetTransport() && !bot->IsFlying() && !bot->IsInFlight() &&
+        readWater(fromX, fromY, center) && BotSwimPolicy::IsDeep(center.level, center.depth_level, bodyHeight) &&
+        fromZ >= center.level - bodyHeight && fromZ <= center.level + BotSwimPolicy::kRouteLowerSlack;
 
-        // UpdateAllowedPositionZ clamps with the same downward raycast and can
-        // drag the spot into the subterranean fallback. The window must be
-        // symmetric around the center: walking DOWN stairs the follow spot sits
-        // a couple of yards ABOVE the leader, walking UP stairs a couple of
-        // yards BELOW it (issue #217).
-        float const maxZ = fromZ + kMaxGroundDrop;
-        float const minZ = fromZ - kMaxGroundDrop;
-        if (z > maxZ || z < minZ)
-            z = std::clamp(z, minZ, maxZ);
-    }
+    // The floor and terrain checks of one candidate; only the height is taken from them.
+    auto const settle = [&](float x, float y, float& z) -> bool
+    {
+        // TerrainHeight already searches from z + 2.0f, so pass fromZ + (kStairSearchHeadroom - 2.0f)
+        // to search downward from fromZ + 4.0f (crypt stairs behind a downhill leader) without adding +6.0f.
+        // Accept hits <= fromZ + kFloorStepUpMaxYd (stairs/ramps); only when a hit sits clearly above
+        // head height (> fromZ + kFloorStepUpMaxYd) probe again from fromZ + kFloorStepUpMaxYd and
+        // prefer a valid lower floor over the overhead ceiling/walkway.
+        float ground = TerrainHeight(map, x, y, fromZ + kStairSearchHeadroom - ai::kFloorSearchHeadroomYd);
+        if (ground > INVALID_HEIGHT && ground > fromZ + ai::kFloorStepUpMaxYd)
+        {
+            float const lower = map->GetHeight(PhasingHandler::GetEmptyPhaseShift(),
+                x, y, fromZ + ai::kFloorStepUpMaxYd, true, ai::kFloorStepUpMaxYd + kMaxGroundDrop);
+            if (lower > INVALID_HEIGHT && fabs(lower - fromZ) <= kMaxGroundDrop)
+                ground = lower;
+        }
+        LiquidData liquid{};
+        if (floating && readWater(x, y, liquid))
+        {
+            float const swimZ = SwimFormationSlotZ(z, ground, liquid.level, liquid.depth_level, bodyHeight);
+            if (swimZ < z)
+            {
+                z = swimZ;
+                return map->isInLineOfSight(bot->GetPhaseShift(), fromX, fromY, fromZ + 0.5f, x, y, z + 0.5f,
+                    LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+            }
+        }
+        // A spot with no floor under it hangs over a void: the formations that always refused one keep refusing it.
+        if (refuseVoid && ground <= INVALID_HEIGHT)
+            return false;
+        if (ai::FollowSpotGroundRejected(fromZ, ground))
+            return false;
+        bool const hasValidFloor = ground > INVALID_HEIGHT && fabs(ground - fromZ) <= kMaxGroundDrop;
+        if (hasValidFloor)
+            z = ground;
 
-    return true;
+        // Prevent going into terrain.
+        LosHitPosition(map, fromX, fromY, fromZ + bot->GetCollisionHeight(), x, y, z, -0.5f);
+
+        if (!bot->IsFlying() && !bot->IsInFlight() && !bot->GetTransport() &&
+            !bot->IsInWater() && !bot->IsUnderWater() && !bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_SWIMMING))
+        {
+            z += CONTACT_DISTANCE;
+            bot->UpdateAllowedPositionZ(x, y, z);
+
+            // UpdateAllowedPositionZ clamps with the downward raycast and can fall
+            // through a thin WMO floor into subterranean terrain. Keep a confirmed
+            // same-level floor rather than clamping into thin air at fromZ - kMaxGroundDrop,
+            // and refuse when UpdateAllowedPositionZ drops below minZ with no confirmed floor.
+            float const maxZ = fromZ + kMaxGroundDrop;
+            float const minZ = fromZ - kMaxGroundDrop;
+            if (z < minZ)
+            {
+                if (hasValidFloor)
+                    z = ground;
+                else
+                    return false;
+            }
+            else if (z > maxZ)
+                z = std::clamp(z, minZ, maxZ);
+        }
+
+        return true;
+    };
+
+    float const wantZ = z;
+    if (!settle(spotX, spotY, z))
+        return false;
+
+    if (!ai::ExitRefusesSpot(bot, map, spotX, spotY, z))
+        return true;
+
+    return ai::SpotOutsideExit(fromX, fromY, spotX, spotY, [&](float x, float y)
+    {
+        float height = wantZ;
+        if (!settle(x, y, height) || ai::ExitRefusesSpot(bot, map, x, y, height))
+            return false;
+        spotX = x;
+        spotY = y;
+        z = height;
+        return true;
+    });
+}
+
+bool ai::SpotInExitTrigger(Player* bot, Map* map, float x, float y, float z)
+{
+    return ai::ExitSpotHit(x, y, z, [&](float px, float py, float pz) { return InExitShape(bot, map, px, py, pz); });
+}
+
+bool ai::ExitRefusesSpot(Player* bot, Map* map, float x, float y, float z)
+{
+    if (!bot || bot->GetMap() != map)
+        return ai::SpotInExitTrigger(bot, map, x, y, z);
+    return ai::ExitRefusesWalk(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), x, y, z,
+        [&](float px, float py, float pz) { return InExitShape(bot, map, px, py, pz); });
+}
+
+bool ai::FollowNearExit(Player* bot, WorldObject* target, float radius)
+{
+    if (!bot || !target || !target->IsInWorld() || target->GetMap() != bot->GetMap() || !bot->GetMap()->IsDungeon())
+        return false;
+    return TortoiseBots::h4::ExitTriggerWithin(bot->GetMapId(), target->GetPositionX(), target->GetPositionY(), radius,
+        bot->GetCombatReach());
+}
+
+bool ai::PathCrossesExit(Player* bot, std::vector<G3D::Vector3> const& path)
+{
+    PlayerbotAI* const botAi = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    Player* const master = botAi ? botAi->GetMaster() : nullptr;
+    return master && master->IsInWorld() && master->GetMap() == bot->GetMap() && bot->GetMap()->IsDungeon() &&
+        !botAi->PortalFollowActive() && ai::ExitPathCrosses(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), path,
+            [&](float px, float py, float pz) { return InExitShape(bot, bot->GetMap(), px, py, pz); });
 }
 
 bool IsSameLocation(WorldPosition const &a, WorldPosition const &b)
@@ -165,7 +275,8 @@ WorldPosition FollowFormation::GetLocation()
     float y = followTarget->GetPositionY() + sin(angle) * range;
     float z = followTarget->GetPositionZ();
 
-    if (UsesRaidFollowWedge(ai) && !FinalizeFollowSpot(bot, followTarget->GetMap(),
+    bool const floorGuarded = UsesRaidFollowWedge(ai) || (followTarget->GetMap() && followTarget->GetMap()->IsDungeon());
+    if (floorGuarded && !FinalizeFollowSpot(bot, followTarget->GetMap(),
             followTarget->GetPositionX(), followTarget->GetPositionY(), followTarget->GetPositionZ(), x, y, z))
         return Formation::NullLocation;
 
@@ -247,7 +358,8 @@ namespace ai
             float y = spot.y;
             float z = followTarget->GetPositionZ();
 
-            if (UsesRaidFollowWedge(ai) && !FinalizeFollowSpot(bot, followTarget->GetMap(),
+            bool const floorGuarded = UsesRaidFollowWedge(ai) || (followTarget->GetMap() && followTarget->GetMap()->IsDungeon());
+            if (floorGuarded && !FinalizeFollowSpot(bot, followTarget->GetMap(),
                     followTarget->GetPositionX(), followTarget->GetPositionY(), followTarget->GetPositionZ(),
                     x, y, z))
                 return Formation::NullLocation;
@@ -329,7 +441,7 @@ namespace ai
             float y = followTarget->GetPositionY() + sin(angle) * range + dy;
             float z = followTarget->GetPositionZ();
 
-            if (UsesRaidFollowWedge(ai))
+            if (UsesRaidFollowWedge(ai) || (followTarget->GetMap() && followTarget->GetMap()->IsDungeon()))
             {
                 if (!FinalizeFollowSpot(bot, followTarget->GetMap(), followTarget->GetPositionX(),
                         followTarget->GetPositionY(), followTarget->GetPositionZ(), x, y, z))
@@ -339,6 +451,8 @@ namespace ai
             {
                 z += CONTACT_DISTANCE;
                 bot->UpdateAllowedPositionZ(x, y, z);
+                if (!ai::FloorClampWithinStep(followTarget->GetPositionZ(), z))
+                    return WorldPosition();
             }
 
             return WorldPosition(followTarget->GetMapId(), x, y, z);
@@ -516,7 +630,15 @@ namespace ai
     class CustomFormation : public MoveAheadFormation
     {
     public:
-        CustomFormation(PlayerbotAI* ai) : MoveAheadFormation(ai, "custom")
+        CustomFormation(PlayerbotAI* ai, bool recordNow = true) : MoveAheadFormation(ai, "custom")
+        {
+            if (recordNow)
+                RecordSpot();
+            else
+                recordLater = true;
+        }
+
+        void RecordSpot()
         {
             PositionMap& posMap = AI_VALUE(PositionMap&, "position");
             PositionEntry followPosition = posMap["follow"];
@@ -525,8 +647,10 @@ namespace ai
                 return;
 
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
+            Player* const master = ai->GetMaster();
 
-            if (!ai->IsSafe(followTarget) || sServerFacade.GetDistance2d(bot, followTarget) > sPlayerbotAIConfig.reactDistance)
+            if (!master || !ai->IsSafe(followTarget) ||
+                sServerFacade.GetDistance2d(bot, followTarget) > sPlayerbotAIConfig.reactDistance)
             {
                 WorldPosition pos(bot->GetMapId(), cos(GetFollowAngle()) * ai->GetRange("follow"), sin(GetFollowAngle()) * ai->GetRange("follow"), 0);
                 followPosition.Set(pos);
@@ -534,8 +658,8 @@ namespace ai
             else
             {
                 WorldPosition relPos(bot);
-                relPos -= WorldPosition(ai->GetMaster());
-                relPos.rotateXY(-1 * ai->GetMaster()->GetOrientation());
+                relPos -= WorldPosition(master);
+                relPos.rotateXY(-1 * master->GetOrientation());
 
                 followPosition.Set(relPos.getX(), relPos.getY(), relPos.getZ(), relPos.GetMapId());
             }
@@ -545,6 +669,12 @@ namespace ai
 
         virtual WorldPosition GetLocationInternal() override
         {
+            if (recordLater)
+            {
+                recordLater = false;
+                RecordSpot();
+            }
+
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
 
             if (!ai->IsSafe(followTarget))
@@ -561,16 +691,19 @@ namespace ai
             relPos.rotateXY(followTarget->GetOrientation());
 
             WorldPosition spot = WorldPosition(followTarget) + relPos;
-            if (!UsesRaidFollowWedge(ai))
+            if (!UsesRaidFollowWedge(ai) && !(followTarget->GetMap() && followTarget->GetMap()->IsDungeon()))
                 return spot;
-            float z = spot.getZ();
+            float x2 = spot.getX(), y2 = spot.getY(), z = spot.getZ();
             if (!FinalizeFollowSpot(bot, followTarget->GetMap(), followTarget->GetPositionX(),
                     followTarget->GetPositionY(), followTarget->GetPositionZ(),
-                    spot.getX(), spot.getY(), z))
+                    x2, y2, z))
                 return Formation::NullLocation;
 
-            return WorldPosition(spot.GetMapId(), spot.getX(), spot.getY(), z);
+            return WorldPosition(spot.GetMapId(), x2, y2, z);
         }
+
+    private:
+        bool recordLater = false;
     };
 };
 
@@ -647,10 +780,10 @@ float Formation::GetFollowAngle()
 
 FormationValue::FormationValue(PlayerbotAI* ai) : ManualSetValue<Formation*>(ai, nullptr, "formation")
 {
-    if (!Load(sPlayerbotAIConfig.defaultFormation))
-    {
+    if (sPlayerbotAIConfig.defaultFormation == "custom")
+        value = new CustomFormation(ai, false);
+    else if (!Load(sPlayerbotAIConfig.defaultFormation))
         Load("near");
-    }
 }
 
 // In a dungeon or raid group with the wedge on, the configured formation gives
@@ -669,15 +802,14 @@ Formation* FormationValue::Get()
 
 void FormationValue::Reset()
 {
-    if (value) delete value;
-    value = nullptr;
-    if (raidValue) delete raidValue;
-    raidValue = nullptr;
-    userChosen = false;
+    // Load builds before it swaps, so a build that fails leaves the present formation instead of none.
     if (!Load(sPlayerbotAIConfig.defaultFormation))
     {
         Load("near");
     }
+    if (raidValue) delete raidValue;
+    raidValue = nullptr;
+    userChosen = false;
 }
 
 bool FormationValue::LoadUserChoice(std::string formation)
@@ -695,58 +827,32 @@ std::string FormationValue::Save()
 
 bool FormationValue::Load(std::string formation)
 {
+    Formation* made = nullptr;
     if (formation == "melee")
-    {
-        if (value) delete value;
-        value = new MeleeFormation(ai);
-    }
+        made = new MeleeFormation(ai);
     else if (formation == "queue")
-    {
-        if (value) delete value;
-        value = new QueueFormation(ai);
-    }
+        made = new QueueFormation(ai);
     else if (formation == "chaos")
-    {
-        if (value) delete value;
-        value = new ChaosFormation(ai);
-    }
+        made = new ChaosFormation(ai);
     else if (formation == "circle")
-    {
-        if (value) delete value;
-        value = new CircleFormation(ai);
-    }
+        made = new CircleFormation(ai);
     else if (formation == "line")
-    {
-        if (value) delete value;
-        value = new LineFormation(ai);
-    }
+        made = new LineFormation(ai);
     else if (formation == "shield")
-    {
-        if (value) delete value;
-        value = new ShieldFormation(ai);
-    }
+        made = new ShieldFormation(ai);
     else if (formation == "arrow")
-    {
-        if (value) delete value;
-        value = new ArrowFormation(ai);
-    }
+        made = new ArrowFormation(ai);
     else if (formation == "near" || formation == "default")
-    {
-        if (value) delete value;
-        value = new NearFormation(ai);
-    }
+        made = new NearFormation(ai);
     else if (formation == "far")
-    {
-        if (value) delete value;
-        value = new FarFormation(ai);
-    }
+        made = new FarFormation(ai);
     else if (formation == "custom")
-    {
-        if (value) delete value;
-        value = new CustomFormation(ai);
-    }
+        made = new CustomFormation(ai);
     else return false;
 
+    Formation* old = value;
+    value = made;
+    delete old;
     return true;
 }
 

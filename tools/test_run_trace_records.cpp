@@ -213,6 +213,23 @@ static void TestFrame()
     // An idle bot omits target, cast, action and an unchanged strategy.
     CHECK(Has(frame, "{\"g\":\"0x11\",\"al\":true,\"cb\":false,\"st\":\"n\",\"hp\":0,\"mhp\":0,\"pw\":0,\"mpw\":0,\"pt\":0,\"x\":0.0,\"y\":0.0,\"z\":0.0,\"mv\":false}"));
     CHECK(Has(frame, "\"mobs\":[{\"g\":\"0xf1\",\"hp\":80,\"x\":1.0,\"y\":2.0,\"z\":3.0,\"cb\":true,\"tg\":\"0x10\",\"ev\":true,\"thr\":[[\"0x10\",100],[\"0x11\",62]]}]"));
+    CHECK(!Has(frame, "\"speed_boost\""));
+    CHECK(!Has(frame, "\"run_speed\""));
+    bot.speedBoost = true;
+    bot.runSpeed = 7.0f;
+    CHECK(Has(b.BuildFrame(2000, {bot}, {}), "\"speed_boost\":true"));
+    CHECK(!Has(b.BuildFrame(2000, {bot}, {}), "\"run_speed\""));
+    bot.runSpeed = 14.0f;
+    CHECK(Has(b.BuildFrame(2500, {bot}, {}), "\"run_speed\":14.00"));
+    bot.speedBoost = false;
+    bot.runSpeed = 4.5f;
+    CHECK(Has(b.BuildFrame(3000, {bot}, {}), "\"run_speed\":4.50"));
+    bot.alive = false;
+    bot.ghost = true;
+    bot.ghostSpeed = 10.0f;
+    std::string const ghostFrame = b.BuildFrame(3500, {bot}, {});
+    CHECK(!Has(ghostFrame, "\"run_speed\""));
+    CHECK(Has(ghostFrame, "\"ghost_speed\":10.00"));
 }
 
 static void TestSummary()
@@ -477,15 +494,6 @@ static void TestPermissions()
     CHECK(!MaySeeRunDetail(false, false));
 }
 
-static void TestStopRunIdRefusal()
-{
-    // `.bot trace stop [<run_id>]`: no id, or the running trace's own id,
-    // stops it; another run's id is refused and nothing is stopped.
-    CHECK(StopRunIdRefusal("r1", "") == nullptr);
-    CHECK(StopRunIdRefusal("r1", "r1") == nullptr);
-    CHECK_EQ(StopRunIdRefusal("r1", "r2"), "other-run");
-}
-
 static void TestLifecycle()
 {
     RunLifecycle run;
@@ -575,7 +583,6 @@ int main()
     TestScopeSource();
     TestScopeSetEmptiesOnLogout();
     TestPermissions();
-    TestStopRunIdRefusal();
     TestLifecycle();
     TestTraceNeedsTheAi();
     std::printf("test_run_trace_records: %d checks passed\n", checks);

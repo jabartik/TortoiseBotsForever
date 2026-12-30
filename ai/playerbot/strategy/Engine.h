@@ -125,6 +125,7 @@ namespace ai
 		void ChangeStrategy(const std::string& names);
 		void PrintStrategies(Player* requester, const std::string& engineType);
         std::string GetLastAction() { return lastAction; }
+        void ClearLastAction() { lastAction.clear(); }
         // The newest action the engine gave a verdict on, as parts (the remote commander's feed reads these
         // instead of cutting the joined lastAction text). Result letter: O ok, F failed, I impossible,
         // U useless, P prerequisites queued first, V dropped before running (veto or failure backoff),
@@ -157,7 +158,7 @@ namespace ai
         // prerequisite/continuation chain runs on the next AI tick. This is
         // intentionally a thin queue entry, not a second movement/combat path.
         bool QueueAction(const std::string& name, float relevance, const Event& event);
-        bool CanExecuteAction(const std::string& name, bool isUseful = true, bool isPossible = true);
+        bool CanExecuteAction(const std::string& name, bool isUseful = true, bool isPossible = true, bool playerOrder = false);
 
     public:
         void AddActionExecutionListener(ActionExecutionListener* listener)
@@ -183,11 +184,13 @@ namespace ai
 	    virtual ~Engine(void);
 
     protected:
-        bool MultiplyAndPush(NextAction** actions, float forceRelevance, bool skipPrerequisites, const Event& event, const char* pushType);
-        bool MultiplyAndPush(const std::vector<NextAction>& actions, float forceRelevance, bool skipPrerequisites, const Event& event, const char* pushType);
+        bool MultiplyAndPush(NextAction** actions, float forceRelevance, bool skipPrerequisites, const Event& event, const char* pushType, Trigger* source = nullptr);
+        bool MultiplyAndPush(const std::vector<NextAction>& actions, float forceRelevance, bool skipPrerequisites, const Event& event, const char* pushType, Trigger* source = nullptr);
         bool Reset();
         void ProcessTriggers(bool minimal);
         void PushDefaultActions();
+        // Drops carried baskets whose source observation is gone (see QueueProvenance.h).
+        void RevalidateQueue();
         void PushAgain(ActionNode* actionNode, float relevance, const Event& event);
         ActionNode* CreateActionNode(const std::string& name);
         virtual Action* InitializeAction(ActionNode* actionNode);
@@ -234,6 +237,12 @@ namespace ai
         void NoteOutcome(Action* action, char result);
         ActionExecutionListeners actionExecutionListeners;
         BotState state;
+        uint32_t tick = 0; // one per DoNextAction/FindReaction pass; basket provenance
+        int triggerCheckCount = 0; // Trigger::Check calls run in this ProcessTriggers pass
+        std::vector<QueuePushInfo>* pushedEntries = nullptr; // set while a lent entry's requeue pushes (loan hand-over)
+        float pushedFallbackRelevance = 0.0f;                // the chain's own rank those pushes stand for
+        const Event* pushedFallbackEvent = nullptr;          // and its own event
+        bool pushedKeepsRelevance = false;                   // each push stands for its own rank (a continuer)
         Action* lastExecutedAction;
         std::string lastExecutedTrigger; // event source of lastExecutedAction
         bool inDoNextAction = false;
@@ -244,6 +253,8 @@ namespace ai
         TransitionTracker transitions;
         float failX = 0.0f, failY = 0.0f, failZ = 0.0f;
         uint32_t failMoney = 0, failHealth = 0, failMana = 0;
+        uint64_t meleeUselessTarget = 0;
+        uint32_t meleeUselessMs = 0;
 
     public:
         bool initMode = true;

@@ -73,6 +73,11 @@ void ElementalShamanPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
 {
     ElementalShamanStrategy::InitCombatTriggers(triggers);
     ShamanPveStrategy::InitCombatTriggers(triggers);
+
+    // One enemy, above half mana: Chain Lightning before Flame Shock.
+    triggers.push_back(new TriggerNode(
+        "chain lightning single target",
+        NextAction::array(0, new NextAction("chain lightning single", ACTION_NORMAL + 1.5f), NULL)));
 }
 
 void ElementalShamanPveStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -129,6 +134,11 @@ void ElementalShamanRaidStrategy::InitCombatTriggers(std::list<TriggerNode*>& tr
 {
     ElementalShamanStrategy::InitCombatTriggers(triggers);
     ShamanRaidStrategy::InitCombatTriggers(triggers);
+
+    // One enemy, above half mana: Chain Lightning before Flame Shock.
+    triggers.push_back(new TriggerNode(
+        "chain lightning single target",
+        NextAction::array(0, new NextAction("chain lightning single", ACTION_NORMAL + 1.5f), NULL)));
 }
 
 void ElementalShamanRaidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -154,7 +164,7 @@ void ElementalShamanAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
     ShamanAoeStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "ranged light aoe",
+        "ranged light aoe::chain lightning",
         NextAction::array(0, new NextAction("chain lightning", ACTION_HIGH), NULL)));
 
 }
@@ -305,14 +315,10 @@ void ElementalShamanTotemsStrategy::InitCombatTriggers(std::list<TriggerNode*>& 
         NextAction::array(0, new NextAction("grounding totem", ACTION_HIGH + 2), NULL)));
 
     // Air/water by subgroup (same census rows as restoration): melee gets
-    // windfury, caster subgroups get tranquil/grace air and mana spring.
+    // windfury, caster subgroups get grace of air and mana spring.
     triggers.push_back(new TriggerNode(
         "air totem",
         NextAction::array(0, new NextAction("windfury totem", ACTION_HIGH + 1), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "air totem",
-        NextAction::array(0, new NextAction("tranquil air totem", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
         "air totem",
@@ -367,10 +373,6 @@ void ElementalShamanTotemsStrategy::InitNonCombatTriggers(std::list<TriggerNode*
     triggers.push_back(new TriggerNode(
         "air totem",
         NextAction::array(0, new NextAction("windfury totem", ACTION_HIGH), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "air totem",
-        NextAction::array(0, new NextAction("tranquil air totem", ACTION_HIGH - 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "air totem",

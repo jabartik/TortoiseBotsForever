@@ -5,9 +5,9 @@
 // and TbTestKit.cpp, which hold the engine-facing parts behind TORTOISEBOTS_SLICE1 exactly as TbEngineBrain.cpp does. Without the
 // option every handler answers "the engine is not built in".
 //
-// Threading: every function here runs on the world thread (a console command: World::ProcessCliCommands, World.cpp:3191, called at
-// World.cpp:2617; a GM chat command: World::UpdateSessions, World.cpp:3144, called at World.cpp:2446, the chat opcodes are
-// PROCESS_THREADUNSAFE, Opcodes.cpp:334-338; the engine tick: WorldScript::OnBeforeMapsUpdate, World.cpp:2490). The order queue is
+// Threading: every function here runs on the world thread (a console command: World::ProcessCliCommands, World.cpp:3312, called at
+// World.cpp:2716; a GM chat command: World::UpdateSessions, World.cpp:3265, called at World.cpp:2542, the chat opcodes are
+// PROCESS_THREADUNSAFE, Opcodes.cpp:334-338; the engine tick: WorldScript::OnBeforeMapsUpdate, World.cpp:2586). The order queue is
 // therefore plain data with no lock.
 #pragma once
 
@@ -29,6 +29,10 @@ namespace TortoiseBots
 {
 namespace h3
 {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+void ForgetMapAnchors(Player* player);
+#endif
+
 // ---- command handlers (rows of the `.tb` table in TbScripts.cpp) ----
 bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args);      // .tb order <bot|party [leader]> <verb> [arg] [#token]
 bool HandleRole(ChatHandler* handler, Trinity::ChatCommands::Tail args);       // .tb role [<bot|character|party [leader]>] tank|healer|dps|none [#token]
@@ -65,10 +69,19 @@ void RebuildQuestEligibility();
 void ClearQuestEligibility();
 
 // ---- engine hooks (only built, and only called, with TORTOISEBOTS_SLICE1) ----
+// A free bot taking a master drops its own free movement (free, wander) but keeps stay, guard and passive.
+void RebuildBoundKit(PlayerbotAI* ai);
 // Called by engine::Tick (TbEngineBrain.cpp) right before the bot's UpdateAI: runs the bot's queued orders through the legacy actions.
 void BeforeEngineTick(Player* bot, PlayerbotAI* ai);
 // TbHostOwnership.cpp BotCommands::IsInCommandedGroup: true for a bot that `.tb master` bound to a commander outside its group.
 bool IsCommandedBot(Player* bot);
+
+// The talent tab of a `.tb spec` order still waiting in the bot's queue, or -1: the spec the bot is being given (TbOrders.cpp).
+int PendingSpecTab(ObjectGuid bot);
+// After a spec is applied: a rogue `.tb gearup` dressed has its weapons judged again (TbGearup.cpp). The engine tick
+// repeats the look until the swap went through.
+void RejudgeWeaponsAfterSpec(Player* bot);
+void RejudgeWeaponsWhenFree(Player* bot);
 
 // What `.tb state` shows of the bot's last order, and the role `.tb role` asked for (0 = none). Defined with the slice only.
 struct OrderStatus
@@ -217,6 +230,7 @@ Player* FindOnline(std::string_view name);             // an in-world character 
 bool IsHostBot(Player const* player);                  // BotMgr::IsBot
 Player* CommanderOf(Player* bot);
 bool MemberKnowsOocResurrection(Player* member);      // N3: the party member knows an out-of-combat resurrection (TbPartyState.cpp; the engine side asks it through MemberKnowsOocResurrectionCompat)
+bool MemberCanCastOocResurrection(Player* member, Player* body); // N3 and, for a host bot, the mana to cast it on `body` now (TbPartyState.cpp)
 // N5 (package N): who may be made the leader or master of host bots: a host bot, or the character of the GM who typed the command. A real player's
 // character is never taken over (from the console only host bots qualify). Used by `.tb party`, `.tb master`, `.tb login <bot> <master>`, `.tb group`.
 bool MayLeadBots(ChatHandler* handler, ObjectGuid character);                      // the in-world player the bot's host master guid names, or null
@@ -255,6 +269,7 @@ struct Address
 // so (the caller knows whether the word after `party` could be the leader or is already the next argument). `allowSender` also accepts the
 // sender's own character as a single name (`MayLeadBots`); the other commands keep bots only.
 Address ResolveAddress(Words const& args, size_t& pos, Player* sender, bool leaderFollows, bool allowSender = false, bool requireControl = true);
+Address ResolveOrderAddress(Words const& args, size_t& pos, Player* sender, bool requireControl = true);
 
 // Every in-world host bot (for `party` with no leader).
 std::vector<Player*> AllHostBots();

@@ -4,8 +4,11 @@
 // registration time. Built only with TORTOISEBOTS_SLICE1, like TbHire.cpp.
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
+
+class Player;
 
 namespace TortoiseBots
 {
@@ -21,6 +24,16 @@ bool ShamanTankEnabled();
 // The TBM:FEATURE rows of the hire switches (hiring, hire-max, hire-pvp, hire-anywhere, hire-tier), from the live
 // engine config. TbAddonInfo.cpp appends them to `.bot features` / the add-on Info window.
 std::vector<std::string> FeatureLines();
+
+// Empty when the hirer meets what the core asks at the entry of this instance map (`access_requirement`); else the
+// plain sentence a hire is refused with, before anything is created or charged.
+std::string AttunementRefusal(Player* hirer, std::uint32_t mapId);
+
+// A raid job stops because the hirer may no longer enter: `tanks`, `healers`, `dps` and `fee` are the queued hires of
+// this batch that will not be made or charged (the one that found it out included). False when no job carries the batch
+// any more, so the caller says it instead.
+bool StopRaidBatch(std::uint32_t batch, std::string const& why, std::uint32_t tanks, std::uint32_t healers,
+    std::uint32_t dps, std::uint64_t fee);
 
 } // namespace hire
 } // namespace TortoiseBots

@@ -1,0 +1,98 @@
+-- scholomance: map 289, 11 legs, 818 steps, 169 pull groups, 416 unit rows
+-- Scholomance leg 3 (TBF #1265, scout scholoscout360-1221-0748 steps 420-445): the Neophyte/Acolyte/Spectral Researcher packs of the west hall are pulled one pack at a time from a firing stand with sight, after a full rest at the cleared F 251.733 41.333 117.273, like the Polkelt-room design. Pulls use kPlanFlagStandPull|kPlanFlagStandPullNoWalk|kPlanFlagStandPullFightBack (83894272), param 30, carrying their packs as before:
+--   group 3 seq40 from stand 234.667 22.667 115.939 (25.5-28.2 yd; the old row had the seq37 14861 pull between its stand and itself, so it ran as a plain pull into the hall);
+--   group 4a seq43 from stand 234.900 7.300 115.700 (22.7-23.3 yd);
+--   group 4b seq46 from stand 230.000 0.000 115.791 (18.8-20.2 yd; the old 234.900 stand was 28.9 yd from the far pair);
+--   group 1 seq49 from stand 218.000 -5.000 115.791 (14.1-24.2 yd; the old 224.000 -4.000 stand was 30.2 yd from the last unit);
+--   group 2 seq52 from stand 216.000 10.000 115.791 (20.8-22.2 yd; the old row was a plain pull).
+-- The plan row kill_first now names the Spectral Researcher 10499 after the Acolyte 10471 (Wail of Souls is an instant 30 yd AoE, no kick stops it). Leg 3 seq >= 38 is deleted and inserted again (old seq >= 50 shift +3), idempotent; every other row is unchanged.
+-- Old leg 3 seq >= 38: 60 step rows and 19 unit rows; new: 63 step rows and 19 unit rows.
+START TRANSACTION;
+UPDATE `ai_dungeon_plan` SET `kill_first` = '10471,10499,11582,10477,10469' WHERE `plan` = 'scholomance';
+DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'scholomance' AND `leg` = 3 AND `seq` >= 38;
+DELETE FROM `ai_dungeon_step` WHERE `plan` = 'scholomance' AND `leg` = 3 AND `seq` >= 38;
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `flags`, `timeout_s`, `entries`, `comment`) VALUES
+('scholomance', 3, 38, 'rest', 0, 251.733, 41.333, 117.273, 0.000, 0, 0, 1048576, 0, '', 'rest to the full lines at the cleared F 251.733 41.333 117.273 before the next pack (Polkelt-room design)'),
+('scholomance', 3, 39, 'move', 0, 234.667, 22.667, 115.939, 0.000, 0, 0, 0, 0, '', 'firing stand 234.667 22.667 115.939 with sight for group 3 (Neophyte/Researcher/Risen Guard)'),
+('scholomance', 3, 40, 'pull', 0, 210.870, 10.070, 115.790, 5.000, 0, 30, 83894272, 0, '10470,10499,10489', 'pull group 3 (Neophyte/Researcher/Risen Guard) alone from the stand, NoWalk and fight back at F (flags StandPull|StandPullNoWalk|StandPullFightBack, param 30)'),
+('scholomance', 3, 41, 'rest', 0, 251.733, 41.333, 117.273, 0.000, 0, 0, 1048576, 0, '', 'rest to the full lines at the cleared F 251.733 41.333 117.273 before the next pack (Polkelt-room design)'),
+('scholomance', 3, 42, 'move', 0, 234.900, 7.300, 115.700, 0.000, 0, 0, 0, 0, '', 'firing stand 234.9 7.3 115.7 with sight for group 4a (Neophyte/Acolyte)'),
+('scholomance', 3, 43, 'pull', 0, 217.950, -8.200, 115.800, 4.000, 0, 30, 83894272, 0, '10470,10471', 'pull group 4a (Neophyte/Acolyte) alone from the stand, NoWalk and fight back at F (flags StandPull|StandPullNoWalk|StandPullFightBack, param 30)'),
+('scholomance', 3, 44, 'rest', 0, 251.733, 41.333, 117.273, 0.000, 0, 0, 1048576, 0, '', 'rest to the full lines at the cleared F 251.733 41.333 117.273 before the next pack (Polkelt-room design)'),
+('scholomance', 3, 45, 'move', 0, 230.000, 0.000, 115.791, 0.000, 0, 0, 0, 0, '', 'firing stand 230.0 0.0 115.791 with sight for group 4b (Neophyte/Acolyte)'),
+('scholomance', 3, 46, 'pull', 0, 222.800, -18.100, 115.800, 4.000, 0, 30, 83894272, 0, '10470,10471', 'pull group 4b (Neophyte/Acolyte) alone from the stand, NoWalk and fight back at F (flags StandPull|StandPullNoWalk|StandPullFightBack, param 30)'),
+('scholomance', 3, 47, 'rest', 0, 251.733, 41.333, 117.273, 0.000, 0, 0, 1048576, 0, '', 'rest to the full lines at the cleared F 251.733 41.333 117.273 before the next pack (Polkelt-room design)'),
+('scholomance', 3, 48, 'move', 0, 218.000, -5.000, 115.791, 0.000, 0, 0, 0, 0, '', 'firing stand 218.0 -5.0 115.791 with sight for group 1 (Neophytes/Acolytes)'),
+('scholomance', 3, 49, 'pull', 0, 199.480, -7.710, 115.790, 6.800, 0, 30, 83894272, 0, '10470,10471', 'pull group 1 (Neophytes/Acolytes) alone from the stand, NoWalk and fight back at F (flags StandPull|StandPullNoWalk|StandPullFightBack, param 30)'),
+('scholomance', 3, 50, 'rest', 0, 251.733, 41.333, 117.273, 0.000, 0, 0, 1048576, 0, '', 'rest to the full lines at the cleared F 251.733 41.333 117.273 before the next pack (Polkelt-room design)'),
+('scholomance', 3, 51, 'move', 0, 216.000, 10.000, 115.791, 0.000, 0, 0, 0, 0, '', 'firing stand 216.0 10.0 115.791 with sight for group 2 (Spectral Researcher/Acolyte)'),
+('scholomance', 3, 52, 'pull', 0, 196.070, 17.920, 115.060, 5.000, 0, 30, 83894272, 0, '10499,10471', 'pull group 2 (Spectral Researcher/Acolyte) alone from the stand, NoWalk and fight back at F (flags StandPull|StandPullNoWalk|StandPullFightBack, param 30)'),
+('scholomance', 3, 53, 'move', 0, 224.000, -4.000, 115.862, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 54, 'move', 0, 234.667, 22.667, 115.939, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 55, 'move', 0, 241.600, 31.733, 115.939, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 56, 'move', 0, 251.733, 41.333, 117.273, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 57, 'move', 0, 254.933, 45.600, 117.273, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 58, 'move', 0, 255.467, 60.800, 110.073, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 59, 'move', 0, 256.000, 62.400, 111.139, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 60, 'move', 0, 257.867, 62.933, 111.139, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 61, 'move', 0, 259.200, 64.000, 110.073, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 62, 'move', 0, 259.200, 66.133, 110.073, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 63, 'move', 0, 258.467, 116.128, 110.073, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 64, 'move', 0, 258.133, 138.933, 110.073, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 65, 'move', 0, 256.000, 140.267, 109.806, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 66, 'move', 0, 240.267, 140.533, 109.806, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 67, 'move', 0, 239.467, 140.533, 109.806, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 68, 'move', 0, 229.867, 138.133, 109.806, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 69, 'move', 0, 203.467, 128.000, 109.806, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 70, 'move', 0, 202.400, 126.667, 109.806, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 71, 'move', 0, 192.000, 85.333, 104.473, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 72, 'move', 0, 174.667, 78.133, 104.739, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 73, 'move', 0, 157.333, 71.467, 102.873, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 74, 'move', 0, 140.000, 61.867, 102.873, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 75, 'move', 0, 138.667, 60.267, 102.873, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 76, 'move', 0, 138.667, 57.867, 102.873, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 77, 'move', 0, 140.000, 54.400, 104.206, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 78, 'move', 0, 141.067, 51.733, 102.873, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 79, 'move', 0, 174.133, 36.533, 89.006, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 80, 'move', 0, 182.667, 27.200, 89.006, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 81, 'move', 0, 200.533, 20.533, 89.273, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 82, 'move', 0, 201.067, 20.000, 90.073, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 83, 'move', 0, 206.400, 3.467, 89.006, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 84, 'move', 0, 207.733, 2.133, 89.006, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 85, 'move', 0, 223.200, 8.267, 87.139, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 86, 'move', 0, 220.533, 8.000, 89.539, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 87, 'move', 0, 215.467, 2.400, 89.006, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 88, 'move', 0, 213.333, 2.133, 89.006, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 89, 'move', 0, 207.733, 2.133, 89.006, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 90, 'move', 0, 206.400, 3.467, 89.006, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 91, 'move', 0, 201.067, 20.000, 90.073, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 92, 'move', 0, 200.533, 20.533, 89.273, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 93, 'move', 0, 183.467, 20.267, 89.539, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 94, 'move', 0, 182.933, 16.267, 86.873, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 95, 'move', 0, 183.200, 5.067, 78.073, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 96, 'move', 0, 184.267, 4.800, 75.673, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 97, 'move', 0, 200.267, 1.867, 75.673, 0.000, 0, 0, 0, 0, '', 'approach path'),
+('scholomance', 3, 98, 'pull', 0, 231.030, 3.780, 72.670, 6.000, 0, 0, 0, 0, '10491', 'pull group 12'),
+('scholomance', 3, 99, 'pull', 0, 244.460, 5.790, 72.670, 5.200, 0, 0, 0, 0, '10491', 'pull group 13'),
+('scholomance', 3, 100, 'boss', 10502, 265.956, 0.903, 75.333, 0.000, 0, 0, 262144, 0, '', 'boss');
+INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`) VALUES
+('scholomance', 3, 40, 0, 10470, 209.375, 12.437, 115.791, 'pack', ''),
+('scholomance', 3, 40, 1, 10499, 212.651, 9.727, 115.791, 'pack', ''),
+('scholomance', 3, 40, 2, 10489, 210.576, 8.043, 115.791, 'pack', ''),
+('scholomance', 3, 43, 0, 10470, 217.200, -7.800, 115.800, 'pack', ''),
+('scholomance', 3, 43, 1, 10471, 218.700, -8.600, 115.800, 'pack', ''),
+('scholomance', 3, 46, 0, 10471, 221.800, -18.500, 115.800, 'pack', ''),
+('scholomance', 3, 46, 1, 10470, 223.800, -17.700, 115.800, 'pack', ''),
+('scholomance', 3, 49, 0, 10470, 193.834, -5.095, 115.791, 'pack', ''),
+('scholomance', 3, 49, 1, 10471, 195.370, -2.934, 115.791, 'pack', ''),
+('scholomance', 3, 49, 2, 10470, 202.461, -9.188, 115.791, 'pack', ''),
+('scholomance', 3, 49, 3, 10471, 204.741, -9.727, 115.791, 'pack', ''),
+('scholomance', 3, 49, 4, 10470, 200.975, -11.622, 115.791, 'pack', ''),
+('scholomance', 3, 52, 0, 10499, 196.108, 16.179, 115.079, 'pack', ''),
+('scholomance', 3, 52, 1, 10471, 196.023, 19.662, 115.048, 'pack', ''),
+('scholomance', 3, 98, 0, 10491, 226.854, 0.262, 72.673, 'pack', ''),
+('scholomance', 3, 98, 1, 10491, 235.207, 7.296, 72.673, 'pack', ''),
+('scholomance', 3, 99, 0, 10491, 240.808, 8.765, 72.673, 'pack', ''),
+('scholomance', 3, 99, 1, 10491, 248.115, 2.809, 72.668, 'pack', ''),
+('scholomance', 3, 100, 0, 10502, 265.956, 0.903, 75.333, 'pack', '');
+COMMIT;

@@ -82,4 +82,12 @@ namespace ai
             return true;
         return shoutAp > mightAp;
     }
+
+    // The threat shout replaces another warrior's Battle Shout on the party, also a stronger one (Improved Battle
+    // Shout). otherAp is the strongest shout of somebody else in reach (0 = none), ownAp what this cast would give.
+    // Over an equal or stronger one he shouts only for a loose enemy that nothing else can bring back.
+    inline bool ShouldThreatShoutOver(int32_t otherAp, int32_t ownAp, bool looseEnemy, bool otherThreatReady)
+    {
+        return otherAp <= 0 || otherAp < ownAp || (looseEnemy && !otherThreatReady);
+    }
 }

@@ -49,7 +49,7 @@ def check_config_load(s):
 
 def check_conf_key(s):
     assert re.search(r"^TortoiseBots\.AutoHunterPet = 1$", s["conf"], re.M)
-    assert 'GetBoolDefault("TortoiseBots.AutoHunterPet", true)' in s["host"]
+    assert 'GetBoolDefault("TortoiseBots.AutoHunterPet", true, true)' in s["host"]
 
 
 def check_factory_call(s):
@@ -58,6 +58,8 @@ def check_factory_call(s):
     assert "factory.InitPetSpells();" in s["host"]
     assert "MissingPetControlSpells(in," in s["host"]
     assert "bot->LearnSpell(spell.spellId, false);" in s["host"]
+    assert "in.loneWolfKeepsPetAway =" in s["host"]
+    assert 'tbhost::livekeys::Get().hunterLoneWolf' in s["host"]
     for declared in ("void LoadConfig();", "bool Enabled();", "bool Sync(Player* bot, char const* why);"):
         assert declared in s["host_h"]
 

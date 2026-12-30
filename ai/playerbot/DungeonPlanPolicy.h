@@ -19,6 +19,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <optional>
+#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -45,6 +48,13 @@ namespace ai
         Hold,        // a scripted event: stand at x,y,z, fight what comes, until its done condition (flags)
         Gossip,      // talk to creature `entry` (searched within kGossipSearchYd of x,y,z) and pick option `param` (1-15)
         UseOn,       // use item `item` ON game object `entry` at x,y,z (a key item whose spell opens the object's lock)
+        Quest,       // accept quest `item` from creature `entry` and turn it in `param` times, buying `vendor_item` from
+                     // `vendor` (`vendor_count` total, shared over the repeats) first; then wait for object `door` to read `object_state`
+        Portal,      // click a nearby portal as a party and verify the same-map landing at x,y,z
+        Lua,         // raise the named Tortulua run hook in `hook`, then wait `param` seconds (0-60) without ordering a bot
+        Sneak,       // #1265: the whole party uses item `item` (an invisibility potion) and walks the line from the row before to x,y,z
+                     // (`radius`: arrival, 0 = 3 yd; `timeout_s`: the walk's limit, 0 = 16 s); `entries` are the creatures it is about
+                     // (none of them within 40 yd of the line's start: the party walks without the item). runtime/SneakRowPolicy.h
     };
 
     inline PlanStepKind ParsePlanStepKind(const std::string& text)
@@ -57,6 +67,8 @@ namespace ai
             {"wait_clear", PlanStepKind::WaitClear}, {"rest", PlanStepKind::Rest},
             {"ritual", PlanStepKind::Ritual}, {"hold", PlanStepKind::Hold},
             {"gossip", PlanStepKind::Gossip}, {"use_on", PlanStepKind::UseOn},
+            {"quest", PlanStepKind::Quest}, {"lua", PlanStepKind::Lua}, {"portal", PlanStepKind::Portal},
+            {"sneak", PlanStepKind::Sneak},
         };
         for (const auto& k : kinds)
             if (text == k.name)
@@ -80,13 +92,16 @@ namespace ai
     // Sunken Temple's Atal'ai statues 148830-148835 change no state when used; the right one respawns the light 148883.
     constexpr const char* kPlanKindOpenProof = "open_proof";
 
+    constexpr const char* kPlanKindUseItemAt = "use_item_at";
+
     // A row's kind text into the step: its kind, exactLaunch for
-    // "move_hop_exact", and openProof for "open_proof". An unknown text leaves the kind None.
+    // "move_hop_exact", and openProof for "open_proof" or "use_item_at". An unknown text leaves the kind None.
     inline void ParsePlanStepRowKind(const std::string& text, PlanStepKind& kind, bool& exactLaunch, bool& openProof)
     {
         exactLaunch = text == kPlanKindMoveHopExact;
-        openProof = text == kPlanKindOpenProof;
-        kind = exactLaunch ? PlanStepKind::MoveDirect : openProof ? PlanStepKind::Open : ParsePlanStepKind(text);
+        openProof = text == kPlanKindOpenProof || text == kPlanKindUseItemAt;
+        kind = text == kPlanKindUseItemAt ? PlanStepKind::UseItem :
+            exactLaunch ? PlanStepKind::MoveDirect : openProof ? PlanStepKind::Open : ParsePlanStepKind(text);
     }
 
     inline const char* PlanStepKindName(PlanStepKind kind)
@@ -107,6 +122,10 @@ namespace ai
             case PlanStepKind::Hold: return "hold";
             case PlanStepKind::Gossip: return "gossip";
             case PlanStepKind::UseOn: return "use_on";
+            case PlanStepKind::Quest: return "quest";
+            case PlanStepKind::Portal: return "portal";
+            case PlanStepKind::Lua: return "lua";
+            case PlanStepKind::Sneak: return "sneak";
             default: return "none";
         }
     }
@@ -124,13 +143,13 @@ namespace ai
     // 4 special). The event has failed when it reads 2, or 0 again after it was
     // seen started, and when it does not start soon after the hold begins.
     constexpr std::uint32_t kPlanFlagEncounter = 32;
-    // move only: an EXACT waypoint (plan v1's Waypoint.exact, the point a direct
+    // move: an EXACT waypoint (plan v1's Waypoint.exact, the point a direct
     // step after it is launched from). The run leader counts the step done only
     // once the lead bot stands within kExactArriveYd of the point and has stood
     // still there for 2 s (runtime/DungeonRunPolicy.h ExactWalkTo); never by the
     // plain move's 3 yd arrival or its stalled 6 yd arrival, and no stand-in
-    // point (detour) is taken for it. Any other kind with this flag is refused
-    // (BadParam).
+    // point (detour) is taken for it.
+    // rest: walk to the row's point under the ordinary rest-walk rules, even with the global key off.
     constexpr std::uint32_t kPlanFlagExact = 64;
     // loot or open only: the object being GONE (nothing of `entry` spawned near the point, or it despawned on the
     // way: an opened chest that stays gone, a grave opened before a wipe) counts as done, with the note "object gone:
@@ -138,7 +157,7 @@ namespace ai
     // wait_object too: the step is done when the object is in the wanted state, or when it is not found after the
     // run saw it at least once and the not-found is authoritative for 3 s (the lead bot alive on the map within reach of the point, its grid loaded; it despawned: Shadowfang Keep's Courtyard Door 18895 is set active by Deathstalker
     // Adamant's escort and removed a few waypoints later). Never seen, the step still waits out its timeout and pauses.
-    // Any other kind with this flag is refused (BadParam). 128 is reserved.
+    // Any other kind with this flag is refused (BadParam).
     constexpr std::uint32_t kPlanFlagGoneIsDone = 256;
     // gossip only: the NPC being DEAD counts as done. The order refused with the dead-NPC wording (the module's no-npc text
     // with "lies dead", GossipNpcDeadNote) or the task failed with it ends the step with the note "<name> lies dead, nothing
@@ -150,9 +169,9 @@ namespace ai
     // otherwise deferred when nothing later in the plan needs it gone (runtime/DungeonRunPolicy.h PullMayBeDeferred,
     // DeferUnreachablePack); with this flag it pauses the run as before. Any other kind with this flag is refused (BadParam).
     constexpr std::uint32_t kPlanFlagNoDefer = 1024;
-    // open_proof only: the proof entry is a creature (alive). Taken: 4194304 kPlanFlagWaitForNpc, 8388608 kPlanFlagQuestOnlyOk, 16777216 kPlanFlagStandPullNoWalk (open PRs), 33554432 kPlanFlagCrewGuard; the next free bit: 67108864 (2097152 is kPlanFlagDoneDataAtLeast; 8192 is kPlanFlagStandPull, a boss or a
-    // pull; 16384 is kPlanFlagResetToGossip and 32768 kPlanFlagDeadGossipOk, both a units hold; 65536 kPlanFlagEscortNpc;
-    // 524288 kPlanFlagSwimOk; 1048576 kPlanFlagRestFull).
+    // open_proof only: the proof entry is a creature (alive). Taken: 128 kPlanFlagStandPullPathParam, 4194304 kPlanFlagWaitForNpc, 8388608 kPlanFlagQuestOnlyOk, 16777216 kPlanFlagStandPullNoWalk (open PRs), 33554432 kPlanFlagCrewGuard, 67108864 kPlanFlagStandPullFightBack, 134217728 kPlanFlagLandingOnly, 268435456 kPlanFlagPartyBring, 536870912 kPlanFlagStandPullBody, 1073741824 kPlanFlagDoneAttackable, 2147483648 kPlanFlagStealthBait; no free bit left (2097152 is kPlanFlagDoneDataAtLeast; 8192 is kPlanFlagStandPull, a boss or a
+    // pull; 16384 is kPlanFlagResetToGossip and 32768 kPlanFlagDeadGossipOk, both a units hold, the latter's bit also kPlanFlagKillOrder on a pull or boss; 65536 kPlanFlagEscortNpc;
+    // 524288 kPlanFlagSwimOk; 1048576 kPlanFlagRestFull on a rest row and kPlanFlagPullShotStop on a pull row).
     constexpr std::uint32_t kPlanFlagProofCreature = 2048;
     // boss only: the boss may stand out of the party's reach by design (Stormwrought Ruins' Eldermaw 62661 swims a
     // pool whose bed is the only navmesh, cut off from the shore; specs/sw-eldermaw.md). Where the step would pause on
@@ -173,6 +192,25 @@ namespace ai
     // too. Any other kind with this flag, and a pull without kPlanFlagStandPull, is
     // refused (BadParam).
     constexpr std::uint32_t kPlanFlagStandPullNoWalk = 16777216;
+    // pull only, together with kPlanFlagStandPull: the row still shoots from its stand (the move row right before it: the
+    // same gate, line of sight, firing stand and kPlanFlagStandPullNoWalk), but the fight the pull opens is at the row
+    // right before the stand (the same leg, a move or rest): a stand that must see a ledge does not hold the fight
+    // inside another lap's aggro reach. Without such a row the flag acts as off (one run event line, no pause).
+    // Any other kind with this flag, and a pull without kPlanFlagStandPull, is refused (BadParam).
+    constexpr std::uint32_t kPlanFlagStandPullFightBack = 67108864;
+    // pull only, together with kPlanFlagStandPull: a stand pull with `param > 0` uses min(param, kStandPullPathClearYd) as
+    // the way clearance (runtime/DungeonRunPolicy.h StandPullPathClearYdOf) instead of the constant 30 yd. Any other kind,
+    // and a pull without kPlanFlagStandPull, is refused (BadParam).
+    constexpr std::uint32_t kPlanFlagStandPullPathParam = 128;
+    // pull only, together with kPlanFlagStandPull, kPlanFlagStandPullNoWalk and kPlanFlagStandPullFightBack: a fight-back
+    // stand pull whose tank steps off the stand alone for the sight of a unit the stand cannot see (up to kBodyPullStepOffYd),
+    // then pulls from there while the party waits at the fight point. Any other kind, or without all three of those flags,
+    // is refused (BadParam).
+    constexpr std::uint32_t kPlanFlagStandPullBody = 536870912;
+    // pull only, together with kPlanFlagStandPull and timeout_s in 60..600: where the stand pull would pass a stealthed
+    // own formation, the run walks the party to the row's point and holds out of combat for it to walk in and aggro.
+    // Any other kind, a pull without kPlanFlagStandPull, or timeout_s outside 60..600 is refused (BadParam).
+    constexpr std::uint32_t kPlanFlagStealthBait = 2147483648;
     // hold only, a units hold (no done flag): the script can reset the event, and the hold then goes back to the
     // gossip step that started it (runtime/DungeonRunPolicy.h UnitsHoldResetSeen) instead of waiting out its timeout.
     // Only a hold whose event the script resets on a wipe or an evade sets it (Zul'Farrak's Farraki Arena). Without
@@ -188,6 +226,12 @@ namespace ai
     // Run::startNpcDeadStep); a run resumed at the hold itself waits for a hostile unit as before. Any other kind, a hold with
     // a done flag, and a hold with kPlanFlagResetToGossip are refused (BadParam).
     constexpr std::uint32_t kPlanFlagDeadGossipOk = 32768;
+    // pull or boss only, "kill order" (the same bit as kPlanFlagDeadGossipOk: no free bit is left, so the loader and every
+    // reader check the row's kind). The step's skull follows a kill order: on a pull row the order of its own `entries`
+    // list, on a boss row the priorities of the open (ungated) kill_first tactic rows keyed on a unit of the fight or on
+    // the step's boss; ahead of the pack's own fallback (runtime/DungeonRunPolicy.h
+    // PickPackFocus, KillOrderStep). Five-man parties only. A row without it picks as before.
+    constexpr std::uint32_t kPlanFlagKillOrder = 32768;
     // hold only, a units hold (no done flag): the hold's event has a start NPC (the gossip step before it, e.g. the Disciple of Naralex) that must stay
     // alive for the escort to finish. The run reads that NPC around the lead bot; dead or gone for 10 s it stops the event with a named reason and goes
     // back to the gossip once (DungeonRunPolicy.h kEscortNpcGoneMs, EventFailed), so a respawned NPC can start it again. Any other kind is refused.
@@ -214,6 +258,12 @@ namespace ai
     // Gnomeregan's wall needs the party actually full after the healer reached it at 2-15 % mana in live runs.
     // Any other kind with this flag is refused (BadParam); a rest row with any other flag is refused too.
     constexpr std::uint32_t kPlanFlagRestFull = 1048576;
+    // pull only, bit 20 shared with kPlanFlagRestFull (each read on its own step kind): a plain ranged pull of the run's
+    // current row stops a walking puller for his shot (PullActions.cpp PullShotStopReady). The cast check refuses a shot
+    // while he walks, so without it he can walk on into the pack. A stand pull fires from where he stands and reads
+    // nothing here. TortoiseBots.Run.PullShotStop does the same on every pull that is not a player's own. No committed row
+    // carried the bit when it took this meaning. Any kind but pull and rest is refused (BadParam).
+    constexpr std::uint32_t kPlanFlagPullShotStop = 1048576;
     // hold with kPlanFlagDoneData, no kPlanFlagEncounter: the data's own value only ever rises through the script's phases
     // (Zul'Farrak's pyramid event, data 1: 3 wave 1 ... 7 wave 3, 8 all trolls dead), so the hold is done when the data reads
     // `param` OR MORE, not only exactly `param`. Without it a hold that is entered after the event already passed its phase
@@ -248,6 +298,15 @@ namespace ai
     constexpr std::uint32_t kPlanEncounterFail = 2;
     constexpr std::uint32_t kPlanEncounterMax = 4;
 
+    // Hold until a living enemy (entry) can be attacked and its protection aura (param, if set) is absent.
+    // The entries column lists only wave creatures to fight while waiting.
+    constexpr std::uint32_t kPlanFlagDoneAttackable = 1073741824;
+
+    // A portal with no scripted use. Pause until the same party proves arrival, never order a move or click.
+    constexpr std::uint32_t kPlanFlagLandingOnly = 134217728;
+    // No caller-provided teleport destination. Both policy and host require the verified route.
+    constexpr std::uint32_t kPlanFlagPartyBring = 268435456;
+
     // Defaults and bounds the loader applies.
     constexpr float kPlanDefaultPackRadius = 15.0f;
     constexpr float kPlanDefaultBossRadius = 30.0f;
@@ -273,11 +332,59 @@ namespace ai
     // menu (runtime/GossipOrderPolicy.h kMaxIndex: a 1.12 menu holds 15 options). The NPC is searched within
     // kGossipSearchYd of x,y,z (GossipOrder::kSearchYards).
     constexpr std::uint32_t kPlanMaxGossipOption = 15;
+
+    // A row's optional ledge line (`ai_dungeon_step.ledge`): the world x/y segment "ax ay bx by" (whitespace or
+    // commas), NULL/empty = off. The near side is the LEFT side of the directed line a -> b (a positive signed
+    // distance); while the row's fight runs, no member may move to the far side. A segment shorter than this is
+    // refused (BadParam).
+    constexpr float kPlanLedgeMinLengthYd = 0.5f;
+
+    inline bool ParsePlanLedgeText(std::string const& text, float& ax, float& ay, float& bx, float& by)
+    {
+        std::string clean = text;
+        for (char& ch : clean)
+            if (ch == ',')
+                ch = ' ';
+        std::istringstream in(clean);
+        double values[4] = {};
+        std::string token;
+        for (double& value : values)
+        {
+            if (!(in >> token))
+                return false;
+            std::istringstream one(token);
+            if (!(one >> value) || !std::isfinite(value))
+                return false;
+            char rest = '\0';
+            if (one >> rest)   // the token must be one complete number ("1.2.3" is 1.2 then .3, refused)
+                return false;
+        }
+        if (in >> token)
+            return false;
+        float const x1 = static_cast<float>(values[0]);
+        float const y1 = static_cast<float>(values[1]);
+        float const x2 = static_cast<float>(values[2]);
+        float const y2 = static_cast<float>(values[3]);
+        if (!std::isfinite(x1) || !std::isfinite(y1) || !std::isfinite(x2) || !std::isfinite(y2))
+            return false;
+        float const dx = x2 - x1, dy = y2 - y1;
+        if (dx * dx + dy * dy < kPlanLedgeMinLengthYd * kPlanLedgeMinLengthYd)
+            return false;
+        ax = x1; ay = y1; bx = x2; by = y2;
+        return true;
+    }
     constexpr float kGossipSearchYd = 40.0f;
     // gossip `door`: the game object the talk opens is looked up by entry within this many yards of the row's point, not
     // the 5 yd of a row's own object: Shadowfang Keep's Courtyard Door 18895 stands about 46 yd from Deathstalker
     // Adamant (3849) and Ashcrombe (3850), and the door may already be open when the row runs.
     constexpr float kPlanDoorSearchYd = 60.0f;
+    // quest: `param` is how many turn-ins the row does (1-10). Each turn-in uses one party bot that has not been
+    // rewarded the quest yet (the lead bot first); a party with every member rewarded pauses the row. The vendor
+    // (`vendor`, searched by entry within kGossipSearchYd of the row's point) sells `vendor_item`, and `vendor_count`
+    // is the total the row needs, shared over the repeats. The object `door` is looked up by entry within
+    // kQuestDoorSearchYd of the row's point (a bar door can stand farther from the NPC than a wait row's own object allows).
+    constexpr std::uint32_t kPlanMaxQuestRepeat = 10;
+    constexpr float kQuestDoorSearchYd = 60.0f;
 
     // A row's `comment` as a step label: a UTF-8-safe clip at kPlanMaxLabel (never cut inside a multi-byte sequence).
     inline std::string PlanStepLabel(const std::string& comment)
@@ -300,10 +407,23 @@ namespace ai
         float radius = 0.0f;
         std::uint32_t item = 0;
         std::uint32_t param = 0;
-        // gossip only: the game object the talk opens (looked up by entry within kPlanDoorSearchYd of the row's point),
+        // gossip: the game object the talk opens (looked up by entry within kPlanDoorSearchYd of the row's point),
         // or 0 none. The step is done when it reads open already, and an NPC that is gone or dead with it closed pauses
         // naming it (kPlanFlagSkipUnreachable ends the step skipped instead).
+        // quest: the object the turn-ins open, read within kQuestDoorSearchYd of the row's point and waited for in
+        // `objectState` after the last turn-in (0 none).
+        // boss: the door that closes on engagement. The preceding move is the gathering point inside the room.
         std::uint32_t door = 0;
+        // quest only: the vendor creature entry, the item it sells and the total the row needs (shared over the repeats,
+        // the remainder on the first turn-ins). 0 on every other kind, and on a quest row without a vendor.
+        std::uint32_t vendor = 0;
+        std::uint32_t vendorItem = 0;
+        std::uint32_t vendorCount = 0;
+        // quest only: the state `door` must read after the last turn-in (0 ready/closed, 1 active/open, 2 active_alt).
+        std::uint32_t objectState = 0;
+        // Optional: the row's ledge line (`ai_dungeon_step.ledge`, "ax ay bx by"; empty = off). ParsePlanLedgeText
+        // defines its near side; while the row's fight runs it bounds every member's walk (runtime ledge hold).
+        std::string ledge;
         std::uint32_t flags = 0;
         std::uint32_t timeoutS = 0;
         // NormalizePlanStep replaced a timeout_s of 0 by kPlanDefaultTimeoutS: the row set no timeout of its own. A wait
@@ -313,7 +433,7 @@ namespace ai
         // The row's kind was "move_hop_exact" (kPlanKindMoveHopExact):
         // a MoveDirect whose launch point is the exact move right before it.
         bool exactLaunch = false;
-        // The row's kind was "open_proof" (kPlanKindOpenProof): an Open done by its proof (radius, the one `entries` entry).
+        // Both open_proof and use_item_at require a separate proof near the point.
         bool openProof = false;
         // The row's `comment`, clipped to kPlanMaxLabel bytes: the dashboard's short name of the step.
         std::string label;
@@ -322,6 +442,16 @@ namespace ai
         // interrupt casters, the boss itself), so the run leader never leaves such a creature alive in an earlier pack
         // (runtime/DungeonRunPolicy.h PullMayBeDeferred).
         std::vector<std::uint32_t> tacticEntries;
+        // Per-row pull overrides (ai_dungeon_step nullable columns; null = the live tuning value or today's constant).
+        std::optional<float> standLeashYd;
+        std::optional<float> stepOffYd;
+        std::optional<std::uint16_t> patrolWaitS;
+        std::optional<float> patrolClearYd;
+        std::optional<std::uint8_t> pullNoHealer;
+        std::optional<std::uint8_t> restHpPct;
+        std::optional<std::uint8_t> restManaPct;
+        // A `lua` row's named Tortulua hook (empty = none).
+        std::string hook;
     };
 
     // The kind text of a step's row: "move_hop_exact" for an exact launch, "open_proof" for an open by proof,
@@ -332,6 +462,8 @@ namespace ai
             return kPlanKindMoveHopExact;
         if (step.openProof && step.kind == PlanStepKind::Open)
             return kPlanKindOpenProof;
+        if (step.openProof && step.kind == PlanStepKind::UseItem)
+            return kPlanKindUseItemAt;
         return PlanStepKindName(step.kind);
     }
 
@@ -342,6 +474,9 @@ namespace ai
     // opens the door instead (door only, 0 none, at most 300). object: the key
     // door's gameobject entry (door only). name/how: the item's name, and where
     // a player gets a door key (short, for the notes).
+    // A door row with item 0 and pick 0 is a hand door (PlanNeedIsHandDoor): it
+    // has no lock, the lead bot opens it with a click and nothing is given or
+    // asked for it.
     enum class LegNeedMode : std::uint8_t
     {
         None = 0,
@@ -360,6 +495,15 @@ namespace ai
         std::string name;
         std::string how;
     };
+
+    inline bool PlanNeedIsHandDoor(const PlanLegNeed& need)
+    {
+        return need.mode == LegNeedMode::Door && need.item == 0 && need.pick == 0;
+    }
+
+    // A Door row names more locked doors of the same leg and key/skill with a suffix in `how`:
+    // " | doors: <object>[, <object>...]". AddLegNeed strips it and adds one PlanLegNeed per door.
+    inline constexpr const char* kPlanLegNeedDoorList = " | doors:";
 
     // Why a leg need row was refused (the loader counts them).
     enum class PlanNeedRefusal : std::uint8_t
@@ -397,6 +541,46 @@ namespace ai
         std::uint8_t leg = 0;
         std::string name;
     };
+
+    // TBF #1032: the maps whose plan has carried a swim-flagged row since the process started. A `.tb plan reload` that drops the
+    // last flag must not switch the swim mode off under a run that still follows its old (retained) wet route, so the mark is never
+    // cleared before a restart. Published whole by DungeonPlanTable::PublishSwimMaps for an accepted table (the startup load, a
+    // committed reload) on the world thread; the map threads (the breath watch, the movement checks) read the snapshot through an
+    // atomic handle and never the plan table itself, so a reload cannot race them.
+    struct SwimPlanMaps
+    {
+        std::vector<std::uint32_t> ids;   // sorted, unique
+    };
+    inline std::shared_ptr<const SwimPlanMaps>& SwimPlanMapsHandle()
+    {
+        static std::shared_ptr<const SwimPlanMaps> handle = std::make_shared<const SwimPlanMaps>();
+        return handle;
+    }
+    inline std::shared_ptr<const SwimPlanMaps> PublishedSwimPlanMaps()
+    {
+        return std::atomic_load_explicit(&SwimPlanMapsHandle(), std::memory_order_acquire);
+    }
+    inline bool SwimPlanMapNoted(std::uint32_t map)
+    {
+        std::shared_ptr<const SwimPlanMaps> const maps = PublishedSwimPlanMaps();
+        return std::binary_search(maps->ids.begin(), maps->ids.end(), map);
+    }
+    inline void NoteSwimPlanMap(std::uint32_t map)
+    {
+        if (SwimPlanMapNoted(map))
+            return;
+        std::shared_ptr<const SwimPlanMaps> const current = PublishedSwimPlanMaps();
+        std::shared_ptr<SwimPlanMaps> next = std::make_shared<SwimPlanMaps>(*current);
+        next->ids.insert(std::lower_bound(next->ids.begin(), next->ids.end(), map), map);
+        std::atomic_store_explicit(&SwimPlanMapsHandle(), std::shared_ptr<const SwimPlanMaps>(std::move(next)),
+            std::memory_order_release);
+    }
+    // The map threads' swim mode (ai::DungeonRunSwimOn): the knob, or a map an accepted plan table marked. It never reads a
+    // plan table, so a reload on the world thread cannot race a breath or movement check.
+    inline bool PublishedSwimModeOn(bool knob, std::uint32_t map)
+    {
+        return knob || SwimPlanMapNoted(map);
+    }
 
     struct DungeonPlan
     {
@@ -597,16 +781,18 @@ namespace ai
         UnknownPlan,
         UnknownKind,
         Duplicate,
-        MissingEntry,     // pull without entries; boss/loot/open/use_item/wait_object/ritual/gossip/use_on without entry;
-                          // use_on without item; open_proof without proof entries;
+        MissingEntry,     // pull without entries; boss/loot/open/use_item/wait_object/ritual/gossip/use_on/quest without entry;
+                          // use_on without item; open_proof without proof entries; quest without a quest id;
                           // hold done by object without entry, by its units without entries
         BadRadius,        // negative, over kPlanMaxRadius (over kPlanMaxProofRadius on an open_proof), or a wait_clear without one
         BadTimeout,       // over kPlanMaxTimeoutS (a hold: kPlanMaxHoldTimeoutS); any timeout_s on an open_proof (the proof wait is kOpenProofWaitMs)
         BadParam,         // wait_object state other than 0-2; hold with both done flags, an encounter
                           // flag without the data flag or a state above 4, an object state above 2;
-                          // the exact flag on a step that is not a move; gossip with an option
+                          // the exact flag on a kind other than move or rest; gossip with an option
                           // outside 1-15, a flag but 512/4096/2/4, or a door on another kind; use_on with a flag
-                          // but 2/4 or a param; a stand_pull pull with param above kPlanMaxStandPullClear;
+                          // but 2/4 or a param; quest with a repeat outside 1-10, a flag but 2/4, a vendor without its
+                          // item and count (or the reverse), an object state above 2 or without a door, or vendor and
+                          // object columns on another kind; a stand_pull pull with param above kPlanMaxStandPullClear;
                           // a boss with both the old skip flag and the never-skip flag;
                           // the data-at-least flag on a row that is not a data hold, or on an encounter hold;
                           // the never-skip flag on a kind other than boss;
@@ -616,6 +802,7 @@ namespace ai
                           // 2048/2/4, or 2048 on any row that is not open_proof
         BadPoint,         // not a finite point; a use_on or an open_proof without a point (0,0,0)
         BadEntries,       // `entries` is not a comma list of non-zero creature entries; an open_proof names exactly one
+        BadOverride,      // a per-row pull override outside its range or on a row that does not allow it; a bad lua hook name or a hook on a non-lua row
     };
 
     inline const char* PlanStepRefusalName(PlanStepRefusal refusal)
@@ -633,23 +820,72 @@ namespace ai
             case PlanStepRefusal::BadParam: return "BadParam";
             case PlanStepRefusal::BadPoint: return "BadPoint";
             case PlanStepRefusal::BadEntries: return "BadEntries";
+            case PlanStepRefusal::BadOverride: return "BadOverride";
         }
         return "unknown";
     }
 
     // Fills the defaults of a step and checks it. The step is changed only when
-    // it is accepted.
-    inline PlanStepRefusal NormalizePlanStep(PlanStep& step)
+    // it is accepted. `detail`, when given, names the refused override column (or the hook rule) in words.
+    inline PlanStepRefusal NormalizePlanStep(PlanStep& step, std::string* detail = nullptr)
     {
         if (step.kind == PlanStepKind::None)
             return PlanStepRefusal::UnknownKind;
+        {
+            auto bad = [detail](char const* why)
+            {
+                if (detail)
+                    *detail = why;
+                return PlanStepRefusal::BadOverride;
+            };
+            bool const standPull = (step.flags & kPlanFlagStandPull) != 0;
+            bool const pullOrBoss = step.kind == PlanStepKind::Pull || step.kind == PlanStepKind::Boss;
+            if (step.standLeashYd && (!std::isfinite(*step.standLeashYd) || *step.standLeashYd < 2.0f ||
+                                         *step.standLeashYd > 30.0f || !standPull))
+                return bad("stand_leash_yd");
+            if (step.stepOffYd && (!std::isfinite(*step.stepOffYd) || *step.stepOffYd < 2.0f || *step.stepOffYd > 50.0f ||
+                                       !standPull))
+                return bad("step_off_yd");
+            if (step.patrolWaitS && (*step.patrolWaitS > 3600 || step.kind != PlanStepKind::Pull))
+                return bad("patrol_wait_s");
+            if (step.patrolClearYd && (!std::isfinite(*step.patrolClearYd) || *step.patrolClearYd < 0.0f ||
+                                          *step.patrolClearYd > static_cast<float>(kPlanMaxStandPullClear) || !standPull))
+                return bad("patrol_clear_yd");
+            if (step.pullNoHealer && (*step.pullNoHealer > 1 || !pullOrBoss))
+                return bad("pull_no_healer");
+            if (step.restHpPct && (*step.restHpPct < 1 || *step.restHpPct > 100 || !pullOrBoss))
+                return bad("rest_hp_pct");
+            if (step.restManaPct && (*step.restManaPct < 1 || *step.restManaPct > 100 || !pullOrBoss))
+                return bad("rest_mana_pct");
+            if (step.kind == PlanStepKind::Lua)
+            {
+                bool validHook = !step.hook.empty() && step.hook.size() <= 48;
+                for (char const c : step.hook)
+                    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'))
+                        validHook = false;
+                if (!validHook)
+                    return bad("hook");
+            }
+            else if (!step.hook.empty())
+                return bad("hook needs kind lua");
+        }
         if (!std::isfinite(step.x) || !std::isfinite(step.y) || !std::isfinite(step.z) || !std::isfinite(step.radius))
             return PlanStepRefusal::BadPoint;
+        if (!step.ledge.empty())
+        {
+            float ax = 0.0f, ay = 0.0f, bx = 0.0f, by = 0.0f;
+            if (!ParsePlanLedgeText(step.ledge, ax, ay, bx, by))
+                return PlanStepRefusal::BadParam;
+        }
         if (step.radius < 0.0f || step.radius > kPlanMaxRadius)
             return PlanStepRefusal::BadRadius;
+        if ((step.flags & kPlanFlagStealthBait) &&
+            (step.kind != PlanStepKind::Pull || !(step.flags & kPlanFlagStandPull) ||
+             step.timeoutS < kPlanDefaultTimeoutS || step.timeoutS > kPlanMaxTimeoutS))
+            return PlanStepRefusal::BadParam;
         if (step.timeoutS > (step.kind == PlanStepKind::Hold ? kPlanMaxHoldTimeoutS : kPlanMaxTimeoutS))
             return PlanStepRefusal::BadTimeout;
-        if ((step.flags & kPlanFlagExact) && step.kind != PlanStepKind::Move)
+        if ((step.flags & kPlanFlagExact) && step.kind != PlanStepKind::Move && step.kind != PlanStepKind::Rest)
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagGoneIsDone) && step.kind != PlanStepKind::Loot && step.kind != PlanStepKind::Open &&
             step.kind != PlanStepKind::WaitObject)
@@ -659,7 +895,7 @@ namespace ai
         if ((step.flags & kPlanFlagNoDefer) && step.kind != PlanStepKind::Pull)
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagSkipUnreachable) && step.kind != PlanStepKind::Boss &&
-            step.kind != PlanStepKind::Gossip)
+            step.kind != PlanStepKind::Gossip && step.kind != PlanStepKind::Lua)
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagWaitForNpc) && step.kind != PlanStepKind::Gossip)
             return PlanStepRefusal::BadParam;
@@ -668,7 +904,20 @@ namespace ai
         // The wait pauses when its timeout runs out, before a door row's own skip could end the step: the two do not combine.
         if ((step.flags & kPlanFlagWaitForNpc) && (step.flags & kPlanFlagSkipUnreachable))
             return PlanStepRefusal::BadParam;
-        if (step.door && step.kind != PlanStepKind::Gossip)
+        if (step.door && step.kind != PlanStepKind::Gossip && step.kind != PlanStepKind::Quest &&
+            step.kind != PlanStepKind::Boss)
+            return PlanStepRefusal::BadParam;
+        // The quest step's own columns are not read by any other kind.
+        if (step.kind != PlanStepKind::Quest &&
+            (step.vendor || step.vendorItem || step.vendorCount || step.objectState))
+            return PlanStepRefusal::BadParam;
+        if ((step.flags & (kPlanFlagLandingOnly | kPlanFlagPartyBring)) &&
+            (step.kind != PlanStepKind::Portal || step.entry ||
+             (step.flags != kPlanFlagLandingOnly && step.flags != kPlanFlagPartyBring)))
+            return PlanStepRefusal::BadParam;
+        if ((step.flags & kPlanFlagDoneAttackable) &&
+            (step.kind != PlanStepKind::Hold || step.flags != kPlanFlagDoneAttackable || !step.entry || step.item ||
+             std::find(step.entries.begin(), step.entries.end(), step.entry) != step.entries.end()))
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagNoSkip) && step.kind != PlanStepKind::Boss)
             return PlanStepRefusal::BadParam;
@@ -681,12 +930,24 @@ namespace ai
         if ((step.flags & kPlanFlagStandPullNoWalk) &&
             (step.kind != PlanStepKind::Pull || !(step.flags & kPlanFlagStandPull)))
             return PlanStepRefusal::BadParam;
+        if ((step.flags & kPlanFlagStandPullFightBack) &&
+            (step.kind != PlanStepKind::Pull || !(step.flags & kPlanFlagStandPull)))
+            return PlanStepRefusal::BadParam;
+        if ((step.flags & kPlanFlagStandPullPathParam) &&
+            (step.kind != PlanStepKind::Pull || !(step.flags & kPlanFlagStandPull)))
+            return PlanStepRefusal::BadParam;
+        if ((step.flags & kPlanFlagStandPullBody) &&
+            (step.kind != PlanStepKind::Pull || !(step.flags & kPlanFlagStandPull) ||
+             !(step.flags & kPlanFlagStandPullNoWalk) || !(step.flags & kPlanFlagStandPullFightBack)))
+            return PlanStepRefusal::BadParam;
         // A pull row's `item` is the estimate's bodies ceiling (max_bodies), not a use_item item.
         if (step.kind == PlanStepKind::Pull && step.item > kPlanMaxPullBodies)
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagResetToGossip) && step.kind != PlanStepKind::Hold)
             return PlanStepRefusal::BadParam;
-        if ((step.flags & kPlanFlagDeadGossipOk) && step.kind != PlanStepKind::Hold)
+        // Bit 32768 is kPlanFlagDeadGossipOk on a hold and kPlanFlagKillOrder on a pull or boss row.
+        if ((step.flags & kPlanFlagDeadGossipOk) && step.kind != PlanStepKind::Hold && step.kind != PlanStepKind::Pull &&
+            step.kind != PlanStepKind::Boss)
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagEscortNpc) && step.kind != PlanStepKind::Hold)
             return PlanStepRefusal::BadParam;
@@ -702,36 +963,48 @@ namespace ai
             return PlanStepRefusal::BadParam;
         if (step.exactLaunch && step.kind != PlanStepKind::MoveDirect)
             return PlanStepRefusal::BadParam;
-        if (step.openProof && step.kind != PlanStepKind::Open)
+        if (step.openProof && step.kind != PlanStepKind::Open && step.kind != PlanStepKind::UseItem)
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagProofCreature) && !step.openProof)
             return PlanStepRefusal::BadParam;
-        if ((step.flags & kPlanFlagRestFull) && step.kind != PlanStepKind::Rest)
-            return PlanStepRefusal::BadParam;
+        if ((step.flags & kPlanFlagRestFull) && step.kind != PlanStepKind::Rest && step.kind != PlanStepKind::Pull)
+            return PlanStepRefusal::BadParam; // the same bit on a pull is kPlanFlagPullShotStop
         if ((step.flags & kPlanFlagDoneDataAtLeast) &&
             (step.kind != PlanStepKind::Hold || !(step.flags & kPlanFlagDoneData) || (step.flags & kPlanFlagEncounter)))
             return PlanStepRefusal::BadParam;
-        if (step.kind == PlanStepKind::Rest && (step.flags & ~kPlanFlagRestFull) != 0)
+        if (step.kind == PlanStepKind::Rest && (step.flags & ~(kPlanFlagRestFull | kPlanFlagExact)) != 0)
             return PlanStepRefusal::BadParam;
         switch (step.kind)
         {
+            case PlanStepKind::Portal:
+                if (!step.entry && !(step.flags & (kPlanFlagLandingOnly | kPlanFlagPartyBring)))
+                    return PlanStepRefusal::MissingEntry;
+                if (step.radius <= 0 || step.radius > kPlanMaxProofRadius)
+                    return PlanStepRefusal::BadRadius;
+                if (step.x == 0 && step.y == 0 && step.z == 0)
+                    return PlanStepRefusal::BadPoint;
+                if (!step.entries.empty() || (step.flags & ~(kPlanFlagLandingOnly | kPlanFlagPartyBring)) || step.param || step.item || step.timeoutS)
+                    return PlanStepRefusal::BadParam;
+                break;
             case PlanStepKind::Pull:
                 if (step.entries.empty())
                     return PlanStepRefusal::MissingEntry;
                 break;
             case PlanStepKind::Boss:
             case PlanStepKind::Loot:
-            case PlanStepKind::UseItem:
             case PlanStepKind::Ritual:
                 if (step.entry == 0)
                     return PlanStepRefusal::MissingEntry;
                 break;
+            case PlanStepKind::UseItem:
             case PlanStepKind::Open:
                 if (step.entry == 0)
                     return PlanStepRefusal::MissingEntry;
                 if (step.openProof)
                 {
-                    if (step.entries.empty())
+                    if (step.kind == PlanStepKind::UseItem && (step.item || !(step.flags & kPlanFlagProofCreature)))
+                        return PlanStepRefusal::BadParam;
+                    if (step.entries.empty() || !step.entries.front())
                         return PlanStepRefusal::MissingEntry;
                     if (step.entries.size() != 1)
                         return PlanStepRefusal::BadEntries;
@@ -756,6 +1029,22 @@ namespace ai
                     (step.flags & ~(kPlanFlagDeadNpcIsDone | kPlanFlagSkipUnreachable | kPlanFlagWaitForNpc | kPlanFlagAlliance | kPlanFlagHorde)) != 0)
                     return PlanStepRefusal::BadParam;
                 break;
+            case PlanStepKind::Quest:
+                // The NPC and the quest id, the repeat count, and a vendor whose three columns stand together. Only the
+                // team flags are read: any other set flag is refused, not ignored.
+                if (step.entry == 0 || step.item == 0)
+                    return PlanStepRefusal::MissingEntry;
+                if (step.param < 1 || step.param > kPlanMaxQuestRepeat)
+                    return PlanStepRefusal::BadParam;
+                if ((step.flags & ~(kPlanFlagAlliance | kPlanFlagHorde)) != 0)
+                    return PlanStepRefusal::BadParam;
+                if ((step.vendor == 0) != (step.vendorItem == 0) || (step.vendorItem == 0) != (step.vendorCount == 0))
+                    return PlanStepRefusal::BadParam;
+                if (step.vendor && step.vendorCount == 0)
+                    return PlanStepRefusal::BadParam;
+                if (step.objectState > 2 || (!step.door && step.objectState != 0))
+                    return PlanStepRefusal::BadParam;
+                break;
             case PlanStepKind::UseOn:
                 // The object and the item used on it; the point names the object (the commander's entry:<id>@x,y,z).
                 // Only the team flags are read: any other set flag or a param is refused, not ignored.
@@ -764,6 +1053,28 @@ namespace ai
                 if (step.x == 0.0f && step.y == 0.0f && step.z == 0.0f)
                     return PlanStepRefusal::BadPoint;
                 if ((step.flags & ~(kPlanFlagAlliance | kPlanFlagHorde)) != 0 || step.param != 0)
+                    return PlanStepRefusal::BadParam;
+                break;
+            case PlanStepKind::Lua:
+                // A named Tortulua hook with no point: the plan walks before it. `param` is the settle wait after the
+                // hook fires; only the team flags and skip-unreachable are read, and no entries are allowed.
+                if (step.x != 0.0f || step.y != 0.0f || step.z != 0.0f)
+                    return PlanStepRefusal::BadPoint;
+                if (step.param > 60)
+                    return PlanStepRefusal::BadParam;
+                if ((step.flags & ~(kPlanFlagAlliance | kPlanFlagHorde | kPlanFlagSkipUnreachable)) != 0)
+                    return PlanStepRefusal::BadParam;
+                if (!step.entries.empty())
+                    return PlanStepRefusal::BadEntries;
+                break;
+            case PlanStepKind::Sneak:
+                // The item everybody uses and the creatures the row is about; the end point is the row's x y z (the line starts at the
+                // row before). Only the team flags are read: any other flag, a param or an entry is refused, not ignored.
+                if (step.item == 0 || step.entries.empty())
+                    return PlanStepRefusal::MissingEntry;
+                if (step.x == 0.0f && step.y == 0.0f && step.z == 0.0f)
+                    return PlanStepRefusal::BadPoint;
+                if (step.entry != 0 || step.param != 0 || (step.flags & ~(kPlanFlagAlliance | kPlanFlagHorde)) != 0)
                     return PlanStepRefusal::BadParam;
                 break;
             case PlanStepKind::WaitObject:
@@ -922,14 +1233,14 @@ namespace ai
             return true;
         }
 
-        PlanStepRefusal AddStep(const std::string& planName, PlanStep step)
+        PlanStepRefusal AddStep(const std::string& planName, PlanStep step, std::string* detail = nullptr)
         {
             if (Sealed())
                 return PlanStepRefusal::Sealed;
             auto it = plans_.find(planName);
             if (it == plans_.end())
                 return PlanStepRefusal::UnknownPlan;
-            PlanStepRefusal refusal = NormalizePlanStep(step);
+            PlanStepRefusal refusal = NormalizePlanStep(step, detail);
             if (refusal != PlanStepRefusal::None)
                 return refusal;
             // (plan, leg, seq) is the table's primary key; a set keeps the check O(1).
@@ -962,17 +1273,19 @@ namespace ai
             return marked;
         }
 
-         // Loading only (the loader reads needs after steps): one ai_dungeon_leg_need row.
-        // At most one row per (plan, leg, item); Door rows carry the key door
-        // (pick at most 300, object required), other modes carry neither.
-        PlanNeedRefusal AddLegNeed(const std::string& planName, PlanLegNeed need)
-        {
+         // Loading only (the loader reads needs after steps): one ai_dungeon_leg_need row. A Door row's `how` may
+         // carry a " | doors: <object>[, <object>...]" list of further doors of the same leg and key/skill: it is
+         // stripped from `how` and each door becomes its own PlanLegNeed row. At most one row per (plan, leg, item,
+         // object); Door rows carry the key door (pick at most 300, object required), other modes carry neither.
+         // Item 0 is accepted only for a hand door (a Door row with pick 0 too).
+         PlanNeedRefusal AddLegNeed(const std::string& planName, PlanLegNeed need)
+         {
             if (Sealed())
                 return PlanNeedRefusal::Sealed;
             auto it = plans_.find(planName);
             if (it == plans_.end())
                 return PlanNeedRefusal::UnknownPlan;
-            if (need.item == 0)
+            if (need.item == 0 && !PlanNeedIsHandDoor(need))
                 return PlanNeedRefusal::MissingItem;
             if (need.mode != LegNeedMode::Optional && need.mode != LegNeedMode::Door &&
                 need.mode != LegNeedMode::Blocking)
@@ -982,21 +1295,65 @@ namespace ai
             if ((need.object > 0 && need.mode != LegNeedMode::Door) ||
                 (need.mode == LegNeedMode::Door && need.object == 0))
                 return PlanNeedRefusal::BadObject;
-            bool legSeen = false;
-            for (const PlanStep& step : it->second.steps)
-                if (step.leg == need.leg)
+            std::vector<std::uint32_t> objects{need.object};
+            std::string const marker = kPlanLegNeedDoorList;
+            if (std::size_t const at = need.how.find(marker); at != std::string::npos)
+            {
+                if (need.mode != LegNeedMode::Door)
+                    return PlanNeedRefusal::BadObject;
+                std::string const list = need.how.substr(at + marker.size());
+                need.how.resize(at);
+                std::size_t pos = 0;
+                bool any = false;
+                while (pos <= list.size())
                 {
-                    legSeen = true;
-                    break;
+                    std::size_t const comma = list.find(',', pos);
+                    std::string item = list.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
+                    std::size_t const b = item.find_first_not_of(" \t");
+                    std::size_t const e = item.find_last_not_of(" \t");
+                    if (b == std::string::npos)
+                        return PlanNeedRefusal::BadObject;
+                    item = item.substr(b, e - b + 1);
+                    std::uint64_t value = 0;
+                    for (char c : item)
+                    {
+                        if (c < '0' || c > '9' || value > 0xFFFFFFFFull / 10)
+                            return PlanNeedRefusal::BadObject;
+                        value = value * 10 + std::uint64_t(c - '0');
+                        if (value > 0xFFFFFFFFull)
+                            return PlanNeedRefusal::BadObject;
+                    }
+                    if (!value)
+                        return PlanNeedRefusal::BadObject;
+                    objects.push_back(static_cast<std::uint32_t>(value));
+                    any = true;
+                    if (comma == std::string::npos)
+                        break;
+                    pos = comma + 1;
                 }
+                if (!any)
+                    return PlanNeedRefusal::BadObject;
+            }
+            bool const legSeen = std::any_of(it->second.steps.begin(), it->second.steps.end(),
+                [&need](const PlanStep& step) { return step.leg == need.leg; });
             if (!legSeen)
                 return PlanNeedRefusal::NoSuchLeg;
-            for (const PlanLegNeed& have : it->second.needs)
-                if (have.leg == need.leg && have.item == need.item)
+            for (std::size_t i = 0; i < objects.size(); ++i)
+            {
+                if (std::find(objects.begin(), objects.begin() + i, objects[i]) != objects.begin() + i)
                     return PlanNeedRefusal::Duplicate;
-            it->second.needs.push_back(std::move(need));
+                for (const PlanLegNeed& have : it->second.needs)
+                    if (have.leg == need.leg && have.item == need.item && have.object == objects[i])
+                        return PlanNeedRefusal::Duplicate;
+            }
+            for (std::uint32_t object : objects)
+            {
+                PlanLegNeed row = need;
+                row.object = object;
+                it->second.needs.push_back(std::move(row));
+            }
             return PlanNeedRefusal::None;
-        }
+         }
 
         // Loading only (before the seal; `tactics` sealed): each boss step gets the subjects of the tactic rows keyed on
         // (the plan's map, the step's boss entry or one of its entries), once each (PlanStep::tacticEntries). Returns the
@@ -1052,14 +1409,22 @@ namespace ai
                 MarkGatedBosses(steps);
                 std::sort(entry.second.legs.begin(), entry.second.legs.end(),
                     [](const PlanLeg& a, const PlanLeg& b) { return a.leg < b.leg; });
-                std::sort(entry.second.needs.begin(), entry.second.needs.end(),
+                // Stable: several Door rows of one leg and key keep the row's door-list order.
+                std::stable_sort(entry.second.needs.begin(), entry.second.needs.end(),
                     [](const PlanLegNeed& a, const PlanLegNeed& b)
                     {
                         return a.leg != b.leg ? a.leg < b.leg : a.item < b.item;
                     });
                 for (const PlanStep& step : steps)
                     if (step.kind == PlanStepKind::Boss && step.entry)
-                        bossEntries_.insert(BossKey(entry.second.map, step.entry));
+                        bossEntries_[BossKey(entry.second.map, step.entry)] |= (step.flags & kPlanFlagKillOrder) != 0;
+                // TBF #1032: a map whose plan flags a row as deep water (kPlanFlagSwimOk) is a map the swim mode serves.
+                for (const PlanStep& step : steps)
+                    if ((step.flags & kPlanFlagSwimOk) != 0)
+                    {
+                        swimMaps_.insert(entry.second.map);
+                        break;
+                    }
             }
             // Steps were sorted in place: a plan hash cached before the seal (unsorted) must not be served after it.
             DungeonPlanTableGeneration().fetch_add(1, std::memory_order_acq_rel);
@@ -1132,6 +1497,26 @@ namespace ai
             return false;
         }
 
+        // TBF #1032: whether a plan on `map` carries a row with the deep-water flag (kPlanFlagSwimOk). False before the seal.
+        // The swim mode (DungeonRun::SwimModeOn) is on for such a map whatever AiPlayerbot.DungeonRunSwim says: a flagged
+        // row must never meet the dry liquid rule, and the breath watch that keeps the party alive in that water is part
+        // of the same mode.
+        bool MapHasSwimRows(std::uint32_t map) const
+        {
+            return Sealed() && swimMaps_.count(map) != 0;
+        }
+
+        // Called only for a table the world accepted (the startup load, a reload that committed), on the world thread: publishes
+        // its swim maps for good (NoteSwimPlanMap: a new immutable snapshot carrying the earlier marks). A candidate table a
+        // reload then refuses never marks a map.
+        void PublishSwimMaps() const
+        {
+            if (!Sealed())
+                return;
+            for (std::uint32_t map : swimMaps_)
+                NoteSwimPlanMap(map);
+        }
+
         // The names of the plans on one map, sorted. Empty before the seal.
         std::vector<std::string> PlansOnMap(std::uint32_t map) const
         {
@@ -1153,7 +1538,7 @@ namespace ai
         {
             if (Sealed() || map == 0 || entry == 0)
                 return false;
-            return bossEntries_.insert(BossKey(map, entry)).second;
+            return bossEntries_.emplace(BossKey(map, entry), false).second;
         }
 
         // The (map, entry) keys of the bosses: the rows plus, after the seal,
@@ -1162,12 +1547,26 @@ namespace ai
 
         // Whether a creature of `entry` on `map` is a boss: an `ai_dungeon_boss`
         // row, or the boss of a plan's boss step (its `entry`, not the adds of
-        // its `entries`). The steps join at the seal; false before it.
-        bool IsBossEntry(std::uint32_t map, std::uint32_t entry) const
+        // its `entries`). The optional filter requires a boss step with the kill order flag.
+        bool IsBossEntry(std::uint32_t map, std::uint32_t entry, bool requiresKillOrder = false) const
         {
             if (!Sealed() || !entry)
                 return false;
-            return bossEntries_.count(BossKey(map, entry)) != 0;
+            auto const boss = bossEntries_.find(BossKey(map, entry));
+            return boss != bossEntries_.end() && (!requiresKillOrder || boss->second);
+        }
+
+        // The boss entries of one map (the same set IsBossEntry answers from), sorted. Empty before the seal.
+        std::vector<std::uint32_t> BossEntriesOf(std::uint32_t map) const
+        {
+            std::vector<std::uint32_t> out;
+            if (!Sealed())
+                return out;
+            for (auto const& boss : bossEntries_)
+                if (static_cast<std::uint32_t>(boss.first >> 32) == map)
+                    out.push_back(static_cast<std::uint32_t>(boss.first & 0xFFFFFFFFu));
+            std::sort(out.begin(), out.end());
+            return out;
         }
 
     private:
@@ -1176,12 +1575,24 @@ namespace ai
             return (static_cast<std::uint64_t>(map) << 32) | entry;
         }
 
-        std::unordered_set<std::uint64_t> bossEntries_;
+        std::unordered_map<std::uint64_t, bool> bossEntries_;
+        std::unordered_set<std::uint32_t> swimMaps_;   // maps with a swim-flagged row, set by the seal
         std::unordered_map<std::string, DungeonPlan> plans_;
         std::unordered_map<std::string, std::unordered_set<std::uint32_t>> stepKeys_;
         std::size_t steps_ = 0;
         std::atomic<bool> sealed_{false};
     };
+
+    // The swim mode of a map (TBF #1032): AiPlayerbot.DungeonRunSwim, or a map whose plan flags a row as deep water (this table's,
+    // or one an earlier accepted table had: SwimPlanMapNoted). Blackfathom Deeps' live run of 12-07 ran with the key at its
+    // default 0: its flagged move at step 17 met the dry liquid rule ("crosses or ends in liquid") and the breath watch of the mode
+    // was off, so a rogue drowned on each resume. A flagged row therefore turns the whole mode on for its map (move, legs, route
+    // lowering, breath watch, revive rescue); a map with no flagged row follows the key alone, so the key off stays a no-op there.
+    // The table form is for the loader and the tests; the map threads call PublishedSwimModeOn (no table read).
+    inline bool SwimModeOn(bool knob, std::uint32_t map, const DungeonPlanTable& table)
+    {
+        return knob || SwimPlanMapNoted(map) || table.MapHasSwimRows(map);
+    }
 
     // Distance in 3D.
     inline float PlanDistance(float ax, float ay, float az, float bx, float by, float bz)
@@ -1229,10 +1640,13 @@ namespace ai
     }
 
     // Whether a unit of `entry` standing at x,y,z belongs to any pull, boss or hold step of the plan other than step
-    // index `self`, earlier or later (the pack-cleared gate leaves a residue unit where another step fights it).
+    // index `self`, earlier or later (the pack-cleared gate leaves a residue unit where another step fights it). A
+    // point the current step itself owns is its own: own-row ownership wins over another step that covers it too.
     inline bool OwnedByOtherStep(const DungeonPlan& plan, std::size_t self, std::uint32_t entry,
         float x, float y, float z, std::uint32_t team = 0)
     {
+        if (self < plan.steps.size() && StepOwnsUnit(plan.steps[self], entry, x, y, z))
+            return false;
         for (std::size_t i = 0; i < plan.steps.size(); ++i)
         {
             if (i == self)
@@ -1245,11 +1659,11 @@ namespace ai
         }
         return false;
     }
-    // Whether any gossip step of the plan names `entry` (r36 shadowfang_keep
+    // Whether any gossip or quest step of the plan names `entry` (r36 shadowfang_keep
     // slotI: the walk back replayed step 1 and pulled Deathstalker Adamant
     // 3849, the friendly prisoner whose gossip opens the courtyard door; he
     // died and step 130's gossip could not be done, respawn 4 h 36 min). Only
-    // gossip steps: their entry is a creature entry, while open/use_on name a
+    // gossip and quest steps: their entry is a creature entry (a quest's vendor too), while open/use_on name a
     // game object, use_item an item and ritual encounter data (other id
     // namespaces: a hostile creature sharing such a number must still be
     // pulled). The run leader never pulls such a unit as a hop unit: it is
@@ -1258,6 +1672,12 @@ namespace ai
     {
         for (const PlanStep& step : plan.steps)
         {
+            if (step.kind == PlanStepKind::Quest)
+            {
+                if (step.entry == entry || step.vendor == entry)
+                    return true;
+                continue;
+            }
             if (step.kind != PlanStepKind::Gossip)
                 continue;
             if (step.entry == entry)
@@ -1275,6 +1695,11 @@ namespace ai
         const PlanStep* last = nullptr;
         for (const PlanStep& step : plan.steps)
         {
+            if (step.kind == PlanStepKind::Sneak)
+            {
+                last = &step; // #1265: a sneak row's line is long by design (the party passes a room unseen); the move after it counts from its end
+                continue;
+            }
             if (step.kind != PlanStepKind::Move && step.kind != PlanStepKind::MoveDirect)
                 continue;
             if (last && PlanDistance(last->x, last->y, last->z, step.x, step.y, step.z) > maxYd)

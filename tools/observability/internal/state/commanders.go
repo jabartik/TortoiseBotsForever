@@ -25,6 +25,7 @@ const (
 	maxCommanderParts    = 20 // a part per binding at most: a binding is never split across parts
 	maxCommanderBots     = 40
 	maxCommanderMobs     = 24
+	maxCommanderOwned    = 24
 	maxCommanderOrders   = 16
 	maxCommanderObjects  = 24
 	maxCommanderSteps    = 24
@@ -106,6 +107,10 @@ type commandersState struct {
 	trails  map[string]map[uint32]*BotTrail // commander -> bot guid -> trail
 	tracks  map[string]*commanderTrack      // commander -> fight track (the replay and aggro lanes)
 	posTs   map[string]int64                // commander -> ts_ms of the last accepted COMMANDER_POS
+	paths   map[uint32]botPath              // bot guid -> its newest BOT_PATHS record
+	// the server session those records are of
+	pathSession uint64
+	pathOffSeq  uint64
 
 	// A cycle split into parts (more than 8 bindings or 64 bots) is held here until every part is in; see
 	// applyPendingPartialLocked for what an incomplete set becomes.
@@ -157,6 +162,10 @@ func (s *Store) ApplyCommanders(p *model.CommandersPayload) bool {
 		// refused above, whatever its list would have said.
 		st.session, st.seq, st.ts = p.Session, 0, 0
 		st.pending, st.carried = nil, nil
+	}
+	// Any part can withdraw paths even when the full roster's other parts were lost.
+	if p.PathsOff && p.Session >= st.pathSession {
+		st.stopBotPathsLocked(p.Session, p.Seq)
 	}
 	if p.Parts <= 1 {
 		// A whole list of the standing cycle or of an older one is a duplicate or a delayed report, not a newer view:
@@ -227,6 +236,9 @@ func (st *commandersState) applyListLocked(list []model.CommanderBinding, p *mod
 		if len(b.Mobs) > maxCommanderMobs {
 			b.Mobs = b.Mobs[:maxCommanderMobs]
 		}
+		if len(b.Owned) > maxCommanderOwned {
+			b.Owned = b.Owned[:maxCommanderOwned]
+		}
 		// The module sends the time left of a cast; the API and the fight track give the moment it ends, so a replayed frame
 		// needs no arithmetic of its own. The report's ts is milliseconds when the module sends TSMs and whole seconds otherwise.
 		tsMs := p.TSMs
@@ -235,6 +247,19 @@ func (st *commandersState) applyListLocked(list []model.CommanderBinding, p *mod
 		}
 		if tsMs > 0 {
 			casting := false
+			for i := range b.Bots {
+				casting = casting || b.Bots[i].CastLeftMS > 0
+			}
+			if casting {
+				bots := append([]model.CommanderBot(nil), b.Bots...) // a copy: the payload's own rows are not changed
+				for j := range bots {
+					if bots[j].CastLeftMS > 0 {
+						bots[j].CastEndMS = tsMs + int64(bots[j].CastLeftMS)
+					}
+				}
+				b.Bots = bots
+			}
+			casting = false
 			for i := range b.Mobs {
 				casting = casting || b.Mobs[i].CastLeftMS > 0
 			}

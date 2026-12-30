@@ -12,6 +12,7 @@
 
 using ai::EarthShockExecuteHealthPercent;
 using ai::EarthShockExecuteShouldFire;
+using ai::EarthShockManaAllows;
 
 int main()
 {
@@ -42,6 +43,20 @@ int main()
     CHECK(EarthShockExecuteShouldFire(100.0f, 1000.0f, false) == false);
     CHECK(EarthShockExecuteShouldFire(100.0f, 1000.0f, true) == true);
     std::cout << "  [PASS] boundaries, zero-max-health, and dead targets safe\n";
+
+    // Rotation reserve: after the Earth Shock one Flame Shock is still paid
+    // (costs 242 and 220, a level 60 enhancement bar of 3595); a kick always.
+    CHECK(EarthShockManaAllows(3595, 242, 220));
+    CHECK(EarthShockManaAllows(1078, 242, 220));   // 30%: held back by the old 40% floor
+    CHECK(EarthShockManaAllows(462, 242, 220));
+    CHECK(!EarthShockManaAllows(461, 242, 220));
+    CHECK(!EarthShockManaAllows(359, 242, 220));   // 10%
+    CHECK(EarthShockManaAllows(0, 242, 220, true));
+    CHECK(EarthShockManaAllows(461, 242, 220, true));
+    // Flame Shock not learned yet: only the Earth Shock itself has to be paid.
+    CHECK(EarthShockManaAllows(242, 242, 0));
+    CHECK(!EarthShockManaAllows(241, 242, 0));
+    std::cout << "  [PASS] earth shock leaves the mana for one flame shock, interrupt exempt\n";
 
     std::cout << "All shaman earth-shock execute policy checks PASSED!\n";
     return 0;

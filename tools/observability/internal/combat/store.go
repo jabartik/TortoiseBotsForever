@@ -8,15 +8,23 @@
 package combat
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
 	"time"
 )
 
-// maxFightsPerCommander bounds memory: a raid night is a handful of fights,
-// and the daemon never pages this to disk.
-const maxFightsPerCommander = 50
+const (
+	maxRecentFightsPerCommander = 50
+	maxOlderBossesPerCommander  = 20
+	maxReplacedPerCommander     = 200
+)
+
+type replacedFights struct {
+	session uint64
+	ids     []string
+}
 
 // keptFight is one filed fight: provisional marks a filing made without the
 // fight's COMBAT_FIGHT (the replacement and expiry paths file the live row as
@@ -32,13 +40,15 @@ type keptFight struct {
 // the HTTP routes; Add from the UDP listener. One mutex: UDP ingestion never
 // blocks on a client.
 type Store struct {
-	mu      sync.Mutex
-	rules   []Rule
-	fights  map[string][]keptFight // commander -> newest first
-	seenIDs map[string]map[string]bool
-	live    map[string]*liveFight // commander -> the one open fight (live.go)
-	engaged EngagedFunc           // whether a live row is a real fight now (nil: every row is listed)
-	now     func() time.Time      // tests inject a clock; nil is time.Now
+	mu       sync.Mutex
+	rules    []Rule
+	fights   map[string][]keptFight // commander -> newest first
+	seenIDs  map[string]map[string]bool
+	replaced map[string]replacedFights
+	live     map[string]*liveFight // commander -> the one open fight (live.go)
+	last     map[string]LiveTotals // commander -> the totals of the fight that last left the live row (live_totals.go)
+	engaged  EngagedFunc           // whether a live row is a real fight now (nil: every row is listed)
+	now      func() time.Time      // tests inject a clock; nil is time.Now
 }
 
 // EngagedFunc tells whether a commander's group has a hostile unit engaged right now (Engaged over the module's
@@ -49,10 +59,12 @@ type EngagedFunc func(commander string) bool
 // summary reads 0 warnings).
 func NewStore(rules []Rule) *Store {
 	return &Store{
-		rules:   rules,
-		fights:  make(map[string][]keptFight),
-		seenIDs: make(map[string]map[string]bool),
-		live:    make(map[string]*liveFight),
+		rules:    rules,
+		fights:   make(map[string][]keptFight),
+		seenIDs:  make(map[string]map[string]bool),
+		replaced: make(map[string]replacedFights),
+		live:     make(map[string]*liveFight),
+		last:     make(map[string]LiveTotals),
 	}
 }
 
@@ -120,15 +132,9 @@ func (s *Store) AddSummary(session uint64, f Fight) (FightSummary, bool) {
 func (s *Store) AddFiled(session uint64, f Fight) (FightSummary, Fight, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.addLocked(session, f, false) {
+	stored, ok := s.addLocked(session, f, false)
+	if !ok {
 		return FightSummary{}, Fight{}, false
-	}
-	stored := keptFight{session: session, fight: f}
-	for _, k := range s.fights[f.Commander] {
-		if k.session == session && k.fight.ID == f.ID {
-			stored = k
-			break
-		}
 	}
 	return s.summaryLocked(f.Commander, stored), stored.fight, true
 }
@@ -137,42 +143,66 @@ func (s *Store) AddFiled(session uint64, f Fight) (FightSummary, Fight, bool) {
 // filing made without the fight's own COMBAT_FIGHT (the replacement and
 // expiry paths); a COMBAT_FIGHT arriving for a provisional (session, id)
 // replaces the stored entry and keeps its log instead of being dropped.
-func (s *Store) addLocked(session uint64, f Fight, provisional bool) bool {
+func (s *Store) addLocked(session uint64, f Fight, provisional bool) (keptFight, bool) {
 	seen := s.seenIDs[f.Commander]
 	if seen == nil {
 		seen = make(map[string]bool)
 		s.seenIDs[f.Commander] = seen
 	}
 	key := strconv.FormatUint(session, 10) + "\x00" + f.ID
-	if seen[key] && !provisional {
-		if s.replaceLocked(f.Commander, session, f) {
-			return true
+	if !provisional {
+		s.advanceReplacementSessionLocked(f.Commander, session)
+		if s.seenLocked(f.Commander, session, f.ID) {
+			return s.replaceLocked(f.Commander, session, f)
 		}
-		return false
 	}
 	seen[key] = true
 	if lf := s.live[f.Commander]; lf != nil && lf.session == session && lf.id == f.ID {
 		// The fight that closes the live row keeps its events: the debugger replays a finished fight from them, and the
 		// live row is gone from here on.
 		f.Log, f.LogDropped = lf.logForFile()
-		delete(s.live, f.Commander)
+		s.dropLiveLocked(f.Commander)
 	}
-	list := append([]keptFight{{session: session, fight: f, provisional: provisional}}, s.fights[f.Commander]...)
-	if len(list) > maxFightsPerCommander {
-		for _, dropped := range list[maxFightsPerCommander:] {
-			delete(seen, strconv.FormatUint(dropped.session, 10)+"\x00"+dropped.fight.ID)
+	stored := keptFight{session: session, fight: f, provisional: provisional}
+	s.fights[f.Commander] = append([]keptFight{stored}, s.fights[f.Commander]...)
+	s.trimLocked(f.Commander)
+	return stored, true
+}
+
+func (s *Store) advanceReplacementSessionLocked(commander string, session uint64) {
+	if session > s.replaced[commander].session {
+		s.replaced[commander] = replacedFights{session: session}
+	}
+}
+
+func (s *Store) replacedLocked(commander string, session uint64, id string) bool {
+	r := s.replaced[commander]
+	return r.session == session && slices.Contains(r.ids, id)
+}
+
+func (s *Store) trimLocked(commander string) {
+	list := s.fights[commander]
+	if len(list) <= maxRecentFightsPerCommander {
+		return
+	}
+	kept := list[:maxRecentFightsPerCommander]
+	for _, older := range list[maxRecentFightsPerCommander:] {
+		// Pack pulls can also have a name in BossName.
+		if older.fight.Boss != 0 && len(kept) < maxRecentFightsPerCommander+maxOlderBossesPerCommander {
+			kept = append(kept, older)
+		} else {
+			delete(s.seenIDs[commander], strconv.FormatUint(older.session, 10)+"\x00"+older.fight.ID)
 		}
-		list = list[:maxFightsPerCommander]
 	}
-	s.fights[f.Commander] = list
-	return true
+	clear(list[len(kept):])
+	s.fights[commander] = kept
 }
 
 // replaceLocked swaps a provisional entry for the fight's own COMBAT_FIGHT,
 // keeping the provisional entry's retained log. Called with the lock held.
 // False when no provisional entry of this (session, id) is stored: the
 // COMBAT_FIGHT is the module's second take and stays a duplicate.
-func (s *Store) replaceLocked(commander string, session uint64, f Fight) bool {
+func (s *Store) replaceLocked(commander string, session uint64, f Fight) (keptFight, bool) {
 	for i, k := range s.fights[commander] {
 		if k.session != session || k.fight.ID != f.ID || !k.provisional {
 			continue
@@ -180,13 +210,24 @@ func (s *Store) replaceLocked(commander string, session uint64, f Fight) bool {
 		if len(f.Log) == 0 && f.LogDropped == 0 {
 			f.Log, f.LogDropped = k.fight.Log, k.fight.LogDropped
 		}
-		s.fights[commander][i] = keptFight{session: session, fight: f}
-		if lf := s.live[commander]; lf != nil && lf.session == session && lf.id == f.ID {
-			delete(s.live, commander)
+		stored := keptFight{session: session, fight: f}
+		s.fights[commander][i] = stored
+		// Losing a boss classification can trim the row before the module sends its second copy.
+		if r := s.replaced[commander]; r.session == session {
+			if len(r.ids) == maxReplacedPerCommander {
+				copy(r.ids, r.ids[1:])
+				r.ids = r.ids[:len(r.ids)-1]
+			}
+			r.ids = append(r.ids, f.ID)
+			s.replaced[commander] = r
 		}
-		return true
+		s.trimLocked(commander)
+		if lf := s.live[commander]; lf != nil && lf.session == session && lf.id == f.ID {
+			s.dropLiveLocked(commander)
+		}
+		return stored, true
 	}
-	return false
+	return keptFight{}, false
 }
 
 // List returns the newest-first summaries of a commander's kept fights, the

@@ -1,11 +1,19 @@
 
 #include "playerbot/playerbot.h"
 #include "NearestGameObjects.h"
+#include "LastMovementValue.h"
+#include "PeriodicDamageAura.h"
 
 #include <algorithm>
+#include <cmath>
+#include <unordered_map>
 
+#include "playerbot/BossTacticsMgr.h"
+#include "playerbot/InstanceBoss.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "host/TbAoeKeepLanding.h"
+#include "runtime/DungeonRunTuning.h"  // TortoiseBots.Run.HazardWalkOutFirm
 #include "host/TbAreaTriggers.h"
 #include "host/TbGridHelpers.h"
 #include "AreaTrigger.h"
@@ -101,13 +109,23 @@ std::list<ObjectGuid> NearestGameObjects::Calculate()
     return result;
 }
 
+static float GroundEffectScanRange(Player* bot, float range)
+{
+    // A follow slot can be in a cloud while the leader is still 40 yards away.
+    if (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot) &&
+        CloudWalkAppliesTo(PlayerbotAI::IsHeal(bot, true)))
+        return std::max(range, 50.0f);
+    return range;
+}
+
 std::list<ObjectGuid> NearestDynamicObjects::Calculate()
 {
     std::list<WorldObject*> targets;
-    DynamicObjectsInRangeCheck u_check(bot, range);
+    float const scanRange = lineOfSight == LOS_IGNORE ? GroundEffectScanRange(bot, range) : range;
+    DynamicObjectsInRangeCheck u_check(bot, scanRange);
     // A dynamic object lives only in the grid container; the world containers
     // (players, creatures, corpses) never hold one, so visit the grid only.
-    TortoiseBots::units::VisitGridObjects(bot, targets, u_check, range);
+    TortoiseBots::units::VisitGridObjects(bot, targets, u_check, scanRange, GRID_MAP_TYPE_MASK_DYNAMICOBJECT);
 
     std::list<ObjectGuid> result;
     for (std::list<WorldObject*>::iterator tIter = targets.begin(); tIter != targets.end(); ++tIter)
@@ -141,7 +159,7 @@ std::list<ObjectGuid> NearestAreaTriggers::Calculate()
     // A live ground ring lives in the grid containers too; this is the
     // dynamic-object scan's twin.
     std::vector<TortoiseBots::hazards::LiveAreaTrigger> infos;
-    TortoiseBots::hazards::CollectAreaTriggers(bot, range, infos);
+    TortoiseBots::hazards::CollectAreaTriggers(bot, GroundEffectScanRange(bot, range), infos);
 
     std::list<ObjectGuid> result;
     for (TortoiseBots::hazards::LiveAreaTrigger const& info : infos)
@@ -189,6 +207,12 @@ bool IsDamagingTrap(GameObject* go, Player* bot)
     GameObjectTemplate const* goInfo = go->GetGOInfo();
     if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_TRAP)
         return false;
+    if (HarmlessTrapForMelee(go->GetEntry(), true))
+    {
+        PlayerbotAI* const botAi = PlayerbotAIStorage::Instance().GetAI(bot);
+        if (HarmlessTrapForMelee(go->GetEntry(), botAi && botAi->IsMelee(bot) && !PlayerbotAI::IsHeal(bot)))
+            return false;
+    }
     // Hunter/snare traps owned by a friendly stay; only ownerless (or
     // hostile-owned) damage traps mark a zone.
     if (!go->GetOwnerGUID().IsEmpty())
@@ -237,6 +261,12 @@ private:
     float x, y, z, range;
 };
 
+bool CorpseCloudCaster(DynamicObject* dyn)
+{
+    Unit const* const caster = dyn->GetCaster();
+    return dyn->GetCasterGUID().IsCreature() && (!caster || !caster->IsAlive());
+}
+
 // A dynamic object that marks a hazard (non-positive effect, within the dodge
 // cap, caster not a friend when it is player-controlled): appended to `out` as
 // a centre/radius circle. With `creatureCastersOnly`, a player-controlled
@@ -244,7 +274,7 @@ private:
 // step-out and the melee hold serve PvE ground effects, the open world and PvP
 // against players are unchanged.
 void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vector<AoeHazardCircle>& out,
-                      bool creatureCastersOnly)
+                      bool creatureCastersOnly, bool playerLedDungeon, bool keepLanding, bool applied = false)
 {
     if (!dyn || !dyn->IsInWorld())
         return;
@@ -265,14 +295,54 @@ void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vec
     if (creatureCastersOnly && casterPlayerControlled)
         return;
     bool const casterFriendly = caster && sServerFacade.IsFriendlyTo(caster, bot);
-    float const radius = dyn->GetRadius();
-    if (!DynObjIsHostileHazard(positive, casterPlayerControlled, casterFriendly, radius))
+    float radius = dyn->GetRadius();
+    bool corpseCloud = false;
+    if ((!positive || applied) && !casterPlayerControlled && CorpseCloudCaster(dyn) &&
+        bot->GetMap()->IsDungeon() && !bot->GetMap()->IsRaid() &&
+        effIdx < spellProto->GetEffects().size())
+    {
+        SpellEffectInfo const& effect = spellProto->GetEffects()[effIdx];
+        corpseCloud = effect.Effect == SPELL_EFFECT_PERSISTENT_AREA_AURA &&
+            IsPeriodicDamageAura(effect.ApplyAuraName) &&
+            !DungeonPlanSnapshot()->IsBossEntry(bot->GetMapId(), dyn->GetCasterGUID().GetEntry()) &&
+            !IsInstanceBoss(casterUnit ? casterUnit->ToCreature() : nullptr);
+        if (corpseCloud && radius <= 0.0f)
+            radius = std::max(effect.TargetARadiusEntry ? effect.TargetARadiusEntry->Radius : 0.0f,
+                effect.TargetBRadiusEntry ? effect.TargetBRadiusEntry->Radius : 0.0f);
+    }
+    bool const provedCorpseCloud = corpseCloud && (applied || radius > 0.0f);
+    if ((applied && !corpseCloud) || !std::isfinite(radius) ||
+        (!provedCorpseCloud && !DynObjIsHostileHazard(positive, casterPlayerControlled, casterFriendly, radius)))
         return;
     AoeHazardCircle hazard;
     hazard.x = dyn->GetPositionX();
     hazard.y = dyn->GetPositionY();
     hazard.z = dyn->GetPositionZ();
-    hazard.radius = radius;
+    if (playerLedDungeon)
+        hazard.flatDzYd = radius;
+    // With AiPlayerbot.AvoidAoeKeepLanding the circle is what the core ticks on this bot (the dodge cap reads the effect's own).
+    hazard.radius = AoeCircleRadius(radius, bot->GetCombatReach(), keepLanding);
+    hazard.effectRadius = radius;
+    hazard.spellId = dyn->GetSpellId();
+    hazard.friendlyCaster = casterFriendly && !corpseCloud;
+    hazard.corpseCloud = corpseCloud;
+    if (corpseCloud)
+    {
+        hazard.flat = true;
+        hazard.radius = AoeCircleRadius(std::max(0.0f, radius), bot->GetCombatReach(), true);
+        hazard.affectsBot = applied;
+        // The live application is evidence of contact even when the grid or radius misses the bot.
+        hazard.landOutYd = kAoeLandOutYd;
+    }
+    else if (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && keepLanding)
+    {
+        static thread_local std::unordered_map<uint64, AoeAuraClock> clocks;
+        if (clocks.size() > 4096)
+            clocks.clear();
+        AoeFloorCircle(hazard, clocks[(uint64(bot->GetGUID().GetCounter()) << 40) ^ dyn->GetGUID().GetCounter()],
+            bot->HasAura(dyn->GetSpellId(), dyn->GetCasterGUID()), bot->GetPositionX(), bot->GetPositionY(),
+            WorldTimer::getMSTime());
+    }
     out.push_back(hazard);
 }
 // A live ground ring that marks a hazard (a hurting, non-positive spell effect,
@@ -282,7 +352,7 @@ void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vec
 // the open world and PvP against players are unchanged. (No seek_aura
 // exemption: no listed seek cloud is an area trigger today.)
 void PushAreaTriggerHazard(PlayerbotAI* ai, Player* bot, TortoiseBots::hazards::LiveAreaTrigger const& info,
-                      std::vector<AoeHazardCircle>& out, bool creatureCastersOnly)
+                      std::vector<AoeHazardCircle>& out, bool creatureCastersOnly, bool keepLanding)
 {
     if (info.spellId == 0)
         return;
@@ -321,7 +391,11 @@ void PushAreaTriggerHazard(PlayerbotAI* ai, Player* bot, TortoiseBots::hazards::
     hazard.x = info.x;
     hazard.y = info.y;
     hazard.z = info.z;
-    hazard.radius = hazardRadius;
+    // With AiPlayerbot.AvoidAoeKeepLanding the bot's own reach counts too, in place of a smaller caster's.
+    hazard.radius = std::max(hazardRadius, AoeCircleRadius(info.radius, bot->GetCombatReach(), keepLanding));
+    hazard.effectRadius = hazardRadius;
+    hazard.spellId = info.spellId;
+    hazard.friendlyCaster = casterFriendly;
     out.push_back(hazard);
 }
 
@@ -416,7 +490,7 @@ void ai::CollectDamagingTrapHazardsAt(PlayerbotAI* ai, Player* bot, float x, flo
     }
 }
 
-void ai::CollectDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<AoeHazardCircle>& out,
+static void ReadDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<AoeHazardCircle>& out,
     bool creatureCastersOnly)
 {
     out.clear();
@@ -426,8 +500,28 @@ void ai::CollectDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<
     if (!map)
         return;
     AiObjectContext* context = ai->GetAiObjectContext();
+    bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
+    bool const keepLanding = TortoiseBots::aoe::KeepLandingOn(bot, playerLedDungeon);
+    std::vector<ObjectGuid> appliedClouds;
+    if (map->IsDungeon() && !map->IsRaid())
+        for (auto const& entry : bot->GetAppliedAuras())
+        {
+            AuraApplication const* const application = entry.second;
+            Aura* const aura = application->GetBase();
+            if (application->IsPositive() || aura->GetType() != DYNOBJ_AURA_TYPE)
+                continue;
+            DynamicObject* const dyn = aura->GetDynobjOwner();
+            if (!dyn || dyn->GetMap() != map || !CorpseCloudCaster(dyn))
+                continue;
+            auto const before = out.size();
+            PushDynObjHazard(ai, bot, dyn, out, creatureCastersOnly, playerLedDungeon, keepLanding, true);
+            if (out.size() != before)
+                appliedClouds.push_back(dyn->GetGUID());
+        }
     for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "nearest dynamic objects no los"))
-        PushDynObjHazard(ai, bot, map->GetDynamicObject(guid), out, creatureCastersOnly);
+        if (std::find(appliedClouds.begin(), appliedClouds.end(), guid) == appliedClouds.end())
+            PushDynObjHazard(ai, bot, map->GetDynamicObject(guid), out, creatureCastersOnly,
+                playerLedDungeon, keepLanding);
     // Live ground rings (a CREATE_AREATRIGGER effect, e.g. Flamestrike 8422):
     // no DynamicObject marks them, so the same circle test runs over the
     // cached trigger list.
@@ -435,8 +529,172 @@ void ai::CollectDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<
     {
         TortoiseBots::hazards::LiveAreaTrigger info;
         if (TortoiseBots::hazards::AreaTriggerInfo(bot, guid, info))
-            PushAreaTriggerHazard(ai, bot, info, out, creatureCastersOnly);
+            PushAreaTriggerHazard(ai, bot, info, out, creatureCastersOnly, keepLanding);
     }
+}
+
+std::vector<AoeHazardCircle> const& ai::CreatureGroundCloudsThisTurn(PlayerbotAI* ai, Player* bot, bool corpseOnly)
+{
+    AiObjectContext* context = ai->GetAiObjectContext();
+    LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+    uint32 const tick = ai->UpdateTick();
+    if (lastMove.walkCloudMap != bot->GetMap() || lastMove.walkCloudTick != tick)
+    {
+        ReadDamagingDynObjHazards(ai, bot, lastMove.walkClouds, true);
+        lastMove.walkCorpseClouds.clear();
+        for (AoeHazardCircle const& cloud : lastMove.walkClouds)
+            if (cloud.corpseCloud)
+                lastMove.walkCorpseClouds.push_back(cloud);
+        lastMove.walkCloudTick = tick;
+        lastMove.walkCloudMap = bot->GetMap();
+    }
+    return corpseOnly ? lastMove.walkCorpseClouds : lastMove.walkClouds;
+}
+
+void ai::CollectDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<AoeHazardCircle>& out,
+    bool creatureCastersOnly)
+{
+    Map const* const map = bot ? bot->GetMap() : nullptr;
+    if (creatureCastersOnly && ai && map && ((map->IsDungeon() && !map->IsRaid()) ||
+        (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot) &&
+         CloudWalkAppliesTo(PlayerbotAI::IsHeal(bot, true)))))
+        out = CreatureGroundCloudsThisTurn(ai, bot);
+    else
+        ReadDamagingDynObjHazards(ai, bot, out, creatureCastersOnly);
+}
+
+void PlayerbotAI::NoteReactionHazardOrder()
+{
+    m_reactionHazard.OnOrder(WorldTimer::getMSTime());
+}
+
+void PlayerbotAI::NoteReactionHazardOrder(float cloudX, float cloudY)
+{
+    m_reactionHazard.OnOrder(WorldTimer::getMSTime(), cloudX, cloudY);
+}
+
+void PlayerbotAI::StartReactionHazardRun()
+{
+    m_reactionHazard.OnRunStart(WorldTimer::getMSTime());
+}
+
+void PlayerbotAI::CloseReactionHazard()
+{
+    std::vector<ai::reaction::HazardStay> const ended = m_reactionHazard.CloseAll(WorldTimer::getMSTime());
+    std::vector<ai::reaction::HazardExitEvent> const exits = m_reactionHazard.TakeExitEvents();
+    if (ended.empty() && exits.empty())
+        return;
+    ai::reaction::Role const role = IsTank(bot) ? ai::reaction::Role::Tank
+        : (IsHeal(bot) ? ai::reaction::Role::Healer : ai::reaction::Role::Dps);
+    ai::reaction::RecordHazardStays(ended, bot->GetGUID().GetCounter(), bot->GetName(), role, m_reactionHazardFight,
+        ai::reaction::GlobalReactionAggregator());
+    ai::reaction::RecordHazardExits(exits, role, ai::reaction::GlobalReactionAggregator());
+}
+
+void PlayerbotAI::NoteReactionHazardTeleport()
+{
+    std::vector<ai::reaction::HazardExitEvent> const exits = m_reactionHazard.OnTeleport();
+    if (exits.empty())
+        return;
+    ai::reaction::Role const role = IsTank(bot) ? ai::reaction::Role::Tank
+        : (IsHeal(bot) ? ai::reaction::Role::Healer : ai::reaction::Role::Dps);
+    ai::reaction::RecordHazardExits(exits, role, ai::reaction::GlobalReactionAggregator());
+}
+
+// AiPlayerbot.ReactionMetrics (#1281): one look at the harmful ground auras on the bot. The aura is the truth. It only observes:
+// the bot's own auras and the static boss rows, no search, no AI value and no boss tactics scan.
+void PlayerbotAI::TickReactionHazard()
+{
+    uint32 const nowMs = WorldTimer::getMSTime();
+    if (!m_reactionHazard.Due(nowMs) || IsRealPlayer())
+        return;
+    if (!bot->IsInWorld() || bot->IsBeingTeleported())
+    {
+        if (bot->IsBeingTeleported())
+            NoteReactionHazardTeleport();
+        else
+            m_reactionHazard.Reset();
+        return;
+    }
+
+    std::vector<ai::reaction::HazardAura<ObjectGuid>> auras;
+    for (auto const& entry : bot->GetAppliedAuras())
+    {
+        AuraApplication const* const application = entry.second;
+        Aura* const aura = application->GetBase();
+        if (aura->GetType() != DYNOBJ_AURA_TYPE)
+            continue;
+        DynamicObject* const dyn = aura->GetDynobjOwner();
+        if (!dyn)
+            continue;
+        Unit* const caster = dyn->GetCaster();
+        if (!ai::reaction::HazardAuraCounts(application->IsPositive(), dyn->IsInWorld(),
+                caster && caster->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr,
+                caster && sServerFacade.IsFriendlyTo(caster, bot), dyn->GetRadius()))
+            continue;
+        ai::reaction::HazardAura<ObjectGuid> seen{ aura->GetId(), aura->GetId(), dyn->GetGUID(), dyn->GetPositionX(),
+            dyn->GetPositionY(), dyn->GetRadius() };
+        SpellInfo const* const spellInfo = aura->GetSpellInfo();
+        if (!spellInfo)
+            continue;
+        for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+            if (effect.TriggerSpell)
+            {
+                seen.tickSpellId = effect.TriggerSpell;
+                break;
+            }
+        // A seek_aura cloud is stood in on purpose, but only while its boss fights: finding that out takes the tick's fight scan,
+        // which the metric must not run. The static rows say which spells it can be; such a stay is marked.
+        if (sPlayerbotAIConfig.dungeonRunSeekAura && GetBossTactics().HasSeekAuraMap(bot->GetMapId()))
+            for (BossTacticRow const& row : GetBossTactics().RowsOnMap(bot->GetMapId()))
+                if (row.kind == BossTacticKind::SeekAura && row.spellId == aura->GetId())
+                {
+                    seen.soughtUnknown = true;
+                    break;
+                }
+        auras.push_back(seen);
+    }
+
+    ai::reaction::HazardBotLook look;
+    look.nowMs = nowMs;
+    look.alive = bot->IsAlive();
+    look.inCombat = bot->IsInCombat();
+    // "Told to stay" is a tank's stay order itself, read only while he stands in something.
+    look.toldToStay = !auras.empty() && IsTank(bot) &&
+        HasStrategy("stay", look.inCombat ? BotState::BOT_STATE_COMBAT : BotState::BOT_STATE_NON_COMBAT);
+    look.x = bot->GetPositionX();
+    look.y = bot->GetPositionY();
+    look.combatReach = bot->GetCombatReach();
+    look.key = bot->GetGUID().GetCounter();
+    look.name = bot->GetName();
+    Map* const map = bot->GetMap();
+    ai::reaction::HazardLook(m_reactionHazard, m_reactionHazardFight, ai::reaction::GlobalReactionAggregator(), look, auras,
+        [map](ObjectGuid const& guid)
+        {
+            DynamicObject* const dyn = map->GetDynamicObject(guid);
+            return dyn && dyn->IsInWorld() && dyn->GetDuration() > 0;
+        },
+        [this]
+        {
+            return IsTank(bot) ? ai::reaction::Role::Tank : (IsHeal(bot) ? ai::reaction::Role::Healer : ai::reaction::Role::Dps);
+        });
+}
+
+bool ai::StandsInGroundCloud(PlayerbotAI* ai, Player* bot)
+{
+    if (!TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm)
+        return false;
+    float const x = bot->GetPositionX();
+    float const y = bot->GetPositionY();
+    float const z = bot->GetPositionZ();
+    bool cached = false;
+    if (ai->HazardStandMemoLookup(x, y, z, cached))
+        return cached;
+    std::vector<AoeHazardCircle> clouds;
+    CollectDamagingDynObjHazards(ai, bot, clouds, true);
+    bool const standing = LandingInsideHazard(clouds, x, y, z);
+    ai->HazardStandMemoStore(x, y, z, standing);
+    return standing;
 }
 
 void ai::CollectDamagingDynObjHazardsAt(PlayerbotAI* ai, Player* bot, float x, float y, float z,
@@ -459,16 +717,19 @@ void ai::CollectDamagingDynObjHazardsAt(PlayerbotAI* ai, Player* bot, float x, f
     Map* map = bot->GetMap();
     if (!map)
         return;
+    bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
+    bool const keepLanding = TortoiseBots::aoe::KeepLandingOn(bot, playerLedDungeon);
     std::list<WorldObject*> targets;
     DynObjsNearPointCheck u_check(bot->GetMapId(), x, y, z, kTrapScanRangeYd);
-    TortoiseBots::units::VisitGridObjectsAt(x, y, map, targets, u_check, kTrapScanRangeYd);
+    TortoiseBots::units::VisitGridObjectsAt(x, y, map, targets, u_check, kTrapScanRangeYd,
+        GRID_MAP_TYPE_MASK_DYNAMICOBJECT);
     for (WorldObject* wo : targets)
-        PushDynObjHazard(ai, bot, static_cast<DynamicObject*>(wo), out, creatureCastersOnly);
+        PushDynObjHazard(ai, bot, static_cast<DynamicObject*>(wo), out, creatureCastersOnly, playerLedDungeon, keepLanding);
     // The same far-point query for live ground rings (see above).
     std::vector<TortoiseBots::hazards::LiveAreaTrigger> ringInfos;
     TortoiseBots::hazards::CollectAreaTriggersAt(x, y, z, map, kTrapScanRangeYd, ringInfos);
     for (TortoiseBots::hazards::LiveAreaTrigger const& info : ringInfos)
-        PushAreaTriggerHazard(ai, bot, info, out, creatureCastersOnly);
+        PushAreaTriggerHazard(ai, bot, info, out, creatureCastersOnly, keepLanding);
 }
 
 std::list<ObjectGuid> NearestDamagingTrapsValue::Calculate()

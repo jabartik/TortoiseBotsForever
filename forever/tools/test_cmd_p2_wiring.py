@@ -156,9 +156,51 @@ class Wiring(unittest.TestCase):
         self.assertIn("PRIMARY KEY (`commander_guid`)", self.sql)
         self.assertIn("CREATE TABLE IF NOT EXISTS `tb_commander_binding`", self.sql)
 
+    def test_a_side_bind_leaves_the_party_alone_and_is_not_stored(self):
+        bind = function_body(self.cpp, r"void NoteMaster\([^)]*uint32 bgInstance\)\s*\{")
+        self.assertIn("if (L::SideLead(group != nullptr, group && group->IsLeader(m.lead), inParty && group->IsLeader(commander->GetGUID())))", bind)
+        self.assertIn("m.flags |= L::FlagSideLead;", bind)
+        save = function_body(self.cpp, r"void SaveRow\(ObjectGuid commander, Meta const& m\)\s*\{")
+        self.assertLess(save.index("if (m.flags & L::FlagSideLead)"), save.index("store::Save(row)"))
+        self.assertIn("!(m.flags & L::FlagSideLead)", function_body(self.cpp, r"void NoteGroupLeader\(Group\* group, ObjectGuid newLeader\)\s*\{"))
+        self.assertEqual(self.cpp.count("(L::FlagInParty | L::FlagSideLead)"), 2, "a joined or returning player ends a side bind")
+
+    def test_releasing_the_lead_with_tb_master_none_takes_nobody_else_along(self):
+        master = function_body(self.cpp, r"void NoteMaster\([^)]*uint32 bgInstance\)\s*\{")
+        # The command releases bots, never their party: an emptied record ends without a party action.
+        self.assertIn("ReleaseCommander(cmd, L::End::Unbound, nullptr, true);", master)
+        self.assertNotIn("ReleaseCommander(cmd, L::End::Unbound);", master)
+        self.assertIn("leadReleased && others.empty()", master)
+        # The hand-over picks a bot of the released lead's party and takes the SideLead rule, as the bind does, before the row is written.
+        self.assertIn("L::Successor(cmd.GetCounter(), others, PartyBinds(released->GetGroup()))", master)
+        self.assertLess(master.index("m.flags = L::HandOverFlags("), master.index("SaveRow(cmd, m)"))
+        refusal = function_body(self.cpp, r"std::string ReleaseRefusal\(std::vector<Player\*> const& bots\)\s*\{")
+        self.assertIn("L::BoundThrough(", refusal)
+        for word in ("metas", "members"):
+            self.assertNotIn(word, code(refusal))     # only bots in the world and the party can refuse: never an offline or deleted record member
+        for word in ("SetCommander", "ClearBotMaster", "RemoveMember", "ChangeLeader", "SaveRow", "ReleaseCommander"):
+            self.assertNotIn(word, code(refusal))                              # a question, never a change
+        handler = function_body(text(HOST / "TbOrders.cpp"), r"bool HandleMaster\(ChatHandler\* handler, Trinity::ChatCommands::Tail tail\)\s*\{")
+        self.assertLess(handler.index("cmd::ReleaseRefusal(who.bots)"), handler.index("ApplyMaster("))   # refused before anything is written
+
+    def test_a_lead_release_with_nobody_to_take_over_keeps_the_other_binds(self):
+        master = function_body(self.cpp, r"void NoteMaster\([^)]*uint32 bgInstance\)\s*\{")
+        self.assertLess(master.index("DropEndedMembers(cmd, m);"), master.index("OthersOf(cmd, m, addressed)"))
+        self.assertIn("EndRecordKeepBinds(cmd);", master)
+        self.assertLess(master.index("SyncFollowers(cmd, m, previousLead)"), master.index("DropDepartedFollowers(m,"))
+        end = function_body(self.cpp, r"void EndRecordKeepBinds\(ObjectGuid commander\)\s*\{")
+        self.assertIn("store::Erase(commander.GetCounter())", end)
+        for word in ("SetCommander", "ClearBotMaster", "RemoveMember", "ChangeLeader"):
+            self.assertNotIn(word, code(end))                                   # the record goes, every bot keeps its commander
+        ended = function_body(self.cpp, r"void DropEndedMembers\(ObjectGuid commander, Meta& m\)\s*\{")
+        self.assertIn("MemberEnded(member)", ended)
+        self.assertIn("h3::SetCommander(member, ObjectGuid::Empty)", ended)
+        gone = function_body(self.cpp, r"bool MemberEnded\(ObjectGuid member\)\s*\{")
+        self.assertIn("CharacterGone(member) || HireLifecycle::Instance().HireEnded(member)", gone)
+
     def test_persistence_is_off_by_default_and_every_read_is_guarded(self):
         self.assertIn("TortoiseBots.Commander.KeepBindings = 0", self.conf)
-        self.assertIn('GetBoolDefault("TortoiseBots.Commander.KeepBindings", false)', self.store)
+        self.assertIn('GetBoolDefault("TortoiseBots.Commander.KeepBindings", false, true)', self.store)
         # The ForeverCore schema guard: information_schema before any SELECT, and the CREATE on a synchronous connection before the check. The raw
         # characters statements live in host/TbCharStore.h (host/TbWorldQueryHelpers.h is the world twin), so the store itself makes none.
         guard = function_body(self.store, r"QueryResult CharacterQueryCompat\(char const\* sql, bool\* schemaMissing = nullptr\)\s*\{")
@@ -473,7 +515,7 @@ def check_player_led(source):
         raise AssertionError("the leader hook keeps a binding made outside the party")
     if "RefreshPlayerLed(m, newLeader.GetCounter(), commander)" not in leader:
         raise AssertionError("the leader hook does not refresh the player-led flag from the leader it is about to store")
-    # The hook fires BEFORE Group records the new leader (Group.cpp:721 vs :711): group->IsLeader() inside it answers the PREVIOUS leader, so
+    # The hook fires BEFORE Group records the new leader (Group.cpp:741 vs :746): group->IsLeader() inside it answers the PREVIOUS leader, so
     # the flag must never be read from the group here (a hand-over to the lead would leave it stale for up to a second, and the release rule with it).
     if "group->IsLeader" in code(leader):
         raise AssertionError("the leader hook reads the group's leader, which still holds the previous leader inside the hook")
@@ -655,7 +697,7 @@ MUTATIONS = {
     # a named player's guid taken as the lead itself (the lead is never the commander)
     "lead-any-named": ("    if (facts.namedLeader && facts.namedLeaderIsBotOfCommander)\n        return facts.namedLeader;",
                        "    if (facts.namedLeader)\n        return facts.namedLeader;"),
-    "dead-grace": ("if (!facts.leadAlive && facts.leadDeadMs >= facts.leadDeadGraceMs && facts.leadDeadGraceMs >= 0)",
+    "dead-grace": ("if (!facts.leadAlive && !facts.runHoldsLead && facts.leadDeadMs >= facts.leadDeadGraceMs && facts.leadDeadGraceMs >= 0)",
                    "if (!facts.leadAlive)"),
     "away-grace": ("if (!facts.commanderOnline && facts.commanderGoneMs >= facts.commanderGraceMs && facts.commanderGraceMs >= 0)",
                    "if (!facts.commanderOnline)"),

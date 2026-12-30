@@ -110,6 +110,22 @@ def check_seen_after_prefix():
         raise AssertionError("NoteAddonSeen must run after the TBM prefix check")
 
 
+def check_deleted_character_releases_fallback_record():
+    scripts = strip_comments(read(SRC / "TbScripts.cpp"))
+    deletion = body_after(scripts, "void OnDelete(ObjectGuid guid,").split("\n    }", 1)[0]
+    guarded_call(deletion, "addonhint::ForgetDeleted(guid);", "OnDelete")
+    if deletion.index("if (guid.IsPlayer())") > deletion.index("addonhint::ForgetDeleted(guid);"):
+        raise AssertionError("only character deletion should clear the fallback record")
+
+    host = strip_comments(read(HOST / "TbHostAddonHint.cpp"))
+    logout = body_after(host, "void Forget(ObjectGuid guid)").split("\n}", 1)[0]
+    if "seenThisRun.erase" in logout:
+        raise AssertionError("the chat fallback should still work across logout")
+    deletion = body_after(host, "void ForgetDeleted(ObjectGuid guid)").split("\n}\n", 1)[0] + "\n}"
+    if "s.seenThisRun.erase(guid.GetCounter());" not in lock_block(deletion, 0):
+        raise AssertionError("character deletion must remove the fallback record under the observation lock")
+
+
 def check_tick_after_drain():
     channel = strip_comments(read(HOST / "TbAddonChannel.cpp"))
     body = body_after(channel, "class tortoisebots_addon_tick")
@@ -266,9 +282,9 @@ def check_conf_defaults():
                 "bool g_enabled = false",
                 'kKeyDelay = "TortoiseBots.Player.AddonHintDelay"',
                 'kKeyUrl = "TortoiseBots.Player.AddonHintUrl"',
-                "GetBoolDefault(kKeyEnabled, false)",
-                "GetIntDefault(kKeyDelay, kDefaultDelaySeconds)",
-                "GetStringDefault(kKeyUrl, kDefaultUrl)",
+                "GetBoolDefault(kKeyEnabled, false, true)",
+                "GetIntDefault(kKeyDelay, kDefaultDelaySeconds, true)",
+                "GetStringDefault(kKeyUrl, kDefaultUrl, true)",
                 "kDefaultDelaySeconds = 45",
                 'kDefaultUrl = "https://gitlab.com/tortoisebots/TortoiseBotsForeverManager/-/releases"'):
         if pin not in host:
@@ -305,6 +321,20 @@ def check_no_raw_db():
                "forever/src/host/TbUnported.h", "forever/src/host/TbTravelNodeHelpers.h",
                "forever/src/host/travel/TbTravelNodeCore.h",
                "forever/src/TbBotMgr.cpp"}
+    pool_auth = "forever/src/host/TbPoolAuth.h"
+    auth = strip_comments(read(ROOT / pool_auth))
+    auth_reads = (
+        ("inline bool ReadAccountId(", 1),
+        ("inline QueryCallback ReadAccountNameAsync(", 1),
+        ("inline void DropForeignAccounts(", 1),
+        ("inline bool ReadPoolRegistrations(", 3),
+    )
+    for marker, count in auth_reads:
+        function = body_after(auth, marker).split("\n}", 1)[0]
+        if len(DIRECT.findall(function)) != count:
+            raise AssertionError(f"unexpected number of guarded account reads in {marker}")
+    if len(found.pop(pool_auth, [])) != sum(count for _, count in auth_reads):
+        raise AssertionError("direct database calls outside the four pool auth readers")
     extra = {k: v for k, v in found.items() if k not in allowed}
     if extra:
         raise AssertionError(f"direct database calls outside the guards: {extra}")
@@ -375,6 +405,7 @@ def main():
     check_slice_guards()
     check_login_skips_bots()
     check_seen_after_prefix()
+    check_deleted_character_releases_fallback_record()
     check_tick_after_drain()
     check_system_message()
     check_decision_under_seen_lock()

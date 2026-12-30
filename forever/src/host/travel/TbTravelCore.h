@@ -20,6 +20,9 @@ namespace travel
 // entry -> questId -> purpose flag, from creature/gameobject quest starters and enders (classic quests only).
 ai::EntryQuestRelationMap const& QuestRelations();
 
+// Rebuilds the quest relation map (and its objective spawn gate) after a quest reload.
+void RebuildQuestRelations();
+
 // entry -> every spawn position of that entry (creatures positive, game objects negative), area resolved once at boot.
 ai::EntryGuidps const& SpawnIndex();
 void ReleaseSpawnIndex();

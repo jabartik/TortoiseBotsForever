@@ -44,6 +44,7 @@
 #include "ObjectGuid.h"
 #include "Player.h"
 #include "WorldSession.h"
+#include "playerbot/CampMgr.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "Random.h"
 #include "StringFormat.h"
@@ -123,6 +124,7 @@ struct State
     std::uint32_t accMs = 0;
     bool ladderConfigTried = false;
     std::int64_t watchClockMs = 0;             // the stall watchdog's previous pass (0 = the next pass only starts it)
+    std::int64_t nextClaimsReadMs = 0;         // the next try at guild bot claims that could not be read
     world::PoolScheduleSettings settings;
     std::uint32_t baseTarget = 0;              // the configured target; the effective one is `settings.targetOnline`
     std::int64_t rhythmLastPassMs = 0;         // the ramp's clock (0 = the next pass only starts it)
@@ -205,7 +207,7 @@ void WatchStalls(State& s, std::int64_t now, std::int64_t elapsedMs)
         }
 
         bool const busy = player->InBattleground()
-            || tbhost::guild_orders::HasOpenOrder(static_cast<std::uint32_t>(guid));
+            || tbhost::guild_orders::HasOpenOrder(guid);
         track.stallWatch = PoolStallWatchStep(track.stallWatch, player->GetLevel(), player->GetXP(), elapsedMs, busy);
         if (!PoolStallRelogDue(track.stallWatch, minutes))
             continue;
@@ -399,10 +401,13 @@ std::vector<world::PoolBotState> StatesOf(State const& s)
     for (auto const& [guid, bot] : s.bots)
     {
         world::PoolBotState state = bot.state;
-        state.guild = ClaimLifecycle::Instance().IsClaimed(std::uint32_t(state.guid));
+        state.guild = ClaimLifecycle::Instance().MayBeClaimed(std::uint32_t(state.guid));
         // Only a bot still holding its slot needs the fact; an offline one is not a logout candidate.
+        // A bot that lit a camp keeps its session too: its fire goes out the moment it leaves, and the camp ends by itself
+        // within the fire's 15 minutes.
         state.guildOrder = state.phase != world::PoolPhase::Offline
-            && tbhost::guild_orders::OrderKeepsBotOnline(std::uint32_t(state.guid));
+            && (tbhost::guild_orders::OrderKeepsBotOnline(state.guid)
+                || sCampMgr.IsActiveCampOwner(std::uint32_t(state.guid)));
         state.accountOnline = state.accountId
             && (sWorld->FindSession(state.accountId) != nullptr
                 || std::binary_search(botAccounts.begin(), botAccounts.end(), state.accountId));
@@ -737,8 +742,19 @@ bool Pass(State& s)
     s.watchClockMs = now;
     if (Enabled())
         Refresh(s, now);                  // a disabled pool keeps its tracks: the drain needs them, the registry does not answer
+    // Guild bot claims that could not be read at world start are tried again once a minute. Until they answer, every bot
+    // may be a player's guild bot: none is logged out on the schedule, relogged, seeded or moved.
+    if (!ClaimLifecycle::Instance().ClaimsKnown() && now >= s.nextClaimsReadMs)
+    {
+        s.nextClaimsReadMs = now + world::kPoolMinuteMs;
+        ClaimLifecycle::Instance().Initialize();
+    }
     for (auto& [guid, bot] : s.bots)
+    {
         Sync(s, bot, now);
+        // On the tracked state too: the stall relog and the gear seed below read it.
+        bot.state.guild = ClaimLifecycle::Instance().MayBeClaimed(std::uint32_t(guid));
+    }
 
     // Pool health: a stalled bot leaves before the plan counts it, and a fresh unseeded one gets its kit on its window.
     WatchStalls(s, now, elapsedMs);
@@ -916,35 +932,35 @@ void LoadConfig()
 {
     State& s = Get();
     s.configured = true;
-    s.baseTarget = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.TargetOnline", 20), 0, std::int32_t(world::kPoolTargetMax)));
-    s.settings.populationLow = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.PopulationLow", 10), 0, std::int32_t(world::kPoolTargetMax)));
-    s.settings.populationHigh = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.PopulationHigh", 50), 0, std::int32_t(world::kPoolTargetMax)));
-    s.settings.loginsPerMinute = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.LoginsPerMinute", 1800), 0, 1800));
-    s.settings.sessionMinMs = MinutesMs(sConfigMgr->GetIntDefault("TortoiseBots.Pool.SessionMinutes.Min", 30));
-    s.settings.sessionMaxMs = MinutesMs(sConfigMgr->GetIntDefault("TortoiseBots.Pool.SessionMinutes.Max", 90));
+    s.baseTarget = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.TargetOnline", 20, true), 0, std::int32_t(world::kPoolTargetMax)));
+    s.settings.populationLow = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.PopulationLow", 10, true), 0, std::int32_t(world::kPoolTargetMax)));
+    s.settings.populationHigh = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.PopulationHigh", 50, true), 0, std::int32_t(world::kPoolTargetMax)));
+    s.settings.loginsPerMinute = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.LoginsPerMinute", 1800, true), 0, 1800));
+    s.settings.sessionMinMs = MinutesMs(sConfigMgr->GetIntDefault("TortoiseBots.Pool.SessionMinutes.Min", 30, true));
+    s.settings.sessionMaxMs = MinutesMs(sConfigMgr->GetIntDefault("TortoiseBots.Pool.SessionMinutes.Max", 90, true));
     if (s.settings.sessionMaxMs < s.settings.sessionMinMs)
         s.settings.sessionMaxMs = s.settings.sessionMinMs;
-    s.settings.offlineMinMs = MinutesMs(sConfigMgr->GetIntDefault("TortoiseBots.Pool.OfflineMinutes.Min", 5));
-    s.settings.offlineMaxMs = MinutesMs(sConfigMgr->GetIntDefault("TortoiseBots.Pool.OfflineMinutes.Max", 20));
+    s.settings.offlineMinMs = MinutesMs(sConfigMgr->GetIntDefault("TortoiseBots.Pool.OfflineMinutes.Min", 5, true));
+    s.settings.offlineMaxMs = MinutesMs(sConfigMgr->GetIntDefault("TortoiseBots.Pool.OfflineMinutes.Max", 20, true));
     if (s.settings.offlineMaxMs < s.settings.offlineMinMs)
         s.settings.offlineMaxMs = s.settings.offlineMinMs;
     // The day rhythm: the curve is a ceiling under the target, the ramp paces the change, and the departure knobs bound the
     // walks. A curve string that is not 24 values in 0..100 is refused whole, with the default kept and one line naming the key.
     world::DayRhythmSettings rhythm;
-    rhythm.on = sConfigMgr->GetBoolDefault("AiPlayerbot.WorldDayRhythm", false);
+    rhythm.on = sConfigMgr->GetBoolDefault("AiPlayerbot.WorldDayRhythm", false, true);
     std::string const curve = sConfigMgr->GetStringDefault("AiPlayerbot.WorldDayRhythm.Curve",
-        "55,45,35,30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90,70");
+        "55,45,35,30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90,70", true);
     if (!world::ParseDayRhythmCurve(curve, rhythm.curve))
     {
         rhythm.curve = world::kDayRhythmDefaultCurve;
         Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_ERROR, "TortoiseBots: AiPlayerbot.WorldDayRhythm.Curve is not 24 values in 0..100: the default day curve is used");
     }
-    rhythm.minOnline = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.MinOnline", 5), 1, std::int32_t(world::kPoolTargetMax)));
-    rhythm.rampPerMinute = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.RampPerMinute", 3), 1, 60));
-    rhythm.walkMs = std::int64_t(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.WalkSeconds", 90), 10, 300)) * 1000;
-    rhythm.maxWalking = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.MaxWalking", 10), 1, 50));
-    rhythm.watchYd = float(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.WatchYards", 100), 30, 200));
-    rhythm.innYd = float(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.InnYards", 200), 50, 500));
+    rhythm.minOnline = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.MinOnline", 5, true), 1, std::int32_t(world::kPoolTargetMax)));
+    rhythm.rampPerMinute = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.RampPerMinute", 3, true), 1, 60));
+    rhythm.walkMs = std::int64_t(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.WalkSeconds", 90, true), 10, 300)) * 1000;
+    rhythm.maxWalking = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.MaxWalking", 10, true), 1, 50));
+    rhythm.watchYd = float(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.WatchYards", 100, true), 30, 200));
+    rhythm.innYd = float(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.InnYards", 200, true), 50, 500));
     dayrhythm::Configure(rhythm);
     s.settings.dayRhythm = rhythm.on;
     s.rhythmLastPassMs = 0;
@@ -996,6 +1012,7 @@ void StartAtStartup()
         BotMgr::Instance().Enabled(),
         Enabled(),
         Reset::PoolAvailable(),
+        Reset::PurgePaused(),
         s.settings.targetOnline,
         s.operatorStopped,
         s.running,
@@ -1007,6 +1024,9 @@ void StartAtStartup()
         Start();
         return;
     }
+    if (in.moduleEnabled && in.poolEnabled && in.purgePaused)
+        Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_INFO,
+            "TortoiseBots: the pool is paused after a purge; `.tb pool start` resumes it");
     if (in.moduleEnabled && in.poolEnabled && !in.poolAvailable && Reset::Active()
         && in.targetOnline > 0 && !in.operatorStopped && !in.running && !in.stopping)
     {
@@ -1025,6 +1045,7 @@ bool Update(std::uint32_t diff)
             BotMgr::Instance().Enabled(),
             Enabled(),
             Reset::PoolAvailable(),
+            Reset::PurgePaused(),
             s.settings.targetOnline,
             s.operatorStopped,
             s.running,
@@ -1110,6 +1131,14 @@ SwitchResult Start()
         result.ok = true;
         result.message = Trinity::StringFormat("the pool is already running (target {}, {} online: {} alliance, {} horde)",
             s.settings.targetOnline, counted, alliance, horde);
+        return result;
+    }
+    // An explicit start is the admin act that un-retires a purged pool; the stored pause must clear before the pool may run,
+    // otherwise the next restart would stop it again.
+    std::string pauseWhy;
+    if (Reset::PurgePaused() && !Reset::ClearPurgePause(pauseWhy))
+    {
+        result.message = "the pool was retired by a purge and the pause could not be cleared: " + pauseWhy;
         return result;
     }
     s.running = true;

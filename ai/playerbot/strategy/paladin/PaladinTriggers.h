@@ -1,47 +1,10 @@
 #pragma once
 #include "Map.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
-#include "playerbot/strategy/values/PartyMemberValue.h"
 #include "runtime/policy/class/JudgementUpkeepPolicy.h"
 
 namespace ai
 {
-    // Tortoise Holy Paladin: Daybreak target finder.
-    // Daybreak (talent 460, capstone) procs on critical heals, applying
-    // buff "Daybreak" (spell 51322) to the healed ally for ~12 sec. The
-    // buff increases healing taken from FoL/HL/HS + max HP.
-    //
-    // This value class iterates the bot's party and returns the most
-    // damaged party member who has the Daybreak buff active. Used as
-    // the target lookup for a healing trigger that prioritizes already-
-    // Daybreak'd allies for efficient follow-up healing.
-    class PartyMemberWithDaybreakValue : public PartyMemberValue
-    {
-    public:
-        PartyMemberWithDaybreakValue(PlayerbotAI* ai)
-            : PartyMemberValue(ai, "party member with daybreak") {}
-
-    protected:
-        Unit* Calculate() override;
-    };
-
-    // Trigger fires when a party member has Daybreak AND is below 95% HP
-    // (so a heal would have somewhere to land). The associated action
-    // pivots the bot toward healing the Daybreak'd ally for boosted effect.
-    class PartyMemberHasDaybreakTrigger : public Trigger
-    {
-    public:
-        PartyMemberHasDaybreakTrigger(PlayerbotAI* ai)
-            : Trigger(ai, "party member has daybreak", 1) {}
-
-        virtual std::string GetTargetName() override { return "party member with daybreak"; }
-
-        virtual bool IsActive() override
-        {
-            return GetTarget() != nullptr;
-        }
-    };
-
     class NoPaladinAuraTrigger : public BuffTrigger
     {
     public:
@@ -69,7 +32,12 @@ namespace ai
     {
     public:
         HolyShieldTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "holy shield") {}
-        bool IsActive() override { return ai->HasSpell("holy shield") && BuffTrigger::IsActive(); }
+        // Below medium mana the bar is kept for the taunt and the stun.
+        bool IsActive() override
+        {
+            return ai->HasSpell("holy shield") &&
+                AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.mediumMana && BuffTrigger::IsActive();
+        }
     };
 
     BUFF_TRIGGER(RighteousFuryTrigger, "righteous fury");
@@ -120,6 +88,15 @@ namespace ai
 
     private:
         Step step;
+    };
+
+    // After a Wisdom or Light judgement a damage paladin puts his damage Seal back
+    // (ShouldRestoreDamageSeal); never over a Seal a player ordered.
+    class DamageSealBackTrigger : public Trigger
+    {
+    public:
+        DamageSealBackTrigger(PlayerbotAI* ai) : Trigger(ai, "damage seal back", 1) {}
+        bool IsActive() override;
     };
 
     // judgements
@@ -569,17 +546,29 @@ namespace ai
     public:
         HammerOfJusticeInterruptSpellTrigger(PlayerbotAI* ai) : InterruptSpellTrigger(ai, "hammer of justice") {}
 
-        // Stays on the current target: the "hammer of justice" action is
-        // shared with the "hammer of justice on enemy" stun rows, which
-        // stun the current target, so the trigger must not point at a
-        // different mob than its action hits.
-        virtual Value<Unit*>* GetTargetValue() override { return context->GetValue<Unit*>("current target"); }
+        // The pick is the whole answer (PaladinStunTargetValue): the generic interrupt probe does not count a stun
+        // with AiPlayerbot.InterruptAllowStun off, and Hammer of Justice is nothing else. The row's action reads
+        // the same value, so it hits what the trigger saw.
+        virtual Value<Unit*>* GetTargetValue() override { return context->GetValue<Unit*>("paladin stun target"); }
+        bool IsActive() override { return GetTarget(); }
+    };
+
+    // The casting enemy Hammer of Justice should stop now: the current target, or for a tank another enemy within
+    // the stun's range that casts at a party member. None while a kick of the party can stop that cast.
+    class PaladinStunTargetValue : public UnitCalculatedValue
+    {
+    public:
+        PaladinStunTargetValue(PlayerbotAI* ai) : UnitCalculatedValue(ai, "paladin stun target") {}
+
+    protected:
+        Unit* Calculate() override;
     };
 
     class HammerOfJusticeSnareTrigger : public SnareTargetTrigger
     {
     public:
         HammerOfJusticeSnareTrigger(PlayerbotAI* ai) : SnareTargetTrigger(ai, "hammer of justice") {}
+        bool IsActive() override;
     };
 
     class HammerOfJusticeOnEnemyTrigger : public Trigger

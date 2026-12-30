@@ -35,6 +35,7 @@
 #include "playerbot/strategy/Value.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "PlayerbotAIStorage.h"
+#include "runtime/BossPlanQuery.h"
 #include "runtime/CcOrderFamily.h"
 #include "playerbot/policy/combat/CcPermissionPolicy.h"
 
@@ -714,6 +715,7 @@ bool HandleCc(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (!ResolveUnitWord(sender, args.w[2], unit, code, detail))
         return Fail(handler, args, "cc", code, detail);
     std::string const family = args.w.size() == 4 ? args.w[3] : std::string();
+    bossplan::NoteMark(bot->GetGroup(), unit, false);
     if (!ApplyCcOrder(leader, bot, second, unit, family, code, &detail))
         return Fail(handler, args, "cc", code, detail);
 
@@ -852,6 +854,7 @@ std::string FirstUnknownStrategy(PlayerbotAI* ai, std::vector<StrategyChange> co
 void ApplyStrategyLine(Reply& reply, Player* bot, StrategyLine const& line, uint32& applied, uint32& refused)
 {
     PlayerbotAI* ai = AiOf(bot);
+    ai->ClearGroupStrategyChanges();
     for (StrategyChange const& item : line.items)
     {
         // `~` takes the state the bot is in now: remove when the strategy is held there, add when it is not.

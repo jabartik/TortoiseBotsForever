@@ -1,3 +1,5 @@
+#include "host/TbSavedCharKey.h"
+#include "host/TbPlayerGiven.h"
 #include "runtime/GuildOrderNeedPolicy.h"
 // Enchant orders on the ForeverCore build (TBF #155).
 //
@@ -7,7 +9,7 @@
 // giver puts the item in the "will not be traded" slot, the bot records the
 // enchant on the window (TradeData::SetSpell) and accepts; the core casts it
 // on the item and takes the bot's reagents when both sides accept
-// (TradeHandler.cpp:386-406 creates the spell, Spell.cpp:3831 stores a trade
+// (TradeHandler.cpp:404-424 creates the spell, Spell.cpp:3932-3942 stores a trade
 // cast until the accept). The item is verified in the giver's bags before the
 // row ends done.
 //
@@ -67,6 +69,8 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+using TortoiseBots::charrows::SavedKey;
 
 namespace tbhost
 {
@@ -291,7 +295,10 @@ bool ServeGivenReturns(Player* bot)
         return false;
     if (bot->GetTrader() || bot->IsInCombat())
         return false;
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return false;
+    uint32_t const botGuidLow = *key;
     auto const it = GivenReturns().find(botGuidLow);
     if (it == GivenReturns().end())
         return false;
@@ -500,6 +507,7 @@ void AcceptTrade(Player* bot, Player* giver)
         return;
     WorldPackets::Trade::AcceptTrade accept{ WorldPacket(CMSG_ACCEPT_TRADE) };
     accept.StateIndex = giver->GetTradeData()->GetServerStateIndex();
+    tbhost::playergiven::NoteTradeOffer(bot);
     bot->GetSession()->HandleAcceptTradeOpcode(accept);
 }
 
@@ -737,7 +745,7 @@ void HandleEnchantTrade(Player* bot, Player* giver, uint32_t botGuidLow, Session
     {
         // The client's trade-slot cast, in the state it leaves behind:
         // TradeHandler reads it on the accept and casts the spell at the
-        // giver's non-traded slot (Spell.cpp:3831 stores the cast).
+        // giver's non-traded slot (Spell.cpp:3942 stores the cast).
         mine->SetSpell(record.itemId);
         session.spellSet = true;
         session.parkedItemGuidLow = parkedGuid;
@@ -820,7 +828,7 @@ bool HasActiveEnchantErrand(Player* bot)
     std::optional<OrderRecord> const order = FindOrder(bot->GetGUID().GetCounter());
     if (!order || order->type != OrderType::Enchant || order->cancelled || IsFinished(order->state))
         return false;
-    auto const it = Sessions().find(bot->GetGUID().GetCounter());
+    auto const it = Sessions().find(order->botGuidLow);
     if (it != Sessions().end() && it->second.meetRequestedMs)
         return true;
     return order->state == OrderState::Coming || order->state == OrderState::Enchanting;
@@ -836,7 +844,12 @@ void TickEnchantOrder(Player* bot)
 {
     if (!bot || !bot->IsInWorld() || !bot->FindMap() || !bot->IsAlive() || bot->IsBeingTeleported())
         return;
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    if (!IsOrderStoreAvailable())
+        return;
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return;
+    uint32_t const botGuidLow = *key;
     if (ServeGivenReturns(bot))
         return;
     std::optional<OrderRecord> stored = FindOrder(botGuidLow);
@@ -1229,6 +1242,10 @@ bool HandleEnchantCreate(ChatHandler* handler, TortoiseBots::h3::Words const& wo
     uint64_t const guildId = tbhost::guild::GetGuildId(bot);
     if (!guildId)
         return Fail(handler, words, "guildorder", "not-in-guild", bot->GetName());
+    auto const botKey = SavedKey(bot->GetGUID().GetCounter());
+    auto const giverKey = SavedKey(sender->GetGUID().GetCounter());
+    if (!botKey || !giverKey)
+        return Fail(handler, words, "guildorder", "invalid", "Character number is too large to save an order.");
     if (!tbhost::guild_order_access::TakesGuildOrders(bot->GetGUID().GetCounter()))
         return Fail(handler, words, "guildorder", "hired", "a hired companion does not take guild orders");
     {
@@ -1286,9 +1303,9 @@ bool HandleEnchantCreate(ChatHandler* handler, TortoiseBots::h3::Words const& wo
         return Fail(handler, words, "guildorder", "store-unavailable", "tortoise_bots_guild_order missing");
 
     OrderRecord record;
-    record.botGuidLow = bot->GetGUID().GetCounter();
+    record.botGuidLow = *botKey;
     record.guildId = uint32_t(guildId);
-    record.giverGuidLow = sender->GetGUID().GetCounter();
+    record.giverGuidLow = *giverKey;
     record.rootGiverGuidLow = record.giverGuidLow;
     record.giverCanWithdrawGold = GiverMayDrawGuildGold(record.guildId, record.giverGuidLow);
     record.type = OrderType::Enchant;
@@ -1339,7 +1356,10 @@ bool HandleEnchantMeet(ChatHandler* handler, TortoiseBots::h3::Words const& word
     if (sender->GetGuildId() != guildId)
         return Fail(handler, words, "guildorder", "wrong-guild", "the bot is not in your guild");
 
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return Fail(handler, words, "guildorder", "invalid", "Character number is too large.");
+    uint32_t const botGuidLow = *key;
     std::optional<OrderRecord> const row = FindOrder(botGuidLow);
     bool const live = row && !row->cancelled && row->type == OrderType::Enchant &&
         !IsFinished(row->state) && row->giverGuidLow == sender->GetGUID().GetCounter();

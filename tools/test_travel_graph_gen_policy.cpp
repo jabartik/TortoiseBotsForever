@@ -4,13 +4,18 @@
 // The directed low-node pruning half also mirrors TravelNodeMap::removeLowNodes/removeNode closely enough that the old
 // duplicate schedule double-frees under _GLIBCXX_DEBUG (and AddressSanitizer).
 #include "../ai/playerbot/policy/travel/TravelGraphGenPolicy.h"
+#include "../ai/playerbot/policy/travel/TravelNodeStorePolicy.h"
+#include "../ai/playerbot/policy/travel/TravelRoutePolicy.h"
+#include "../ai/playerbot/policy/world/PoolCompositionPolicy.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
 #include <set>
+#include <string>
 #include <tuple>
 #include <unordered_map>
 #include <vector>
@@ -24,6 +29,48 @@
 
 namespace
 {
+    struct WalkPoint
+    {
+        float x;
+        std::uint32_t map;
+        float y = 0.0f;
+        float z = 0.0f;
+
+        std::uint32_t GetMapId() const { return map; }
+        float sqDistance(WalkPoint const& other) const
+        {
+            float const dx = x - other.x, dy = y - other.y, dz = z - other.z;
+            return dx * dx + dy * dy + dz * dz;
+        }
+        float distance(WalkPoint const& other) const { return std::sqrt(sqDistance(other)); }
+        bool operator==(WalkPoint const& other) const
+        {
+            return x == other.x && y == other.y && z == other.z && map == other.map;
+        }
+    };
+
+    // Walk groups on a line for the outdoor repair: each group is a chain of nodes 1 yd apart that starts at its own place.
+    struct WalkLine
+    {
+        std::vector<float> x;
+        std::vector<int> group;
+        std::vector<std::pair<std::size_t, std::size_t>> links;
+
+        void Add(float at, std::size_t size)
+        {
+            int const id = group.empty() ? 0 : group.back() + 1;
+            for (std::size_t i = 0; i < size; ++i)
+            {
+                if (i)
+                    links.emplace_back(x.size() - 1, x.size());
+                x.push_back(at + float(i));
+                group.push_back(id);
+            }
+        }
+
+        float DistanceSq(std::size_t from, std::size_t to) const { return (x[from] - x[to]) * (x[from] - x[to]); }
+    };
+
     // Minimal faithful mirror of TravelNode + TravelNodeMap::removeLowNodes / removeNode to prove under ASan / _GLIBCXX_DEBUG
     // that overlapping directed reachability components (< 5 nodes) and link-only / path-only edges are pruned without a
     // use-after-free or double delete.
@@ -37,6 +84,7 @@ namespace
         int id = 0;
         bool overworld = true;
         bool important = true;
+        bool start = false;
         std::unordered_map<SimNode*, SimPath> paths;
         std::unordered_map<SimNode*, SimPath*> links;
         std::unordered_map<SimNode*, bool> routes;
@@ -142,8 +190,12 @@ namespace
                 if (std::find(remNodes.begin(), remNodes.end(), node) != remNodes.end())
                     continue;
                 std::vector<SimNode*> comp = node->getNodeMap(true);
-                if (comp.size() < 5)
-                    ai::TravelGenAppendUniqueRemovals(remNodes, comp);
+                if (comp.size() < ai::kTravelGenPruneComponentSize)
+                {
+                    std::vector<SimNode*> removable = ai::TravelGenPrunableComponentMembers(comp,
+                        [](SimNode* member) { return member->start; });
+                    ai::TravelGenAppendUniqueRemovals(remNodes, removable);
+                }
                 else
                     goodNodes.insert(goodNodes.end(), comp.begin(), comp.end());
             }
@@ -155,6 +207,30 @@ namespace
 
 int main()
 {
+    struct MapEntry
+    {
+        bool hasFiles;
+    };
+    MapEntry const withFiles{ true }, withoutFiles{ false };
+    struct MapCase
+    {
+        std::uint32_t id;
+        MapEntry const* entry;
+        bool accepted;
+    };
+    MapCase const maps[] = {
+        { 0, &withFiles, true },
+        { 2981, nullptr, false },
+        { 1, &withoutFiles, true },
+    };
+    ai::TravelGenSkippedMaps skipped;
+    for (MapCase const& map : maps)
+        CHECK(ai::TravelGenAcceptMap(map.id, map.entry, &skipped) == map.accepted);
+    CHECK(skipped.size() == 1);
+    CHECK(skipped.at(2981) == 1);
+    CHECK(!ai::TravelGenAcceptMap(2981, false, &skipped));
+    CHECK(skipped.at(2981) == 2);
+
     std::cout << "Starting TravelGraphGenPolicy tests...\n";
 
     // Constants match the sparse first-boot density rules.
@@ -178,6 +254,312 @@ int main()
     CHECK(ai::TravelGenIsTwoPointJump(2, 12.0f));
     CHECK(!ai::TravelGenIsTwoPointJump(2, 5.0f));
     CHECK(!ai::TravelGenIsTwoPointJump(3, 50.0f));
+
+    using WalkPath = std::vector<WalkPoint>;
+    {
+        using Edge = std::pair<std::size_t, std::size_t>;
+        std::vector<WalkPoint> const points{
+            {0, 1}, {10, 1}, {20, 1}, {459, 1}, {470, 1}, {10, 1, 600},
+            {10, 1, -700}, {20, 1, -700}, {2500, 1}
+        };
+        std::vector<Edge> const links{{0, 1}, {1, 2}, {3, 4}, {6, 7}};
+        std::vector<Edge> tried;
+        std::map<std::size_t, float> isolated;
+        ai::TravelGenRepairWalkGroups(points.size(), links,
+            [&](auto from, auto to) { return points[from].sqDistance(points[to]); },
+            [](auto node) { return node == 0; },
+            [](auto, auto) { return true; },
+            [&](auto from, auto to)
+            {
+                tried.emplace_back(from, to);
+                return from == 3 && to == 2;
+            },
+            [] { return false; },
+            [&](auto const& group, float nearestSq) { isolated.emplace(group.front(), nearestSq); });
+        CHECK(!tried.empty() && tried.front() == Edge(3, 2));
+        CHECK(points[3].distance(points[2]) == 439.0f);
+        CHECK(isolated.size() == 3);
+        CHECK(isolated.at(5) == 600.0f * 600.0f);
+        CHECK(isolated.at(6) == 700.0f * 700.0f);
+        CHECK(isolated.at(8) > 1000.0f * 1000.0f);
+        CHECK(std::none_of(tried.begin(), tried.end(), [](auto edge) { return edge.first == 8 || edge.second == 8; }));
+    }
+
+    {
+        std::vector<std::pair<std::size_t, std::size_t>> links;
+        for (std::size_t node = 1; node < 10; ++node)
+            links.emplace_back(0, node);
+        std::vector<std::size_t> tried;
+        ai::TravelGenRepairWalkGroups(11, links,
+            [](auto, auto to) { return 100.0f - float(to); },
+            [](auto node) { return node == 0; },
+            [](auto, auto) { return true; },
+            [&](auto, auto to) { tried.push_back(to); return false; },
+            [] { return false; },
+            [](auto const&, float) {});
+        CHECK(tried == (std::vector<std::size_t>{9, 8, 7, 6, 5, 4, 3, 2}));
+    }
+
+    {
+        // One unlinked node 300 yd from a group of 15 is nearer than the main part at 439 yd; the group is still joined.
+        WalkLine line;
+        line.Add(439.0f, 20);
+        line.Add(-14.0f, 15);
+        line.Add(-314.0f, 1);
+        std::vector<std::pair<std::size_t, std::size_t>> tried;
+        std::vector<int> isolated;
+        ai::TravelGenRepairWalkGroups(line.x.size(), line.links,
+            [&](auto from, auto to) { return line.DistanceSq(from, to); },
+            [](auto node) { return node == 0; },
+            [](auto, auto) { return true; },
+            [&](auto from, auto to)
+            {
+                tried.emplace_back(from, to);
+                return line.group[from] == 1 && line.group[to] == 0;
+            },
+            [] { return false; },
+            [&](auto const& group, float) { isolated.push_back(line.group[group.front()]); });
+        CHECK(line.DistanceSq(20 + 14, 0) == 439.0f * 439.0f);
+        CHECK(line.DistanceSq(20, 35) == 300.0f * 300.0f);
+        CHECK(!tried.empty() && tried.front() == (std::pair<std::size_t, std::size_t>{34, 0}));
+        CHECK(isolated == std::vector<int>{2});
+    }
+
+    {
+        WalkLine line;
+        line.Add(0.0f, 2);
+        line.Add(100.0f, 5);
+        line.Add(200.0f, 1);
+        line.Add(300.0f, 1);
+        std::vector<bool> priority(line.x.size());
+        priority[0] = priority[7] = priority[8] = true;
+        using Edge = std::pair<std::size_t, std::size_t>;
+        std::set<Edge> failed;
+        std::vector<Edge> probes;
+        auto const repair = [&](std::size_t seconds, bool priorityOnly)
+        {
+            ai::TravelGenRepairWalkGroups(line.x.size(), line.links,
+                [&](auto from, auto to) { return line.DistanceSq(from, to); },
+                [](auto node) { return node == 0 || node == 8; },
+                [&](auto from, auto to) { return !failed.count(std::minmax(from, to)); },
+                [&](auto from, auto to)
+                {
+                    --seconds;
+                    probes.emplace_back(from, to);
+                    failed.emplace(std::minmax(from, to));
+                    return false;
+                },
+                [&] { return seconds == 0; },
+                [](auto const&, float) {}, priority, priorityOnly);
+        };
+        repair(1, false);
+        CHECK(probes == (std::vector<Edge>{{7, 1}}));
+        repair(1, true);
+        CHECK(probes == (std::vector<Edge>{{7, 1}, {7, 0}}));
+        auto const checkpoint = failed;
+        probes.clear();
+        failed = checkpoint;
+        repair(3, false);
+        CHECK(!probes.empty() && probes.front().first == 7);
+        CHECK(std::none_of(probes.begin(), probes.end(), [&](auto pair)
+            { return checkpoint.count(std::minmax(pair.first, pair.second)); }));
+    }
+
+    {
+        // 8 tries go to the main part and only then 4 to other groups, each to another outside node.
+        WalkLine line;
+        line.Add(0.0f, 10);
+        line.Add(500.0f, 2);
+        for (int single = 0; single < 6; ++single)
+            line.Add(600.0f + 2.0f * float(single), 1);
+        std::vector<std::size_t> mainTargets, otherTargets;
+        ai::TravelGenRepairWalkGroups(line.x.size(), line.links,
+            [&](auto from, auto to) { return line.DistanceSq(from, to); },
+            [](auto node) { return node == 0; },
+            [](auto, auto) { return true; },
+            [&](auto from, auto to)
+            {
+                if (line.group[from] == 1)
+                {
+                    CHECK(line.group[to] == 0 ? otherTargets.empty() : mainTargets.size() == 8);
+                    (line.group[to] == 0 ? mainTargets : otherTargets).push_back(to);
+                }
+                return false;
+            },
+            [] { return false; },
+            [](auto const&, float) {});
+        CHECK(mainTargets == (std::vector<std::size_t>{9, 8, 7, 6, 5, 4, 3, 2}));
+        CHECK(otherTargets == (std::vector<std::size_t>{12, 13, 14, 15}));
+    }
+
+    {
+        // The main part is the group of the capital (node 0) even when it is small. A group out of its reach joins a
+        // group between the two, and that one then reaches the capital.
+        WalkLine line;
+        line.Add(0.0f, 2);
+        line.Add(1800.0f, 6);
+        line.Add(900.0f, 3);
+        std::size_t isolated = 0;
+        ai::TravelGenRepairWalkGroups(line.x.size(), line.links,
+            [&](auto from, auto to) { return line.DistanceSq(from, to); },
+            [](auto node) { return node == 0; },
+            [](auto, auto) { return true; },
+            [&](auto from, auto to)
+            {
+                CHECK(line.group[from] != 0);
+                return line.group[from] + line.group[to] != 1;
+            },
+            [] { return false; },
+            [&](auto const&, float) { ++isolated; });
+        CHECK(isolated == 0);
+    }
+
+    {
+        // Groups 1 to 6 can each be joined only after the one before. The larger ones are tried first, so one is joined
+        // in each pass, and the passes stop at five.
+        WalkLine line;
+        line.Add(0.0f, 2);
+        for (std::size_t group = 1; group <= 6; ++group)
+            line.Add(20.0f * float(group), group + 1);
+        int next = 1;
+        std::vector<int> isolated;
+        ai::TravelGenRepairWalkGroups(line.x.size(), line.links,
+            [&](auto from, auto to) { return line.DistanceSq(from, to); },
+            [](auto node) { return node == 0; },
+            [](auto, auto) { return true; },
+            [&](auto from, auto)
+            {
+                if (line.group[from] != next)
+                    return false;
+                ++next;
+                return true;
+            },
+            [] { return false; },
+            [&](auto const& group, float) { isolated.push_back(line.group[group.front()]); });
+        CHECK(next == 6);
+        CHECK(isolated == std::vector<int>{6});
+    }
+
+    {
+        // Node 0 is the capital and node 3 the start. The walk from the capital's side to the start's side is one way
+        // (1 to 2), so the start can be entered and never left, though both sides count as one group.
+        using Pairs = std::vector<std::pair<std::size_t, std::size_t>>;
+        WalkLine line;
+        line.Add(0.0f, 2);
+        line.Add(100.0f, 2);
+        Pairs const oneWay{{0, 1}, {1, 0}, {1, 2}, {2, 3}, {3, 2}};
+        std::vector<std::size_t> const starts{3};
+        auto const capital = [](auto, auto node) { return node == 0; };
+        auto const noCapital = [](auto, auto) { return false; };
+        auto const distance = [&](auto from, auto to) { return line.DistanceSq(from, to); };
+        Pairs walks = oneWay, tried;
+        bool walkable = false;
+        auto const repair = [&](auto const& isCapital)
+        {
+            ai::TravelGenRepairStartExits(4, walks, starts, distance, isCapital,
+                [](auto, auto) { return true; },
+                [&](auto from, auto to)
+                {
+                    tried.emplace_back(from, to);
+                    if (!walkable)
+                        return false;
+                    walks.emplace_back(from, to);
+                    walks.emplace_back(to, from);
+                    return true;
+                },
+                [] { return false; });
+        };
+        CHECK(ai::TravelGenStuckStarts(4, walks, starts, capital) == std::vector<std::size_t>{0});
+
+        // A map without a capital for the start judges nothing.
+        CHECK(ai::TravelGenStuckStarts(4, walks, starts, noCapital).empty());
+        repair(noCapital);
+        CHECK(tried.empty());
+
+        // No pair is walkable: the nearest of each node that leads on is tried, and the start stays reported.
+        repair(capital);
+        CHECK(tried == (Pairs{{2, 1}, {2, 0}}));
+        CHECK(ai::TravelGenStuckStarts(4, walks, starts, capital) == std::vector<std::size_t>{0});
+
+        // One bridge gives the start its way out.
+        walkable = true;
+        tried.clear();
+        repair(capital);
+        CHECK(tried == (Pairs{{2, 1}}));
+        CHECK(ai::TravelGenStuckStarts(4, walks, starts, capital).empty());
+
+        // A map where the start can already leave is not changed.
+        tried.clear();
+        repair(capital);
+        CHECK(tried.empty());
+    }
+
+    WalkPath const empty;
+    WalkPath const failed{ { 0.0f, 0 } };
+    WalkPath const forward{ { 0.0f, 0 }, { 10.0f, 0 } };
+
+    struct JoinCase
+    {
+        WalkPath forward;
+        WalkPath back;
+        bool joins;
+    };
+
+    JoinCase const joins[] = {
+        { empty, empty, false },
+        { empty, forward, false },
+        { forward, empty, false },
+        { failed, failed, false },
+        { failed, { { 20.0f, 0 }, { 1.0f, 0 } }, false },
+        { forward, { { 10.0f, 0 } }, false },
+        { forward, { { 20.0f, 0 }, { 10.0f, 0 } }, true },
+        { forward, { { 20.0f, 0 }, { 14.9f, 0 } }, true },
+        { forward, { { 20.0f, 0 }, { 15.0f, 0 } }, false },
+        { forward, { { 20.0f, 0 }, { 16.0f, 0 } }, false },
+        { forward, { { 20.0f, 1 }, { 10.0f, 1 } }, false },
+        { forward, { { 20.0f, 0 }, { std::numeric_limits<float>::quiet_NaN(), 0 } }, false },
+    };
+    for (auto const& row : joins)
+        CHECK(ai::TravelGenCanJoinWalkPaths(row.forward, row.back) == row.joins);
+
+    struct SavedPathCase
+    {
+        WalkPath path;
+        bool singlePoint;
+    };
+
+    SavedPathCase const savedPaths[] = {
+        { empty, false },
+        { failed, true },
+        { { { 0.0f, 0 }, { 0.0f, 0 }, { 0.0f, 0 } }, true },
+        { forward, false },
+        { { { 0.0f, 0 }, { 10.0f, 0 }, { 0.0f, 0 } }, false },
+    };
+    for (auto const& row : savedPaths)
+        CHECK(ai::TravelGenIsSinglePointPath(row.path) == row.singlePoint);
+
+    using WalkPathIssue = ai::TravelGenWalkPathIssue;
+    WalkPoint const start{ 0.0f, 0 }, end{ 100.0f, 0 };
+    struct WalkPathCase
+    {
+        WalkPath path;
+        WalkPathIssue issue;
+    };
+
+    WalkPathCase const walkPaths[] = {
+        { empty, WalkPathIssue::None },
+        { { start, end }, WalkPathIssue::None },
+        { { { 0.0f, 0, 0.0f, 20.1f }, end }, WalkPathIssue::EndpointGap },
+        { { start, { 100.0f, 0, 12.0f, 16.1f } }, WalkPathIssue::EndpointGap },
+        { { { 19.9f, 0 }, { 80.1f, 0 } }, WalkPathIssue::None },
+        { { start, { 100.0f, 0, 12.0f, 16.0f } }, WalkPathIssue::None },
+        { { { 0.0f, 1 }, end }, WalkPathIssue::EndpointGap },
+        { { start, { 100.0f, 1 } }, WalkPathIssue::EndpointGap },
+        { failed, WalkPathIssue::SinglePoint },
+        { { start, start }, WalkPathIssue::SinglePoint },
+    };
+    for (auto const& row : walkPaths)
+        CHECK(ai::TravelGenCheckWalkPath(row.path, start, end) == row.issue);
 
     // Endpoint cliff step rejection: vertical > 10 yd with v/h > 2 is rejected.
     CHECK(ai::TravelGenEndpointStepTooSteep(12.0f, 4.0f));
@@ -377,6 +759,185 @@ int main()
         CHECK(map.deleteCount == 3);
         CHECK(map.nodes.size() == 5);
         CHECK(g1->routes.find(c) == g1->routes.end());
+    }
+
+    // A race start keeps its node when its cluster is below the pruning bound; the cluster's other nodes still go, and a
+    // start inside a component that survives is untouched. The join target must itself survive pruning.
+    {
+        CHECK(ai::kTravelGenPruneComponentSize == 5);
+        CHECK(!ai::TravelGenStartJoinCandidateUsable(0));
+        CHECK(!ai::TravelGenStartJoinCandidateUsable(4));
+        CHECK(ai::TravelGenStartJoinCandidateUsable(5));
+        CHECK(ai::TravelGenStartJoinCandidateUsable(1000));
+
+        std::vector<int> const cluster{ 1, 2, 3, 4 };
+        auto prunable = ai::TravelGenPrunableComponentMembers(cluster, [](int node) { return node == 1; });
+        CHECK((prunable == std::vector<int>{ 2, 3, 4 }));
+        CHECK(ai::TravelGenPrunableComponentMembers(cluster, [](int) { return false; }) == cluster);
+        CHECK(ai::TravelGenPrunableComponentMembers(std::vector<int>{ 1, 2, 3, 4, 5 },
+            [](int) { return false; }).empty());
+
+        SimMap map;
+        SimNode* start = map.add(1);
+        start->start = true;
+        SimNode* neighbour = map.add(2);
+        start->setPathTo(neighbour);
+        neighbour->setPathTo(start);
+        map.add(3); // an isolated below-bound node, not a start: pruned as before
+
+        map.removeLowNodes();
+        CHECK(map.deleteCount == 2);
+        CHECK(map.nodes.size() == 1);
+        CHECK(map.nodes[0] == start);
+    }
+
+    // Every race the pool can roll names a start node (the Skyborne pair is playable past MAX_RACES); two races sharing a
+    // spawn share the name, so their node is reused.
+    {
+        static constexpr std::uint32_t const races[] = { 1, 2, 3, 4, 5, 6, 7, 8, 95, 96 };
+        std::set<std::string> names;
+        for (std::uint32_t race : races)
+        {
+            CHECK(TortoiseBots::world::CompositionRaceBit(std::uint8_t(race)) != 0);
+            char const* name = ai::TravelGenRaceStartName(race);
+            CHECK(name != nullptr);
+            names.insert(name);
+        }
+        CHECK(names.size() == 7);
+        CHECK(std::string(ai::TravelGenRaceStartName(3)) == "Dwarf and Gnome");
+        CHECK(std::string(ai::TravelGenRaceStartName(7)) == "Dwarf and Gnome");
+        CHECK(std::string(ai::TravelGenRaceStartName(2)) == "Orc and Troll");
+        CHECK(std::string(ai::TravelGenRaceStartName(8)) == "Orc and Troll");
+        CHECK(std::string(ai::TravelGenRaceStartName(95)) == "Skyborne");
+        CHECK(std::string(ai::TravelGenRaceStartName(96)) == "Skyborne");
+        CHECK(TortoiseBots::world::CompositionRaceBit(9) == 0);
+        CHECK(ai::TravelGenRaceStartName(9) == nullptr);
+        CHECK(ai::TravelGenRaceStartName(94) == nullptr);
+    }
+
+    {
+        struct ProgressCase { std::uint32_t now, last; bool due; };
+        ProgressCase const cases[] = {
+            { 100, 100, false }, { 15099, 100, false }, { 15100, 100, true }, { 30000, 100, true },
+            { 30099, 15100, false }, { 30100, 15100, true },
+            { 13998, UINT32_MAX - 1000, false }, { 13999, UINT32_MAX - 1000, true },
+        };
+        for (auto const& row : cases)
+            CHECK(ai::TravelGenPruneProgressDue(row.now, row.last) == row.due);
+    }
+
+    {
+        using Table = ai::TravelStoreRows::Table<ai::TravelStoreRows::Point>;
+        ai::TravelStoreKey const first{4, 9, 0}, second{4, 9, 1};
+        ai::TravelStoreRows::Point const a{0, 10.f, 20.f, 30.f}, b{0, 12.f, 20.f, 30.f};
+        Table const saved{{first, a}, {second, b}};
+        struct SaveCase
+        {
+            Table current;
+            std::vector<ai::TravelStoreKey> erased, written;
+        };
+        SaveCase const cases[] = {
+            { saved, {}, {} },
+            { {{first, a}}, {second}, {} },
+            { {{first, b}, {second, b}}, {}, {first} },
+            { {{first, a}, {second, b}, {{4, 9, 2}, a}}, {}, {{4, 9, 2}} },
+        };
+        for (auto const& row : cases)
+        {
+            Table stored = saved;
+            Table current = row.current;
+            std::vector<ai::TravelStoreKey> erased, written;
+            auto const changed = ai::VisitChangedTravelRows(saved, current,
+                [&](auto const& key) { erased.push_back(key); stored.erase(key); },
+                [&](auto const& key, auto const& point) { written.push_back(key); stored[key] = point; });
+            CHECK(erased == row.erased && written == row.written);
+            CHECK(changed == erased.size() + written.size());
+            CHECK(stored == row.current);
+            CHECK(ai::VisitChangedTravelRows(stored, current,
+                [](auto const&) { CHECK(false); }, [](auto const&, auto const&) { CHECK(false); }) == 0);
+        }
+    }
+
+    {
+        using Point = ai::TravelStoreRows::Point;
+        struct PointCase { Point saved; Point current; bool same; };
+        PointCase const cases[] = {
+            { {0, -8835.76f, 0.f, 0.f}, {0, -8835.7607f, 0.f, 0.f}, true },
+            { {0, -10628.3f, 0.f, 0.f}, {0, -10628.27f, 0.f, 0.f}, true },
+            { {0, -10628.29f, 0.f, 0.f}, {0, -10628.27f, 0.f, 0.f}, true },
+            { {0, 0.f, -14448.6f, 0.f}, {0, 0.f, -14448.6143f, 0.f}, true },
+            { {0, 0.f, 0.f, 1234.57f}, {0, 0.f, 0.f, 1234.5678f}, true },
+            { {0, -8835.76f, 0.f, 0.f}, {0, -8835.766f, 0.f, 0.f}, false },
+            { {0, 0.f, 0.f, 0.f}, {0, 0.f, 0.01f, 0.f}, false },
+            { {0, 0.f, 0.f, 0.f}, {0, 0.f, 0.f, -0.01f}, false },
+            { {0, 0.f, 0.f, 0.f}, {1, 0.f, 0.f, 0.f}, false },
+        };
+        for (auto const& row : cases)
+            CHECK(ai::TravelStoreRowsMatch(row.saved, row.current) == row.same);
+    }
+
+    {
+        auto const roundTrip = [](float value)
+        {
+            char text[32];
+            std::snprintf(text, sizeof(text), "%.9g", value);
+            std::snprintf(text, sizeof(text), "%.6g", std::strtof(text, nullptr));
+            return std::strtof(text, nullptr);
+        };
+        using Link = ai::TravelStoreRows::Link;
+        ai::TravelStoreKey const edge{4, 9, 0}, last{4, 9, 1};
+        float const waypoint = -7382.1234f;
+        auto const buildFlight = [&](float start)
+        {
+            start = ai::TravelStoreFloat(start);
+            ai::TravelStoreRows rows;
+            rows.links.emplace(edge, Link{ai::travel_graph::kFlightPath, 42, 0.1f, 0.f,
+                ai::GetTaxiRouteCost(std::abs(waypoint - start)), true, 0, 0, 0});
+            rows.points.emplace(edge, ai::TravelStoreRows::Point{0, start, 20.f, 30.f});
+            rows.points.emplace(last, ai::TravelStoreRows::Point{0, waypoint, 20.f, 30.f});
+            return rows;
+        };
+        auto const unexpected = [](auto const&...) { CHECK(false); };
+        for (float endpoint : {1234.5678f, -10234.567f, 14321.98f})
+        {
+            using Point = ai::TravelStoreRows::Point;
+            Point const loadedPoint{0, roundTrip(endpoint), 20.f, 30.f};
+            CHECK(ai::TravelStoreRowsMatch(loadedPoint, Point(0, endpoint, 20.f, 30.f)));
+            CHECK(!ai::TravelStoreRowsMatch(loadedPoint, Point(0, endpoint + 1.f, 20.f, 30.f)));
+
+            auto const first = buildFlight(endpoint);
+            auto stored = first;
+            for (auto& entry : stored.points)
+                std::get<1>(entry.second) = roundTrip(std::get<1>(entry.second));
+            std::get<4>(stored.links.at(edge)) = roundTrip(std::get<4>(stored.links.at(edge)));
+            CHECK(stored.points != first.points);
+
+            auto rebuilt = buildFlight(roundTrip(endpoint));
+            CHECK(ai::VisitChangedTravelRows(stored.points, rebuilt.points, unexpected, unexpected) == 0);
+            CHECK(ai::VisitChangedTravelRows(stored.links, rebuilt.links, unexpected, unexpected) == 0);
+            CHECK(rebuilt.points == stored.points && rebuilt.links == stored.links);
+
+            auto moved = buildFlight(endpoint + 1.f);
+            CHECK(ai::VisitChangedTravelRows(stored.points, moved.points, unexpected,
+                [&](auto const& key, auto const&) { CHECK(key == edge); }) == 1);
+            CHECK(ai::VisitChangedTravelRows(stored.links, moved.links, unexpected,
+                [&](auto const& key, auto const&) { CHECK(key == edge); }) == 1);
+        }
+
+        Link const flight{ai::travel_graph::kFlightPath, 42, 0.1f, 0.f, 1.2345678f, true, 0, 0, 0};
+        Link changed = flight;
+        std::get<4>(changed) = roundTrip(std::get<4>(flight));
+        CHECK(ai::TravelStoreRowsMatch(flight, changed));
+        std::get<1>(changed) = 43;
+        CHECK(!ai::TravelStoreRowsMatch(flight, changed));
+        changed = flight;
+        std::get<4>(changed) += 0.00002f;
+        CHECK(!ai::TravelStoreRowsMatch(flight, changed));
+        Link walk = flight;
+        std::get<0>(walk) = ai::travel_graph::kWalk;
+        changed = walk;
+        std::get<4>(changed) = roundTrip(std::get<4>(walk));
+        CHECK(!ai::TravelStoreRowsMatch(walk, changed));
     }
 
     // First-boot notice policy: reuse is promised only when an empty-store build persisted >= 1 node.

@@ -21,6 +21,13 @@ namespace playerled
 // The `lead=` word of `.tb run start`. `lead=player` asks for the player-led run, `lead=bot` is the default said out loud, any other value is refused.
 enum class LeadWord : unsigned char { None, Bot, Player, Bad };
 
+// A player-led run owns (orders, drops) only its leader tank and the bound bots of its roster; a bot-led run owns
+// its whole party.
+inline bool RosterOwnsBot(bool playerLed, bool isLeader, bool bound)
+{
+    return !playerLed || isLeader || bound;
+}
+
 // Takes the `lead=` word out of `words` (the words after the verb: leader, plan, ...), wherever it stands after the plan, and says what it asked for.
 // A second `lead=` word is Bad as well (no guess); the other words stay in order.
 inline LeadWord TakeLeadWord(std::vector<std::string>& words)

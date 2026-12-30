@@ -27,6 +27,7 @@
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRun.h"                 // #313 (c): a live run's member or leader holds the Dungeon lease
+#include "host/run/TbRunPlan.h"             // RunRoleOf
 #include "TbBotMgr.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -40,19 +41,19 @@ BotGearService& BotGearService::Instance()
     return instance;
 }
 
-bool BotGearService::IsPinned(uint32_t guidLow) const
+bool BotGearService::IsPinned(uint64_t guidLow) const
 {
     return gear::HasGearMode(guidLow);
 }
 
-uint32_t BotGearService::PinnedCap(uint32_t guidLow) const
+uint32_t BotGearService::PinnedCap(uint64_t guidLow) const
 {
     return gear::GearModeOf(guidLow).ilvlCap;
 }
 
-void BotGearService::UnpinBot(uint32_t guidLow)
+void BotGearService::UnpinBot(uint64_t guidLow)
 {
-    gear::ForgetGearMode(guidLow);
+    gear::ClearGearMode(guidLow);
 }
 
 // ---- BotActivityLeaseManager (runtime/BotActivityLease.cpp): no bot holds a lease, every bot is Idle, except a COMMANDED bot (H4). ----
@@ -78,7 +79,9 @@ namespace
 bool HeldNoEntrance(Player* bot)
 {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    return bot && !bot->IsAlive() && TortoiseBots::h3::IsCommandedBot(bot) && !BotMgr::Instance().ReleaseHasEntrance(bot);
+    // #1265: a run whose dead take the entrance way holds them too (a release would raise one where he lies).
+    return bot && !bot->IsAlive() && (TortoiseBots::run::LiveRunMember(bot->GetGUID(), true) ||
+        (TortoiseBots::h3::IsCommandedBot(bot) && !BotMgr::Instance().ReleaseHasEntrance(bot)));
 #else
     (void)bot;
     return false;
@@ -153,7 +156,7 @@ namespace GuildOrders
 // the row through this query. Answering "no order" left every one of them
 // open: a working farm order's bot skinned and looted every corpse around its
 // camp for an hour instead of walking to its zone.
-std::optional<OrderRecord> Find(uint32_t botGuidLow)
+std::optional<OrderRecord> Find(uint64_t botGuidLow)
 {
     return tbhost::guild_orders::FindOrder(botGuidLow);
 }
@@ -164,7 +167,7 @@ EnchantTradeSession GetEnchantTrade(uint32_t /*botGuidLow*/)
     return EnchantTradeSession{};
 }
 
-std::vector<DisenchantQueueEntry> DisenchantQueued(uint32_t botGuidLow)
+std::vector<DisenchantQueueEntry> DisenchantQueued(uint64_t botGuidLow)
 {
     return tbhost::guild_orders::DisenchantQueued(botGuidLow);
 }
@@ -176,17 +179,17 @@ void NoteTakenMailSender(uint32_t /*senderLow*/, uint32_t /*itemId*/, uint32_t /
     tbcompat::Unported(tbcompat::Feature::PoolServices);
 }
 
-std::vector<RelistLedgerEntry> RelistEntries(uint32_t botGuidLow)
+std::vector<RelistLedgerEntry> RelistEntries(uint64_t botGuidLow)
 {
     return tbhost::guild_orders::RelistEntries(botGuidLow);
 }
 
-bool NoteRelistClaimed(uint32_t botGuidLow, uint32_t seq, uint32_t mailId, uint32_t gold, uint32_t items)
+bool NoteRelistClaimed(uint64_t botGuidLow, uint32_t seq, uint32_t mailId, uint32_t gold, uint32_t items)
 {
     return tbhost::guild_orders::NoteRelistClaimed(botGuidLow, seq, mailId, gold, items);
 }
 
-bool NoteRelistReceived(uint32_t botGuidLow, uint32_t seq, uint32_t gold, uint32_t items)
+bool NoteRelistReceived(uint64_t botGuidLow, uint32_t seq, uint32_t gold, uint32_t items)
 {
     return tbhost::guild_orders::NoteRelistReceived(botGuidLow, seq, gold, items);
 }
@@ -232,6 +235,23 @@ bool IsInRunningDungeonRun(Player* bot)
     return run::BotInRunningRun(bot);
 }
 
+bool IsInServerLedDungeonRun(Player* bot)
+{
+    return run::BotInRunningRun(bot) && run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed;
+}
+
+// The bot's running run has an active walk covering it (party move/follow or a walk/summon naming it).
+bool IsInRunWalk(Player* bot)
+{
+    return run::BotInRunWalk(bot);
+}
+
+// The same run, its own tank, and the bot inside the run's instance (the plan's map and the copy it started in).
+bool IsRunTankInInstance(Player* bot)
+{
+    return run::BotRunTankInInstance(bot);
+}
+
 bool IsRunKillFirst(Player* bot, uint32_t entry)
 {
     return run::BotRunKillFirst(bot, entry);
@@ -249,6 +269,12 @@ void NoteRunAreaTriggerFired(Player* bot, uint32_t id)
     run::BotRunNoteTriggerFired(bot, id);
 }
 
+void NoteRunBotMoved(Player* bot, char const* kind, float fromX, float fromY, float fromZ, float toX, float toY, float toZ,
+    char const* why)
+{
+    run::BotRunNoteMoved(bot, kind, fromX, fromY, fromZ, toX, toY, toZ, why);
+}
+
 // 0 = "no bound run plan".
 uint32_t BoundRunPlanMap(Player* bot)
 {
@@ -261,10 +287,41 @@ ObjectGuid RunEscortNpc(Player* bot)
     return run::BotRunEscortNpc(bot);
 }
 
+// Empty = "no kill order boss step, or its boss is not first in the fight".
+ObjectGuid RunKillFirstBoss(Player* bot)
+{
+    return run::BotRunKillFirstBoss(bot);
+}
+
 // Empty = "no bot-led run" (none, an ended one, or a player-led one the player drives).
 ObjectGuid BotLedRunLead(Player* bot)
 {
     return run::BotLedRunLead(bot);
+}
+
+ObjectGuid BotLedRunLeadOfParty(Player* bot)
+{
+    return run::BotLedRunLeadOfParty(bot);
+}
+
+std::vector<DoorWatch::NearDoor> const* RunNearShutDoors(Player* bot)
+{
+    return run::BotRunNearShutDoors(bot);
+}
+
+std::vector<DoorWatch::NearDoor> const* RunNearGates(Player* bot)
+{
+    return run::BotRunNearGates(bot);
+}
+
+std::vector<ai::ApproachPoint> const* RunLeadTrail(Player* bot)
+{
+    return run::BotRunLeadTrail(bot);
+}
+
+void NoteDoorVeto(Player* member, std::uint32_t door, std::string const& action, float yd)
+{
+    run::BotRunNoteDoorVeto(member, door, action, yd);
 }
 
 // "Always true while no run exists" (runtime/CommandedGroupQuery.h): a chat order is never held back.

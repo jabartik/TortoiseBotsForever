@@ -3,6 +3,9 @@
 // (g++ -std=c++17 -I. forever/tools/test_arena_pure.cpp).
 #pragma once
 
+#include "TbBenchPure.h"
+
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -13,6 +16,19 @@ namespace TortoiseBots
 {
 namespace arena
 {
+inline std::string BotRefusal(bool known, bool inWorld, bool hostBot, bool hasEngine, std::string_view name)
+{
+    if (!known)
+        return "unknown-bot";
+    if (!inWorld)
+        return "not-in-world";
+    if (!hostBot)
+        return "not-a-bot";
+    if (!hasEngine)
+        return "no-engine the bot has no running engine (`.tb engine " + std::string(name) + " on`)";
+    return {};
+}
+
 enum class Outcome { Running, Won, Died, Broke, Timeout, Gone };
 
 inline char const* OutcomeName(Outcome o)
@@ -33,6 +49,13 @@ constexpr std::uint32_t kTimeoutMs = 120000;
 constexpr std::uint32_t kBrokeMs = 10000;
 // The bot is given this long to reach its slot on GM Island before the fight is abandoned.
 constexpr std::uint32_t kTravelTimeoutMs = 30000;
+// A teleport to another map takes the bot off its map until the worldport is answered, so a world lookup misses it meanwhile. Such a
+// bot is on its way to the slot for at most this long, then gone.
+constexpr std::uint32_t kAwayTimeoutMs = 20000;
+inline bool StillOnTheWay(bool connected, bool beingTeleported, std::uint32_t travelMs)
+{
+    return connected && beingTeleported && travelMs < kAwayTimeoutMs;
+}
 // Between landing on the slot and the spawns: the client's own map load settles.
 constexpr std::uint32_t kReadyMs = 1000;
 constexpr int kMinCount = 1;
@@ -40,6 +63,21 @@ constexpr int kMaxCount = 5;
 // The fight slots: a square grid on GM Island, only the points inside the radius.
 constexpr float kSlotStepYd = 50.0f;
 constexpr float kSlotRadiusYd = 200.0f;
+// The training island (GM Island, map 1): the slot grid is centred here and reaches 200 yd; a spellcheck's leash is 60 yd.
+// A login is sent to its homebind when it stands within this reach of the centre; no stored record is needed.
+constexpr std::uint32_t kIslandMapId = 1;
+constexpr float kIslandX = 16226.0f;
+constexpr float kIslandY = 16257.0f;
+constexpr float kIslandLoginRadiusYd = 260.0f;
+
+inline bool OnTrainingIsland(std::uint32_t mapId, float x, float y)
+{
+    if (mapId != kIslandMapId)
+        return false;
+    float const dx = x - kIslandX;
+    float const dy = y - kIslandY;
+    return dx * dx + dy * dy <= kIslandLoginRadiusYd * kIslandLoginRadiusYd;
+}
 
 // One update of a running fight. mobsAlive counts the spawns still alive; noContactMs is how long no living spawn has had the bot
 // as its victim or been the bot's victim. A bot that left the world is handled by the caller (`Gone`).
@@ -94,24 +132,164 @@ inline bool ParseU32(std::string_view text, std::uint32_t& out)
 struct Args
 {
     std::string bot;
+    std::vector<std::string> groupBots;
     std::uint32_t entry = 0;
     int count = 1;
-    std::uint32_t level = 0;    // 0 = the creature's own level
+    std::uint32_t level = 0;    // 0 = the creature's own level (dummy defaults to 63)
+    bool dummy = false;
+    std::uint32_t seconds = bench::kDefaultSeconds;
+    bool fightBack = false;
     bool ok = false;
     char const* error = "";
 };
 
-// `.tb arena <bot> <creature entry> [count 1-5] [level=<n>]`: the count and the level may come in either order.
+inline bool EqualsIgnoreCase(std::string_view a, std::string_view b)
+{
+    if (a.size() != b.size())
+        return false;
+    for (std::size_t i = 0; i < a.size(); ++i)
+    {
+        char ca = a[i];
+        char cb = b[i];
+        if (ca >= 'A' && ca <= 'Z')
+            ca = char(ca - 'A' + 'a');
+        if (cb >= 'A' && cb <= 'Z')
+            cb = char(cb - 'A' + 'a');
+        if (ca != cb)
+            return false;
+    }
+    return true;
+}
+
+inline bool ParseBenchSeconds(std::string_view word, std::uint32_t& seconds)
+{
+    return ParseU32(word, seconds) && seconds >= bench::kMinSeconds && seconds <= bench::kMaxSeconds;
+}
+
+inline Args ParseGroupArgs(std::vector<std::string> const& words)
+{
+    constexpr std::size_t minBots = 2, maxBots = 10;
+    Args args;
+    args.bot = words[0];
+    args.error = "usage";
+    if (words.size() < 3 || words.size() > 4 || !EqualsIgnoreCase(words[2], "dummy"))
+        return args;
+    if (words.size() == 4 && !ParseBenchSeconds(words[3], args.seconds))
+    {
+        args.error = "bad-seconds";
+        return args;
+    }
+
+    std::string_view list = words[1];
+    while (true)
+    {
+        std::size_t const comma = list.find(',');
+        std::string_view const name = list.substr(0, comma);
+        if (name.empty() || args.groupBots.size() == maxBots)
+        {
+            args.error = "bad-roster";
+            return args;
+        }
+        if (std::any_of(args.groupBots.begin(), args.groupBots.end(),
+            [name](std::string const& bot) { return EqualsIgnoreCase(bot, name); }))
+        {
+            args.bot = name;
+            args.error = "duplicate-bot";
+            return args;
+        }
+        args.groupBots.emplace_back(name);
+        if (comma == std::string_view::npos)
+            break;
+        list.remove_prefix(comma + 1);
+    }
+    if (args.groupBots.size() < minBots)
+    {
+        args.error = "bad-roster";
+        return args;
+    }
+    args.dummy = true;
+    args.level = bench::kDefaultLevel;
+    args.ok = true;
+    args.error = "";
+    return args;
+}
+
 inline Args ParseArgs(std::vector<std::string> const& words)
 {
     Args args;
-    if (words.size() < 2 || words.size() > 4)
+    if (words.size() < 2)
     {
         args.error = "usage";
         return args;
     }
     args.bot = words[0];
-    if (args.bot.empty() || !ParseU32(words[1], args.entry) || args.entry == 0)
+    std::uint32_t entry = 0;
+    if (EqualsIgnoreCase(args.bot, "group") && !EqualsIgnoreCase(words[1], "dummy") && !ParseU32(words[1], entry))
+        return ParseGroupArgs(words);
+    if (args.bot.empty())
+    {
+        args.error = "usage";
+        return args;
+    }
+    if (EqualsIgnoreCase(words[1], "dummy"))
+    {
+        if (words.size() > 5)
+        {
+            args.error = "usage";
+            return args;
+        }
+        args.dummy = true;
+        args.count = 1;
+        args.level = bench::kDefaultLevel;
+        args.fightBack = false;
+        bool secondsSeen = false, levelSeen = false, fightBackSeen = false;
+        for (std::size_t i = 2; i < words.size(); ++i)
+        {
+            std::string const& word = words[i];
+            if (word.compare(0, 8, "seconds=") == 0)
+            {
+                std::uint32_t sec = 0;
+                if (secondsSeen || !ParseBenchSeconds(std::string_view(word).substr(8), sec))
+                {
+                    args.error = "usage";
+                    return args;
+                }
+                args.seconds = sec;
+                secondsSeen = true;
+            }
+            else if (word.compare(0, 6, "level=") == 0)
+            {
+                std::uint32_t level = 0;
+                if (levelSeen || !ParseU32(std::string_view(word).substr(6), level) || level < 1 || level > 255)
+                {
+                    args.error = "usage";
+                    return args;
+                }
+                args.level = level;
+                levelSeen = true;
+            }
+            else if (word.compare(0, 10, "fightback=") == 0)
+            {
+                std::uint32_t fb = 0;
+                if (fightBackSeen || !ParseU32(std::string_view(word).substr(10), fb) || fb > 1)
+                {
+                    args.error = "usage";
+                    return args;
+                }
+                args.fightBack = fb != 0;
+                fightBackSeen = true;
+            }
+            else
+            {
+                args.error = "usage";
+                return args;
+            }
+        }
+        args.ok = true;
+        return args;
+    }
+
+    if (words.size() > 4 || !ParseU32(words[1], args.entry) || args.entry == 0)
     {
         args.error = "usage";
         return args;
@@ -235,6 +413,23 @@ inline std::vector<Spot> GridSpots(float centerX, float centerY, float stepYd = 
                 spots.push_back(Spot{ centerX + dx, centerY + dy });
         }
     return spots;
+}
+
+// The pure decision at a bot login: one of our own free pool bots (never a player's alt or owned character), standing on the
+// training island, no arena/spellcheck fight still recorded for it, and no master. A bot with a real player as master is never moved.
+struct LoginHomeFacts
+{
+    bool poolBot = false;
+    std::uint32_t mapId = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    bool fightRunning = false;
+    bool hasMaster = false;
+};
+
+inline bool SendHomeAtLogin(LoginHomeFacts const& facts)
+{
+    return facts.poolBot && OnTrainingIsland(facts.mapId, facts.x, facts.y) && !facts.fightRunning && !facts.hasMaster;
 }
 } // namespace arena
 } // namespace TortoiseBots

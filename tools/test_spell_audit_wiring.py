@@ -26,6 +26,17 @@ def names_of(source):
     return [name for name, _place in found], problems
 
 
+class HostNameTest(unittest.TestCase):
+    """The module renames Bane of Agony and Bane of Doom back (TbSpellHelpers.h SpellName): the audit reads the same names."""
+
+    def test_the_snapshot_is_read_with_the_module_names(self):
+        warlock = sa.load_snapshot()['warlock']
+        self.assertEqual(sorted(warlock['curse of agony']['ids']), [980, 1014, 6217, 11711, 11712, 11713])
+        self.assertEqual(warlock['curse of doom']['ids'], [603])
+        self.assertNotIn('bane of agony', warlock)
+        self.assertNotIn('bane of doom', warlock)
+
+
 class ParserTest(unittest.TestCase):
     def test_constructor_bases(self):
         names, problems = names_of('''
@@ -110,7 +121,7 @@ class ExtractTest(unittest.TestCase):
         self.assertEqual(lines.count('names = {}'), 1)
 
     def test_talent_ids_come_from_the_talent_row_not_from_another_class(self):
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'forever', 'tools'))
+        sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'forever', 'tools'))
         import spell_audit_extract as ex
         names = {16188: "nature's swiftness", 17116: "nature's swiftness", 99: 'shaman only'}
         abilities = [(134, 17116, 0), (373, 16188, 0), (373, 99, 0)]

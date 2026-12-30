@@ -33,10 +33,26 @@ def region(text, start, end):
 class RescueDestinations(unittest.TestCase):
     def test_both_destinations_are_filtered(self):
         body = region(HOST, "bool MoveToStart(", "// A bot working a farm order")
-        self.assertIn("IsolatedRescuePoint(info->createPosition.Loc, 0, 0)", body)
+        self.assertIn("CachedStartZoneArea(bot->GetRace(), bot->GetClass(), startZone, startArea)", body)
+        self.assertIn("IsolatedRescuePoint(info->createPosition.Loc, startZone, startArea)", body)
         self.assertIn("IsolatedRescuePoint(bot->m_homebind, homeBindZone, bot->m_homebindAreaId)", body)
         self.assertIn("homeBindZone = StoredZoneOf(bot->m_homebindAreaId)", body)
         self.assertIn("ChooseRescueDestination", body)
+
+    def test_start_zones_are_cached_at_startup(self):
+        header = read(ROOT / "forever/src/host/TbHostRelocate.h")
+        self.assertIn("void LoadStartZones();", header)
+        body = region(HOST, "void LoadStartZones()", "bool PostRevive(")
+        self.assertIn("sPlayerbotAIConfig.isolatedStartZones.empty()", body)
+        self.assertIn("sObjectMgr->GetPlayerInfo(race->ID, playerClass)", body)
+        self.assertIn("sTerrainMgr.GetZoneAndAreaId(phaseShift, zoneId, areaId", body)
+        self.assertIn("cache[StartZoneKey(uint8(race->ID), uint8(playerClass))]", body)
+        self.assertIn('TC_LOG_INFO("tortoisebots", "TortoiseBots: cached {} race/class start zones for the isolated-zone rescue", cached)', body)
+        self.assertNotIn("%u", body)
+        scripts = read(ROOT / "forever/src/TbScripts.cpp")
+        self.assertIn("TortoiseBots::relocate::LoadStartZones();", scripts)
+        lookup = region(HOST, "bool CachedStartZoneArea(", "// The terrain answer for a point")
+        self.assertIn("StartZoneAreaCache().find(StartZoneKey(race, playerClass))", lookup)
 
     def test_a_destination_is_judged_on_stored_answers_and_a_loaded_grid(self):
         # A validated spot carries its row zone and landed area, the bind its stored area, and the terrain is read

@@ -11,6 +11,11 @@
 #pragma once
 
 #include "ChatCommand.h"
+#include "ai/playerbot/DungeonPlanMgr.h"
+
+#include <cstdint>
+#include <functional>
+#include <string>
 
 class ChatHandler;
 
@@ -19,5 +24,23 @@ namespace TortoiseBots
 namespace run
 {
 bool HandlePlan(ChatHandler* handler, Trinity::ChatCommands::Tail args);
+
+// The plan swap `.tb plan reload` performs, shared with `.tb run replan` so both verbs read and check the rows the one way: the unit-table host is
+// filled and the tables are read and swapped only when every row passes. `swapped` false leaves every table as it was and `why` says why; `changes`
+// counts the loader's change rows (0 when refused).
+//
+// `keepUnitsFor`: the leader of another live run that must keep reading the unit rows it reads now. The unit table is one table for every run (a run's
+// pack matches and its wait_clear guard spawns both come from it), so a reload whose staged rows differ at all is refused, and `why` names that run.
+// Empty: no check (`.tb plan reload`, an operator swapping rows for the whole server).
+struct PlanSwap
+{
+    bool swapped = false;
+    std::string why;
+    uint32_t changes = 0;
+};
+// `planVeto`: asked with the new plan table before anything is installed; a non-empty answer refuses the swap with that reason. It is not asked on a
+// database without the unit table.
+PlanSwap ReloadPlansNow(std::string const& keepUnitsFor = std::string(),
+    std::function<std::string(ai::DungeonPlanTable const&)> const& planVeto = {});
 }
 }

@@ -203,6 +203,15 @@ int main()
         CHECK(!ai::chatlink::ParseSigned("5-", v));
         CHECK(!ai::chatlink::ParseSigned("abc", v));
         CHECK(v == 7);
+        // Leading zeros do not count towards the digit limit.
+        std::uint32_t u = 7;
+        CHECK(ai::chatlink::ParseSigned("00000000001", v) && v == 1);
+        CHECK(ai::chatlink::ParseSigned("-" + std::string(40, '0') + "2147483648", v) && v == INT32_MIN);
+        CHECK(ai::chatlink::ParseSigned(std::string(40, '0'), v) && v == 0);
+        CHECK(ai::chatlink::ParseUnsigned(std::string(40, '0') + "4294967295", u) && u == 4294967295u);
+        CHECK(ai::chatlink::ParseUnsigned("000000000000", u) && u == 0);
+        CHECK(!ai::chatlink::ParseSigned("000000000002147483648", v));
+        CHECK(!ai::chatlink::ParseUnsigned("000000000000a", u));
     }
 
     // The random property of an item qualifier is a signed int32 (negative for "of the X" suffix items; ItemQualifier(string) reads

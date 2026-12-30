@@ -124,7 +124,7 @@ def check_bot_mgr(src):
     load = func(mgr, "void BotMgr::LoadConfig(")
     for key, _default, _range in KEYS:
         assert '"%s"' % key in load, key
-    assert 'GetBoolDefault("TortoiseBots.World.QuestGroupOffer", false)' in load, "the switch defaults to off"
+    assert 'GetBoolDefault("TortoiseBots.World.QuestGroupOffer", false, true)' in load, "the switch defaults to off"
     assert "_questOfferConfig = tbhost::quest_offer::ClampQuestOfferConfig(questOffer);" in load, "every number goes through the clamp"
 
     # The tick sits beside TickQuestGroups, in the slice-only block (the host cpp is compiled there only).
@@ -395,7 +395,7 @@ class QuestOfferMutations(unittest.TestCase):
             CONF: (ROOT / CONF).read_text().replace(
                 "\nTortoiseBots.World.QuestGroupOffer = 0\n", "\nTortoiseBots.World.QuestGroupOffer = 1\n"),
             MGR: (ROOT / MGR).read_text().replace(
-                'GetBoolDefault("TortoiseBots.World.QuestGroupOffer", false)',
+                'GetBoolDefault("TortoiseBots.World.QuestGroupOffer", false, true)',
                 'GetBoolDefault("TortoiseBots.World.QuestGroupOffer", true)'),
         }
         self.assertFails(check_conf, sources(overrides))
@@ -482,12 +482,10 @@ class QuestOfferMutations(unittest.TestCase):
         self.assertFails(check_pure_is_core_free, sources({PURE: pure}))
 
     def test_buddy_teleports(self):
-        import re
         text = (ROOT / MGR).read_text()
-        mgr, count = re.subn(
-            r"(bool wanted = true;\n)        if \(bot\.questBuddy\)\n        \{.*?\n        \}\n        else if \(me->IsInCombat\(\)",
-            r"\1        if (me->IsInCombat()", text, count=1, flags=re.S)
-        assert count == 1, "the buddy branch was found"
+        think = func(text, "void BotMgr::Think(")
+        buddy = func(think, "if (bot.questBuddy)")
+        mgr = text.replace(think, think.replace(buddy, "if (false) {}", 1), 1)
         self.assertFails(check_buddy_never_teleports, sources({MGR: mgr}))
 
     def test_loading_screen_forgets_the_player(self):

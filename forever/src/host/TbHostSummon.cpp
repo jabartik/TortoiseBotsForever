@@ -49,12 +49,12 @@ float SummonAngle(Player* origin)
 }
 
 // The two questions the beside-spot walk asks of the world: the floor under a ring point (Map's height search, the way
-// WorldObject::UpdateGroundPositionZ asks it) and the summoner's line of sight to that point, raised by the moving
-// character's collision height.
+// WorldObject::UpdateGroundPositionZ asks it) and the summoner's line of sight to that point. The core raises both ends to the
+// summoner's collision height itself: raised again here, the ray climbed 2 yd and every spot under a low ceiling was refused.
 class PlayerSpotProbe final : public SummonSpotProbe
 {
 public:
-    PlayerSpotProbe(Player* origin, Player* moved) : _origin(origin), _moved(moved) {}
+    explicit PlayerSpotProbe(Player* origin) : _origin(origin) {}
 
     float OriginX() const override { return _origin->GetPositionX(); }
     float OriginY() const override { return _origin->GetPositionY(); }
@@ -71,12 +71,11 @@ public:
 
     bool InLineOfSight(float x, float y, float z) const override
     {
-        return _origin->IsWithinLOS(x, y, z + _moved->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS);
+        return _origin->IsWithinLOS(x, y, z, LINEOFSIGHT_ALL_CHECKS);
     }
 
 private:
     Player* _origin;
-    Player* _moved;
 };
 
 void CountCancel(std::unordered_map<uint64, uint32>& cancels, ObjectGuid botGuid)
@@ -100,7 +99,7 @@ PlayerConvenience::SummonOutcome PlayerConvenience::RequestSummon(Player* reques
 // bot is ever summoned (the accept hook gates owned/hired). A combat summon is a reposition, never a free rez: the revive only runs
 // for a fight the switch opened, and the repair after arrival follows the same rule.
 PlayerConvenience::SummonOutcome PlayerConvenience::RequestGroupSummon(Player* requester, Player* bot,
-    SummonConditions const& conditions, bool requireMaster, bool joinDestParty)
+    SummonConditions const& conditions, bool requireMaster, bool joinDestParty, PreparedSpot const* spot)
 {
     SummonOutcome outcome;
     if (!requester || !bot)
@@ -123,31 +122,30 @@ PlayerConvenience::SummonOutcome PlayerConvenience::RequestGroupSummon(Player* r
     }
 
     SummonConditionPlan const plan = PlanSummon(facts, conditions);
-    switch (plan.gate)
+    if (!plan.allowed())
     {
-        case SummonGate::Allowed:
-            break;
-        case SummonGate::MasterDead:
-            return Refuse(outcome, "master-dead", "you are dead: a dead master cannot summon a bot");
-        case SummonGate::InCombat:
-            return Refuse(outcome, "in-combat", "one of you is in combat");
-        case SummonGate::Cooldown:
-            return Refuse(outcome, "on-cooldown", "that bot was summoned moments ago");
-        case SummonGate::BotDead:
-            return Refuse(outcome, "bot-dead", "that bot is dead; raise it first");
-        case SummonGate::NotRevivable:
-            return Refuse(outcome, "bot-not-revived", "that bot is dead and this summon does not raise it");
+        SummonGateRefusal const refusal = SummonGateRefusalOf(plan.gate);
+        return Refuse(outcome, refusal.code, refusal.text);
     }
 
     if (plan.revive)
     {
+        PrepareResult const prepared = PrepareRequest(requester, bot, nullptr, requireMaster, conditions.allowMasterDead,
+            /*botWillBeRaised*/ true);
+        if (!prepared.Ready())
+            return Refuse(outcome, prepared.code.c_str(), prepared.text.c_str());
         bot->ResurrectPlayer(1.0f, false);
         bot->SpawnCorpseBones();
         if (!bot->IsAlive())
             return Refuse(outcome, "bot-dead", "the core left the bot dead");
+        outcome = StartPreparedRequest(requester, bot, requireMaster, prepared.spot.origin, prepared.spot.x, prepared.spot.y,
+            prepared.spot.z, conditions.allowInCombat, conditions.allowMasterDead, joinDestParty);
     }
-
-    outcome = Request(requester, bot, nullptr, requireMaster, conditions.allowInCombat, conditions.allowMasterDead, joinDestParty);
+    else if (spot && spot->origin)
+        outcome = StartPreparedRequest(requester, bot, requireMaster, spot->origin, spot->x, spot->y, spot->z,
+            conditions.allowInCombat, conditions.allowMasterDead, joinDestParty);
+    else
+        outcome = Request(requester, bot, nullptr, requireMaster, conditions.allowInCombat, conditions.allowMasterDead, joinDestParty);
     if (!outcome.started)
         return outcome;
 
@@ -158,45 +156,74 @@ PlayerConvenience::SummonOutcome PlayerConvenience::RequestGroupSummon(Player* r
     return outcome;
 }
 
-PlayerConvenience::SummonOutcome PlayerConvenience::Request(Player* requester, Player* bot, Player* anchor, bool requireMaster,
-    bool allowCombat, bool allowDeadDestination, bool joinDestParty)
+PlayerConvenience::PrepareResult PlayerConvenience::PrepareRequest(Player* requester, Player* bot, Player* anchor,
+    bool requireMaster, bool allowDeadDestination, bool botWillBeRaised) const
 {
-    SummonOutcome outcome;
+    auto const refuse = [](char const* code, char const* text)
+    {
+        PrepareResult result;
+        result.state = PrepareResult::State::Refused;
+        result.code = code;
+        result.text = text;
+        return result;
+    };
     if (!requester || !bot)
-        return Refuse(outcome, "bad-target", "no such character");
+        return refuse("bad-target", "no such character");
 
     // The summon point: the master, or the anchor the caller names.
-    Player* origin = anchor ? anchor : requester;
+    Player* const origin = anchor ? anchor : requester;
     if (origin == bot || !origin->IsInWorld() || origin->IsBeingTeleported() || origin->IsInFlight())
-        return Refuse(outcome, "master-unavailable", "the summon point is not available");
+        return refuse("master-unavailable", "the summon point is not available");
     // #577: a summon point riding a moving platform has no walkable landing beside it (SummonSpotBeside would find the deck
     // or the shaft), and a bot ported there is stuck cargo on a hull the navmesh does not know. Refuse while the point rides;
     // the order is retried once the character steps off.
     if (origin->GetTransport())
-        return Refuse(outcome, "master-aboard", "the summon point is on a moving platform: step off first");
+        return refuse("master-aboard", "the summon point is on a moving platform: step off first");
     if (!allowDeadDestination && !origin->IsAlive())
-        return Refuse(outcome, "master-dead", "the summon point is dead");
+        return refuse("master-dead", "the summon point is dead");
     if (!bot->IsInWorld() || !bot->GetSession() || !bot->GetSession()->IsBot() || bot->IsBeingTeleported() ||
         bot->IsInFlight())
-        return Refuse(outcome, "bot-unavailable", "the bot is not available");
-    if (!bot->IsAlive())
-        return Refuse(outcome, "bot-dead", "that bot is dead; raise it first");
+        return refuse("bot-unavailable", "the bot is not available");
+    if (!bot->IsAlive() && !botWillBeRaised)
+        return refuse("bot-dead", "that bot is dead; raise it first");
+    if (requireMaster && BotMgr::Instance().MasterOf(bot->GetGUID()) != requester->GetGUID())
+        return refuse("not-master", "that bot's master is not you");
+    if (IsBusy(bot->GetGUID()))
+        return refuse("busy", "that bot is already being summoned");
 
+    PlayerSpotProbe probe(origin);
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    if (!SummonSpotBeside(probe, kSummonBesideYd, SummonAngle(origin), kMaxSummonGroundDrop, x, y, z))
+        return refuse("no-spot", "there is no room to summon next to you");
+    PrepareResult result;
+    result.state = PrepareResult::State::Ready;
+    result.spot = { origin, x, y, z };
+    return result;
+}
+
+bool PlayerConvenience::RequestRefused(Player* requester, Player* bot, Player* anchor, bool requireMaster,
+    bool allowDeadDestination, bool botWillBeRaised, PreparedSpot& spot, std::string& code, std::string& text) const
+{
+    PrepareResult const prepared = PrepareRequest(requester, bot, anchor, requireMaster, allowDeadDestination, botWillBeRaised);
+    if (prepared.Ready())
+    {
+        spot = prepared.spot;
+        return false;
+    }
+    code = prepared.code;
+    text = prepared.text;
+    return true;
+}
+
+PlayerConvenience::SummonOutcome PlayerConvenience::StartPreparedRequest(Player* requester, Player* bot, bool requireMaster,
+    Player* origin, float x, float y, float z, bool allowCombat, bool allowDeadDestination, bool joinDestParty)
+{
+    SummonOutcome outcome;
     // The stale on-transport purge PlayerbotAI::Reset does (issue #216): a bot still holding transport data for a transport it no
     // longer sits on must never enter the summon flow frozen. A bot legitimately on a transport is left alone; the teleport
     // detaches it cleanly.
     if (!bot->GetTransport() && !bot->m_movementInfo.transport.guid.IsEmpty())
         bot->m_movementInfo.transport.Reset();
-
-    if (requireMaster && BotMgr::Instance().MasterOf(bot->GetGUID()) != requester->GetGUID())
-        return Refuse(outcome, "not-master", "that bot's master is not you");
-    if (IsBusy(bot->GetGUID()))
-        return Refuse(outcome, "busy", "that bot is already being summoned");
-
-    PlayerSpotProbe probe(origin, bot);
-    float x = 0.0f, y = 0.0f, z = 0.0f;
-    if (!SummonSpotBeside(probe, kSummonBesideYd, SummonAngle(origin), kMaxSummonGroundDrop, x, y, z))
-        return Refuse(outcome, "no-spot", "there is no room to summon next to you");
 
     WorldLocation const landing(origin->GetMapId(), x, y, z, origin->GetOrientation());
     h3::Rec rec("summon");
@@ -224,11 +251,23 @@ PlayerConvenience::SummonOutcome PlayerConvenience::Request(Player* requester, P
     state.destZ = z;
     state.destMap = origin->GetMapId();
     m_summons[bot->GetGUID().GetCounter()] = state;
+    BotMgr::Instance().NoteMovementOrder(bot, "summon");
 
     sLog.outString("TortoiseBots: Summon started for bot %s beside %s at %.1f,%.1f,%.1f map %u",
         bot->GetName().c_str(), origin->GetName().c_str(), x, y, z, state.destMap);
     outcome.started = true;
     return outcome;
+}
+
+PlayerConvenience::SummonOutcome PlayerConvenience::Request(Player* requester, Player* bot, Player* anchor, bool requireMaster,
+    bool allowCombat, bool allowDeadDestination, bool joinDestParty)
+{
+    SummonOutcome outcome;
+    PrepareResult const prepared = PrepareRequest(requester, bot, anchor, requireMaster, allowDeadDestination, false);
+    if (!prepared.Ready())
+        return Refuse(outcome, prepared.code.c_str(), prepared.text.c_str());
+    return StartPreparedRequest(requester, bot, requireMaster, prepared.spot.origin, prepared.spot.x, prepared.spot.y,
+        prepared.spot.z, allowCombat, allowDeadDestination, joinDestParty);
 }
 
 PlayerConvenience::SummonOutcome PlayerConvenience::Refuse(SummonOutcome& outcome, char const* code, char const* text)
@@ -331,6 +370,8 @@ void PlayerConvenience::UpdateSummons(uint32 diff)
         {
             // The player ordered stay/guard/hold after asking for the summon: the bot keeps holding, anchored where it landed.
             engine::AnchorBotAt(bot, state.destMap, state.destX, state.destY, state.destZ);
+            BotMgr::Instance().NoteMovementOrder(bot, "landed");
+            engine::HoldMovement(bot, BotMgr::Instance().MovementOrderOf(state.botGuid));     // an engine built since the landing follows
             sLog.outString("TortoiseBots: Summon finished for bot %s; follow restore skipped because a stay/guard/hold order came after it",
                 bot->GetName().c_str());
             it = m_summons.erase(it);
@@ -338,6 +379,7 @@ void PlayerConvenience::UpdateSummons(uint32 diff)
         }
 
         engine::FollowMaster(bot, master);
+        BotMgr::Instance().NoteMovementOrder(bot, "follow");    // also for a bot whose engine is off now
         sLog.outString("TortoiseBots: Summon finished for bot %s with follow restored to %s", bot->GetName().c_str(),
             master ? master->GetName().c_str() : "nobody (its master is gone)");
         it = m_summons.erase(it);

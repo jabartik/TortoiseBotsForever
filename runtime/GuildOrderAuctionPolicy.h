@@ -43,6 +43,82 @@ inline bool AuctionLegTravelCapped(uint32_t legStartedMs, uint32_t nowMs)
     return legStartedMs != 0 && nowMs - legStartedMs >= kAuctionLegTravelCapMs;
 }
 
+// The counter step's choice. A `.tb travel` pin owns the bot's journey, so
+// the auction leg stands down before either walking to a nearby auctioneer or
+// teleporting to a distant house; its visit clocks are frozen while pinned.
+enum class AuctionCounterAction : uint8_t
+{
+    Reached,
+    TryTeleport,
+    CannotTravel,
+    WalkToCounter,
+    NoCounter,
+    Suspended,
+};
+
+struct AuctionCounterFacts
+{
+    bool pinned = false;
+    bool auctioneerInReach = false;
+    bool canInteract = false;
+    bool teleported = false;
+    bool travelCapped = false;
+    bool reachElapsed = false;
+};
+
+inline AuctionCounterAction DecideAuctionCounter(AuctionCounterFacts const& facts)
+{
+    if (facts.pinned)
+        return AuctionCounterAction::Suspended;
+    if (!facts.auctioneerInReach)
+    {
+        if (!facts.teleported)
+            return AuctionCounterAction::TryTeleport;
+        if (facts.travelCapped)
+            return AuctionCounterAction::NoCounter;
+        return AuctionCounterAction::CannotTravel;
+    }
+    if (!facts.canInteract)
+    {
+        if (facts.reachElapsed || facts.travelCapped)
+            return AuctionCounterAction::NoCounter;
+        return AuctionCounterAction::WalkToCounter;
+    }
+    return AuctionCounterAction::Reached;
+}
+
+struct AuctionVisitClock
+{
+    uint32_t legStartedMs = 0;
+    uint32_t reachStartedMs = 0;
+    bool paused = false;
+    uint32_t pausedAtMs = 0;
+};
+
+// Shift pinned time out of both visit clocks when the pin releases, so the
+// travel and reach budgets only count time the leg was allowed to move.
+inline void UpdateAuctionVisitClock(AuctionVisitClock& clock, bool pinned, uint32_t nowMs)
+{
+    if (pinned)
+    {
+        if (!clock.paused)
+        {
+            clock.paused = true;
+            clock.pausedAtMs = nowMs;
+        }
+        return;
+    }
+    if (!clock.paused)
+        return;
+    uint32_t const paused = nowMs - clock.pausedAtMs;
+    if (clock.legStartedMs)
+        clock.legStartedMs += paused;
+    if (clock.reachStartedMs)
+        clock.reachStartedMs += paused;
+    clock.paused = false;
+    clock.pausedAtMs = 0;
+}
+
 // Cheapest per item: a listing beats another when its unit price is lower.
 // Stack sizes are >= 1, so the divisors are never zero.
 inline bool CheaperPerUnit(uint32_t buyout, uint32_t count, uint32_t bestBuyout, uint32_t bestCount)

@@ -66,7 +66,7 @@ static void OwnedRitualNeedsChannel()
     ou::FillFacts facts;
     facts.ownedRitual = true;
     facts.casters = 3;
-    facts.uniqueUses = 1;                         // the summoning warlock counts at spawn (SpellEffects.cpp:4684-4688)
+    facts.uniqueUses = 1;                         // the summoning warlock counts at spawn (SpellEffects.cpp:4724-4728)
 
     facts.ownerChanneling = false;
     CHECK(ou::MissingUsers(facts) == 0);          // every use would be refused till the channel is back
@@ -74,6 +74,18 @@ static void OwnedRitualNeedsChannel()
     facts.ownerChanneling = true;
     CHECK(ou::MissingUsers(facts) == 2);          // the two missing clickers
 
+    facts.recordedUsers = 2;
+    facts.heldBotsUsed = 1;
+    CHECK(ou::Users(facts) == 1);
+    CHECK(ou::MissingUsers(facts) == 2);
+
+    facts.walking = 1;
+    facts.refusedUses = 1;
+    CHECK(ou::MissingUsers(facts) == 0);
+    CHECK(ou::Users(facts) == 1);
+
+    facts.walking = 0;
+    CHECK(ou::MissingUsers(facts) == 1);
     facts.uniqueUses = 3;
     CHECK(ou::Users(facts) == 3);
     CHECK(ou::MissingUsers(facts) == 0);

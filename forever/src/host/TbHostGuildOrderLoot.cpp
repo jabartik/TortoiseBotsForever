@@ -2,11 +2,14 @@
 // it could not queue for lack of bag room tells the bot's Working order to hand
 // in what it is already carrying. The store itself is in TbHostGuildOrders.cpp;
 // this file keeps the engine header out of that translation unit.
+#include "host/TbSavedCharKey.h"
 #include "host/TbHostGuildOrders.h"
 
 #include "playerbot/GuildOrderSources.h"
 
 #include "Player.h"
+
+using TortoiseBots::charrows::SavedKey;
 
 namespace ai
 {
@@ -15,7 +18,10 @@ void NoteGuildOrderBagsFull(Player* bot)
     if (!bot || !bot->GetGuildId())
         return;
 
-    uint32_t const botGuidLow = uint32_t(bot->GetGUID().GetCounter());
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return;
+    uint32_t const botGuidLow = *key;
     std::optional<TortoiseBots::GuildOrders::OrderRecord> const record =
         tbhost::guild_orders::FindOrder(botGuidLow);
     if (!record || record->state != TortoiseBots::GuildOrders::OrderState::Working || !record->itemId)

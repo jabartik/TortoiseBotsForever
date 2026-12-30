@@ -3,12 +3,16 @@
 #include "MovementActions.h"
 #include "GenericActions.h"
 #include "playerbot/strategy/values/PositionValue.h"
+#include "runtime/OwnStepDoorVetoPolicy.h"
 
 namespace ai
 {
     // The stay walk is due now (runtime/StayArrivalPolicy.h StayWalkDue): its action's
     // isUseful and its trigger both ask this.
     bool StayWalkDueNow(PlayerbotAI* ai, Player* bot, PositionEntry const& stayPosition);
+    // The stay point the stay walk reads (#1248): the bot's own stay entry, or - while a run's sight-pull hold stands on it (PlayerbotAI::InstallSightHold) -
+    // the hold's own anchor. The hold never writes the stay entry, which is saved with the bot's settings.
+    PositionEntry EffectiveStayPoint(PlayerbotAI* ai, PositionEntry stay);
     // The point the stay walk goes to (the stay, or its point on a live boss anchor's circle); false: no floor there.
     bool StayWalkPoint(PlayerbotAI* ai, Player* bot, PositionEntry& stay);
 
@@ -65,6 +69,11 @@ namespace ai
         // The shared stay arrival rule and back-off (runtime/StayArrivalPolicy.h), the ones its trigger uses.
         virtual bool isUseful() override;
         virtual bool Execute(Event& event) override;
+
+    private:
+        bool MoveBackToStay(PositionEntry const& pos, bool& doorHeld);
+        TortoiseBots::DoorVeto::Ask doorRefusal;
+        uint32 doorRefusalInstance = 0;
     };
 
     class ReturnToPullPositionAction : public MoveToPositionAction

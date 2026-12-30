@@ -29,13 +29,26 @@ int main()
         for (char const* verb : {"add", "logout", "remove", "summon", "invite", "revive", "stats", "who", "maintenance",
                                  "autogear", "hire", "formation", "strategy", "downtime", "armory", "role", "talents",
                                  "status", "lease", "command", "cc", "ready", "loot", "focus", "release", "corpse",
-                                 "corpserun", "learn"})
+                                 "corpserun", "learn", "dungeon", "uninvite"})
             CHECK(v::IsPassthroughVerb(verb));
-        for (char const* verb : {"roster", "list", "alts", "action", "uninvite",
+        for (char const* verb : {"roster", "list", "alts", "action",
                                  "run", "features", "config", "help",
                                  "follow", "stay", "attack", "flee"})
             CHECK(!v::IsPassthroughVerb(verb));
-        CHECK(v::PassthroughVerbs().size() == 28);
+        CHECK(v::PassthroughVerbs().size() == 30);
+    }
+
+    {
+        char const* line = "TortoiseBots: uninvite TestBot: ok left your party";
+        v::ReplyLine const reply = v::ParseReplyLine("uninvite", line);
+        CHECK(reply.kind == v::ReplyLine::Kind::Ok);
+        CHECK(reply.name == "TestBot");
+        CHECK(reply.text == "left your party");
+        v::Outcome const out = v::Summarize("uninvite", {line});
+        CHECK(out.answered && out.ok && out.scope == "bot:TestBot" && out.count == 1);
+        v::Outcome const refused = v::Summarize("uninvite",
+            {"TortoiseBots: uninvite: refused not-in-your-party: that bot is not in your party"});
+        CHECK(refused.answered && !refused.ok && refused.code == "not-in-your-party");
     }
 
     // A revive of one bot acks that bot; the `all` aggregate line acks the party and counts the bots it raised, and the
@@ -158,6 +171,42 @@ int main()
         CHECK(!empty.answered);
         v::Outcome const help = v::Summarize("who", {"TortoiseBots: help: .bot who [all] - the bots you may order, one line each"});
         CHECK(!help.answered);
+    }
+
+    // Dynamic capability tokens follow the live switches cleanly.
+    // case: dynamic_feature_caps
+    {
+        std::vector<std::string> caps;
+        v::AppendFeatureCaps(caps, false, false, false);
+        CHECK(caps.empty());
+        v::AppendFeatureCaps(caps, true, false, true);
+        CHECK(caps.size() == 2 && caps[0] == "downtime" && caps[1] == "upkeep");
+        caps.clear();
+        v::AppendFeatureCaps(caps, true, true, true);
+        CHECK(caps.size() == 3 && caps[0] == "downtime" && caps[1] == "autogear" && caps[2] == "upkeep");
+    }
+
+    for (unsigned switches = 0; switches < 8; ++switches)
+    {
+        std::vector<std::string> caps = { "hiring" };
+        v::AppendHireRaidCap(caps, switches & 1, switches & 2, switches & 4);
+        CHECK(caps.size() == (switches == 7 ? 2 : 1));
+        CHECK(caps.back() == (switches == 7 ? "hire-raid" : "hiring"));
+    }
+
+    {
+        auto const start = v::Summarize("hire", {"TortoiseBots: hire raid: hiring 3 companions: 1 tank."});
+        CHECK(start.answered && start.ok && start.scope == "party");
+        auto const quote = v::Summarize("hire", {"TBM:HIRE_RAID_QUOTE|3|400|0|",
+            "TortoiseBots: hire: ok Raid quote for 3 companions."});
+        CHECK(quote.answered && quote.ok);
+        auto const stop = v::Summarize("hire", {"TortoiseBots: hire: ok Raid hire stopped."});
+        CHECK(stop.answered && stop.ok);
+        auto const refused = v::Summarize("hire", {"TBM:HIRE_RAID_QUOTE|0|0|0|Tier locked.",
+            "TortoiseBots: hire: refused tier-locked: Tier locked."});
+        CHECK(refused.answered && !refused.ok && refused.code == "tier-locked");
+        auto const noJob = v::Summarize("hire", {"TortoiseBots: hire: refused no-job: No raid hire is running."});
+        CHECK(noJob.answered && !noJob.ok && noJob.code == "no-job");
     }
 
     std::printf("%d checks, %d failed\n", g_checks, g_fail);

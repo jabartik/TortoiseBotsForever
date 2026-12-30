@@ -18,7 +18,9 @@ namespace ai
             : source(other.source)
             , param(other.param)
             , packet(other.packet)
-            , owner(other.owner)
+            , ownerGuid(other.ownerGuid)
+            , playerOrder(other.playerOrder)
+            , playerOrderDecided(other.playerOrderDecided)
         {}
         Event& operator=(Event const& other)
         {
@@ -26,14 +28,18 @@ namespace ai
             source = other.source;
             param = other.param;
             packet = WorldPacket(other.packet);  // copy-construct + move-assign
-            owner = other.owner;
+            ownerGuid = other.ownerGuid;
+            playerOrder = other.playerOrder;
+            playerOrderDecided = other.playerOrderDecided;
             return *this;
         }
+        Event& operator=(Event&& other) = default;
         Event() {}
         Event(std::string source) : source(source) {}
-        Event(std::string source, std::string param, Player* owner = NULL) : source(source), param(param), owner(owner) {}
-        Event(std::string source, WorldPacket &packet, Player* owner = NULL) : source(source), packet(packet), owner(owner) {}
-        Event(std::string source, ObjectGuid object, Player* owner = NULL) : source(source), owner(owner) { packet << object; }
+        Event(std::string source, std::string param, Player* owner = nullptr);
+        Event(std::string source, std::string param, ObjectGuid ownerGuid);
+        Event(std::string source, WorldPacket& packet, Player* owner = nullptr);
+        Event(std::string source, ObjectGuid object, Player* owner = nullptr);
         virtual ~Event() {}
 
 	public:
@@ -41,17 +47,26 @@ namespace ai
         std::string getParam() { return param; }
         WorldPacket& getPacket() { return packet; }
         ObjectGuid getObject();
-        Player* getOwner() { return owner; }
+        Player* getOwner() const;
+        ObjectGuid GetOwnerGuid() const { return ownerGuid; }
+        bool HasOwner() const { return !ownerGuid.IsEmpty(); }
+        bool IsOwnerGone() const { return HasOwner() && !getOwner(); }
+        // Copies, loans and retries carry the order classification decided at queue time.
+        bool IsPlayerOrder() const { return playerOrder; }
+        bool HasPlayerOrder() const { return playerOrderDecided; }
+        void SetPlayerOrder(bool ordered) { playerOrder = ordered; playerOrderDecided = true; }
         std::string GetParam() { return getParam(); }
         WorldPacket& GetPacket() { return getPacket(); }
-        Player* GetOwner() { return getOwner(); }
+        Player* GetOwner() const { return getOwner(); }
         bool operator! () const { return source.empty(); }
 
     protected:
         std::string source;
         std::string param;
         WorldPacket packet;
-        Player* owner = nullptr;
+        ObjectGuid ownerGuid;
+        bool playerOrder = false;
+        bool playerOrderDecided = false;
 	};
 }
 

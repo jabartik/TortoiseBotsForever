@@ -49,11 +49,15 @@ ROOTS = (
 # The headers scanned, in the order the compiler sees them. Only repository
 # headers; the standard library is never parsed.
 HEADERS = (
+    "runtime/RunCcTable.h",
+    "runtime/DungeonRunTuning.h",
     "runtime/DungeonRunPolicy.h",
     "runtime/GossipOrderPolicy.h",
     "runtime/RemoteCommanderTasks.h",
     "runtime/RaidLayoutPolicy.h",
     "runtime/RezHoldPolicy.h",
+    "runtime/NoPathStepBackPolicy.h",
+    "runtime/SneakRowPolicy.h",
     "ai/playerbot/CombatSpreadPolicy.h",
     "ai/playerbot/DungeonPlanPolicy.h",
     "ai/playerbot/BossTacticsPolicy.h",

@@ -37,12 +37,14 @@ import os
 import pathlib
 import re
 import sys
+import textwrap
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 SOURCE = os.path.join(ROOT, "ai", "playerbot", "PlayerbotAIConfig.cpp")
 CMAKE = os.path.join(ROOT, "CMakeLists.txt")
 OUT = os.path.join(ROOT, "forever", "conf", "aiplayerbot.conf.dist")
+HOST_CONF = os.path.join(ROOT, "forever", "conf", "tortoisebots.conf.dist")
 DOCS_OUT = os.path.join(ROOT, "docs", "server", "config-keys.md")
 KNOBS = os.path.join(ROOT, "forever", "data", "run-knobs-139.tsv")
 GEAR_PROGRESSION = os.path.join(ROOT, "forever", "data", "gear", "progression.csv")
@@ -51,6 +53,11 @@ CALL = re.compile(r"\bconfig\.Get(Bool|Int|Float|String)Default\s*\(")
 # The milestone table's keys are built at run time from phase/class/spec/slot, so the call is not a literal and the
 # census cannot list it as an ordinary advertised key. The rows ship from forever/data/gear/progression.csv.
 GEAR_PROGRESSION_KEY = re.compile(r"^AiPlayerbot\.GearProgressionSystem\.\d+\.")
+
+INACTIVE = {
+    "AiPlayerbot.DungeonRunRespawnNest": "the run supplies no nest facts",
+    "AiPlayerbot.ClassRace.UseFixedClassRaceCounts": "the pool never reads the counts",
+}
 
 # Keys the crawl still finds advertised, whose behaviour the module replaces with its own design. They are not shipped
 # and the docs say what runs instead, so an admin is not told the key works.
@@ -69,8 +76,15 @@ REPLACED = {
         "the spawn kit's quality follows the level band and is never lowered by a roll",
 }
 
-# Keys whose Forever default is a core-guarded constant in PlayerbotAIConfig.cpp, so the census cannot read the value
-# from the call. The value here is what the Forever build's own default is; the shared template keeps the Turtle value.
+INERT_ON_FOREVER = {
+    "AiPlayerbot.AhMarketBuyValue": "the market buyer does not use this price percentage",
+    "AiPlayerbot.AhMarketVariance": "the market does not use this price variance",
+    "AiPlayerbot.AmmoStacksNonHunter": "the module's own ammo refills do not use this stack count",
+    "AiPlayerbot.AuctionPriceRefreshInterval": "the legacy price mirror is outside the ForeverCore build",
+    "AiPlayerbot.BotInstantFlight": "the instant-arrival hook leaves the bot on its normal flight",
+}
+
+# Keys whose default is a constant in PlayerbotAIConfig.cpp, so the census cannot read the value from the call.
 FOREVER_DEFAULTS = {
     # Matches TB's 5..60 start range so fresh pool bots do not roll 1-4 and skip the level-5+ spawn kit.
     "AiPlayerbot.RandomBotStartLevelMin": "5",
@@ -85,34 +99,118 @@ FOREVER_DEFAULTS = {
     "AiPlayerbot.AhBot.Neutral.MaxItems": "300",
 }
 
+# Keys that mean something of their own without a config line: shipped commented out, so a copied template sets nothing.
+UNSET_DEFAULTS = {
+    "AiPlayerbot.DungeonRunAutoCc": "off in a five-man dungeon run, on everywhere else; a line here (0 or 1) rules everywhere",
+    "AiPlayerbot.AvoidAoeKeepLanding":
+        "escape hold on in five-player runs and player-led five-player dungeons. Explicit 0 or 1 applies everywhere",
+}
+
 # Keys whose name alone does not say what the switch does: one short line above the key in aiplayerbot.conf.dist.
 TEMPLATE_NOTES = {
+    "AiPlayerbot.DungeonRunPackClearRepulls":
+        "Only re-pulls without a kill of the pack count in bot-led five-player dungeons, up to 12 re-pulls per step.",
+    "AiPlayerbot.HireMinAccountSecurity":
+        "0 lets every player hire. Higher values set the minimum account security level.",
+    "AiPlayerbot.HireFreeMinSecurity":
+        "0 turns off free hiring. Higher values set the minimum account security level for free hiring.",
+    "AiPlayerbot.PoolBotTradeMode":
+        "Trade with strangers: 0 off, 1 trusted only, 2 buy-only, 3 sell-only, 4 both directions. "
+        "Group members can still trade with a masterless pool bot in every mode.",
+    "AiPlayerbot.DungeonRunLowKillFirstPct":
+        "five-man runs only: a raid run keeps the plan's own kill order",
+    "AiPlayerbot.DungeonRunAuraTactics":
+        "1: the bots act on a boss's aura rules (holds, cleanse ranking, flee, freeze, taunt-after, tank swap) and its health gates. "
+        "Alone it acts in five-man dungeons only; raids also need AiPlayerbot.DungeonRunRaidAuraTactics",
+    "AiPlayerbot.DungeonRunRaidAuraTactics":
+        "1 (with DungeonRunAuraTactics on): the aura rules act in raids too. Off by default: they are unproven there",
+    "AiPlayerbot.DungeonRunTotemFocus":
+        "1: the boss tactics check for a priority target can run once a second instead of once every two seconds. "
+        "DungeonRunCarrierHold also applies the shorter interval.",
+    "AiPlayerbot.ClassRace.UseFixedClassRaceCounts":
+        "the loader reads fixed counts into its table, but pool creation uses the module's own mix of classes and races.",
+    "AiPlayerbot.GenerateFishLocations":
+        "the loader forces this off because the core lacks the path area query. "
+        "Bots can still use saved spots or fish directly.",
+    "AiPlayerbot.DungeonRunRespawnNest":
+        "the rule needs fast-respawn enemies to be marked as a nest. The run receives no such marks on this build.",
+    "AiPlayerbot.DungeonRunGiveItems":
+        "1 (default): a bot-only start hands the plan's needed keys and items to the bots that lack them, and the run hands them again if used; "
+        "0: a bot-only start is refused when a needed blocking item is not carried (a door key never refuses the start: a rogue bot may pick it "
+        "and the locked door is reported at the door later). Bots alone open a locked leg door with a living key holder, else a living rogue with "
+        "enough Lockpicking, only on a walk that crosses the door with no live pack near it (a walk already under way is stopped first); a pack "
+        "behind the door that is the next pull is opened by the tank, and with other enemies near it the party waits clear of the door, up to 60 s, "
+        "before it is opened. Up to three open orders 20 s apart. Still shut or with no living opener, the run goes on. "
+        "A bot's track through the solid shut door counts in the run result",
+    "AiPlayerbot.DungeonRunBotKeysForPlayers":
+        "with a real player in the party, 1 lets the bots open a locked leg door and an open row's lock with a living key carrier or a living rogue "
+        "whose own Lockpicking reaches it, hands the plan's key items to the bots and lets a player's tactical .bot order reach a bot of a running "
+        "run (which then pauses); 0 leaves a locked leg door to the player's own key or Lockpicking or the hold that asks him, waits at an open row "
+        "for its item, and hands out no key items. Bots alone open a locked leg door and an open row without this switch. A dead bot is never chosen "
+        "as opener, a door crossed twice in one leg reads again and is opened again if shut, and when a pack stands behind the door and is the "
+        "next pull a tank opens it rather than a cloth wearer",
+    "AiPlayerbot.PlayerGraveyardRevive":
+        "off (default). 1: outdoors, a bot in a real player's group whose body has no spot free of enemies comes back at the graveyard's spirit "
+        "healer once the player is alive there, out of a fight, and goes on with him. It costs the bot what the healer costs a player: 25 % durability "
+        "on everything it wears and carries; resurrection sickness only with TortoiseBots.World.BotResurrectionSickness = 1 (from level 11, one "
+        "minute per level above 10, ten minutes from level 20)",
+    "AiPlayerbot.HunterSummonHawk":
+        "On by default. Requires ForeverCore 0.1.45 or newer. Leave at 0 on older cores because the server can stop.",
+    "AiPlayerbot.HireBagsByLevel":
+        "1: a hire gets its bags once, when it is hired, into its empty bag slots, sized for its level then; they are not "
+        "upgraded later and no bag is ever replaced or taken away; the bags are bound to the bot (a hunter's fourth bag is his quiver or pouch). The key is read at the server start: a change needs a restart and counts for bots hired after it. 0: the old upkeep (bags filled and grown on login and level-up)",
+    "AiPlayerbot.IsolatedStartZones":
+        "read once at boot (the start-zone cache is built then); a change needs a server restart, `.reload config` does not apply it",
+    "AiPlayerbot.DungeonRunResumeLiveGate":
+        "1 (a safety fix): outside raids, the first plain move after a `.tb run resume` or a wipe return reads the live "
+        "hostiles at its point and pauses, naming the pack and the point, when an unpulled live pack holds it. "
+        "0: the old walk, no gate",
     "AiPlayerbot.DungeonRunStallGuards":
         "0: the walk to the next point keeps its own retry rule. 1: a walk re-sent without motion is named at its pause "
         "(the retries, the stand-in search and the rescues run first), and a partial route driven nine times without "
         "closing in 5 yd pauses with stall:partial instead of the stuck pause",
     "AiPlayerbot.DungeonRunSwim":
-        "0: a run-issued move over deep water keeps the liquid rule and pauses. 1: the move, pull or boss point swims at "
+        "0: a run-issued move over deep water keeps the liquid rule and pauses, except on a map whose plan has swim rows "
+        "(flag 524288, Blackfathom Deeps): there the swim mode turns on by itself. 1: the swim mode is on for every map: the move, pull or boss point swims at "
         "the surface (the plan point on a pool floor included), the route is judged by the swim rule (water and ocean pass, "
         "lava, dark water and a damaging liquid refuse, a move that only crosses water keeps the 80 yd cap; a move to a wet "
         "point is swum from any start, the land part walked and the rest swum, a member whose own route is cut swims the "
         "lead's line, a skip or revive teleport may land in that water), and the walk to it is judged at the swim z. "
-        "Off by default; turn it on for Blackfathom Deeps",
+        "Off by default; a map whose plan has swim rows turns it on by itself, this key turns it on for every map",
     "AiPlayerbot.DungeonRunBetweenRunsVendor":
         "off: no bot sells between runs. 1 lets a bot sell grey and unneeded gear to a vendor between dungeon runs; "
         "it never sells the copies a quest in its log still awaits a turn-in for (unfinished or ready to turn in), "
         "a quest-starting item, soulbound gear, or stock the other keep rules protect.",
+    "AiPlayerbot.MovementReasonLog":
+        "off (default): no per-move reason line. 1: out of combat, a grouped bot logs each point move it issues "
+        "(action name, target point and distance), at most one line per second per bot",
     "AiPlayerbot.SubstituteTank":
         "1 (default): a party with no warrior tank and another healer may give the tank role to a paladin or druid with "
         "no tank talents. 0: only a talented tank is read from its Righteous Fury / Bear Form (a protection paladin, a "
         "druid in Bear Form); a retribution or holy paladin wearing the aura is not the tank.",
+    "AiPlayerbot.TravelPathWorkers":
+        "-1 (default): from the CPU count (one less than the cores, at most 4). Threads that search a bot's long travel "
+        "route while the world is still, at the start of the bot pass; the bot waits for its route instead of the whole "
+        "server waiting for it. 0: the route is searched in the bot's own turn, as before. Range -1 to 16.",
+    "AiPlayerbot.TravelPathSliceUs":
+        "the time in microseconds one bot pass gives the travel path workers (8000 by default); the slice ends "
+        "early once no route is waiting, and it counts against the pool budget. Range 1000 to 50000.",
+    "AiPlayerbot.OwnedBotSummonCooldown":
+        "seconds between summons on group acceptance for the same bot (0 to 3600, 0 disables the wait). "
+        "The same key in tortoisebots.conf sets the separate wait for manual summon and revive commands.",
 }
 
 # Keys whose behaviour the census cannot show in a "consumed by" column, and that a reader needs in words.
 DOC_NOTES = {
+    "AiPlayerbot.DungeonRunPackClearRepulls":
+        "Only re-pulls without a kill of the pack count in bot-led five-player dungeons, up to 12 re-pulls per step",
     "AiPlayerbot.XPRate": "a free pool bot's kill earns this multiple of the server's experience (`3.0` by default); "
                           "a hire, an owned alt, an autonomous alt and a bot with a player master stay at the server "
                           "rate, and `1` turns it off",
+    "AiPlayerbot.PlayerGraveyardRevive": "off by default; 1 lets a bot in a real player's group outdoors, with no spot free of enemies at its "
+                                         "body, come back at the spirit healer once the player is alive at that graveyard. It costs 25 % "
+                                         "durability on everything the bot wears and carries; resurrection sickness only with "
+                                         "`TortoiseBots.World.BotResurrectionSickness = 1`",
     "AiPlayerbot.DungeonRunBetweenRunsVendor": "off by default; 1 lets a bot sell grey and unneeded gear to a vendor "
                                                "between dungeon runs, but never the copies a quest in its log still awaits a "
                                                "turn-in for (unfinished or ready to turn in, counted per stack), a "
@@ -219,6 +317,9 @@ def collect(text):
             continue
         entries[key] = {"kind": kind, "lit": lit, "expr": default, "line": line, "notes": []}
         order.append(key)
+    for key, text in UNSET_DEFAULTS.items():
+        if key in entries:
+            entries[key].update(lit=None, expr=text, notes=[])
     for key, value in FOREVER_DEFAULTS.items():
         if key not in entries:
             sys.exit("FOREVER_DEFAULTS names %s, which PlayerbotAIConfig.cpp no longer reads" % key)
@@ -352,7 +453,7 @@ def classify(entries, read_keys, keys_by_member, findings, engine_index, kept):
     wired, readers = {}, {}
     for key in entries:
         members = members_of.get(key)
-        wired[key] = key in read_keys and (
+        wired[key] = key not in INACTIVE and key in read_keys and (
             not members or any(m not in dead or m in kept for m in members))
         hits = []
         for rel, tokens in engine_index.items():
@@ -389,6 +490,7 @@ def advertised_unread(conf_text, wired):
     # not unread knobs.
     return [key for key in dict.fromkeys(listed)
             if not wired.get(key, False)
+            and key not in INACTIVE
             and key != "AiPlayerbot.WorldBuff"
             and not key.startswith("AiPlayerbot.WorldBuff.")
             and not GEAR_PROGRESSION_KEY.match(key)]
@@ -427,29 +529,31 @@ def load_gear_progression():
 def knob_note(status, where):
     """The one-line template note of a knob, or None when the key is read and needs none."""
     if status == "not-read":
-        return "TBF: not read, this line has no effect (forever/docs/RUN-KNOBS-139-NOTES.md)"
+        return "TBF: the loader reads this value, but the bots ignore it (forever/docs/RUN-KNOBS-139-NOTES.md)"
     if status == "hard-coded":
         return "TBF: hard-coded to %s, the value below is ignored (forever/docs/RUN-KNOBS-139-NOTES.md)" % where
     if status == "ported-other":
-        return "TBF: not read, the behaviour is covered another way (forever/docs/RUN-KNOBS-139-NOTES.md)"
+        return "TBF: the bots use another rule and ignore this value (forever/docs/RUN-KNOBS-139-NOTES.md)"
     return None
 
 
-def render(entries, order, nonliteral_keys, wired):
-    shipped = [k for k in order if wired[k]]
+def render(entries, order, nonliteral_keys, wired, reloadable=()):
+    shipped = [k for k in order if wired[k] or k in INACTIVE]
     omitted = len(order) - len(shipped)
     knobs = load_knobs()
     out = []
     out.append("# TortoiseBots bot engine configuration (aiplayerbot.conf).")
     out.append("# GENERATED by forever/tools/gen_aiplayerbot_conf.py from the Get*Default calls of ai/playerbot/PlayerbotAIConfig.cpp:")
-    out.append("# do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a")
-    out.append("# key whose default the code computes, so it is left to the code until it is set here.")
-    out.append("# Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).")
-    out.append("# %d keys, %d with a literal default, %d computed; %d reads with a non-literal key are not listed"
-               " except the generated gear progression table at the end."
+    out.append("# Do not edit by hand, run the tool. Settings use the code defaults except for the gear progression table.")
+    out.append("# Commented settings use the code default until you set them. The world buff lines are optional examples.")
+    out.append("# Install as aiplayerbot.conf next to worldserver.conf, or set AiPlayerbot.ConfigFile in worldserver.conf.")
+    out.append("# Most settings need a restart. Keys marked for .reload config are read again by that command.")
+    out.append("# The GameMaster command .tb ahbot reload re-reads the auction-house cycle, item pool and price settings.")
+    out.append("# %d keys, %d with a literal default, %d computed; %d reads build the key name in the code."
                % (len(shipped), sum(1 for k in shipped if entries[k]["lit"] is not None),
                   sum(1 for k in shipped if entries[k]["lit"] is None), nonliteral_keys))
-    out.append("# %d key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them."
+    out.append("# The world buff examples and the gear progression table below show keys of this kind.")
+    out.append("# The loader reads %d additional settings. See docs/server/config-keys.md for their names and status."
                % omitted)
     out.append("")
     out.append("[AiPlayerbotConf]")
@@ -461,10 +565,16 @@ def render(entries, order, nonliteral_keys, wired):
             out.append("#   note: " + note)
         if key in TEMPLATE_NOTES:
             out.append("#   " + TEMPLATE_NOTES[key])
-        if key in knobs:
+        if key in INERT_ON_FOREVER:
+            out.append("#   TBF: no effect on ForeverCore: " + INERT_ON_FOREVER[key] + ".")
+        elif key in knobs:
             note = knob_note(*knobs[key])
             if note:
                 out.append("#   " + note)
+        if key in reloadable:
+            out.append("#   Re-read on .reload config.")
+        if key in INACTIVE:
+            out.append("#   This setting has no effect in this version: " + INACTIVE[key] + ".")
         if e["lit"] is None:
             out.append("#   default is computed in the code: %s" % " ".join(e["expr"].split()))
             out.append("# %s =" % key)
@@ -475,15 +585,15 @@ def render(entries, order, nonliteral_keys, wired):
     out.append("# World buffs a bot gives itself out of combat when it lacks the aura.")
     out.append("# AiPlayerbot.WorldBuff[.Faction[.Class[.Spec[.MinLevel[.MaxLevel[.EventId]]]]]] = spellId[,spellId...]")
     out.append("# An absent field and 0 both mean \"do not gate on this\". Faction 1 is Alliance-side and 2 Horde-side;")
-    out.append("# class uses the game's class ids; spec is the talent tab (1-3); the levels are a 1-60 band; event id 0")
+    out.append("# class uses the game's class ids; spec is the talent tab (1-3); levels are inclusive bounds; event id 0")
     out.append("# means any time and a nonzero id needs that game event running. A malformed line is logged once and")
     out.append("# ignored. See docs/server/configuration.md#world-buffs-for-bots.")
     out.append("#")
     out.append("# All bots: Rallying Cry of the Dragonslayer.")
     out.append("# AiPlayerbot.WorldBuff = 22888")
-    out.append("# All level 40 bots: Spirit of Zandalar.")
+    out.append("# All bots at level 40 and above: Spirit of Zandalar.")
     out.append("# AiPlayerbot.WorldBuff.0.0.0.40 = 24425")
-    out.append("# Alliance rogues at level 60: Plainsrunning, Sprint and Speed.")
+    out.append("# Alliance rogues at level 60 and above: Plainsrunning, Sprint and Speed.")
     out.append("# AiPlayerbot.WorldBuff.1.4.0.60 = 12566,11305,2379")
     out.append("# Darkmoon Faire only (event 4): Sayge's Dark Fortune of Damage.")
     out.append("# AiPlayerbot.WorldBuff.0.0.0.0.0.4 = 23768")
@@ -493,7 +603,11 @@ def render(entries, order, nonliteral_keys, wired):
     bands, rows = load_gear_progression()
     out.append("# --- Gear progression table (AiPlayerbot.GearProgressionSystem) ---")
     out.append("# Generated from forever/data/gear/progression.csv by forever/tools/gen_aiplayerbot_conf.py; do not edit by hand.")
-    out.append("# A level-60 pool bot grouped with a real player wears the row for its master's gear-score band.")
+    out.append("# With GearProgressionSystem.Enable and RandomGearProgression on, an unclaimed pool bot at level 60 or")
+    out.append("# above grouped with its real-player master uses these rows out of combat. Weapons and trinkets follow the")
+    out.append("# master's overall gear-score band. Other gear follows the master's item level for that slot, skipping")
+    out.append("# shirts and tabards. The shipped table supplies gear sets. With no entry, a band limit defaults to")
+    out.append("# 9999999 and an item defaults to -1 (leave the slot alone). Set an item to 0 to clear the slot.")
     out.append("")
     for phase, low, high in bands:
         out.append("AiPlayerbot.GearProgressionSystem.%d.MinItemLevel = %d" % (phase, low))
@@ -501,7 +615,15 @@ def render(entries, order, nonliteral_keys, wired):
     out.append("")
     for phase, class_id, spec, slot, item in rows:
         out.append("AiPlayerbot.GearProgressionSystem.%d.%d.%d.%d = %d" % (phase, class_id, spec, slot, item))
-    return "\n".join(out)
+    wrapped = []
+    for line in out:
+        if line.startswith("# ") and len(line) > 125:
+            prefix = "#   " if line.startswith("#   ") else "# "
+            wrapped.extend(textwrap.wrap(line[len(prefix):], 125, initial_indent=prefix, subsequent_indent=prefix,
+                                         break_long_words=False, break_on_hyphens=False))
+        else:
+            wrapped.append(line)
+    return "\n".join(wrapped)
 
 
 def _default_text(entry):
@@ -511,7 +633,8 @@ def _default_text(entry):
 
 
 def render_docs(entries, order, wired, readers):
-    shipped = [k for k in order if wired[k]]
+    active = [k for k in order if wired[k]]
+    inactive = [k for k in order if k in INACTIVE]
     unread = [k for k in order if not wired[k]]
     out = []
     out.append("---")
@@ -528,16 +651,18 @@ def render_docs(entries, order, wired, readers):
     out.append("")
     out.append("<!-- GENERATED by forever/tools/gen_aiplayerbot_conf.py; do not edit by hand; run the tool. -->")
     out.append("")
-    out.append("`ai/playerbot/PlayerbotAIConfig.cpp` advertises %d keys. The Forever build consumes %d of them and ships those "
-               "in `forever/conf/aiplayerbot.conf.dist`; %d are read into the config object but no compiled file uses the "
-               "value, so they are not shipped and setting one changes nothing." % (len(order), len(shipped), len(unread)))
+    out.append("`ai/playerbot/PlayerbotAIConfig.cpp` advertises %d keys. The Forever build uses and ships %d of them\n"
+               "in `forever/conf/aiplayerbot.conf.dist`. It keeps %d more there with an inactive notice.\n"
+               "The other %d keys are omitted. Some listed keys are read but have no effect on ForeverCore."
+               % (len(order), len(active), len(inactive), len(unread) - len(inactive)))
     out.append("")
     out.append("**How this is measured.** The compiled file list comes from `CMakeLists.txt` with "
                "`TORTOISEBOTS_SLICE1=ON` (the build that ships this config): the `forever/src` glob, the "
                "`forever/SLICE-W4.txt` legacy files, the slice and host additions, and the headers those units include. "
                "A key is *wired* when its exact name is read by one of those files and the `PlayerbotAIConfig` member "
                "it fills is named there too, or when the loader consumes the value at the read itself (a cast, a "
-               "clamp, a setter). The attribution and consumption rules are `tools/verify_config_usage.py`.")
+               "clamp, a setter). The attribution and consumption rules are `tools/verify_config_usage.py`. "
+               "The table also marks keys whose ForeverCore code reads the value but gives it no effect.")
     out.append("")
     if REPLACED:
         out.append("**Replaced keys.** A few keys are still advertised by the loader but the module implements the "
@@ -558,14 +683,20 @@ def render_docs(entries, order, wired, readers):
     out.append("| :--- | :--- | :--- | :--- | :--- |")
     for key in order:
         entry = entries[key]
-        if wired[key]:
+        if key in INERT_ON_FOREVER:
+            shown = "**no effect** — " + INERT_ON_FOREVER[key]
+            status = "no effect"
+        elif wired[key]:
             where = readers.get(key) or []
             shown = ", ".join("`%s`" % path for path in where[:3])
             if len(where) > 3:
                 shown += " +%d more" % (len(where) - 3)
             if not shown:
-                shown = "the config accessor (`PlayerbotAIConfig.cpp:%d`)" % entry["line"]
+                shown = "`PlayerbotAIConfig.cpp:%d`" % entry["line"]
             status = "yes"
+        elif key in INACTIVE:
+            shown = INACTIVE[key]
+            status = "no"
         elif key in REPLACED:
             shown = "**replaced** — " + REPLACED[key]
             status = "no"
@@ -585,6 +716,16 @@ def render_docs(entries, order, wired, readers):
         for key, note in limited:
             out.append("- `%s` — %s" % (key, note))
     out.append("")
+    out.append("## Module settings")
+    out.append("")
+    out.append("This setting ships in `forever/conf/tortoisebots.conf.dist`.")
+    out.append("")
+    out.append("| Key | Default | Type | Wired | Consumed by |")
+    out.append("| :--- | :--- | :--- | :--- | :--- |")
+    key = "TortoiseBots.Player.ReturnThroughPortal"
+    default = re.search(r"^" + re.escape(key) + r"[ \t]*=[ \t]*(\S+)", _read(HOST_CONF), re.M).group(1)
+    out.append(f"| `{key}` | `{default}` | bool | yes | `forever/src/TbBotMgr.cpp` |")
+    out.append("")
     return "\n".join(out)
 
 
@@ -592,10 +733,15 @@ def main():
     text = _read(SOURCE)
     entries, order, nonliteral_keys = collect(text)
     wired, readers = census(entries)
-    rendered = render(entries, order, nonliteral_keys, wired)
+    reloadable = set()
+    for name in ("LoadDungeonRunKeys", "LoadObservabilityRaids"):
+        start = text.index("void PlayerbotAIConfig::" + name + "()")
+        end = text.index("\n}", start)
+        reloadable.update(match.group(1) for match in re.finditer(r'config\.Get\w+Default\(\s*"([^"]+)"', text[start:end]))
+    rendered = render(entries, order, nonliteral_keys, wired, reloadable)
     docs = render_docs(entries, order, wired, readers)
-    shipped = sum(1 for key in order if wired[key])
-    summary = ("%d keys, %d wired, %d not wired" % (len(order), shipped, len(order) - shipped))
+    active = sum(1 for key in order if wired[key])
+    summary = ("%d keys, %d wired, %d not wired" % (len(order), active, len(order) - active))
 
     if "--check" in sys.argv:
         ok = True
@@ -619,7 +765,7 @@ def main():
         f.write(rendered)
     with open(DOCS_OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write(docs)
-    lit = sum(1 for key in order if wired[key] and entries[key]["lit"] is not None)
+    lit = sum(1 for key in order if (wired[key] or key in INACTIVE) and entries[key]["lit"] is not None)
     print("wrote %s and %s: %s, %d literal, %d non-literal-key reads skipped"
           % (_relative(OUT), _relative(DOCS_OUT), summary, lit, nonliteral_keys))
     return 0

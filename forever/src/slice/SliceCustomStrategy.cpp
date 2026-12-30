@@ -1,5 +1,6 @@
 // Piece P135-C (TBF #135): guarded `ai_playerbot_custom_strategy` loader, editor, and `CustomStrategyEditAction`.
 
+#include "host/TbSavedCharKey.h"
 #include "playerbot/playerbot.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/AiObjectContext.h"
@@ -63,11 +64,12 @@ bool CustomSchemaReady()
 
 } // namespace
 
-void LoadCustomStrategyLinesCompat(std::string const& qualifier, uint32 owner, std::list<std::string>& lines)
+void LoadCustomStrategyLinesCompat(std::string const& qualifier, uint64 owner, std::list<std::string>& lines)
 {
-    if (!CustomSchemaReady())
+    auto const key = TortoiseBots::charrows::SavedKey(owner);
+    if (!key || !CustomSchemaReady())
         return;
-    QueryResult results = TbCharStore::Query(ai::slice::aipreset::SelectCustomLinesSql(qualifier, owner, EscapeChar));
+    QueryResult results = TbCharStore::Query(ai::slice::aipreset::SelectCustomLinesSql(qualifier, *key, EscapeChar));
     if (!results)
         return;
     do
@@ -183,8 +185,10 @@ bool CustomStrategyEditAction::Execute(Event& event)
 bool CustomStrategyEditAction::PrintHelp(Player* requester)
 {
     ai->TellPlayer(requester, "=== Custom strategies ===");
-    uint32 const owner = static_cast<uint32>(ai->GetBot()->GetGUID().GetCounter());
-    for (std::string const& name : ai::slice::aipreset::ListCustomStrategies(owner))
+    auto const owner = TortoiseBots::charrows::SavedKey(ai->GetBot()->GetGUID().GetCounter());
+    if (!owner)
+        return false;
+    for (std::string const& name : ai::slice::aipreset::ListCustomStrategies(*owner))
         ai->TellPlayer(requester, name);
     ai->TellPlayer(requester, "Usage: cs <name> <idx> <command>");
     return false;
@@ -197,16 +201,20 @@ bool CustomStrategyEditAction::Print(std::string name, Player* requester)
     std::ostringstream out;
     out << "=== " << name << " ===";
     ai->TellPlayer(requester, out.str());
-    uint32 const owner = static_cast<uint32>(ai->GetBot()->GetGUID().GetCounter());
-    for (auto const& row : ai::slice::aipreset::ReadCustomStrategyLines(owner, name))
+    auto const owner = TortoiseBots::charrows::SavedKey(ai->GetBot()->GetGUID().GetCounter());
+    if (!owner)
+        return false;
+    for (auto const& row : ai::slice::aipreset::ReadCustomStrategyLines(*owner, name))
         PrintActionLine(row.first, row.second, requester);
     return true;
 }
 
 bool CustomStrategyEditAction::Edit(std::string name, uint32 idx, std::string command, Player* requester)
 {
-    uint32 const owner = static_cast<uint32>(ai->GetBot()->GetGUID().GetCounter());
-    if (!ai::slice::aipreset::EditCustomStrategyLine(ai, owner, name, idx, command))
+    auto const owner = TortoiseBots::charrows::SavedKey(ai->GetBot()->GetGUID().GetCounter());
+    if (!owner)
+        return false;
+    if (!ai::slice::aipreset::EditCustomStrategyLine(ai, *owner, name, idx, command))
         return false;
     PrintActionLine(idx, command, requester);
     return true;

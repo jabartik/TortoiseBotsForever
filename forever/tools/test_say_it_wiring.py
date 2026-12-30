@@ -66,7 +66,7 @@ class SayItWiring(unittest.TestCase):
         line = function(HOST_CPP, "std::string SayItLine()")
         self.assertIn("if (!Enabled())\n        return std::string();", line)
         self.assertIn("pure::kSayItLine", line)
-        self.assertIn('GetBoolDefault("TortoiseBots.Chat.Say", false)', HOST_CPP)  # default off
+        self.assertIn('GetBoolDefault("TortoiseBots.Chat.Say", false, true)', HOST_CPP)  # default off
 
     def test_command_has_its_own_floor_not_the_say_window(self):
         # Review of 9922cba08: Say skips the core's flood checks and `do say it` can be chained, so the command keeps its

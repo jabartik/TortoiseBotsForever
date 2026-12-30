@@ -15,6 +15,29 @@ bool SweepingStrikesNearCcTrigger::IsActive()
     return SweepingStrikesNearCc(ai, bot, CcSweepingStrikesRadius);
 }
 
+bool SlamTrigger::IsActive()
+{
+    uint32 const slamId = AI_VALUE2(uint32, "spell id", "slam");
+    SpellInfo const* slam = slamId ? sSpellMgr->GetSpellInfo(slamId, DIFFICULTY_NONE) : nullptr;
+    if (!slam)
+        return false;
+
+    int32 castTime = int32(slam->CalcCastTime());
+    bot->ModSpellCastTime(slam, castTime);
+
+    uint32 const strikeId = AI_VALUE2(uint32, "spell id", "mortal strike");
+    SpellInfo const* strike = strikeId ? sSpellMgr->GetSpellInfo(strikeId, DIFFICULTY_NONE) : nullptr;
+    uint32 const strikeLeftMs = strike ? uint32(bot->GetSpellHistory()->GetRemainingCooldown(strike).count()) : 0;
+
+    // Before the cast check: that one stops a free bot that is still walking.
+    bool const moving = bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING) || !bot->movespline->Finalized();
+    if (!ShouldSlam(moving, AI_VALUE2(uint8, "health", "current target"), strike != nullptr, strikeLeftMs,
+            std::max(uint32(std::max(castTime, 0)), slam->StartRecoveryTime), AI_VALUE2(uint8, "rage", "self target")))
+        return false;
+
+    return SpellCanBeCastedTrigger::IsActive();
+}
+
 bool BattleStanceTrigger::IsActive()
 {
     return !ai->IsTank(bot) && BuffTrigger::IsActive();
@@ -28,6 +51,59 @@ bool DefensiveStanceTrigger::IsActive()
 bool BerserkerStanceTrigger::IsActive()
 {
     return !ai->IsTank(bot) && BuffTrigger::IsActive();
+}
+
+namespace
+{
+    bool InFiveManParty(Player* bot)
+    {
+        Group* const group = bot->GetGroup();
+        return group && !group->isRaidGroup() && !bot->InBattleground() && !(bot->GetMap() && bot->GetMap()->IsRaid());
+    }
+
+    bool HasOtherTank(PlayerbotAI* ai, Player* bot)
+    {
+        Group* const group = bot->GetGroup();
+        if (!group)
+            return false;
+        for (Player* member : LiveGroupMembers(group))
+        {
+            if (member && member != bot && member->IsAlive() && member->GetMapId() == bot->GetMapId() && ai->IsTank(member))
+                return true;
+        }
+        return false;
+    }
+}
+
+bool ThunderClapOnPackTrigger::IsActive()
+{
+    uint32 enemies = 0;
+    uint32 onMe = 0;
+    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+    {
+        Unit* const enemy = ai->GetUnit(guid);
+        if (enemy && enemy->IsAlive() && bot->GetDistance(enemy) <= WARRIOR_THUNDER_CLAP_RADIUS_YD)
+        {
+            ++enemies;
+            if (enemy->GetVictim() == bot)
+                ++onMe;
+        }
+    }
+    return ShouldThunderClapPack(enemies, onMe, InFiveManParty(bot), HasOtherTank(ai, bot)) &&
+        SpellCanBeCastedTrigger::IsActive();
+}
+
+bool UrgentShieldBlockTrigger::IsActive()
+{
+    uint32 meleeAttackers = 0;
+    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+    {
+        Unit* const enemy = ai->GetUnit(guid);
+        if (enemy && enemy->IsAlive() && enemy->GetVictim() == bot && bot->IsWithinMeleeRange(enemy))
+            ++meleeAttackers;
+    }
+    return ShouldShieldBlockFirst(meleeAttackers, AI_VALUE2(uint8, "health", "self target"), InFiveManParty(bot)) &&
+        BuffTrigger::IsActive();
 }
 
 bool ShieldBlockTrigger::IsActive()
@@ -140,4 +216,24 @@ bool VictoryRushTrigger::IsActive()
 
     Unit* target = GetTarget();
     return target && bot->IsWithinMeleeRange(target);
+}
+
+bool FuryHeroicStrikeTrigger::IsActive()
+{
+    return (ai->IsTank(bot) || ShouldHeroicStrikeForFury(bot->GetLevel(), AI_VALUE2(uint8, "rage", "self target")))
+        && HeroicStrikeTrigger::IsActive();
+}
+
+bool RecklessnessTrigger::IsBonusTarget(Unit* target) const
+{
+    // Recklessness increases damage taken, so the boss alone should not prompt a tank to use it.
+    return !ai->IsTank(bot) && BoostTrigger::IsBonusTarget(target);
+}
+
+bool FuryDeathWishTrigger::IsBonusTarget(Unit* target) const
+{
+    Creature* creature = target->ToCreature();
+    return BoostTrigger::IsBonusTarget(target) ||
+        (!ai->IsTank(bot) && creature && creature->IsElite() && creature->GetHealthPct() > kEliteBoostHealthFloor &&
+            bot->IsWithinMeleeRange(creature));
 }

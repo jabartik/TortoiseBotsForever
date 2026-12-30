@@ -2,10 +2,14 @@
 #include "playerbot/playerbot.h"
 #include "Player.h"
 #include "PaladinActions.h"
+#include "playerbot/policy/combat/InterruptTargetPolicy.h"
+#include "playerbot/policy/combat/TauntHeldTargetPolicy.h"
+#include "playerbot/strategy/actions/GenericSpellActions.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/GroupMembers.h"
 #include "PaladinBlessingOrderPolicy.h"
 #include "../generic/ClassChoicePolicy.h"
+#include "runtime/policy/class/ProtStrikePolicy.h"
 
 using namespace ai;
 
@@ -14,12 +18,67 @@ bool CastJudgementAction::isUseful()
     if (!ai->HasAnyAuraOf(bot, "seal of justice", "seal of command", "seal of righteousness", "seal of light", "seal of wisdom", "seal of fury", NULL))
         return false;
 
-    return AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.mediumMana;
+    // With Seal of Fury up this is Judgement of Fury (20183, 20411-20414, 1311650, 1311655): a taunt, the top threat matched
+    // and more on top. The rotation never takes an enemy off another tank with it (a player or a bot); a player's order does.
+    if (PlainJudgementStandsDown(playerOrder, ai->HasAura("seal of fury", bot),
+            [this] { return TauntTargetHeldByOtherTank(bot, GetTarget()); }))
+        return false;
+
+    return TortoiseBots::JudgementManaAllows(playerOrder, AI_VALUE2(uint8, "mana", "self target"),
+        static_cast<uint8>(sPlayerbotAIConfig.mediumMana));
+}
+
+bool CastFurySwiftJudgementAction::isUseful()
+{
+    Unit* const target = GetTarget();
+    if (!target || !ai->HasSpell("swift judgement"))
+        return false;
+
+    uint32 const judgementId = AI_VALUE2(uint32, "spell id", "judgement");
+    Creature const* const creature = target->ToCreature();
+
+    TortoiseBots::protstrike::SwiftTauntInput in;
+    in.furySealUp = ai->HasAura("seal of fury", bot);
+    in.judgementOnCooldown = judgementId && bot->GetSpellHistory()->HasCooldown(judgementId);
+    in.enemyTauntable = creature && creature->CanHaveThreatList();
+    in.enemyOnTank = target->GetVictim() == bot;
+    in.tauntUp = target->HasAuraTypeWithCaster(SPELL_AURA_MOD_TAUNT, bot->GetGUID());
+
+    return TortoiseBots::protstrike::OffersSwiftTaunt(in) && !TauntRefusedByGate(ai, bot, target, "swift judgement") &&
+        !TauntTargetHeldByOtherTank(bot, target) && CastSpellAction::isUseful();
 }
 
 bool CastTemplarsBulwarkAction::isUseful()
 {
     if (!bot->IsInCombat() || ai->HasAura("forbearance", bot))
+        return false;
+
+    return CastBuffSpellAction::isUseful();
+}
+
+// Divine Shield, Divine Protection and self-cast Lay on Hands apply Forbearance,
+// and the core refuses the next self-cast while it is up (SPELL_FAILED_CASTER_AURASTATE).
+// Stand the row down so the emergency chain falls through to its heal instead of
+// probing a refused cast every tick.
+bool CastLayOnHandsAction::isUseful()
+{
+    if (ai->HasAura("forbearance", bot))
+        return false;
+
+    return CastHealingSpellAction::isUseful();
+}
+
+bool CastDivineShieldAction::isUseful()
+{
+    if (ai->HasAura("forbearance", bot))
+        return false;
+
+    return CastBuffSpellAction::isUseful();
+}
+
+bool CastDivineProtectionAction::isUseful()
+{
+    if (ai->HasAura("forbearance", bot))
         return false;
 
     return CastBuffSpellAction::isUseful();
@@ -45,6 +104,15 @@ bool CastConsecrationAction::isUseful()
 
     if (inReach >= 3)
         return true;
+
+    // #1296: a tanking paladin on a boss or an elite keeps its threat up with Consecration too while it has half its
+    // mana (Aku'mai: 121 of ~150 tank turns chose nothing, and the leader out-threatened the tank).
+    if (inReach >= 1 && mana >= 50 && PlayerbotAI::IsTank(bot, true))
+        if (Unit* const target = AI_VALUE(Unit*, "current target"))
+            if (Creature* const creature = target->ToCreature())
+                if (bot->GetDistance(creature) <= 8.0f &&
+                    (creature->IsDungeonBoss() || creature->isWorldBoss() || creature->IsElite()))
+                    return true;
 
     return inReach == 2 && mana >= 70;
 }
@@ -504,23 +572,8 @@ Unit* CastBlessingOnPartyAction::GetTarget()
             return member;
     }
 
-    // Pets come after every player. Greater blessings never reach pets.
-    if (!greater)
-    {
-        for (Player* member : order)
-        {
-            Pet* pet = member->GetPet();
-            if (!pet || !pet->IsInWorld() || !pet->IsAlive())
-                continue;
-            if (sServerFacade.GetDistance2d(pet, bot) > 30.0f)
-                continue;
-            if (GetBlessingForTarget(pet).empty())
-                continue;
-            if (sServerFacade.IsWithinLOSInMap(bot, pet))
-                return pet;
-        }
-    }
-
+    // No pets: the Forever core lands no blessing on a pet (the cast leaves no aura), so offering one made the paladin
+    // recast at it forever (PartyMemberValue::includePets).
     return nullptr;
 }
 
@@ -791,4 +844,19 @@ std::vector<std::string> CastRaidBlessingOnPartyAction::GetPossibleBlessingsForT
     }
 
     return blessings;
+}
+
+bool CastHammerOfJusticeOnCastingEnemyAction::Execute(Event& event)
+{
+    // The cast ends the pick (the stun goes on cooldown), so the enemy is read first.
+    Unit* const target = GetTarget();
+    if (!target)
+        return false;
+    ObjectGuid const guid = target->GetGUID();
+    if (!CastSpellAction::Execute(event))
+        return false;
+    // One stopper a cast.
+    if (bot->GetGroup())
+        BuffClaimRegistry::Claim(bot->GetGUID(), guid, InterruptClaimKey());
+    return true;
 }

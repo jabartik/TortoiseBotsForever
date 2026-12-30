@@ -36,6 +36,19 @@ def check_ownership_via_owner_scope(player_cmd_src, autogear_cpp_src):
         raise AssertionError("TbAutogear must not bypass OwnerScope::Owns")
 
 
+def check_ranged_judgement_in_both_modes(autogear_cpp_src):
+    guard = autogear_cpp_src.find("ai::ItemUsageValue::ShootsAfterRangedSwap(")
+    if guard < 0:
+        raise AssertionError("TbAutogear.cpp must ask the shared ranged judgement")
+    loop = autogear_cpp_src.find("for (ai::GearItemCandidate const& cand : candidates)")
+    variety_branch = autogear_cpp_src.find("if (variety.on)", loop)
+    if not 0 <= loop < guard < variety_branch:
+        raise AssertionError("the ranged judgement must precede both selection branches")
+    condition = autogear_cpp_src[autogear_cpp_src.rfind("if (", 0, guard):guard]
+    if "ammoAwareRanged" not in condition or "!variety.regear" not in condition:
+        raise AssertionError("the ranged judgement is for bot passes outside regear")
+
+
 class AutogearWiring(unittest.TestCase):
     def test_player_cmd_and_scripts_wiring(self):
         self.assertIn('verb == "autogear"', PLAYER_CMD)
@@ -63,6 +76,9 @@ class AutogearWiring(unittest.TestCase):
     def test_pure_claim_boundary(self):
         check_pure_claim(AUTOGEAR_PURE)
 
+    def test_ranged_judgement_precedes_both_modes(self):
+        check_ranged_judgement_in_both_modes(AUTOGEAR_CPP)
+
 
 if __name__ == "__main__":
     if "--mutate" in sys.argv:
@@ -80,7 +96,25 @@ if __name__ == "__main__":
             check_ownership_via_owner_scope(PLAYER_CMD, mutated_own)
         except AssertionError:
             print("MUTATION CAUGHT: ownership-scope")
+        else:
+            print("ERROR: ownership-scope mutation survived", file=sys.stderr)
+            sys.exit(1)
+
+        mutated_guard = AUTOGEAR_CPP.replace("ai::ItemUsageValue::ShootsAfterRangedSwap(", "Allowed(")
+        try:
+            check_ranged_judgement_in_both_modes(mutated_guard)
+        except AssertionError:
+            print("MUTATION CAUGHT: ranged-judgement")
+        else:
+            print("ERROR: ranged-judgement mutation survived", file=sys.stderr)
+            sys.exit(1)
+
+        mutated_scope = AUTOGEAR_CPP.replace("variety.regear", "variety.on")
+        try:
+            check_ranged_judgement_in_both_modes(mutated_scope)
+        except AssertionError:
+            print("MUTATION CAUGHT: ranged-judgement-scope")
             sys.exit(0)
-        print("ERROR: ownership-scope mutation survived", file=sys.stderr)
+        print("ERROR: ranged-judgement-scope mutation survived", file=sys.stderr)
         sys.exit(1)
     unittest.main()

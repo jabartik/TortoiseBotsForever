@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "FollowMasterStrategy.h"
+#include "TravelStrategy.h"
 
 using namespace ai;
 
@@ -9,6 +10,11 @@ void FollowMasterStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &trigge
     triggers.push_back(new TriggerNode(
         "master target active",
         NextAction::array(0, new NextAction("dps assist", ACTION_EMERGENCY), NULL)));
+
+    // A follower riding a lift car to its leader's level keeps riding (MovementAction::Follow).
+    triggers.push_back(new TriggerNode(
+        "val::riding lift",
+        NextAction::array(0, new NextAction("move to travel target", 10.0f), NULL)));
 
     // Follow-first (owner report 2026-11-01): a master moving far enough to
     // follow overrides every non-combat row. Party buffs sit at
@@ -35,6 +41,11 @@ void FollowMasterStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &trigge
         NextAction::array(0, new NextAction("formation station", ACTION_IDLE), NULL)));
 }
 
+void FollowMasterStrategy::InitNonCombatMultipliers(std::list<Multiplier*>& multipliers)
+{
+    multipliers.push_back(new LiftRideMultiplier(ai));
+}
+
 void FollowMasterStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     triggers.push_back(new TriggerNode(
@@ -55,6 +66,9 @@ void FollowMasterStrategy::InitReactionTriggers(std::list<TriggerNode*>& trigger
 {
     triggers.push_back(new TriggerNode(
         "stop follow",
+        NextAction::array(0, new NextAction("stop follow", ACTION_PASSTROUGH), NULL)));
+    triggers.push_back(new TriggerNode(
+        "exit follow",
         NextAction::array(0, new NextAction("stop follow", ACTION_PASSTROUGH), NULL)));
 }
 

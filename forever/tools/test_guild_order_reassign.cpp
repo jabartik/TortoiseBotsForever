@@ -9,6 +9,7 @@
 //       forever/src/host/TbHostGuildOrderReassign.cpp -o /tmp/test_guild_order_reassign
 //   /tmp/test_guild_order_reassign
 
+#include "saved_char_key_fake.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "host/TbHostGuildOrderAccess.h"
@@ -95,18 +96,21 @@ namespace tbhost
 {
 namespace guild_order_access
 {
-bool TakesGuildOrders(uint32_t guidLow)
+bool TakesGuildOrders(uint64_t guid)
 {
-    return guidLow == 200;
+    return guid == 200;
 }
 } // namespace guild_order_access
 
 namespace guild_orders
 {
 
-std::optional<OrderRecord> FindOrder(uint32_t botGuidLow)
+std::optional<OrderRecord> FindOrder(uint64_t guid)
 {
-    auto const it = Store().orders.find(botGuidLow);
+    auto const key = TortoiseBots::charrows::SavedKey(guid);
+    if (!key || !*key)
+        return std::nullopt;
+    auto const it = Store().orders.find(*key);
     if (it == Store().orders.end())
         return std::nullopt;
     return it->second;
@@ -217,15 +221,19 @@ std::vector<OrderRecord> ListOrdersForGuild(uint32_t guildId)
     return out;
 }
 
-bool IsOrderWorking(uint32_t botGuidLow)
+bool IsOrderWorking(uint64_t guid)
 {
-    auto const it = Store().working.find(botGuidLow);
+    auto const key = TortoiseBots::charrows::SavedKey(guid);
+    if (!key || !*key)
+        return false;
+    auto const it = Store().working.find(*key);
     return it != Store().working.end() && it->second;
 }
 
-void SetOrderWorking(uint32_t botGuidLow, bool working)
+void SetOrderWorking(uint64_t guid, bool working)
 {
-    Store().working[botGuidLow] = working;
+    if (auto const key = TortoiseBots::charrows::SavedKey(guid); key && *key)
+        Store().working[*key] = working;
 }
 
 bool OrderRefundStoreAvailable()
@@ -516,6 +524,20 @@ void TestMissingRefundSchemaWritesNothing()
     }
 }
 
+void TestLargeCharacterNumbersLeaveTheOrderInPlace()
+{
+    Store().Reset();
+    SetupTarget();
+    Store().orders[100] = SourceOrder();
+
+    constexpr uint64_t large = 1ull << 32;
+    std::string code, detail;
+    CHECK(!ReassignOrder(large + 100, 200, code, detail));
+    CHECK(!ReassignOrder(100, large + 200, code, detail));
+    CHECK(Store().moves == 0);
+    CHECK(Store().orders.count(100) == 1);
+}
+
 // The stock the old bot already made travels on its own delivery row: the row
 // moves with that stock counted as supplied, the new bot does not make a
 // second copy, and the old bot hands the first one to the giver.
@@ -634,6 +656,7 @@ int main()
     TestUnconfirmedMoveWithHeldGoldLeavesNoStaleStubPayable();
     TestTargetDebtMovesIntoTheLedgerOnce();
     TestMissingRefundSchemaWritesNothing();
+    TestLargeCharacterNumbersLeaveTheOrderInPlace();
     TestHeldStockMovesAsADeliveryStub();
     TestFullyHeldChildKeepsItsParentLinkOnTheStub();
     TestSurplusStockStaysWithTheOldBot();

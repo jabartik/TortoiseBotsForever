@@ -120,7 +120,7 @@ class RunStartTankRole(unittest.TestCase):
     def test_bot_led_start_commits_the_role_before_the_check(self):
         body = region(self.run, "StartOutcome StartRun(", "StartOutcome StartPlayerLedRun(")
         self.assertIn("CommitStartRoles(leader", body)
-        self.assertLess(body.index("CommitStartRoles(leader"), body.index("StartCheck("),
+        self.assertLess(body.index("CommitStartRoles(leader"), body.rindex("StartCheck("),   # the dry run's own call changes no role
                         "the admission check reads the forced role first: commit it before")
         self.assertIn("LogRunTank(leader", body)
 

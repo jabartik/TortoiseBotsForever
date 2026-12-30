@@ -39,7 +39,7 @@ ai::Swap const* Find(std::vector<ai::Swap> const& swaps, std::uint8_t slot)
 }
 
 // A tank and a damage dealer get the same answer on every slot where armour is at stake, and no answer on the slots
-// the rule never touches. The list is spelled out because the slot numbers are the core's (Player.h:735-755) and the
+// the rule never touches. The list is spelled out because the slot numbers are the core's (Player.h:737-757) and the
 // output lists `not allowed` slots by name only when a later change moves the numeric list.
 void TankKeepsArmourSlots()
 {

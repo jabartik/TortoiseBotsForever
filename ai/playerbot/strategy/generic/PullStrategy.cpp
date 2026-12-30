@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/CastCancelLog.h"
 #include "playerbot/strategy/PassiveMultiplier.h"
 #include "../../runtime/BotManager.h"
 #include "../../runtime/PlayerbotAIStorage.h"
@@ -8,6 +9,12 @@
 #include "playerbot/policy/pull/PullReachPolicy.h"
 #include "playerbot/policy/pull/PullReturnPolicy.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
+#include "host/run/TbRunHooks.h"  // BotInLiveRun
+#include "host/run/TbRunPlan.h"   // the tank's stand or hold point
+#include "Creature.h"
+
+#include <iomanip>
+#include <sstream>
 
 using namespace ai;
 
@@ -76,8 +83,12 @@ PullStrategy::PullStrategy(PlayerbotAI* ai, std::string pullAction, std::string 
 , pullActionCastMs(0)
 , commandPullback(false)
 , commandActive(false)
+, pullPlayerOrdered(false)
+, pullShotStops(0)
+, pullShotStopped(false)
 , commandRangedOrder(false)
 , commandBodyOrder(false)
+, commandStationary(false)
 , commandWantsRanged(false)
 , openingReason(PullOpeningReason::BodyPull)
 , pathReachable(true)
@@ -120,6 +131,34 @@ std::string ShootSpellOf(ItemTemplate const* proto)
 constexpr uint32 kSkillThrown = 176;
 } // namespace
 
+PullRangedBlocker PullStrategy::GetWeaponBlocker(PlayerbotAI* ai, ItemTemplate const* proto)
+{
+    // Untrained weapon skill: the shoot cast would fail CanCastSpell
+    // forever, so body-pull instead of aborting the request.
+    bool trained = true;
+    switch (proto->GetSubClass())
+    {
+        case ITEM_SUBCLASS_WEAPON_BOW: trained = ai->HasSkill(SKILL_BOWS); break;
+        case ITEM_SUBCLASS_WEAPON_GUN: trained = ai->HasSkill(SKILL_GUNS); break;
+        case ITEM_SUBCLASS_WEAPON_CROSSBOW: trained = ai->HasSkill(SKILL_CROSSBOWS); break;
+        case ITEM_SUBCLASS_WEAPON_THROWN: trained = ai->HasSkill(static_cast<SkillType>(kSkillThrown)); break;
+        case ITEM_SUBCLASS_WEAPON_WAND: trained = ai->HasSkill(SKILL_WANDS); break;
+        default: break;
+    }
+    if (!trained)
+        return PullRangedBlocker::Untrained;
+
+    // The skill alone does not let the bot shoot. The cast resolves the
+    // shoot spell by name against the bot's own spellbook, and a bot that
+    // owns the weapon skill without the spell (skills are written
+    // directly, no trainer visit) fails CanCastSpell on every tick, so
+    // the pull would stand still until its timeout.
+    if (!ai->HasSpell(ShootSpellOf(proto)))
+        return PullRangedBlocker::NoSpell;
+
+    return PullRangedBlocker::None;
+}
+
 PullRangedBlocker PullStrategy::GetRangedBlocker(float distance) const
 {
     const Item* rangedWeapon = ai->GetBot()->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
@@ -135,28 +174,9 @@ PullRangedBlocker PullStrategy::GetRangedBlocker(float distance) const
         if (rangedWeapon->IsBroken())
             return PullRangedBlocker::NoWeapon;
 
-        // Untrained weapon skill: the shoot cast would fail CanCastSpell
-        // forever, so body-pull instead of aborting the request.
-        bool trained = true;
-        switch (proto->GetSubClass())
-        {
-            case ITEM_SUBCLASS_WEAPON_BOW: trained = ai->HasSkill(SKILL_BOWS); break;
-            case ITEM_SUBCLASS_WEAPON_GUN: trained = ai->HasSkill(SKILL_GUNS); break;
-            case ITEM_SUBCLASS_WEAPON_CROSSBOW: trained = ai->HasSkill(SKILL_CROSSBOWS); break;
-            case ITEM_SUBCLASS_WEAPON_THROWN: trained = ai->HasSkill(static_cast<SkillType>(kSkillThrown)); break;
-            case ITEM_SUBCLASS_WEAPON_WAND: trained = ai->HasSkill(SKILL_WANDS); break;
-            default: break;
-        }
-        if (!trained)
-            return PullRangedBlocker::Untrained;
-
-        // The skill alone does not let the bot shoot. The cast resolves the
-        // shoot spell by name against the bot's own spellbook, and a bot that
-        // owns the weapon skill without the spell (skills are written
-        // directly, no trainer visit) fails CanCastSpell on every tick, so
-        // the pull would stand still until its timeout.
-        if (!ai->HasSpell(ShootSpellOf(proto)))
-            return PullRangedBlocker::NoSpell;
+        PullRangedBlocker const weapon = GetWeaponBlocker(ai, proto);
+        if (weapon != PullRangedBlocker::None)
+            return weapon;
 
         if (proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_THROWN && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_WAND)
         {
@@ -171,8 +191,8 @@ PullRangedBlocker PullStrategy::GetRangedBlocker(float distance) const
         }
     }
 
-    // Shoot deadzone: inside the 8-yard minimum range (or with no spell range
-    // data) a shoot cast cannot land, so melee/body-pull instead.
+    // Shoot deadzone: inside the shoot spell's own minimum range (8 yd when it has none, or when there is no
+    // range data) a shoot cast cannot land, so melee/body-pull instead.
     if (distance >= 0.0f)
     {
         float maxRange = 0.0f;
@@ -272,10 +292,78 @@ std::string PullStrategy::GetSpellName() const
     return spellName;
 }
 
+DeadZonePull PullStrategy::GetDeadZonePull(Unit* target, DeadZoneCancellation* cancellation) const
+{
+    Player* const bot = ai->GetBot();
+    if (!bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId())
+        return DeadZonePull::None;
+    bool const closeRetry = TortoiseBots::run::CloseRunPull(bot, target);
+    if (!closeRetry && (pullActionName != "shoot" || !PlayerbotAI::IsTank(bot, true) ||
+        !TortoiseBots::run::BotInLiveRun(bot)))
+        return DeadZonePull::None;
+    DeadZonePullFacts facts;
+    facts.inRun = true;
+    facts.tank = true;
+    facts.tooClose = closeRetry || GetRangedBlocker(bot->GetDistance(target)) == PullRangedBlocker::TooClose;
+    if (!facts.tooClose)
+        return DeadZonePull::None;
+    facts.inSight = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+    facts.inMelee = bot->IsWithinMeleeRange(target) &&
+        (!closeRetry || bot->GetExactDist2d(target) <= kDeadZoneStepShortYd + 0.5f);
+    if (facts.inMelee && facts.inSight)
+        return DecideDeadZonePull(facts);
+    float stepX = 0.0f, stepY = 0.0f;
+    DeadZoneStepPoint(bot->GetPositionX(), bot->GetPositionY(), target->GetPositionX(), target->GetPositionY(), stepX, stepY);
+    DeadZoneBlocker const blocker = DeadZoneStepBlocker(ai, bot, target, stepX, stepY, !IsPullPlayerOrdered());
+    facts.stepClear = !blocker.unit;
+    // A stand pull's stand or fight point, or a sweeping hold's spot.
+    ai::StandPullLeash leash;
+    bool tankFighting = false;
+    uint64_t tankTarget = 0;
+    ai::HoldTankLeash hold;
+    bool const stand = TortoiseBots::run::StandLeashOfMember(bot, leash, tankFighting, tankTarget);
+    facts.holdsPoint = stand || TortoiseBots::run::HoldLeashOfTank(bot, hold);
+    if (facts.holdsPoint)
+        facts.stepFromPointYd = std::hypot(stepX - (stand ? leash.x : hold.x), stepY - (stand ? leash.y : hold.y));
+    DeadZonePull const verdict = DecideDeadZonePull(facts);
+    if (verdict == DeadZonePull::Cancel && cancellation)
+    {
+        std::ostringstream why;
+        why << std::fixed << std::setprecision(1) << (closeRetry ? "closer pull" : "inside weapon minimum range");
+        why << (facts.inSight ? ", in sight" : ", out of sight")
+            << (facts.inMelee ? ", in melee reach" : ", out of melee reach");
+        if (facts.holdsPoint && facts.stepFromPointYd > kDeadZoneStepMaxYd)
+            why << "; step point " << facts.stepFromPointYd << " yd from the stand (limit " << kDeadZoneStepMaxYd << " yd)";
+        if (blocker.unit)
+            why << "; step point would wake entry " << blocker.unit->GetEntry()
+                << " spawn " << blocker.unit->ToCreature()->GetSpawnId() << " at " << blocker.distance
+                << " yd (guard " << blocker.limit << " yd including margin)";
+        Creature const* const creature = target->ToCreature();
+        if (creature && creature->GetDefaultMovementType() == RANDOM_MOTION_TYPE)
+        {
+            float radius = 0.0f;
+            creature->GetRespawnPosition(&radius);
+            why << "; wander radius " << radius << " yd";
+        }
+        *cancellation = {target->GetGUID(), why.str()};
+    }
+    return verdict;
+}
+
 float PullStrategy::GetRange() const
 {
     if (GetPullActionName() == "reach pull")
+    {
+        // A dead-zone pull is in range only where it can be made (in melee and sight): else the pull action must not
+        // count it as opened, it asks the reach (which steps in or cancels).
+        Unit* const target = GetTarget();
+        DeadZonePull const deadZone = target ? GetDeadZonePull(target) : DeadZonePull::None;
+        if (deadZone == DeadZonePull::Here)
+            return std::max<float>(ATTACK_DISTANCE, ai->GetBot()->GetDistance(target) + CONTACT_DISTANCE);
+        if (deadZone != DeadZonePull::None)
+            return 0.0f;
         return ATTACK_DISTANCE;
+    }
 
     float range;
 
@@ -321,6 +409,51 @@ float PullStrategy::GetRangedOpeningRange() const
     else
         range = (pullActionName == "shoot") ? ai->GetRange("shoot") : ai->GetRange("spell");
     return range > 0.0f ? range : 0.0f;
+}
+
+void PullStrategy::CancelStationaryPull()
+{
+    // The core fires an armed auto-repeat shot from the spell's own target, not from the AI's pull target: clearing the pull
+    // alone would let the arrow fly (or keep a wand on the walker) after the run withdrew the pull. Only the shot this pull
+    // opened on this target is dropped; a cast of the bot's own is left alone.
+    Player* bot = ai->GetBot();
+    Unit* target = GetTarget();
+    if (bot && target && HasPullActionCast())
+        if (Spell* shot = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
+            if (shot->m_targets.GetUnitTargetGUID() == target->GetGUID())
+            {
+                ai::LogCastCancel(ai, "stand pull withdrawn", CURRENT_AUTOREPEAT_SPELL);
+                bot->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
+            }
+    SetTarget(nullptr);
+    pullPlayerOrdered = false;
+}
+
+bool PullStrategy::StationaryShotBlocked(Unit* target) const
+{
+    if (!target || !target->IsInWorld())
+        return true;
+    // The live action name, as the opening action reads it: a blocked shot (no weapon, ammo, skill, or the target inside the
+    // dead zone at this distance) is a melee `reach pull`, which walks in.
+    if (GetPullActionName() == "reach pull")
+        return true;
+    // Sight too: a target that rounded a corner while still in range would have the reach action walk the tank at it to
+    // regain the line (ReachTargetAction's force-move and MoveIntoRange), which a `stand` pull never does.
+    if (!ai->GetBot()->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+        return true;
+    return ai->GetBot()->GetDistance(target) > GetRange();
+}
+
+float PullStrategy::GetRangedOpeningMinRange() const
+{
+    if (pullActionName != "shoot")
+        return 0.0f; // a pull spell has no dead zone here
+    const Item* weapon = ai->GetBot()->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    float maxRange = 0.0f;
+    float minRange = 0.0f;
+    // The same dead zone GetRangedBlocker(distance) reads: no range data, or no minimum on it, is 8 yd.
+    bool const hasRange = ai->GetSpellRange(ShootSpellOf(weapon ? weapon->GetTemplate() : nullptr), &maxRange, &minRange);
+    return hasRange && minRange > 0.0f ? minRange : 8.0f;
 }
 
 std::string PullStrategy::GetPreActionName() const
@@ -423,7 +556,7 @@ bool PullStrategy::CanDoPullAction(Unit* target)
         return false;
 
     // GetPullActionName() already falls back to "reach pull" when shoot is
-    // blocked (no weapon, no ammo, untrained skill, or 8-yard deadzone), so a
+    // blocked (no weapon, no ammo, untrained skill, or the shot's dead zone), so a
     // melee/body pull is always available. Never return false here: the
     // command would abort with "Can't perform pull action 'shoot'".
     return true;
@@ -494,6 +627,7 @@ void PullStrategy::OnPullEnded()
     commandPullback = false;
     commandRangedOrder = false;
     commandBodyOrder = false;
+    commandStationary = false;
     commandWantsRanged = false;
     openingReason = PullOpeningReason::BodyPull;
     pathReachable = true;
@@ -503,6 +637,7 @@ void PullStrategy::OnPullEnded()
     commandJoinDelay = 0;
     returnStartTime = 0;
     SetTarget(nullptr);
+    pullPlayerOrdered = false;
 }
 
 void PullStrategy::BeginCommand(bool pullback, bool hadPullBackStrategy, uint32 joinDelaySeconds, bool rangedOrder,
@@ -512,6 +647,7 @@ void PullStrategy::BeginCommand(bool pullback, bool hadPullBackStrategy, uint32 
     commandPullback = pullback;
     commandRangedOrder = rangedOrder;
     commandBodyOrder = bodyOrder;
+    commandStationary = false;
     reachPullAttempted = false;
     // Until the target is known (RequestPull) the order's own words decide:
     // a pullback and a `ranged` order open from range, a plain pull walks in,
@@ -549,6 +685,8 @@ void PullStrategy::RequestPull(Unit* target, bool resetTime)
         pullActionCompleted = false;
         pullStartTime = time(0);
         pullActionCastMs = 0;
+        pullShotStops = 0;
+        pullShotStopped = false;
         // Anchor the approach-headway clock with the order: the first
         // approach sample always counts (PullReachPolicy.h), so a pull whose
         // walk starts late still gets its full first window.
@@ -650,9 +788,6 @@ float PullMultiplier::GetValue(Action* action)
 
 void PossibleAdsStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-    triggers.push_back(new TriggerNode(
-        "possible ads",
-        NextAction::array(0, new NextAction("flee with pet", ACTION_EMERGENCY), NULL)));
 }
 
 void PullBackStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

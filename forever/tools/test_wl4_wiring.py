@@ -214,7 +214,12 @@ class NodeStore(unittest.TestCase):
         body = func(TRAVEL, "void TravelNodeMap::loadNodeStore()")
         for table in ("ai_playerbot_travelnode`", "ai_playerbot_travelnode_link`", "ai_playerbot_travelnode_path`"):
             self.assertIn("FROM `" + table, body)
-        self.assertEqual(body.count("tbhost::travel::NodeQuery("), 3)
+        # Also guard the empty-table count and the optional repair records.
+        self.assertEqual(body.count("tbhost::travel::NodeQuery("), 5)
+        self.assertEqual(body.count("tbhost::travel::NodeQuery(query.c_str(), &missing)"), 3)
+        self.assertEqual(body.count("tbhost::travel::NodeQuery(sql)"), 1)
+        self.assertRegex(body, r'if \(outdoorWalkRepairTable\)\s+if \(auto result = tbhost::travel::NodeQuery\('
+                               r'"SELECT [^"]+"\s+"FROM `ai_playerbot_travelnode_repair`')
         self.assertNotIn("WorldDatabase", body)
         self.assertNotIn("CharacterDatabase", body)
         self.assertNotIn("LoginDatabase", TRAVEL)
@@ -225,9 +230,11 @@ class NodeStore(unittest.TestCase):
         self.assertIn("emptyGraph(", body)
         empty = func(body, "auto const emptyGraph")
         self.assertEqual(empty.count("sLog.out"), 1)
-        self.assertIn("m_nodes.clear()", empty)
-        self.assertIn("m_map_nodes.clear()", empty)
-        self.assertIn("hasToGen = false;", empty)
+        self.assertIn("clearGraph();", empty)
+        reset = func(body, "auto const clearGraph")
+        self.assertIn("m_nodes.clear()", reset)
+        self.assertIn("m_map_nodes.clear()", reset)
+        self.assertIn("hasToGen = false;", reset)
 
     def test_the_shipped_schema_has_the_columns_the_queries_name(self):
         for table in ("ai_playerbot_travelnode", "ai_playerbot_travelnode_link", "ai_playerbot_travelnode_path"):
@@ -260,7 +267,7 @@ class LinkTypes(unittest.TestCase):
         self.assertIn("tbhost::taxi::Fly(bot, npc, TaxiPathToCompat(taxiPath), &fail)", COMPAT_FN)
         self.assertNotIn("BotInstantFlightFinish", COMPAT_FN)
         # Graph transport legs arm the W5 ride; the legacy teleport to the far dock never runs on ForeverCore.
-        self.assertIn("tbhost::travel::RideBoard(ai, entry, nullptr)", move)
+        self.assertIn("tbhost::travel::RideBoard(ai, boarding.entry, nullptr, &destinationDock)", move)
         self.assertIn("tbhost::ride::StartRide(bot, entry, &fail)", COMPAT_FN)
         self.assertNotIn("TravelTransportTeleportCompat()", move)
         # Spellcaster portals are clicked through the core's typed game-object use instead of being refused.
@@ -302,7 +309,7 @@ class Generator(unittest.TestCase):
         helper = func(TRAVEL, "void TravelNodeMap::generateHelperNodes()")
         self.assertIn("generateHelperNodes(map.first, &bar);", helper)
         useless = func(TRAVEL, "void TravelNodeMap::removeUselessPaths()")
-        self.assertIn("removeUselessPathMap(map.first);", useless)
+        self.assertIn("removeUselessPathMap(map.first, lastLogMs);", useless)
 
     def test_forevercore_is_serial_and_turtle_keeps_its_threads(self):
         self.assertIn("return false;", func(COMPAT_FN, "inline bool TravelGenParallelCompat()"))
@@ -355,7 +362,7 @@ class Generator(unittest.TestCase):
         self.assertNotIn("TravelGenTileCoordsMatch", loaded)
         load = func(world, "bool WorldPosition::loadMapAndVMap(")
         self.assertIn("ai::TravelGenGridInBounds(x, y, MAX_NUMBER_OF_GRIDS)", load)
-        # The core names its tiles in the same axis order (Map.cpp:296-299 passes gx, gy straight to LoadMMap), so the load
+        # The core names its tiles in the same axis order (Map.cpp:299-302 passes gx, gy straight to LoadMMap), so the load
         # pair is (x, y): no transpose.
         self.assertIn("loadMap(sWorld->GetDataPath(), mapId, instanceId, x, y)", func(world, "bool NavMeshLoadTile("))
 
@@ -376,7 +383,7 @@ class Generator(unittest.TestCase):
         save = func(TRAVEL, "void TravelNodeMap::saveNodeStore(")
         self.assertIn("ai::DecideTravelGenPersistNotice(", save)
         self.assertLess(save.index("tbhost::travel::DbCommit();"), save.rindex("ai::DecideTravelGenPersistNotice("))
-        self.assertIn("later starts just load it.", save)
+        self.assertIn("Later starts reuse the saved map.", save)
         self.assertIn("next start will build again.", save)
         sync = func(TRAVEL, "void TravelNodeMap::generateWalkPathMapSync(")
         self.assertIn("uint32& doneNodes, uint32 totalNodes, uint32& donePairs", sync)
@@ -387,6 +394,41 @@ class Generator(unittest.TestCase):
         paths = func(TRAVEL, "void TravelNodeMap::generatePaths(")
         self.assertIn("generateWalkPathMapSync(mapId, doneNodes, totalNodes, donePairs, linkedPairs, loggedNodes, startMs);", paths)
         self.assertIn("travel walk links started for %u nodes.", paths)
+
+    def test_outdoor_repair_runs_before_pruning_and_can_upgrade_a_saved_map(self):
+        paths = func(TRAVEL, "void TravelNodeMap::generatePaths(")
+        repair = paths.index("repairOutdoorWalkGroups(")
+        self.assertLess(paths.index("generateWalkPathMapSync("), repair)
+        self.assertLess(paths.index("removeUselessPaths();"), repair)
+        self.assertLess(repair, paths.index("removeLowNodes();"))
+        startup = func(TRAVEL, "void TravelNodeMap::generateAll(")
+        self.assertRegex(startup, r"if \(!generateWalkGraph &&\s+\(sPlayerbotAIConfig\.upgradeStoredShipRoutes \|\| "
+                                  r"!pendingOutdoorWalkRepair\.empty\(\)\)\)\s+repairOutdoorWalkGroups\(")
+        repair_map = func(TRAVEL, "void TravelNodeMap::repairOutdoorWalkGroups(")
+        self.assertRegex(repair_map, r"if \(!map \|\| !map->IsContinent\(\) \|\| map->Instanceable\(\) "
+                                     r"\|\|\s+[^\n]+\)\s+continue;")
+        self.assertIn("IsCapitalZoneId(", repair_map)
+        bridge = func(repair_map, "auto const bridge = ")
+        self.assertIn("LinkOutdoorWalkBridge(work.nodes[from], work.nodes[to], mapDeadline)", bridge)
+        self.assertIn("hasToSave = true;", bridge)
+
+
+    def test_the_repair_gives_a_start_a_walk_back_to_a_capital_of_its_side(self):
+        repair = func(TRAVEL, "void TravelNodeMap::repairOutdoorWalkGroups(")
+        find_stuck = func(repair, "auto const findStuck = ")
+        self.assertIn("ai::TravelGenStuckStarts(", find_stuck)
+        same_side = "work.capitals[node] && work.allianceCapitals[node] == work.startAlliance[which]"
+        self.assertIn(same_side, find_stuck)
+        repair_pass = func(repair, "auto const runPass = ")
+        self.assertIn(same_side, func(repair_pass, "auto const ownCapital = "))
+        exits = repair_pass.index("ai::TravelGenRepairStartExits(")
+        groups = repair_pass.index("ai::TravelGenRepairWalkGroups(")
+        self.assertLess(exits, groups)
+        self.assertIn("ownCapital, canBridge, bridge, overBudget", repair_pass[exits:groups])
+        self.assertIn("work.stuck = findStuck(work);", repair_pass[exits:groups])
+        self.assertLess(groups, repair_pass.index("work.stuck = findStuck(work);", groups))
+        self.assertIn("IsAllianceCapitalZoneId(", repair)
+        self.assertIn("Player::TeamForRace(", func(TRAVEL, "void TravelNodeMap::generateStartNodes("))
 
 
 class StandIns(unittest.TestCase):
@@ -510,6 +552,39 @@ class ReviewFixes(unittest.TestCase):
         self.assertIn("ai::travel_graph::WalkPathPointOnLinkMap(", body)
         self.assertNotIn("TravelLoaderChecksWalkMapsCompat()", body)   # the checks are unconditional now
         self.assertIn("return true;", func(COMPAT_FN, "inline bool TravelLoaderChecksWalkMapsCompat()"))
+
+    def test_walk_path_joins_use_the_partial_path_rule(self):
+        detour = func(TRAVEL, "bool LinkTravelNodesDetour(")
+        self.assertIn("if (canPath && !endNode->hasPathTo(startNode))", detour)
+        for body in (detour, func(TRAVEL, "TravelNodePath* TravelNode::buildPath(")):
+            self.assertIn("else if (ai::TravelGenCanJoinWalkPaths(path, backPath))", body)
+
+    def test_the_loader_drops_bad_walk_links_after_reading_their_points(self):
+        body = func(TRAVEL, "void TravelNodeMap::loadNodeStore()")
+        cleanup = body.index("uint32 droppedSinglePointWalk")
+        drop = body[cleanup:body.index("for (auto& node : getNodes())", cleanup)]
+        self.assertLess(body.index("path->appendPathPoint("), cleanup)
+        self.assertLess(drop.index("*link++"), drop.index("node->removeLinkTo(endNode, true);"))
+        guard = "if (path->getPathType() != TravelNodePathType::walk)"
+        self.assertIn(guard, drop)
+        self.assertIn("path->getWalkPathIssue(", drop)
+        self.assertLess(drop.index(guard), drop.index("path->getWalkPathIssue("))
+        self.assertIn("++droppedSinglePointWalk;", drop)
+        self.assertIn("++droppedWalkEndpointGap;", drop)
+        self.assertEqual(drop.count("node->removeLinkTo(endNode, true);"), 1)
+        self.assertNotIn("hasToSave", drop)
+        self.assertNotIn("hasToGen", drop)
+        issue = func(TRAVEL, "TravelNodePath::getWalkPathIssue(")
+        self.assertIn("ai::TravelGenCheckWalkPath(path, start, end)", issue)
+
+    def test_walk_path_builders_check_endpoints_before_linking(self):
+        detour = func(TRAVEL, "bool LinkTravelNodesDetour(")
+        legacy = func(TRAVEL, "TravelNodePath* TravelNode::buildPath(")
+        check = "ai::TravelGenCheckWalkPath(path, startPos, endPos)"
+        for body, link in ((detour, "endNode->setLinkTo(startNode);"), (legacy, "setLinkTo(endNode);")):
+            self.assertIn(check, body)
+            self.assertLess(body.index("ai::TravelGenCanJoinWalkPaths("), body.index(check))
+            self.assertLess(body.index(check), body.index(link))
 
     def test_the_saver_writes_in_one_transaction(self):
         self.assertIn("WorldDatabase.BeginTransaction()", func(COMPAT_FN, "inline void TravelDbBeginCompat()"))

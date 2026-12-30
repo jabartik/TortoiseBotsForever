@@ -72,6 +72,46 @@ inline ReviveRefusal DecideRevive(bool gm, ReviveFacts const& facts, ReviveSetti
     return ReviveRefusal::None;
 }
 
+// #1265: the two refusals a player can act on say whose fight or run it is.
+inline std::string ReviveCombatText(bool callerFights, std::string const& who)
+{
+    return callerFights ? "you are in a fight: get out of it, then type .bot revive " + who + " here again"
+                        : std::string("that bot is in a fight; try again when it is over");
+}
+
+inline std::string ReviveInRunText(std::string const& bot)
+{
+    return bot + " is in a running dungeon run, which brings it back itself; to do it by hand type .bot run pause first";
+}
+
+// `.bot summon` on a dead bot: one plain sentence says what helps. `.bot revive <name>` is named only when the caller may
+// use it on this server (owner, hirer or GM, the revive switch on, and a realm where death is not permanent).
+inline std::string DeadSummonSentence(std::string const& bot, bool canRevive, bool hardcore)
+{
+    if (hardcore)
+        return bot + " is dead: death is permanent on this realm";
+    if (canRevive)
+        return bot + " is dead: a party member can raise him, or type .bot revive " + bot + " here to raise and bring him";
+    return bot + " is dead: a party member can raise him";
+}
+
+// Facts of a dead bot `.bot summon` would bring to the caller and revive there with the same rules and cost as `.bot revive`:
+// only a released ghost, far from the caller, with no enemy near the caller, never in an instance (a dungeon skip or a locked
+// door), and only when the caller may revive it.
+struct DeadSummonFacts
+{
+    bool ghost = false;
+    bool farFromPlayer = false;
+    bool enemyNearPlayer = false;
+    bool inInstance = false;
+    bool canRevive = false;
+};
+
+inline bool ShouldBringDeadGhost(DeadSummonFacts const& f)
+{
+    return f.ghost && f.farFromPlayer && !f.enemyNearPlayer && !f.inInstance && f.canRevive;
+}
+
 inline char const* ReviveCodeOf(ReviveRefusal refusal)
 {
     switch (refusal)

@@ -1,4 +1,5 @@
 #include "playerbot/playerbot.h"
+#include "host/TbPoolBags.h"
 #include "playerbot/TaxiRouteGuard.h"
 #include "TaxiAction.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
@@ -65,6 +66,7 @@ bool TaxiAction::Execute(Event& event)
             if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
                 bot->SetStandState(UNIT_STAND_STATE_STAND);
             bot->GetSession()->SendLearnNewTaxiNode(npc);
+            TortoiseBots::poolbags::HireServiceCharge const service(bot);
             bool didTaxi = ai::BotTaxiRouteAllowed({ entry->FromTaxiNode, entry->ToTaxiNode }) &&
                 bot->ActivateTaxiPathTo({ entry->FromTaxiNode, entry->ToTaxiNode }, npc, 0);
             if (didTaxi)
@@ -81,6 +83,7 @@ bool TaxiAction::Execute(Event& event)
             if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
                 bot->SetStandState(UNIT_STAND_STATE_STAND);
             bot->GetSession()->SendLearnNewTaxiNode(npc);
+            TortoiseBots::poolbags::HireServiceCharge const service(bot);
             if (!ai::BotTaxiRouteAllowed(movement.taxiNodes) || !bot->ActivateTaxiPathTo(movement.taxiNodes, npc))
             {
                 movement.taxiNodes.clear();

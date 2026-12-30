@@ -15,8 +15,16 @@ namespace ai
 		virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
         virtual bool CanDeadFollow(Unit* target);
+        bool RunTrackStalled(Unit const* target) const;
+        void RestartRunTrackStall();
 
     private:
+        bool ExecuteFollow(Unit* followTarget);
+        bool ExecuteDryFollow(Unit* target, bool observeOnly = false);
+        bool FollowOwnerShore(Unit* followTarget);
+        bool FollowWaterDepth(Unit* followTarget, OwnerShoreTrail& shore, uint32 now);
+        bool FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, bool continuingSwim, bool playerLedDungeon);
+
         // Lead-trail catch-up (AiPlayerbot.RaidFollowWedge): a far follower
         // walks the leader's recorded positions (PlayerbotAI::GetLeadTrail)
         // instead of cutting at its slot.
@@ -25,6 +33,7 @@ namespace ai
         // The player's own way where the navmesh has no route (AiPlayerbot.FollowOwnerSteps): PlayerbotAI::UpdateOwnerSteps
         // starts the walk; this runs it, a step at a time, and makes his jumps (OwnerTrailPolicy.h).
         bool FollowOwnerSteps(Unit* followTarget, bool& moved);
+        bool FollowOwnerLegs(Unit* followTarget, bool& moved);
 
         // Dungeon "hold before a pack" follow (AiPlayerbot.DungeonFollowHoldBeforePacks).
         bool UseHoldBeforePacks(Unit* followTarget);
@@ -32,11 +41,14 @@ namespace ai
 
         // Dungeon rescue of a core follow that stands still (DungeonFollowStallPolicy.h).
         bool ObserveDungeonFollowStall(Unit* followTarget);
-        bool RescueStalledDungeonFollow(Unit* followTarget, bool& moved);
+        bool RescueStalledDungeonFollow(Unit* followTarget, bool& moved, bool retryHeld = false);
         bool ArmFarDungeonFollowRescue(Unit* followTarget);
         // Stair span the mesh does not link (OpenFollowStepPolicy.h dungeon step).
-        bool StepUpToLeaderInDungeon(Unit* followTarget, bool& moved);
+        bool StepUpToLeaderInDungeon(Unit* followTarget, bool& moved, DungeonFollowStallWatch& watch);
         DungeonFollowStallWatch followStallWatch;
+        ObjectGuid followStallTarget;
+        uint32 followStallInstance = 0;
+        DungeonRescueSwimWatch rescueSwim;
         uint32 dungeonStepCheckedMs = 0;
         // Open-world rescue of a core follow that stands still on a navmesh
         // gap (OpenFollowStepPolicy.h): short straight steps toward a seen
@@ -69,6 +81,20 @@ namespace ai
         FormationStationAction(PlayerbotAI* ai) : MovementAction(ai, "formation station") {}
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
+    };
+
+    // In the combat state with no pickable target while the master, group
+    // leader or a tank is fighting on the same map and instance: walk the
+    // navmesh toward that fight until a target becomes valid. Stay, hold
+    // (passive) and passive orders never move.
+    class ReachLeaderFightAction : public MovementAction {
+    public:
+        ReachLeaderFightAction(PlayerbotAI* ai) : MovementAction(ai, "reach leader") {}
+        virtual bool Execute(Event& event) override;
+        virtual bool isUseful() override;
+
+    private:
+        Unit* FindAnchor(bool hasTarget);
     };
 
     class FleeToMasterAction : public FollowAction {

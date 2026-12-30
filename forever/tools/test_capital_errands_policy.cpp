@@ -174,6 +174,18 @@ int main()
         ++checks;
     }
 
+    // 5b. The bot duel share: a bot takes part when its fixed 0-99 roll is under the configured percent.
+    {
+        assert(DuelBotWilling(0, 25));
+        assert(DuelBotWilling(24, 25));
+        assert(!DuelBotWilling(25, 25));
+        assert(!DuelBotWilling(99, 0));
+        assert(DuelBotWilling(0, 100));
+        assert(DuelBotWilling(99, 100));
+        assert(!DuelBotWilling(0, 0));
+        ++checks;
+    }
+
     // 6. Accepting duels: TB accepts at 90% or more, and always from the bot's real player master.
     {
         assert(ShouldAcceptBotDuel(true, false, false, 20, 10, 95));  // healthy bot challenged by anyone
@@ -182,6 +194,18 @@ int main()
         assert(!ShouldAcceptBotDuel(true, false, true, 5, 10, 100));  // the master, but under the level gate
         assert(!ShouldAcceptBotDuel(false, false, true, 20, 10, 100)); // dead
         assert(!ShouldAcceptBotDuel(true, true, true, 20, 10, 100));   // in combat
+        ++checks;
+    }
+
+    // 6b. Who is a stranger: (bot challenger, master, free pool bot, same group, owner or GM). Only a player with no tie to a bot that is
+    // somebody's is refused; a player's alt playing on its own still takes its owner's challenge.
+    {
+        assert(DuelChallengerIsStranger(false, false, false, false, false));  // a stranger to an alt, a hire or a claimed bot
+        assert(!DuelChallengerIsStranger(false, false, false, false, true));  // the owner (also from a second game account) or a GM
+        assert(!DuelChallengerIsStranger(false, true, false, false, false));  // the master
+        assert(!DuelChallengerIsStranger(false, false, false, true, false));  // a member of the bot's group
+        assert(!DuelChallengerIsStranger(false, false, true, false, false));  // anybody, to a free pool bot
+        assert(!DuelChallengerIsStranger(true, false, false, false, false));  // a bot: the setup rules judge it
         ++checks;
     }
 

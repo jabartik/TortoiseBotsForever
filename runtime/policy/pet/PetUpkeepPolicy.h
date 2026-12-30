@@ -22,7 +22,8 @@
 // solo Voidwalker killed itself in its first fight after a sweep and the
 // warlock resummoned after almost every kill. The teach-time default
 // (PetSpellRankPolicy.h ShouldPetSpellAutocastDefault) already pins it off;
-// the sweep must agree or it switches it straight back on.
+// the sweep must agree or it switches it straight back on. Seduction is the same
+// case: the teach-time default pins it off and the sweep must not turn it back on.
 
 namespace TortoiseBots
 {
@@ -33,6 +34,7 @@ inline constexpr uint32_t kDisabledPetAutocastSpells[] = {
     19244, 19647,                              // Spell Lock 1-2
     19505, 19731, 19734, 19736,                // Devour Magic 1-4
     7812, 19438, 19440, 19441, 19442, 19443,   // Sacrifice 1-6 (kills the Voidwalker)
+    6358,                                      // Seduction (a manual CC the bot casts on its marked target)
 };
 
 inline bool IsDisabledPetAutocast(uint32_t spellId)

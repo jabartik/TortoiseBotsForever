@@ -166,6 +166,13 @@ int main()
     CHECK(!ai::IsHealthstoneItem(2288));
     std::cout << "  [PASS] healthstone item recognition\n";
 
+    // 7. The rank to cast for a trader: best known rank the trader can use.
+    CHECK(ai::PickHealthstoneSpell(Spellbook{6201, 6202, 5699}, 20) == 6202);
+    CHECK(ai::PickHealthstoneSpell(Spellbook{6201, 6202, 5699}, 24) == 5699);
+    CHECK(ai::PickHealthstoneSpell(Spellbook{6201, 6202, 5699}, 5) == 6201);
+    CHECK(ai::PickHealthstoneSpell(Spellbook{}, 60) == 0);
+    std::cout << "  [PASS] healthstone spell for a trader level\n";
+
     std::cout << "PASS test_conjured_trade_policy\n";
     return 0;
 }

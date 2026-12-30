@@ -2,6 +2,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/playerbot.h"
 #include "PartyMemberValue.h"
+#include "Corpse.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "FreeMoveValues.h"
@@ -42,7 +43,7 @@ Unit* PartyMemberValue::FindPartyMember(std::list<Player*>* party, FindPlayerPre
                 outOfSight = player;
         }
 
-        Pet* pet = player->GetPet();
+        Pet* pet = includePets ? player->GetPet() : nullptr;
         if (pet && Check(pet) && predicate.Check(pet))
         {
             if (sServerFacade.IsWithinLOSInMap(bot, pet))
@@ -186,7 +187,10 @@ bool PartyMemberValue::IsTargetOfSpellCast(Unit* target, SpellEntryPredicate &pr
     std::list<ObjectGuid> nearestPlayers = AI_VALUE(std::list<ObjectGuid>, "nearest friendly players");
     ObjectGuid targetGuid = target ? target->GetGUID() : bot->GetGUID();
     Player* targetPlayer = target && target->GetTypeId() == TYPEID_PLAYER ? static_cast<Player*>(target) : nullptr;
-    ObjectGuid corpseGuid = targetPlayer && targetPlayer->GetCorpse() ? targetPlayer->GetCorpse()->GetGUID() : ObjectGuid();
+    ObjectGuid corpseGuid;
+    if (targetPlayer)
+        if (Corpse* const corpse = targetPlayer->GetCorpse())
+            corpseGuid = corpse->GetGUID();
 
     for (std::list<ObjectGuid>::iterator i = nearestPlayers.begin(); i != nearestPlayers.end(); ++i)
     {

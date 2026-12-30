@@ -1,5 +1,7 @@
 #pragma once
+#include "playerbot/BoostReadinessPolicy.h"
 #include "playerbot/PlayerbotAI.h"
+#include "host/TbLiveKeys.h"
 #include "playerbot/policy/quest/QuestLogPolicy.h"
 #include "playerbot/WandPolicy.h"
 #include "playerbot/ChatHelper.h"
@@ -7,6 +9,9 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/RandomBotFacade.h"
+#include "playerbot/policy/combat/MeleeFacingPolicy.h"
+#include "playerbot/policy/combat/MealGatePolicy.h"
+#include "playerbot/policy/travel/TravelRequestGatePolicy.h"
 #include "SpellAuraDefines.h"
 #include "DungeonTriggers.h"
 
@@ -400,15 +405,24 @@ namespace ai
         virtual bool IsActive() override;
     };
 
-    class AoeTrigger : public AttackerCountTrigger
+    // A row whose name carries its spell ("ranged medium aoe::flamestrike") counts only units that spell can touch: an
+    // enemy immune to it or to its school does not count. An unqualified row counts every attacker.
+    class AoeTrigger : public AttackerCountTrigger, public Qualified
     {
     public:
-        AoeTrigger(PlayerbotAI* ai, int amount = 3, float range = 40.0f) : AttackerCountTrigger(ai, amount), range(range) {}
+        AoeTrigger(PlayerbotAI* ai, int amount = 3, float range = 40.0f, bool tankPackOnly = false)
+            : AttackerCountTrigger(ai, amount), range(range), tankPackOnly(tankPackOnly) {}
         std::string getName() override { return "aoe"; }
         bool IsActive() override;
+        // A check that falls into an own cast, channel or global cooldown waits for the first tick the bot can cast.
+        bool HoldCheck() override;
+
+    protected:
+        virtual bool AreaOpenerReady() const { return true; }
 
     private:
         float range;
+        bool tankPackOnly;
     };
 
     class MeleeLightAoeTrigger : public AoeTrigger
@@ -462,15 +476,20 @@ namespace ai
     class BuffTrigger : public SpellTrigger
     {
     public:
-        BuffTrigger(PlayerbotAI* ai, std::string spell, int checkInterval = 1, bool checkIsOwner = false) : SpellTrigger(ai, spell, checkInterval) { this->checkIsOwner = checkIsOwner; }
+        BuffTrigger(PlayerbotAI* ai, std::string spell, int checkInterval = 1, bool checkIsOwner = false);
 
     public:
 		virtual std::string GetTargetName() override { return "self target"; }
+        bool needCheck() override;
         virtual bool IsActive() override;
         virtual bool IsBuffTrigger() const override { return true; }
 
     protected:
         bool checkIsOwner;
+
+    private:
+        bool const primaryPartyBuff;
+        uint32 lastPrimaryBuffPollMs = 0;
     };
 
     class MyBuffTrigger : public BuffTrigger
@@ -579,11 +598,7 @@ namespace ai
     public:
         ProtectPartyMemberTrigger(PlayerbotAI* ai) : Trigger(ai, "protect party member") {}
         virtual std::string GetTargetName() override { return "party member to protect"; }
-
-        virtual bool IsActive() override
-        {
-            return AI_VALUE(Unit*, "party member to protect");
-        }
+        bool IsActive() override;
     };
 
     // The paladin's Blessing of Protection trigger: the same target as the action (#1082), the caster included.
@@ -624,6 +639,17 @@ namespace ai
     public:
         SelfDefenceNeededTrigger(PlayerbotAI* ai) : Trigger(ai, "self defence needed") {}
         virtual bool IsActive() override;
+    };
+    // TortoiseBots.Run.RunnerGuard: a nearly dead runner this bot should slow or stun (DpsTargetValue.h).
+    class RunnerToSlowTrigger : public Trigger
+    {
+    public:
+        RunnerToSlowTrigger(PlayerbotAI* ai) : Trigger(ai, "runner to slow") {}
+        Event Check() override;
+        bool IsActive() override;
+
+    private:
+        ObjectGuid slowTarget;
     };
     // A roaming elite the bot must not fight is coming close (out of combat).
     class DangerousEliteNearTrigger : public Trigger
@@ -666,6 +692,10 @@ namespace ai
 
     protected:
         bool HasMaxDebuffs();
+        // A row whose cast replaces a debuff in place (one curse per caster)
+        // keeps the count flat and may go through at the cap; a row that adds
+        // one stays capped.
+        virtual bool IgnoresDebuffCap() { return false; }
     };
 
     class DebuffOnAttackerTrigger : public DebuffTrigger
@@ -690,22 +720,18 @@ namespace ai
         virtual bool IsActive() override;
     };
 
-	class BoostTrigger : public BuffTrigger
-	{
-	public:
-		BoostTrigger(PlayerbotAI* ai, std::string spell, float balance = 50) : BuffTrigger(ai, spell, 3), balance(balance) {}
-		virtual bool IsActive() override;
+    class BoostTrigger : public BuffTrigger
+    {
+    public:
+        BoostTrigger(PlayerbotAI* ai, std::string spell, float balance = kBoostBalanceLimit)
+            : BuffTrigger(ai, spell, 3), balance(balance) {}
+        bool IsActive() override;
 
-	protected:
-		float balance;
-	};
+    protected:
+        virtual bool IsBonusTarget(Unit* target) const;
+        float balance;
+    };
 
-    // Difficulty-gated cooldown trigger (mod-playerbots parity, CD-2):
-    // fires in combat when the fight is hard enough (balance <= 50, i.e.
-    // not a trivial pull), always against a PvP target, or always for a
-    // player-owned bot (local master bypass, same as BoostTrigger).
-    // Rewires only the generic racial/trinket rows; per-class
-    // BoostTrigger consumers keep their own gates.
     class GenericBoostTrigger : public Trigger
     {
     public:
@@ -795,7 +821,32 @@ namespace ai
     {
     public:
         ValueTrigger(PlayerbotAI* ai, std::string name = "val", int checkInterval = 1) : Trigger(ai, name, checkInterval), Qualified() {}
-        virtual bool IsActive() override { name = getQualifier();  return AI_VALUE(bool, getQualifier()); }
+        // The event names the value that fired, so copy the qualifier into the trigger's own name once when the
+        // context qualifies the trigger instead of building two temporary strings on every check.
+        virtual void Qualify(const std::string& qualifier) override
+        {
+            Qualified::Qualify(qualifier);
+            name = this->qualifier;
+        }
+        virtual void Qualify(int32 qualifier) override
+        {
+            Qualified::Qualify(qualifier);
+            name = this->qualifier;
+        }
+        virtual bool IsActive() override { return AI_VALUE(bool, qualifier); }
+    };
+
+    // `val` for a travel request row: while a trip runs the request would be refused, so the need is not read
+    // (policy/travel/TravelRequestGatePolicy.h).
+    class TravelRequestTrigger : public ValueTrigger
+    {
+    public:
+        TravelRequestTrigger(PlayerbotAI* ai) : ValueTrigger(ai, "travel request") {}
+        virtual bool IsActive() override
+        {
+            return ai::TravelRequestWanted([&] { return AI_VALUE(bool, "travel target active"); },
+                [&] { return AI_VALUE(bool, qualifier); });
+        }
     };
 
     class SnareTargetTrigger : public DebuffTrigger
@@ -810,6 +861,27 @@ namespace ai
     {
     public:
         NoManaTrigger(PlayerbotAI* ai) : Trigger(ai, "no mana") {}
+
+        virtual bool IsActive() override;
+    };
+
+    // Below the wand-mana threshold: the wand is the main damage and mana is
+    // kept for emergencies (heals, Fear/Polymorph, shields). DPS casters use
+    // AiPlayerbot.LowMana, healers their own reserve (WandLowMana).
+    class WandLowManaTrigger : public Trigger
+    {
+    public:
+        WandLowManaTrigger(PlayerbotAI* ai) : Trigger(ai, "wand low mana") {}
+
+        virtual bool IsActive() override;
+    };
+
+    // Solo finishing: the current target dies within a few wand swings, so
+    // the wand closes it out instead of spending mana on another nuke.
+    class FinishWithWandTrigger : public Trigger
+    {
+    public:
+        FinishWithWandTrigger(PlayerbotAI* ai) : Trigger(ai, "finish with wand") {}
 
         virtual bool IsActive() override;
     };
@@ -905,15 +977,22 @@ namespace ai
     // Game-state side of HealerMayWand (WandPolicy.h): may this bot start
     // (or keep) a wand on `target` now? Always true outside a group or
     // without a heal spec. Used by the "shoot" action and the priest's
-    // "wand blocks cast" stop, so both read the same line.
+    // "healer wand not allowed" stop, so both read the same line.
     bool HealerWandAllowed(PlayerbotAI* ai, Unit* target);
     // A heal-spec bot in a group: HealerWandGate::groupedHealer (WandPolicy.h).
     bool IsGroupedHealer(PlayerbotAI* ai);
+    bool HealerHoldsDungeonDamage(PlayerbotAI* ai, Unit* target);
+    // Equipped ranged weapon is a usable wand (the caster wand rules apply only then).
+    bool HasWandEquipped(Player* bot);
+    // The current auto-repeat spell is the wand's Shoot 5019.
+    bool IsWandAutoRepeatRunning(Player* bot);
+    // Average wand hit (weapon damage midpoint); 0 without an equipped wand.
+    uint32 WandAverageDamage(Player* bot);
 
     // Shared probes for the class "wand blocks ..." triggers (mage, priest,
-    // warlock; rule in WandPolicy.h). Each Turtle wand shot renews the GCD,
-    // so a running wand keeps every caster spell "not ready"; the class
-    // trigger fires when a spell it wants is held back by that GCD alone.
+    // warlock; rule in WandPolicy.h). ForeverCore wand shots place no GCD
+    // and any cast interrupts the wand, so these probes do not stop the wand;
+    // only the healer gate's healerMustStop still does.
     class WandBlocksCastTrigger : public Trigger
     {
     public:
@@ -935,8 +1014,8 @@ namespace ai
         // those (WandCastBlockers in WandPolicy.h).
         WandSpellProbe ProbeSpell(std::string const& spell, Unit* target, bool checkForm = true);
         WandCastBlockers CastBlockers(std::string const& spell, Unit* target, bool checkForm);
-        // Below 5% mana the "no mana" -> shoot row wands on purpose (same
-        // line as NoManaTrigger); stopping it would only ping-pong.
+        // The wand low-mana row owns this wand on purpose; kept for the
+        // trigger API (ForeverCore never stops the wand for probes).
         bool NoManaRowActive();
         // The raid "has aggro" -> shoot row (mage, warlock) wands on purpose
         // to stop building threat; leave that wand alone.
@@ -971,6 +1050,33 @@ namespace ai
     {
     public:
         CriticalHealthNoMasterTrigger(PlayerbotAI* ai) : Trigger(ai, "critical health no master") {}
+
+        virtual bool IsActive() override;
+    };
+
+    // #1317: a solo bot with a pack on it (its crowd control rows).
+    class SoloPackTrigger : public Trigger
+    {
+    public:
+        SoloPackTrigger(PlayerbotAI* ai) : Trigger(ai, "solo pack") {}
+
+        virtual bool IsActive() override;
+    };
+
+    // #1317: a losing fight against a pack with no sleeper near (its area fear).
+    class SoloPackFearTrigger : public Trigger
+    {
+    public:
+        SoloPackFearTrigger(PlayerbotAI* ai) : Trigger(ai, "solo pack fear") {}
+
+        virtual bool IsActive() override;
+    };
+
+    // #1317: and below the pack's flee line, with run time left (its way out and the run).
+    class SoloPackEscapeTrigger : public Trigger
+    {
+    public:
+        SoloPackEscapeTrigger(PlayerbotAI* ai) : Trigger(ai, "solo pack escape") {}
 
         virtual bool IsActive() override;
     };
@@ -1051,6 +1157,22 @@ namespace ai
         int auraTypeId;
 	};
 
+    // Shared by the druid (17116) and shaman (16188) kits: both talents are
+    // called Nature's Swiftness.
+    class NaturesSwiftnessTrigger : public BuffTrigger
+    {
+    public:
+        NaturesSwiftnessTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "nature's swiftness") {}
+    };
+
+    // True while the instant-cast window is up, so the emergency heal row can
+    // spend it before the buff expires.
+    class NaturesSwiftnessActiveTrigger : public HasAuraTrigger
+    {
+    public:
+        NaturesSwiftnessActiveTrigger(PlayerbotAI* ai) : HasAuraTrigger(ai, "nature's swiftness") {}
+    };
+
     class HasNoAuraTrigger : public Trigger
     {
     public:
@@ -1119,11 +1241,20 @@ namespace ai
         virtual bool IsActive() override;
     };
 
+    // Melee facing: fires when the bot is auto-attacking its current target
+    // (melee swing armed on that victim) and stationary, not casting or
+    // channeling, with no facing turn already running, the target is alive,
+    // in melee reach and outside the bot's front arc. Check() caps the turn
+    // requests at one per MeleeFacingPolicy interval so a target skirting the
+    // arc edge cannot make the bot jitter.
     class IsNotFacingTargetTrigger : public Trigger
     {
     public:
         IsNotFacingTargetTrigger(PlayerbotAI* ai) : Trigger(ai) {}
+        Event Check() override;
         virtual bool IsActive() override;
+    private:
+        melee_facing::Throttle turnThrottle;
     };
 
 
@@ -1138,11 +1269,10 @@ namespace ai
         virtual bool CcTargetPending();
     };
 
-    // A running wand renews the GCD on every shot (WandPolicy.h), so a CC
-    // row, which needs its spell ready, never fires while the wand runs.
     // Fires while one of the class's own CC spells has a pending target and
-    // is held back by that GCD alone. Registered per class as "wand blocks
-    // cc" (mage, priest, warlock) and used by the cc strategies' stop-wand row.
+    // is held back by the bot's own GCD alone (WandPolicy.h: a ForeverCore
+    // wand shot places no GCD). Registered per class as "wand blocks cc"
+    // (mage, priest, warlock) and used by the cc strategies' stop-wand row.
     class WandBlocksCcTrigger : public WandBlocksCastTrigger
     {
     public:
@@ -1313,6 +1443,23 @@ namespace ai
         virtual bool IsActive() override;
     };
 
+    // #1265: the stay walk back is due, and the run has called this member back to its fight point (RunRecallPolicy.h).
+    class RunRecallTrigger : public ReturnToStayPositionTrigger
+    {
+    public:
+        // Every tick: at the stay walk's 2 s the next cast starts before another look.
+        RunRecallTrigger(PlayerbotAI* ai) : ReturnToStayPositionTrigger(ai) { checkInterval = 1; }
+
+        virtual bool IsActive() override;
+
+    private:
+        // The cast that was running when the recall arrived: it may finish; the next cast it chains into does not hold
+        // the walk again (RunRecallPolicy.h castElapsed). Remembered by its cast id, never by a time (a pushback does
+        // not cut it short). Cleared when the recall ends (a fight end, step change or wipe ends it host-side).
+        ObjectGuid recallCastId;
+        bool recallCastSpent = false;
+    };
+
     class ReturnToPullPositionTrigger : public Trigger
     {
     public:
@@ -1342,6 +1489,15 @@ namespace ai
 
         virtual bool IsActive() override
         {
+            // The key first: with it off (the default) no inventory lookup runs on a trigger check.
+            bool const drinkFirst = tbhost::livekeys::Get().restDrinkFirst;
+            if (drinkFirst && UpkeepWaitsForDrink(
+                    drinkFirst,
+                    ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false),
+                    AI_VALUE(bool, "rest to full"),
+                    bot->GetPower(POWER_MANA) < bot->GetMaxPower(POWER_MANA),
+                    !AI_VALUE2(std::list<Item*>, "inventory items", "drink").empty()))
+                return false;
             return AI_VALUE(Unit*, "party member without food") && AI_VALUE2(uint32, "item count", item);
         }
     };
@@ -1353,6 +1509,15 @@ namespace ai
 
         virtual bool IsActive() override
         {
+            // The key first: with it off (the default) no inventory lookup runs on a trigger check.
+            bool const drinkFirst = tbhost::livekeys::Get().restDrinkFirst;
+            if (drinkFirst && UpkeepWaitsForDrink(
+                    drinkFirst,
+                    ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false),
+                    AI_VALUE(bool, "rest to full"),
+                    bot->GetPower(POWER_MANA) < bot->GetMaxPower(POWER_MANA),
+                    !AI_VALUE2(std::list<Item*>, "inventory items", "drink").empty()))
+                return false;
             return AI_VALUE(Unit*, "party member without water") && AI_VALUE2(uint32, "item count", item);
         }
     };
@@ -1418,6 +1583,15 @@ namespace ai
         virtual bool IsActive() override;
     };
 
+    // #1265: the bot stands in magma (or a liquid that names a damage spell) and nothing in the leave-the-magma rule's yield list holds it
+    // (ai::LeaveMagmaWantedNow). The first read of a dry bot is the core's cached liquid status: no terrain query.
+    class StandingInMagmaTrigger : public Trigger
+    {
+    public:
+        StandingInMagmaTrigger(PlayerbotAI* ai) : Trigger(ai, "standing in magma", 1) {}
+        virtual bool IsActive() override;
+    };
+
     // racials
 
     class BerserkingTrigger : public BoostTrigger
@@ -1440,6 +1614,11 @@ namespace ai
         virtual bool IsActive() override
         {
             if (AI_VALUE2(uint8, "health", "self target") > sPlayerbotAIConfig.almostFullHealth)
+                return false;
+
+            // Any action or hit cancels Cannibalize: in a fight it only costs the bot its turn (a tank stood
+            // channelling instead of holding threat), so it is a rest between pulls only.
+            if (bot->IsInCombat())
                 return false;
 
             std::list<ObjectGuid> corpses = context->GetValue<std::list<ObjectGuid> >("nearest corpses")->Get();

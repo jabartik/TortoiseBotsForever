@@ -77,7 +77,9 @@ class WalkGatingTest(unittest.TestCase):
         ai_src = (ENGINE.parent.parent / "PlayerbotAI.cpp").read_text()
         start = ai_src.index("void PlayerbotAI::HandleTeleportAck()")
         fn = ai_src[start:start + 800]
-        self.assertIn("++transitionGeneration", fn)
+        self.assertIn("NoteTeleportAcked();", fn)
+        noted = ai_src.index("void PlayerbotAI::NoteTeleportAcked()")
+        self.assertIn("++transitionGeneration", ai_src[noted:start])
 
     def test_tick_consumes_generation_before_triggers(self):
         body = walk_body()

@@ -6,6 +6,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/UseItemAction.h"
+#include "playerbot/strategy/values/TargetValue.h"
 
 namespace ai
 {
@@ -16,6 +17,15 @@ namespace ai
     public:
         CastBlinkAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "blink") {}
         bool isUseful() override;
+        bool Execute(Event& event) override;
+
+    protected:
+        // TortoiseBots.Run.BlinkMindsLanding: the heading a Blink from `facing` may be cast along; false: none.
+        bool LandingHeading(float facing, float& heading);
+        bool CheckPlayerBlinkFloor(float heading);
+
+    private:
+        uint32 landingRefusedLogMs = 0;
     };
 
     // Kite escape ("blink back" trigger, a live target inside 8 yd). Blink
@@ -24,18 +34,19 @@ namespace ai
     // fires, and PlayerbotAI::CastSpell simulates the same point. A mage that
     // just cast at its target faces it, so a plain Blink jumps into the pack.
     // Ported from mod-playerbots CastBlinkBackAction (MageActions.cpp, 79bd428):
-    // turn away from the current target, then cast. The plain "blink" (root
-    // and stun escape) keeps the current facing.
+    // turn away from the current target, then cast. Idle-pack avoidance can defer Blink Back for 2 s.
+    // The plain "blink" (root and stun escape) keeps the current facing. With
+    // TortoiseBots.Run.BlinkMindsLanding (BlinkLandingPolicy.h) the landing point decides for both, and either may turn.
     class CastBlinkBackAction : public CastBlinkAction
     {
     public:
         CastBlinkBackAction(PlayerbotAI* ai) : CastBlinkAction(ai) {}
         std::string getName() override { return "blink back"; }
         bool Execute(Event& event) override;
-        bool isUseful() override
-        {
-            return CastBlinkAction::isUseful() && !ai->HasStrategy("hold position", BotState::BOT_STATE_COMBAT);
-        }
+        bool isUseful() override;
+
+    private:
+        uint32 blinkIdleRefusedMs = 0;
     };
 
     class CastFireballAction : public CastSpellAction
@@ -72,15 +83,6 @@ namespace ai
     {
     public:
         CastArcaneWrathAction(PlayerbotAI* ai) : CastSpellAction(ai, "arcane wrath") {}
-    };
-
-    // Turtle Arcane Rupture (51949-51954): direct damage that lands the
-    // self buff (52502/52588, +19% missiles, 8s). Builder half of the
-    // arcane rupture->missiles rhythm (MAG-5).
-    class CastArcaneRuptureAction : public CastSpellAction
-    {
-    public:
-        CastArcaneRuptureAction(PlayerbotAI* ai) : CastSpellAction(ai, "arcane rupture") {}
     };
 
     class CastPyroblastAction : public CastSpellAction
@@ -149,7 +151,16 @@ namespace ai
 	public:
 		CastBlizzardAction(PlayerbotAI* ai) : CastSpellAction(ai, "blizzard") {}
         virtual ActionThreatType getThreatType() { return ActionThreatType::ACTION_THREAT_AOE; }
-        virtual bool isUseful() override { return CastSpellAction::isUseful() && ai->GetCombatStartTime() && (time(0) - ai->GetCombatStartTime()) > 10; }
+        // Once the fight is past its opener (one clock per fight of the whole group); a player's direct order
+        // (`do blizzard`) does not wait.
+        virtual bool isUseful() override
+        {
+            if (!CastSpellAction::isUseful())
+                return false;
+            if (playerOrder || ai->MageAreaOpenerOver())
+                return true;
+            return RefuseArea("opener");
+        }
 	};
 
 	class CastArcaneIntellectAction : public CastBuffSpellAction
@@ -173,13 +184,7 @@ namespace ai
 	class CastRemoveCurseAction : public CastCureSpellAction
     {
 	public:
-		CastRemoveCurseAction(PlayerbotAI* ai) : CastCureSpellAction(ai, "remove curse") {}
-	};
-
-	class CastRemoveLesserCurseAction : public CastCureSpellAction
-    {
-	public:
-		CastRemoveLesserCurseAction(PlayerbotAI* ai) : CastCureSpellAction(ai, "remove lesser curse") {}
+		CastRemoveCurseAction(PlayerbotAI* ai) : CastCureSpellAction(ai, "remove lesser curse") {}
 	};
 
 	class CastCombustionAction : public CastBuffSpellAction
@@ -194,13 +199,7 @@ namespace ai
     class CastRemoveCurseOnPartyAction : public CurePartyMemberAction
     {
     public:
-        CastRemoveCurseOnPartyAction(PlayerbotAI* ai) : CurePartyMemberAction(ai, "remove curse", DISPEL_CURSE) {}
-    };
-
-    class CastRemoveLesserCurseOnPartyAction : public CurePartyMemberAction
-    {
-    public:
-        CastRemoveLesserCurseOnPartyAction(PlayerbotAI* ai) : CurePartyMemberAction(ai, "remove lesser curse", DISPEL_CURSE) {}
+        CastRemoveCurseOnPartyAction(PlayerbotAI* ai) : CurePartyMemberAction(ai, "remove lesser curse", DISPEL_CURSE) {}
     };
 
 	class CastConjureFoodAction : public CastBuffSpellAction
@@ -352,6 +351,14 @@ namespace ai
 	    // (live H8: vetoed on the ticks the mage needed it most). Same
 	    // precedent as CastBuffSpellAction's threat-None self casts.
 	    virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+	    // TortoiseBots #1747: hits push the channel back. Impossible (not useless) while
+	    // attacked, so the row's "mana potion" alternative runs instead.
+	    bool isPossible() override
+	    {
+	        if (!CastSpellAction::isPossible())
+	            return false;
+	        return playerOrder || AI_VALUE(uint8, "my attacker count") == 0;
+	    }
 	};
 
     class CastCounterspellOnEnemyHealerAction : public CastSpellOnEnemyHealerAction
@@ -447,6 +454,18 @@ namespace ai
     {
     public:
         CastBlastWaveAction(PlayerbotAI* ai) : CastMeleeAoeSpellAction(ai, "blast wave", 10.0f) {}
+        // Blast Wave bursts in a 10-yard circle around the mage. The base area
+        // guard only reads a spell whose data names an enemy area; this action
+        // applies the same verdict to that circle, so a sheep or sap in it, a
+        // `.tb ignore` mob near it, or a protected CC mark in it holds the
+        // cast. A clear area still casts.
+        bool isUseful() override
+        {
+            if (!CastMeleeAoeSpellAction::isUseful())
+                return false;
+            CcGuard ccGuard(ai);
+            return !ccGuard.AreaSpellBlocked(bot, radius, sSpellMgr->GetSpellInfo(GetSpellID(), DIFFICULTY_NONE));
+        }
     };
 
     class UseManaGemAction : public UseItemIdAction

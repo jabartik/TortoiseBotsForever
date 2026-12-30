@@ -54,11 +54,23 @@ class G8Wiring(unittest.TestCase):
     def test_facts_know_the_crowd_control(self):
         facts = text("forever/src/host/run/TbRunFacts.cpp")
         self.assertIn("m.polymorph = cls == CLASS_MAGE && KnowsPolymorph(bot);", facts)
-        # #793 (pre-pull crowd control) replaced the unconditional `m.canSap = false;` with the rule: set under AutoCc, true only for a Sap kit with a real
-        # player master and no "no sap" strategy. A member cannot sap unless that rule allows it; the fresh member fact defaults canSap to false.
-        self.assertIn("m.canSap = (m.cc & DungeonRun::CcBit(DungeonRun::CcFamily::Sap)) && memberAi && memberAi->HasRealPlayerMaster() &&", facts)
-        self.assertIn('!memberAi->HasStrategy("no sap", BotState::BOT_STATE_NON_COMBAT);', facts)
-        self.assertIn("bool canSap = false;", text("runtime/DungeonRunPolicy.h"))
+        policy = text("runtime/DungeonRunPolicy.h")
+        self.assertIn("bool canSap = false;", policy)
+        self.assertIn("std::uint32_t cc = 0;", policy)
+        self.assertRegex(facts, r"bool const planSap = !f\.autoCc && DungeonRun::PlanFightBackCc\(\s*"
+                                r"c\.rec->run, order\.size\(\), c\.rec->raid \|\| \(group && group->isRaidGroup\(\)\)\);")
+        plan = policy.split("TB_RUN_FN bool PlanFightBackCc(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("return !r.playerLed && !raid &&", plan)
+        self.assertIn("r.plan->ccAlways", plan)
+        self.assertRegex(facts, r"if \(f\.autoCc\)\s*\{\s*m\.cc = KnownRunCc\(bot, c\);[^}]+\}\s*"
+                                r"else if \(planSap && cls == CLASS_ROGUE\)\s*m\.cc = KnownRunCc\(bot, c\);")
+        self.assertRegex(facts, r"m\.canSap = \(m\.cc & DungeonRun::CcBit\(DungeonRun::CcFamily::Sap\)\) && memberAi &&\s*"
+                                r"\(planSap \|\| memberAi->HasRealPlayerMaster\(\)\) && "
+                                r'!memberAi->HasStrategy\("no sap", BotState::BOT_STATE_NON_COMBAT\);')
+        self.assertIn("f.autoCc = ai::autocc::AutoCcKeyOn(f.autoCc, "
+                      "sPlayerbotAIConfig.dungeonRunAutoCcSet, true, rec.raid);", facts)
+        self.assertIn("return value && (lineSet || raid || !run);", text("ai/playerbot/policy/combat/AutoCcPolicy.h"))
+        self.assertNotRegex(text("forever/conf/aiplayerbot.conf.dist"), r"(?m)^\s*AiPlayerbot\.DungeonRunAutoCc\s*=")
         self.assertGreaterEqual(facts.count("RunCcHeld("), 4)       # creature, engaged, attacker + the definition
         pure = text("forever/src/host/run/TbRunFactsPure.h")
         self.assertIn("u.polymorphed = c.polymorphed;", pure)
@@ -81,17 +93,35 @@ class G8Wiring(unittest.TestCase):
         acts = text("ai/playerbot/strategy/actions/GenericSpellActions.cpp")
         self.assertIn("ai::BuffTargetFits(GetSpellName()", acts)
 
+    def test_party_buff_pets_use_pet_refuses_buff(self):
+        header = text("ai/playerbot/strategy/values/PartyMemberWithoutAuraValue.h")
+        self.assertNotIn("includePets = false", header)
+        value = text("ai/playerbot/strategy/values/PartyMemberWithoutAuraValue.cpp")
+        self.assertIn("PetRefusesAnyBuff(auras)", value)
+        self.assertIn("CONFIG_CLASSIC_PET_GEAR_SCALING", value)
+
+    def test_greater_party_buff_keeps_pets_out(self):
+        actions = text("ai/playerbot/strategy/actions/GenericSpellActions.h")
+        self.assertIn("GetTargetQualifier() override { return PartyMemberAuraQualifier(GetSpellName() + (lowerSpell.empty() ? \"\" : \",\" + lowerSpell), ignoreTanks, true); }", actions)
+        self.assertIn("GetTargetQualifier() override { return GetSpellName() + \"-\" + (ignoreTanks ? \"1\" : \"0\"); }", actions)
+        triggers = text("ai/playerbot/strategy/triggers/GenericTriggers.cpp")
+        self.assertIn("PartyMemberAuraQualifier(spell + (lowerSpell.empty() ? \"\" : \",\" + lowerSpell), ignoreTanks, true)", triggers)
+        value = text("ai/playerbot/strategy/values/PartyMemberWithoutAuraValue.cpp")
+        self.assertIn("playersOnly || pet->getPetType() == SUMMON_PET || PetRefusesAnyBuff(auras)", value)
+        self.assertIn("ignoreTank = std::stoi(params);", value)
+
     def test_rogue_keeps_cc(self):
         fac = text("forever/src/slice/SliceAiFactory.cpp")
         self.assertRegex(fac, r'"combat"\), "dps assist", "close", "behind", "cc",')
 
     def test_gather_extension(self):
         run = text("forever/src/host/run/TbRun.cpp")
+        run = run[run.index("void TickRun(RunRec& rec, uint32 nowMs)"):]
         self.assertIn("gather::Decide(rec.gatherExt", run)
         self.assertIn("DungeonRun::Resume(run, DungeonRun::ResumeKind::Automatic)", run)
         # the order of the calls: the extension sits right after the policy's tick, before the executor and before Observe sees the pause
         self.assertLess(run.index("DungeonRun::Tick(run, facts, dt)"), run.index("gather::Decide(rec.gatherExt"))
-        self.assertLess(run.index("gather::Decide(rec.gatherExt"), run.index("Issue(rec, order, nowMs"))
+        self.assertLess(run.index("gather::Decide(rec.gatherExt"), run.rindex("Issue(rec, order, nowMs"))
 
     # Review fix round: a refused clear changes nothing, and the run's end resets every bot a run `cc` order marked, not only Run::ccHolds.
     def test_clear_is_atomic(self):

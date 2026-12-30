@@ -1023,6 +1023,13 @@ select.input {
 .badge-error { background: rgba(248, 81, 73, 0.15); color: var(--accent-red); }
 .badge-pvp { background: rgba(188, 140, 255, 0.18); color: var(--accent-purple); }
 
+/* Camp column and profile line: one badge per fire/upgrade, wrapping, names in their own case. */
+.camp-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; min-width: 120px; }
+#tab-roster .camp-cell { min-width: 360px; }
+.camp-badge { text-transform: none; font-family: inherit; padding: 1px 6px; white-space: nowrap; }
+.camp-tier { font-family: 'JetBrains Mono', monospace; opacity: 0.8; margin-left: 3px; }
+.camp-cd { font-size: 0.68rem; color: var(--text-dim); white-space: nowrap; }
+
 /* ---------- Overview panels ---------- */
 .composition-list {
   display: flex;
@@ -3842,6 +3849,13 @@ body.refresh-paused .topbar { box-shadow: inset 0 -2px 0 #f59e0b; }
 .fd-evwhy { margin: 4px 0 0; color: var(--accent-red); font-size: 0.78rem; }
 .fd-evlist { max-height: 26rem; overflow: auto; min-width: 0; }
 .fd-evtable { width: 100%; font-size: 0.78rem; }
+.fd-decnow { max-height: 14em; overflow: auto; margin-bottom: 6px; }
+.fd-dectable { width: 100%; font-size: 0.78rem; }
+.fd-dectable caption { text-align: left; color: var(--text-muted); }
+.fd-saved { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 6px; font-size: 0.78rem; }
+.fd-savedlist ul { margin: 4px 0; padding-left: 16px; max-height: 14em; overflow: auto; }
+.fd-savedlist li { margin-bottom: 2px; }
+.fd-saved[hidden], .fd-decnow[hidden] { display: none; }
 .fd-evtable td, .fd-evtable th { padding-top: 1px; padding-bottom: 1px; white-space: nowrap; }
 .fd-evrow { cursor: pointer; }
 

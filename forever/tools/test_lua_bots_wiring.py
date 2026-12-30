@@ -18,6 +18,9 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from tools.cxx_test_build import build_cpp  # noqa: E402
+
 TOOLS = ROOT / "forever" / "tools"
 PURE = (ROOT / "forever/src/host/TbLuaBotsPure.h").read_text()
 HEADER = (ROOT / "forever/src/host/TbLuaBots.h").read_text()
@@ -117,9 +120,15 @@ def check_provider(cpp_src):
         raise AssertionError("the provider is never unregistered")
     for token in ("std::atomic<bool> g_available", "bool available() override",
                   "g_available.store(false", "compare_exchange_strong",
-                  "fl::registerBotProvider(&Provider())"):
+                  "fl::registerBotProvider(&Provider(), fl::kBotApiInterface)",
+                  "fl::registerBotProvider(&Provider());"):
         if token not in cpp_src:
             raise AssertionError(f"provider lost {token}")
+    if "#ifdef FL_BOT_API_TAKE_RUN_HOOKS" not in cpp_src:
+        raise AssertionError("the provider must keep the legacy path when the engine has no run-hook callback")
+    if "has no run-hook support; plan lua hooks stay off" not in cpp_src or \
+            "ForeverLua refused bot provider registration" not in cpp_src:
+        raise AssertionError("the provider must log one clear line when run hooks are unavailable or registration is refused")
     # TBF-B1 third review finding 8: availability follows TortoiseBots.Enable, set from the world thread; Register no longer forces it on.
     if "void SetEnabled(bool enabled)" not in cpp_src or "g_available.store(enabled" not in cpp_src:
         raise AssertionError("available() must follow TortoiseBots.Enable (SetEnabled)")
@@ -167,8 +176,8 @@ def check_provider(cpp_src):
             "if (!KeepFlushed(available(), g_shutdown.load(std::memory_order_relaxed)))" not in cpp_src or \
             "        PushRecord(rec);" not in cpp_src:
         raise AssertionError("the flush listener must keep a removed record's unread rows only while the stream may")
-    if "RunEventStream _stream;" not in cpp_src or "kMaxPendingFlush" in cpp_src or re.search(r"\b_pending\b", cpp_src):
-        raise AssertionError("the provider must hold one bounded RunEventStream, not an unbounded pending list")
+    if "RunEventStream _stream;" not in cpp_src or "RunEventStream _hookStream;" not in cpp_src or "kMaxPendingFlush" in cpp_src or re.search(r"\b_pending\b", cpp_src):
+        raise AssertionError("the provider must hold bounded run-event and run-hook streams, not an unbounded pending list")
     # Final check of TBF-B1 (PR 264): the level/talent hooks can fire on a map worker (MapUpdate.Threads > 1), so Invalidate only
     # queues the guid under a mutex and the world thread's snapshot applies the queue; it never touches g_specRole itself.
     if "std::mutex g_invalidMutex;" not in cpp_src or "g_invalid.insert(halves(bot));" not in cpp_src or \
@@ -210,8 +219,22 @@ def check_provider(cpp_src):
 
 def check_run_stream(pure_src, cpp_src):
     """Issue #317: the bounded run stream, its take mode and the shutdown's final take."""
-    if "static_assert(fl::kBotApiVersion == 2" not in cpp_src:
-        raise AssertionError("the provider must assert the engine's bot interface version 2")
+    if "static_assert(fl::kBotApiMajor == 2" not in cpp_src or "fl::botApiMinorOf(fl::kBotApiInterface) >= fl::kBotApiMinorRunHooks" not in cpp_src:
+        raise AssertionError("the provider must assert the engine's bot interface major 2 and run-hook minor")
+    if "fl::kBotApiVersion == 2" not in cpp_src:
+        raise AssertionError("the provider must keep the legacy version-2 assertion")
+    if "void takeRunHooks(std::vector<fl::RunHookInfo>& out) override" not in cpp_src:
+        raise AssertionError("the provider must implement the 2.1 takeRunHooks callback")
+    if "#ifdef FL_BOT_API_RUN_HOOK_ERRORS" not in cpp_src or "void noteRunHookError(fl::RunHookErrorInfo const& err) override" not in cpp_src or \
+            "bool TakeRunHookError(" not in cpp_src:
+        raise AssertionError("the provider must receive and expose Lua run-hook errors behind FL_BOT_API_RUN_HOOK_ERRORS")
+    if "fl::RunEventKind::Hook" in cpp_src:
+        raise AssertionError("run hooks use takeRunHooks, not RunEventKind::Hook")
+    events_only = body_of(cpp_src, "void toEngine(RunEventRow const& in, fl::RunEventInfo& out)")
+    if "out.name" in events_only or "RunEventKind::Hook" in events_only:
+        raise AssertionError("RunEventInfo has no hook kind or name field")
+    if "RunHooksUsable(registered" not in cpp_src or "noteEnginePump();" not in cpp_src:
+        raise AssertionError("run-hook availability must require a fresh engine pump and successful registration")
     if "RunKindLost == static_cast<int>(fl::RunEventKind::Lost)" not in cpp_src:
         raise AssertionError("RunKindLost must be asserted against the engine's Lost kind")
     for token in ("enum class RunTake", "constexpr size_t kMaxPendingRunEvents = 4096;",
@@ -229,6 +252,9 @@ def check_run_stream(pure_src, cpp_src):
         raise AssertionError("takeRunEvents must prune the cursor table once per take")
     if "for (RunEventRow const& row : rows)\n            toEngine(row, out.emplace_back());" not in take:
         raise AssertionError("takeRunEvents must map every taken row, the Lost row included")
+    hooks = body_of(cpp_src, "void takeRunHooks(std::vector<fl::RunHookInfo>& out) override", indent="    ")
+    if "if (row.kind == RunKindHook)\n                toEngine(row, out.emplace_back());" not in hooks:
+        raise AssertionError("takeRunHooks must map the hook stream into RunHookInfo")
     if "_pending" in take:
         raise AssertionError("takeRunEvents must not keep a pending list")
     shutdown = cpp_src[cpp_src.index("void Shutdown()"):]
@@ -238,9 +264,9 @@ def check_run_stream(pure_src, cpp_src):
         raise AssertionError("Shutdown() must store g_shutdown before g_available")
 
 
-def body_of(src, signature):
+def body_of(src, signature, indent=""):
     at = src.index(signature)
-    return src[at:src.index("\n}\n", at)]
+    return src[at:src.index(f"\n{indent}}}\n", at)]
 
 
 def check_b2_provider(cpp_src):
@@ -480,6 +506,8 @@ def check_b2_pure(orders_pure, outcome_pure):
 def check_pure_purity(pure_src, ring_src=None):
     for line in pure_src.splitlines():
         stripped = line.strip()
+        if stripped == '#include "runtime/DecisionCaptureRows.h"':
+            continue
         if stripped.startswith("#include") and not re.match(r'#include <(cstddef|cstdint|map|set|string|utility|vector)>', stripped):
             raise AssertionError(f"TbLuaBotsPure.h must stay game-free and engine-free: {stripped}")
     for line in (ring_src or "").splitlines():
@@ -520,7 +548,7 @@ def check_order_and_run(orders_src, orders_api, run_src, botmgr_cpp):
     if "OrderTransitionRing ring;" not in orders_src:
         raise AssertionError("BotRec must carry the order transition ring")
     for push in ("rec.ring.Push(order.seq, order.verb, \"queued\");",
-                 "rec->second.ring.Push(order.seq, order.verb, result);"):
+                 "live->ring.Push(order.seq, order.verb, result);"):
         if push not in orders_src:
             raise AssertionError(f"the order transitions must be pushed: {push}")
     if "bool PollOrderEvent(ObjectGuid bot, OrderStatus& out)" not in orders_src:
@@ -537,7 +565,12 @@ def check_order_and_run(orders_src, orders_api, run_src, botmgr_cpp):
     remove_at = run_src.index("bool Remove(ObjectGuid leader)")
     remove_body = run_src[remove_at:run_src.index("std::vector<RunRec*> All()")]
     flush = remove_body.index("FlushHook(*it->second);")
-    erase = remove_body.index("Table().erase(it);")
+    if "RetireRecord(Table(), leader, Quarantine());" in remove_body:
+        erase = remove_body.index("RetireRecord(Table(), leader, Quarantine());")
+    elif "Table().erase(it);" in remove_body:
+        erase = remove_body.index("Table().erase(it);")
+    else:
+        raise AssertionError("Remove must retire or erase the record after the flush")
     if not flush < erase:
         raise AssertionError("Remove must flush the record's unread events BEFORE the record dies")
     # TBF-B1 third review finding 7: an ended run record of a logged-out leader is removed.
@@ -557,6 +590,25 @@ class LuaBotsWiring(unittest.TestCase):
 
     def test_run_stream(self):
         check_run_stream(PURE, CPP)
+
+    def test_run_hook_loss(self):
+        take = body_of(CPP, "void takeRunHooks(std::vector<fl::RunHookInfo>& out) override", indent="    ")
+        self.assertIn("_hookStream.Take(rows, &g_hookErrors);", take)
+        self.assertRegex(take, r"(?:else )?if \(row.kind == RunKindLost\)\s+sLog\.outError\([^\n]*row\.lost\);")
+        push = body_of(CPP, "void PushRecord(run::RunRec const& rec)", indent="    ")
+        self.assertIn("_hookStream.Push(kind, leaderAt, rec.planName, event.step, event.leg, event.why, leader);",
+                      push)
+        self.assertIn("g_hookErrors.Take(", body_of(CPP, "bool TakeRunHookError("))
+
+    def test_run_hook_world_clock(self):
+        tick = body_of(SCRIPTS, "void OnBeforeMapsUpdate(uint32 diff) override", indent="    ")
+        advance_call = "TortoiseBots::luabots::AdvanceWorldTick(diff);"
+        self.assertIn(advance_call, tick)
+        self.assertLess(tick.index(advance_call), tick.index("run::Update(diff);"))
+        advance = body_of(CPP, "void AdvanceWorldTick(std::uint32_t diff)")
+        self.assertIn("AdvanceEnginePumpClock(", advance)
+        self.assertIn("g_worldPumpClockMs.load(", body_of(CPP, "void noteEnginePump()"))
+        self.assertIn("g_worldPumpClockMs.load(", body_of(CPP, "bool RunHooksAvailable()"))
 
     def test_pure_header_is_game_free(self):
         check_pure_purity(PURE, RING_H)
@@ -585,8 +637,9 @@ class LuaBotsWiring(unittest.TestCase):
             self.skipTest("no C++ compiler")
         with tempfile.TemporaryDirectory() as tmp:
             exe = pathlib.Path(tmp) / source.stem
-            build = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT), str(source), "-o", str(exe)],
-                                   capture_output=True, text=True)
+            header = "runtime/DungeonRunPolicy.h" if source == ORDERS_CHECK_CPP else None
+            build = build_cpp(gxx, ["-std=c++17", "-O0", "-Wall", "-Wextra", f"-I{ROOT}"], source, exe,
+                              cwd=ROOT, header=header, capture_output=True, text=True)
             if build.returncode != 0:
                 self.fail(source.name + " does not compile:\n" + build.stderr[-3000:])
             run = subprocess.run([str(exe)], capture_output=True, text=True)
@@ -605,7 +658,7 @@ class LuaBotsWiring(unittest.TestCase):
             self.skipTest("no C++ compiler")
         with tempfile.TemporaryDirectory() as tmp:
             exe = pathlib.Path(tmp) / "test_order_ring_check"
-            build = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT), str(RING_CPP), "-o", str(exe)],
+            build = subprocess.run([gxx, "-std=c++17", "-O0", "-Wall", "-Wextra", f"-I{ROOT}", RING_CPP, "-o", exe],
                                    capture_output=True, text=True)
             if build.returncode != 0:
                 self.fail("test_order_ring_check.cpp does not compile:\n" + build.stderr[-3000:])
@@ -619,7 +672,7 @@ class LuaBotsWiring(unittest.TestCase):
             self.skipTest("no C++ compiler")
         with tempfile.TemporaryDirectory() as tmp:
             exe = pathlib.Path(tmp) / "test_lua_bots_check"
-            build = subprocess.run([gxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT), str(CHECK_CPP), "-o", str(exe)],
+            build = subprocess.run([gxx, "-std=c++17", "-O0", "-Wall", "-Wextra", f"-I{ROOT}", CHECK_CPP, "-o", exe],
                                    capture_output=True, text=True)
             if build.returncode != 0:
                 self.fail("test_lua_bots_check.cpp does not compile:\n" + build.stderr[-3000:])
@@ -695,6 +748,9 @@ if __name__ == "__main__":
             ("lost-row-dropped", lambda: check_run_stream(PURE, CPP.replace(
                 "for (RunEventRow const& row : rows)\n            toEngine(row, out.emplace_back());",
                 "for (RunEventRow const& row : rows)\n            if (row.kind != RunKindLost)\n                toEngine(row, out.emplace_back());"))),
+            ("hook-event-field", lambda: check_run_stream(PURE, CPP.replace("takeRunHooks(std::vector<fl::RunHookInfo>& out)", "takeRunHooks(std::vector<fl::RunEventInfo>& out)"))),
+            ("no-engine-pump", lambda: check_run_stream(PURE, CPP.replace("noteEnginePump();", ""))),
+            ("no-hook-errors", lambda: check_run_stream(PURE, CPP.replace("noteRunHookError(fl::RunHookErrorInfo const& err)", "ignoredHookError(fl::RunHookErrorInfo const& err)"))),
         ]
         failed = False
         for name, mutate in mutations:

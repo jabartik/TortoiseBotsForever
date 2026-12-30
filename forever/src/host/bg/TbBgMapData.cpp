@@ -157,7 +157,7 @@ void LoadBgMapData()
                 map.offWhy = "disabled in DisableMgr";
             else
             {
-                // The core picks among the list's maps whose template and game data it has (GetRandomBG, BattlegroundMgr.cpp:845).
+                // The core picks among the list's maps whose template and game data it has (GetRandomBG, BattlegroundMgr.cpp:846).
                 // A map this round does not manage, or has turned off, would be picked into a match the fill never queued for.
                 // The template by map id is not public; a managed map's one-map template by list id is the same object.
                 std::uint32_t largestMin = 0;

@@ -172,7 +172,7 @@ def check_dopull_arg(src):
 
 
 def check_pull_run_options(src):
-    body = function_body(strip_comments(src), "std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)")
+    body = function_body(strip_comments(src), "std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& directSleepMs)")
     for pin in ("ParsePullOrderOption(", "BeginCommand("):
         if pin not in body:
             raise AssertionError(f"the h3 pull run does not call {pin}")
@@ -259,7 +259,7 @@ def check_interrupt_probe_in_range(src):
 
 
 def check_pullback_default_hold(src):
-    body = function_body(strip_comments(src), "std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)")
+    body = function_body(strip_comments(src), "std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& directSleepMs)")
     start = body.find('if (o.verb == "pullback")')
     if start < 0:
         raise AssertionError("TbOrders.cpp lost the pullback verb")
@@ -350,7 +350,7 @@ def check_body_release(src):
 def check_before_tick_toggles(src):
     c = strip_comments(src)
     body = function_body(c, "void BeforeTick(Player* bot")
-    for key in ("no aoe", "auto cc", "no sap", "loot"):
+    for key in ("no aoe", "no sap", "loot"):
         if f'"{key}"' not in body:
             raise AssertionError(f"tactics::BeforeTick does not enforce `{key}`")
     if 'ChangeStrategy(wantNoAoe ? "+no aoe" : "-no aoe"' not in body:

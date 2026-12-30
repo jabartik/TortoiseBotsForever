@@ -38,8 +38,8 @@ class Joint2(unittest.TestCase):
     def test_the_engine_stays_for_an_instance_party(self):
         mgr = text("TbBotMgr.cpp")
         self.assertIn('#include "host/TbEngineMapPure.h"', mgr)
-        branch = block(mgr, "bool kept = false;", "if (changed)")
-        self.assertIn("kept = EngineKeptOnOtherMap(me->IsAlive(), inInstance, partyHere, rideHoldsMove);", branch)
+        branch = block(mgr, "bool kept = reclaimHeld;", "if (changed)")
+        self.assertIn("kept = EngineKeptOnOtherMap(me->IsAlive(), inInstance, partyHere, rideHoldsMove, me->IsInCombat());", branch)
         self.assertRegex(branch, r"else if \(!kept\)\s*\{[\s\S]*?DropBrain\(bot\);")
         self.assertIn("if (!sameMap && !kept)", mgr)
         self.assertLess(mgr.index("kept = EngineKeptOnOtherMap("), mgr.index("if (!sameMap && !kept)"))
@@ -52,10 +52,10 @@ class Joint2(unittest.TestCase):
         # The rule reads the entry as the table stores it (StoredCommander), because an entry that lapsed under a moved host master is exactly the
         # state it repairs; CommanderGuid's "the host master agrees" check would hide it.
         self.assertIn("BindingEntryOf(h3::StoredCommander(slot.guid), rec.leader)", sync)
-        # The repair writes BOTH tables: the host master (BindBotMaster, the engine's pointer with it) and the commander entry h3::SetCommander,
+        # The repair writes BOTH tables: the host master (BindForRun, the engine's pointer with it) and the commander entry h3::SetCommander,
         # which the bind-only repair never wrote, so the condition stayed true and the branch ran every tick.
         self.assertIn("RepairBinding(", sync)
-        self.assertLess(sync.index("BindBotMaster(slot.guid, rec.leader)"), sync.index("h3::SetCommander(slot.guid, rec.leader)"))
+        self.assertLess(sync.index("BindForRun(slot.guid, rec.leader)"), sync.index("h3::SetCommander(slot.guid, rec.leader)"))
         self.assertLess(sync.index("SyncBindingAction(boundByRun,"), sync.index("BindMember(rec, bot, lead);"))
 
     def test_a_lapsed_entry_is_told_apart(self):
@@ -71,14 +71,15 @@ class Joint2(unittest.TestCase):
     def test_the_party_is_the_members_on_the_bot_map(self):
         mgr = text("TbBotMgr.cpp")
         self.assertIn('#include "host/TbEngineMapPure.h"', mgr)
-        branch = block(mgr, "bool kept = false;", "if (changed)")
+        branch = block(mgr, "bool kept = reclaimHeld;", "if (changed)")
         # The group LEADER's identity is no proxy for the party: a run's leader bot answers itself as its group's leader and still has its members
         # standing beside it, while a lone leader has none. The rule scans the group's members and asks the pure predicate about each.
         self.assertNotIn("GetLeaderGUID", branch)
-        scan = block(branch, "bool partyHere = false;", "kept = EngineKeptOnOtherMap(")
+        scan = block(mgr, "bool partyHere = false;", "auto const movement =")
         self.assertIn("for (Group::MemberSlot const& slot : group->GetMemberSlots())", scan)
         self.assertIn("me->GetMap() == member->GetMap()", scan)
-        self.assertIn("PartyMemberOnMap(slot.guid == me->GetGUID(), member->IsInWorld(), member->IsBeingTeleported(),", scan)
+        self.assertRegex(scan, r"PartyMemberOnMap\(slot\.guid == me->GetGUID\(\), member->IsInWorld\(\),\s*"
+            r"member->IsBeingTeleported\(\),")
         self.assertRegex(scan, r"if \(member && PartyMemberOnMap\([\s\S]*?\)\)\s*\{\s*partyHere = true;\s*break;")
 
     def test_the_party_commander_is_its_members(self):

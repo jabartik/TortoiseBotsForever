@@ -8,12 +8,19 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 
+#include "host/TbH4.h"
+#include "DisableMgr.h"
+#include "MapManager.h"
+#include "Pet.h"
+#include "playerbot/SummonPetFollowPolicy.h"
 #include "host/TbH3.h"
 #include "host/TbOrdersApi.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRun.h"
+#include "host/run/TbRunDoorWatch.h"
 #include "host/run/TbRunFacts.h"
 #include "host/run/TbRunOrdersPure.h"
+#include "host/TbRunLent.h"
 
 #include <algorithm>
 #include <cmath>
@@ -43,16 +50,20 @@
 #include "NPCPackets.h"
 #include "ObjectAccessor.h"
 #include "PartyPackets.h"
+#include "Pet.h"
 #include "Player.h"
 #include "Spell.h"
 #include "SpellInfo.h"
 #include "WorldSession.h"
 
 #include "TbBotMgr.h"
+#include "host/TbHostTown.h"
 #include "host/TbItemCast.h"
 #include "host/TbLootActionHelpers.h"
 #include "host/TbLootRollHelpers.h"
+#include "host/TbQuestHelpers.h"
 #include "host/TbUnitHelpers.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -61,6 +72,7 @@
 #include "playerbot/strategy/Value.h"
 #include "playerbot/strategy/actions/LootAction.h"
 #include "PlayerbotAIStorage.h"
+#include "runtime/DungeonRunPolicy.h"
 
 namespace TortoiseBots
 {
@@ -82,17 +94,23 @@ struct Task
     ObjectGuid target;
     TaskRec rec;
     uint32 entry = 0;               // the target's entry (for the events and the texts)
+    uint32 count = 0;               // Buy: how many to buy
     uint32 spellId = 0;             // Use: the item's on-use spell, so only its own cast counts as the act
     uint64 failureSerial = 0;       // Use: the bot's failed-cast serial when the cast started (an older failure is not this cast's)
+    bool useAtPoint = false;
     bool castBroken = false;        // Use: the core reported this cast broken
+    bool npcHeld = false;           // Buy/Quest: the NPC was paused for interaction once on entering range
     bool goTarget = false;          // a game object
     bool npcTarget = false;         // a living NPC (gossip)
     GossipOrder::Request gossip;    // Gossip: the entry, the bot and the menu line the order named (both empty: list the menu)
+    uint32 commandSeq = 0;
     uint32 walkSeq = 0;             // the order seq of the newest `come`
     float walkX = 0.0f, walkY = 0.0f, walkZ = 0.0f;   // the stand that `come` was queued to
     uint32 walkMap = 0;
     std::string order;              // the order the policy sent
     uint32 startedMs = 0;
+
+    bool Superseded() const { return h3::LastCommandSeq(bot) > std::max(commandSeq, walkSeq); }
 };
 
 struct RitualMember
@@ -120,6 +138,7 @@ struct RitualTask
 struct RunTasks
 {
     std::map<ObjectGuid, Task> byBot;
+    std::vector<Task> portalWalks;
     std::map<ObjectGuid, BotTaskState> lastByBot;
     uint32 accumulatedMs = 0;
     uint32 queuedOrders = 0;        // `come` orders queued by tasks since TakeQueuedOrders
@@ -152,6 +171,23 @@ std::string NameOf(Player* player)
 
 // A run takes loot under group loot or need-before-greed (TbRollMethodsPure.h), for its whole life. The run tick pauses on a changed method once a second, but a task's act comes up
 // to four times a second: the method is read again right before every act, so no loot or object use starts under rules the policy does not know.
+// #1265: no living member of the lead's group can use this quest chest: the loot code's own not-for-quest test, for all at once.
+bool NobodyCanUseQuestChest(GameObject* go, Player* lead)
+{
+    if (!go || go->GetGoType() != GAMEOBJECT_TYPE_CHEST || !sObjectMgr->IsGameObjectForQuests(go->GetEntry()) || !lead || !lead->GetGroup())
+        return false;
+    std::vector<QuestChestMember> members;
+    for (auto const& slot : lead->GetGroup()->GetMemberSlots())
+    {
+        QuestChestMember m;
+        Player* member = ObjectAccessor::FindPlayer(slot.guid);
+        if (member && member->GetMap() == go->GetMap())
+            m = { true, member->IsAlive(), go->ActivateToQuest(member) };
+        members.push_back(m);
+    }
+    return QuestChestNobodyCanUse(uint32(go->getLootState()), members);
+}
+
 bool LeadGroupLoot(Player* lead, std::string& why)
 {
     Group* group = lead ? lead->GetGroup() : nullptr;
@@ -267,7 +303,9 @@ Target TargetOf(Player* bot, ObjectGuid guid, bool corpsesToo, bool npcsToo = fa
 
 // By entry: the spawned game objects of the entry (then, for a loot order, the corpses of it) within kEntrySearchYd of the plan's point; the nearest wins
 // (PickEntryTarget); none: refused, never another object of the entry. The search is around the bot, so its range covers the point's distance too.
-bool FindByEntry(Player* bot, RC::TargetSpec const& spec, bool corpsesToo, ObjectGuid& out)
+// `skip`: the corpse guids a loot order leaves out (DungeonRunPolicy.h LootOrderText's `skip:` handles, resolved to guid keys): a body
+// the run already answered gone or empty is never the nearest again while another corpse of the entry lies at the point.
+bool FindByEntry(Player* bot, RC::TargetSpec const& spec, bool corpsesToo, ObjectGuid& out, std::vector<uint64> const& skip)
 {
     float px = spec.hasPoint ? spec.point.x : bot->GetPositionX();
     float py = spec.hasPoint ? spec.point.y : bot->GetPositionY();
@@ -299,6 +337,8 @@ bool FindByEntry(Player* bot, RC::TargetSpec const& spec, bool corpsesToo, Objec
         if (creature && !creature->IsAlive())
         {
             uint64 const k = GuidKeyCompat(creature->GetGUID());
+            if (std::find(skip.begin(), skip.end(), k) != skip.end())
+                continue;
             keys[k] = creature->GetGUID();
             found.push_back(Candidate{ k, ai::PlanDistance(creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ(), px, py, pz) });
         }
@@ -315,8 +355,43 @@ void SetReply(RunTasks& rt, bool ok, std::string const& text)
     rt.state.text = text;
 }
 
+void ReleaseItemWalk(Task const& task)
+{
+    if (task.useAtPoint && task.walkSeq)
+        if (Player* bot = ObjectAccessor::FindPlayer(task.bot))
+        {
+            h3::ReleasePlacePassive(bot, task.walkSeq);
+            h3::ReleasePlaceStay(bot, task.walkSeq, task.walkX, task.walkY, task.walkZ, task.walkMap);
+        }
+}
+
+// An open task ended, however it ended: the opener is not left on the walk's stay (TbRunTasksPure.h EndOpenWalk). A player-led run's lead bot follows
+// its player like the rest.
+void ReleaseOpenWalk(ObjectGuid owner, Task const& task)
+{
+    RunRec const* const rec = task.ownerKind == OwnerKind::Run ? Find(owner) : nullptr;
+    bool const runLead = task.ownerKind == OwnerKind::Run && task.bot == owner && (!rec || rec->commander.IsEmpty());
+    Player* const bot = ObjectAccessor::FindConnectedPlayer(task.bot);
+    if (!bot)
+        return;
+    EndOpenWalk(task.verb, task.walkSeq, runLead,
+        [&] { h3::CancelRunOrders(task.bot, task.walkSeq); },
+        [&] { return h3::ReleasePlaceStay(bot, task.walkSeq, task.walkX, task.walkY, task.walkZ, task.walkMap); },
+        [&]
+        {
+            // The follow forgets the run hold the walk left too (a fight's end would replay it). A bot it cannot reach now (dead, between
+            // maps) takes the movement mode alone.
+            if (!bot->IsInWorld() ||
+                !h3::ReleaseHopStay(bot, ObjectAccessor::FindPlayer(rec && rec->pl.guide ? rec->commander : owner)))
+                if (PlayerbotAI* ai = AiOf(bot))
+                    ai->SetMovementStrategy("follow");
+        });
+}
+
 void Finish(ObjectGuid owner, RunTasks& rt, Task const& task, bool ok, std::string const& code, std::string const& message, uint32 nowMs)
 {
+    ReleaseItemWalk(task);
+    ReleaseOpenWalk(owner, task);
     Totals& totals = TotalsRw();
     // The ledger watch is given back whatever the result (a window that never closes must not hold the bot's next corpse).
     RC::LootOrders().Forget(GuidKeyCompat(task.bot));
@@ -348,6 +423,7 @@ void Finish(ObjectGuid owner, RunTasks& rt, Task const& task, bool ok, std::stri
     if (task.ownerKind == OwnerKind::Run)
         if (RunRec* rec = Find(owner))
             NoteTaskEvent(*rec, nowMs, task.rec.kind == Kind::Gossip ? "gossip" : task.rec.kind == Kind::Use ? "use"
+                    : task.rec.kind == Kind::Buy ? "buy" : task.rec.kind == Kind::Quest ? "quest"
                     : task.rec.lootLike ? "loot" : "open",
                 int32(task.entry), (ok ? "done: " : "failed: ") + text);
 }
@@ -378,10 +454,19 @@ ActResult Started()
     return r;
 }
 
-// A door or a lever: the typed GameObjUse packet, what a client's click sends (SpellHandler.cpp:201). The core runs GetGameObjectIfCanInteractWith (the
-// interaction range, Player.cpp:1997) and `Use`. Judged first, by the host: the lock row (RC CheckLock), and the state (a door that is not at rest is open
+// The act is over inside this call (a purchase, a quest hand-in): the payload is the answer's text.
+ActResult ActDone(std::string payload)
+{
+    ActResult r;
+    r.how = ActStart::Done;
+    r.payload = std::move(payload);
+    return r;
+}
+
+// A door or a lever: the typed GameObjUse packet, what a client's click sends (SpellHandler.cpp:257). The core runs GetGameObjectIfCanInteractWith (the
+// interaction range, Player.cpp:2105) and `Use`. Judged first, by the host: the lock row (RC CheckLock), and the state (a door that is not at rest is open
 // already, and the core's Use TOGGLES it).
-ActResult BeginObjectAct(Task& task, Player* bot, PlayerbotAI* ai, GameObject* go)
+ActResult BeginObjectAct(Task& task, Player* bot, PlayerbotAI* ai, GameObject* go, RunRec* run = nullptr)
 {
     LockJudgement const lock = JudgeLock(GoLockFacts(bot, go));
     if (!lock.ok)
@@ -401,14 +486,17 @@ ActResult BeginObjectAct(Task& task, Player* bot, PlayerbotAI* ai, GameObject* g
     WorldSession* session = bot->GetSession();
     if (!session)
         return ActFailed(RC::kCodeFailed, "The bot has no session.");
+    bool const plainRunClick = run && task.verb == Verb::Open && PlainClickGate(go);
     WorldPackets::GameObject::GameObjUse packet{ WorldPacket(CMSG_GAME_OBJ_USE) };
     packet.Guid = go->GetGUID();
     session->HandleGameObjectUseOpcode(packet);
+    if (plainRunClick && go->GetGoState() != GO_STATE_READY && go->getLootState() == GO_ACTIVATED)
+        NoteRunGateOpened(*run, bot, go);
     return Started();
 }
 
 // A use_item step: the item's own on-use spell through the core's cast (Player::CastItemUseSpell, the call a client's use-item
-// packet ends in). No walk: the bot uses the item where it stands, and the step's made item is read by the run after the cast.
+// packet ends in). On use_item_at the carrier has already walked to the stand. The run checks the result after the cast.
 // The cast returns nothing, so what it did is read from the world (tbhost::itemcast::CastItemSpell): the item spent, a bar up,
 // its aura or its cooldown. Not one of them: the core refused the cast, and the order is sent again (TaskResendable).
 ActResult BeginItemUseAct(Task& task, Player* bot, PlayerbotAI* ai)
@@ -456,7 +544,14 @@ ActResult BeginLootAct(Task& task, Player* bot, PlayerbotAI* ai, Player* lead, T
         if (target.corpse)
         {
             Loot* loot = target.corpse->GetLootForPlayer(bot);
-            if (!loot || loot->isLooted())
+            // No loot view for this bot says nothing about the corpse (another member's turn, the loot not generated for it
+            // this instant): the loot rules' own answer keeps the corpse for the party, and the policy asks the next bot.
+            if (!loot)
+                return ActFailed(RC::kCodeFailed, std::string("This corpse has ") + LootRightsText() +
+                    " under the group's loot rules (no loot view for this bot: another member's turn, or not tapped by the group).");
+            // This bot's own view is all taken: a personal view says nothing about the other members' (the policy holds it against
+            // this bot only, and the facts read every member's view for the corpse itself).
+            if (loot->isLooted())
                 return ActFailed(RC::kCodeFailed, std::string(LootEmptyText()) + " on this corpse.");
             return ActFailed(RC::kCodeFailed, std::string("This corpse has ") + LootRightsText() + " under the group's loot rules (another member's turn, already looted, or not tapped by the group).");
         }
@@ -598,6 +693,218 @@ ActResult BeginGossipAct(Task& task, Player* bot, PlayerbotAI* ai, Creature* npc
     return r;
 }
 
+// The vendor's slot carrying `item`, from the vendor's own list (the row names the item; the slot is the core's).
+bool VendorSlotOf(Creature* vendor, uint32_t item, uint32_t& slot)
+{
+    VendorItemData const* items = vendor ? vendor->GetVendorItems() : nullptr;
+    if (!items)
+        return false;
+    for (uint32_t i = 0; i < items->GetItemCount(); ++i)
+    {
+        VendorItem const* vItem = items->GetItem(i);
+        if (vItem && vItem->item == item)
+        {
+            slot = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+// The restock line of an out-of-stock vendor item: its own incrtime, so the pause says how long the row would have to wait.
+std::string VendorRestockText(Creature* vendor, uint32_t item)
+{
+    uint32_t slot = 0;
+    VendorItemData const* items = vendor ? vendor->GetVendorItems() : nullptr;
+    if (!items || !VendorSlotOf(vendor, item, slot) || !items->GetItem(slot))
+        return std::string();
+    VendorItem const* vItem = items->GetItem(slot);
+    return vItem->incrtime ? " (" + std::to_string(vItem->incrtime) + " s per restock)" : std::string();
+}
+
+// The client's SendListInventory stops a walking NPC for the interaction pause; the run must not move the NPC's home.
+void HoldNpcForInteraction(Creature* npc)
+{
+    if (!npc)
+        return;
+    if (uint32 pause = npc->GetMovementTemplate().GetInteractionPauseTimer())
+        npc->PauseMovement(pause);
+}
+
+// buy: the run's own quest step walks the bot to the vendor and buys what one turn-in needs. The purchase is the act: the
+// vendor's stock is read from its own list, sold out is a resendable answer (the row waits for the restock), and the bags
+// are the proof (the core's return value is "the row has a limited stock", not "the purchase went through").
+ActResult BeginBuyAct(Task& task, Player* bot, PlayerbotAI* ai, Creature* npc)
+{
+    if (!npc || !npc->IsAlive())
+        return ActFailed(GossipOrder::kCodeNoNpc, "The vendor is gone or dead.");
+    if (!npc->IsWithinDistInMap(bot, INTERACTION_DISTANCE))
+        return ActFailed(RC::kCodeUnreachable, "The bot is not within the vendor's interaction range.", ActStart::Retry);
+    if (!tbhost::town::NpcIfCanInteract(bot, npc->GetGUID(), UNIT_NPC_FLAG_VENDOR))
+        return ActFailed(GossipOrder::kCodeNpcBusy, "The bot cannot trade with that NPC (not a vendor, hostile, or busy).");
+    HoldNpcForInteraction(npc);
+    uint32_t slot = 0;
+    if (!VendorSlotOf(npc, task.rec.itemId, slot))
+        return ActFailed("not-sold", "The vendor does not sell item " + std::to_string(task.rec.itemId) + ".");
+    if (bot->IsMounted())
+        ai->Unmount();
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(task.rec.itemId);
+    uint64_t const unitPrice = proto
+        ? VendorUnitPrice(proto->GetBuyPrice(), proto->GetBuyCount(), bot->GetReputationPriceDiscount(npc),
+            bot->GetTotalAuraModifier(SPELL_AURA_MOD_VENDOR_ITEMS_PRICES),
+            int32_t(bot->GetTotalAuraModifierByMiscValue(SPELL_AURA_620, 0)))
+        : 0;
+    uint32_t const before = bot->GetItemCount(task.rec.itemId, false);
+    uint32_t bought = 0;
+    if (unitPrice && bot->GetMoney() < unitPrice * uint64_t(task.count))
+    {
+        uint64_t const cost = unitPrice * uint64_t(task.count);
+        return ActFailed("no-money", VendorMoneyShortText(task.botName, bot->GetMoney(), task.count, task.rec.itemId, cost), ActStart::Failed);
+    }
+    while (bought < task.count)
+    {
+        VendorItemData const* items = npc->GetVendorItems();
+        VendorItem const* vItem = items && slot < items->GetItemCount() ? items->GetItem(slot) : nullptr;
+        if (!vItem || vItem->item != task.rec.itemId)
+            break;
+        if (vItem->maxcount != 0 && npc->GetVendorItemCurrentCount(vItem) < 1)
+        {
+            std::string const restock = VendorRestockText(npc, task.rec.itemId);
+            // A partial purchase is kept (the bags hold it); the order asks only for the rest on the next try.
+            if (bought)
+                return ActFailed("out-of-stock", "The vendor sold " + std::to_string(bought) + " of the " + std::to_string(task.count) +
+                    " " + std::to_string(task.rec.itemId) + " asked for and has no more in stock right now" + restock +
+                    "; the rest waits for a restock.", ActStart::Failed);
+            return ActFailed("out-of-stock", "The vendor has no " + std::to_string(task.rec.itemId) + " in stock right now" +
+                restock + "; waiting for a restock.", ActStart::Retry);
+        }
+        std::string why;
+        if (!tbhost::town::BuyItemFromVendorSlot(bot, npc, slot, task.rec.itemId, 1, &why))
+        {
+            if (why == "sold-out")
+                return ActFailed("out-of-stock", "The vendor has no " + std::to_string(task.rec.itemId) + " in stock right now" +
+                    VendorRestockText(npc, task.rec.itemId) + "; waiting for a restock.", bought ? ActStart::Failed : ActStart::Retry);
+            if (why == "buy-failed" && unitPrice && bot->GetMoney() < unitPrice)
+            {
+                uint32_t const left = task.count - bought;
+                uint64_t const cost = unitPrice * uint64_t(left);
+                return ActFailed("no-money", VendorMoneyShortText(task.botName, bot->GetMoney(), left, task.rec.itemId, cost), ActStart::Failed);
+            }
+            return ActFailed(RC::kCodeFailed, "The vendor refused the purchase of item " + std::to_string(task.rec.itemId) +
+                " (" + (why.empty() ? std::string("no answer") : why) + ")" +
+                (why == "buy-failed" ? ": the bot may lack the money or the bag room" : std::string()) + ".");
+        }
+        ++bought;
+    }
+    uint32_t const after = bot->GetItemCount(task.rec.itemId, false);
+    if (after <= before && task.count)
+        return ActFailed(RC::kCodeFailed, "The purchase left no " + std::to_string(task.rec.itemId) + " in the bot's bags (the core refused it).");
+    return ActDone("bought " + std::to_string(bought) + " x " + std::to_string(task.rec.itemId) + " (carrying " + std::to_string(after) + ")");
+}
+
+// quest: accept the row's quest from its NPC when the bot has not taken it, then turn it in, and read the result back: the
+// ACK is the core's own quest log (rewarded, or gone for a repeatable quest) and every required item the objective names,
+// never the first reply. A quest that cannot be taken or is not ready is an answer, not a silent success.
+ActResult BeginQuestAct(Task& task, Player* bot, PlayerbotAI* ai, Creature* npc)
+{
+    uint32_t const questId = task.rec.itemId;
+    if (!npc || !npc->IsAlive())
+        return ActFailed(GossipOrder::kCodeNoNpc, "The quest giver is gone or dead.");
+    if (!npc->IsWithinDistInMap(bot, INTERACTION_DISTANCE))
+        return ActFailed(RC::kCodeUnreachable, "The bot is not within the quest giver's interaction range.", ActStart::Retry);
+    if (!tbhost::town::NpcIfCanInteract(bot, npc->GetGUID(), UNIT_NPC_FLAG_QUESTGIVER))
+        return ActFailed(GossipOrder::kCodeNpcBusy, "The bot cannot interact with that NPC (not a quest giver, hostile, or busy).");
+    HoldNpcForInteraction(npc);
+    Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+    if (!quest)
+        return ActFailed("bad-quest", "No quest " + std::to_string(questId) + " exists on this server.");
+    if (bot->IsMounted())
+        ai->Unmount();
+    bot->SetFacingToObject(npc);
+    QuestStatus status = bot->GetQuestStatus(questId);
+    if (status == QUEST_STATUS_REWARDED)
+        return ActFailed("already-rewarded", "Quest " + std::to_string(questId) + " is rewarded already for " + task.botName + ".");
+    // The core's normal turn-in path requires the NPC's quest-involved relation (the creature that ends this quest)
+    // unless the quest auto-completes. The bot both takes and hands the quest in at this one NPC, so a row pointing at a
+    // giver that cannot finish it refuses here, before the accept, instead of doing half the errand.
+    if (!quest->HasFlag(QUEST_FLAGS_AUTO_COMPLETE) && !npc->hasInvolvedQuest(questId))
+        return ActFailed("not-ender", "The NPC does not end quest " + std::to_string(questId) +
+            " (it is not the quest's turn-in NPC).");
+    // A lent item is not handed in, as on the other hand-in paths. Before the accept: a quest can complete with it.
+    if (TortoiseBots::HandsInLent(bot, quest))
+        return ActFailed("lent-item", "Quest " + std::to_string(questId) + " waits: it uses an item lent for the run.");
+    if (TortoiseBots::HandsInRation(bot, quest))
+        return ActFailed("lent-item", "Quest " + std::to_string(questId) + " waits: " + task.botName +
+            " has too few of its own, and a free ration does not count.");
+    bool accepted = false;
+    if (status == QUEST_STATUS_NONE)
+    {
+        if (!npc->hasQuest(questId))
+            return ActFailed("not-offered", "The NPC does not offer quest " + std::to_string(questId) + ".");
+        if (!bot->CanTakeQuest(quest, false))
+            return ActFailed("cannot-take", "The bot cannot take quest " + std::to_string(questId) +
+                " (its prerequisites, level, class or a rewarded copy).");
+        if (!tbhost::quest::AcceptDirect(bot, quest, npc))
+            return ActFailed("accept-failed", "The core refused to give quest " + std::to_string(questId) + " to " + task.botName + ".");
+        status = bot->GetQuestStatus(questId);
+        accepted = status != QUEST_STATUS_NONE;
+        if (!accepted)
+            return ActFailed("accept-failed", "Quest " + std::to_string(questId) + " is still not in " + task.botName + "'s log after the accept.");
+    }
+    if (!bot->CanRewardQuest(quest, false))
+    {
+        std::string needs;
+        for (auto const& item : tbhost::quest::RequiredItems(quest))
+        {
+            if (!needs.empty())
+                needs += ", ";
+            needs += std::to_string(item.second) + " x item " + std::to_string(item.first) + " (carrying " +
+                std::to_string(bot->GetItemCount(item.first, false)) + ")";
+        }
+        return ActFailed("not-ready", "Quest " + std::to_string(questId) + " is not ready to turn in" +
+            (needs.empty() ? std::string(" (its objectives are not complete)") : ": it needs " + needs) + ".");
+    }
+    // The bag room the hand-in needs, checked before the quest is completed and for the chosen choice AND every fixed
+    // reward together (the core's RewardQuest stores the fixed items one by one and skips any it cannot store, so a
+    // check per reward would let two rewards each pass against the same last free slot). No choice fits: refused.
+    uint32_t choice = 0;
+    if (quest->GetRewChoiceItemsCount() > 0)
+    {
+        bool hasItemChoice = false;
+        bool found = false;
+        for (uint32_t i = 0; i < quest->GetRewChoiceItemsCount(); ++i)
+        {
+            if (quest->RewardChoiceItemType[i] != LootItemType::Item)
+                continue;
+            hasItemChoice = true;
+            if (tbhost::quest::CanStoreReward(bot, quest, i, false))
+            {
+                choice = i;
+                found = true;
+                break;
+            }
+        }
+        if (!hasItemChoice)
+            return ActFailed("currency-reward", "Quest " + std::to_string(questId) +
+                " only offers non-item reward choices (skipped instead of handing out as an item).");
+        if (!found)
+            return ActFailed("bags-full", "The bot cannot store any of quest " + std::to_string(questId) +
+                "'s reward choices (a full bag or a unique-item limit).");
+    }
+    else if (!tbhost::quest::CanStoreReward(bot, quest, 0, false))
+        return ActFailed("bags-full", "The bot cannot store quest " + std::to_string(questId) +
+            "'s reward (a full bag or a unique-item limit).");
+    if (!tbhost::quest::RewardDirect(bot, quest, choice, npc, true))
+        return ActFailed("currency-reward", "Quest " + std::to_string(questId) +
+            "'s reward choice is not an item reward (skipped instead of handing out as an item).");
+    QuestStatus const after = bot->GetQuestStatus(questId);
+    bool const rewarded = after == QUEST_STATUS_REWARDED || (quest->IsRepeatable() && after == QUEST_STATUS_NONE);
+    if (!rewarded)
+        return ActFailed("reward-failed", "The core did not reward quest " + std::to_string(questId) + " for " + task.botName +
+            " (its status is still " + std::to_string(uint32(after)) + ").");
+    return ActDone("rewarded quest " + std::to_string(questId) + (accepted ? " (accepted and turned in)" : " (turned in)"));
+}
+
 // Before each start the bot stands still: it stopped at its stand already (the stay position is the stand), a bot still on the last yards is stopped and the
 // start comes on the next look (RC::ActWaitsForStop).
 bool HoldForAct(PlayerbotAI* ai, Player* bot)
@@ -615,10 +922,31 @@ bool HoldForAct(PlayerbotAI* ai, Player* bot)
     return moving;
 }
 
+// Blackrock Depths' distinct brazier (plan open step, #1265): the carrier's walk ends at the stand point 1.5 yd off the object, and a
+// normal stay stops up to 4 yd short of it, outside the core's GO interaction range (the open then stalls 8 s). Its walk is precise.
+constexpr uint32 kCarrierBrazierEntry = 174744u;
+
 // ---- the stand: kApproachBackoff short of the object on the bot's side, on the floor ----
 bool StandPoint(Player* bot, WorldObject* object, float& x, float& y, float& z)
 {
-    RC::Point3 const stand = RC::StandingPoint(bot->GetPositionX(), bot->GetPositionY(), object->GetPositionX(), object->GetPositionY(), object->GetPositionZ());
+    RC::Point3 stand = RC::StandingPoint(bot->GetPositionX(), bot->GetPositionY(), object->GetPositionX(),
+        object->GetPositionY(), object->GetPositionZ());
+    // A door's leaf can be thicker than the backoff: from a slanted side that point lies inside it, and the shut-door
+    // rule refuses the walk. Stand before the leaf, on the bot's side, no farther than the object's reach.
+    GameObject* const door = object->ToGameObject();
+    if (door && door->GetGoType() == GAMEOBJECT_TYPE_DOOR)
+    {
+        DoorWatch::Spot at, clear;
+        at.x = bot->GetPositionX();
+        at.y = bot->GetPositionY();
+        at.z = bot->GetPositionZ();
+        float const reach = INTERACTION_DISTANCE - RC::kInteractMargin;
+        if (DoorWatch::DoorOpenStand(ReadBossDoorBox(*door), at, RC::kApproachBackoff, clear, reach))
+        {
+            stand.x = clear.x;
+            stand.y = clear.y;
+        }
+    }
     x = stand.x;
     y = stand.y;
     z = stand.z;
@@ -633,17 +961,53 @@ bool StandPoint(Player* bot, WorldObject* object, float& x, float& y, float& z)
 }
 
 // Queues the walk to the stand. False (with the task failed by the caller) when the host refuses the order.
-bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::string& code, std::string& detail)
+// `runRec`: the run of the run's own task, from the task's look only (the ritual and portal walks pass none).
+bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::string& code, std::string& detail,
+    std::uint64_t combatLootGuid = 0, bool deferred = true, RunRec const* runRec = nullptr)
 {
     h3::OrderSpec spec;
     spec.verb = "come";
     spec.fromRun = true;
     spec.map = bot->GetMapId();
-    if (!StandPoint(bot, object, spec.x, spec.y, spec.z))
+    spec.placed = combatLootGuid != 0;
+    spec.combatLootGuid = combatLootGuid;
+    if (task.useAtPoint)
+    {
+        spec.precisePoint = true;
+        spec.x = task.walkX;
+        spec.y = task.walkY;
+        spec.z = task.walkZ;
+    }
+    else if (!StandPoint(bot, object, spec.x, spec.y, spec.z))
     {
         code = "unreachable";
         detail = "The bot is on no map.";
         return false;
+    }
+    // After StandPoint, so the point the stay walks to is the exact stand, not the stay's 4 yd arrival band.
+    if (task.verb == Verb::Open && task.entry == kCarrierBrazierEntry)
+        spec.precisePoint = true;
+    // A loot object's walk is judged at the stand: a follow range short of it can be outside the loot range for good.
+    if (task.rec.lootLike && task.goTarget)
+        spec.stayRangeYd = 1.0f;
+    // A lever beside a shut door: the stand on the bot's side can lie behind the leaf, and that walk is refused. The plan's
+    // own stand before the open row is then the point, only while the walk to it meets no shut door itself.
+    // A walk to a point (an item used at a place) has no object, so the game object is asked for only here.
+    GameObject* const opened = runRec && task.verb == Verb::Open && object ? object->ToGameObject() : nullptr;
+    if (opened && opened->GetGoType() != GAMEOBJECT_TYPE_DOOR && task.entry != kCarrierBrazierEntry)
+    {
+        float const reach = INTERACTION_DISTANCE - RC::kInteractMargin;
+        ai::PlanStep const* const stand = DungeonRun::OpenPlanStand(runRec->run, opened->GetEntry(), spec.map,
+            opened->GetPositionX(), opened->GetPositionY(), opened->GetPositionZ(), reach);
+        if (stand && ai::RunTargetWalkCrossesShutDoor(AiOf(bot), bot, spec.x, spec.y, spec.z, spec.verb.c_str()) &&
+            !ai::RunTargetWalkCrossesShutDoor(AiOf(bot), bot, stand->x, stand->y, stand->z, spec.verb.c_str()))
+        {
+            spec.x = stand->x;
+            spec.y = stand->y;
+            spec.z = stand->z;
+            // The normal stay counts up to 4 yd as arrived: a bot that far off the plan's stand would not move.
+            spec.stayRangeYd = 1.0f;
+        }
     }
     uint32 seq = 0;
     if (!h3::QueueOrder(bot, spec, code, detail, seq))
@@ -653,7 +1017,9 @@ bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::
     task.walkY = spec.y;
     task.walkZ = spec.z;
     task.walkMap = spec.map;
-    ++rt.queuedOrders;
+    // Executor calls baseline immediately. Only background tasks need a later baseline.
+    if (deferred)
+        ++rt.queuedOrders;
     return true;
 }
 
@@ -752,7 +1118,7 @@ OrderAnswer BeginRitualTask(RunRec& rec, Player* lead, std::vector<Player*> cons
     if (!RC::EntryPointInReach(lead->GetDistance(step->x, step->y, step->z), sPlayerbotAIConfig.reactDistance))
         return Refuse("too-far", "Move the group closer to the ritual altar.");
     ObjectGuid guid;
-    if (!FindByEntry(lead, order.spec, false, guid))
+    if (!FindByEntry(lead, order.spec, false, guid, {}))
         return Refuse("invalid-target", "The plan's ritual altar was not found.");
     GameObject* go = TargetOf(lead, guid, false).go;
     if (!go || go->GetGoType() != GAMEOBJECT_TYPE_RITUAL || !go->GetOwnerGUID().IsEmpty() ||
@@ -944,7 +1310,29 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
     // A fight only with units the group cannot attack is no fight to the task either (DungeonRun::CombatLetGo): the
     // walk and the act do not stop in it, as the policy's own step does.
     RunRec* const runRec = task.ownerKind == OwnerKind::Run ? Find(owner) : nullptr;
+    bool const guideOpen = runRec && task.verb == Verb::Open && runRec->tankGuide.act.running &&
+        StringEqualI(runRec->tankGuide.act.bot, task.botName);
+    if (guideOpen && task.Superseded())
+        return false;
     bool const combatLetGo = runRec && DungeonRun::CombatLetGo(runRec->run);
+    bool const lootAheadCombat = task.rec.kind == Kind::Loot && runRec &&
+        DungeonRun::LootAheadInCombatAllows(runRec->run, task.order);
+    bool const looterAttacked = bot && (!bot->getAttackers().empty() ||
+        ([&]() { Pet* const pet = bot->GetPet(); return pet && pet->IsAlive() && pet->IsInWorld() && !pet->getAttackers().empty(); })());
+    if (lootAheadCombat && looterAttacked)
+    {
+        Finish(owner, rt, task, false, RC::kCodeInCombat, "The looter came under attack.", nowMs);
+        return true;
+    }
+    bool const inCombatLoot = lootAheadCombat && !looterAttacked;
+    auto runTaskOwns = [&](ObjectGuid botGuid)
+    {
+        bool const playerLed = runRec && !runRec->commander.IsEmpty();
+        ObjectGuid const expectedCommander = playerLed ? runRec->commander : owner;
+        bool const isLead = lead ? botGuid == lead->GetGUID() : botGuid == owner;
+        bool const inRoster = runRec && runRec->bound.count(botGuid) != 0;
+        return RunTaskBotOwned(playerLed, isLead, inRoster, h3::CommanderGuid(botGuid) == expectedCommander);
+    };
     Obs o;
     o.botAvailable = ai && bot->FindMap() && bot->IsAlive() && !bot->IsBeingTeleported() && !bot->IsInFlight();
     o.teleporting = bot && bot->IsAlive() && (!bot->IsInWorld() || bot->IsBeingTeleported());
@@ -953,7 +1341,7 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
     {
         if (task.ownerKind == OwnerKind::Run)
         {
-            if (task.bot != owner && h3::CommanderGuid(task.bot) != owner)
+            if (!runTaskOwns(task.bot))
             {
                 Finish(owner, rt, task, false, RC::kCodeUnavailable, "The bot left the commanded party.", nowMs);
                 return true;
@@ -970,16 +1358,38 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
     {
         target = TargetOf(bot, task.target, task.rec.corpse || task.rec.lootLike, task.npcTarget);
         o.targetPresent = target.object() != nullptr;
-        o.inCombat = bot->IsInCombat() && !combatLetGo;
-        if (WorldObject* object = target.object())
+        o.inCombat = bot->IsInCombat() && !combatLetGo && !inCombatLoot;
+        if (task.useAtPoint)
+        {
+            ai::PlanStep const* step = runRec ? DungeonRun::Current(runRec->run) : nullptr;
+            if (!step || !step->openProof || step->kind != ai::PlanStepKind::UseItem || step->entry != task.entry ||
+                step->x != task.walkX || step->y != task.walkY || step->z != task.walkZ ||
+                task.walkMap != bot->GetMapId() || !lead || !bot->IsInMap(lead))
+            {
+                Finish(owner, rt, task, false, RC::kCodeUnavailable, "The item step or instance changed.", nowMs);
+                return true;
+            }
+            o.targetPresent = true;
+            o.distance = bot->GetExactDist(task.walkX, task.walkY, task.walkZ);
+            o.inRange = o.distance <= kItemPointReach;
+        }
+        else if (WorldObject* object = target.object())
         {
             o.distance = bot->GetDistance(object);
+            // A loot object must be inside the loot code's own range too (LootObject::IsInLootRange): the core's use rule alone is the
+            // opening spell's range on a locked chest, so the bot was never walked and the open was refused too-far (#1265).
             if (target.go)
-                o.inRange = target.go->IsWithinDistInMap(bot);
+                o.inRange = target.go->IsWithinDistInMap(bot) &&
+                    (!task.rec.lootLike || target.go->IsWithinDistInMap(bot, INTERACTION_DISTANCE, true));
             else if (target.npc)
                 o.inRange = target.npc->IsWithinDistInMap(bot, INTERACTION_DISTANCE);
             else
                 o.inRange = o.distance <= kCorpseRangeYd;
+        }
+        if ((task.rec.kind == Kind::Buy || task.rec.kind == Kind::Quest) && !task.npcHeld && o.inRange && target.npc)
+        {
+            HoldNpcForInteraction(target.npc);
+            task.npcHeld = true;
         }
         o.moving = sServerFacade.isMoving(bot) || !bot->movespline->Finalized();
         o.hostBot = h3::IsHostBot(bot);
@@ -1049,10 +1459,11 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
             return false;
         case Do::OrderWalk:
         {
-            if (!target.object())
+            if (!task.useAtPoint && !target.object())
                 return false;
             std::string code, detail;
-            if (!OrderWalk(rt, task, bot, target.object(), code, detail))
+            std::uint64_t const combatLootGuid = inCombatLoot && runRec ? runRec->run.lootAheadInCombat.orderGuid : 0;
+            if (!OrderWalk(rt, task, bot, target.object(), code, detail, combatLootGuid, true, runRec))
             {
                 Finish(owner, rt, task, false, RC::kCodeUnreachable, "The bot could not be sent to the object (" + code + ": " + detail + ").", nowMs);
                 return true;
@@ -1061,9 +1472,12 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
         }
         case Do::BeginAct:
         {
+            Player* const guidePlayer = guideOpen ? ObjectAccessor::FindPlayer(runRec->commander) : nullptr;
             ActResult result;
             std::string methodWhy;
-            if (task.ownerKind == OwnerKind::Run && !LeadGroupLoot(lead ? lead : bot, methodWhy))
+            if (guideOpen && (!guidePlayer || !guidePlayer->IsInMap(bot) || GuideOpenBlocked(guidePlayer)))
+                result = ActFailed(RC::kCodeInCombat, "The party cannot open the object now.", ActStart::Retry);
+            else if (task.ownerKind == OwnerKind::Run && !LeadGroupLoot(lead ? lead : bot, methodWhy))
                 result = ActFailed("loot-method", methodWhy + ": no loot or object is used while the group's loot method is not group loot or need-before-greed.");
             else if (HoldForAct(ai, bot))
                 result = ActFailed(RC::CastReasonCode("moving"), RC::OpenRefusalText("moving", 0), ActStart::Retry);
@@ -1074,12 +1488,37 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
                 else
                     result = ActFailed(GossipOrder::kCodeNoNpc, "The NPC is gone.");
             }
+            else if (task.rec.kind == Kind::Buy)
+            {
+                if (target.npc)
+                    result = BeginBuyAct(task, bot, ai, target.npc);
+                else
+                    result = ActFailed(GossipOrder::kCodeNoNpc, "The vendor is gone.");
+            }
+            else if (task.rec.kind == Kind::Quest)
+            {
+                if (target.npc)
+                    result = BeginQuestAct(task, bot, ai, target.npc);
+                else
+                    result = ActFailed(GossipOrder::kCodeNoNpc, "The quest giver is gone.");
+            }
             else if (task.rec.kind == Kind::Use)
-                result = BeginItemUseAct(task, bot, ai);
+            {
+                auto cast = [&] { return BeginItemUseAct(task, bot, ai); };
+                if (task.useAtPoint)
+                {
+                    ItemPointProof const proof = runRec ? ReadItemPointProof(lead, *runRec) : ItemPointProof{};
+                    result = proof.UseUnlessPresent(
+                        ActFailed(RC::kCodeUnavailable, "Cannot confirm the summon is absent. Item held."),
+                        ActDone("summon already alive"), cast);
+                }
+                else
+                    result = cast();
+            }
             else if (task.rec.lootLike)
                 result = BeginLootAct(task, bot, ai, lead ? lead : bot, target);
             else if (target.go)
-                result = BeginObjectAct(task, bot, ai, target.go);
+                result = BeginObjectAct(task, bot, ai, target.go, runRec);
             else
                 result = ActFailed(RC::kCodeInvalidTarget, "The object is gone.");
             if (result.how == ActStart::Done)
@@ -1094,11 +1533,78 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
             Finish(owner, rt, task, true, "", step.message, nowMs);
             return true;
         case Do::Fail:
+            // #1265 step 829: a carrier brazier walk that still ends outside the interaction range names where it was sent and where it stopped.
+            if (task.verb == Verb::Open && task.entry == kCarrierBrazierEntry)
+            {
+                WorldObject* const go = target.object();
+                sLog.outString("TortoiseBots run: brazier %u open failed (%s): walk requested (%.2f, %.2f, %.2f) map %u, bot at (%.2f, %.2f, %.2f), "
+                    "object %.2f yd away, interaction range %s",
+                    task.entry, step.code.c_str(), task.walkX, task.walkY, task.walkZ, task.walkMap, bot->GetPositionX(), bot->GetPositionY(),
+                    bot->GetPositionZ(), go ? bot->GetExactDist(go) : -1.0f, go ? (go->IsWithinDistInMap(bot, INTERACTION_DISTANCE) ? "inside" : "outside") : "unknown (object gone)");
+            }
             Finish(owner, rt, task, false, step.code, step.message, nowMs);
             return true;
     }
     return false;
 }
+}
+
+std::uint32_t LockpickingNeeded(Player* bot, GameObject* go)
+{
+    RC::LockFacts const facts = GoLockFacts(bot, go);
+    return facts.skillId == SKILL_LOCKPICKING ? facts.reqSkill : 0;
+}
+
+bool ClickHeldGate(Player* bot, GameObject* door, Player* runLead, bool keyed)
+{
+    PlayerbotAI* const ai = AiOf(bot);
+    std::string why;
+    if (!ai || (!keyed && !PlainClickGate(door)) || door->GetGoState() != GO_STATE_READY ||
+        door->getLootState() != GO_READY || bot->GetGameObjectIfCanInteractWith(door->GetGUID()) != door ||
+        bot->HasUnitState(UNIT_STATE_LOST_CONTROL) || ai->IsJumping() || !bot->getAttackers().empty() ||
+        (runLead && !LeadGroupLoot(runLead, why)) || HoldForAct(ai, bot))
+        return false;
+    Task task;
+    return BeginObjectAct(task, bot, ai, door).how == ActStart::Started;
+}
+
+bool WalkHeldGate(Player* bot, GameObject* door, DoorWatch::DoorBox const& box,
+    DoorWatch::Spot point, bool crossing)
+{
+    Map* const map = bot->FindMap();
+    if (!map)
+        return false;
+    float const floor = GetHeightCompat(map, point.x, point.y, point.z + 1.0f, true, 12.0f);
+    if (floor <= INVALID_HEIGHT || std::abs(floor - point.z) > 4.0f)
+        return false;
+    point.z = floor;
+    return ai::WalkHeldGate(bot, point, box, door->GetGUID(), crossing);
+}
+
+bool Locked(Player* bot, GameObject* go, std::uint32_t& keyItem, bool& opens)
+{
+    keyItem = 0;
+    opens = false;
+    if (!bot || !go)
+        return false;
+    RC::LockFacts const facts = GoLockFacts(bot, go);
+    keyItem = facts.keyItem;
+    opens = JudgeLock(facts).ok;
+    return facts.keyItem != 0 || facts.skillId != 0;
+}
+
+bool OrderedSince(ObjectGuid leader, std::string const& botName)
+{
+    auto const found = Table().find(leader);
+    if (found == Table().end())
+        return false;
+    for (auto const& entry : found->second.byBot)
+    {
+        Task const& task = entry.second;
+        if (StringEqualI(task.botName, botName))
+            return task.Superseded();
+    }
+    return false;
 }
 
 // The nearest living creature of the entry around the bot (a run's own NPC, by what a client would see in range).
@@ -1156,6 +1662,11 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
 {
     bool const isLoot = order.verb == Verb::Loot;
     bool const isGossip = order.verb == Verb::Gossip;
+    bool const isBuy = order.verb == Verb::Buy;
+    bool const isQuest = order.verb == Verb::Quest;
+    bool const isNpc = isGossip || isBuy || isQuest;
+    if ((isBuy || isQuest) && ownerKind != OwnerKind::Run)
+        return Refuse("unsupported", "buy and quest orders are the run's own quest step, not a `.tb cmd` order.");
     Player* bot = nullptr;
     for (Player* candidate : bots)
         if (candidate && StringEqualI(candidate->GetName(), order.bot))
@@ -1172,12 +1683,36 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
     // as the policy's own step does (DungeonRun::CombatLetGo).
     RunRec* const runRec = ownerKind == OwnerKind::Run ? Find(owner) : nullptr;
     bool const combatLetGo = runRec && DungeonRun::CombatLetGo(runRec->run);
-    if (bot->IsInCombat() && !combatLetGo)
+    bool const inCombatLoot = isLoot && runRec &&
+        DungeonRun::LootAheadInCombatAllows(runRec->run, order.sourceOrder);
+    if (bot->IsInCombat() && !combatLetGo && !inCombatLoot)
         return Refuse(RC::kCodeInCombat, NameOf(bot) + " is in combat.");
-    if (ownerKind == OwnerKind::Run && bot != lead && h3::CommanderGuid(bot->GetGUID()) != owner)
-        return Refuse("not-bound", NameOf(bot) + " is not bound to the lead bot as its commander (`.tb master`).");
+    if (ownerKind == OwnerKind::Run)
+    {
+        bool const playerLed = runRec && !runRec->commander.IsEmpty();
+        ObjectGuid const expectedCommander = playerLed ? runRec->commander : owner;
+        bool const inRoster = runRec && runRec->bound.count(bot->GetGUID()) != 0;
+        if (!RunTaskBotOwned(playerLed, bot == lead, inRoster, h3::CommanderGuid(bot->GetGUID()) == expectedCommander))
+            return Refuse("not-bound", playerLed
+                ? NameOf(bot) + " is not in the run's commanded party."
+                : NameOf(bot) + " is not bound to the lead bot as its commander (`.tb master`).");
+    }
+    if (isBuy || isQuest)
+    {
+        // Only the run's own quest row may be served: the vendor, item and NPC the order names are the row's, so a stray
+        // order cannot make a bot buy or hand in anything the plan did not choose.
+        PlanStep const* step = runRec ? DungeonRun::RunQuestStepOf(&runRec->run) : nullptr;
+        if (!step)
+            return Refuse("not-allowed", "buy and quest orders are the run's own quest step, and no quest step is current.");
+        if (isBuy && (step->vendor != order.spec.entry || step->vendorItem != order.itemId))
+            return Refuse("not-allowed", "The run's quest step does not buy item " + std::to_string(order.itemId) + " from entry " +
+                std::to_string(order.spec.entry) + ".");
+        if (isQuest && (step->entry != order.spec.entry || step->item != order.itemId))
+            return Refuse("not-allowed", "The run's quest step does not hand in quest " + std::to_string(order.itemId) + " at entry " +
+                std::to_string(order.spec.entry) + ".");
+    }
 
-    // A use with no target is the run's use_item step: the item is cast from the carrier's bags, no walk and no object.
+    // A use with no object target is cast from the bags, at the current row’s stand for use_item_at.
     bool const itemUse = order.verb == Verb::Use && resolvedTarget.IsEmpty() && order.spec.guid == 0 && !order.spec.ByEntry();
     if (itemUse && !bot->GetItemByEntry(order.itemId, ItemSearchLocation::Inventory))
         return Refuse(RC::kCodeNoItem, NameOf(bot) + " does not carry item " + std::to_string(order.itemId) + ".");
@@ -1186,6 +1721,15 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
     ObjectGuid guid = resolvedTarget;
     Target target;
     float distance = 0.0f;
+    // A loot order's `skip:` handles name bodies its entry search must leave out (a corpse this run answered gone or empty).
+    // A handle that no longer resolves is no unit any more: nothing to leave out.
+    std::vector<uint64> skipKeys;
+    for (uint64 handle : order.skip)
+    {
+        ObjectGuid skipped;
+        if (ResolveHandle(owner, handle, skipped))
+            skipKeys.push_back(GuidKeyCompat(skipped));
+    }
     if (!itemUse)
     {
         if (guid.IsEmpty())
@@ -1197,27 +1741,31 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
                 float const pz = order.spec.hasPoint ? order.spec.point.z : bot->GetPositionZ();
                 if (!RC::EntryPointInReach(bot->GetDistance(px, py, pz), sPlayerbotAIConfig.reactDistance))
                     return Refuse(RC::kCodeTooFar, "That point is farther from the bot than AiPlayerbot.ReactDistance. Move the group closer first.");
-                if (isGossip)
+                if (isNpc)
                 {
                     if (!FindNpcByEntry(bot, order.spec.entry, GossipOrder::kSearchYards, guid))
                         return Refuse(GossipOrder::kCodeNoNpc, "No living NPC of entry " + std::to_string(order.spec.entry) +
                             " is within " + std::to_string(int(GossipOrder::kSearchYards)) + " yd of " + NameOf(bot) + "." +
-                            GossipNpcWhereabouts(bot, order.spec.entry));
+                            (isGossip ? GossipNpcWhereabouts(bot, order.spec.entry) : std::string()));
                 }
-                else if (!FindByEntry(bot, order.spec, isLoot, guid))
+                else if (!FindByEntry(bot, order.spec, isLoot, guid, skipKeys))
                     return Refuse(RC::kCodeInvalidTarget, NotFoundText(order.spec.entry));
             }
             else if (!ResolveHandle(owner, order.spec.guid, guid))
                 return Refuse(RC::kCodeInvalidTarget, "No corpse or game object with that handle is on the group's map (the handle came from an earlier read and no longer resolves).");
         }
 
-        target = TargetOf(bot, guid, isLoot, isGossip);
+        target = TargetOf(bot, guid, isLoot, isNpc);
         if (!target.object())
         {
-            if (isGossip)
+            if (isNpc)
                 return Refuse(GossipOrder::kCodeNoNpc, "No living NPC with that GUID is on the bot's map.");
             return Refuse(RC::kCodeInvalidTarget, isLoot ? "No corpse or game object with that GUID is on the bot's map." : "No game object with that GUID is on the bot's map.");
         }
+        ai::PlanStep const* const row = isLoot && runRec ? DungeonRun::Current(runRec->run) : nullptr;
+        if (row && row->kind == ai::PlanStepKind::Loot && (row->flags & ai::kPlanFlagQuestOnlyOk) && !row->item &&
+            NobodyCanUseQuestChest(target.go, lead))
+            return Refuse(RC::kCodeFailed, std::string("No living member has the quest this chest needs ") + LootNobodyText() + ".");
         distance = bot->GetDistance(target.object());
         if (!RC::WithinReactDistance(distance, sPlayerbotAIConfig.reactDistance))
             return Refuse(RC::kCodeTooFar, "The object is farther from the bot than AiPlayerbot.ReactDistance. Move the group closer first.");
@@ -1240,19 +1788,39 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
     task.botName = NameOf(bot);
     task.target = guid;
     task.entry = itemUse ? order.itemId : target.object()->GetEntry();
+    ai::PlanStep const* point = itemUse && runRec ? DungeonRun::Current(runRec->run) : nullptr;
+    if (point && point->kind == ai::PlanStepKind::UseItem && point->openProof)
+    {
+        if (point->entry != order.itemId || !lead || !bot->IsInMap(lead))
+            return Refuse(RC::kCodeUnavailable, "The item or carrier does not match the run.");
+        distance = bot->GetExactDist(point->x, point->y, point->z);
+        if (!RC::EntryPointInReach(distance, sPlayerbotAIConfig.reactDistance))
+            return Refuse(RC::kCodeTooFar, "Move the group closer to the item use point.");
+        task.useAtPoint = true;
+        task.walkX = point->x;
+        task.walkY = point->y;
+        task.walkZ = point->z;
+        task.walkMap = bot->GetMapId();
+    }
     task.goTarget = target.go != nullptr;
     task.npcTarget = target.npc != nullptr;
     bool const chest = target.go && target.go->GetGoType() == GAMEOBJECT_TYPE_CHEST;
-    bool const lootLike = !isGossip && (isLoot || chest);
-    Kind const kind = itemUse ? Kind::Use : isGossip ? Kind::Gossip : (isLoot ? Kind::Loot : Kind::Open);
-    task.rec = MakeRec(kind, lootLike, target.corpse != nullptr, isLoot ? order.itemId : 0, distance,
-        target.go && target.go->GetGoType() == GAMEOBJECT_TYPE_GOOBER && !lootLike);
+    bool const lootLike = !isNpc && (isLoot || chest);
+    Kind const kind = itemUse ? Kind::Use : isGossip ? Kind::Gossip : isBuy ? Kind::Buy : isQuest ? Kind::Quest
+        : (isLoot ? Kind::Loot : Kind::Open);
+    task.rec = MakeRec(kind, lootLike, target.corpse != nullptr, (isLoot || isBuy || isQuest) ? order.itemId : 0, distance,
+        target.go && target.go->GetGoType() == GAMEOBJECT_TYPE_GOOBER && !lootLike, task.useAtPoint);
+    task.count = order.count;
     task.gossip = order.gossip;
+    task.order = order.sourceOrder;
     task.startedMs = nowMs;
+    task.commandSeq = h3::LastCommandSeq(task.bot);
     rt.byBot[task.bot] = task;
     rt.state.carrier = task.bot;
     rt.state.reply = 0;
     rt.state.text.clear();
+    rt.state.order = order.sourceOrder;
+    rt.state.lootCorpse = task.rec.corpse;
     BotTaskState& bts = rt.lastByBot[task.bot];
     bts.bot = task.bot;
     bts.botName = task.botName;
@@ -1264,6 +1832,267 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
     ++TotalsRw().began;
     return Accepted("bot:" + NameOf(bot), 1);
 }
+}
+
+// The living hostile that would wake on the landing (the largest waking reach of any member plus 5 yd: a lower or larger
+// member is woken farther out than the lead bot), as a refusal's text; empty when the landing is clear. Entries the portal
+// row lists are expected there. A read that fails is no clear landing.
+static std::string LandingHostile(std::vector<Player*> const& bots, Map* map, ai::PlanStep const& gate,
+    bool waitForEvader = false)
+{
+    map->LoadGridsInRange(gate.x, gate.y, DungeonRun::kFleeScanYd);
+    for (Player* bot : bots)
+    {
+        if (!bot || bot->FindMap() != map)
+            continue; // the readiness check refuses a member who is not here
+        std::vector<RunnerPackFact> packs;
+        // A unit evading from beyond the scan is not missed by the raise: it waits 30 s or more after the last combat, the run home takes about 10 s.
+        if (!ReadRunnerPacks(bot, ObjectGuid::Empty, gate.x, gate.y, gate.z, packs))
+            return "the hostiles round the landing could not be read";
+        for (RunnerPackFact const& pack : packs)
+        {
+            // A unit running home is judged neither where it is nor where it goes: home in seconds, the landing is read
+            // again then.
+            if (waitForEvader && pack.evading)
+                return "a hostile (entry " + std::to_string(pack.entry) + ") is running home near the landing";
+            // A passive, unattackable or already engaged unit wakes on nobody.
+            if (pack.inert || std::find(gate.entries.begin(), gate.entries.end(), pack.entry) != gate.entries.end())
+                continue;
+            float const yd = ai::PlanDistance(gate.x, gate.y, gate.z, pack.x, pack.y, pack.z);
+            if (yd < pack.reachYd + 5.0f)
+                return "a hostile (entry " + std::to_string(pack.entry) + ") stands " + DungeonRun::Num(yd) +
+                    " yd from the landing";
+        }
+    }
+    return std::string();
+}
+
+// The same check for a spot that is no portal row: the dead-lead raise's landing (TbRunFacts.cpp).
+std::string LandingHostileAt(std::vector<Player*> const& bots, Map* map, float x, float y, float z)
+{
+    ai::PlanStep spot;
+    spot.x = x;
+    spot.y = y;
+    spot.z = z;
+    return LandingHostile(bots, map, spot, /*waitForEvader=*/true);
+}
+
+// The crossings the core has no way for (kBringRoutes: Behemoth to Varrox, Omokk's hall to the Spire's pit). This is a
+// bot-led run order only, onto the route's fixed landing in the same copy.
+static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> const& bots, ai::PlanStep const& gate)
+{
+    auto const& r = rec.run;
+    auto const& rt = Table()[rec.leader];
+    Map* map = lead->FindMap();
+    auto* instance = map ? map->ToInstanceMap() : nullptr;
+    InstanceScript* script = RitualScript(lead);
+    DungeonRun::BringRoute const* const route = r.plan ? DungeonRun::BringRouteAt(*r.plan, r.step, gate) : nullptr;
+    if (!rec.commander.IsEmpty() || r.state != DungeonRun::State::Running || !r.caveBringPending ||
+        r.portalRow != r.step || !DungeonRun::CaveBringGate(r, gate) || !route ||
+        !rt.byBot.empty() || rt.ritual.active || !instance || map->GetId() != route->map ||
+        !rec.instanceId || map->GetInstanceId() != rec.instanceId || instance->GetOwningGroup() != lead->GetGroup() ||
+        (route->boss && (!script || script->GetBossState(route->bossState) != DONE)))
+        return Refuse("unavailable", route && route->guarded ? "The bring requires the owning bot party on the listed route."
+            : "Cave bring requires the owning bot party and a defeated Blackmaw Behemoth.");
+
+    WorldLocation const landing(route->map, route->x, route->y, route->z, 4.0f);
+    if (!MapManager::IsValidMapCoord(landing) ||
+        !(std::abs(GetHeightCompat(map, gate.x, gate.y, gate.z + 2.0f, true, 5.0f) - gate.z) <= 1.5f))
+        return Refuse("unreachable", route->guarded ? "The floor at the landing could not be confirmed."
+            : "The cave floor could not be confirmed.");
+    if (route->guarded)
+        if (std::string const hostile = LandingHostile(bots, map, gate); !hostile.empty())
+            return Refuse("unavailable", "The bring waits: " + hostile + ".");
+
+    h3::OrderSpec stay;
+    stay.verb = "stay";
+    stay.fromRun = true;
+    // A guarded route's second order leaves the members already down where they are.
+    auto down = [&](Player* bot)
+    {
+        return route->guarded && r.bringRetried && bot->FindMap() == map &&
+            (bot->IsBeingTeleported() ||
+                bot->GetExactDist(route->x, route->y, route->z) <= DungeonRun::kBringArriveYd);
+    };
+    auto ready = [&](Player* bot)
+    {
+        // Mirror the same-map TeleportTo refusal checks for every member first.
+        if (!RitualOwns(rec, bot, lead) || (bot != lead && !rec.bound.count(bot->GetGUID())) || !bot->GetSession())
+            return false;
+        if (down(bot))
+            return true;
+        if (bot->GetTransport() || bot->GetVehicle() ||
+            bot->IsInCombat() || bot->IsFalling() || (bot->GetPet() && bot->GetPet()->IsInCombat()) ||
+            // The second order too: from the start point, or from just beside the landing.
+            (!(route->guarded && r.bringRetried &&
+                    bot->GetExactDist(route->x, route->y, route->z) <= DungeonRun::kBringRetryYd) &&
+                !DungeonRun::AtBringSource(*route, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ())) ||
+            bot->GetSession()->GetExpansion() < map->GetEntry()->Expansion() ||
+            DisableMgr::IsDisabledFor(DISABLE_TYPE_MAP, route->map, bot))
+            return false;
+        std::string code, detail;
+        return h3::PreflightOrder(bot, stay, code, detail);
+    };
+    auto send = [&](Player* bot)
+    {
+        if (down(bot))
+            return true;
+        float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();
+        // TeleportBotNextTo refuses a self target. The lead uses the same
+        // core primitive and explicit instance as the followers.
+        if (bot == lead)
+        {
+            Pet* const pet = route->guarded ? bot->GetPet() : nullptr;
+            bool const petFollows = pet && ai::SummonTeleportMovesPet(true, pet->IsAlive(),
+                bot->GetTemporaryUnsummonedPetNumber() == 0, !bot->IsPetNeedBeTemporaryUnsummoned());
+            if (petFollows)
+                bot->UnsummonPetTemporaryIfAny();
+            if (!bot->TeleportTo(landing, TELE_TO_NONE, map->GetInstanceId()))
+            {
+                if (petFollows)
+                    bot->ResummonPetTemporaryUnSummonedIfAny();
+                return false;
+            }
+            BotMgr::Instance().NoteTeleportStarted(bot->GetGUID(), "setup", route->map);
+        }
+        else
+        {
+            h3::Rec record("bring");
+            if (!h4::TeleportBotNextTo(bot, lead, false, record, &landing, false, false, route->guarded))
+                return false;
+        }
+        NoteTaskEvent(rec, GameTime::GetGameTimeMS(), "portal-bring", -1,
+            DungeonRun::RunMoveText(NameOf(bot), fromX, fromY, fromZ, route->x, route->y, route->z, "portal-bring",
+                "the plan row's crossing the core has no walk for"));
+        if (PlayerbotAI* ai = AiOf(bot))
+            ai->DropQueuedMovementOrders();
+        uint32 seq = 0;
+        std::string code, detail;
+        h3::QueueOrder(bot, stay, code, detail, seq);
+        return true;
+    };
+    auto identify = [](Player* bot) { return bot ? GuidKeyCompat(bot->GetGUID()) : 0; };
+    uint32 const sent = BringPortalParty(r.portalMembers, bots, lead, identify, ready, send);
+    if (!sent)
+        return Refuse("unavailable", route->guarded ? "The original bot party must be ready together at the start point."
+            : "The original bot party must be ready together in Behemoth's room.");
+    return Accepted("party", sent);
+}
+
+void ReleasePortalWalks(ObjectGuid leader)
+{
+    auto found = Table().find(leader);
+    if (found == Table().end())
+        return;
+    for (Task const& walk : found->second.portalWalks)
+        if (!h3::CancelRunOrders(walk.bot, walk.walkSeq))
+            ReleaseItemWalk(walk);
+    found->second.portalWalks.clear();
+}
+
+OrderAnswer UsePortal(RunRec& rec, Player* lead, std::vector<Player*> const& bots, bool gather)
+{
+    ai::PlanStep const* step = DungeonRun::Current(rec.run);
+    if (!step || step->kind != ai::PlanStepKind::Portal || !lead || rec.leader != lead->GetGUID() ||
+        !lead->GetGroup() || bots.empty() || bots.size() + rec.run.portalPlayers.size() != lead->GetGroup()->GetMembersCount())
+        return Refuse("unavailable", "The whole bot party must gather at the current portal.");
+    if (step->flags & ai::kPlanFlagLandingOnly)
+        return Refuse("unsupported", "A manual landing checkpoint cannot issue portal orders.");
+    if (step->flags & ai::kPlanFlagPartyBring)
+    {
+        if (gather || !rec.run.portalPlayers.empty() || bots.size() != lead->GetGroup()->GetMembersCount())
+            return Refuse("unsupported", "Only the complete bot party may cross to the cave.");
+        return BringToCave(rec, lead, bots, *step);
+    }
+    // A binding player or guest crosses manually. Prove the same humans
+    // still occupy the remaining slots, never submit a click on their behalf.
+    std::vector<std::uint64_t> players;
+    auto const* stand = rec.run.step ? &rec.run.plan->steps[rec.run.step - 1] : nullptr;
+    for (auto const& slot : lead->GetGroup()->GetMemberSlots())
+    {
+        if (BotMgr::Instance().IsBot(slot.guid))
+            continue;
+        Player* human = ObjectAccessor::FindPlayer(slot.guid);
+        if (!human || !human->IsInWorld() || human->FindMap() != lead->FindMap() || !human->IsAlive() ||
+            human->IsBeingTeleported() || human->IsInCombat() || !stand ||
+            (human->GetExactDist(stand->x, stand->y, stand->z) > 8.0f &&
+             human->GetExactDist(step->x, step->y, step->z) > step->radius))
+            return Refuse("unavailable", "Gather each player at the portal or destination.");
+        players.push_back(GuidKeyCompat(slot.guid));
+    }
+    std::sort(players.begin(), players.end());
+    if (players != rec.run.portalPlayers)
+        return Refuse("unavailable", "The players changed before the portal order.");
+    GameObject* portal = lead->FindNearestGameObject(step->entry, 15.0f);
+    if (!portal || !portal->isSpawned() || portal->GetGoType() != GAMEOBJECT_TYPE_SPELLCASTER)
+        return Refuse("invalid-target", "No matching spell portal is in reach.");
+    ObjectGuid const guid = portal->GetGUID();
+    RunTasks const& rt = Table()[rec.leader];
+    if (!rt.byBot.empty() || rt.ritual.active)
+        return Refuse("busy", "An earlier task is still running.");
+    for (Player* bot : bots)
+        if (!RitualOwns(rec, bot, lead) || bot->IsInCombat() || !bot->GetSession() ||
+            (!gather && (bot->GetGameObjectIfCanInteractWith(guid) != portal || !JudgeLock(GoLockFacts(bot, portal)).ok)))
+            return Refuse("unavailable", "Every bound bot must be out of combat and able to click the portal.");
+    if (gather)
+    {
+        if (!stand || (stand->kind != ai::PlanStepKind::Rest && stand->kind != ai::PlanStepKind::Move) ||
+            portal->GetExactDist(stand->x, stand->y, stand->z) > 15.0f)
+            return Refuse("invalid-target", "No portal departure stand.");
+        for (Player* bot : bots)
+            if (bot->GetExactDist(stand->x, stand->y, stand->z) > 40.0f)
+                return Refuse("unavailable", "Gather on the departure floor first.");
+        ReleasePortalWalks(rec.leader);
+        auto& queued = Table()[rec.leader].portalWalks;
+        queued.reserve(bots.size());
+        for (Player* bot : bots)
+        {
+            if (bot->GetGameObjectIfCanInteractWith(guid) == portal)
+                continue;
+            Task walk;
+            walk.bot = bot->GetGUID();
+            walk.useAtPoint = true;
+            walk.walkX = stand->x;
+            walk.walkY = stand->y;
+            walk.walkZ = stand->z;
+            std::string code, detail;
+            if (!OrderWalk(Table()[rec.leader], walk, bot, portal, code, detail, 0, false))
+            {
+                // OrderWalk enqueues immediately. Undo this gather before the next engine tick.
+                ReleasePortalWalks(rec.leader);
+                return Refuse(code.c_str(), detail);
+            }
+            queued.push_back(std::move(walk));
+        }
+        return Accepted("party", uint32(queued.size()));
+    }
+    auto identify = [](Player* bot) { return GuidKeyCompat(bot->GetGUID()); };
+    auto click = [&](Player* bot)
+    {
+        GameObject* object = bot->GetGameObjectIfCanInteractWith(guid);
+        if (!(object == portal && object->isSpawned() && RitualOwns(rec, bot, lead) &&
+                !bot->IsInCombat() && bot->GetSession() && JudgeLock(GoLockFacts(bot, object)).ok && SendGameObjectUse(bot, object)))
+            return false;
+        // The portal's gossip near-teleports the clicker only, and the click itself starts it (IsBeingTeleported). A controlled
+        // pet is then handed over as a summon hands it over (TbH4's movePet): cached here, and the client's landing ack loads it
+        // beside its bot. The floors are 166 yd apart, so a pet left behind would stay downstairs. A click that started no
+        // transfer leaves the pet where it stands, so there is nothing to restore on a refusal.
+        if (bot->IsBeingTeleported())
+        {
+            Pet* const pet = bot->GetPet();
+            if (ai::SummonTeleportMovesPet(pet != nullptr, pet && pet->IsAlive(), bot->GetTemporaryUnsummonedPetNumber() == 0,
+                    !bot->IsPetNeedBeTemporaryUnsummoned()))
+                bot->UnsummonPetTemporaryIfAny();
+        }
+        return true;
+    };
+    // Once even one click went out, the crossing needs landing proof for
+    // the entire original roster. Only a zero-click failure is a refusal.
+    uint32 const sent = rec.run.portalRow == rec.run.step
+        ? ClickPortalParty(rec.run.portalMembers, bots, identify, click) : 0;
+    if (!sent)
+        return Refuse("unavailable", "The party changed or a member could not use the portal.");
+    return Accepted("party", sent);
 }
 
 OrderAnswer Begin(RunRec& rec, Player* lead, std::vector<Player*> const& bots, TaskOrder const& order, uint32 nowMs)
@@ -1338,6 +2167,66 @@ OrderAnswer SetLootMethod(RunRec& /*rec*/, Player* lead, std::vector<Player*> co
     return SetLootMethodForParty(lead, nullptr, bots, order);
 }
 
+bool RestoreLootMethod(RunRec& rec, uint32 nowMs)
+{
+    if (!rec.run.lootFfaLive || rec.run.lootRestore <= 0)
+        return false;
+    auto clearSaved = [&rec]()
+    {
+        rec.run.lootFfaLive = false;
+        rec.run.lootFfa = DungeonRun::LootFfa::Idle;
+        rec.run.lootRestore = -1;
+        rec.run.lootRestoreThreshold = 0;
+        rec.run.lootRestoreGroup = 0;
+        rec.run.lootRestoreTries = 0;
+        rec.lootRestoreRefusedLogMs = 0;
+    };
+    std::string const text = DungeonRun::LootRestoreOrder(rec.run);
+    od::Parsed parsed;
+    std::string code, message;
+    if (!od::ParseOrder(text, parsed, code, message) || parsed.verb != od::Verb::LootMethod)
+        return false;
+    Player* leader = ObjectAccessor::FindPlayer(rec.leader);
+    if (leader && !leader->IsInWorld())
+        leader = nullptr;
+    Player* commander = rec.commander.IsEmpty() ? nullptr : ObjectAccessor::FindPlayer(rec.commander);
+    if (commander && !commander->IsInWorld())
+        commander = nullptr;
+    Player* holder = leader ? leader : commander;
+    Group* group = holder ? holder->GetGroup() : nullptr;
+    LootRestoreCheck const check = JudgeLootRestore(rec.run.lootRestoreGroup,
+        group ? GuidKeyCompat(group->GetGUID()) : 0u,
+        group ? int(group->GetLootMethod()) : -1);
+    if (check == LootRestoreCheck::WaitNoGroup)
+        return false;
+    if (check == LootRestoreCheck::ClearDrop)
+    {
+        // Different group (never overwrite another party's settings) or method changed since the detour: drop saved state.
+        clearSaved();
+        return false;
+    }
+    std::vector<Player*> bots;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        if (Player* member = ObjectAccessor::FindPlayer(slot.guid))
+            if (member->IsInWorld())
+                bots.push_back(member);
+    OrderAnswer const answer = SetLootMethodForParty(leader ? leader : commander, commander, bots, parsed.task);
+    if (!answer.accepted)
+    {
+        uint32 const clock = nowMs ? nowMs : 1;
+        if (LootRestoreLogDue(clock, rec.lootRestoreRefusedLogMs))
+        {
+            rec.lootRestoreRefusedLogMs = clock;
+            sLog.outString("TortoiseBots run: loot method restore \"%s\" for %s refused: %s", text.c_str(),
+                rec.leaderName.c_str(), answer.text.c_str());
+        }
+        return false;
+    }
+    sLog.outString("TortoiseBots run: loot method of %s restored (%s)", rec.leaderName.c_str(), text.c_str());
+    clearSaved();
+    return true;
+}
+
 // ======================================================================================================================================================
 // the clock
 // ======================================================================================================================================================
@@ -1391,6 +2280,7 @@ bool TakeQueuedOrders(ObjectGuid leader)
 
 void Cancel(ObjectGuid leader)
 {
+    ReleasePortalWalks(leader);
     auto found = Table().find(leader);
     if (found == Table().end())
         return;
@@ -1401,11 +2291,62 @@ void Cancel(ObjectGuid leader)
     }
     for (auto const& entry : found->second.byBot)
     {
+        ReleaseItemWalk(entry.second);
+        ReleaseOpenWalk(leader, entry.second);
         RC::LootOrders().Forget(GuidKeyCompat(entry.first));
         ++TotalsRw().cancelled;
     }
     found->second.byBot.clear();
     found->second.state = TaskState();
+}
+
+bool CancelMatching(ObjectGuid leader, std::string const& botName, std::string const& sourceOrder)
+{
+    auto found = Table().find(leader);
+    if (found == Table().end())
+        return false;
+    RunTasks& rt = found->second;
+    for (auto it = rt.byBot.begin(); it != rt.byBot.end(); ++it)
+    {
+        Task const& task = it->second;
+        if (!MatchesTaskCancel(task.botName, task.order, botName, sourceOrder))
+            continue;
+        RC::LootOrders().Forget(GuidKeyCompat(task.bot));
+        Player* bot = ObjectAccessor::FindPlayer(task.bot);
+        if (task.rec.lootLike && bot && bot->IsInWorld() && bot->GetLootByWorldObjectGUID(task.target))
+            LootReleaseCompat(bot, task.target);
+        if (task.walkSeq != 0 && h3::LastOrder(task.bot).seq == task.walkSeq)
+        {
+            if (bot)
+            {
+                h3::ReleasePlaceStay(bot, task.walkSeq, task.walkX, task.walkY, task.walkZ, task.walkMap);
+                if (PlayerbotAI* ai = AiOf(bot))
+                {
+                    ai->DropQueuedMovementOrders();
+                    if (!ai->IsJumping())
+                        ai->StopMoving();
+                }
+            }
+            h3::CancelRunOrders(task.bot);
+        }
+        if (rt.state.carrier == task.bot && rt.state.order == task.order)
+            rt.state = TaskState();
+        BotTaskState& bts = rt.lastByBot[task.bot];
+        bts.bot = task.bot;
+        bts.botName = task.botName;
+        bts.busy = false;
+        bts.reply = 2;
+        bts.verb = VerbName(task.verb);
+        bts.entry = task.entry;
+        bts.text = "cancelled: retired by policy";
+        ++TotalsRw().cancelled;
+        if (RunRec* rec = Find(leader))
+            NoteTaskEvent(*rec, GameTime::GetGameTimeMS(), task.rec.lootLike ? "loot" : VerbName(task.verb),
+                int32(task.entry), "cancelled: retired by policy");
+        rt.byBot.erase(it);
+        return true;
+    }
+    return false;
 }
 
 void Forget(ObjectGuid leader)
@@ -1455,6 +2396,18 @@ bool Busy(ObjectGuid leader, ObjectGuid bot)
         for (auto const& member : found->second.ritual.members)
             if (member.guid == bot) return true;
     return found->second.byBot.count(bot) != 0;
+}
+
+ObjectGuid OpenGateTarget(Player* bot)
+{
+    if (!bot)
+        return ObjectGuid::Empty;
+    ObjectGuid const self = bot->GetGUID();
+    for (auto const& owner : Table())
+        for (auto const& entry : owner.second.byBot)
+            if (entry.first == self && entry.second.verb == Verb::Open && !entry.second.target.IsEmpty())
+                return entry.second.target;
+    return ObjectGuid::Empty;
 }
 
 Totals const& TotalsSinceBoot()

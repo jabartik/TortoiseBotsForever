@@ -6,10 +6,11 @@
 //
 // Light on purpose (no policy header, no core header beyond Define/ObjectGuid): C6's tick includes it. Compiled with TORTOISEBOTS_SLICE1 only.
 //
-// Threading: world thread only (the run tick in OnBeforeMapsUpdate, World.cpp:2490, while every map is idle). No Player, Unit or Map pointer is kept
+// Threading: world thread only (the run tick in OnBeforeMapsUpdate, World.cpp:2586, while every map is idle). No Player, Unit or Map pointer is kept
 // between calls: a run's state here is guid handles, a path-probe cache and counters.
 #pragma once
 
+#include "TbItemPointProof.h"
 #include "Define.h"
 #include "ObjectGuid.h"
 
@@ -17,16 +18,32 @@
 #include <vector>
 
 class Player;
+class Unit;
+namespace G3D { class Vector3; }
+
+class Map;
+
+namespace ai
+{
+struct ApproachPoint;
+struct DungeonPlan;
+}
 
 namespace TortoiseBots
 {
 namespace DungeonRun
 {
 struct Facts;
+struct StandPackReach;
 }
 namespace run
 {
+namespace guide
+{
+struct Unit;
+}
 struct RunRec;
+ItemPointProof ReadItemPointProof(Player* lead, RunRec const& rec);
 
 // What one read cost and what it could not read. Filled when the caller passes one.
 struct FactsReport
@@ -49,11 +66,39 @@ struct FactsReport
 // Reads the facts of `rec`'s run into `out` (reset first). `nowMs` is the run tick's clock (GameTime::GetGameTimeMS). Returns false when the leader is
 // not a player in the world: `out` is then `Facts()` with leadAlive=false and the caller pauses the run (spec: "Lead off map").
 bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& out, FactsReport* report = nullptr);
+void ReadBodyRetryRoute(RunRec& rec, Player* lead, DungeonRun::Facts& f, std::uint32_t dt);
+
+// The live, not evading hostile packs around the run's leg door (Facts::doorReach/doorReachRead), read from the lead
+// within kRescueScanYd of the door when the door is found closed near it. Maps to run handles (HandleFor).
+void ReadDoorPackFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs);
+bool DoorApproachPacksClear(Player* lead, std::vector<ai::ApproachPoint> const& path);
+void ReadGateWaitFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs);
+
+// The lead bot's live floor read for the paused off-floor check: its z, the floor under it, the off-floor judgement and
+// whether the floor could be read. `inWorld` false when the lead is not a player in the world (nothing to judge).
+struct LeadFloorNow
+{
+    bool inWorld = false;
+    bool alive = false;
+    float z = 0.0f;
+    float floorZ = 0.0f;
+    bool offFloor = false;
+    bool floorUnread = true;
+};
+LeadFloorNow ReadLeadFloorNow(Player* lead);
 
 // Guid handles (P keys units by uint64, an ObjectGuid has 128 bits). `HandleFor` issues or finds the handle of a guid; `ResolveHandle` turns a handle
 // the facts carried back into the guid (false: unknown or dropped). Both are per run (the leader's guid).
 uint64 HandleFor(ObjectGuid leader, ObjectGuid guid, uint32 nowMs);
 bool ResolveHandle(ObjectGuid leader, uint64 handle, ObjectGuid& out);
+uint64 FindHandle(ObjectGuid leader, ObjectGuid guid);
+
+// The current row's own units (Run::stepOwnFought, the units its fight took, and Run::joinerPack, the pack its pull took) as
+// full guids for the map threads' chase veto (RunRec::chaseRowOwn): both records keep the read's handles, which a map thread
+// cannot resolve. Recorded handles only, every one of them: no unit state read and no lookup budget decides what the row's
+// own is. Written on the world thread by the facts read and again by C6's tick after the policy updated the records (the units
+// a fight or a pull takes during the tick); read by the map threads while every map is idle.
+void PublishChaseRowOwn(RunRec& rec);
 
 // Drops a run's reader state (handle table, probe cache). C6 calls it when the run is removed.
 void ForgetRun(ObjectGuid leader);
@@ -74,12 +119,16 @@ struct FactsTotals
 };
 FactsTotals const& Totals();
 
+// The player-tank guide's read of one pack or boss step of `plan` (TbRunGuideUnitPure.h): one entry per unit row that
+// resolves to a spawn.
+std::vector<guide::Unit> ReadGuideUnits(Map* map, std::string const& plan, std::uint8_t leg, std::uint16_t seq);
+
 // A member's run-tank read. `PlayerbotAI::IsTank` answers from the forced role bit first, so a bit left on a class whose kit cannot tank
 // (a restoration shaman: slice/SliceHybridPolicy.h) must not make it a tank: every run and party read of a member's tank-ness uses this.
 bool IsTankMember(Player* bot);
 
 // One live creature around a runner (the flee chase's read): its guid key, entry, position and the aggro reach it holds
-// the runner within (Creature::GetAttackDistance).
+// the runner within (Creature::GetAttackDistance with the core's CanStartAttack reach: ai::AggroWakeRangeYd).
 struct RunnerPackFact
 {
     uint64 guid = 0;
@@ -87,17 +136,31 @@ struct RunnerPackFact
     float x = 0.0f, y = 0.0f, z = 0.0f;
     float reachYd = 0.0f;
     bool inert = false; // already in combat or with a victim, passive, or not attackable: no idle pack (#954)
+    bool evading = false; // running home: no aggro on the way
 };
 
 // The living, hostile creatures within DungeonRun::kFleeScanYd of a point, the runner (`skip`, itself) left out (the
 // same read the run's flee scan uses). False when the map is gone, a grid around the point is not loaded, or the list
 // was cut: no read, never a guess.
+// The execution-time vetting of a wait's walker pull (`pullback <guid> stand`, TbOrders.cpp): the queued order's exact walker is still the one
+// the policy approved (WaitWalkerToPull): alive, hostile, not in combat, not evading or fleeing, in the lead bot's sight, past the opener's
+// dead zone and inside its shot, within the walker pull's reach, with its neighbor scan read (loaded grids) and no other living hostile beside
+// it. False: the order is dropped (`fail:invalid-target`), never fired at another target.
+bool WaitWalkerStillVetted(Player* lead, Unit* walker);
+
 bool ReadRunnerPacks(Player* lead, ObjectGuid skip, float x, float y, float z, std::vector<RunnerPackFact>& out);
+std::string ReviveWalkWhy(Player* walker, const std::vector<G3D::Vector3>& path);
+
+// TortoiseBots.Run.BodyPullFloorFilter: whether a live unit at (x,y,z) is reached from a body pull's scanned step-off
+// point (scanX/Y/Z): a direct sight line from the point, or a navmesh route from the lead bot to it. The facts read and
+// the executor's outbound route check (TbRunOrders.cpp DoWalk) ask this one rule.
+bool BodyPullPackReachable(Player* lead, float scanX, float scanY, float scanZ, float x, float y, float z);
 
 // The nearest living, not evading, hostile creature within DungeonRun::kRescueScanYd of a point and able to hold it
 // (the hold's storey rule: another floor's unit only while it is inside its 2D reach), with the aggro reach it holds
 // the point within: one line of the wipe-return refusal note (TbRun.cpp). False when there is none, or when the point
-// was not read (`read` says which).
+// was not read (`read` says which). `loneTrashGate` drops a lone unlisted non-elite unit, as the resume gate's own read
+// does (ReadRescueFacts); the note leaves it off, because a wipe-return landing counts every aggressive unit.
 struct PointHostileFact
 {
     uint32 entry = 0;
@@ -107,6 +170,7 @@ struct PointHostileFact
     float distanceYd = 0.0f;
     float reachYd = 0.0f;
 };
-bool NearestPointHostile(Player* lead, float x, float y, float z, PointHostileFact& out, bool* read = nullptr);
+bool NearestPointHostile(Player* lead, float x, float y, float z, PointHostileFact& out, bool* read = nullptr,
+    ai::DungeonPlan const* plan = nullptr, bool loneTrashGate = false, std::uint32_t extraLevel = 0);
 }
 }

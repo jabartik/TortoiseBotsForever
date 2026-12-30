@@ -4,12 +4,14 @@
 // Unit-tested by forever/tools/test_hire_raid.cpp.
 #pragma once
 
+#include "host/TbAddonPure.h"
 #include "host/hire/TbHireProvisionPure.h"
 #include "runtime/HireRaidPolicy.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace TortoiseBots
@@ -86,6 +88,122 @@ struct RaidPlan
     bool capped = false;
     bool convertParty = false;
 };
+
+inline std::string RaidField(std::string_view value)
+{
+    return value.empty() ? std::string() : addon::pure::Safe(value);
+}
+
+inline constexpr char kRaidDefault20[] = "2t 4h 13d";
+inline constexpr char kRaidDefault40[] = "3t 10h 26d";
+
+inline std::string RaidDefaultComposition(std::vector<HireRaidPreset> const& presets, std::string_view name)
+{
+    for (HireRaidPreset const& preset : presets)
+    {
+        if (preset.name != name)
+            continue;
+        HireRaidRequest request;
+        std::string error;
+        if (!ParseHireRaidSpec(preset.tokens, request, error))
+            return {};
+        std::string composition;
+        for (HireRaidEntry const& entry : request.entries)
+        {
+            if (!composition.empty())
+                composition += ' ';
+            composition += std::to_string(entry.count);
+            if (!entry.classId)
+            {
+                composition += HireRaidRoleName(entry.role)[0];
+                continue;
+            }
+            composition += std::string(" ") + HireRaidClassName(entry.classId);
+            if (entry.role || !entry.choices.empty())
+            {
+                composition += ':';
+                if (entry.role)
+                    composition += HireRaidRoleName(entry.role);
+                for (std::string const& choice : entry.choices)
+                    composition += ":" + choice;
+            }
+        }
+        return composition;
+    }
+    return {};
+}
+
+inline std::string HireInfoLine(uint32_t maxCompanions, bool free, bool feesEnabled, uint8_t highestTier,
+    bool raidsEnabled, std::string_view default20, std::string_view default40, std::string_view spread)
+{
+    std::string const prefix = "TBM:HIRE_INFO|" + std::to_string(maxCompanions) + "|" + std::to_string(free) +
+        "|" + std::to_string(feesEnabled) + "|" + std::to_string(std::min(highestTier, kTierMax)) +
+        "|" + std::to_string(raidsEnabled) + "|";
+    std::string line = prefix + RaidField(default20.empty() ? kRaidDefault20 : default20) + "|" +
+        RaidField(default40.empty() ? kRaidDefault40 : default40) + "|";
+    if (line.size() > addon::pure::kMaxLineBytes)
+        return prefix + kRaidDefault20 + "|" + kRaidDefault40 + "|";
+    if (spread.size() <= addon::pure::kMaxLineBytes - line.size())
+        line += RaidField(spread);
+    return line;
+}
+
+inline std::string RaidQuoteLine(uint32_t planned, uint64_t fee, bool free, std::string_view reason)
+{
+    return "TBM:HIRE_RAID_QUOTE|" + std::to_string(planned) + "|" + std::to_string(fee) + "|" +
+        std::to_string(free) + "|" + RaidField(reason);
+}
+
+inline std::string RaidStepLine(size_t n, uint32_t planned, uint8_t classId, uint8_t role, std::string_view spec,
+    bool ok, std::string_view reason)
+{
+    return "TBM:HIRE_RAID_STEP|" + std::to_string(n) + "|" + std::to_string(planned) + "|" +
+        HireRaidClassName(classId) + "|" + HireRaidRoleName(role) + "|" + RaidField(spec) +
+        (ok ? "|ok|" : "|err|") + RaidField(reason);
+}
+
+inline bool ApplyRaidSlotChoices(HireRaidEntry const& entry, HireRaidSlot& slot, std::string& error)
+{
+    int tab = -1;
+    std::string spec;
+    for (size_t index = 0; index < entry.choices.size(); ++index)
+    {
+        std::string const& word = entry.choices[index];
+        if (word.empty() || word == "auto" || word == "any" || word == "none")
+            continue;
+        int parsed = -1;
+        bool const isSpec = slice::spec::ParseSpecArg(slot.classId, word, parsed) && parsed >= 0;
+        if (uint8_t const race = ParseRaceWord(word); race && !slot.race && (index != 0 || !isSpec))
+        {
+            slot.race = race;
+            continue;
+        }
+        if (auto const gender = ParseGenderWord(word); gender && !slot.gender)
+        {
+            slot.gender = gender;
+            continue;
+        }
+        if (tab < 0 && isSpec)
+        {
+            tab = parsed;
+            spec = word;
+            continue;
+        }
+        error = "Cannot use '" + word + "' in that raid entry.";
+        return false;
+    }
+    if (tab < 0)
+        return true;
+    if (!slot.role)
+        slot.role = RoleForSpecTab(slot.classId, tab, spec);
+    if (!SpecWordFitsRole(slot.classId, tab, spec, slot.role))
+    {
+        error = "'" + spec + "' does not fit the " + HireRaidRoleName(slot.role) + " role.";
+        return false;
+    }
+    slot.specIndex = HireSpecIndexForTab(slot.classId, tab, slot.role);
+    return true;
+}
 
 inline std::string RaidMoneyText(uint64_t copper)
 {
@@ -200,7 +318,9 @@ inline RaidPlan PlanHireRaid(RaidPlanInput const& in)
     uint32_t const room = std::min(in.maxCompanions - in.owned, freeSeats);
     std::string error;
     uint32_t requested = 0;
-    if (!BuildHireRaidRoster(in.request, in.spread, in.availableClassMask, in.rules, room, plan.roster,
+    HireRaidClassRules rules = in.rules;
+    rules.applyChoices = &ApplyRaidSlotChoices;
+    if (!BuildHireRaidRoster(in.request, in.spread, in.availableClassMask, rules, room, plan.roster,
             requested, error, kHireRaidMaxCompanions))
         return refuse(RaidVerdict::BadChoice, "bad-choice", error);
     plan.planned = static_cast<uint32_t>(plan.roster.size());
@@ -255,6 +375,48 @@ inline RaidPlan PlanHireRaid(RaidPlanInput const& in)
             ++plan.dps;
     }
     return plan;
+}
+
+// The running totals of one accepted raid job. A hirer's next job can start while the previous one's hires are still
+// mustering, so a late refusal is matched to its job by `batch`, never by the hirer.
+struct RaidTally
+{
+    uint32_t batch = 0;
+    uint32_t hired = 0;
+    uint32_t tanks = 0;
+    uint32_t healers = 0;
+    uint32_t dps = 0;
+    uint64_t fee = 0;
+    std::string stopWhy;   // set here: the job's next step reports it and ends the job
+};
+
+inline std::string RaidResultLine(RaidTally const& tally, uint32_t planned, uint8_t tier, std::string_view stopped)
+{
+    char const* status = stopped.empty() && tally.hired == planned ? "ok" : "partial";
+    uint64_t const fee = std::min<uint64_t>(tally.fee, UINT32_MAX);
+    return "TBM:HIRE_RAID|" + std::string(status) + "|" + std::to_string(tally.hired) + "|" + std::to_string(planned) +
+        "|" + std::to_string(tally.tanks) + "|" + std::to_string(tally.healers) + "|" + std::to_string(tally.dps) +
+        "|" + std::to_string(tier) + "|" + std::to_string(fee) + "|" + RaidField(stopped);
+}
+
+// Stops the job of this batch and takes back its queued hires that will not be made or charged. False when no job
+// carries the batch any more (it has reported); nothing else is touched.
+template <class Jobs>
+inline bool StopRaidBatchIn(Jobs& jobs, uint32_t batch, std::string const& why, uint32_t tanks, uint32_t healers,
+    uint32_t dps, uint64_t fee)
+{
+    for (RaidTally& job : jobs)
+        if (job.batch == batch && job.stopWhy.empty())
+        {
+            job.hired -= std::min(job.hired, tanks + healers + dps);
+            job.tanks -= std::min(job.tanks, tanks);
+            job.healers -= std::min(job.healers, healers);
+            job.dps -= std::min(job.dps, dps);
+            job.fee -= std::min(job.fee, fee);
+            job.stopWhy = why;
+            return true;
+        }
+    return false;
 }
 
 } // namespace hire

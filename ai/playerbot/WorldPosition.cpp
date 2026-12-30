@@ -1,6 +1,7 @@
 #include "host/TbCoreGlue.h"
 #include "host/TbPerfGuard.h"
 #include "host/travel/TbTravelNodeCore.h"
+#include "host/travel/TbAsyncTravelPath.h"
 #include "WorldPosition.h"
 #include "GuidPosition.h"
 #include "playerbot/PlayerbotAI.h"
@@ -8,8 +9,10 @@
 #include "TravelNode.h"
 #include "playerbot/MagmaHazardPolicy.h"
 #include "playerbot/SwimPathPolicy.h"
+#include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/policy/travel/TownGuardNamePolicy.h"
 #include "playerbot/policy/travel/TravelGraphGenPolicy.h"
+#include "playerbot/policy/travel/TravelRoutePolicy.h"
 
 #include "Map.h"
 
@@ -17,6 +20,7 @@
 #include "CellImpl.h"
 #include "ObjectAccessor.h"
 #include "playerbot/policy/death/SafeRevivePolicy.h"
+#include "playerbot/PullAggroEstimatePolicy.h"
 #include "Transport.h"
 
 #include "MMapManager.h"
@@ -30,6 +34,7 @@
 #include "VMapManager.h"
 
 #include <numeric>
+#include <optional>
 #include <iomanip>
 #include <cstring>
 #include <mutex>
@@ -145,6 +150,10 @@ namespace
                 return false;
         }
 
+        auto* const scope = tbhost::travel::GenTileScope::Active();
+        if (scope && !scope->HoldTerrain(mapId))
+            return false;
+
         MMAP::LoadResult const result = MMAP::MMapManager::instance()->loadMap(sWorld->GetDataPath(), mapId, instanceId, x, y);
         if (result == MMAP::LoadResult::Success || result == MMAP::LoadResult::AlreadyLoaded)
         {
@@ -225,7 +234,7 @@ namespace
     // off keeps today's routes.
     void LowerSwimRouteFor(Unit const* bot, std::vector<WorldPosition>& path)
     {
-        if (!sPlayerbotAIConfig.dungeonRunSwim || !bot || dynamic_cast<Transport*>(bot->GetTransport()) || path.empty())
+        if (!bot || !ai::DungeonRunSwimOn(bot->GetMapId()) || dynamic_cast<Transport*>(bot->GetTransport()) || path.empty())
             return;
         Map* const map = bot->FindMap();
         TerrainInfo const* const terrain = map ? map->GetTerrain() : nullptr;
@@ -258,6 +267,8 @@ TerrainInfo const* WorldPosition::TerrainOf(Map const* map, uint32 mapId)
 {
     if (map)
         return map->GetTerrain();
+    if (!sMapStore.LookupEntry(mapId))
+        return nullptr;
     static std::mutex lock;
     static std::unordered_map<uint32, std::shared_ptr<TerrainInfo>> kept;
     std::lock_guard<std::mutex> guard(lock);
@@ -269,23 +280,36 @@ TerrainInfo const* WorldPosition::TerrainOf(Map const* map, uint32 mapId)
 
 bool WorldPosition::TerrainInWater(TerrainInfo const* terrain, float x, float y, float z)
 {
+    if (!terrain)
+        return false;
     return const_cast<TerrainInfo*>(terrain)->IsInWater(PhasingHandler::GetEmptyPhaseShift(), terrain->GetId(), x, y, z);
 }
 
 bool WorldPosition::TerrainUnderWater(TerrainInfo const* terrain, float x, float y, float z)
 {
+    if (!terrain)
+        return false;
     return const_cast<TerrainInfo*>(terrain)->IsUnderWater(PhasingHandler::GetEmptyPhaseShift(), terrain->GetId(), x, y, z);
 }
 
 float WorldPosition::TerrainWaterOrGroundLevel(TerrainInfo const* terrain, float x, float y, float z, float* ground)
 {
-    return const_cast<TerrainInfo*>(terrain)->GetWaterOrGroundLevel(PhasingHandler::GetEmptyPhaseShift(), terrain->GetId(), x, y, z, ground);
+    if (!terrain)
+    {
+        if (ground)
+            *ground = INVALID_HEIGHT;
+        return -200000.0f;
+    }
+    return const_cast<TerrainInfo*>(terrain)->GetWaterOrGroundLevel(
+        PhasingHandler::GetEmptyPhaseShift(), terrain->GetId(), x, y, z, ground);
 }
 
 // The bot asks from z + 2 and, when the vmap answers no floor, once more with the infinite range: a bot standing on a
 // floor under the terrain surface (a mine mouth, a building) would otherwise read "no height".
 float WorldPosition::TerrainHeight(Map* map, float x, float y, float z, float maxSearchDist)
 {
+    if (!map)
+        return INVALID_HEIGHT;
     PhaseShift const& phaseShift = PhasingHandler::GetEmptyPhaseShift();
     float height = map->GetHeight(phaseShift, x, y, z + 2.0f, true, maxSearchDist);
     if (height <= INVALID_HEIGHT)
@@ -293,14 +317,35 @@ float WorldPosition::TerrainHeight(Map* map, float x, float y, float z, float ma
     return height;
 }
 
+float WorldPosition::BoundedTerrainHeight(Map* map, float x, float y, float z, float maxSearchDist)
+{
+    PhaseShift const& phaseShift = PhasingHandler::GetEmptyPhaseShift();
+    return map->GetHeight(phaseShift, x, y, z + 2.0f, true, maxSearchDist);
+}
+
+bool WorldPosition::ResolveSameLevelFloorHeight(Map* map, float x, float y, float refZ, float& outZ, float maxStepYd)
+{
+    if (!map || !MaNGOS::IsValidMapCoord(x, y, refZ))
+        return false;
+    PhaseShift const& phaseShift = PhasingHandler::GetEmptyPhaseShift();
+    return ai::ResolveFloorHeightAtLevel(refZ, x, y, outZ,
+        [map, &phaseShift](float qx, float qy, float startZ, float maxDist)
+        {
+            return map->GetHeight(phaseShift, qx, qy, startZ, true, maxDist);
+        },
+        ai::kFloorSearchHeadroomYd, maxStepYd);
+}
+
 bool WorldPosition::MapLineOfSight(Map const* map, float x1, float y1, float z1, float x2, float y2, float z2)
 {
-    return map->isInLineOfSight(PhasingHandler::GetEmptyPhaseShift(), x1, y1, z1, x2, y2, z2,
+    return map && map->isInLineOfSight(PhasingHandler::GetEmptyPhaseShift(), x1, y1, z1, x2, y2, z2,
         LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
 }
 
 bool WorldPosition::MapLineOfSightHit(Map* map, float x1, float y1, float z1, float& x2, float& y2, float& z2)
 {
+    if (!map)
+        return false;
     float hitX = x2, hitY = y2, hitZ = z2;
     bool const hit = map->getObjectHitPos(PhasingHandler::GetEmptyPhaseShift(), x1, y1, z1, x2, y2, z2, hitX, hitY, hitZ, 0.0f);
     if (hit)
@@ -1563,7 +1608,10 @@ bool WorldPosition::loadMapAndVMap(uint32 mapId, uint32 instanceId, int x, int y
         hasMmap = isMmapLoaded(mapId, instanceId, x, y);
 
     if (hasMmap)
+    {
+        tbhost::travel::GenTileTouched(mapId, x, y);
         return true;
+    }
 
     if (sTravelMgr.IsBadMmap(mapId, x, y))
         return false;
@@ -1707,7 +1755,28 @@ void WorldPosition::ExcludeSteepSlopes(PathGenerator&) { }
      return ai::PermissivePathWalkable(line);
  }
 
+bool WorldPosition::CanSearchPathTo(const WorldPosition& end) const
+{
+    return CanSearchTravelPath(GetMapId() == end.GetMapId(), sqDistance(end));
+}
+
 std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath) const
+{
+    if (!startPos.CanSearchPathTo(*this))
+    {
+        LastPathStepType() = 0;
+        return {};
+    }
+
+    // On a travel path worker each search is a checkpoint: it may wait for the next slice before and after it, and only the
+    // search itself runs next to other workers' searches (host/travel/TbAsyncTravelPath.h).
+    tbhost::travel::asyncpath::StepBegin();
+    std::vector<WorldPosition> path = PathStepFrom(startPos, pathfinder, bot, forceNormalPath);
+    tbhost::travel::asyncpath::StepEnd();
+    return path;
+}
+
+std::vector<WorldPosition> WorldPosition::PathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath) const
 {
     TortoiseBots::perfguard::ScopedStep perfWork("pathfind");
     std::hash<std::thread::id> hasher;
@@ -1718,9 +1787,9 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
         instanceId = hasher(std::this_thread::get_id());
     else
         instanceId = bot->GetInstanceId();
-    //Load mmaps and vmaps between the two points.
-
+    TortoiseBots::perfguard::PathSearchClock searchClock;
     loadMapAndVMaps(startPos, instanceId);
+    searchClock.TilesLoaded();
 
     Movement::PointsArray points;
     PathType type;
@@ -1736,8 +1805,17 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
 
     // One query: ForeverCore's PathGenerator has no steep-slope exclusion (ExcludeSteepSlopes is empty here), so the
     // strict-then-permissive retry the Turtle build runs would repeat the identical search and double every failed step.
-    pathfinder->CalculatePath(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), false);
-    points = pathfinder->GetPath();
+    {
+        // A worker's search shares the navmesh with the other workers' tile loads (the tiles above are loaded before
+        // this lock: a load waits for every reader to finish).
+        std::optional<MMAP::NavMeshReadLock> navLock;
+        if (tbhost::travel::asyncpath::OnWorkerThread())
+            navLock.emplace();
+        searchClock.QueryStarted();
+        pathfinder->CalculatePath(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), false);
+        points = pathfinder->GetPath();
+    }
+    searchClock.Done(*pathfinder, startPos.GetMapId());
 
     if (bot && dynamic_cast<Transport*>(bot->GetTransport()))
     {
@@ -1803,6 +1881,23 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
 {
     std::unique_ptr<PathGenerator> pathfinder = std::make_unique<PathGenerator>(bot);
     return getPathStepFrom(startPos, pathfinder, bot, forceNormalPath);
+}
+
+std::vector<WorldPosition> WorldPosition::GetRaisePathTo(WorldPosition const& end, Unit const* bot) const
+{
+    if (CanSearchPathTo(end))
+        return GetPathTo(end, bot);
+    if (!bot || !CanSearchRaisePath(GetMapId() == end.GetMapId(), sqDistance(end)))
+    {
+        LastPathStepType() = 0;
+        return { *this };
+    }
+    // One query, no chain: the core's path for a bot player holds far more points than such a way needs.
+    std::unique_ptr<PathGenerator> pathfinder = std::make_unique<PathGenerator>(bot);
+    std::vector<WorldPosition> path = end.PathStepFrom(*this, pathfinder, bot, false);
+    if (path.size() < 2)
+        return {};
+    return path;
 }
 
 bool WorldPosition::isPathTo(const std::vector<WorldPosition>& path, float const maxDistance, float const maxZDistance) const
@@ -1956,16 +2051,10 @@ std::vector<WorldPosition> WorldPosition::getPathFromPath(const std::vector<Worl
     return fullPath;
 }
 
-bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 instanceId)
+bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, dtNavMeshQuery const& query,
+    bool includeWater, uint16 includeFlagsOverride)
 {
     ASSERT(std::isfinite(x) && std::isfinite(y) && std::isfinite(z));
-
-    dtNavMeshQuery const* query = NavMeshQuery(getMapId(), instanceId);
-
-    // isMmapLoaded only tests that the mesh is loaded, not that a query object exists for the map: no query means no corrected point (R9: this was a
-    // MANGOS_ASSERT, which aborts the server on both cores when the query is missing).
-    if (!query || !query->getAttachedNavMesh())
-        return false;
 
     float curPoint[VERTEX_SIZE] = {y, z, x };
     float extend[VERTEX_SIZE] = { maxRange, maxHeight, maxRange };
@@ -1974,14 +2063,14 @@ bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 
     dtQueryFilter filter;
     dtPolyRef polyRef = INVALID_POLYREF;
 
-    uint16 includeFlags = NAV_GROUND;
-    // Walkable ground that is not steep, the same ground ExcludeSteepSlopes
-    // plans over: magma, slime and water were never walkable here either.
-    uint16 excludeFlags = NAV_MAGMA_SLIME | NAV_WATER | NAV_GROUND_STEEP;
+    // Walkable ground that is not steep, the same ground ExcludeSteepSlopes plans over: magma, slime and water were never
+    // walkable here either. A swimming path point is checked on the water polygons instead.
+    uint16 const includeFlags = includeFlagsOverride ? includeFlagsOverride : (includeWater ? NAV_WATER : NAV_GROUND);
+    uint16 const excludeFlags = NAV_MAGMA_SLIME | NAV_GROUND_STEEP | (includeWater ? 0 : NAV_WATER);
     filter.setIncludeFlags(includeFlags);
     filter.setExcludeFlags(excludeFlags);
 
-    dtStatus dtResult = query->findNearestPoly(curPoint, extend, &filter, &polyRef, newPoint);
+    dtStatus dtResult = query.findNearestPoly(curPoint, extend, &filter, &polyRef, newPoint);
 
     // Refuse before the copy: findNearestPoly leaves newPoint uninitialized when it fails or finds no polygon, and every caller
     // that kept the object on false must keep its own point, not garbage.
@@ -1993,6 +2082,14 @@ bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 
     x = newPoint[2];
 
     return true;
+}
+
+bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 instanceId,
+    bool includeWater, uint16 includeFlagsOverride)
+{
+    dtNavMeshQuery const* query = NavMeshQuery(getMapId(), instanceId);
+    return query && query->getAttachedNavMesh() &&
+        ClosestCorrectPoint(maxRange, maxHeight, *query, includeWater, includeFlagsOverride);
 }
 
 bool WorldPosition::GetReachableRandomPointOnGround(const Player* bot, const float radius, const bool randomRange)
@@ -2014,7 +2111,10 @@ bool WorldPosition::GetReachableRandomPointOnGround(const Player* bot, const flo
         WorldPosition candidate = start;
         candidate.x += cos(angle) * distance;
         candidate.y += sin(angle) * distance;
-        candidate.z = TerrainHeight(map, candidate.x, candidate.y, start.z, DEFAULT_HEIGHT_SEARCH);
+        float floorZ = 0.0f;
+        if (!ResolveSameLevelFloorHeight(map, candidate.x, candidate.y, start.z, floorZ))
+            continue;
+        candidate.z = floorZ;
 
         // The core has no navmesh random-point query. Height plus static VMap
         // line of sight is the strongest generic terrain contract available to
@@ -2072,6 +2172,17 @@ std::vector<WorldPosition> WorldPosition::ComputePathToRandomPoint(const Player*
     return path;
 }
 
+float WorldPosition::ReviveAggroRange(Unit const* unit, Player const* bot)
+{
+    // The extra space buys time when a creature moves toward a bot that just came back at half health.
+    float const melee = unit->GetMeleeRange(bot);
+    if (Creature const* creature = unit->ToCreature())
+        if (creature->HasReactState(REACT_AGGRESSIVE) && creature->IsHostileTo(bot))
+            return std::max(melee, ai::AggroWakeRangeYd(creature->GetAttackDistance(bot), creature->m_CombatDistance,
+                creature->GetCombatReach(), bot->GetCombatReach()) + TortoiseBots::kReviveAggroMarginYd);
+    return melee;
+}
+
 uint32 WorldPosition::getUnitsAggro(const std::list<ObjectGuid>& units, const Player* bot) const
 {
     uint32 count = 0;
@@ -2081,16 +2192,7 @@ uint32 WorldPosition::getUnitsAggro(const std::list<ObjectGuid>& units, const Pl
 
         if (!unit) continue;
 
-        // A hostile, aggressive creature pulls from its aggro radius, not from
-        // melee range: counting only melee range let a ghost revive inside the
-        // camp that killed it and die again within seconds.
-        // The core measures aggro edge to edge, so both bodies are added, plus the revive slack for a mob
-        // that wanders in while the fresh bot stands at half health (SafeRevivePolicy.h).
-        float attackDistance = unit->GetMeleeRange(bot);
-        if (Creature const* creature = unit->ToCreature())
-            if (creature->HasReactState(REACT_AGGRESSIVE) && creature->IsHostileTo(bot))
-                attackDistance = std::max(attackDistance, creature->GetAttackDistance(bot) + creature->GetCombatReach() +
-                    bot->GetCombatReach() + TortoiseBots::kReviveAggroMarginYd);
+        float const attackDistance = ReviveAggroRange(unit, bot);
         if (this->sqDistance(unit) > attackDistance * attackDistance)
             continue;
 
@@ -2102,9 +2204,12 @@ uint32 WorldPosition::getUnitsAggro(const std::list<ObjectGuid>& units, const Pl
 
 
 
-bool FindPointCreatureData::operator()(std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair)
+bool FindPointCreatureData::operator()(std::pair<ObjectGuid::LowType const, CreatureData> const& dataPair,
+    TravelGenSkippedMaps* skippedMaps)
 {
     WorldPosition const spawnLocation = WorldPosition::SpawnLocation(dataPair.second);
+    if (!TravelGenAcceptMap(spawnLocation.mapId, sMapStore.LookupEntry(spawnLocation.mapId), skippedMaps))
+        return false;
     if (!entry || dataPair.second.id == entry)
         if ((!point || spawnLocation.mapId == point.GetMapId()) && (!radius || point.sqDistance(WorldPosition(spawnLocation.mapId, spawnLocation.x, spawnLocation.y, spawnLocation.z)) < radius * radius))
         {
@@ -2114,9 +2219,12 @@ bool FindPointCreatureData::operator()(std::pair<ObjectGuid::LowType const, Crea
     return false;
 }
 
-bool FindPointGameObjectData::operator()(std::pair<ObjectGuid::LowType const, GameObjectData> const& dataPair)
+bool FindPointGameObjectData::operator()(std::pair<ObjectGuid::LowType const, GameObjectData> const& dataPair,
+    TravelGenSkippedMaps* skippedMaps)
 {
     WorldPosition const spawnLocation = WorldPosition::SpawnLocation(dataPair.second);
+    if (!TravelGenAcceptMap(spawnLocation.mapId, sMapStore.LookupEntry(spawnLocation.mapId), skippedMaps))
+        return false;
     if (!entry || dataPair.second.id == entry)
         if ((!point || spawnLocation.mapId == point.GetMapId()) && (!radius || point.sqDistance(WorldPosition(spawnLocation.mapId, spawnLocation.x, spawnLocation.y, spawnLocation.z)) < radius * radius))
         {
@@ -2126,20 +2234,22 @@ bool FindPointGameObjectData::operator()(std::pair<ObjectGuid::LowType const, Ga
     return false;
 }
 
-std::vector<std::pair<ObjectGuid::LowType const, CreatureData> const*> WorldPosition::getCreaturesNear(const float radius, const uint32 entry) const
+std::vector<std::pair<ObjectGuid::LowType const, CreatureData> const*> WorldPosition::getCreaturesNear(
+    float radius, uint32 entry, TravelGenSkippedMaps* skippedMaps) const
 {
     FindPointCreatureData worker(*this, radius, entry);
     for (auto const& pair : sObjectMgr->GetAllCreatureData())
-        if (worker(pair))
+        if (worker(pair, skippedMaps))
             break;
     return worker.GetResult();
 }
 
-std::vector<std::pair<ObjectGuid::LowType const, GameObjectData> const*> WorldPosition::getGameObjectsNear(const float radius, const uint32 entry) const
+std::vector<std::pair<ObjectGuid::LowType const, GameObjectData> const*> WorldPosition::getGameObjectsNear(
+    float radius, uint32 entry, TravelGenSkippedMaps* skippedMaps) const
 {
     FindPointGameObjectData worker(*this, radius, entry);
     for (auto const& pair : sObjectMgr->GetAllGameObjectData())
-        if (worker(pair))
+        if (worker(pair, skippedMaps))
             break;
     return worker.GetResult();
 }

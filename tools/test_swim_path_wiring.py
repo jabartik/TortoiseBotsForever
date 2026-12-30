@@ -35,7 +35,7 @@ def body(text, start, end):
 
 class SwimPathWiringTest(unittest.TestCase):
     def setUp(self):
-        self.step = body(WORLDPOS, "std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder",
+        self.step = body(WORLDPOS, "std::vector<WorldPosition> WorldPosition::PathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder",
                          "\n}\n")
         self.fits = body(WORLDPOS, "bool SwimPathFits(", "\n    }\n}\n")
 
@@ -50,7 +50,7 @@ class SwimPathWiringTest(unittest.TestCase):
         # A route over deep water is lowered to the swim z at both returns (issue #786): the navmesh holds a pool on its surface,
         # so the bot would otherwise walk on top of it.
         self.assertIn("LowerSwimRouteFor(bot, retvec);\n            return retvec;", self.step)
-        self.assertIn("if (!sPlayerbotAIConfig.dungeonRunSwim || !bot || dynamic_cast<Transport*>(bot->GetTransport()) || path.empty())", WORLDPOS)
+        self.assertIn("if (!bot || !ai::DungeonRunSwimOn(bot->GetMapId()) || dynamic_cast<Transport*>(bot->GetTransport()) || path.empty())", WORLDPOS)
         self.assertIn("ai::LowerSwimRoute(path, levelFloorAt, bot->GetCollisionHeight());", WORLDPOS)
         self.assertIn("floorZ = RouteFloorHeight(map, x, y, z);", WORLDPOS)
         # Only the points the lowering moved carry the mark.
@@ -122,11 +122,11 @@ class SwimSettleWiringTest(unittest.TestCase):
         self.settle = body(MOVES, "bool ai::SettleSwimZ(PlayerbotAI* ai, Player* bot, Unit* anchor, float followRange)", "\n}\n")
 
     def test_the_knob_gates_the_settle(self):
-        self.assertIn("if (!sPlayerbotAIConfig.dungeonRunSwim || !bot || !bot->IsAlive() || bot->GetTransport())", self.water)
+        self.assertIn("if (!bot || !ai::DungeonRunSwimOn(bot->GetMapId()) || !bot->IsAlive() || bot->GetTransport())", self.water)
         self.assertIn("if (!DeepWaterUnder(bot, level, groundZ))", self.settle)
         # Lava and slime are no water to settle onto.
         self.assertIn("if (!BotLiquidRead(bot, level, groundZ, hazard) || hazard)", self.water)
-        read = body(MOVES, "bool ai::BotLiquidRead(Player* bot, float& level, float& floorZ, bool& hazard)", "\n}\n")
+        read = body(MOVES, "bool ai::BotLiquidRead(", "\n}\n")
         self.assertIn("map_liquidHeaderTypeFlags::Magma", read)
         self.assertIn("map_liquidHeaderTypeFlags::Slime", read)
 
@@ -134,7 +134,7 @@ class SwimSettleWiringTest(unittest.TestCase):
         # Live (BFD, a model-only dungeon): GetWaterOrGroundLevel answers only where the map GRID is loaded, so every bot read "not
         # deep" (38 BreathWatchSeen rows, all deep=0, breath down to 0 ms) and the settle and the watchdog never started. The read is
         # the core's own liquid query at the bot's point (vmap liquid first), which is what its IsUnderWater uses.
-        read = body(MOVES, "bool ai::BotLiquidRead(Player* bot, float& level, float& floorZ, bool& hazard)", "\n}\n")
+        read = body(MOVES, "bool ai::BotLiquidRead(", "\n}\n")
         self.assertNotIn("GetWaterOrGroundLevel", read)
         self.assertNotIn("GetWaterOrGroundLevel", self.water)
         self.assertIn("->GetLiquidStatus(bot->GetPhaseShift(), terrain->GetId(),", read)
@@ -162,22 +162,27 @@ LASTMOVE = (ROOT / "ai/playerbot/strategy/values/LastMovementValue.h").read_text
 
 class SwimHandoffWiringTest(unittest.TestCase):
     def setUp(self):
-        self.move2 = body(MOVES, "bool MovementAction::MoveTo2(const WorldPosition& endPos,", "\n}\n")
+        self.move2 = body(MOVES, "bool MovementAction::MoveTo2(const WorldPosition& endPosRequested,", "\n}\n")
         self.hand = body(MOVES, "MovementAction::SwimHandoffResult MovementAction::SwimHandoff(", "\n}\n")
 
     def test_moveto2_asks_after_the_route_and_in_the_collapse(self):
-        resolve = self.move2.index("TravelPath movePath = ResolveMovePath(startPos, endPos, mover, lastMove);")
-        first = self.move2.index("switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets))")
-        empty = self.move2.index("lastMove.moveFailReason = MOVE_FAIL_EMPTY_ROUTE;")
+        resolve = self.move2.index("movePath = ResolveMovePath(startPos, endPos, mover, lastMove, routePending);")
+        call = ("switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets,\n"
+                "            supportWalkRouteGuard, playerDungeonDoor))")
+        first = self.move2.index(call)
+        empty = self.move2.index("lastMove.moveFailReason = doorHeld ?")
         self.assertLess(resolve, first)
         self.assertLess(first, empty)
-        second = self.move2.index("switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets))", first + 1)
+        # an exact route (the mine step-out's scored path) is never handed off: the hand-off replaces it
+        self.assertIn("if (!exactPath)\n    {\n        switch (SwimHandoff(", self.move2)
+        second = self.move2.index(call, first + 1)
         self.assertLess(self.move2.index("movePath.makeShortCut(startPos, sPlayerbotAIConfig.reactDistance, bot);"), second)
         # Collapsed route with no swim counts as a failure (MoveFailReason
         # shortcut-empty), so the travel budget fills and the drop/rescue
         # machinery runs; a swim handoff still reports Moving.
         self.assertLess(second, self.move2.index("lastMove.moveFailReason = MOVE_FAIL_SHORTCUT_EMPTY;"))
-        self.assertLess(second, self.move2.index("movePath.ClipPath(ai, mover, ignoreEnemyTargets, packHold);"))
+        clip = self.move2.index("movePath.ClipPath(ai, mover, ignoreEnemyTargets, packHold, creatureEscape);")
+        self.assertLess(second, clip)
 
     def test_handoff_guards_and_dispatch(self):
         h = self.hand
@@ -216,7 +221,7 @@ class SwimHandoffWiringTest(unittest.TestCase):
         self.assertIn("clipped.ClipPath(ai, bot, ignoreEnemyTargets, packHold);", h)
         self.assertIn("Movement::MoveSplineInit init(bot);", h)
         # The 0x1 branch launches the validated spline only (no MovePoint recompute beside the 0x81 line).
-        core = h[h.index('if (kind == ai::SwimHandoff::CoreLine && f.coreType == ai::kPathTypeNormal)'):h.index('else if (kind == ai::SwimHandoff::CoreLine)')]
+        core = h[h.index("if (splineCoreLine)"):h.index("else if (kind == ai::SwimHandoff::CoreLine)")]
         self.assertIn("Movement::MoveSplineInit init(bot);", core)
         # Round 1 (c): the 0x81 line and the swim-out legs run the same ClipPath, segment by
         # segment; a cut refuses. packHold is threaded (a hold clips too).
@@ -309,16 +314,18 @@ class BreathWatchWiringTest(unittest.TestCase):
         surface = body(MOVES, "bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)", "\n}\n")
         # The core's under-water state starts the rule, not the deep-water probe (which only gives the surface level to swim to).
         self.assertIn("bool const submerged = bot->IsUnderWater();", surface)
-        self.assertIn("if (!deep && !submerged && !lastMove.breathSurfaceSinceMs)", surface)
+        self.assertIn("if (!reclaim && !haveLevel && !submerged && !surfaceSinceMs)", surface)
+        for clock in ("underwater", "surface", "retry"):
+            field = clock + "SinceMs"
+            self.assertIn(f"reclaim ? reclaim->{field} : lastMove.breath{field[0].upper() + field[1:]}", surface)
         self.assertIn("BotSwimPolicy::BreathWatchStep(true, breathLeft, nowMs,", surface)
-        self.assertIn("lastMove.breathUnderwaterSinceMs, lastMove.breathSurfaceSinceMs, lastMove.breathRetrySinceMs", surface)
+        self.assertIn("underwaterSinceMs, surfaceSinceMs, retrySinceMs", surface)
         self.assertIn("getMSTime()", surface)
         self.assertIn("BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ())", surface)
         self.assertIn("BotLiquidRead(bot, lvl, floorZ, hazard)", surface)
         self.assertIn('"TortoiseBots: surface for breath: %s breath %d s"', surface)
-        # The rule is gated on the swim knob like the settle (DeepWaterUnder checks it) and clears the state when it is off.
-        self.assertIn("if (!sPlayerbotAIConfig.dungeonRunSwim || !bot || !bot->IsAlive()", surface)
-        self.assertIn("lastMove.breathSurfaceSinceMs = 0;", surface)
+        self.assertIn("if (!bot || (!reclaim && !ai::DungeonRunSwimOn(bot->GetMapId())) || !bot->IsAlive()", surface)
+        self.assertIn("surfaceSinceMs = 0;", surface)
         # A water-breathing bot cannot drown: a disabled timer from the aura is not the unknown countdown.
         self.assertIn("breathLeft < 0 && bot->HasAuraType(SPELL_AURA_WATER_BREATHING)", surface)
         self.assertIn("breathLeft < 0 && bot->HasAuraType(SPELL_AURA_WATER_BREATHING)", BOSS)
@@ -328,13 +335,13 @@ class BreathWatchWiringTest(unittest.TestCase):
         self.assertIn("bool isUseful() override { return true; }", header)
         self.assertIn("bool ai::SurfacingForBreath(PlayerbotAI* ai)", MOVES)
         surfacing = body(MOVES, "bool ai::SurfacingForBreath(PlayerbotAI* ai)", "\n}\n")
-        self.assertIn("if (!lastMove.breathSurfaceSinceMs)\n        return false;", surfacing)
+        self.assertIn("if (!surfaceSinceMs)\n        return false;", surfacing)
         # The flag's readers drop a surfacing the action can no longer end: the dead engine has no dungeon strategy and a
         # stunned/rooted/feared bot does not run the action, so the queued orders would wait forever.
         self.assertIn("bool const alive = bot && bot->IsAlive();", surfacing)
         self.assertIn("bool const inWater = bot && bot->GetLiquidStatus() != LIQUID_MAP_NO_WATER;", surfacing)
-        self.assertIn("BotSwimPolicy::BreathSurfaceStale(alive, inWater, WorldTimer::getMSTime(), lastMove.breathSurfaceSinceMs)", surfacing)
-        self.assertIn("lastMove.breathSurfaceSinceMs = 0;", surfacing)
+        self.assertIn("BreathSurfaceStale(alive, inWater, WorldTimer::getMSTime(), surfaceSinceMs)", surfacing)
+        self.assertIn("surfaceSinceMs = 0;", surfacing)
         self.assertIn("return true;", surfacing)
         # The trigger starts the same underwater clock the action reads, so the unknown-timer wait is not doubled.
         self.assertIn("lastMove.breathUnderwaterSinceMs = nowMs ? nowMs : 1;", BOSS)
@@ -371,7 +378,7 @@ class BreathWatchWiringTest(unittest.TestCase):
         # The queue is held, not popped-with-ok: the order stays pending and is executed after the surfacing ends.
         empty = ORDERS.index("if (rec->second.queue.empty())\n        return;")
         hold = ORDERS.index("if (ai::SurfacingForBreath(ai))")
-        run = ORDERS.index("while (!rec->second.queue.empty())")
+        run = ORDERS.index("run::DrainQueues(Recs(), guid, [&](BotRec& queued)")
         self.assertLess(empty, hold)
         self.assertLess(hold, run)
         block = ORDERS[hold:run]

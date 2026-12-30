@@ -8,6 +8,7 @@
 // armour, weapon damage, a caster weapon's implicit power), the blue-before-green quality order and the item-level/item-id tie-breaks, so
 // the same character, level and role always get the same piece.
 
+#include "ai/playerbot/policy/gear/RogueWeaponPolicy.h"
 #include "ai/playerbot/policy/item/GearSetPolicy.h"
 #include "runtime/GearEffectiveLevelPolicy.h"
 
@@ -15,8 +16,10 @@
 #include <array>
 #include <cctype>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace TortoiseBots
@@ -220,22 +223,41 @@ inline Role ResolveRole(uint8_t playerClass, Role asked, Role forced, int specTa
     }
 }
 
+// The talent tab a gearup judges by: the tab of a `.tb spec` order still waiting in the bot's queue (`queuedTab`, -1 for none)
+// is the spec the bot is being given, so it beats the tab its talents say now (`kitTab`, -1 for none).
+inline int GearupSpecTab(int queuedTab, int kitTab)
+{
+    return queuedTab >= 0 && queuedTab <= 2 ? queuedTab : kitTab;
+}
+
+// The second look at a rogue's hands after a spec tries this often, out of a fight, then stops: nothing fits, and only a new
+// spec order, level or hand content (`changed`) makes another try worth it.
+inline constexpr uint8_t kRejudgeTries = 3;
+
+inline bool RejudgeMayTry(uint8_t tries, bool changed)
+{
+    return changed || tries < kRejudgeTries;
+}
+
 // The canonical spec the PROFICIENCY rules are read under for this class and role (ai::CanonicalSpecName words). The spec decides which
 // armour subclass the character may wear at its level and which weapons and off-hand (shield, frill, second one-hander) fit the role.
-inline std::string_view SpecForRole(uint8_t playerClass, Role role)
+// `specTab` is the combat kit's talent tab (-1 for none); a rogue's tree picks its weapon set (Assassination and Subtlety need daggers,
+// Combat does not).
+inline std::string_view SpecForRole(uint8_t playerClass, Role role, int specTab = -1)
 {
     switch (playerClass)
     {
     case 1: // Warrior
-        return role == Role::Tank ? "prot" : "arms";
+        if (role == Role::Tank) return "prot";
+        return specTab == 1 ? "fury" : "arms";
     case 2: // Paladin
         if (role == Role::Tank) return "prot";
         if (role == Role::Healer || role == Role::Caster) return "holy";
         return "retrib";
     case 3: // Hunter
         return "marks";
-    case 4: // Rogue
-        return "combat";
+    case 4: // Rogue: Assassination, Combat, Subtlety
+        return specTab == 0 ? "assas" : specTab == 2 ? "subtle" : "combat";
     case 5: // Priest
         if (role == Role::Healer) return "holy";
         if (role == Role::Caster) return "shadow";
@@ -470,17 +492,26 @@ struct Candidate
     uint8_t subClass = 0;
     uint8_t armourRank = 0;   // ArmourRank: 1 for the class's preferred armour type
     int32_t score = 0;
+    uint32_t mainHandDelay = 0;
+    bool canGrant = true;
 };
 
 struct Context
 {
     uint8_t playerClass = 0;
     Role role = Role::None;
+    int specTab = -1;   // the combat kit's talent tab, -1 when the character has no spec
     uint32_t level = 0;
     uint8_t slot = 0;
     bool canDualWield = false;
     bool mainHandIsTwoHanded = false;
 };
+
+inline bool PrefersSlowMainHand(Context const& context)
+{
+    return context.slot == 15 && context.canDualWield &&
+        ai::IsDualWieldSpec(context.playerClass, SpecForRole(context.playerClass, context.role, context.specTab));
+}
 
 inline bool LevelAllows(Candidate const& candidate, uint32_t level)
 {
@@ -541,7 +572,8 @@ inline bool ArmorFallbackFits(Candidate const& candidate, Context const& context
 {
     if (candidate.itemClass != 4) // ITEM_CLASS_ARMOR
         return false;
-    if (context.slot == 16 && context.mainHandIsTwoHanded)
+    std::string_view const spec = SpecForRole(context.playerClass, context.role, context.specTab);
+    if (context.slot == 16 && (context.mainHandIsTwoHanded || ai::IsDualWieldSpec(context.playerClass, spec)))
         return false;
     if (!ai::IsClassicItemCandidate(candidate.itemId, candidate.requiredExpansion, candidate.quality, candidate.randomBonusListTemplateId))
         return false;
@@ -556,8 +588,17 @@ inline bool ArmorFallbackFits(Candidate const& candidate, Context const& context
         return false;
     if (!ai::InventoryTypeFitsSlot(candidate.inventoryType, context.slot))
         return false;
-    return ClassCanWearAnyArmorSubClass(context.playerClass, SpecForRole(context.playerClass, context.role),
-        context.level, context.slot, candidate.subClass);
+    return ClassCanWearAnyArmorSubClass(context.playerClass, spec, context.level, context.slot, candidate.subClass);
+}
+
+// Assassination and Subtlety need a dagger: Mutilate wants one in each hand, and Backstab/Ambush refuse any other main hand. The random
+// gear pass reads the same per-spec rule (ai::RogueWeaponPolicy.h); combat keeps every one-hander its proficiency allows.
+inline bool RogueWeaponFitsSpec(Candidate const& candidate, Context const& context, std::string_view specName)
+{
+    if (context.playerClass != 4 || candidate.itemClass != 2 /* ITEM_CLASS_WEAPON */ ||
+        (context.slot != 15 && context.slot != 16) /* main hand / off hand */)
+        return true;
+    return !ai::RogueSpecWantsDaggers(specName) || candidate.subClass == 15 /* ITEM_SUBCLASS_WEAPON_DAGGER */;
 }
 
 // The class/level/role gate: the same policy the gear passes read (armour subclass, weapon subclass, shield, two-hand and off-hand rules).
@@ -582,14 +623,19 @@ inline bool Eligible(Candidate const& candidate, Context const& context, bool ar
     policy.subClass = candidate.subClass;
     policy.score = candidate.score;
 
-    if (ai::CandidateFitsSlotPolicy(policy, context.playerClass, SpecForRole(context.playerClass, context.role),
+    std::string_view const specName = SpecForRole(context.playerClass, context.role, context.specTab);
+    if (context.playerClass == 1 && !ai::WarriorHandUpgradeFits(specName, context.slot, candidate.inventoryType,
+        candidate.itemClass, context.canDualWield, context.mainHandIsTwoHanded))
+        return false;
+    if (!RogueWeaponFitsSpec(candidate, context, specName))
+        return false;
+    if (ai::CandidateFitsSlotPolicy(policy, context.playerClass, specName,
         context.level, context.slot, kQualityRare, context.canDualWield, context.mainHandIsTwoHanded))
         return true;
     return armorFallback && ArmorFallbackFits(candidate, context);
 }
 
-// The base order: blue before green, then the role score, then the higher item level, then the lower item id (deterministic). The armour
-// type is not in it (see OrderCandidates), so this stays a strict weak order for std::sort.
+// Blue before green, then role score, item level and item ID.
 inline bool Preferred(Candidate const& candidate, Candidate const& other)
 {
     if (candidate.quality != other.quality)
@@ -601,9 +647,8 @@ inline bool Preferred(Candidate const& candidate, Candidate const& other)
     return candidate.itemId < other.itemId;
 }
 
-// Two scores within five percent of each other: the band in which the preferred armour type decides. A positive score only; anything else
-// is "within" only when equal.
-inline bool WithinArmourBand(int32_t a, int32_t b)
+// For nonpositive scores only equal scores are in the band.
+inline bool WithinScoreBand(int32_t a, int32_t b)
 {
     if (a <= 0 || b <= 0)
         return a == b;
@@ -612,10 +657,7 @@ inline bool WithinArmourBand(int32_t a, int32_t b)
     return low * 20 >= high * 19;
 }
 
-// Puts the candidates in the order the command attempts them: the base order (Preferred), except that within one quality a piece of the
-// class's preferred armour type (armourRank 1) whose score is within five percent of that quality's best moves to the front. The armour type
-// is a tie-break inside a small band, never a score of its own: a weak mail piece never goes before much better leather, and the next run
-// (Replaces uses the same band) does not flip it back.
+// Anchor the five percent band to the best score in each quality. Pairwise score bands can produce cycles in the sort.
 inline void OrderCandidates(std::vector<Candidate>& candidates)
 {
     std::sort(candidates.begin(), candidates.end(), Preferred);
@@ -625,11 +667,20 @@ inline void OrderCandidates(std::vector<Candidate>& candidates)
         while (last < candidates.size() && candidates[last].quality == candidates[first].quality)
             ++last;
         Candidate const top = candidates[first];
-        for (size_t i = first + 1; i < last; ++i)
+        size_t bandEnd = first + 1;
+        while (bandEnd < last && WithinScoreBand(candidates[bandEnd].score, top.score))
+            ++bandEnd;
+
+        auto const begin = candidates.begin() + first;
+        auto const end = candidates.begin() + bandEnd;
+        if (std::any_of(begin, end, [](Candidate const& item) { return item.mainHandDelay != 0; }))
+            std::stable_sort(begin, end, [](Candidate const& a, Candidate const& b) { return a.mainHandDelay > b.mainHandDelay; });
+
+        for (auto it = begin + 1; it < end; ++it)
         {
-            if (candidates[i].armourRank > top.armourRank && WithinArmourBand(candidates[i].score, top.score))
+            if (it->armourRank > top.armourRank)
             {
-                std::rotate(candidates.begin() + first, candidates.begin() + i, candidates.begin() + i + 1);
+                std::rotate(begin, it, it + 1);
                 break;
             }
         }
@@ -673,12 +724,18 @@ inline bool DuplicatesPairedSlot(uint32_t candidateId, uint32_t wornHereId, uint
 }
 
 // Whether a worn piece gives way: the same role score, then the higher item level. An equal piece stays, which is the "only empty or
-// worse slots" rule (the id tie-break is for choosing between candidates, not for churning equal gear). Quality is deliberately not
-// a gate: a high-level green is not swapped for a low-level blue. Within the five percent band of OrderCandidates the preferred armour type
-// decides instead of the score (so a piece the command ordered first replaces the worn one, and the worn one does not replace it back).
-inline bool Replaces(Candidate const& candidate, Candidate const& worn)
+// worse slots" rule (the id tie-break is for choosing between candidates, not for churning equal gear). Armour type and Fury main-hand
+// speed use the five percent score band. The speed comparison is limited to weapons of the same quality.
+inline bool Replaces(Candidate const& candidate, Candidate const& worn,
+    int32_t bestSameQuality = std::numeric_limits<int32_t>::min())
 {
-    if (candidate.armourRank != worn.armourRank && WithinArmourBand(candidate.score, worn.score))
+    if (candidate.quality == worn.quality && candidate.mainHandDelay != worn.mainHandDelay)
+    {
+        int32_t const bestScore = std::max({candidate.score, worn.score, bestSameQuality});
+        if (WithinScoreBand(candidate.score, bestScore) && WithinScoreBand(worn.score, bestScore))
+            return candidate.mainHandDelay > worn.mainHandDelay;
+    }
+    if (candidate.armourRank != worn.armourRank && WithinScoreBand(candidate.score, worn.score))
         return candidate.armourRank > worn.armourRank;
     if (candidate.score != worn.score)
         return candidate.score > worn.score;
@@ -688,12 +745,21 @@ inline bool Replaces(Candidate const& candidate, Candidate const& worn)
 // The pieces a slot may still grant, in the order the handler walks them. With a worn piece only the candidates that beat it stay,
 // whatever the mode: `replace` ranks the whole pool, so the worn piece (usually the best or second best) and every weaker piece are
 // in the list, and granting one of those would equip a downgrade and destroy the better piece the swap displaced. An empty slot
-// keeps the whole list.
-inline std::vector<Candidate> GrantableAttempts(std::vector<Candidate> attempts, Candidate const* worn)
+// keeps the whole list. So does a slot whose worn weapon takes the spec's abilities away (ai::WornWeaponBlocksSpec): that
+// piece protects nothing, whatever it scores. Owned unique weapons can anchor the score band without being granted again.
+inline std::vector<Candidate> GrantableAttempts(std::vector<Candidate> attempts, Candidate const* worn, bool wornBlocksSpec = false)
 {
+    if (wornBlocksSpec)
+        worn = nullptr;
+    int32_t bestSameQuality = std::numeric_limits<int32_t>::min();
     if (worn)
-        attempts.erase(std::remove_if(attempts.begin(), attempts.end(),
-            [worn](Candidate const& candidate) { return !Replaces(candidate, *worn); }), attempts.end());
+        for (Candidate const& candidate : attempts)
+            if (candidate.quality == worn->quality)
+                bestSameQuality = std::max(bestSameQuality, candidate.score);
+
+    attempts.erase(std::remove_if(attempts.begin(), attempts.end(), [worn, bestSameQuality](Candidate const& candidate) {
+        return !candidate.canGrant || (worn && !Replaces(candidate, *worn, bestSameQuality));
+    }), attempts.end());
     return attempts;
 }
 
@@ -711,17 +777,11 @@ inline uint32_t ChooseBest(std::vector<Candidate> const& pool, Context const& co
 {
     std::vector<Candidate> usable;
     for (Candidate const& candidate : pool)
-    {
-        if (!Eligible(candidate, context))
-            continue;
-        if (worn && !Replaces(candidate, *worn))
-            continue;
-        usable.push_back(candidate);
-    }
-    if (usable.empty())
-        return 0;
+        if (Eligible(candidate, context))
+            usable.push_back(candidate);
     OrderCandidates(usable);
-    return usable.front().itemId;
+    auto const attempts = GrantableAttempts(std::move(usable), worn);
+    return attempts.empty() ? 0 : attempts.front().itemId;
 }
 
 // Whether the piece `.tb gearup <character> ... replace` swapped off the body is destroyed (it goes to the bags otherwise). The handler reads

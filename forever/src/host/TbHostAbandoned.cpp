@@ -8,6 +8,8 @@
 #include "host/TbHostAbandoned.h"
 #include "host/TbHostAbandonedPure.h"
 
+#include "ai/playerbot/policy/group/ExplicitPartyPolicy.h"
+
 #include "TbBotMgr.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbHostBotLfg.h"
@@ -34,6 +36,7 @@
 #include <cstdint>
 #include <ctime>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -52,6 +55,7 @@ struct State
     std::unordered_map<ObjectGuid, std::time_t> instanceSince;
     std::uint32_t groupMs = 0;
     std::unordered_map<ObjectGuid, std::time_t> groupSince;
+    std::unordered_set<ObjectGuid> explicitParties;
 };
 
 State& S()
@@ -82,6 +86,27 @@ bool DungeonCrew(ObjectGuid guid)
         return true;
     return TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(guid.GetCounter()) ==
         TortoiseBots::BotActivity::Dungeon;
+}
+
+bool MemberIsBot(ObjectGuid guid)
+{
+    if (TortoiseBots::BotMgr::Instance().IsBot(guid))
+        return true;
+    if (Player* const player = ObjectAccessor::FindPlayer(guid))
+        return player->GetSession() && player->GetSession()->IsBot();
+    return false;
+}
+
+bool GroupHasAnyRealPlayer(Group const* group)
+{
+    if (!group)
+        return false;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        if (!MemberIsBot(slot.guid))
+            return true;
+    }
+    return false;
 }
 
 // A live real player in the bot's party: a bot-only party is nobody's business.
@@ -207,7 +232,9 @@ void SweepAbandonedInstances(std::uint32_t diff)
             state.instanceSince.emplace(guid, now);
             continue;
         }
-        if (!GraceElapsed(it->second, now, graceSec))
+        // A player who lost his connection finds his party again: the orphaned-party sweep's wait, here too.
+        if (!GraceElapsed(it->second, now,
+                OrphanGraceSec(GroupHasAnyRealPlayer(bot->GetGroup()), graceSec, manager.MasterGraceSeconds())))
             continue;
         state.instanceSince.erase(it);
         Evacuate(bot, bot->GetMapId());
@@ -248,8 +275,10 @@ void SweepOrphanedBotGroups(std::uint32_t diff)
             facts.hired = TortoiseBots::HireLifecycle::Instance().IsHired(guid);
             facts.pinned = false;
             facts.dungeonCrew = DungeonCrew(guid);
+            Group* const group = bot->GetGroup();
             facts.commandedGroup = TortoiseBots::BotCommands::IsInCommandedGroup(bot);
-            facts.inGroup = bot->GetGroup() != nullptr;
+            facts.explicitParty = group != nullptr && state.explicitParties.count(group->GetGUID()) != 0;
+            facts.inGroup = group != nullptr;
             facts.groupHasRealPlayer = GroupHasRealPlayer(bot);
             facts.alive = bot->IsAlive();
         }
@@ -266,7 +295,10 @@ void SweepOrphanedBotGroups(std::uint32_t diff)
             state.groupSince.emplace(guid, now);
             continue;
         }
-        if (!GraceElapsed(it->second, now, graceSec))
+        // No real player of this party is in the world here: a member who is no running bot is taken as one who logged out.
+        std::uint32_t const waitSec =
+            OrphanGraceSec(GroupHasAnyRealPlayer(bot->GetGroup()), graceSec, manager.MasterGraceSeconds());
+        if (!GraceElapsed(it->second, now, waitSec))
             continue;
         state.groupSince.erase(it);
         bot->RemoveFromGroup();
@@ -298,12 +330,16 @@ void OnPlayerMapChanged(Player* player)
         return;
     if (!player->GetSession() || player->GetSession()->IsBot())
         return;
-    if (TortoiseBots::BotMgr::Instance().IsBot(player->GetGUID()))
+    TortoiseBots::BotMgr& manager = TortoiseBots::BotMgr::Instance();
+    if (manager.IsBot(player->GetGUID()))
         return;
+    if (player->GetMap()->Instanceable())
+        manager.EndDungeonReleaseWaits(player);
     if (player->GetMap()->IsDungeon() || player->GetMap()->IsRaid())
         return;
 
-    TortoiseBots::BotMgr& manager = TortoiseBots::BotMgr::Instance();
+    dungeonwait::Copy const releaseCopy = manager.DungeonReleaseCopy(player);
+    Group* const group = player->GetGroup();
     for (Player* const bot : manager.BotsOfMaster(player->GetGUID()))
     {
         if (!bot)
@@ -317,10 +353,51 @@ void OnPlayerMapChanged(Player* player)
         facts.botOnInstanceMap = OnInstanceMap(bot);
         facts.commanded = TortoiseBots::cmd::IsCommandedBy(player, bot);
         facts.dungeonCrew = DungeonCrew(bot->GetGUID());
-        if (!ShouldFollowOutOfInstance(facts))
-            continue;
-        manager.AllowInstanceExit(bot->GetGUID(), player->GetGUID());
+        if (releaseCopy)
+        {
+            bool const inCopy = releaseCopy.Matches(bot->GetMapId(), bot->GetInstanceId());
+            bool const outsideGhost = bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) && !bot->GetMap()->Instanceable() &&
+                bot->HasCorpse() && bot->GetCorpseLocation().GetMapId() == releaseCopy.map;
+            if (bot->GetGroup() == group && !facts.commanded && !facts.dungeonCrew && (inCopy || outsideGhost))
+                manager.WaitForDungeonReturn(bot->GetGUID(), releaseCopy, player->GetGUID());
+        }
+        if (ShouldFollowOutOfInstance(facts))
+            manager.AllowInstanceExit(bot->GetGUID(), player->GetGUID());
     }
+}
+
+void NoteExplicitParty(Group* group, bool anyJoined)
+{
+    if (!group)
+        return;
+    bool const hasRealPlayer = GroupHasAnyRealPlayer(group);
+    if (ai::ShouldMarkExplicitParty(true, anyJoined, hasRealPlayer))
+        S().explicitParties.insert(group->GetGUID());
+    else if (hasRealPlayer)
+        S().explicitParties.erase(group->GetGUID());
+}
+
+void NoteGroupAdd(Group* group, ObjectGuid guid)
+{
+    if (!group)
+        return;
+    if (ai::ShouldClearExplicitPartyOnMemberAdd(MemberIsBot(guid)))
+        S().explicitParties.erase(group->GetGUID());
+}
+
+void NoteGroupRemove(Group* group, ObjectGuid guid)
+{
+    if (!group)
+        return;
+    if (ai::ShouldClearExplicitPartyOnMemberRemove(MemberIsBot(guid)))
+        S().explicitParties.erase(group->GetGUID());
+}
+
+void NoteGroupDisband(Group* group)
+{
+    if (!group)
+        return;
+    S().explicitParties.erase(group->GetGUID());
 }
 
 void AddScripts()

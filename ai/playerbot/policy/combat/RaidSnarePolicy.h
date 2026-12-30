@@ -25,6 +25,16 @@ namespace ai
         return !victimIsTank;
     }
 
+    // A unit that runs from the fight is no snare target for Taunt: Taunt (355) is a 5 yd spell and stops no runner (a FLEEING or
+    // TIMED_FLEEING unit, one running for help), it only turns it on the tank, and its reach then walks the tank after the runner
+    // toward the pack it runs to. Sunken Temple st-r10a step 2934: two taunts put the tank 3.6 yd from group 7's High Priest, which
+    // woke with its pack (wipe); st-r11b step 2930, the tank's taunt on a fleeing High Priest. Every other qualifier (Concussion
+    // Blow, Hamstring, Concussive Shot, Frost Shock) picks the runner where it stands, as before.
+    inline bool SnareRunnerPickAllowed(bool tauntQualifier)
+    {
+        return !tauntQualifier;
+    }
+
     // Spell 12323 (Piercing Howl) is a 10-yd AoE around the warrior. The
     // "snare target" value returns any snare-worthy mob in spell range (30
     // yd), far outside the Howl: casting at the melee target then spends the
@@ -57,10 +67,27 @@ namespace ai
     // still correct, so the refusal stays impossible and falls through.
     enum class HowlGate { Cast, FallBack, Skip };
 
-    inline HowlGate PiercingHowlGate(bool hasSnareTarget, float snareDistYd, bool inRaidGroup, bool snareFleeing)
+    // knowsSpell: the warrior has Piercing Howl in its spellbook. The Howl is a
+    // talent, so a bot provisioned on an older managed build never learned it
+    // and must never spend a GCD on the row. The refusal keeps the raid rule
+    // (no Hamstring walk) and the dungeon fallback (Hamstring on the runner).
+    inline HowlGate PiercingHowlGate(bool hasSnareTarget, float snareDistYd, bool inRaidGroup, bool snareFleeing, bool knowsSpell)
     {
+        if (!knowsSpell)
+            return inRaidGroup ? HowlGate::Skip : HowlGate::FallBack;
         if (PiercingHowlAllowed(hasSnareTarget, snareDistYd, inRaidGroup, snareFleeing))
             return HowlGate::Cast;
         return inRaidGroup ? HowlGate::Skip : HowlGate::FallBack;
+    }
+
+    // The gate above only decides a refusal. A raid Howl can still fail after
+    // it was allowed: execution refuses a cast that needs a turn while the bot
+    // moves without a real player master, and the engine then queues the
+    // Hamstring alternative, whose reach walk leaves the raid position. So a
+    // raid never dispatches the fallback, whatever stopped the cast; a dungeon
+    // keeps it (the runner or the healer-chaser is still worth the Hamstring).
+    inline bool HowlFallbackAllowed(bool inRaidGroup)
+    {
+        return !inRaidGroup;
     }
 } // namespace ai

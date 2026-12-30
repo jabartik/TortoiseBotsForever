@@ -117,7 +117,7 @@ namespace ai
     public:
         RpgTaxiAction(PlayerbotAI* ai, std::string name = "rpg taxi") : RpgSubAction(ai, name) {}
 
-        virtual bool isUseful() override { return OrderFree() && rpg->InRange() && !ai->HasRealPlayerMaster() && bot->GetGroup(); }
+        virtual bool isUseful() override { return OrderFree() && rpg->InRange() && !ai->HasRealPlayerMaster() && bot->GetGroup() && !ai->IsInBotLedBotParty(); }
 
         virtual std::string GetRpgActionName() const override { return "grabbing a taxi from"; };
 
@@ -295,7 +295,11 @@ namespace ai
     private:
         virtual bool isUseful() override;
 
-        virtual std::string ActionName() override { if (rpg->guidP().IsGameObject() && rpg->guidP().GetGameObject(bot->GetInstanceId())->GetGoType() == GAMEOBJECT_TYPE_CHEST) return "add all loot";  return "use"; }
+        virtual std::string ActionName() override
+        {
+            GameObject* const go = rpg->guidP().GetGameObject(bot->GetInstanceId());
+            return go && go->GetGoType() == GAMEOBJECT_TYPE_CHEST ? "add all loot" : "use";
+        }
         virtual Event ActionEvent(Event event) override { return Event("rpg action", chat->formatWorldobject(rpg->guidP().GetWorldObject(bot->GetInstanceId()))); }
     };
 

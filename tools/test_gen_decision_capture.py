@@ -20,16 +20,39 @@ import gen_decision_capture as gen  # noqa: E402
 # Every captured field name that matches the privacy regex, with a one-word
 # reason. Reviewed: all of these are game concepts, not credentials.
 #   botKeysForPlayers  a config flag (bots carry the key, not a player)
+#   doorsPassed        door objects already handled this leg (game state)
 #   passSpotKnown/...  the island pass spot (a position on the navmesh)
 #   passed             the units a pull already passed
+#   stealthPassed      plan rows walked through while their pack was stealthed (game state)
 #   stepPass/aheadNotedPass  run counters (how many times a step was entered)
+#   orderPass          the step pass the run's queued orders were sent in (#1265), a copy of stepPass
 #   goalKey            the no-motion guard's goal (StallGoalKey: a hash of a spot, not a credential)
 #   liquidExitSkip     a count of dry points a refused lead walk passed over ("Skip" ends in ip)
 #   keyNpc*            the plan's key NPC (#1055 crew guard): creature handle, entry, name, state and death time, not a credential
 #   victimKey          whether a creature is attacking the key NPC (creature data)
+#   respawnPassed      creature handles of respawned guards put into the step's passed set ("Passed" holds "pass")
+#   passedLeftAlive... enemies a pull row passed over and left alive (creature handles, entries)
+#   savedPassed        the passed set (creature handles) kept while a deferred open returns
+#   savedRespawnPassed the respawned guards in that set (creature handles), kept with it
+#   missingCredited    a flag: a creature that left the read already counted as progress ("Credited" holds "cred")
+#   skip               a count of dry points one member's walk passed over ("skip" ends in ip)
 PRIVACY_ALLOW = {
+    "patrolWakeYd": "waking range of a patrol in yards (a number), no password",
+    "doorPassedStep": "the plan row at which a door was passed (a number), no password",
+    "bossWakeY": "bossPoint",
+    "bossWakeYd": "bossReach",
+    "patrolWakeYd": "patrolReach",
+    "respawnPassed": "pullPassed",
+    "passedLeftAlive": "pullPassed",
+    "passedLeftAliveUnits": "pullPassed",
+    "savedPassed": "pullPassed",
+    "savedRespawnPassed": "pullPassed",
+    "missingCredited": "creatureCredit",
+    "skip": "dryPointSkip",
     "botKeysForPlayers": "doorKeys",
+    "doorsPassed": "doorHandled",
     "stepPass": "runPass",
+    "orderPass": "runPass",
     "passes": "routePass",
     "aheadNotedPass": "runPass",
     "passSpotKnown": "islandPass",
@@ -37,6 +60,7 @@ PRIVACY_ALLOW = {
     "passY": "islandPass",
     "passZ": "islandPass",
     "passed": "pullPassed",
+    "stealthPassed": "stealthPass",
     "goalKey": "goalSpot",
     "authoredSpawn": "planRowSpawn",
     "stepAuthoredSpawn": "planRowSpawn",
@@ -52,6 +76,7 @@ PRIVACY_ALLOW = {
     "keyNpcInCombat": "planNpc",
     "keyNpcGoneMs": "planNpc",
     "victimKey": "npcVictim",
+    "clickGateMissingKey": "a message naming the game item or lockpicking skill required to open a dungeon gate",
 }
 
 PRIVACY = re.compile(r"pass|secret|token|cred|auth|key|account|ip(addr)?\b|email|pwd|pw\b|session|salt",

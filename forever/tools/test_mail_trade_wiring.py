@@ -46,6 +46,12 @@ class TheHostHalf(unittest.TestCase):
         for forbidden in ("#include \"Player.h\"", "#include \"Item.h\"", "WorldSession", "class Player"):
             self.assertNotIn(forbidden, self.pure)
 
+    def test_the_parser_rejects_repeated_units_and_trailing_digits(self):
+        parser = self.pure.split("inline bool ParseMoney(", 1)[1].split("\n}\n", 1)[0]
+        self.assertLess(parser.index("if (sawUnit && unit >= previousUnit)"), parser.index("total += part * unit"))
+        self.assertIn("previousUnit = unit;", parser)
+        self.assertLess(parser.index("if (sawUnit && sawDigit)"), parser.index("copper = total;"))
+
     def test_the_whisper_is_claimed_before_the_inbox(self):
         self.assertIn("tbhost::mail::HandleWhisper(receiver, sender, line.text)", self.chat)
         self.assertIn("#include \"host/TbHostMail.h\"", self.chat)
@@ -55,7 +61,9 @@ class TheHostHalf(unittest.TestCase):
         self.assertIn("chatin::StillAuthorized", self.host)
         self.assertIn("rbac::RBAC_PERM_COMMAND_GM", self.host)
         self.assertIn("player::CallerOwnsBotForChat", self.host)
-        self.assertEqual(2, self.host.count('bot->Whisper("Only this bot\'s owner (or a GameMaster) may do that."'))
+        for handler in ("HandleSendMailWhisper", "HandleTradeGoldWhisper"):
+            body = self.host.split(handler + "(", 1)[1]
+            self.assertIn("if (!ChatOwnerOrGm(bot, sender))", body.split("\n}\n", 1)[0])
 
     def test_mail_goes_through_the_core_send_handler(self):
         for token in ("HandleSendMail", "MailSendConfirmed", "FindNearestMailbox",
@@ -68,7 +76,9 @@ class TheHostHalf(unittest.TestCase):
         self.assertIn("HandleSetTradeGoldOpcode", self.trade)
         self.assertIn("mail::JudgeTradeGold(copper, bot->GetMoney())", self.trade)
         self.assertIn("trade::PlaceGold(bot, player, copper, code, detail)", self.ops)
-        self.assertIn("TortoiseBots::mail::ParseMoney(words[1], copper)", self.ops)
+        handler = self.ops.split("bool HandleTrade(", 1)[1].split("\n}", 1)[0]
+        self.assertLess(handler.index("TortoiseBots::mail::ParseMoney(words[1], copper)"),
+                        handler.index("trade::PlaceGold(bot, player, copper, code, detail)"))
         self.assertIn("trade::PlaceGold(bot, sender, plan.copper, code, detail)", self.host)
 
     def test_only_a_pool_login_nobody_owns_or_claimed_is_restricted(self):

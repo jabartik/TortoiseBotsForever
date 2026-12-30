@@ -13,6 +13,7 @@
 #include "host/cmd/TbCmdFeeds.h"
 #include "host/run/TbRun.h"
 #include "TbBotMgr.h"
+#include "TbVersion.h"
 
 #include "Config.h"
 #include "GameTime.h"
@@ -168,6 +169,7 @@ P::RunView ViewOf(run::RunRec const& rec, int64 nowUnix, uint32 nowMs)
             s.kind = ai::PlanStepRowKindName(step);
             s.x = step.x;
             s.y = step.y;
+            s.z = step.z;
             s.radius = step.radius;
             s.entry = step.entry;
             s.label = step.label;
@@ -267,6 +269,7 @@ bool EnqueueSummary(State& s, P::RunView const& view)
     if (s.summaryDir.empty() || !view.ended)
         return false;
     P::SummaryMeta meta;
+    meta.moduleVersion = BuildVersion();
     meta.coreRevision = GitRevision::GetHash();
     P::SummaryJob job;
     job.leaderGuid = view.leaderGuid;
@@ -375,7 +378,9 @@ void Cycle(State& s)
     uint64 const seq = link::NextSeq();
     int64 const tsMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     // An empty list is one datagram (BuildPayloadParts with no binding); a list over the datagram caps is split into parts by the builder.
-    for (std::string const& datagram : CT::BuildPayloadParts(ProtocolVersion, session, seq, nowUnix, bindings, tsMs))
+    auto const payloads = CT::BuildPayloadParts(ProtocolVersion, session, seq, nowUnix, bindings, tsMs,
+        nullptr, !cmd::PathCaptureActive());
+    for (std::string const& datagram : payloads)
         link::Send(datagram);
 
     // Forget the role cache of members that no run holds any more.
@@ -387,9 +392,9 @@ void Cycle(State& s)
 void LoadConfig()
 {
     State& s = Get();
-    s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.Runs", true);
-    s.intervalMs = uint32(std::max(500, sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.IntervalMs", 2000)));
-    s.summaryDir = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.RunSummaryDir", "");
+    s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.Runs", true, true);
+    s.intervalMs = uint32(std::max(500, sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.IntervalMs", 2000, true)));
+    s.summaryDir = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.RunSummaryDir", "", true);
     s.summaryDirWarned = false;
     run::SetEndListener(&OnRunEnded);
     link::Load();

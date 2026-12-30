@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Compile actual slice claim reader/seat-distance/memo code against controlled world queries.
-
-No core/server required. Run under the shared build.lock. This tests production function
-bodies, not engine pathfinding or full action dispatch; wiring tests cover action guards.
-"""
+"""Compile the slice claim reader, seat-distance and memo code against controlled world queries."""
 import pathlib, re, subprocess, tempfile
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 source=(ROOT/'forever/src/slice/SliceBossTactics.cpp').read_text()
@@ -48,6 +44,7 @@ Unit* FindBossKillFirst(PlayerbotAI*,Player*,BossTacticsFight const&){return pic
 struct AoeHazardCircle{};
 void CollectDamagingDynObjHazards(PlayerbotAI*,Player*,std::vector<AoeHazardCircle>& r,bool){if(hazard)r.push_back({});}
 bool InsideAoeHazard(AoeHazardCircle const&,float,float,float){return true;}
+bool InsideAoeEffect(AoeHazardCircle const&,float,float,float){return true;}
 int FreezeAuraOnBot(PlayerbotAI*,Player*,BossTacticsFight const&){return survival;}
 bool FleeRowClaims(PlayerbotAI*,Player*,BossTacticsFight const&){return false;}
 Task FindBossCastDanger(PlayerbotAI*,Player*,BossTacticsFight const&){return {};}
@@ -64,7 +61,7 @@ bool BossSpreadJoinsBot(PlayerbotAI*,Player*){return true;}
 bool BossSeeking(PlayerbotAI*,Player*){return false;}
 bool BossSpreadSlotApplies(bool joins,bool seeks,bool crowded){return joins&&!seeks&&crowded;}
 bool SpreadSlotClear(float yd,float limit){return yd>=limit;}
-bool OwnershipOn(){return on;} bool Ready(PlayerbotAI*,Player*){return true;} bool ScanScopeOpen(){return true;}
+bool OwnershipOn(Player*){return on;} bool Ready(PlayerbotAI*,Player*){return true;} bool ScanScopeOpen(){return true;}
 """
 pre += "constexpr unsigned kViscidusEncounterType="+re.search(r"kViscidusEncounterType\s*=\s*(\d+)",source)[1]+";\n"
 main=r"""
@@ -109,9 +106,16 @@ int main(){
  on=false;assert(BossMovementOwnerOf(&ai,&bot)==BossMover::None);
 }
 """
-with tempfile.TemporaryDirectory(prefix='boss-owner-') as tmp:
-    cpp=pathlib.Path(tmp)/'test.cpp'; exe=pathlib.Path(tmp)/'test'
-    cpp.write_text(pre+'\n'.join(function(n) for n in ['ViscidusEncounterActive','KillFirstListed','KillPickOutOfSeatReach','ReadBossMoverClaims','BossMovementOwnerOf'])+main)
-    subprocess.run(['g++','-std=c++17','-O0','-Wall','-Wextra','-I',str(ROOT),str(cpp),'-o',str(exe)],check=True)
-    subprocess.run([str(exe)],check=True)
-print('PASS actual claim reader: repeated updates, seat/reach/spread, rerank, hazard, memo, bot isolation, priorities, disabled')
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory(prefix='boss-owner-') as tmp:
+        cpp = pathlib.Path(tmp) / 'test.cpp'
+        exe = pathlib.Path(tmp) / 'test'
+        names = ['ViscidusEncounterActive', 'KillFirstListed', 'KillPickOutOfSeatReach',
+                 'ReadBossMoverClaims', 'BossMovementOwnerOf']
+        cpp.write_text(pre + '\n'.join(function(n) for n in names) + main)
+        subprocess.run(['g++', '-std=c++17', '-O0', '-Wall', '-Wextra', '-I', str(ROOT), str(cpp), '-o', str(exe)],
+                       check=True)
+        subprocess.run([str(exe)], check=True)
+    print('PASS actual claim reader: repeated updates, seat/reach/spread, rerank, hazard, '
+          'memo, bot isolation, priorities, disabled')

@@ -1,21 +1,32 @@
 
 #include "playerbot/playerbot.h"
+
+#include <ctime>
+
+#include "host/TbAutoCc.h"
 #include "host/TbGuidKey.h"
 #include "host/TbItemCast.h"
 #include "host/TbSpellChains.h"
 #include "host/TbSpellHelpers.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbUnitFacts.h"
+#include "host/TbAoeKeepLanding.h"
+#include "host/bg/TbBgObjective.h"
 #include "playerbot/CastCancelLog.h"
 #include "FankrissFocusActions.h"
 #include "playerbot/BossTacticsMgr.h"
+#include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/policy/combat/InterruptRotationPolicy.h"
 #include "host/run/TbRunPlan.h"
+#include "host/run/TbRunHooks.h"
 #include "playerbot/RaidTankHealing.h"
 #include "playerbot/GroupBuffPolicy.h"
+#include "playerbot/policy/item/MissingReagentPolicy.h"
+#include "playerbot/policy/item/ConjureYieldPolicy.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/WandPolicy.h"
+#include "runtime/PlayerbotAIStorage.h"
 #include "../../../../runtime/TotemSpellPolicy.h"
 #include "../../../../runtime/SpellSchoolImmunePolicy.h"
     // Follow-first (owner report 2026-11-01): cast-time upkeep buffs stand
@@ -24,25 +35,62 @@
 #include "GenericActions.h"
 #include "UseItemAction.h"
 #include "playerbot/strategy/values/TargetValue.h"
+#include "playerbot/strategy/values/AoeValues.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
+#include "playerbot/strategy/actions/MovementActions.h"
+#include "playerbot/policy/combat/CcAreaGuardPolicy.h"
+#include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
+#include "playerbot/policy/combat/AreaChannelKeepPolicy.h"
+#include "playerbot/policy/combat/AreaCheckHoldPolicy.h"
 #include "playerbot/strategy/values/PeriodicDamageAura.h"
 #include "playerbot/strategy/values/PartyMemberToHeal.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/values/MountValues.h"
 #include "playerbot/MountDismountPolicy.h"
 #include "DB2Stores.h"
+#include "ObjectAccessor.h"
 #include "BotActionLog.h"
 #include "playerbot/SchoolSwitchCast.h"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <mutex>
 #include <utility>
 
 using namespace ai;
+using namespace TortoiseBots::MissingReagent;
+
+namespace ai
+{
+// Where an area that does not stand at the cast's destination is centred: the caster, except Fire Nova, which goes off at
+// the standing fire totem, wherever the shaman has walked to since.
+WorldObject* OwnAreaCentre(Player* bot, SpellInfo const* info)
+{
+    if (ai::FiresFromFireTotem(info->Id))
+        if (Creature* const totem = ObjectAccessor::GetCreature(*bot, bot->m_SummonSlot[SUMMON_SLOT_TOTEM]))
+            return totem;
+    return bot;
+}
+} // namespace ai
 
 namespace
 {
+char const* AreaCastFailure(SpellCastResult result)
+{
+    switch (result)
+    {
+        case SPELL_FAILED_NO_POWER: return "mana";
+        case SPELL_FAILED_MOVING: return "moving";
+        case SPELL_FAILED_OUT_OF_RANGE: return "reach";
+        case SPELL_FAILED_LINE_OF_SIGHT: return "sight";
+        case SPELL_FAILED_SPELL_IN_PROGRESS: return "casting";
+        case SPELL_FAILED_NOT_READY: return "cooldown";
+        default: return "cast";
+    }
+}
+
 // True when `info` hits enemies in an area that would reach crowd control:
 // a mob in damage-breakable CC within the blast, the caster's own CC mark
 // while it will still CC it, or a held CC mark (under a CC cast bar or in
@@ -50,29 +98,99 @@ namespace
 // shape is EnemyAreaOf (EnemyAreaSpell.h), the same helper the running
 // channel's cancel reads: caster-centred areas and cones use the caster (a
 // cone is checked as a full circle), ground/dest areas and chains the spell
-// target. The crowd-controlled scan is CcGuard::BreakableCcInArea, which reads
-// "possible targets no los": a mob under CC carries no threat and is missing
-// from "attackers", so the start guard must not see less than the cancel does.
+// target. CcGuard::AreaSpellBlocked then applies the one verdict every area
+// guard shares (it reads "possible targets no los" too: a mob under CC
+// carries no threat and is missing from "attackers", so the start guard must
+// not see less than the cancel does).
 bool BreaksCcInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* spellTarget)
+{
+    if (!info || !spellTarget)
+        return false;
+
+    // The reach the guard judges: the spell's real radius (a table for the known ground areas when the data only gives the
+    // spell range) plus 2 yd, not the 30-35 yd range. The running channel's stop reads the same function.
+    bool atTarget = false;
+    float radius = 0.0f;
+    float reach = 0.0f;
+    if (!GuardedAreaOf(info, atTarget, radius, reach))
+        return false;
+    CcGuard ccGuard(ai);
+
+    // A ground area lands on the densest cluster, not at the target: judge the point the cast will use (the same
+    // ai::AreaSpellGroundPoint the cast reads), so a sheep beside that cluster stops it and one next to a far target does not.
+    float gx = 0.0f, gy = 0.0f, gz = 0.0f;
+    if (atTarget && ai::AreaSpellGroundPoint(ai, info, spellTarget, gx, gy, gz))
+        return ccGuard.AreaSpellBlockedAt(gx, gy, gz, reach, info);
+
+    // Instant areas and chains spare a held mark too (CcAreaSpellBlocked):
+    // build 13 had the tank on the Moon mob inside its hold.
+    WorldObject* const center = atTarget ? static_cast<WorldObject*>(spellTarget) : OwnAreaCentre(bot, info);
+    return ccGuard.AreaSpellBlocked(center, reach, info);
+}
+
+// Whether an enemy is hitting the bot in melee right now.
+bool HitInMelee(PlayerbotAI* ai, Player* bot)
+{
+    std::list<ObjectGuid> const attackers =
+        ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get();
+    for (ObjectGuid const& guid : attackers)
+    {
+        Unit* const unit = ai->GetUnit(guid);
+        if (unit && unit->IsAlive() && unit->GetVictim() == bot && unit->IsWithinMeleeRange(bot))
+            return true;
+    }
+    return false;
+}
+
+// True when an enemy the group is not fighting yet (hostile or neutral, awake and idle) stands inside the blast's reach: the
+// damage would pull it. The aim point is the one BreaksCcInArea judges; the reach is its area guard reach widened for a trap
+// (ai::UninvolvedReach). A tank is not judged for an area
+// around itself (ai::UninvolvedVetoApplies). Only the strategy path asks this
+// (CastSpellAction::isUseful): a player's chat order casts through CastCustomSpellAction and is carried out.
+bool UninvolvedEnemyInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* spellTarget)
 {
     if (!info || !spellTarget)
         return false;
 
     bool atTarget = false;
     float radius = 0.0f;
-    if (!EnemyAreaOf(info, atTarget, radius) || radius <= 0.0f)
+    float reach = 0.0f;
+    if (!GuardedAreaOf(info, atTarget, radius, reach))
         return false;
-
-    // Instant areas and chains spare a held mark too (CcAreaSpellBlocked):
-    // build 13 had the tank on the Moon mob inside its hold.
-    WorldObject* const center = atTarget ? static_cast<WorldObject*>(spellTarget) : bot;
-    // `.tb ignore`: no area spell goes out near a listed mob: within the
-    // ignore radius of the bot, or within the blast plus that radius of it.
+    // A trap lies up to 60 s and idle enemies wander: the uninvolved veto reaches wider than the crowd-control guard.
+    reach = ai::UninvolvedReach(info->Id, radius, reach);
+    bool const aroundCaster = ai::AreaAroundCaster(atTarget, info->DmgClass == SPELL_DAMAGE_CLASS_MELEE);
+    if (!ai::UninvolvedVetoApplies(aroundCaster, ai->IsTank(bot)))
+        return false;
     CcGuard ccGuard(ai);
-    if (ccGuard.IgnoredMobNear(center, radius))
-        return true;
-    return ccGuard.BreakableCcInArea(info, spellTarget) ||
-        ccGuard.ProtectedEnemyNear(center, radius, true);
+    // Frost Nova or Psychic Scream while being hit in melee: a neutral creature does not hold the way out back.
+    bool const spareNeutral = ai::IsEmergencyAreaSpell(info->Id) && HitInMelee(ai, bot);
+    // A cone only reaches what stands in its angle, cast towards the spell's target.
+    float const cone = ConeDegreesOf(info);
+    float faceX = 0.0f, faceY = 0.0f;
+    if (cone != 0.0f)
+    {
+        if (spellTarget != bot)
+        {
+            faceX = spellTarget->GetPositionX() - bot->GetPositionX();
+            faceY = spellTarget->GetPositionY() - bot->GetPositionY();
+        }
+        else
+        {
+            faceX = std::cos(bot->GetOrientation());
+            faceY = std::sin(bot->GetOrientation());
+        }
+    }
+
+    float gx = 0.0f, gy = 0.0f, gz = 0.0f;
+    if (atTarget && ai::AreaSpellGroundPoint(ai, info, spellTarget, gx, gy, gz))
+        return ccGuard.UninvolvedEnemyNear(gx, gy, gz, reach, info, spareNeutral);
+
+    WorldObject* const center = atTarget ? static_cast<WorldObject*>(spellTarget) : OwnAreaCentre(bot, info);
+    // A chain jumps from its target: the core measures it in 3D with both units' combat reach.
+    float const chainSourceReach = IsChainSpell(info) ? spellTarget->GetCombatReach() : -1.0f;
+    return ccGuard.UninvolvedEnemyNear(center->GetPositionX(), center->GetPositionY(), center->GetPositionZ(), reach, info,
+        spareNeutral, cone, faceX, faceY, chainSourceReach);
 }
 
 // The spell on a live cast bar (preparing or channeling), 0 when none. A
@@ -111,6 +229,7 @@ uint32 const BUFF_RETRY_COOLDOWN = 3;
 uint32 const GREATER_BUFF_RETRY_COOLDOWN = 60;
 // Seconds between two "SelfBuff" telemetry rows for the same bot and spell.
 uint32 const SELF_BUFF_EVENT_INTERVAL = 10;
+
 // Mana floors live in ai::BuffManaFloor (GroupBuffPolicy.h): 40/70 pool,
 // 20/40 with a real player master.
 
@@ -264,9 +383,20 @@ bool CastSpellAction::Execute(Event& event)
 
     bool executed = false;
     uint32 spellDuration = sPlayerbotAIConfig.globalCoolDown;
-    if (spellName == "conjure food" || spellName == "conjure water")
+    if (!event.IsPlayerOrder() && HasTankAreaPoint())
     {
-        uint32 castId = 0;
+        auto const& point = tankAreaPack.point;
+        executed = ai->CastSpell(spellId, point.x, point.y, point.z, nullptr, false, &spellDuration);
+        if (executed)
+            ai->GetAiObjectContext()->GetValue<time_t>("last spell cast time", spellName)->Set(time(0));
+        else
+            NoteAreaRefusal(ai, spellName, AreaCastFailure(ai->GetLastCastCheckFail()));
+    }
+    else if (spellName == "conjure food" || spellName == "conjure water")
+    {
+        // The rank is picked by what one cast makes for this bot's level, not by the highest id: the newest rank
+        // makes 2 items on the level it is learned (ConjureYieldPolicy.h).
+        std::vector<ai::ConjureCandidate> candidates;
         for (PlayerSpellMap::iterator itr = bot->GetSpellMap().begin(); itr != bot->GetSpellMap().end(); ++itr)
         {
             uint32 spellId = itr->first;
@@ -293,10 +423,11 @@ bool CastSpellAction::Execute(Event& event)
             if (bot->CanUseItem(proto) != EQUIP_ERR_OK)
                 continue;
 
-            if (pSpellInfo->Id > castId)
-                castId = pSpellInfo->Id;
+            candidates.push_back({ pSpellInfo->Id,
+                ai::ConjureItemsPerCast(effects[0].CalcValueAsInt(bot), proto->GetMaxStackSize()) });
         }
 
+        uint32 const castId = ai::PickConjureSpell(candidates.data(), uint32(candidates.size()));
         executed = ai->CastSpell(castId, bot, nullptr, false, &spellDuration);
     }
     else
@@ -306,6 +437,26 @@ bool CastSpellAction::Execute(Event& event)
         {
             sLog.outDebug("%s: CastSpellAction::Execute aborting '%s' - target resolved to null at cast time", (bot->GetName()).c_str(), spellName.c_str());
             return false;
+        }
+
+        if (!event.IsPlayerOrder() && bot->GetMap()->IsNonRaidDungeon() && !IsBossUnit(target))
+        {
+            SpellInfo const* const info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+            bool atTarget = false;
+            float radius = 0.0f;
+            // The area taunt saves a healer: only its own reach and the enemy's body count.
+            bool const rescue = spellName == "challenging shout" || spellName == "challenging roar";
+            if ((spellName.find(" shout") != std::string::npos || spellName.find(" roar") != std::string::npos ||
+                    spellName == "thunder clap") && TortoiseBots::aoe::PlayerLedDungeon(bot) &&
+                EnemyAreaOf(info, atTarget, radius) && !atTarget && radius > 0.0f &&
+                CcGuard(ai).UninvolvedEnemyNear(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                    radius + (rescue ? 2.0f : 5.0f), info, false, 0.0f, 0.0f, 0.0f, -1.0f, true))
+                return RefuseArea("idle");
+            bool const behind = spellName == "shadowstep";
+            if (target != bot && (behind || (info && (info->HasEffect(SPELL_EFFECT_CHARGE) ||
+                    info->HasEffect(SPELL_EFFECT_JUMP) || info->HasEffect(SPELL_EFFECT_LEAP)))) &&
+                GapCloserWakesIdlePack(ai, bot, target, behind))
+                return false;
         }
 
         if (GetTargetName() == "current target" && (!bot->GetCurrentSpell(CURRENT_MELEE_SPELL) && !bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)))
@@ -338,16 +489,43 @@ bool CastSpellAction::Execute(Event& event)
     return executed;
 }
 
+bool ResurrectPartyMemberAction::isUseful()
+{
+    Unit* const target = GetTarget();
+    return ai->PartyRaiseBody(target) && !ai->PartyRaiseWalkRetryHeld(target) &&
+        !ai->PartyRaiseDropMoving(target) && CastSpellAction::isUseful();
+}
+
+bool ResurrectPartyMemberAction::isPossible()
+{
+    Unit* const target = GetTarget();
+    return ai->PartyRaiseBody(target) && !ai->PartyRaiseWalkRetryHeld(target) &&
+        !ai->PartyRaiseDropMoving(target) && CastSpellAction::isPossible();
+}
+
+bool ResurrectPartyMemberAction::Execute(Event& event)
+{
+    Unit* const target = GetTarget();
+    return ai->PartyRaiseBody(target) && !ai->PartyRaiseWalkRetryHeld(target) &&
+        !ai->PartyRaiseDropMoving(target) && CastSpellAction::Execute(event);
+}
+
 bool CastInterruptSpellAction::Execute(Event& event)
 {
     Unit* target = GetTarget();
     // The victim's live cast before the kick: the rotation keys its cast by
     // this spell, and the bar changing is the landing check below.
     uint32 const targetCast = CastingSpellOf(target);
+    bool const measured = sPlayerbotAIConfig.reactionMetrics;
+    ObjectGuid const castId = measured ? ai->ReactionCastId(target) : ObjectGuid();
 
     bool const executed = CastSpellAction::Execute(event);
     if (!executed || !target || !targetCast)
         return executed;
+
+    // Interrupt latency, before the group check: a bot alone counts too.
+    if (measured)
+        ai->NoteReactionKick(target, castId, CastingSpellOf(target) != targetCast);
 
     Group* group = bot->GetGroup();
     if (!group)
@@ -379,6 +557,20 @@ bool CastSpellAction::isPossible()
 {
     if (!RefreshSchoolSwitch())
         return false;
+    if (HasTankAreaPoint())
+    {
+        bool const casting = bot->IsNonMeleeSpellCast(false, false, true);
+        if (AreaCheckHeld(casting, ai->SpellGlobalCooldownRemainingMs()))
+            return RefuseArea(casting ? "casting" : "cooldown");
+        auto const& point = tankAreaPack.point;
+        SpellCastResult result = SPELL_CAST_OK;
+        if (ai->CanCastSpell(spellId, point.x, point.y, point.z, 0, true, nullptr, false, false, false, &result) &&
+            result != SPELL_FAILED_MOVING)
+            return true;
+        ai->NoteCastCheckFail(result);
+        NoteAreaRefusal(ai, spellName, AreaCastFailure(result));
+        return false;
+    }
     if (spellName == "mount")
     {
         if (!bot->IsMounted() && !bot->IsInCombat())
@@ -425,6 +617,7 @@ bool CastSpellAction::isPossible()
 
     if(!canReach)
     {
+        NoteAreaRefusal(ai, spellName, "reach");
         botdiag::BotActionLog::Write(ai, "CAST_REFUSED", "spell=%s reason=out-of-reach", spellName.c_str());
         ai->GetHealerDiagnostics().CheckFailed(ai, spellTarget, spellId, SPELL_FAILED_OUT_OF_RANGE);
         ai->NoteCastCheckFail(SPELL_FAILED_OUT_OF_RANGE);
@@ -432,10 +625,30 @@ bool CastSpellAction::isPossible()
     }
 
     // Check if the spell can be casted; log the core verdict so a bare
-    // IMPOSSIBLE in the action log names its cause.
+    // IMPOSSIBLE in the action log names its cause. A downrank override
+    // (SetSpellId) is probed by id, so it is priced and has-spell-checked as
+    // the rank Execute will cast, not as the line's top rank. Every other
+    // action keeps the name probe: it resolves the current top rank on each
+    // call and applies the CC-permission check.
     SpellCastResult result = SPELL_CAST_OK;
-    if (!ai->CanCastSpell(spellName, spellTarget, 0, nullptr, true, false, false, &result))
+    auto const checkCast = [&]()
     {
+        return spellIdOverride
+            ? ai->CanCastSpell(spellId, spellTarget, 0, true, nullptr, true, false, false, &result)
+            : ai->CanCastSpell(spellName, spellTarget, 0, nullptr, true, false, false, &result);
+    };
+    bool castable = checkCast();
+    if (!castable && result == SPELL_FAILED_MOVING && spellTarget != bot && InWaterForApproach(bot) &&
+        GetReachActionName() == "reach party member to heal" && SightCastSees(bot, spellTarget) &&
+        !ai->IsJumping() && !bot->IsFalling() && !SurfacingForBreath(ai) && !ai::ExitLatchBlocks(ai, bot) &&
+        !TortoiseBots::bg::BgObjectiveWalkHolds(bot))
+    {
+        ai->StopMoving();
+        castable = checkCast();
+    }
+    if (!castable)
+    {
+        NoteAreaRefusal(ai, spellName, AreaCastFailure(result));
         // NOT_READY (GCD / cast in flight) is every tick's normal answer
         // between casts; logging it would bury the real refusals.
         ai->GetHealerDiagnostics().CheckFailed(ai, spellTarget, spellId, result);
@@ -448,8 +661,16 @@ bool CastSpellAction::isPossible()
     return true;
 }
 
+bool CastSpellAction::RefuseArea(char const* reason) const
+{
+    if (!playerOrder)
+        NoteAreaRefusal(ai, spellName, reason);
+    return false;
+}
+
 bool CastSpellAction::isUseful()
 {
+    tankAreaPack = {};
     if (!RefreshSchoolSwitch())
         return false;
     if (FankrissBlocksAoe(ai, spellId))
@@ -485,11 +706,26 @@ bool CastSpellAction::isUseful()
     if(!AI_VALUE2(bool, "spell cast useful", spellName))
         return false;
 
+    if (!playerOrder && IsTankAreaSpell(spellName))
+    {
+        tankAreaPack = TankAreaPack(ai, sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE));
+        if (tankAreaPack.refusal != AreaPackRefusal::Legacy)
+        {
+            NoteAreaRefusal(ai, spellName, tankAreaPack.refusal);
+            return HasTankAreaPoint();
+        }
+    }
+
     Unit* spellTarget = GetTarget();
     if (!spellTarget)
         return false;
 
     if (!spellTarget->IsInWorld() || spellTarget->GetMapId() != bot->GetMapId())
+        return false;
+    if (auto const* info = ai->openingFight.startedMs && !ai->openingFight.ended ?
+        sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr; info &&
+        (info->HasEffect(SPELL_EFFECT_LEAP) || info->HasEffect(SPELL_EFFECT_CHARGE) || info->HasEffect(SPELL_EFFECT_JUMP)) &&
+        OpeningHoldFor(ai, bot, spellTarget, playerOrder))
         return false;
 
     // A hostile totem (a healing ward too) is immune to every aura of a
@@ -540,12 +776,71 @@ bool CastSpellAction::isUseful()
     // a sheeped/sapped mob, the caster's own CC mark (it sheeps that mob
     // next) or a held CC mark (being or about to be sheeped) is not cast.
     if (BreaksCcInArea(ai, bot, sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE), spellTarget))
+    {
+        NoteAreaRefusal(ai, spellName, "control");
         return false;
+    }
+
+    // Never pull a pack nobody wanted: an enemy-area spell whose blast would reach an idle hostile or neutral creature the
+    // group is not fighting is not cast (AreaSpellSafetyPolicy.h).
+    // A player's order is carried out.
+    if (!playerOrder && ai::AreaSafetyVetoes(playerOrder,
+            UninvolvedEnemyInArea(ai, bot, sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE), spellTarget)))
+    {
+        NoteAreaRefusal(ai, spellName, "idle");
+        return false;
+    }
 
     return true;
 }
+bool CastSpellAction::HoldsForOwnAreaChannel(bool ordered)
+{
+    // The cheap read first: without a channel of its own nothing else is looked at.
+    Spell const* const channel = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    if (ordered || !channel || !channel->m_spellInfo || channel->getState() == SPELL_STATE_FINISHED)
+        return false;
+
+    SpellInfo const* const info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    bool channelAtTarget = false;
+    float radius = 0.0f, reach = 0.0f;
+    if (!info || !ai::GuardedAreaOf(channel->m_spellInfo, channelAtTarget, radius, reach))
+        return false;
+
+    ai::AreaChannelCastFacts facts;
+    facts.areaChannel = true;
+    // As the core's Unit::SetCurrentCastSpell: a swing and Auto Shot leave a channel alone, so do the two attributes.
+    facts.breaksChannel = info->IsChanneled() ||
+        (!info->IsNextMeleeSwingSpell() && info->Id != 75 &&
+            !channel->m_spellInfo->HasAttribute(SPELL_ATTR5_ALLOW_ACTIONS_DURING_CHANNEL) &&
+            !info->HasAttribute(SPELL_ATTR9_ALLOW_CAST_WHILE_CHANNELING));
+    Unit* const target = GetTarget();
+    bool atTarget = false;
+    bool const enemyArea = ai::IsEnemyAreaSpell(info) || ai::GuardedAreaOf(info, atTarget, radius, reach);
+    facts.harmful = !info->IsPositive() &&
+        (enemyArea || (target && target != bot && !sServerFacade.IsFriendlyTo(target, bot)));
+    facts.interrupt = info->HasEffect(SPELL_EFFECT_INTERRUPT_CAST) || info->HasEffect(SPELL_EFFECT_DISPEL) ||
+        info->HasAura(SPELL_AURA_MOD_SILENCE);
+    facts.control = FindNonCcTargetStrategy::IsCcSpell(info) || info->HasAura(SPELL_AURA_MOD_ROOT) ||
+        info->HasAura(SPELL_AURA_MOD_ROOT_2) || info->HasAura(SPELL_AURA_MOD_STUN) ||
+        info->HasAura(SPELL_AURA_MOD_FEAR) || info->HasAura(SPELL_AURA_MOD_CONFUSE);
+    facts.threatDrop = DropsThreat();
+    facts.lowHealth = bot->GetHealthPct() < float(sPlayerbotAIConfig.lowHealth);
+    facts.orderedChannel = ai->OrderedChannelSpared(channel);
+
+    // The enemies are counted only for a cast that a full area would hold back.
+    facts.enemiesInside = ai::kAreaChannelKeepEnemies;
+    if (!ai::AreaChannelHoldsCast(facts))
+        return false;
+    CcGuard guard(ai);
+    if (!guard.RunningAreaEnemies(channel, ai::kAreaChannelKeepEnemies, facts.enemiesInside, facts.ccInArea))
+        return false;
+    return ai::AreaChannelHoldsCast(facts);
+}
+
 NextAction** CastSpellAction::getPrerequisites()
 {
+    if (HasTankAreaPoint())
+        return Action::getPrerequisites();
     // Set the reach action as the cast spell prerequisite when needed
     const std::string reachAction = GetReachActionName();
     if (!reachAction.empty())
@@ -627,6 +922,11 @@ Unit* CastSpellAction::GetTarget()
 
 bool CastPetSpellAction::isPossible()
 {
+    // The action outlives the pet's book: the id resolved when it was built is 0 before the demon learns the spell and a
+    // replaced lower rank after it learns the next one, so it is resolved again here.
+    std::string const petSpellName = GetSpellName();
+    SetSpellName(petSpellName, "spell id", true);
+
     Unit* spellTarget = GetTarget();
     if (!spellTarget)
         return false;
@@ -725,10 +1025,11 @@ namespace
                 GetBossTactics().RequiredAura(ai->GetBot()->GetMapId(), target->GetEntry())))
             return false;
         CcGuard ccGuard(ai);
-        bool const ccMarkOrControlled = sPlayerbotAIConfig.dungeonRunAutoCc &&
-            (ccGuard.IsCcMarkedUnit(target) || ccGuard.IsCrowdControlledUnit(target));
-        return CcDotCastAllowed(true, sPlayerbotAIConfig.dungeonRunAutoCc, ccGuard.IsHeldCcMark(target),
-            ccMarkOrControlled);
+        bool const autoCcRule = TortoiseBots::autocc::KeyOn(ai->GetBot()) ||
+            ai->HasStrategy("auto cc", BotState::BOT_STATE_COMBAT);
+        bool const ccMarkOrControlled = ccGuard.IsCcMarkedUnit(target) ||
+            FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target);
+        return CcDotCastAllowed(true, autoCcRule, ccGuard.IsHeldCcMark(target), ccMarkOrControlled);
     }
 }
 
@@ -742,8 +1043,44 @@ bool CastRangedDebuffSpellAction::isUseful()
     return DotCastAtTarget(ai, GetTarget(), GetSpellID()) && CastAuraSpellAction::isUseful();
 }
 
+static bool PrimaryPartyBuffMaySpendMana(PlayerbotAI* ai, Player* bot)
+{
+    if (!bot->GetGroup() || bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT) ||
+        ai->HasPullWindow() || TortoiseBots::run::BotRunPullOut(bot) ||
+        ai->GetAiObjectContext()->GetValue<bool>("rest to full")->Get())
+        return false;
+
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+    {
+        if (!member || !member->IsInWorld() || member->GetMap() != bot->GetMap() || !member->IsAlive())
+            continue;
+        if (member->GetHealthPct() < sPlayerbotAIConfig.lowHealth || member->IsInCombat() || member->GetVictim())
+            return false;
+        if (PlayerbotAI* memberAI = PlayerbotAIStorage::Instance().GetAI(member))
+        {
+            PullStrategy const* pull = PullStrategy::Get(memberAI);
+            if (memberAI->HasPullWindow() || (pull && (pull->IsPullPendingToStart() || pull->HasTarget())))
+                return false;
+        }
+        else
+        {
+            if (uint32 castId = CastingSpellOf(member))
+                if (SpellInfo const* cast = sSpellMgr->GetSpellInfo(castId, DIFFICULTY_NONE); cast && !cast->IsPositive())
+                    return false;
+            Spell const* shot = member->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
+            if (shot && shot->getState() != SPELL_STATE_FINISHED)
+                return false;
+        }
+    }
+    return true;
+}
+
 bool CastBuffSpellAction::isUseful()
 {
+    if (!playerOrder && !bot->IsInCombat() && IsPrimaryPartyBuff(GetSpellName()) &&
+        bot->IsSitState() && ai->HasSeatedMeal(true))
+        return false;
+
     Unit* target = GetTarget();
 
     // Issue #T7: another bot already has this spell in flight for the target (or
@@ -763,7 +1100,7 @@ bool CastBuffSpellAction::isUseful()
             time(0) - lastAttemptTime < (time_t)GetBuffRetryCooldown())
             return false;
 
-        if (!HasManaForBuff())
+        if (!playerOrder && !HasManaForBuff())
             return false;
 
         // Follow-first: a cast-time upkeep buff stops the bot, so while the
@@ -819,6 +1156,9 @@ bool CastBuffSpellAction::HasManaForBuff()
     // buffs - a hunter must stay able to switch them at any mana level.
     if (GetSpellName().find("aspect of ") == 0)
         return true;
+
+    if (IsPrimaryPartyBuff(GetSpellName()) && PrimaryPartyBuffMaySpendMana(ai, bot))
+        return TbSpellHelpers::PowerCost(spellInfo, bot) <= bot->GetPower(POWER_MANA);
 
     // Stances, stealth and the other zero-cost toggles are free. Percentage-cost
     // spells (Blessing of Salvation 8%, Dampen/Amplify Magic 6%) store manaCost 0
@@ -906,12 +1246,57 @@ bool BuffOnPartyAction::isUseful()
         return true;
     if (AI_VALUE2(uint32, "has reagents for", AI_VALUE2(uint32, "spell id", groupName)) == 0)
         return true;
-    return !ai::ShouldUpgradeToGroupBuff(true, true, CountGroupMembersMissingBoth(groupName));
+    if (!ai::ShouldUpgradeToGroupBuff(true, true, CountGroupMembersMissingBoth(groupName)))
+        return true;
+
+    if (!bot->IsInCombat() && IsPrimaryPartyBuff(GetSpellName()))
+    {
+        Action* groupBuff = context->GetAction(groupName + " on party");
+        return !groupBuff || !groupBuff->isUseful() || !groupBuff->isPossible();
+    }
+
+    return false;
 }
 
 bool CastBuffSpellAction::Execute(Event& event)
 {
     Unit* const target = GetTarget();
+
+    // A buff the bot can never pay for would retry forever without a word: name the first missing reagent to the
+    // master out of combat, once per bot, spell and reagent, again after ten minutes or straight away when a
+    // different reagent is the short one. In combat the buff just fails silently.
+    if (!ai->HasCheat(BotCheatMask::item) && !bot->IsInCombat())
+    {
+        SpellInfo const* buffInfo = sSpellMgr->GetSpellInfo(GetSpellID(), DIFFICULTY_NONE);
+        // The core waives the reagent cost for some casts (preparation, Reagent Economy perk): then the cast runs as usual.
+        if (buffInfo && !bot->CanNoReagentCast(buffInfo))
+        {
+            ReagentNeed needs[MAX_SPELL_REAGENTS];
+            std::size_t count = 0;
+            for (uint8 i = 0; i < MAX_SPELL_REAGENTS; ++i)
+            {
+                if (buffInfo->ReagentCount[i] <= 0 || buffInfo->Reagent[i] <= 0)
+                    continue;
+                uint32 const itemId = uint32(buffInfo->Reagent[i]);
+                needs[count++] = ReagentNeed{ itemId, uint32(buffInfo->ReagentCount[i]), bot->GetItemCount(itemId) };
+            }
+            ReagentNeed const missing = FirstMissing(needs, count);
+            if (IsMissing(missing))
+            {
+                if (Player* master = ai->GetMaster())
+                    if (SharedTellThrottle().Due(bot->GetGUID().GetCounter(), GetSpellID(), missing.itemId,
+                            time(nullptr)))
+                        if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(missing.itemId))
+                        {
+                            std::ostringstream out;
+                            out << "I cannot keep up " << ChatHelper::formatSpell(buffInfo) << ": missing "
+                                << DescribeNeed(missing, ChatHelper::formatItem(proto).c_str());
+                            ai->TellPlayerNoFacing(master, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, true);
+                        }
+                return false;
+            }
+        }
+    }
 
     if (!CastSpellAction::Execute(event))
         return false;
@@ -1001,6 +1386,15 @@ bool HealPartyMemberAction::isUseful()
     heal.lowHealth = sPlayerbotAIConfig.lowHealth;
     heal.mediumHealth = sPlayerbotAIConfig.mediumHealth;
     heal.mediumMana = sPlayerbotAIConfig.mediumMana;
+    // The cast probe prices the rank this action is pointed at (the line's
+    // top rank until the swap below). Left alone, a healer short of the top
+    // rank's price has the whole line refused and falls through to a
+    // lower-level line (the priest's Lesser Heal) while a cheaper rank of
+    // this line was payable at once.
+    uint32 rankId = 0;
+    SpellInfo const* topInfo = sSpellMgr->GetSpellInfo(GetSpellID(), DIFFICULTY_NONE);
+    if (topInfo && TbSpellHelpers::PowerCost(topInfo, bot) > bot->GetPower(POWER_MANA))
+        rankId = DownrankSpellId(target);
     if (!ShouldStartHeal(heal))
     {
         // A downrankable line still gets its cast when a cheaper rank fits
@@ -1008,10 +1402,15 @@ bool HealPartyMemberAction::isUseful()
         // small wound would never reach Execute to pick the small rank. A
         // cheaper fitting rank means this is a waste-of-mana veto, not a
         // no-wound one — a full-health target must stay vetoed.
-        if (target->GetMaxHealth() && target->GetHealth() < target->GetMaxHealth() && DownrankSpellId(target))
-            return CastHealingSpellAction::isUseful();
-        return false;
+        if (!rankId)
+            rankId = DownrankSpellId(target);
+        if (!rankId || !target->GetMaxHealth() || target->GetHealth() >= target->GetMaxHealth())
+            return false;
+        SetSpellId(rankId);
+        return CastHealingSpellAction::isUseful();
     }
+    if (rankId)
+        SetSpellId(rankId);
     return CastHealingSpellAction::isUseful();
 }
 
@@ -1106,10 +1505,16 @@ uint32 HealPartyMemberAction::DownrankSpellId(Unit* target)
         }
         if (!heal)
             continue;
-        uint32 const manaCost = TbSpellHelpers::ManaCost(info);
-        uint32 mana = manaCost
-            ? manaCost
-            : TbSpellHelpers::ManaCostPct(info) * bot->GetCreateMana() / 100;
+        // Price the rank the cast probe will charge (CalcPowerCost), so the
+        // affordable cut below matches what CanCastSpell accepts.
+        uint32 mana = TbSpellHelpers::PowerCost(info, bot);
+        if (!mana)
+        {
+            uint32 const manaCost = TbSpellHelpers::ManaCost(info);
+            mana = manaCost
+                ? manaCost
+                : TbSpellHelpers::ManaCostPct(info) * bot->GetCreateMana() / 100;
+        }
         ranks.push_back({itr->first, heal, mana});
     }
     if (ranks.size() < 2)
@@ -1128,15 +1533,22 @@ uint32 HealPartyMemberAction::DownrankSpellId(Unit* target)
     // One melee swing of each attacker in reach, as % of the target's max
     // health (the same pace signal the party heal rows use): a target the
     // next swing pushes into the critical band keeps the top rank.
+    uint32 const incomingDamage = AI_VALUE2(uint32, "incoming damage", GetTargetName());
     float const incomingPct = maxHealth
-        ? float(AI_VALUE2(uint32, "incoming damage", GetTargetName())) * 100.0f / float(maxHealth)
+        ? float(incomingDamage) * 100.0f / float(maxHealth)
         : 0.0f;
+    // The wound the cast must cover is the current one plus the damage the tank takes while the cast is in flight
+    // (#1288): the same per-swing signal as the pace rows, scaled by this spell's cast time.
+    double const expected = double(incomingDamage) * double(topInfo ? topInfo->CalcCastTime() : 0) / 1000.0;
+    uint32 const expectedDamageDuringCast = expected <= 0.0 ? 0
+        : expected >= double(UINT32_MAX) ? UINT32_MAX : uint32(std::lround(expected));
     HealDownrankState const state{missing,
         healthPct > 100.0f ? 100 : (std::uint8_t)healthPct,
         (std::uint8_t)sPlayerbotAIConfig.lowHealth,
         (std::uint8_t)sPlayerbotAIConfig.criticalHealth,
-        incomingPct > 100.0f ? 100 : (std::uint8_t)incomingPct};
-    return PickHealRank(ranks, state);
+        incomingPct > 100.0f ? 100 : (std::uint8_t)incomingPct,
+        expectedDamageDuringCast};
+    return PickHealRank(ranks, state, bot->GetPower(POWER_MANA));
 }
 
 bool HealPartyMemberAction::Execute(Event& event)
@@ -1166,12 +1578,12 @@ bool HealHotPartyMemberAction::isUseful()
 bool CastShootAction::isPossible()
 {
     // Check if the bot has a ranged weapon equipped and has ammo
-    UpdateWeaponInfo();
-    if (rangedWeapon && !needsAmmo)
+    Item const* rangedWeapon = UpdateWeaponInfo();
+    if (rangedWeapon && !needsAmmo && !rangedWeapon->IsBroken())
     {
         // Check if the target exist and it can be shot
         Unit* target = GetTarget();
-        if (target && sServerFacade.IsWithinLOSInMap(bot, target))
+        if (target && target->IsAlive() && sServerFacade.IsWithinLOSInMap(bot, target))
         {
             return CastSpellAction::isPossible();
         }
@@ -1185,19 +1597,14 @@ bool CastShootAction::isUseful()
     if (!CastSpellAction::isUseful())
         return false;
 
-    // A wand started now renews the GCD on every shot and starves a CC
-    // that waits for its spell (WandBlocksCcTrigger): leave the wand off
-    // while the bot's CC is in range and held back by the GCD alone (the
-    // answer is cached for ~1 s, CcCastWaiting). Only the wand
-    // classes register "wand blocks cc"; for the others this is a miss.
+    // ForeverCore wand shots place no GCD, but the CC trigger remains
+    // available; leave the wand off while it says the CC is waiting. Only
+    // the wand classes register "wand blocks cc"; for the others this is a miss.
     WandBlocksCcTrigger* wandBlocksCc = dynamic_cast<WandBlocksCcTrigger*>(context->GetTrigger("wand blocks cc"));
     if (wandBlocksCc && wandBlocksCc->CcCastWaiting())
         return false;
 
-    // A grouped healer never starts a wand while somebody needs a heal, nor
-    // on a mob the party is not fighting yet (HealerMayWand, WandPolicy.h).
-    // Asked here and not only by the "healer should wand" row: a queued
-    // "shoot" outlives that row by up to ExpireActionTime.
+    // A queued "shoot" can outlive the trigger that picked it by up to ExpireActionTime.
     return HealerWandAllowed(ai, GetTarget());
 }
 bool CastAirborneShootAction::isUseful()
@@ -1213,18 +1620,25 @@ bool CastShootAction::Execute(Event& event)
 
     bool succeeded = false;
 
-    UpdateWeaponInfo();
-    if (rangedWeapon && !needsAmmo)
+    Item const* rangedWeapon = UpdateWeaponInfo();
+    if (rangedWeapon && !needsAmmo && !rangedWeapon->IsBroken())
     {
-        // Prevent calling the shoot spell when already active
+        // Prevent calling the shoot spell when already active on the same target; cancel a mismatched repeat.
         Spell* autoRepeatSpell = ai->GetBot()->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
-        if (autoRepeatSpell && autoRepeatSpell->m_spellInfo->Id == GetSpellID())
+        Unit* const target = GetTarget();
+        if (autoRepeatSpell && autoRepeatSpell->m_spellInfo && autoRepeatSpell->m_spellInfo->Id == GetSpellID() &&
+            (!target || autoRepeatSpell->m_targets.GetUnitTargetGUID() == target->GetGUID()))
         {
             succeeded = true;
         }
-        else if (CastSpellAction::Execute(event))
+        else
         {
-            succeeded = true;
+            if (autoRepeatSpell)
+                bot->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
+            if (CastSpellAction::Execute(event))
+            {
+                succeeded = true;
+            }
         }
 
         if (succeeded)
@@ -1238,91 +1652,56 @@ bool CastShootAction::Execute(Event& event)
     return succeeded;
 }
 
-void CastShootAction::UpdateWeaponInfo()
+Item const* CastShootAction::UpdateWeaponInfo()
 {
-    // Check if we have a new ranged weapon equipped
-    const Item* equippedWeapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
-    if (equippedWeapon)
+    Item const* equippedWeapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    if (!equippedWeapon)
     {
-        if (equippedWeapon != rangedWeapon)
-        {
-            std::string spellName = "shoot";
-            bool isRangedWeapon = false;
-
-            needsAmmo = true;
-
-            ItemTemplate const* itemPrototype = equippedWeapon->GetTemplate();
-            switch (itemPrototype->GetSubClass())
-            {
-                case ITEM_SUBCLASS_WEAPON_GUN:
-                {
-                    isRangedWeapon = true;
-                    spellName += " gun";
-                    break;
-                }
-                case ITEM_SUBCLASS_WEAPON_BOW:
-                {
-                    isRangedWeapon = true;
-                    spellName += " bow";
-                    break;
-                }
-                case ITEM_SUBCLASS_WEAPON_CROSSBOW:
-                {
-                    isRangedWeapon = true;
-                    spellName += " crossbow";
-                    break;
-                }
-                case ITEM_SUBCLASS_WEAPON_WAND:
-                {
-                    isRangedWeapon = true;
-                    needsAmmo = false;
-                    break;
-                }
-                case ITEM_SUBCLASS_WEAPON_THROWN:
-                {
-                    isRangedWeapon = true;
-                    spellName = "throw";
-                    break;
-                }
-
-                default: break;
-            }
-
-            // Set the new weapon parameters
-            if (isRangedWeapon)
-            {
-                SetSpellName(spellName);
-                rangedWeapon = equippedWeapon;
-                weaponDelay = itemPrototype->GetDelay() + sPlayerbotAIConfig.globalCoolDown;
-            }
-        }
-
-        // Check the ammunition
-        needsAmmo = (GetSpellName() != "shoot") ? (AI_VALUE2(uint32, "item count", "ammo") <= 0) : false;
-        if (!needsAmmo && 0u == 0)
-        {
-            std::list<Item*> ammo = AI_VALUE2(std::list<Item*>, "inventory items", "ammo");
-            if (!ammo.empty() && ammo.front())
-                bot->SetAmmo(ammo.front()->GetEntry());
-        }
+        rangedWeaponGuid = ObjectGuid::Empty;
+        rangedWeaponEntry = 0;
+        return nullptr;
     }
-    else
+
+    ObjectGuid const weaponGuid = equippedWeapon->GetGUID();
+    uint32 const weaponEntry = equippedWeapon->GetEntry();
+    if (weaponGuid != rangedWeaponGuid || weaponEntry != rangedWeaponEntry)
     {
-        rangedWeapon = nullptr;
+        ItemTemplate const* itemPrototype = equippedWeapon->GetTemplate();
+        switch (itemPrototype->GetSubClass())
+        {
+            case ITEM_SUBCLASS_WEAPON_GUN: SetSpellName("shoot gun"); break;
+            case ITEM_SUBCLASS_WEAPON_BOW: SetSpellName("shoot bow"); break;
+            case ITEM_SUBCLASS_WEAPON_CROSSBOW: SetSpellName("shoot crossbow"); break;
+            case ITEM_SUBCLASS_WEAPON_WAND: SetSpellName("shoot"); break;
+            case ITEM_SUBCLASS_WEAPON_THROWN: SetSpellName("throw"); break;
+            default: return nullptr;
+        }
+        rangedWeaponGuid = weaponGuid;
+        rangedWeaponEntry = weaponEntry;
+        weaponDelay = itemPrototype->GetDelay() + sPlayerbotAIConfig.globalCoolDown;
     }
+
+    needsAmmo = (GetSpellName() != "shoot") ? (AI_VALUE2(uint32, "item count", "ammo") <= 0) : false;
+    if (!needsAmmo && 0u == 0)
+    {
+        std::list<Item*> ammo = AI_VALUE2(std::list<Item*>, "inventory items", "ammo");
+        if (!ammo.empty() && ammo.front())
+            bot->SetAmmo(ammo.front()->GetEntry());
+    }
+    return equippedWeapon;
 }
 
 bool StopWandAction::isUseful()
 {
     Spell* autoRepeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
-    return autoRepeat && autoRepeat->m_spellInfo && autoRepeat->m_spellInfo->GetCategory() == WAND_SHOOT_CATEGORY;
+    return autoRepeat && autoRepeat->m_spellInfo && autoRepeat->m_spellInfo->Id == WAND_SHOOT_SPELL_ID;
 }
 
 bool StopWandAction::Execute(Event& event)
 {
-    // Sleep until both the last shot's GCD (it ends with the ranged timer)
-    // and the GCD of the bot's own last cast have run out (WandPolicy.h).
-    uint32 const wait = WandStopWaitMs(bot->getAttackTimer(RANGED_ATTACK), ai->SpellGlobalCooldownRemainingMs(), sPlayerbotAIConfig.reactDelay);
+    // ForeverCore wand shots place no GCD; sleep only out the bot's own
+    // spell GCD (if any) plus the react delay (WandPolicy.h).
+    uint32 const wait = WandStopWaitMs(ai->SpellGlobalCooldownRemainingMs(), sPlayerbotAIConfig.reactDelay);
     ai::LogCastCancel(ai, "wand", CURRENT_AUTOREPEAT_SPELL);
     bot->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
     SetDuration(wait);
@@ -1563,4 +1942,38 @@ bool CastItemTargetAction::HasItemSpellCooldown(uint32 itemId)
     }
 
     return false;
+}
+
+NextAction** CurePartyMemberAction::getPrerequisites()
+{
+    uint32 const spellId = ai->PayableRank(AI_VALUE2(uint32, "spell id", GetSpellName()));
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    // Let the cast check reach a cheaper fallback without spending a turn walking for this spell.
+    if (info && TbSpellHelpers::PowerType(info) == POWER_MANA &&
+        TbSpellHelpers::PowerCost(info, bot) > uint32(bot->GetPower(POWER_MANA)))
+        return Action::getPrerequisites();
+
+    return CastSpellAction::getPrerequisites();
+}
+
+bool CurePartyMemberAction::isUseful()
+{
+    if (!CastSpellAction::isUseful())
+        return false;
+    if (!bot->IsInCombat() || !PlayerbotAI::IsTank(bot, true))
+        return true;
+    Unit* const target = GetTarget();
+    if (!target || target == bot)
+        return true;
+    if (target->IsPlayer() && PlayerbotAI::IsHeal((Player*)target, true))
+        return true;
+    // Another living healer on the map takes the cleanse.
+    if (Group* const group = bot->GetGroup())
+        for (Player* const member : LiveGroupMembers(group))
+        {
+            if (member && member != bot && member->IsAlive() && member->IsInWorld() && member->GetMapId() == bot->GetMapId() &&
+                PlayerbotAI::IsHeal(member, true))
+                return false;
+        }
+    return true;
 }

@@ -1,20 +1,15 @@
 #pragma once
 
 // Pure rules of the offline auction-house buyer (TBF #358), ported from TB runtime/AhBotService.cpp
-// (EnqueueBuyCycle, StepBuyOne): which of a house's listings may be bought or outbid, what a whole posting
-// costs, and what one bid settlement's evidence read says to do. No core includes:
-// forever/tools/test_ahbot_buyer_policy.cpp builds this header on its own.
-//
-// A bid is settled like a buyout: the refund mail and the auctionhouse row are written in one transaction, read
-// back, and finished from the database when the core's retried statement splits them.
+// (EnqueueBuyCycle, StepBuyOne): whether the buyer may run on this server, which of a house's listings may be bought
+// or outbid, and what a whole posting costs. No core includes: forever/tools/test_ahbot_buyer_policy.cpp builds this
+// header on its own. The purchase itself is in TbHostAhBotPurchase.h.
 
 #include "runtime/policy/ah/AhBotServicePolicy.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <optional>
-#include <vector>
 
 namespace tbhost
 {
@@ -29,38 +24,17 @@ inline constexpr std::uint32_t kBuyerScanCap = 2000;
 // listings is indexed over several ticks under the same tick budget as the rest of the scan.
 inline constexpr std::uint32_t kBuyerIndexChunk = 256;
 
-// The buyout journal's table is looked up in information_schema. With the buyer off nothing reads or writes the
-// journal, so it is not looked up at all; with the buyer on and the characters database not answering, the probe is
-// repeated at most once per interval instead of on every world tick.
-struct JournalProbeGate
+// Why the buyer may not run on this server at all, or nullptr. A purchase is one transaction that nothing checks
+// afterwards, so the core has to run it whole or not at all (ForeverCore 0.1.41, MySQLConnection::_LostOpenTransaction;
+// the module's CMakeLists.txt looks for it), and one database worker has to commit it in order: with more, a player's
+// own bid and a purchase of the same listing can reach the database in the other order.
+inline char const* BuyerStartRefusal(bool coreKeepsTransactionsWhole, int databaseWorkerThreads)
 {
-    static constexpr std::uint64_t kRetryMs = 30000;
-
-    std::uint64_t retryAtMs = 0;
-
-    bool Due(bool buyerEnabled, std::uint64_t nowMs) const { return buyerEnabled && nowMs >= retryAtMs; }
-    void Missed(std::uint64_t nowMs) { retryAtMs = nowMs + kRetryMs; }
-    void Reset() { retryAtMs = 0; }
-};
-
-// The journal rows one recovery pass reads, in the order it reads them. `auctionIds` is the store's ordered list
-// (ORDER BY auction_id), so the pass starts after the row the last pass ended on and wraps once; a row that has to
-// wait for its mail or its database answer cannot keep the rows behind it from ever being read, and no row is
-// read twice before every row was read once.
-inline std::vector<std::size_t> RecoveryPass(std::vector<std::uint32_t> const& auctionIds, std::uint32_t afterId,
-    std::size_t limit)
-{
-    std::vector<std::size_t> pass;
-    if (auctionIds.empty() || limit == 0)
-        return pass;
-    std::size_t start = 0;
-    while (start < auctionIds.size() && auctionIds[start] <= afterId)
-        ++start;
-    if (start == auctionIds.size())
-        start = 0;
-    for (std::size_t n = 0; n < auctionIds.size() && pass.size() < limit; ++n)
-        pass.push_back((start + n) % auctionIds.size());
-    return pass;
+    if (!coreKeepsTransactionsWhole)
+        return "the core can split a database transaction at a lost connection; build against ForeverCore 0.1.41 or newer";
+    if (databaseWorkerThreads > 1)
+        return "CharacterDatabase.WorkerThreads is above 1; set it to 1 and restart the server";
+    return nullptr;
 }
 
 // The scan's cursor over one house's id index. A sweep starts at a rotated position and wraps once, so every
@@ -137,177 +111,6 @@ inline BuyScanAction NextBuyScanAction(bool indexed, bool doneThisCycle, std::si
     if (!indexed || idCount == 0)
         return BuyScanAction::Index;  // an empty (or stale-empty) index holds no id to examine
     return BuyScanAction::Examine;
-}
-
-// What a sold buyout still owes. The buyout is one transaction whose last statement is the auction delete, so a
-// committed tail always contains it; the core, though, retries a statement on a new autocommit connection after a
-// lost connection, so the delete can land while the refund and the sold mail roll back. The sale is therefore
-// finished only when both mails are in the characters database; a missing one is sent again in its own statement
-// and checked on the next pass. The order matters only for the log: the seller's payout is repaired first.
-enum class PayoutAction
-{
-    SendSold,    // the seller's sold mail is not in the characters database
-    SendRefund,  // an outbid bidder's refund is due and its mail is not there
-    Done         // every payout is durable: the sale counts and the bought items go
-};
-
-// A payout whose receiver character no longer exists can never be written; the sale is finished without it
-// instead of waiting forever, which under-pays (the character is gone) and never pays twice.
-inline PayoutAction NextPayoutAction(bool soldMail, bool refundDue, bool refundMail, bool soldPayable = true,
-    bool refundPayable = true)
-{
-    if (!soldMail && soldPayable)
-        return PayoutAction::SendSold;
-    if (refundDue && !refundMail && refundPayable)
-        return PayoutAction::SendRefund;
-    return PayoutAction::Done;
-}
-
-// What one settlement's evidence read says (the auction row and both payout mails), plus whether each payout's
-// receiver still exists so its mail can ever be written.
-struct SettlementFacts
-{
-    bool auctionListed = false;
-    bool soldMail = false;
-    bool refundDue = false;
-    bool refundMail = false;
-    bool soldPayable = true;
-    bool refundPayable = true;
-};
-
-// What one evidence read asks a pass to do. The auction delete is the transaction's last statement, but the core
-// retries a statement on a new autocommit connection after a lost connection: a split can commit a payout and
-// leave the delete behind. A listed row is therefore only undone when NO payout mail exists; once any mail is
-// there the sale is finished (the row is deleted, the missing mail sent) because restoring it would pay the same
-// sale twice. `finish` is set only when the row is gone and every payout the sale owes is durable (or can never
-// be written), which is the only state that counts the sale and disposes of the bought items.
-struct SettlementStep
-{
-    bool restore = false;
-    bool deleteRow = false;
-    PayoutAction payout = PayoutAction::Done;
-    bool finish = false;
-};
-
-inline SettlementStep PlanSettlement(SettlementFacts const& facts)
-{
-    SettlementStep step;
-    step.payout = NextPayoutAction(facts.soldMail, facts.refundDue, facts.refundMail, facts.soldPayable,
-        facts.refundPayable);
-    if (!facts.auctionListed)
-    {
-        step.finish = step.payout == PayoutAction::Done;
-        return step;
-    }
-    if (!facts.soldMail && !facts.refundMail)
-    {
-        // The delete is last, so a split that committed a mail before it always leaves the mail behind: with no
-        // mail at all nothing was paid, and the listing goes back exactly as it was.
-        step.restore = true;
-        step.payout = PayoutAction::Done;
-        return step;
-    }
-    step.deleteRow = true;
-    return step;
-}
-
-// What one bid settlement's evidence read says: whether the auction row is still listed, which bidder/bid it
-// names, and whether the outbid bidder's refund mail is there. `rowBidderIsPrevious` covers a row whose bidder is
-// still the one this bid outbid, including no bidder at all.
-struct BidSettlementFacts
-{
-    bool auctionListed = false;
-    bool rowBidderIsBuyer = false;
-    bool rowAmountIsBid = false;
-    bool rowBidderIsPrevious = false;
-    bool refundDue = false;
-    bool refundMail = false;
-    bool refundPayable = true;
-};
-
-// What one bid settlement offers a pass: put the posting back, write the bid the refund already paid for, send
-// the missing refund, finish the bid, or (when another bidder holds the listing) drop the row without touching it.
-struct BidSettlementStep
-{
-    bool restore = false;
-    bool applyBid = false;
-    bool sendRefund = false;
-    bool finish = false;
-};
-
-// A bid writes the refund mail and the auctionhouse row in one transaction. The core retries a statement on a new
-// autocommit connection after a lost connection, so the mail can commit while the row update rolls back; the row is
-// never restored once a refund has gone out (that would pay it twice), and the refund is sent again only while the
-// bid is the one that took effect.
-inline BidSettlementStep PlanBidSettlement(BidSettlementFacts const& facts)
-{
-    auto const oweRefund = [&facts] { return facts.refundDue && !facts.refundMail && facts.refundPayable; };
-
-    BidSettlementStep step;
-    if (!facts.auctionListed)
-    {
-        // The listing left the house: the core's expiry or buyout already used the live posting, so the bid is part
-        // of that sale. Only a refund that is still owed and payable is sent; an unpayable one cannot block the end.
-        step.sendRefund = oweRefund();
-        step.finish = !step.sendRefund;
-        return step;
-    }
-
-    if (facts.rowBidderIsBuyer && facts.rowAmountIsBid)
-    {
-        step.sendRefund = oweRefund();
-        step.finish = !step.sendRefund;
-        return step;
-    }
-
-    if (facts.rowBidderIsPrevious)
-    {
-        if (facts.refundMail)
-        {
-            // The refund committed and the bid update did not: finishing means writing the bid, never paying the
-            // refund a second time.
-            step.applyBid = true;
-            return step;
-        }
-        step.restore = true;  // nothing landed: the posting goes back untouched
-        return step;
-    }
-
-    if (facts.rowBidderIsBuyer)
-    {
-        // The row names the bot at another amount: something changed it after this bid took effect. The outbid
-        // bidder is still owed, but this settlement's amount is never written over the newer one.
-        step.sendRefund = oweRefund();
-        step.finish = !step.sendRefund;
-        return step;
-    }
-
-    step.finish = true;  // another bidder holds the listing: this bid is moot
-    return step;
-}
-
-// What one held settlement offers a pass: whether its transaction has answered, and whether its next read is due.
-struct SettlementSlot
-{
-    bool commitReady = false;  // the transaction has answered (a settlement already past it counts as ready)
-    bool retryDue = true;      // its next read is due (a read that did not answer waits before the next)
-};
-
-// Which held settlements one pass reads back, in queue order. The entries are independent: one the database has
-// not answered for, or one still inside its retry delay, is skipped and keeps its place, so an auction behind it
-// whose transaction did answer is restored (or counted) in the same pass instead of being stranded outside the
-// live house. Only the pass's read budget stops entries behind a due one; they keep their place for the next tick.
-inline std::vector<bool> SettlementReadPlan(std::vector<SettlementSlot> const& slots, std::uint32_t readsLeft)
-{
-    std::vector<bool> plan(slots.size(), false);
-    for (std::size_t i = 0; i < slots.size() && readsLeft > 0; ++i)
-    {
-        if (!slots[i].commitReady || !slots[i].retryDue)
-            continue;
-        plan[i] = true;
-        --readsLeft;
-    }
-    return plan;
 }
 
 // The TB buyer rule is uint32 copper; a posting worth more is not bought.
@@ -470,6 +273,13 @@ inline BuyerAct BuyerActFor(ai::AhBotBuyEval const& eval, bool bidAgainstPlayers
 inline bool BidRefusedByConfig(ai::AhBotBuyEval const& eval, bool bidAgainstPlayers)
 {
     return eval.action == ai::AhBotBuyDecision::Bid && !bidAgainstPlayers;
+}
+
+// Whether a listing takes bids at all, as for a player: the core's place-bid handler takes a bid only on a listing
+// with a minimum bid, and a stackable listing (a commodity) is only bought. A buyout does not ask this.
+inline bool ListingTakesBids(bool commodity, std::uint64_t minBid)
+{
+    return !commodity && minBid != 0;
 }
 
 // Whether a bid may target the listing's current bid state. The core posts a player listing with its amount already

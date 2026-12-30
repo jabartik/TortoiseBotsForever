@@ -1,6 +1,7 @@
 #include "host/TbCoreGlue.h"
 #include "playerbot/strategy/Action.h"
 #include "host/TbGuidKey.h"
+#include "host/TbAoeKeepLanding.h"
 #include "host/TbPetHelpers.h"
 #include "ChooseTargetActions.h"
 #include "MovementGenerator.h"
@@ -11,12 +12,48 @@
 #include "playerbot/policy/pull/PullRegenPolicy.h"
 #include "playerbot/SurvivePolicy.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
+#include "playerbot/strategy/values/TargetValue.h"
+#include "playerbot/strategy/values/TankTargetValue.h"
+#include "playerbot/strategy/actions/ReachTargetActions.h"
 #include "playerbot/strategy/values/GrindTargetValue.h"
 #include "playerbot/GuildOrderSources.h"
+#include "playerbot/DungeonPlanMgr.h"
+#include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/values/WorldPvpSeekChecks.h"
 #include "playerbot/strategy/values/WorldPvpSeekLog.h"
+#include "playerbot/strategy/warrior/WarriorGapCloser.h"
 #include "../../../../runtime/policy/pvp/WorldPvpFightPolicy.h"
 #include <map>
+
+bool TankAssistAction::Execute(Event& event)
+{
+    Unit* const target = TankPlayerRescueTarget(ai);
+    if (!target)
+        return AttackAction::Execute(event);
+
+    bool const changed = AI_VALUE(Unit*, "current target") != target;
+    if (changed && !AttackAction::Execute(event))
+        return false;
+    if (bot->IsWithinMeleeRange(target) || !ai->CanMove() || BossOwnerHoldsMeleeReach(ai, bot, target))
+        return changed;
+    // A player's dungeon group: no walk through a shut door, and the enemy behind it is set aside for another.
+    if (ai::PlayerDungeonEnemyBehindDoor(ai, bot, target))
+        return changed;
+
+    if (bot->GetClass() == CLASS_WARRIOR && TryWarriorRescueGapCloser(ai, target, event))
+        return true;
+
+    float x, y, z;
+    target->GetNearPoint(bot, x, y, z, 0.0f, target->GetAbsoluteAngle(bot));
+    WorldPosition const end(bot->GetMapId(), x, y, z);
+    launchGuard = [&](std::vector<G3D::Vector3> const& path) { return !HealSightWalkWakes(ai, bot, end, &path); };
+    bool const moved = MoveTo(end, false, false, false, false, "tank assist");
+    launchGuard = {};
+    // Let the next combat turn check spell range while the spline is still moving.
+    if (moved)
+        SetDuration(std::max(sPlayerbotAIConfig.reactDelay, 250u));
+    return changed || moved;
+}
 
 bool DpsAssistAction::isUseful()
 {
@@ -150,6 +187,9 @@ bool AttackAnythingAction::isUseful()
     if (!target->IsPlayer() && sServerFacade.isInFront(bot, target, ((target)->GetMeleeRange(bot) + 0.0f) * 1.5f, M_PI_F * 0.5f) && target->IsHostileTo(bot) &&
         ai::AllowPreemptiveStrike((int)target->GetLevel(), bot->GetLevel(), ai->HasRealPlayerMaster(), AI_VALUE(bool, "possible adds")))
         return true;
+
+    if (travelTarget && ai::TbTravelBlocksOtherTravel(travelTarget->IsTbPinned()))
+        return refuse("tb travel");
 
     if (AI_VALUE(bool, "travel target traveling") && CanFreeMoveValue::CanFreeMoveTo(ai, *travelTarget->getPosition())) //Bot is traveling
         return refuse("travelling");
@@ -294,6 +334,8 @@ Unit* DefendSelfAction::GetTarget()
     // creatures only.
     Unit* target = ai->SelfDefenceTarget();
     if (!target || target->IsPlayer() || !target->IsInWorld() || !target->IsAlive())
+        return nullptr;
+    if (FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target))
         return nullptr;
     return target;
 }
@@ -706,12 +748,25 @@ bool SelectNewTargetAction::Execute(Event& event)
         // here never found one: the action cleared the target and returned, and a bot in combat
         // with a live attacker (an add after the target died, the gray mob it was ordered to
         // attack) stood targetless for as long as the attacker lived.
-        if (ai->HasStrategy("dps assist", BotState::BOT_STATE_COMBAT))
+        bool const guard = !event.IsPlayerOrder() && TortoiseBots::aoe::PlayerLedDungeon(bot);
+        auto const mayAssist = [&](Unit* candidate) {
+            if (!candidate)
+                return false;
+            if (IsBossUnit(candidate) || StandPullPlayerOrdered(ai, candidate) || PlayerChaseMarked(bot, candidate))
+                return true;
+            for (Player* member : LiveGroupMembers(bot->GetGroup()))
+                if (candidate->IsInCombatWith(member) || (ai->IsRealPlayer(member) && member->GetVictim() == candidate))
+                    return true;
+            return candidate->IsInCombat() && CcGuard(ai).FightsGroup(candidate);
+        };
+        if (ai->HasStrategy("dps assist", BotState::BOT_STATE_COMBAT) &&
+            (!guard || mayAssist(AI_VALUE(Unit*, "dps target"))))
         {
             moreAttackers = true;
             return ai->DoSpecificAction("dps assist", event, true);
         }
-        else if (ai->HasStrategy("tank assist", BotState::BOT_STATE_COMBAT))
+        else if (ai->HasStrategy("tank assist", BotState::BOT_STATE_COMBAT) &&
+            (!guard || mayAssist(AI_VALUE(Unit*, "tank target"))))
         {
             moreAttackers = true;
             return ai->DoSpecificAction("tank assist", event, true);

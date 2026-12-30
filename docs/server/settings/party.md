@@ -13,7 +13,9 @@ relates_to:
 
 These settings configure the bots a player logs in as their own characters (`.bot add`), how they follow, the party maintenance and autogear commands, and a few party conveniences. Settings go in `aiplayerbot.conf`; see [How configuration works](../configuration.md).
 
-The bot engine reads `aiplayerbot.conf` once, when it first starts a bot, so a change needs a server restart. One key on this page is the exception: `AiPlayerbot.OwnedBotSummonCooldown` is read from the module config (`worldserver.conf.d/tortoisebots.conf`), and `.reload config` applies it.
+The bot engine reads `aiplayerbot.conf` at server startup, so most changes need a server restart. The module settings
+below live in `worldserver.conf.d/tortoisebots.conf` and can be reloaded. `AiPlayerbot.OwnedBotSummonCooldown` is
+read from both files, depending on how the summon starts.
 
 > **Which bots these settings apply to.** They shape the bot engine. Every bot the pool logs in, and every character a player adds with `.bot add`, runs the engine. A bot a GameMaster logs in with `.tb login <character> <master>` runs it only with `TortoiseBots.Slice.EngineByDefault = 1` in `tortoisebots.conf`, or after `.tb engine <character> on`.
 
@@ -27,6 +29,7 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot, so a c
 | [`AiPlayerbot.DefaultFormation`](#aiplayerbotdefaultformation) | `chaos` | The idle formation bots take around the leader. |
 | [`AiPlayerbot.RaidFollowWedge`](#aiplayerbotraidfollowwedge) | `0` | Spreads instance followers behind the leader and has stragglers walk its path. |
 | [`AiPlayerbot.FollowOwnerSteps`](#aiplayerbotfollowownersteps) | `0` | A follower repeats your jumps where the navmesh has no route to you (the chains up to Upper Blackrock Spire, a ledge). |
+| `AiPlayerbot.FollowPlayerWaterTrack` | `0` | Followers can retrace your swim and follow it ashore in dungeons with the breath watch. |
 | [`AiPlayerbot.CatchUpToOwner`](#aiplayerbotcatchuptoowner) | `0` | A follower that still cannot reach you after 15 seconds is set down beside you. |
 | [`AiPlayerbot.TeleportLandingFall`](#aiplayerbotteleportlandingfall) | `0` | Drops a bot to the floor after a teleport that ends in mid-air. |
 | [`AiPlayerbot.OwnedBotMaintenanceEnabled`](#aiplayerbotownedbotmaintenanceenabled) | `0` | Enables `.bot maintenance`. |
@@ -40,6 +43,7 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot, so a c
 | [`AiPlayerbot.OwnedBotSummonWhenGroup`](#aiplayerbotownedbotsummonwhengroup) | `0` | Summons an owned bot to you when it accepts your invite. |
 | [`AiPlayerbot.SummonAtInnkeepersEnabled`](#aiplayerbotsummonatinnkeepersenabled) | `1` | An innkeeper lets a bot summon you there (and come to you). |
 | [`AiPlayerbot.NonGmFreeSummon`](#aiplayerbotnongmfreesummon) | `0` | Instant summon from a summoning object without a stone or innkeeper. |
+| [`TortoiseBots.RitualFill.Enable`](#tortoisebotsritualfillenable) | `1` | Your own group bots help with multi-user altars and summoning rituals. |
 | [`AiPlayerbot.PlayerGotoOwnBot`](#aiplayerbotplayergotoownbot) | `0` | Enables `.bot goto`. |
 | [`AiPlayerbot.PlayerGotoOwnBotCooldown`](#aiplayerbotplayergotoownbotcooldown) | `0` | Seconds between two `.bot goto` trips by one character. |
 | [`AiPlayerbot.PlayerGotoOwnBotCostCopper`](#aiplayerbotplayergotoownbotcostcopper) | `0` | Copper charged for one `.bot goto` trip. |
@@ -52,6 +56,11 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot, so a c
 ## Owned bots
 
 A player logs one of their own characters in as a bot with `.bot add <name>`. It joins their party and follows them; `.bot logout <name>` sends it away. Both characters must be on the same Battle.net account, the player must lead the group (and the party must have room), and one player may run only a few at once (`TortoiseBots.Player.MaxBots`, default 4). See [Roster and character commands](../../play/commands/roster-and-hiring.md).
+
+### `TortoiseBots.RitualFill.Enable`
+
+Your own group bots join either Uldaman altar when you start it. The fill is on by default. On update, a config
+with the key keeps its value. A missing key uses `1`. Set `0` and use `.reload config` to turn it off.
 
 ### `AiPlayerbot.SyncAltLevelToMaster`
 Levels a bot in your group up to your level.
@@ -86,7 +95,9 @@ Stops a follower before an unpulled pack in a dungeon.
 <details>
 <summary>How it works in detail</summary>
 
-Inside a dungeon or raid, with the bot out of combat and its leader more than 30 yards ahead, the bot walks the route to the leader itself instead of using the core follow. If an unpulled hostile creature stands on that route, the bot stops 3 yards outside its aggro radius and waits. It stays on until the leader is closer than 25 yards, the pack is gone, or the route changes.
+Inside a dungeon or raid, with the bot out of combat and no stay or passive order, its leader more than 30 yards ahead, the bot walks the route to the leader itself instead of using the core follow. If an unpulled hostile creature stands on that route, the bot stops 3 yards outside its aggro radius and waits. It stays on until the leader is closer than 25 yards, the pack is gone, or the route changes.
+
+While the leader is fighting, the route walk still brings the bot to the fight: the pack the leader fights is already pulled and never blocks, and only an unpulled pack whose aggro radius the route actually enters stops the bot. A tick that cannot start a move and has no pack to hold before is handed back to ordinary follow and combat movement.
 
 While waiting it whispers its master once per pack, at most every 30 seconds: `Pack in the way: <name>. Waiting here - pull it or come back for me.` The check runs once per second and is suspended on a transport.
 
@@ -109,7 +120,7 @@ The idle formation bots take around the party leader.
 - `arrow`: an arrowhead behind the leader's facing.
 - `queue`: a single-file column.
 
-Each bot keeps this formation while it follows; a dungeon or raid can override it with `RaidFollowWedge`.
+Each bot keeps this formation while it follows; a dungeon or raid can override it with `RaidFollowWedge`. A bot walks back to its slot when the leader moves 0.5 yd or more, or turns past about 45 degrees and the slot leaves the 1 yd settle band; smaller turns in place do not move the slot. "Update follow", the formation station, the pack hold and the stall rescue share one 5 yd dead zone.
 
 </details>
 
@@ -238,7 +249,7 @@ With this off every gear path behaves as before and `.bot regear` answers that v
 
 ### `AiPlayerbot.CompanionRegearCooldown`
 Seconds before the same companion may be re-geared again.
-**Default:** `300` · **Values:** seconds (`0` to `86400`; `0` no wait) · **Restart:** not needed (`.reload config` applies it)
+**Default:** `300` · **Values:** seconds (`0` to `86400`; `0` no wait) · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
@@ -293,7 +304,7 @@ Only your own bot (an owned character) or a hire is summoned; pool bots never ar
 | `AiPlayerbot.OwnedBotSummonRevive` | `0` | with the key above, the bot is raised at once (never inside a fight unless `AllowInCombat` is on) |
 | `AiPlayerbot.OwnedBotSummonRepair` | `0` | the bot is fully repaired after it arrives (never inside a fight unless `AllowInCombat` is on) |
 
-`.bot summon` applies the same six switches, so a server that turns them on gets them for the command and the invite alike.
+`.bot summon` uses the five settings in the table for bots you own or hired. `OwnedBotSummonWhenGroup` controls only summons on invite.
 
 </details>
 
@@ -423,6 +434,37 @@ Logs your alts that play on their own out when you log out.
 <summary>How it works in detail</summary>
 
 With `0`, an alt keeps playing after your logout until you `.bot remove` it or the server restarts. Your next login prints one away line per alt (level, gold, quests, deaths, equipped upgrades, zone); `.bot alts` shows the same lines at any time. With `1`, each alt logs out at your logout, with its end-of-session summary in the server log.
+
+</details>
+
+## Party chat lines
+
+The bots' own party chat lines (`TortoiseBots.PartyChat.Enable`, in `tortoisebots.conf`) are separate from the opt-in raid mechanics calls below.
+
+### `TortoiseBots.PartyChat.Enable`
+Bots tell the real players of their party what they are doing, in party chat. Off by default. With `0` none of these lines is sent (a hand-out and the release are told in the old plain words); the item-leaving loot rule has its own switch, `TortoiseBots.PartyChat.LeaveQuestItems = 1` (off by default); without it a bot takes the item at once.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`), except to switch it on when both this and `TortoiseBots.BotTexts.Enable` were off at start; the text rows need a restart
+
+<details>
+<summary>What is said, when, and the limits</summary>
+
+Only a party with a real player in the world hears anything; a bots-only group is silent, a battleground or arena gets nothing, and a raid with more than five members hears only the healers' lines. The lines go to the real players of the party as party chat. The healers of a party or raid share the 60 s limit of each healer line; in a raid, of those who would say it at the same moment, the one with the least mana speaks.
+
+| Rule | Line (English) | Limits |
+| :--- | :--- | :--- |
+| A healer bot out of combat under 30 % mana starts to drink | `Drinking, %mana mana, wait for me please.` | Once per bot per 60 s; nothing while the player beside it is drinking |
+| A healer bot in combat under 10 % mana | `I am almost out of mana.` | Once per bot per 60 s |
+| Another mana user starts to drink out of combat under 30 % mana | `Drinking, %mana mana, wait for me please.` | Only while the player is more than 30 yd away or moving away; once per bot per 60 s |
+| The last drinking healer that had spoken is over 80 % mana | `Ready.` | Once, when every tracked healer is over 80 % |
+| A party member died and a living bot can raise them | `<name> is down.` | Once per death; the raiser is a living bot on the dead member's map that knows its out-of-combat resurrection (or carries a resurrection item), a healer first |
+| A party member died and no living party member can raise them | `<name> is down and nobody here can raise them.` | Once per death; a real player counts only if his class and spell book know a raise spell (or he carries a resurrection item) |
+| A bot takes a quest-starting/quest-serving or dungeon-key item from a chest, barrel, object or corpse | `I took <item link>. If it is used on an object, type '.bot use <BotName>' and I will use it.` | With `TortoiseBots.PartyChat.LeaveQuestItems = 1` (off by default) the bot leaves it for a real player of the party within 60 yd that can really take that item now (same map, line of sight, loot right for the slot, free bag slot, quest/key he may hold); an explicit loot order, a free-for-all copy or a won roll is never left; left at most 60 s, then taken and said. Once per bot per 60 s, only when the item reached the bags |
+
+In the drink lines, `%mana` is replaced with the bot's current mana percentage.
+
+The same `TortoiseBots.PartyChat.Enable` switch also keeps the existing release line sensible: inside a dungeon a bot says `I will come back from the entrance.` instead of `Meet me at the graveyard` when the release returns to the dungeon entrance (not in a battleground, not on a home-bind fallback), a conjured food or water hand-out is announced once instead of once per receiver, and `Nowhere to flee` goes to the debug trace rather than a whisper. With the switch at `0` those texts are not sent (the release falls back to `Meet me at the graveyard`). The item-leaving rule is not a text and keeps running with the bots' loot rules (`loot` behaviour).
+
+The texts are rows of the world table `ai_playerbot_texts` shipped by `forever/sql/world/2026_12_24_18_tortoisebots_party_chat_texts.sql`; a server owner can edit the rows. The table is read when the bot engine loads its configuration (a restart applies an edit). The player view is [Party chat](../../play/party-chat.md).
 
 </details>
 

@@ -191,14 +191,14 @@ def check_hold_wiring(host_cpp_text, scripts_text):
 
 
 def check_off_is_inert(host_cpp_text):
-    """With the feature off: no CREATE, no login query, no re-probe; stored holds still restore from the snapshot."""
+    """With the feature off and the store absent, there is no CREATE or login query."""
     code = code_only(host_cpp_text)
     startup = function_body(code, "void LoadAtStartup()")
     if "EnsureStore(config.enabled)" not in startup:
         raise AssertionError("LoadAtStartup does not pass the feature's state to EnsureStore (the CREATE would run with the key off)")
     login = function_body(code, "void RecoverLogin(Player* bot)")
-    if "ReadStoredHold(" in login:
-        raise AssertionError("RecoverLogin queries the store; a login must read the startup snapshot only")
+    if "!storeAvailable" not in login or login.index("!storeAvailable") > login.index("ReadStoredHold("):
+        raise AssertionError("RecoverLogin queries before checking whether the store is available")
     ensure = function_body(code, "bool EnsureStore(bool mayCreate)")
     if "if (mayCreate)" not in ensure or "TbCharStore::Execute(kHoldCreate)" not in ensure:
         raise AssertionError("EnsureStore does not keep the CREATE behind mayCreate")
@@ -452,6 +452,44 @@ class ResistGearWiring(unittest.TestCase):
     def test_swap_needs_a_persisted_hold(self):
         check_swap_needs_a_persisted_hold(read(HOST_CPP))
 
+    def test_failed_scan_blocks_swaps_and_slot_deletes(self):
+        code = code_only(read(HOST_CPP))
+        self.assertIn("TbCharStore::ReadRetry", code)
+        for signature in ("bool Apply(", "bool Restore(", "void ForgetPieces("):
+            body = function_body(code, signature)
+            self.assertIn("!storedRead.Ready()", body)
+
+    def test_failed_scan_retries_and_recovers_online(self):
+        code = code_only(read(HOST_CPP))
+        self.assertIn("ReadHoldRows(", code)
+        read_rows = function_body(code, "ReadHoldRows(")
+        self.assertIn("SELECT COUNT(*)", read_rows)
+        self.assertIn("return std::nullopt;", read_rows)
+        scan = function_body(code, "void LoadAtStartup()")
+        self.assertIn("storedRead.Due()", scan)
+        self.assertIn("storedRead.Finish(", scan)
+        self.assertIn("RecoverStoredForOnline();", scan)
+        self.assertIn("LoadAtStartup();", function_body(code, "void Update("))
+
+    def test_open_recovery_precedes_another_swap(self):
+        code = code_only(read(HOST_CPP))
+        login = function_body(code, "void RecoverLogin(")
+        self.assertIn("ReadStoredHold(key)", login)
+        apply = function_body(code, "bool Apply(")
+        self.assertIn("RecoverHold(", apply)
+        recovery = apply.index("RecoverHold(")
+        self.assertLess(recovery, apply.index("if (!PersistHold("))
+        self.assertIn("return false;", apply[recovery:apply.index("if (!PersistHold(")])
+
+    def test_new_set_is_checked_before_replacement(self):
+        code = code_only(read(HOST_CPP))
+        apply = function_body(code, "bool Apply(")
+        self.assertIn("ReadStoredHold(key)", apply)
+        self.assertLess(apply.index("ReadStoredHold(key)"), apply.index("if (!PersistHold("))
+        persist = function_body(code, "bool PersistHold(")
+        self.assertLess(persist.index("piece.resist.IsEmpty()"), persist.index("TbCharStore::Transaction("))
+        self.assertIn("row.own == piece.own", persist)
+
     def test_disable_keeps_an_unresolved_hold(self):
         check_disable_keeps_an_unresolved_hold(read(HOST_CPP))
 
@@ -463,6 +501,14 @@ class ResistGearWiring(unittest.TestCase):
 
     def test_old_table_shape_is_logged_once(self):
         check_old_table_shape_is_logged_once(read(HOST_CPP))
+
+    def test_missing_hold_table_warning_explains_why_swaps_are_refused(self):
+        ensure = function_body(read(HOST_CPP), "bool EnsureStore(bool mayCreate)")
+        warning = ensure.split("present == 0", 1)[1]
+        self.assertIn("Resist-gear swaps are skipped because recovery records cannot be saved", warning)
+        for migration in (HOLD_SQL, HOLD_STATE_SQL, HOLD_BOSS_SQL):
+            self.assertIn(migration, warning)
+        self.assertIn("then restart", warning)
 
     def test_boss_facts_come_from_a_cached_map_walk(self):
         check_boss_facts(read(HOST_CPP))
@@ -506,9 +552,9 @@ class ResistGearWiring(unittest.TestCase):
 
     def test_config_keys_and_read(self):
         code = code_only(read(HOST_CPP))
-        self.assertIn('GetIntDefault("TortoiseBots.RaidResistGear.Enable", 0)', code)
-        self.assertIn('GetIntDefault("TortoiseBots.RaidResistGear.Range", 60)', code)
-        self.assertIn('GetIntDefault("TortoiseBots.RaidResistGear.ReleaseSeconds", 15)', code)
+        self.assertIn('GetIntDefault("TortoiseBots.RaidResistGear.Enable", 0, true)', code)
+        self.assertIn('GetIntDefault("TortoiseBots.RaidResistGear.Range", 60, true)', code)
+        self.assertIn('GetIntDefault("TortoiseBots.RaidResistGear.ReleaseSeconds", 15, true)', code)
         conf = read(CONF)
         for line in ("TortoiseBots.RaidResistGear.Enable = 0",
                      "TortoiseBots.RaidResistGear.Range = 60",
@@ -577,8 +623,8 @@ def build_host_check(tmp, host_cpp_text=None):
     if not gxx:
         return None
     tmp = pathlib.Path(tmp)
-    for rel in (HOST_H, CHAR_STORE, RESIST_DATA, "forever/src/host/TbSpellHelpers.h",
-                "forever/src/host/TbBackpackSlots.h"):
+    for rel in (HOST_H, CHAR_STORE, RESIST_DATA, "forever/src/host/TbCharStoreRead.h", "forever/src/host/TbSpellHelpers.h",
+                "forever/src/host/TbSpellAliasPure.h", "forever/src/host/TbBackpackSlots.h"):
         (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / rel, tmp / rel)
     (tmp / HOST_CPP).write_text(host_cpp_text if host_cpp_text is not None else read(HOST_CPP))
@@ -717,13 +763,7 @@ def mutations():
     else:
         print("ERROR: disable-ignored mutation survived", file=sys.stderr)
 
-    mutated = host.replace("""    if (stored == storedHolds.end() && left == leftHolds.end())
-        return;""",
-"""    if (stored == storedHolds.end() && left == leftHolds.end())
-    {
-        ReadStoredHold(key);
-        return;
-    }""")
+    mutated = host.replace(" || !storeAvailable", "", 1)
     try:
         check_off_is_inert(mutated)
     except AssertionError:
@@ -758,11 +798,11 @@ def mutations():
               "if (entry.second.nextRetryMs <= clockMs)")),
             ("off-creates",
              ("""    if (!EnsureStore(config.enabled))
-        return;
-    LoadStoredHolds();""",
+    {
+        if (!storeProbed)""",
               """    if (!EnsureStore(true))
-        return;
-    LoadStoredHolds();""")),
+    {
+        if (!storeProbed)""")),
             ("bank-piece-swapped",
              ("Item* own = ownWasEmpty ? nullptr : FindBagItem(bot, piece.own);",
               "Item* own = ownWasEmpty ? nullptr : bot->GetItemByGuid(piece.own);")),

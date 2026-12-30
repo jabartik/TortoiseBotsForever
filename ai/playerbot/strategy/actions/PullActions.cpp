@@ -5,12 +5,17 @@
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/policy/pull/PullReturnPolicy.h"
 #include "playerbot/strategy/values/AttackersValue.h"
+#include "playerbot/strategy/values/LastMovementValue.h"
 #include "PullActions.h"
+#include "host/run/TbRunPlan.h"   // WaitWalkerStillVetted: the walker pull's isolation, re-read before its opener
+#include "host/run/TbRunHooks.h"  // BotRunPullShotStop: the run's pull row asks for the shot stop
+#include "host/TbPerfGuard.h"
+#include "runtime/DungeonRunTuning.h"  // TortoiseBots.Run.PullShotStop
 #include "PatchwerkSoakerActions.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "PathGenerator.h"           // #313: the healer stand's navmesh check
 #include "playerbot/WorldPosition.h"   // #313: ai::WorldPosition::ExcludeSteepSlopes
-#include "runtime/DungeonRunPolicy.h"  // #313: DungeonRun::HealerBackPoint / kHealerBackYd
+#include "runtime/DungeonRunTypes.h"  // #313: DungeonRun::HealerBackPoint / kHealerBackYd
 #include "../../runtime/BotManager.h"
 #include "../../runtime/PlayerbotAIStorage.h"
 
@@ -207,7 +212,9 @@ bool ai::FindPullHealerStand(Player* lead, Unit* target, Player* healer, float& 
         WorldPosition::ExcludeSteepSlopes(path);
         // The route must be calculated before it is read: a fresh PathGenerator's end is (0, 0, 0), so the distance check rejected EVERY stand and the
         // healer never took its pull spot (the chat path's bug, found 2026-11-13).
+        TortoiseBots::perfguard::PathSearchClock const searchClock;
         path.CalculatePath(px, py, ground, false);
+        searchClock.Done(path, healer->GetMapId());
         if (path.GetPathType() & PATHFIND_NOPATH)
             continue;
         G3D::Vector3 const end = path.GetActualEndPosition();
@@ -249,7 +256,9 @@ Unit* PullNearestTargetAction::FindPullTarget(PlayerbotAI* ai)
             continue;
 
         const float distance = unit->GetDistance(bot);
-        if (distance < bestDistance)
+        // "possible targets" is a visibility list (phase, stealth), not a sight list: an automatic pull of a pack behind
+        // a wall or on another floor walks the party into it. Checked last, on a closer candidate only.
+        if (distance < bestDistance && bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS))
         {
             bestDistance = distance;
             best = unit;
@@ -289,16 +298,24 @@ bool PullRequestAction::Execute(Event& event)
         return false;
     }
 
-    // #1122: a pull order names its target like `attack` does, so a training dummy can be pulled on order.
-    bool const orderedDummy = AttackersValue::IsTrainingDummyUnit(target);
+    // The order's provenance: a player's own chat or command pull is the player's, while the run's own and automatic pulls are
+    // automation; the holds exempt the player's while it is the active pull.
+    bool const playerOrdered = event.getSource() == "pull" || event.getSource() == "pullback" ||
+        event.getSource() == "pull rti" || event.getSource() == "pull back" || event.getSource() == "tb order";
+
+    // #1122: a pull order names its target like `attack` does, so a training dummy can be pulled on order. A player's
+    // pull carries the explicit target only when the friendly quest-giver rule would otherwise refuse it; every other
+    // pull leaves the explicit target alone.
+    bool const orderedTarget = AttackersValue::IsTrainingDummyUnit(target) ||
+        (playerOrdered && AttackersValue::FriendlyQuestGiverBlocked(target, bot));
     ObjectGuid const previousExplicitAttackTarget =
-        orderedDummy ? ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get() : ObjectGuid();
-    if (orderedDummy)
+        orderedTarget ? ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get() : ObjectGuid();
+    if (orderedTarget)
         ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Set(target->GetGUID());
 
     if (!AttackersValue::IsValid(target, bot, nullptr, false))
     {
-        if (orderedDummy)
+        if (orderedTarget)
             ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Set(previousExplicitAttackTarget);
         ai->TellPlayerNoFacing(requester, "The target can't be pulled");
         return false;
@@ -306,7 +323,7 @@ bool PullRequestAction::Execute(Event& event)
 
     if (!strategy->CanDoPullAction(target))
     {
-        if (orderedDummy)
+        if (orderedTarget)
             ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Set(previousExplicitAttackTarget);
         std::ostringstream out; out << "Can't perform pull action '" << strategy->GetPullActionName() << "'";
         ai->TellPlayerNoFacing(requester, out.str());
@@ -326,7 +343,9 @@ bool PullRequestAction::Execute(Event& event)
         pullPosition.Set(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
     }
     posMap["pull"] = pullPosition;
+    AI_VALUE(LastMovement&, "last movement").meshHolePullExit.reset();
 
+    strategy->NotePullPlayerOrdered(playerOrdered);
     strategy->RequestPull(target);
 
     // Keep the pulled mob as the explicit attack target for the whole approach:
@@ -506,6 +525,42 @@ PullAction::PullAction(PlayerbotAI* ai, std::string name) : CastSpellAction(ai, 
     InitPullAction();
 }
 
+namespace
+{
+// The cast check refuses a cast-time shot while the puller walks, and Execute, which stops him first, never runs: he
+// walks on into the pack. Where asked (the run's pull row or the key, never a player's own pull and never a stand
+// pull), true when a shot would go out once he stands: in the pull's range and sight, nothing else in its way. A few
+// stops per pull only, so a refusal that shows only to a standing caster cannot hold him. Never in a fight, his own or
+// a party member's: a patrol found them, and stopping to shoot the idle mob would pull a second pack.
+bool PartyInCombat(Player* bot)
+{
+    if (bot->IsInCombat())
+        return true;
+    if (Group* group = bot->GetGroup())
+        for (Player* member : LiveGroupMembers(group))
+            if (member && member != bot && member->IsAlive() && member->IsInWorld() &&
+                member->GetMapId() == bot->GetMapId() && member->IsInCombat())
+                return true;
+    return false;
+}
+
+bool PullShotStopReady(PlayerbotAI* ai, Player* bot, PullStrategy* strategy, Unit* target)
+{
+    constexpr uint32 kPullShotStopTries = 3;
+    if (!TortoiseBots::DungeonRun::Tuning().pullShotStop && !TortoiseBots::run::BotRunPullShotStop(bot))
+        return false;
+    if (PartyInCombat(bot))
+        return false;
+    if (strategy->IsPullPlayerOrdered() || strategy->IsCommandStationary() ||
+        strategy->GetPullShotStops() >= kPullShotStopTries || strategy->GetPullActionName() != "shoot")
+        return false;
+    float const distance = target->GetDistance(bot);
+    return distance <= strategy->GetRange() && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS) &&
+        bot->IsValidAttackTarget(target) && !bot->HasAuraType(SPELL_AURA_MOD_SILENCE) &&
+        !bot->HasUnitFlag(UNIT_FLAG_PACIFIED) && strategy->GetRangedBlocker(distance) == PullRangedBlocker::None;
+}
+}
+
 bool PullAction::Execute(Event& event)
 {
     InitPullAction();
@@ -514,6 +569,27 @@ bool PullAction::Execute(Event& event)
     if (strategy)
     {
         Unit* target = strategy->GetTarget();
+        if (TortoiseBots::run::AvoidHeldTarget(bot, target))
+        {
+            strategy->OnPullEnded();
+            return false;
+        }
+        // A `stand` pull fires from here or not at all: checked before any movement (the reach below, or the approach
+        // retry), so a target that drifted out of range or into the dead zone since the order ends the pull in place.
+        if (target && strategy->IsCommandStationary() && strategy->StationaryShotBlocked(target))
+        {
+            strategy->CancelStationaryPull();
+            return false;
+        }
+        // ... and only if the walker is still the one the run vetted: a neighbor that joined it, a fight it entered, or a scan that is
+        // no longer complete since the order was accepted cancels the pull before its opener goes out. Not once the opener is cast: the
+        // shot itself engages the walker, and the arrow is then only observed.
+        if (target && strategy->IsCommandStationary() && !strategy->HasPullActionCast() &&
+            !TortoiseBots::run::WaitWalkerStillVetted(bot, target))
+        {
+            strategy->CancelStationaryPull();
+            return false;
+        }
         if (target)
         {
             // Check if we are on pull range. The "pull action" node also carries
@@ -521,7 +597,8 @@ bool PullAction::Execute(Event& event)
             // this explicit branch covers the direct DoSpecificAction path used
             // by the .bot command, which bypasses prerequisites.
             const float distanceToTarget = target->GetDistance(bot);
-            if (distanceToTarget > strategy->GetRange())
+            if (distanceToTarget > strategy->GetRange() || (TortoiseBots::run::CloseRunPull(bot, target) &&
+                strategy->GetDeadZonePull(target) != DeadZonePull::Here))
             {
                 // The approach is still running: sample headway so a
                 // progressing cross-room walk (issue #910) keeps its target
@@ -529,17 +606,22 @@ bool PullAction::Execute(Event& event)
                 strategy->NotePullApproach(distanceToTarget, sServerFacade.isMoving(bot));
                 // Retry the reach pull action
                 strategy->RequestPull(target, false);
-                ai::Event reachEvent(event.getSource(), "", event.GetOwner());
+                ai::Event reachEvent(event.getSource(), "", event.GetOwnerGuid());
                 ai->DoSpecificAction("reach pull", reachEvent, true);
                 return false;
             }
 
             if (sServerFacade.isMoving(bot))
             {
+                bool const forShot = PullShotStopReady(ai, bot, strategy, target);
                 // Force stop
                 ai->StopMoving();
                 strategy->RequestPull(target, false);
-                return false;
+                // A stop for the shot takes the whole turn, or a queued melee reach walks him on again.
+                if (!forShot)
+                    return false;
+                strategy->NotePullShotStop();
+                return true;
             }
 
             // An assigned Patchwerk main waits at its firing point until every
@@ -576,6 +658,8 @@ bool PullAction::Execute(Event& event)
                 // to leave the tank muted at the mob until the pull timeout.
                 if (bot->IsMounted())
                     ai->Unmount();
+                if (TortoiseBots::run::ActiveRunPull(ai))
+                    bot->SetInFront(target);
                 bot->Attack(target, true);
                 bot->SetSelection(target->GetGUID());
                 strategy->OnPullActionCompleted();
@@ -645,9 +729,23 @@ bool PullAction::isPossible()
         Unit* target = strategy->GetTarget();
         if (!spellName.empty() && target)
         {
+            // Our stop stood him for this shot. A fight that starts before it goes out holds it, or it would pull a
+            // second pack (without the stop he would still be walking); not when the target itself is what came.
+            if (strategy->WasPullShotStopped() && PartyInCombat(bot))
+            {
+                strategy->ResetPullShotStops(); // the fight gives the pull its stops back
+                if (!PullTargetEngaged(target, bot))
+                    return false;
+            }
+
             if (!ai->CanCastSpell(spellName, target, true, nullptr, true))
             {
-                return false;
+                // Refused only because he walks: let Execute stop him.
+                SpellCastResult result = SPELL_CAST_OK;
+                if (!PullShotStopReady(ai, bot, strategy, target))
+                    return false;
+                return !ai->CanCastSpell(spellName, target, true, nullptr, true, false, false, &result) &&
+                    result == SPELL_FAILED_MOVING;
             }
         }
     }

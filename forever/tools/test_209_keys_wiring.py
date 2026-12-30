@@ -40,6 +40,7 @@ ROWS = [
     ("check values", "strategy", "map full"),
     ("check values", "value", "all targets"),
     ("target books", "value", "keepout set aside"),
+    ("target books", "value", "buff walk notes"),
     ("target books", "value", "runners let go"),
     ("target books", "value", "unreachable entries"),
     ("target books", "value", "unreachable targets"),

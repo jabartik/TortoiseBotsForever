@@ -3,8 +3,10 @@
 #include "playerbot/CastCancelLog.h"
 #include "playerbot/policy/class/BearRagePolicy.h"
 #include "playerbot/policy/class/CatStealthOpenerPolicy.h"
+#include "playerbot/policy/combat/StealthOpenerPolicy.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/values/TankTargetValue.h"   // BoundTankLeavesTaunt
 #include "playerbot/strategy/druid/DruidInnervateHelper.h"
 
 namespace ai
@@ -33,10 +35,10 @@ namespace ai
 		CastRegrowthAction(PlayerbotAI* ai) : CastHealingSpellAction(ai, "regrowth") {}
 	};
 
-    class CastHealingTouchAction : public CastHealingSpellAction
+    class CastHealingTouchAction : public CastSelfHealAction
 	{
     public:
-        CastHealingTouchAction(PlayerbotAI* ai) : CastHealingSpellAction(ai, "healing touch") {}
+        CastHealingTouchAction(PlayerbotAI* ai) : CastSelfHealAction(ai, "healing touch", 50, HealManaEfficiency::MEDIUM) {}
     };
 
     class CastRejuvenationOnPartyAction : public HealHotPartyMemberAction
@@ -143,6 +145,7 @@ namespace ai
 	BUFF_ACTION(CastMarkOfTheWildAction, "mark of the wild");
 	BUFF_PARTY_ACTION(CastMarkOfTheWildOnPartyAction, "mark of the wild");
 	GREATER_BUFF_PARTY_ACTION(CastGiftOfTheWildOnPartyAction, "gift of the wild", "mark of the wild");
+	BUFF_ACTION(CastDruidNaturesSwiftnessAction, "nature's swiftness");
 
 	class CastThornsAction : public CastBuffSpellAction
 	{
@@ -287,11 +290,9 @@ namespace ai
 
         bool isUseful() override
         {
-            // Turtle 22812 blocks all shapeshift forms and cuts melee attack
-            // speed by 20%: never worth it for Cat/Bear, which lose their
-            // form bonuses while it is up. Balance/Resto stay humanoid.
-            if (ai->HasAura("cat form", bot) || ai->HasAura("bear form", bot) ||
-                ai->HasAura("dire bear form", bot) || ai->HasAura("tree of life form", bot))
+            // Forever's 22812 has no "not shapeshifted" attribute: the bear uses it
+            // for the damage reduction. The cat and Tree of Life keep refusing.
+            if (ai->HasAura("cat form", bot) || ai->HasAura("tree of life form", bot))
                 return false;
             return CastBuffSpellAction::isUseful();
         }
@@ -301,6 +302,8 @@ namespace ai
     {
     public:
         CastInnervateAction(PlayerbotAI* ai) : CastSpellTargetAction(ai, "innervate", "boost targets", true, true) {}
+        // A mana gift on a friend: no threat rule holds it back (the back-off used to veto it with the damage spells).
+        ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
         std::string GetTargetName() override { return "self target"; }
         std::string GetReachActionName() override { return "reach party member to heal"; }
 
@@ -376,12 +379,6 @@ namespace ai
         virtual std::string GetTargetName() override { return "self target"; }
     };
 
-    class CastNaturesSwiftnessAction : public CastBuffSpellAction
-    {
-    public:
-        CastNaturesSwiftnessAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "nature's swiftness") {}
-    };
-
 	class CastBearFormAction : public CastBuffSpellAction
 	{
 	public:
@@ -447,6 +444,17 @@ namespace ai
 			// useful if no mount or with wsg flag
 			return !bot->IsMounted() || !firstmount;
 		}
+	};
+
+	// #1317: Travel Form for a solo druid's run from a pack. Its own action: no "caster form" prerequisite, and useful only
+	// when it can be cast and was not already for this run (SoloPackTravelFormAllowed).
+	class CastSoloPackTravelFormAction : public CastTravelFormAction
+	{
+	public:
+		CastSoloPackTravelFormAction(PlayerbotAI* ai) : CastTravelFormAction(ai) {}
+		std::string getName() override { return "solo pack travel form"; }
+		bool isUseful() override;
+		bool Execute(Event& event) override;
 	};
 
 	class CastCasterFormAction : public CastBuffSpellAction
@@ -544,6 +552,14 @@ namespace ai
                 return false;
             }
 
+            // Prowl is for an opener: a cat that knows neither Ravage nor
+            // Pounce cannot open from stealth and fights in the open instead.
+            if (!KnowsStealthOpener(StealthOpenerClass::Druid,
+                    [this](char const* spell) { return ai->HasSpell(spell); }))
+            {
+                return false;
+            }
+
             // do not use with WSG flag
             return !ai->HasAura(23333, bot) && !ai->HasAura(23335, bot);
         }
@@ -625,7 +641,8 @@ namespace ai
             }
 
             Unit* target = AI_VALUE(Unit*, "current target");
-            if (!target || !sServerFacade.IsAlive(target) || sServerFacade.IsFriendlyTo(bot, target))
+            if (!target || !sServerFacade.IsAlive(target) || sServerFacade.IsFriendlyTo(bot, target) ||
+                OpeningHoldFor(ai, bot, target, playerOrder))
             {
                 ResetApproach();
                 return false;
@@ -698,7 +715,8 @@ namespace ai
 
             ProwlApproachPoint const point = ProwlApproachStep(MakeProwlApproachFacts(bot, target));
             float z = target->GetPositionZ();
-            bot->UpdateGroundPositionZ(point.x, point.y, z);
+            if (!WorldPosition(target->GetMapId(), point.x, point.y, z).ResolveFloorHeight(target->GetPositionZ(), z))
+                return false;
             return MoveTo(target->GetMapId(), point.x, point.y, z);
         }
 
@@ -787,7 +805,8 @@ namespace ai
         virtual bool isUseful() override
         {
             return CastSpellAction::isUseful() && !TauntRefusedByGate(ai, bot, GetTarget(), "growl") &&
-                !TauntTargetHeldByOtherTank(bot, GetTarget());
+                !TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+                !BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
         }
     };
 
@@ -804,11 +823,15 @@ namespace ai
         virtual std::string getName() override { return "growl on attacker"; }
     };
 
+    // The rage the bear's spenders leave for Bash (BearRagePolicy.h): kBearBashRage while Bash is learned and ready,
+    // the "cc" strategy that casts it is on, and a mana user that is no boss is among the attackers. 0 otherwise.
+    uint32_t BearKeptBashRage(PlayerbotAI* ai);
+
     class CastMaulAction : public CastMeleeSpellAction
     {
     public:
         CastMaulAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "maul") {}
-        virtual bool isUseful() override { return CastMeleeSpellAction::isUseful() && ShouldQueueMaul(AI_VALUE2(uint8, "rage", "self target")); }
+        virtual bool isUseful() override { return CastMeleeSpellAction::isUseful() && ShouldQueueMaul(AI_VALUE2(uint8, "rage", "self target"), BearKeptBashRage(ai)); }
     };
 
     class CastSavageBiteAction : public CastMeleeSpellAction
@@ -833,6 +856,23 @@ namespace ai
     {
     public:
         CastBashAction(PlayerbotAI* ai) : CastMeleeInterruptSpellAction(ai, "bash") {}
+    };
+
+    // The interrupt row's cast, on the picked enemy. No walk: the pick is within Bash's reach already.
+    class CastBashOnCastingEnemyAction : public CastSpellAction
+    {
+    public:
+        CastBashOnCastingEnemyAction(PlayerbotAI* ai) : CastSpellAction(ai, "bash") {}
+        bool Execute(Event& event) override;
+        bool StopsCastOf(Unit* target) const override
+        {
+            return ai->IsInterruptableSpellCasting(target, GetSpellName(), true, true);
+        }
+
+    protected:
+        std::string GetTargetName() override { return "bear stun target"; }
+        std::string GetReachActionName() override { return ""; }
+        std::string getName() override { return "bash on casting enemy"; }
     };
 
     class CastSwipeAction : public CastMeleeSpellAction

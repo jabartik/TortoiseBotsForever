@@ -44,6 +44,7 @@ namespace ai
         // The config gate (AiPlayerbot.DungeonRunBetweenRunsVendor, default off): every between-runs entry point checks it first.
         static bool BetweenRunsVendorEnabled();
         bool SellBetweenRuns(Player* requester);
+        bool hireKitTold = false;   // a hire answers a refused order once (#1314)
 
 #ifdef GenerateBotHelp
         virtual std::string GetHelpName() { return "sell"; } //Must equal iternal name

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -72,6 +73,31 @@ namespace ai
     }
 
     inline int32_t TravelPickCellCoord(float pos) { return int32_t(pos / 200.0f); }
+
+    // Destination reload generation: every quest destination reload advances it
+    // before freeing the old destinations. A ready future or saved pick scan
+    // carrying an older generation is stale and must be discarded without
+    // dereferencing its destination pointers.
+    inline std::atomic<std::uint64_t>& TravelDestinationGenerationCounter()
+    {
+        static std::atomic<std::uint64_t> generation{ 1 };
+        return generation;
+    }
+
+    inline std::uint64_t TravelDestinationGeneration()
+    {
+        return TravelDestinationGenerationCounter().load(std::memory_order_acquire);
+    }
+
+    inline std::uint64_t AdvanceTravelDestinationGeneration()
+    {
+        return TravelDestinationGenerationCounter().fetch_add(1, std::memory_order_acq_rel) + 1;
+    }
+
+    inline bool TravelPickGenerationCurrent(std::uint64_t storedGeneration, std::uint64_t currentGeneration)
+    {
+        return storedGeneration == currentGeneration;
+    }
 
     // Deadline: steady-clock microseconds so a 3-5 ms budget is measurable
     // (WorldTimer's ms resolution is too coarse to slice with).

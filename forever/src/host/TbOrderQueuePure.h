@@ -7,20 +7,21 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace TortoiseBots
 {
 namespace h3
 {
 // Removes every entry whose `fromRun` is true from `queue` (a deque of orders), keeps the order of the rest, calls `cancelled(order)` for each removed one.
-// Returns how many were removed.
+// With onlySeq, remove just that run order. Returns how many were removed.
 template <class Queue, class OnCancelled>
-inline std::size_t CancelFromRun(Queue& queue, OnCancelled&& cancelled)
+inline std::size_t CancelFromRun(Queue& queue, OnCancelled&& cancelled, std::optional<std::uint32_t> onlySeq = std::nullopt)
 {
     std::size_t removed = 0;
     for (auto it = queue.begin(); it != queue.end();)
     {
-        if (it->fromRun)
+        if (it->fromRun && (!onlySeq || it->seq == *onlySeq))
         {
             cancelled(*it);
             it = queue.erase(it);

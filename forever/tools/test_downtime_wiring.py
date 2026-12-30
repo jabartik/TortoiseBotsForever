@@ -58,7 +58,7 @@ def check_tick_owned(botmgr):
 
 def check_think_early_return(botmgr):
     active = botmgr.find("if (tbhost::downtime::IsActive(me->GetGUID()))")
-    catchup = botmgr.find("bool const sameMap = me->GetMap() == master->GetMap();")
+    catchup = botmgr.find("if (wanted && reason.empty())")
     want_party = botmgr.find("if (bot.wantParty)")
     if active < 0:
         raise AssertionError("Think must stand down while the bot is on its errands")
@@ -324,8 +324,9 @@ def mutations():
         ("pause-ignores-window", check_pause, BOTMGR.replace("downtime::IsActive", "never")),
         ("think-after-catch-up", check_think_early_return,
          BOTMGR.replace("if (tbhost::downtime::IsActive(me->GetGUID()))", "if (false)")
-             .replace("bool const sameMap = me->GetMap() == master->GetMap();",
-                      "bool const sameMap = me->GetMap() == master->GetMap();\n    if (tbhost::downtime::IsActive(me->GetGUID())) return;")),
+             .replace("if (wanted && reason.empty())\n        {",
+                      "if (wanted && reason.empty())\n        {\n"
+                      "            if (tbhost::downtime::IsActive(me->GetGUID())) return;")),
         ("config-default-on", check_config, CONF.replace("TortoiseBots.World.Downtime = 0", "TortoiseBots.World.Downtime = 1")),
         ("no-sql", check_no_sql_or_compat, HOST_CPP + "\n// SELECT 1;\n"),
         ("owner-gate-dropped", check_owner_gate, HOST_CPP.replace("AddingOwnerBnetOf", "0")),

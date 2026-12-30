@@ -43,6 +43,7 @@ struct Party
     RunRec* runRec = nullptr;                                                               // non-null only when called from a dungeon run (for cc/task verbs)
     bool fromRun = false;                                                                   // the order's origin: true = the run issued it itself (any of its moves may wade shallow water, TbRunLiquid.h), false = a player's `.tb cmd` (the RFC liquid rule)
     uint32 losSerial = 0;                                                                   // the line-of-sight pull's move number this order carries (0: none): the hold it places remembers it
+    uint32 standReturnToken = 0;                                                            // the firing-stand return move token (DungeonRun::StandReturnMoveToken); 0 = none
     bool persistentIcons = false;                                                           // true for `.tb cmd`: keep the skull raid icon on attack/pull targets
     std::function<bool(uint64 handle, std::string const& token, ObjectGuid& out)> resolveTarget;  // run handle or 32-hex guid -> ObjectGuid
 };
@@ -57,7 +58,7 @@ struct OrderAnswer
                                 // LeadNoProgressRefusal, DirectStragglerName and the "invalid-target" prefix of OrderRefused match), accepted "party <n>" / "bot:<name> 1"
     uint32 bots = 0;            // bots the order was queued on (0 when refused)
     bool pending = false;       // accepted, and its result on the bot is known only when the bot's engine ticks: TakeLateFailures reports a failure there
-    // A plain `move` whose path was read: for DungeonRun::NoteMovePathType(run, order, movePathType) (T RunOrderCapture::movePathRead/Type).
+    // The checked path type of a plain move or member walk, when the path was read.
     bool movePathRead = false;
     uint32 movePathType = 0;
 };
@@ -76,6 +77,10 @@ OrderAnswer Issue(Party const& party, std::string const& order, uint32 nowMs, bo
 // hold it places is matched by that number after the fight (DungeonRun::LosPullHoldIs), never by its coordinates.
 OrderAnswer Issue(RunRec& rec, std::string const& order, uint32 nowMs, bool gather = false, uint32 losSerial = 0);
 
+// TortoiseBots.Run.NoPathStepBack: call after DungeonRun::OrderRefused. A run that now waits for the spot of its one step
+// back (NoPathBack::StepPhase::Read) gets it at once, or none and pauses; any other run is left alone.
+void AnswerNoPathStepBack(RunRec& rec);
+
 // Orders accepted earlier whose queued work FAILED when the bot's engine ran it (or never ran within 20 s). Each is reported once, with the order text the
 // policy sent and an answer text in the refusal shape ("failed: ..."): the caller passes both to DungeonRun::OrderRefused(run, order, text). Call once
 // per run tick, before Issue.
@@ -83,6 +88,7 @@ struct LateFailure
 {
     std::string order;
     std::string text;
+    uint32 orderNo = 0;     // the order's number (its first queued sequence): DungeonRun::OrderStillOpen drops the answer of an earlier one
 };
 void TakeLateFailures(RunRec& rec, uint32 nowMs, std::vector<LateFailure>& out);
 

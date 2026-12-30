@@ -11,7 +11,7 @@ class HazardChaseMotionTest(unittest.TestCase):
     def test_next_motion_update_after_hazard_spline(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         source = (root / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
-        start = source.index("bool MovementAction::ChaseTo(")
+        start = source.index("bool MovementAction::ChaseNearTarget(")
         start = source.index("bool const hazardPath = GeneratePathAvoidingHazards(path);", start)
         start = source.index("if (hazardPath)\n", start)
         start = source.index("{", start) + 1
@@ -19,6 +19,7 @@ class HazardChaseMotionTest(unittest.TestCase):
         branch = source[start:end]
         harness = r'''
 #include <cassert>
+#include <optional>
 #include <string>
 #include <vector>
 using uint32 = unsigned;
@@ -31,7 +32,9 @@ struct MotionMaster {
     // F core: the default generator (_defaultGenerator) and the active stack (_generators) are
     // separate slots: Clear() empties the active stack, Clear(MOTION_SLOT_DEFAULT) drops the
     // default generator, MoveIdle adds the idle one back (MotionMaster::DirectClear*).
+    bool& moving;
     bool defaultGenerator = true;
+    bool idlePending = false;
     std::vector<int> generators{1};  // the active stack: the chase generator
     void Clear() {
         generators.clear();
@@ -42,24 +45,26 @@ struct MotionMaster {
     }
     void MoveIdle() {
         defaultGenerator = true;
+        idlePending = true;
     }
-    void UpdateMotion(unsigned) { assert(defaultGenerator || !generators.empty()); }
+    void Update(unsigned) {
+        assert(defaultGenerator || !generators.empty());
+        if (idlePending) {
+            idlePending = false;
+            moving = false;
+        }
+    }
 };
-struct Transport { unsigned GetGUIDLow() const { return 1; } };
 struct Unit {
-    MotionMaster motion;
     bool launchSucceeds = true, moving = false;
-    Transport* GetTransport() { return nullptr; }
+    MotionMaster motion{moving};
     std::string GetName() const { return "fixture"; }
-    bool IsStopped() const { return !moving; }
     float GetSpeed(int) const { return 7; }
 };
-using GenericTransport = Transport;
-// The both-core helpers of ai/cmangos-compat-unported.h and TbEngineGlue.h (T bodies, same text).
-inline GenericTransport* TransportOfCompat(Unit* unit) { return unit->GetTransport(); }
-template <class Init>
-inline void SplineSetTransportCompat(Init& init, GenericTransport* transport) { init.SetTransport(transport->GetGUIDLow()); }
 struct WorldPosition {
+    float getX() const { return 0; }
+    float getY() const { return 0; }
+    float getZ() const { return 0; }
     float GetPathLength(const std::vector<WorldPosition>&) const { return 10; }
     std::vector<G3D::Vector3> toPointsArray(const std::vector<WorldPosition>& path) const {
         return std::vector<G3D::Vector3>(path.size());
@@ -70,7 +75,6 @@ struct MoveSplineInit {
     Unit& unit;
     MoveSplineInit(Unit* unit) : unit(*unit) {}
     void MovebyPath(const std::vector<G3D::Vector3>&) {}
-    void SetTransport(unsigned) {}
     int Launch() {
         // Core spline launch changes the spline, not the generator stack.
         unit.moving = unit.launchSucceeds;
@@ -78,45 +82,69 @@ struct MoveSplineInit {
     }
 };
 }
-// The both-core helpers (ai/cmangos-compat-r4a.h): on Turtle each is the old call, so the mock forwards to the old mock call.
-inline void MotionClearCompat(MotionMaster& mm, bool /*reset*/, bool all) { mm.Clear(); if (all) mm.Clear(MOTION_SLOT_DEFAULT); }
-using MoveSplineInitCompat = Movement::MoveSplineInit;
-inline const char* CStrCompat(const char* text) { return text; }
+struct AoeHazardCircle {};
+enum class CloudWalk { Allow, Refuse, FindMeleePoint };
+enum class GroupLeader { None, Bot, Player };
+struct PlayerbotAI { GroupLeader leader; };
+namespace ai {
+bool PlayerGroundRouteBlocked(PlayerbotAI*, Unit*, const std::vector<G3D::Vector3>&) { return false; }
+bool RunWalkDoorVetoed(PlayerbotAI*, Unit*, const std::vector<G3D::Vector3>&, const char*) { return false; }
+void RememberPlayerGroundWalk(PlayerbotAI*) {}
+bool RestorePlayerGroundWalk(PlayerbotAI*) { return false; }
+}
+bool GroundReachOnFoot(PlayerbotAI* ai, Unit*) { return ai->leader == GroupLeader::Player; }
 struct Log { template<class... T> void outDetail(const char*, T...) {} } sLog;
 struct MovementAction {
     Unit* bot;
+    PlayerbotAI* ai;
     bool waited = false;
+    bool paced = false;
+    bool PacesGroundReach() { return paced; }
+    std::string getName() const { return "chase"; }
+    CloudWalk CloudWalkVerdict(const std::vector<AoeHazardCircle>*, float, float, float, Unit*) {
+        return CloudWalk::Allow;
+    }
     void WaitForReach(float) { waited = true; }
-    bool ExecuteHazardBranch(Unit* obj) {
+    float MeshHoleSpellRange() const { return 0; }
+    std::optional<bool> MeshHoleUnitWalk(Unit*, float, float) { return std::nullopt; }
+    bool ExecuteHazardBranch(Unit* obj, float distance) {
         MotionMaster& mm = bot->motion;
         WorldPosition botPosition;
         std::vector<WorldPosition> path(3);
         const float distanceToTarget = 20;
-        [[maybe_unused]] auto traceChase = [](const char*, int) {};
+        const std::vector<AoeHazardCircle>* clouds = nullptr;
+        Unit* const chased = obj;
+        {
 '''
         harness += branch + r'''
-    }
-};
-int main() {
-    for (bool succeeds : {true, false}) {
-        for (bool idleOnly : {true, false}) {
-            Unit bot, target;
-            bot.launchSucceeds = succeeds;
-            if (idleOnly) bot.motion.generators.clear();  // idle only: no active chase generator
-            MovementAction action{&bot};
-            assert(action.ExecuteHazardBranch(&target));
-            assert(action.waited);
-            assert(bot.moving == succeeds);
-            // The previous chase generator is gone: the hazard branch replaced the move with a raw spline.
-            assert(bot.motion.generators.empty());
-            // MoveIdle restored the default generator, so the next core tick is not empty.
-            assert(bot.motion.defaultGenerator);
-            // This is the next core movement tick, after ChaseTo returned.
-            bot.motion.UpdateMotion(50);
-            assert(bot.motion.generators.empty());
-            assert(bot.motion.defaultGenerator);
         }
     }
+};
+void CheckHazardChase(bool succeeds, bool idleOnly, bool paced, GroupLeader leader) {
+    Unit bot, target;
+    bot.launchSucceeds = succeeds;
+    if (idleOnly) bot.motion.generators.clear();
+    PlayerbotAI ai{leader};
+    MovementAction action{&bot, &ai};
+    action.paced = paced;
+    bool const expected = succeeds || !paced || leader != GroupLeader::Player;
+    assert(action.ExecuteHazardBranch(&target, 3.0f) == expected);
+    assert(action.waited == expected);
+    assert(bot.moving == succeeds);
+    assert(bot.motion.generators.empty());
+    assert(bot.motion.defaultGenerator);
+    bot.motion.Update(50);
+    assert(bot.moving == succeeds);
+    assert(bot.motion.generators.empty());
+    assert(bot.motion.defaultGenerator);
+}
+
+int main() {
+    for (bool succeeds : {true, false})
+        for (bool idleOnly : {true, false})
+            for (bool paced : {true, false})
+                for (GroupLeader leader : {GroupLeader::None, GroupLeader::Bot, GroupLeader::Player})
+                    CheckHazardChase(succeeds, idleOnly, paced, leader);
 }
 '''
         with tempfile.TemporaryDirectory(prefix="hazard-chase-") as folder:

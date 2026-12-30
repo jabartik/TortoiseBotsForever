@@ -1,7 +1,7 @@
 // Standalone test of the `totem` addon's core-free half (forever/src/host/TbAddonTotemPure.h):
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. -Iforever/src forever/tools/test_addon_totem.cpp -o /tmp/test_addon_totem && /tmp/test_addon_totem
-// The parse ports TB's `.bot totem` grammar (TortoiseBots/commands/Totem.cpp:229-464); the TOTEM line matches
-// TB's TBM:TOTEM record (Totem.cpp:142-164) which TortoiseBotsForeverManager/BotTotem.lua parses.
+// The parse ports TB's `.bot totem` grammar (TortoiseBots/commands/Totem.cpp:235-470); the TOTEM line matches
+// TB's TBM:TOTEM record (Totem.cpp:148-170) which TortoiseBotsForeverManager/BotTotem.lua parses.
 #include "forever/src/host/TbAddonTotemPure.h"
 
 #include <cstdint>
@@ -39,6 +39,10 @@ static void TestParseSlotRejects()
     totem::Request r = totem::ParseTotemRequest("Garr fire frostbolt");
     CHECK(!r.ok && r.error == "unknown-totem");
     CHECK(r.message.find("fire") != std::string::npos);
+    // No Forever shaman learns Tranquil Air: the order is an unknown totem.
+    r = totem::ParseTotemRequest("Garr air tranquil air");
+    CHECK(!r.ok && r.error == "unknown-totem");
+    CHECK(r.message.find("air") != std::string::npos);
     CHECK(!totem::ParseTotemRequest("Garr earth").ok); // slot with no totem word
     CHECK(!totem::ParseTotemRequest("Garr water fire resistance totem extra").ok);
     // "fire resistance totem" is on both the fire and the water lists (TB's table).
@@ -137,6 +141,21 @@ static void TestLineFits()
     CHECK(line.find("water=mana spring totem") != std::string::npos);
     CHECK(line.find("mode=manual") != std::string::npos);
 }
+
+static void TestDropRefusalsFit()
+{
+    CHECK(totem::JoinDropRefusals("nothing", {}) == "No totems could be queued.");
+    std::vector<std::string> many;
+    for (int i = 0; i < 6; ++i)
+        many.push_back("Shaman" + std::to_string(i) + " does not have enough mana for windfury totem.");
+    std::string const joined = totem::JoinDropRefusals("no-mana", many);
+    std::string const errLine = TortoiseBots::addon::pure::ErrLine("totem drop", "no-mana", joined);
+    CHECK(errLine.size() <= TortoiseBots::addon::pure::kMaxLineBytes);
+    CHECK(joined.find("more)") != std::string::npos);
+    std::vector<std::string> one = {"Garr is dead."};
+    CHECK(totem::JoinDropRefusals("dead", one) == "Garr is dead.");
+}
+
 int main()
 {
     TestParseSlot();
@@ -145,6 +164,7 @@ int main()
     TestParseModeDropStatus();
     TestLineFormat();
     TestLineFits();
+    TestDropRefusalsFit();
     if (g_fail)
         std::printf("FAIL %d/%d\n", g_fail, g_checks);
     else

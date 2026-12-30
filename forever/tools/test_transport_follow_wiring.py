@@ -194,17 +194,17 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertIn('"dest-aboard"', tele)
         self.assertLess(tele.index('"dest-aboard"'), tele.index("source->TeleportTo("))
         summon = (ROOT / "forever/src/host/TbHostSummon.cpp").read_text()
-        request = function(summon, "PlayerConvenience::SummonOutcome PlayerConvenience::Request(")
-        self.assertIn("if (origin->GetTransport())", request)
-        self.assertIn('"master-aboard"', request)
-        self.assertLess(request.index('"master-aboard"'), request.index("TeleportBotNextTo("))
+        prepare = function(summon, "PlayerConvenience::PrepareRequest(")
+        self.assertIn("if (origin->GetTransport())", prepare)
+        self.assertIn('"master-aboard"', prepare)
+        self.assertLess(summon.index('"master-aboard"'), summon.index("TeleportBotNextTo("))
 
     def test_the_host_catch_up_stands_down_for_an_aboard_master(self):
         # #577 item 3: the engine catch-up already stands down while the owner rides (PlayerbotAI.cpp `carried`); the
         # host catch-up's teleport would land on the deck (or in the shaft), so it brakes too.
         mgr = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
         self.assertIn('else if (master->GetTransport())\n            reason = "master aboard";', mgr)
-        self.assertLess(mgr.index('reason = "master aboard";'), mgr.index("me->TeleportTo(master->GetWorldLocation())"))
+        self.assertLess(mgr.index('reason = "master aboard";'), mgr.index("me->TeleportTo(landing)"))
 
     def test_no_post_exit_recovery_teleport(self):
         # The board and the leave are relocations themselves, so the round-4 stuck watch has no work left: a bot is

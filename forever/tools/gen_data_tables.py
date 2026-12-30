@@ -31,12 +31,14 @@ effect is the main hand's temporary enchantment, not a buff, plus the weapon fam
 blunt or any; empty on every other category). The consumable table's second section declares the role/category slots it has
 no item for; every role must resolve a food slot, a weapon slot and the elixir slot with a row or a declaration, so the
 `.tb state` read-out can name an uncovered slot instead of calling the role ready. The elixir slot is a flask row, or both
-elixir rows (a held flask fills both slots), and a leg a role has no row for must be declared: a role with a single battle
-elixir row and no declaration would read ready while the documented loadout is not met. The boss table's school is the same
-client id (1 holy, 2 fire, 3 nature, 4 frost, 5 shadow, 6 arcane).
+elixir rows (a flask row fulfils the elixir promise on its own; on Forever a flask and the elixirs stack), and a leg a role
+has no row for must be declared: a role with a single battle elixir row and no declaration would read ready while the
+documented loadout is not met. The boss table's school is the same client id (1 holy, 2 fire, 3 nature, 4 frost, 5 shadow,
+6 arcane).
 """
 import argparse
 import difflib
+import math
 import pathlib
 import sys
 
@@ -50,6 +52,10 @@ RESIST = ROOT / "forever/data/raid/boss-resist.csv"
 RESIST_OUTPUT = ROOT / "forever/src/host/data/TbResistData.gen.h"
 DOUSE = ROOT / "forever/data/raid/douse.csv"
 DOUSE_OUTPUT = ROOT / "forever/src/host/data/TbDouseData.gen.h"
+
+# #1277: the rows `.tb spellcheck <bot> export` wrote, compiled in and read by TbSpellCheckPure.h (AddRow).
+REFERENCE = ROOT / "forever/data/spell-reference.tsv"
+REFERENCE_OUTPUT = ROOT / "forever/src/host/data/TbSpellReference.gen.h"
 
 # The core's class ids (SharedDefines.h: CLASS_*), the ones a class switch and the CSV's `class` column share.
 CLASSES = {
@@ -404,9 +410,10 @@ def check_coverage(consumable_rows, not_covered_rows, path="consumables.csv"):
     """The per-role matrix: every role promises a food buff, a weapon stone or oil and the elixir slot, each resolved by a
     row or declared uncovered.
 
-    The elixir slot is one promise with two shapes: a flask row fills both elixir slots, so a role with a flask row needs no
-    battle or guardian row; without one, the table must give the role both elixir rows, and a leg it has no row for must be
-    declared. A role with neither shape and no declaration would read as ready while missing half its elixir slot.
+    The elixir slot is one promise with two shapes: a flask row fulfils it on its own (on Forever a flask and the elixirs
+    stack, so the flask row covers the role's elixir need), so a role with a flask row needs no battle or guardian row;
+    without one, the table must give the role both elixir rows, and a leg it has no row for must be declared. A role with
+    neither shape and no declaration would read as ready while missing half its elixir slot.
 
     A pair is one or the other, never both, so the read-out cannot call a slot covered and uncovered at once.
     """
@@ -727,6 +734,65 @@ def write_or_check(out, text, check):
     return 0
 
 
+def build_reference(path):
+    lines = []
+    seen = set()
+    core = None
+    for number, line in enumerate(pathlib.Path(path).read_text().splitlines(), 1):
+        # Double-hash comments document the source file without changing the compiled header.
+        if line.startswith("##"):
+            continue
+        literal_cell(path, number, "row", line)
+        lines.append(line)
+        if line.startswith("#"):
+            continue
+        cells = line.split("\t")
+        location = f"{path}:line {number}"
+        if len(cells) != 11:
+            raise RowError(f"{location}: {len(cells)} columns, want 11")
+        integers = {}
+        for index, field, minimum in ((0, "spell", 1), (1, "effect", 0), (2, "rank", 0),
+                                       (8, "school", 0), (9, "cast_ms", 0)):
+            value = cells[index]
+            if not value.isascii():
+                raise RowError(f"{location}: {field} '{value}' is not a number")
+            try:
+                integers[field] = number_cell(path, number, field, value, minimum)
+            except ValueError:
+                raise RowError(f"{location}: {field} has too many digits") from None
+        if not cells[3].strip():
+            raise RowError(f"{location}: empty name")
+        doubles = {}
+        for index, field in ((4, "base_low"), (5, "base_high"), (6, "coefficient"), (7, "ap_coefficient")):
+            text = cells[index]
+            try:
+                value = float(text)
+            except ValueError:
+                value = math.nan
+            if not math.isfinite(value) or not text.isascii() or "_" in text:
+                raise RowError(f"{location}: {field} '{text}' is not a finite number")
+            doubles[field] = value
+        if doubles["base_low"] > doubles["base_high"]:
+            raise RowError(f"{location}: base_low is greater than base_high")
+        key = (integers["spell"], integers["effect"])
+        if key in seen:
+            raise RowError(f"{location}: spell {key[0]} effect {key[1]} twice")
+        seen.add(key)
+        version = cells[-1]
+        if not version.strip():
+            raise RowError(f"{location}: empty core version")
+        if core is None:
+            core = version
+        elif version != core:
+            raise RowError(f"{location}: mixed core versions: {core!r} and {version!r}")
+    # A comment keeps the C++ array nonempty when the input file is empty.
+    rows_ = "".join('    "%s",\n' % line.replace("\t", "\\t") for line in lines or ["#"])
+    return ("// GENERATED FILE: do not edit. Written by forever/tools/gen_data_tables.py from forever/data/spell-reference.tsv.\n"
+            "#pragma once\n\nnamespace TortoiseBots\n{\nnamespace spellcheck\n{\n"
+            "// One string a row: a single large literal is too long for MSVC.\n"
+            "inline constexpr char const* kReferenceRows[] = {\n" + rows_ + "};\n}\n}\n")
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="fail (exit 1) when a header differs instead of writing it")
@@ -740,6 +806,8 @@ def main(argv):
     parser.add_argument("--resist-out", default=str(RESIST_OUTPUT), help="the boss header to write (default %(default)s)")
     parser.add_argument("--douse", default=str(DOUSE), help="the douse table (default %(default)s)")
     parser.add_argument("--douse-out", default=str(DOUSE_OUTPUT), help="the douse header to write (default %(default)s)")
+    parser.add_argument("--reference", default=str(REFERENCE), help="the spell reference (default %(default)s)")
+    parser.add_argument("--reference-out", default=str(REFERENCE_OUTPUT), help="its header (default %(default)s)")
     args = parser.parse_args(argv)
 
     try:
@@ -747,6 +815,7 @@ def main(argv):
         consumables_text = build_consumables(args.consumables)
         resist_text = build_resist(args.resist)
         douse_text = build_douse(args.douse)
+        reference_text = build_reference(args.reference)
     except RowError as error:
         print(str(error), file=sys.stderr)
         return 2
@@ -758,6 +827,7 @@ def main(argv):
     stale += write_or_check(pathlib.Path(args.consumables_out), consumables_text, args.check)
     stale += write_or_check(pathlib.Path(args.resist_out), resist_text, args.check)
     stale += write_or_check(pathlib.Path(args.douse_out), douse_text, args.check)
+    stale += write_or_check(pathlib.Path(args.reference_out), reference_text, args.check)
     return 1 if stale else 0
 
 

@@ -49,7 +49,8 @@ class HireProvisionWiring(unittest.TestCase):
         self.assertIn("TortoiseBots::hire::Update(diff);", self.scripts)
         # The caps need the engine config, so they are advertised after LoadEngineConfig.
         self.assertIn("TortoiseBots::hire::AdvertiseAddonCaps();", self.scripts)
-        self.assertLess(self.scripts.index("LoadEngineConfig();"), self.scripts.index("TortoiseBots::hire::AdvertiseAddonCaps();"))
+        startup = self.scripts.split("void OnWorldInitialized() override", 1)[1]
+        self.assertLess(startup.index("LoadEngineConfig("), startup.index("TortoiseBots::hire::AdvertiseAddonCaps();"))
 
     def test_bot_hire_and_dismiss(self):
         self.assertIn('if (verb == "hire")', self.cmd)
@@ -83,6 +84,61 @@ class HireProvisionWiring(unittest.TestCase):
         self.assertIn("HighestUnlockedTier(hirer)", self.provision)
         self.assertIn("EquipTierSet(bot, pending.gearTier, pending.specIndex, variety)", self.provision)
 
+    def test_single_hire_requires_leader_and_counts_mustering_seats(self):
+        self.assertIn(
+            "facts.hirerLeadsGroup = selection.raidSlot || !group || group->IsLeader(hirer->GetGUID());",
+            self.provision)
+        self.assertIn("uint32_t const partyMembers = group ? group->GetMembersCount() : 1;", self.provision)
+        self.assertIn("uint32_t const mustering = MusteringNotInGroup(hirer, group);", self.provision)
+        self.assertIn(
+            "facts.groupMembers = HireRoomMembers(selection.raidSlot, group != nullptr, partyMembers, mustering);",
+            self.provision)
+        room = self.pure.split("inline uint32_t HireRoomMembers(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("if (raidSlot)", room)
+        self.assertIn("return 0;", room)
+        self.assertLess(room.index("if (raidSlot)"), room.index("+ musteringNotInGroup"))
+        self.assertIn('case hire::Status::NotLeader: return "not-leader";', self.cmd)
+
+    def test_provision_gives_the_bags_first(self):
+        i = self.provision.index("bool Provision(Player* bot, Pending const& pending)")
+        provision = self.provision[i:self.provision.index("void SendParty", i)]
+        self.assertIn('poolbags::Sync(bot, "hire");', provision)
+        self.assertIn("sPlayerbotAIConfig.hireBagsByLevel", provision)
+        # With the key off too: the level's own bag pass waits for the bot's next think, after the kit.
+        self.assertNotRegex(provision, r'if \([^\n]*hireBagsByLevel\)\s+poolbags::Sync\(bot, "hire"\);')
+        self.assertLess(provision.index("GiveLevel(pending.level)"), provision.index('poolbags::Sync(bot, "hire");'))
+        self.assertLess(provision.index('poolbags::Sync(bot, "hire");'), provision.index("SetGearForTarget"))
+        self.assertLess(provision.index('poolbags::Sync(bot, "hire");'), provision.index("fieldkit::Stock(bot);"))
+        # A hunter's quiver or pouch is chosen after the gear gave him his weapon, before the field kit.
+        self.assertIn('poolbags::Sync(bot, "hire-ammo");', provision)
+        self.assertGreater(provision.index('poolbags::Sync(bot, "hire-ammo");'), provision.index("EquipTierSet("))
+        self.assertLess(provision.index('poolbags::Sync(bot, "hire-ammo");'), provision.index("fieldkit::Stock(bot);"))
+
+    def test_provision_binds_everything_it_gave(self):
+        i = self.provision.index("bool Provision(Player* bot, Pending const& pending)")
+        provision = self.provision[i:self.provision.index("void SendParty", i)]
+        self.assertIn("poolbags::BindHireInventory(bot);", provision)
+        # Whatever the bag key says: the call is not under the key.
+        self.assertNotIn("hireBagsByLevel)\n        poolbags::BindHireInventory", provision)
+        self.assertGreater(provision.index("poolbags::BindHireInventory(bot);"), provision.index("fieldkit::Stock(bot);"))
+        self.assertLess(provision.index("poolbags::BindHireInventory(bot);"), provision.index("bot->SaveToDB();"))
+        host = read(HOST / "TbPoolBags.cpp")
+        binder = host[host.index("void BindOne("):host.index("bool HireItemMayLeave(")]
+        self.assertIn("SetBinding(true)", binder)
+        self.assertIn("SetState(ITEM_CHANGED, bot)", binder)
+        self.assertIn("bag->GetItemByPos(i)", binder)   # the stacks inside the bags too
+        self.assertIn("IsHired(bot->GetGUID())", binder)
+
+    def test_hire_and_restock_use_the_guarded_field_kit_before_saving(self):
+        lifecycle = read(HOST / "hire" / "TbHireLifecycle.cpp")
+        for source, signature in ((self.provision, "bool Provision("), (lifecycle, "void HireLifecycle::SweepRestock(")):
+            body = source.split(signature, 1)[1].split("\n}", 1)[0]
+            self.assertLess(body.index("fieldkit::Stock(bot);"), body.index("bot->SaveToDB();"))
+
+        kit = read(HOST / "TbFieldKit.cpp")
+        grant = kit.split("std::uint32_t Grant(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("slot.kind == KitKind::Thrown && HireLifecycle::Instance().IsHired(bot->GetGUID())", grant)
+        self.assertLess(grant.index("freeammo::GiveStarterThrown("), grant.index("StoreNewItemInBestSlots("))
 
     def test_role_tree_is_not_a_lasting_forced_tab(self):
         """A role with no spec gives the talent sync a starting tree, never a forced spec tab the kit would read."""
@@ -91,7 +147,7 @@ class HireProvisionWiring(unittest.TestCase):
         # Only a typed role word or a raid slot asks for the role's tree; a bare class keeps the talent sync's own pick.
         self.assertIn("selection.roleGiven = parse.roleWordGiven;", self.cmd)
         self.assertIn("selection.roleGiven = true;", raid)
-        self.assertIn("selection.specIndex = DefaultHireSpecIndex(slot.classId, slot.role);", raid)
+        self.assertIn("slot.specIndex >= 0 ? slot.specIndex : DefaultHireSpecIndex(slot.classId, slot.role)", raid)
         # Hire() keeps only the explicit or kept row as a forced tab; the role's row is picked at creation, by the guid.
         self.assertIn("int const specTab = SpecTabForIndex(classId, selection.specIndex);", self.provision)
         create = self.provision.split("bool StepCreate(Pending& pending)", 1)[1].split("\n}\n", 1)[0]
@@ -111,6 +167,12 @@ class HireProvisionWiring(unittest.TestCase):
         # The kit reads the forced spec tab only, never the role tree.
         factory = read(SRC / "slice" / "SliceAiFactory.cpp")
         self.assertNotIn("RoleTree", factory)
+
+
+class RecruiterTextTest(unittest.TestCase):
+    def test_the_refusal_says_to_talk_to_the_recruiter(self):
+        pure = (Path(__file__).resolve().parents[2] / "forever/src/host/hire/TbHireProvisionPure.h").read_text()
+        self.assertIn("talk to a <Mercenary Hire> recruiter (in inns) and choose your companion there.", pure)
 
 
 if __name__ == "__main__":

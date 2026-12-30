@@ -21,6 +21,16 @@ namespace ai
     BUFF_TRIGGER_A(ShadowformTrigger, "shadowform");
     BUFF_TRIGGER(InnerFocusTrigger, "inner focus");
 
+    Unit* PriestHolyNovaTarget(PlayerbotAI* ai, bool requirePack, float& radius);
+    bool PriestPartyBuffAllowed(PlayerbotAI* ai);
+
+    class PriestHolyNovaTrigger : public HealerShouldAttackTrigger
+    {
+    public:
+        PriestHolyNovaTrigger(PlayerbotAI* ai) : HealerShouldAttackTrigger(ai, "healer holy nova") {}
+        bool IsActive() override;
+    };
+
     // mod-playerbots parity (PRI-7): Inner Focus pre-cast when mana is low
     // and a heal target exists. Self-gated on the trained spell, the
     // cooldown, medium-or-lower mana and a medium-or-worse heal target, so
@@ -59,6 +69,19 @@ namespace ai
         PrayerOfMendingTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "prayer of mending") {}
         bool IsActive() override;
         std::string GetTargetName() override { return "main tank"; }
+
+    protected:
+        bool TankCanTakePrayer();
+        bool PrayerIsOut(Group* group);
+    };
+
+    // The same cast before the direct heals (PriestPrayerFirst). Five-man and open world only.
+    class PrayerOfMendingFirstTrigger : public PrayerOfMendingTrigger
+    {
+    public:
+        PrayerOfMendingFirstTrigger(PlayerbotAI* ai) : PrayerOfMendingTrigger(ai) {}
+        std::string getName() override { return "prayer of mending first"; }
+        bool IsActive() override;
     };
 
     class PartyMemberLowHealthLoosePackTrigger : public PartyMemberLowHealthTrigger
@@ -128,24 +151,15 @@ namespace ai
         }
     };
 
-    // Prayer of Healing targets 37 (the caster's party) while the shared
-    // "medium aoe heal" value counts the whole raid. Count the priest's own
-    // subgroup (SameSubGroup, the ImbueAction pattern), alive and in world,
-    // within 30 yd 2D at or below medium health, through the pure policy.
+    // Prayer of Healing heals the target's party within 40 yd of the target,
+    // while the shared "medium aoe heal" value counts around the bot. Count
+    // the target's subgroup (SameSubGroup, the ImbueAction pattern), alive
+    // and on the same map, in that reach at or below medium health, through
+    // the pure policy.
     class PrayerOfHealingPartyTrigger : public Trigger
     {
     public:
         PrayerOfHealingPartyTrigger(PlayerbotAI* ai) : Trigger(ai, "prayer of healing party") {}
-        bool IsActive() override;
-    };
-
-    // The capstone's cooldown runs all but a sliver of the fight while the
-    // aura is missing, so a plain buff trigger would arm the row (and refuse
-    // the cast) every tick; the balance gate stays the row's own business.
-    class AscendanceTrigger : public BuffTrigger
-    {
-    public:
-        AscendanceTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "ascendance") {}
         bool IsActive() override;
     };
 
@@ -192,13 +206,25 @@ namespace ai
     DEBUFF_TRIGGER(StarshardsTrigger, "starshards");
 
     CAN_CAST_TRIGGER(MindBlastTrigger, "mind blast");
+
+    // The current target would die to Shadow Word: Death (ShadowWordDeathWouldFinish).
+    class ShadowWordDeathFinisherTrigger : public Trigger
+    {
+    public:
+        ShadowWordDeathFinisherTrigger(PlayerbotAI* ai) : Trigger(ai, "shadow word: death") {}
+        bool IsActive() override;
+    };
     CAN_CAST_TRIGGER(SmiteTrigger, "smite");
 
     class PowerWordFortitudeOnPartyTrigger : public BuffOnPartyTrigger
     {
     public:
         PowerWordFortitudeOnPartyTrigger(PlayerbotAI* ai) : BuffOnPartyTrigger(ai, "power word: fortitude", 4) {}
-        virtual bool IsActive() override { return BuffOnPartyTrigger::IsActive() && !ai->HasAura("prayer of fortitude", GetTarget()); }
+        bool IsActive() override
+        {
+            return BuffOnPartyTrigger::IsActive() && !ai->HasAura("prayer of fortitude", GetTarget()) &&
+                PriestPartyBuffAllowed(ai);
+        }
     };
 
     class PowerWordFortitudeTrigger : public BuffTrigger
@@ -212,7 +238,11 @@ namespace ai
     {
     public:
         DivineSpiritOnPartyTrigger(PlayerbotAI* ai) : BuffOnPartyTrigger(ai, "divine spirit", 4) {}
-        virtual bool IsActive() override { return BuffOnPartyTrigger::IsActive() && !ai->HasAura("prayer of spirit", GetTarget()); }
+        bool IsActive() override
+        {
+            return BuffOnPartyTrigger::IsActive() && !ai->HasAura("prayer of spirit", GetTarget()) &&
+                PriestPartyBuffAllowed(ai);
+        }
     };
 
     class DivineSpiritTrigger : public BuffTrigger

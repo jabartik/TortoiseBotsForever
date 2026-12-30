@@ -76,6 +76,14 @@ int main()
     CHECK(ShouldBattleShout(15, true, BlessingOfMightAttackPower(12345)));
     std::cout << "  [PASS] unknown aura never suppresses\n";
 
+    // Threat shout over another warrior's shout: equal or stronger holds it back, unless a loose enemy has no
+    // other answer.
+    CHECK(ai::ShouldThreatShoutOver(0, 232, false, false));
+    CHECK(ai::ShouldThreatShoutOver(232, 290, false, false));
+    CHECK(!ai::ShouldThreatShoutOver(290, 232, false, false));
+    CHECK(!ai::ShouldThreatShoutOver(232, 232, false, false));
+    CHECK(!ai::ShouldThreatShoutOver(290, 232, true, true));
+    CHECK(ai::ShouldThreatShoutOver(290, 232, true, false));
     std::cout << "All battle-shout policy tests passed.\n";
     return 0;
 }

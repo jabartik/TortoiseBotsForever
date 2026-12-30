@@ -9,6 +9,7 @@
 #include "LevelingDruidStrategy.h"
 #include "playerbot/strategy/NamedObjectContext.h"
 #include "DruidTriggers.h"
+#include "playerbot/strategy/triggers/HealthTriggers.h"
 #include "BalanceDruidMana.h"
 #include "RestorationDruidStrategy.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
@@ -230,6 +231,7 @@ namespace ai
                 creators["faerie fire (feral)"] = [](PlayerbotAI* ai) { return new FaerieFireFeralTrigger(ai); };
                 creators["faerie fire"] = [](PlayerbotAI* ai) { return new FaerieFireTrigger(ai); };
                 creators["faerie fire on boss"] = [](PlayerbotAI* ai) { return new FaerieFireRaidTrigger(ai); };
+                creators["demoralizing roar on elite"] = [](PlayerbotAI* ai) { return new DemoralizingRoarOnEliteTrigger(ai); };
                 creators["rejuvenation spread"] = [](PlayerbotAI* ai) { return new RejuvenationSpreadTrigger(ai); };
                 creators["insect swarm"] = [](PlayerbotAI* ai) { return new InsectSwarmTrigger(ai); };
                 creators["moonfire"] = [](PlayerbotAI* ai) { return new MoonfireTrigger(ai); };
@@ -258,8 +260,7 @@ namespace ai
                 creators["no offdps"] = [](PlayerbotAI* ai) { return new NoOffdpsTrigger(ai); };
                 creators["tree form and no offdps"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "tree form", "no offdps"); };
                 creators["moonkin form"] = [](PlayerbotAI* ai) { return new MoonkinFormTrigger(ai); };
-                creators["arcane eclipse"] = [](PlayerbotAI* ai) { return new HasArcaneEclipseTrigger(ai); };
-                creators["nature eclipse"] = [](PlayerbotAI* ai) { return new HasNatureEclipseTrigger(ai); };
+                creators["eclipse charges"] = [](PlayerbotAI* ai) { return new EclipseChargesTrigger(ai); };
                 creators["bash on enemy healer"] = [](PlayerbotAI* ai) { return new BashInterruptEnemyHealerSpellTrigger(ai); };
                 creators["nature's swiftness"] = [](PlayerbotAI* ai) { return new NaturesSwiftnessTrigger(ai); };
                 creators["nature's swiftness active"] = [](PlayerbotAI* ai) { return new NaturesSwiftnessActiveTrigger(ai); };
@@ -284,6 +285,17 @@ namespace ai
                 creators["primal bite"] = [](PlayerbotAI* ai) { return new PrimalBiteTrigger(ai); };
                 creators["lacerate"] = [](PlayerbotAI* ai) { return new LacerateTrigger(ai); };
                 creators["maul rage available"] = [](PlayerbotAI* ai) { return new RageAvailable(ai, kBearMaulMinRage); };
+                creators["medium fast damage"] = [](PlayerbotAI* ai) { return new FastDamageHealTrigger(ai, "medium fast damage", "self target", sPlayerbotAIConfig.mediumHealth, sPlayerbotAIConfig.lowHealth, 3.5f); };
+                creators["party member medium fast damage"] = [](PlayerbotAI* ai) { return new FastDamageHealTrigger(ai, "party member medium fast damage", "party member to heal", sPlayerbotAIConfig.mediumHealth, sPlayerbotAIConfig.lowHealth, 3.5f); };
+            }
+        };
+
+        class ValueFactoryInternal : public NamedObjectContext<UntypedValue>
+        {
+        public:
+            ValueFactoryInternal()
+            {
+                creators["bear stun target"] = [](PlayerbotAI* ai) { return new BearStunTargetValue(ai); };
             }
         };
 
@@ -302,11 +314,13 @@ namespace ai
                 creators["cat form"] = [](PlayerbotAI* ai) { return new CastCatFormAction(ai); };
                 creators["tree form"] = [](PlayerbotAI* ai) { return new CastTreeFormAction(ai); };
                 creators["travel form"] = [](PlayerbotAI* ai) { return new CastTravelFormAction(ai); };
+                creators["solo pack travel form"] = [](PlayerbotAI* ai) { return new CastSoloPackTravelFormAction(ai); };
                 creators["aquatic form"] = [](PlayerbotAI* ai) { return new CastAquaticFormAction(ai); };
                 creators["caster form"] = [](PlayerbotAI* ai) { return new CastCasterFormAction(ai); };
                 creators["mangle (bear)"] = [](PlayerbotAI* ai) { return new CastMangleBearAction(ai); };
                 creators["maul"] = [](PlayerbotAI* ai) { return new CastMaulAction(ai); };
                 creators["bash"] = [](PlayerbotAI* ai) { return new CastBashAction(ai); };
+                creators["bash on casting enemy"] = [](PlayerbotAI* ai) { return new CastBashOnCastingEnemyAction(ai); };
                 creators["swipe"] = [](PlayerbotAI* ai) { return new CastSwipeAction(ai); };
                 creators["growl"] = [](PlayerbotAI* ai) { return new CastGrowlAction(ai); };
                 creators["growl on attacker"] = [](PlayerbotAI* ai) { return new CastGrowlOnAttackerAction(ai); };
@@ -361,7 +375,7 @@ namespace ai
                 creators["tranquility"] = [](PlayerbotAI* ai) { return new CastTranquilityAction(ai); };
                 creators["bash on enemy healer"] = [](PlayerbotAI* ai) { return new CastBashOnEnemyHealerAction(ai); };
                 creators["omen of clarity"] = [](PlayerbotAI* ai) { return new CastOmenOfClarityAction(ai); };
-                creators["nature's swiftness"] = [](PlayerbotAI* ai) { return new CastNaturesSwiftnessAction(ai); };
+                creators["nature's swiftness"] = [](PlayerbotAI* ai) { return new CastDruidNaturesSwiftnessAction(ai); };
                 creators["dash"] = [](PlayerbotAI* ai) { return new CastDashAction(ai); };
                 creators["shred"] = [](PlayerbotAI* ai) { return new CastShredAction(ai); };
                 creators["ravage"] = [](PlayerbotAI* ai) { return new CastRavageAction(ai); };
@@ -400,4 +414,5 @@ DruidAiObjectContext::DruidAiObjectContext(PlayerbotAI* ai) : AiObjectContext(ai
     strategyContexts.Add(new ai::druid::ClassSituationStrategyFactoryInternal());
     actionContexts.Add(new ai::druid::AiObjectContextInternal());
     triggerContexts.Add(new ai::druid::TriggerFactoryInternal());
+    valueContexts.Add(new ai::druid::ValueFactoryInternal());
 }

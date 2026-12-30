@@ -1,10 +1,16 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/strategy/generic/CombatStrategy.h"
 
 #include "ReactionEngine.h"
 #include "playerbot/BombRunoutPolicy.h"
 #include "playerbot/BossTacticsMgr.h"
+#include "host/TbPerfGuard.h"
+#include "runtime/policy/OrderGuardPolicy.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "../../../runtime/ReactionWorkPolicy.h"
+#include "../../../runtime/RunTrace.h"
+#include "MoveSpline.h"
 #include <iomanip>
 
 using namespace ai;
@@ -37,23 +43,41 @@ ReactionEngine::ReactionEngine(PlayerbotAI* ai, AiObjectContext* factory, BotSta
 
 }
 
+bool ReactionEngine::CastBreakAllowed(Action* action) const
+{
+    if (!action || !action->ShouldReactionInterruptCast())
+        return true;
+    auto const it = castBreakRetries.find(action->getName());
+    if (it == castBreakRetries.end())
+        return true;
+    return ReactionCastRetryReadyFor(true, action->ReactionExemptFromStandDown(), it->second, WorldTimer::getMSTime());
+}
+
 bool ReactionEngine::FindReaction(bool isStunned)
 {
     // Steady-state fast path: with no live master, no transition, full
     // health/mana, no aura, no victim and no follow motion, the only
     // triggers that can still fire are the chat/packet commands (which need
-    // a queued ExternalEvent, drained below) and the cell-grid hazard scan.
+    // a queued ExternalEvent, drained below), the cell-grid hazard scan, or a
+    // party member near the bot fighting (GroupFightReactionPass).
     // Skip the fan-out there; the delay bookkeeping in Update still runs.
     if (!HasReactionWork())
         return false;
     // Don't find a new reaction if the previous reaction is still running
     if(!IsReacting())
     {
+        ++tick;
         aiObjectContext->Update();
         ai->HandleCommands();
 
         // This will populate the queue to be processed with the reactions that can be triggered
+        // Without a mark of its own the walk is booked under the phase that ran before it.
+        TortoiseBots::perfguard::Work("engine", "triggers.isactive", "", queue.Size(), 0);
         ProcessTriggers(false);
+        // Same freshness rule as the main engine: a reaction basket whose
+        // trigger no longer holds must not run behind whatever is going on.
+        // Command baskets carry the Command origin and are never dropped here.
+        RevalidateQueue();
 
         ActionBasket* reactionItem = NULL;
 
@@ -68,20 +92,31 @@ bool ReactionEngine::FindReaction(bool isStunned)
             {
                 const bool skipReactionPrerequisites = reactionItem->isSkipPrerequisites();
                 float reactionRelevance = reactionItem->getRelevance();
-                const Event& reactionEvent = reactionItem->getEvent();
+                const Event reactionEvent = reactionItem->getEvent();
 
                 // Extract the reaction from the queue (removed)
                 ActionNode* reactionNode = queue.Pop(reactionItem);
+                TortoiseBots::orderguard::AtExit const freeNode([&reactionNode] { delete reactionNode; });
+                if (reactionEvent.IsOwnerGone())
+                    continue;
                 if (reactionNode)
                 {
                     Action* reaction = InitializeAction(reactionNode);
+                    if (reaction && !CastBreakAllowed(reaction))
+                    {
+                        // Stood down after a failed execution: let its alternatives take this
+                        // tick, as when isPossible says no.
+                        MultiplyAndPush(reactionNode->getAlternatives(), reactionRelevance + 0.03, false, reactionEvent, "alt");
+                        continue;
+                    }
                     if (reaction)
                     {
                         // Update the reaction relevance
                         reaction->setRelevance(reactionRelevance);
 
                         // Check if the reaction is useful
-                        if (reaction->isUseful() && (!isStunned || reaction->isUsefulWhenStunned()))
+                        if (TankFetchAllowsAction(ai->GetBot(), reaction, reactionEvent) && reaction->isUseful() &&
+                            (!isStunned || reaction->isUsefulWhenStunned()))
                         {
                             // Process the multipliers
                             for (std::list<Multiplier*>::iterator i = multipliers.begin(); i != multipliers.end(); i++)
@@ -103,6 +138,7 @@ bool ReactionEngine::FindReaction(bool isStunned)
                                 {
                                     // Add this reaction to the queue again to be processed after the prerequisite
                                     PushAgain(reactionNode, reactionRelevance + 0.01, reactionEvent);
+                                    reactionNode = nullptr;
                                     continue;
                                 }
                             }
@@ -113,19 +149,16 @@ bool ReactionEngine::FindReaction(bool isStunned)
                                 // Reaction found
                                 incomingReaction.SetAction(reaction);
                                 incomingReaction.SetEvent(reactionEvent);
-                                delete reactionNode;
                                 break;
                             }
                             else
                             {
                                 // Add the alternative reactions to the queue
-                                MultiplyAndPush(reactionNode->getAlternatives(), reactionRelevance + 0.03, false, reactionEvent, "alt");
+                                if (reaction->isAlternativeAllowed())
+                                    MultiplyAndPush(reactionNode->getAlternatives(), reactionRelevance + 0.03, false, reactionEvent, "alt");
                             }
                         }
                     }
-
-                    // Delete the reaction node
-                    delete reactionNode;
                 }
             }
         }
@@ -145,25 +178,38 @@ bool ReactionEngine::StartReaction()
     bool reactionExecuted = false;
     if (incomingReaction.IsValid())
     {
+        // Removed on every way out: a reaction that throws is not started again at the next tick.
+        TortoiseBots::orderguard::AtExit const taken([this] { incomingReaction.Reset(); });
+        Event event = incomingReaction.GetEvent();
+        if (event.IsOwnerGone())
+            return false;
+
         // Capture before executing: Execute can re-entrantly Reset() (nulling
         // the reaction's action) on paths that then return false, so reading
         // the action back afterwards can null-deref - even with the counter
         // off, since arguments evaluate before CountAction's off-check.
         Action* const reactionAction = incomingReaction.GetAction();
         std::string const reactionName = reactionAction ? reactionAction->getName() : std::string();
+        bool const breaksCast = reactionAction && ReactionCastStandDownNoted(reactionAction->ShouldReactionInterruptCast(),
+            reactionAction->ReactionExemptFromStandDown());
         // Execute the incoming reaction
-        reactionExecuted = ListenAndExecute(reactionAction, incomingReaction.GetEvent());
+        reactionExecuted = ListenAndExecute(reactionAction, event);
         if (!reactionName.empty())
+        {
             botdiag::CountAction(ai->GetBot() ? ai->GetBot()->GetClass() : 0,
                 reactionName.c_str(), reactionExecuted);
+            // A cast-breaking action that did not act is stood down for a while
+            // (ReactionCastRetryPolicy.h): its trigger still holds, but it may not take
+            // another cast or another tick until the window passes.
+            if (breaksCast)
+                ReactionCastNoteExecution(castBreakRetries[reactionName], reactionExecuted, WorldTimer::getMSTime());
+        }
         if (reactionExecuted)
         {
             // Move the incoming reaction to the ongoing reaction
             ongoingReaction = incomingReaction;
+            ongoingReaction.SetEvent(event);
         }
-
-        // Remove the incoming reaction
-        incomingReaction.Reset();
     }
 
     return reactionExecuted;
@@ -190,7 +236,7 @@ bool ReactionEngine::Update(uint32 elapsed, bool minimal, bool isStunned, bool& 
     {
         if (IsReacting())
         {
-            if (ongoingReaction.Update(elapsed))
+            if (ongoingReaction.Update(elapsed) || ongoingReaction.EndsEarly())
             {
                 StopReaction();
                 reactionFinished = true;
@@ -230,7 +276,12 @@ bool ReactionEngine::Update(uint32 elapsed, bool minimal, bool isStunned, bool& 
 
 bool ReactionEngine::ListenAndExecute(Action* action, Event& event)
 {
+    if (!TankFetchAllowsAction(ai->GetBot(), action, event))
+        return false;
     bool actionExecuted = false;
+    // A reaction's actions never reach the listeners' Outcome, so the run trace is told here of one that launched a walk.
+    Player* const bot = ai->GetBot();
+    uint32 const splineBefore = bot->movespline ? bot->movespline->GetId() : 0;
     if (actionExecutionListeners.Before(action, event))
     {
         actionExecuted = actionExecutionListeners.AllowExecution(action, event) ? action->Execute(event) : true;
@@ -240,6 +291,17 @@ bool ReactionEngine::ListenAndExecute(Action* action, Event& event)
                 incomingReaction.SetAction(action);
             ai->SetActionDuration(action);
         }
+    }
+
+    if (actionExecuted && TortoiseBots::RunTraceService::Instance().Active() && bot->movespline &&
+        bot->movespline->GetId() != splineBefore && !bot->movespline->Finalized())
+    {
+        G3D::Vector3 const to = bot->movespline->FinalDestination();
+        std::ostringstream detail;
+        detail << std::fixed << std::setprecision(1) << "to " << to.x << ' ' << to.y << ' ' << to.z;
+        auto const* avoid = dynamic_cast<AvoidAoeAction const*>(action);
+        TortoiseBots::RunTraceService::Instance().NoteReactionStep(ai, action->getName(), detail.str(),
+            avoid ? avoid->ReactionHazardTrace() : std::string{});
     }
 
     if (ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
@@ -308,6 +370,7 @@ void ReactionEngine::Reset()
     ongoingReaction.Reset();
     incomingReaction.Reset();
     aiReactionUpdateDelay = 0U;
+    castBreakRetries.clear();
 }
 
 bool ReactionEngine::CanUpdateAIReaction() const
@@ -351,6 +414,10 @@ bool ReactionEngine::HasReactionWork() const
     // "heal target full health" interrupts a preparing single-target heal.
     if (bot->IsNonMeleeSpellCast(true))
         return true;
+    // #1265: a bot in magma at full health (the first second of a burn) has "standing in magma" to answer. A dry bot costs one cached status
+    // read (ai::LeaveMagmaWantedNow reads nothing else for it).
+    if (ai::LeaveMagmaWantedNow(ai, bot))
+        return true;
     // Damaged or low-resource bots may need potions, bandages, dispels.
     if (bot->GetHealth() < bot->GetMaxHealth())
         return true;
@@ -366,6 +433,14 @@ bool ReactionEngine::HasReactionWork() const
     // directly (map probes, no aura walk) instead of map emptiness. Party
     // cure runs on the combat/non-combat engines, never here.
     if (HasReactionAuraWork(bot))
+        return true;
+    // A party member near the bot (or its pet/guardian) is fighting: run the pass so "combat start" can read the group's
+    // attackers (the own-attackers clause only sees the bot's own). Cheap: a walk over the live group members and their
+    // pets, no grid scan, and only from an idle, living bot.
+    bool const inCombatState = ai->IsStateActive(BotState::BOT_STATE_COMBAT);
+    bool const alive = bot->IsAlive();
+    if (!inCombatState && alive &&
+        TortoiseBots::GroupFightReactionPass(inCombatState, alive, ai->IsGroupMemberNearInCombat()))
         return true;
     // Armed boss tactics on a map with an avoid_cast row (the map probe first, then the strategy lookup): the walk out
     // of a listed blast reads the group's attackers, and a held healer or ranged bot can stand out of combat itself,

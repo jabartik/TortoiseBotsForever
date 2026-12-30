@@ -182,6 +182,41 @@ int main()
         CHECK(!TankLooseAddBetter(0, 1.0f, 2, 30.0f));
     }
 
+    {
+        struct Case
+        {
+            bool dungeon, realLeader, botLed, leaderIsTank, bossHeld, onLeader, onHealer;
+            float leaderHealth, victimHealth;
+            unsigned attackers;
+            int rank;
+        };
+        Case const cases[] = {
+            { true,  true,  false, false, false, true,  false, 70, 70, 1, 1 },
+            { true,  true,  false, false, false, true,  false, 50, 50, 1, 3 },
+            { true,  true,  false, false, false, true,  false, 60, 60, 2, 1 },
+            { true,  true,  false, false, false, true,  false, 70, 70, 3, 3 },
+            { true,  true,  false, false, false, false, true,  70, 30, 3, 4 },
+            { true,  true,  false, false, false, false, true,  70, 40, 3, 2 },
+            { true,  true,  false, false, false, false, true,  70, 30, 1, 2 },
+            { true,  true,  false, false, false, false, false, 50, 30, 1, 1 },
+            { true,  true,  false, false, true,  true,  false, 50, 50, 3, 1 },
+            { true,  true,  false, true,  false, true,  false, 50, 50, 3, 0 },
+            { true,  true,  true,  false, false, true,  false, 50, 50, 3, 1 },
+            { true,  false, false, false, false, true,  false, 50, 50, 3, 1 },
+            { false, true,  false, false, false, true,  false, 50, 50, 3, 1 },
+        };
+        for (Case const& c : cases)
+        {
+            bool const urgent = TankPlayerRescueWanted(c.dungeon, c.realLeader, c.botLed,
+                c.leaderIsTank, c.leaderHealth, c.attackers);
+            CHECK(TankPlayerRescueRank(urgent, c.bossHeld, !(c.onLeader && c.leaderIsTank),
+                c.onLeader, c.onHealer, c.victimHealth) == c.rank);
+        }
+        CHECK(TankPlayerRescueInRange(31.0f));
+        CHECK(TankPlayerRescueInRange(40.0f));
+        CHECK(!TankPlayerRescueInRange(40.1f));
+    }
+
     // The run's escort NPC (the Disciple of Naralex): a unit on him outranks every party member's attacker, whatever its
     // distance and the victim's role, and a healer's attacker stays the second pick. The taunt the tank casts on it is
     // the same class taunt the kit uses on a party member's attacker ("attacker of non-tank target").
@@ -219,6 +254,72 @@ int main()
         mark.heldCcMark = true;
         std::vector<AttackerOfNonTankCandidate> candidates = { mark };
         CHECK(AttackerOfNonTankPick(candidates) == 1);
+    }
+
+    // Cannon Master Willey (find-willey-L-1224): 'everybody on Willey until he is dead', and the tank left for the riflemen
+    // at 35 s (42 and 46 s in the fights before): 67.5 s of 114.5 on them.
+    {
+        ai::HeldBossFoeFacts rifle;
+        rifle.bossOnTank = true;
+        rifle.victimMember = true; // shooting somebody from where it stands
+        CHECK(!ai::HeldBossTankMayTake(rifle));
+        ai::HeldBossFoeFacts add = rifle;
+        add.inVictimMelee = true; // a melee add, the healer's too, is picked up as before
+        CHECK(ai::HeldBossTankMayTake(add));
+        add = rifle;
+        add.victimMember = false;
+        CHECK(ai::HeldBossTankMayTake(add));
+        add = rifle;
+        add.tankHoldRow = true; // a tactic row hands this add to the tank
+        CHECK(ai::HeldBossTankMayTake(add));
+        add = rifle;
+        add.isBoss = true;
+        CHECK(ai::HeldBossTankMayTake(add));
+        rifle.bossOnTank = false; // no such boss on him: the pick is as before
+        CHECK(ai::HeldBossTankMayTake(rifle));
+    }
+    // First in its own rows, and only then.
+    CHECK(ai::HeldBossIsFirst(1, 1));
+    CHECK(!ai::HeldBossIsFirst(3, 1));
+    CHECK(!ai::HeldBossIsFirst(256, 1));
+    CHECK(!ai::HeldBossIsFirst(256, 256));
+
+    // A living kill-first boss binds the tank (bossBound on every unit but the boss): the one add still taunted is on a
+    // healer under half health. The boss itself is taunted off anybody.
+    {
+        AttackerOfNonTankCandidate onDps = Mob(5.0f, false);
+        onDps.bossBound = true;
+        onDps.victimUnderHalf = true;
+        AttackerOfNonTankCandidate onHealthyHealer = Mob(10.0f, true);
+        onHealthyHealer.bossBound = true;
+        AttackerOfNonTankCandidate onHurtHealer = Mob(30.0f, true);
+        onHurtHealer.bossBound = true;
+        onHurtHealer.victimUnderHalf = true;
+        AttackerOfNonTankCandidate boss = Mob(25.0f, false);
+        CHECK(!AttackerOfNonTankUsable(onDps));
+        CHECK(!AttackerOfNonTankUsable(onHealthyHealer));
+        CHECK(AttackerOfNonTankUsable(onHurtHealer));
+        CHECK(AttackerOfNonTankUsable(boss));
+        std::vector<AttackerOfNonTankCandidate> candidates = { onDps, boss, onHealthyHealer, onHurtHealer };
+        CHECK(AttackerOfNonTankPick(candidates) == 3);
+        candidates = { onDps, onHealthyHealer };
+        CHECK(AttackerOfNonTankPick(candidates) == candidates.size());
+        onDps.bossBound = false;
+        CHECK(AttackerOfNonTankUsable(onDps)); // no kill order: as before
+    }
+    CHECK(BoundTankMayTaunt(true, 49.9f));
+    CHECK(!BoundTankMayTaunt(true, 50.0f));
+    CHECK(!BoundTankMayTaunt(false, 5.0f));
+    // Who is bound: a single tank also takes the boss back off anybody; beside other tanks only the one the boss is on.
+    // An explicit order elsewhere and a latched tank post win.
+    {
+        CHECK(TankBoundToKillFirstBoss(true, false, true, false, false));
+        CHECK(TankBoundToKillFirstBoss(true, false, false, false, false));
+        CHECK(TankBoundToKillFirstBoss(true, false, true, true, false));
+        CHECK(!TankBoundToKillFirstBoss(true, false, false, true, false));
+        CHECK(!TankBoundToKillFirstBoss(false, false, true, false, false));
+        CHECK(!TankBoundToKillFirstBoss(true, true, true, false, false));
+        CHECK(!TankBoundToKillFirstBoss(true, false, true, false, true));
     }
 
     // Empty scan / nothing fighting: no pick.

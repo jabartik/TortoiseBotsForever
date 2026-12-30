@@ -8,12 +8,15 @@
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "Player.h"
+#include "Position.h"
 #include "Timer.h"
 #include "Transport.h"
 #include "TransportMgr.h"
 #include "VMapDefinitions.h"
 #include "VehicleDefines.h"
+#include "playerbot/policy/travel/TransportGraphPolicy.h"
 #include "playerbot/policy/travel/TransportWaitPolicy.h"
 #include "runtime/policy/movement/TransportFollowPolicy.h"
 
@@ -22,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -63,6 +67,7 @@ struct RideState
     uint32_t orderSeq = 0;
     ObjectGuid transportGuid;
     uint32_t startMap = 0;
+    std::optional<WorldLocation> destinationDock;
     float startX = 0.0f;
     float startY = 0.0f;
     float startZ = 0.0f;
@@ -421,6 +426,40 @@ bool PlatformStopped(WorldObject const* platform)
     return found.base && found.stopped;
 }
 
+bool AttachPassengerOnLift(Player* bot, WorldObject const* platform, bool clampToCabin)
+{
+    if (!bot || !platform)
+        return false;
+    FoundTransport const found = FindByGuid(bot->GetMap(), platform->GetGUID());
+    if (!found.base || !found.obj)
+        return false;
+    if (bot->GetTransport() == found.base)
+        return true;
+    // A passenger of another transport (a vehicle, a ship, another lift) is never stolen onto this one.
+    if (bot->GetTransport())
+        return false;
+
+    // A lift's deck is client-side collision: a bot walked onto it drops through, so it boards from the landing and the
+    // attach puts it at the deck's edge. The rider then walks the rest of the way inside the cabin (a spline launched on
+    // a passenger is a transport-frame spline, Unit::UpdateSplinePosition keeps the local offset in step), which looks
+    // like stepping on and does not fight the core's own passenger update.
+    Position const world(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetOrientation());
+    Position local = found.base->GetPositionOffsetTo(world);
+    // Inside a circle well clear of the rim (a lift deck is only a few yards wide and some are narrower than others),
+    // and at the platform's own height, never below it: the landing floor can sit a little under the deck and a
+    // passenger attached at its own z had its feet in the boards.
+    constexpr float kEdgeYd = 1.2f;
+    float const reach = std::hypot(local.GetPositionX(), local.GetPositionY());
+    float const x = clampToCabin && reach > kEdgeYd ? local.GetPositionX() * kEdgeYd / reach : local.GetPositionX();
+    float const y = clampToCabin && reach > kEdgeYd ? local.GetPositionY() * kEdgeYd / reach : local.GetPositionY();
+    float const z = std::clamp(local.GetPositionZ(), 0.0f, 0.3f);
+    local.Relocate(x, y, z, local.GetOrientation());
+    found.base->AddPassenger(bot, local);
+    TC_LOG_INFO("tortoisebots", "[W5] lift-attach bot={} platform={} local={:.2f} {:.2f} {:.2f}", bot->GetName(),
+        found.guid.ToString(), local.GetPositionX(), local.GetPositionY(), local.GetPositionZ());
+    return bot->GetTransport() == found.base;
+}
+
 // #577: the deck surface under the (x, y) of `bot`, searched from above both the bot and the platform's origin, so a
 // passenger that a moving-platform teleport left yards above or below the deck still finds the surface it belongs on.
 static bool SampleDeckZUnderBot(Player const* bot, WorldObject const* platform, float fromZPad, float& outDeckZ)
@@ -512,7 +551,8 @@ bool AttachPassengerOnDeck(Player* bot, WorldObject const* platform)
     return true;
 }
 
-bool StartRide(Player* bot, uint32_t transportEntry, std::string* stateOut, uint32_t orderSeq)
+bool StartRide(Player* bot, uint32_t transportEntry, std::string* stateOut, uint32_t orderSeq,
+    WorldLocation const* destinationDock)
 {
     if (stateOut)
         stateOut->clear();
@@ -546,6 +586,8 @@ bool StartRide(Player* bot, uint32_t transportEntry, std::string* stateOut, uint
     rs.entry = transportEntry;
     rs.orderSeq = orderSeq;
     rs.startMap = map->GetId();
+    if (destinationDock)
+        rs.destinationDock = *destinationDock;
     rs.startX = bot->GetPositionX();
     rs.startY = bot->GetPositionY();
     rs.startZ = bot->GetPositionZ();
@@ -659,8 +701,22 @@ void TickRide(Player* bot, uint32_t diffMs)
             rs.leftStartDock = true;
     }
 
-    bool const atDestinationDock = rs.boarded && rs.leftStartDock && found.obj && found.stopped &&
-        (map->GetId() != rs.startMap || Dist2D(found.obj->GetPositionX(), found.obj->GetPositionY(), rs.startX, rs.startY) > kLeaveDockMinDistYd);
+    bool atDestinationDock = false;
+    if (rs.boarded && found.obj && found.stopped)
+    {
+        if (rs.destinationDock)
+        {
+            WorldLocation const& dock = *rs.destinationDock;
+            atDestinationDock = ai::IsShipAtArrival(
+                {found.obj->GetMapId(), found.obj->GetPositionX(), found.obj->GetPositionY(), found.obj->GetPositionZ()},
+                {dock.GetMapId(), dock.GetPositionX(), dock.GetPositionY(), dock.GetPositionZ()});
+        }
+        else
+        {
+            atDestinationDock = rs.leftStartDock && (map->GetId() != rs.startMap ||
+                Dist2D(found.obj->GetPositionX(), found.obj->GetPositionY(), rs.startX, rs.startY) > kLeaveDockMinDistYd);
+        }
+    }
 
     float const distToDeck = found.obj ? Dist2D(bot->GetPositionX(), bot->GetPositionY(), found.obj->GetPositionX(), found.obj->GetPositionY()) : 9999.0f;
 
@@ -753,7 +809,8 @@ void TickRide(Player* bot, uint32_t diffMs)
                 rs.outcome = ai::RideOrderResult(rs.active, rs.boarded, rs.arrived, rs.offDeckRefused, "");
                 break;
             }
-            if (found.obj && !bot->isMoving())
+            // The forward movement flag can outlast the walk to the dock.
+            if (found.obj && (!bot->movespline || bot->movespline->Finalized()))
             {
                 ai::DeckPoint const& p = rs.boardingPoint;
                 float const d = Dist2D(bot->GetPositionX(), bot->GetPositionY(), p.x, p.y);

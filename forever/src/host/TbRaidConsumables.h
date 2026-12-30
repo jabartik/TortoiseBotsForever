@@ -76,7 +76,10 @@ bool RoleOf(Player* bot, ai::raidcons::Role& role);
 
 // Mode 1: the item of that category already in the bot's bags (0 when none), by the table's order, and the equipped item
 // its use goes on: a weapon row's item is used ON the main hand, whose weapon must be of the family the row names (an unfit
-// weapon answers no item, so nothing is cast at nothing); every other category answers no target. Never creates an item.
+// weapon answers no item, so nothing is cast at nothing); every other category answers no target. A row Forever's stacking
+// would make add nothing on the bot (a weaker elixir than the one already up, or an elixir whose stat a raid buff covers) is
+// skipped for the next row, and a flask is refused while the core's one-flask group already holds an aura (a Natural Flask
+// the table does not name included). Never creates an item.
 ai::raidcons::BagUse BagUseFor(Player* bot, ai::raidcons::Category category);
 
 // Mode 1 on the open-world levelling food path (#1074): every table food item the bags hold at or below the bot's level, in
@@ -90,12 +93,14 @@ std::vector<std::uint32_t> FoodBagItems(Player* bot);
 // levelling food path the food row may come from another role, #1074). The generated table is
 // never accepted at this boundary: a row the startup check dropped is not in the index and cannot be cast. False when the
 // mode is not Free for this bot, the map or the bot's state refuses (dead, in combat), the category is not due (already
-// held, or a flask or elixir covers it), the index has no row for the role and category at the bot's level on a weapon the
-// row fits, or the core refused the cast.
+// held, or a flask or elixir covers it, a flask group aura the table does not name filling the flask slot too), the index
+// has no row for the role and category at the bot's level on a weapon the row fits (a row Forever's stacking would make add
+// nothing is skipped for the next row), or the core refused the cast.
 bool ApplyFree(Player* bot, ai::raidcons::Category category);
 
-// Whether the category is held now: one of its rows' auras is on the bot (`auraId` names it), or, for `weapon`, the main
-// hand carries one of the table's own weapon enchantments (`auraId` 0; a rogue poison or a shaman imbue does not count).
+// Whether the category is held now: one of its rows' auras is on the bot (`auraId` names it), for `flask` any aura of the
+// core's one-flask group (the Natural flasks the table does not name included), or, for `weapon`, the main hand carries one
+// of the table's own weapon enchantments (`auraId` 0; a rogue poison or a shaman imbue does not count).
 bool Held(Player* bot, ai::raidcons::Category category, std::uint32_t& auraId);
 
 // Whether the open-world levelling food is held back right now (#1074 follow-up): a core with the food's item and spell but
@@ -110,9 +115,9 @@ void NoteLevellingMeal(Player* bot);
 
 // The categories due on this bot, as the table's words (flask, battle, guardian, food, weapon, scroll), in that order:
 // what `.tb state` prints as `consmiss=`. Empty while the feature is off, every category's map gate refuses, the bot is
-// dead or in combat, or it has no role. The food category may be due in the open world for a levelling bot, every role
-// included: the table has food rows only for melee, ranged and caster, so a tank or healer bot eats the best one it meets
-// the level of (#1074).
+// dead or in combat, or it has no role. A flask-group aura the table does not name keeps the flask category from being due.
+// The food category may be due in the open world for a levelling bot, every role included: the table has food rows only for
+// melee, ranged and caster, so a tank or healer bot eats the best one it meets the level of (#1074).
 std::vector<std::string> MissingCategories(Player* bot);
 
 // The slots the table declares uncovered for this bot's role, as the table's words, in the table's order: what `.tb

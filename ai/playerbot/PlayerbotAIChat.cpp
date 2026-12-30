@@ -133,7 +133,7 @@ bool PlayerbotAI::SayToLocalDefense(std::string msg) { return SayToNamedChannel(
 bool PlayerbotAI::SayToWorldDefense(std::string msg) { return SayToNamedChannel(bot, "WorldDefense", msg); }
 bool PlayerbotAI::SayToGuildRecruitment(std::string msg) { return SayToNamedChannel(bot, "GuildRecruitment", msg); }
 
-bool PlayerbotAI::SayToParty(std::string msg, bool likePlayer)
+bool PlayerbotAI::SayToParty(std::string msg, bool likePlayer, Player const* recipient, std::string_view recipientSuffix)
 {
     if (msg.empty())
         return false;
@@ -150,27 +150,31 @@ bool PlayerbotAI::SayToParty(std::string msg, bool likePlayer)
         return true;
     }
 
+    std::string const personalText = recipientSuffix.empty() ? std::string() : msg + std::string(recipientSuffix);
     for (Player* receiver : GetPlayersInGroup())
     {
         WorldPackets::Chat::Chat packet;
-        packet.Initialize(CHAT_MSG_PARTY, LANG_UNIVERSAL, bot, receiver, msg);
+        packet.Initialize(CHAT_MSG_PARTY, LANG_UNIVERSAL, bot, receiver,
+            receiver == recipient && !personalText.empty() ? personalText : msg);
         receiver->SendDirectMessage(packet.Write());
     }
 
     return true;
 }
 
-bool PlayerbotAI::SayToRaid(std::string msg)
+bool PlayerbotAI::SayToRaid(std::string msg, Player const* recipient, std::string_view recipientSuffix)
 {
     if (msg.empty() || !bot->GetGroup() || !bot->GetGroup()->isRaidGroup())
     {
         return false;
     }
 
+    std::string const personalText = recipientSuffix.empty() ? std::string() : msg + std::string(recipientSuffix);
     for (Player* receiver : GetPlayersInGroup())
     {
         WorldPackets::Chat::Chat packet;
-        packet.Initialize(CHAT_MSG_RAID, LANG_UNIVERSAL, bot, receiver, msg);
+        packet.Initialize(CHAT_MSG_RAID, LANG_UNIVERSAL, bot, receiver,
+            receiver == recipient && !personalText.empty() ? personalText : msg);
         receiver->SendDirectMessage(packet.Write());
     }
 
@@ -248,7 +252,8 @@ bool PlayerbotAI::Whisper(std::string msg, std::string receiverName, bool likePl
     return true;
 }
 
-bool PlayerbotAI::TellPlayerNoFacing(Player* player, std::string text, PlayerbotSecurityLevel securityLevel, bool isPrivate, bool noRepeat, bool ignoreSilent)
+bool PlayerbotAI::TellPlayerNoFacing(Player* player, std::string text, PlayerbotSecurityLevel securityLevel,
+    bool isPrivate, bool noRepeat, bool ignoreSilent, std::string_view recipientSuffix)
 {
     if(!player)
         return false;
@@ -337,13 +342,13 @@ bool PlayerbotAI::TellPlayerNoFacing(Player* player, std::string text, Playerbot
 
             case CHAT_MSG_RAID:
             {
-                this->SayToRaid(text.c_str());
+                this->SayToRaid(text.c_str(), player, recipientSuffix);
 
                 return true;
             }
             case CHAT_MSG_PARTY:
             {
-                SayToParty(text.c_str());
+                SayToParty(text.c_str(), false, player, recipientSuffix);
 
                 return true;
             }
@@ -367,6 +372,7 @@ bool PlayerbotAI::TellPlayerNoFacing(Player* player, std::string text, Playerbot
                     return true;
                 }
 
+                text += recipientSuffix;
                 this->Whisper(text, player->GetName());
                 return true;
             }
@@ -417,9 +423,10 @@ bool PlayerbotAI::IsTellAllowed(Player* player, PlayerbotSecurityLevel securityL
     return true;
 }
 
-bool PlayerbotAI::TellPlayer(Player* player, std::string text, PlayerbotSecurityLevel securityLevel, bool isPrivate, bool ignoreSilent)
+bool PlayerbotAI::TellPlayer(Player* player, std::string text, PlayerbotSecurityLevel securityLevel,
+    bool isPrivate, bool ignoreSilent, std::string_view recipientSuffix)
 {
-    if (!TellPlayerNoFacing(player, text, securityLevel, isPrivate, false, ignoreSilent))
+    if (!TellPlayerNoFacing(player, text, securityLevel, isPrivate, false, ignoreSilent, recipientSuffix))
         return false;
 
     if (player && !player->IsBeingTeleported() && !sServerFacade.isMoving(bot) && !sServerFacade.IsInCombat(bot) && bot->GetMapId() == player->GetMapId() && !bot->IsInFlight() && !bot->IsFlying())

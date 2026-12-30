@@ -12,6 +12,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "ObjectMgr.h"
+#include "Pools/PoolMgr.h"
 
 #include "host/TbSqlNames.h"
 #include <algorithm>
@@ -76,7 +77,8 @@ SpawnIndex& InstalledIndex()
     return index;
 }
 
-SpawnIndex BuildSpawnIndex(std::unordered_map<std::string, std::vector<StepUnit>> const& store, ai::DungeonPlanTable const& plans)
+SpawnIndex BuildSpawnIndex(std::unordered_map<std::string, std::vector<StepUnit>> const& store, ai::DungeonPlanTable const& plans,
+    std::vector<uint32> const& keepEntries)
 {
     std::unordered_set<uint32> wanted;
     for (auto const& [plan, units] : store)
@@ -87,6 +89,11 @@ SpawnIndex BuildSpawnIndex(std::unordered_map<std::string, std::vector<StepUnit>
         for (ai::PlanStep const& step : plan->steps)
             if (step.entry)
                 wanted.insert(step.entry);
+    // A run keeps the plan table it started on, and its boss and pull steps read their spawns from this index: an entry the incoming table drops
+    // stays indexed while that run is alive.
+    for (uint32 entry : keepEntries)
+        if (entry)
+            wanted.insert(entry);
     SpawnIndex index;
     uint64 spawns = 0;
     auto const start = std::chrono::steady_clock::now();
@@ -156,8 +163,15 @@ struct Installed
     SpawnIndex index;
 };
 
+unsigned& StoreGeneration()
+{
+    static unsigned generation = 0;
+    return generation;
+}
+
 void Install(Installed&& staged)
 {
+    ++StoreGeneration();
     UnitStore() = std::move(staged.units.store);
     LoadState() = staged.units.load;
     InstalledIndex() = std::move(staged.index);
@@ -166,6 +180,8 @@ void Install(Installed&& staged)
 }
 
 StepUnitLoad const& LastStepUnitLoad() { return LoadState(); }
+
+unsigned UnitStoreGeneration() { return StoreGeneration(); }
 
 std::vector<StepUnit> const& UnitsOfPlan(std::string const& plan)
 {
@@ -244,8 +260,8 @@ h3::Rec PlanRecord(ai::DungeonPlan const& plan, int64 units, std::string const* 
     uint32 moves = 0, pulls = 0, bosses = 0;
     for (ai::PlanStep const& step : plan.steps)
     {
-        if (step.kind == ai::PlanStepKind::Move || step.kind == ai::PlanStepKind::MoveDirect)
-            ++moves;
+        if (step.kind == ai::PlanStepKind::Move || step.kind == ai::PlanStepKind::MoveDirect || step.kind == ai::PlanStepKind::Sneak)
+            ++moves;   // #1265: a sneak row walks the party to its point like a move
         else if (step.kind == ai::PlanStepKind::Pull)
             ++pulls;
         else if (step.kind == ai::PlanStepKind::Boss)
@@ -310,7 +326,9 @@ bool SpawnAliveOnMap(Map const* map, uint32 spawnId)
                 return true;
         return false;
     }
-    return !(map->GetCreatureRespawnTime(spawnId) > GameTime::GetGameTime());
+    bool const pooled = sPoolMgr->IsPartOfAPool<Creature>(spawnId) != 0;
+    return UnloadedSpawnAlive(map->GetCreatureRespawnTime(spawnId) > GameTime::GetGameTime(), pooled,
+        pooled && map->GetPoolData().IsSpawnedObject<Creature>(spawnId));
 }
 
 std::shared_ptr<PlanCheck const> CheckPlanOnMap(std::string const& planName, Map const* map, bool refresh)
@@ -354,7 +372,7 @@ std::vector<SpawnRef> SpawnsOfEntryOnMap(Map const* map, uint32 entry)
     return out;
 }
 
-void FillUnitReloadHost(ai::PlanReloadHost& host)
+void FillUnitReloadHost(ai::PlanReloadHost& host, UnitVeto const& veto, std::vector<uint32> const& keepEntries)
 {
     // Nothing to read when the table was never read and still does not exist (a world database without the S5 SQL): the plan tables reload alone.
     bool missing = false;
@@ -367,7 +385,7 @@ void FillUnitReloadHost(ai::PlanReloadHost& host)
     host.table = "ai_dungeon_step_unit";
     host.columns = kUnitColumns;
     auto staged = std::make_shared<Installed>();
-    host.prepare = [staged](ai::DungeonPlanTable const& next, std::uint64_t& rowsRead) -> std::string
+    host.prepare = [staged, veto, keepEntries](ai::DungeonPlanTable const& next, std::uint64_t& rowsRead) -> std::string
     {
         std::vector<RawUnitRow> rows;
         bool tableMissing = false;
@@ -384,7 +402,9 @@ void FillUnitReloadHost(ai::PlanReloadHost& host)
                 why += "; " + staged->units.refusals.front();
             return why + " (the server log names the first ten)";
         }
-        staged->index = BuildSpawnIndex(staged->units.store, next);
+        staged->index = BuildSpawnIndex(staged->units.store, next, keepEntries);
+        if (veto)
+            return veto(staged->units.store);
         return std::string();
     };
     host.install = [staged]()
@@ -427,7 +447,7 @@ void LoadDungeonStepUnits()
     StageUnitRows(rows, plans, staged.units);
     for (std::string const& line : staged.units.refusals)
         TC_LOG_ERROR("tortoisebots", "{}", line);
-    staged.index = BuildSpawnIndex(staged.units.store, plans);
+    staged.index = BuildSpawnIndex(staged.units.store, plans, {});
     uint32 const kept = staged.units.load.kept, refused = staged.units.load.refused;
     size_t const planCount = staged.units.store.size();
     Install(std::move(staged));

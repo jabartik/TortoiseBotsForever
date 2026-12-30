@@ -17,6 +17,7 @@
 #include "host/cmd/TbCmdBinding.h"
 #include "host/cmd/TbCmdOrders.h"
 #include "host/cmd/TbPlace.h"
+#include "host/player/TbPlayerGmContext.h"
 #include "host/player/TbPlayerCmd.h"
 
 #include <chrono>
@@ -122,7 +123,8 @@ void RunOrder(Player* player, Caller const& caller, OwnerScope const& scope, std
     bool const hasToken = OrderHasToken(args.w) || args.badToken || !args.token.empty();
     if (hasToken)
     {
-        Emit(player, Refused("cmd", "usage", "tokens are for .tb"));
+        Emit(player, Refused("cmd", "usage", ::TortoiseBots::player::BotOrGmText(
+            ::TortoiseBots::player::CallerIsGameMaster(player), "tokens are for .tb", "tokens are not part of .bot cmd")));
         return;
     }
 
@@ -154,6 +156,7 @@ void RunOrder(Player* player, Caller const& caller, OwnerScope const& scope, std
     facts.gates = Gates();
     facts.verb = verb;
     facts.callerInBg = InBattleground(player);
+    facts.callerGm = caller.gm;
     ObjectGuid lead;
     std::vector<ObjectGuid> members;
     if (cmd::ResolveBinding(player->GetGUID(), lead, members))
@@ -178,6 +181,7 @@ void RunOrder(Player* player, Caller const& caller, OwnerScope const& scope, std
                 member.name = bot->GetName();
                 member.verdict = Decide(caller, FactsOf(player, bot, scope), Tier::Owner);
                 member.hireOfCaller = HiredByCaller(player, bot);
+                member.fillOfCaller = FilledByCaller(player, bot);
                 facts.members.push_back(std::move(member));
             }
         }

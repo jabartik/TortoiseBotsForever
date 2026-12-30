@@ -206,6 +206,49 @@ static void TestStoneRank()
     CHECK(PickSoulstoneItem(45, holdsTwo) == 16893);
 }
 
+// An explicit choice pins the target kind; a tier nobody fills falls back to
+// the default order.
+static void TestExplicitChoice()
+{
+    SoulstoneFacts tank = Grouped();
+    tank.preference = SoulstonePreference::Tank;
+    CHECK(PicksMember(DecideSoulstoneTarget(tank, {Healer(), Tank(), Leader()}), 1));
+    // The tank is done: the choice does not spill onto the healer.
+    SoulstoneCandidate stonedTank = Tank();
+    stonedTank.hasSoulstoneAura = true;
+    CHECK(DecideSoulstoneTarget(tank, {Healer(), stonedTank, Leader()}).kind == SoulstoneChoiceKind::None);
+    // No tank in the group: the default order applies.
+    CHECK(PicksMember(DecideSoulstoneTarget(tank, {Dps(), Healer(), Leader()}), 1));
+
+    SoulstoneFacts master = Grouped();
+    master.preference = SoulstonePreference::Master;
+    CHECK(PicksMember(DecideSoulstoneTarget(master, {Healer(), Leader()}), 1));
+    // A pinned tier that exists but is not ready is waited for.
+    SoulstoneCandidate farLeader = Leader();
+    farLeader.inRange = false;
+    CHECK(DecideSoulstoneTarget(master, {Healer(), farLeader}).kind == SoulstoneChoiceKind::None);
+
+    SoulstoneFacts healer = Grouped();
+    healer.preference = SoulstonePreference::Healer;
+    CHECK(PicksMember(DecideSoulstoneTarget(healer, {Leader(), Healer()}), 1));
+
+    // Self: the warlock itself, in a group too, once, and never in combat.
+    SoulstoneFacts self = Grouped();
+    self.preference = SoulstonePreference::Self;
+    CHECK(DecideSoulstoneTarget(self, {Healer()}).kind == SoulstoneChoiceKind::Self);
+    self.botHasSoulstoneAura = true;
+    CHECK(DecideSoulstoneTarget(self, {Healer()}).kind == SoulstoneChoiceKind::None);
+    self.botHasSoulstoneAura = false;
+    self.ownStoneActive = true;
+    CHECK(DecideSoulstoneTarget(self, {Healer()}).kind == SoulstoneChoiceKind::None);
+    self.ownStoneActive = false;
+    self.botInCombat = true;
+    CHECK(DecideSoulstoneTarget(self, {Healer()}).kind == SoulstoneChoiceKind::None);
+
+    CHECK(SoulstoneTierOfPreference(SoulstonePreference::Auto) == SoulstoneTier::None);
+    CHECK(SoulstoneTierOfPreference(SoulstonePreference::Master) == SoulstoneTier::Leader);
+}
+
 int main()
 {
     TestOneStonePerWarlock();
@@ -219,6 +262,7 @@ int main()
     TestGroupNeverSelf();
     TestCreateNeedsShard();
     TestStoneRank();
+    TestExplicitChoice();
     std::printf("test_warlock_soulstone_policy: %d checks passed\n", checks);
     return 0;
 }

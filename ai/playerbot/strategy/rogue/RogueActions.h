@@ -9,6 +9,7 @@
 #include "playerbot/strategy/actions/UseItemAction.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/values/CcMarkHoldPolicy.h"
+#include "playerbot/policy/combat/StealthOpenerPolicy.h"
 #include "../generic/ClassChoicePolicy.h"
 
 namespace ai
@@ -44,6 +45,14 @@ namespace ai
                 return false;
             }
 
+            // Stealth is for an opener: a rogue without Ambush, Garrote or
+            // Cheap Shot cannot open from stealth and fights in the open.
+            if (!KnowsStealthOpener(StealthOpenerClass::Rogue,
+                    [this](char const* spell) { return ai->HasSpell(spell); }))
+            {
+                return false;
+            }
+
             // do not use with WSG flag
             return !ai->HasAura(23333, bot) && !ai->HasAura(23335, bot);
         }
@@ -52,6 +61,8 @@ namespace ai
         {
             if (ai->CastSpell("stealth", bot))
             {
+                // A player's order carries its owner; only the bot's own Stealth is left for a party fight.
+                context->GetValue<int32>("manual int", "rogue own stealth")->Set(event.getOwner() ? 0 : 1);
                 ai->ChangeStrategy("+stealthed", BotState::BOT_STATE_COMBAT);
                 ai->ChangeStrategy("+stealthed", BotState::BOT_STATE_NON_COMBAT);
                 ai::LogCastCancel(ai, "rogue_stealth", CURRENT_MELEE_SPELL);
@@ -239,6 +250,9 @@ namespace ai
 		{
 			if (!CastBuffSpellAction::isUseful())
 				return false;
+			// The copied swings would pull an idle creature in melee reach (not asked of a tank).
+			if (!playerOrder && CcGuard(ai).UninvolvedEnemyInSwingReach())
+				return false;
 			return !BladeFlurryNearCc(ai, bot, CcBladeFlurryStartRadius);
 		}
 	};
@@ -288,7 +302,7 @@ namespace ai
 
         bool isUseful() override
         {
-            if (!bot->HasAuraType(SPELL_AURA_MOD_STEALTH))
+            if (!bot->HasStealthAura())
                 return false;
 
             Unit* target = GetTarget();
@@ -304,7 +318,7 @@ namespace ai
 
         bool MoveIntoRange(Unit* target, float /*distance*/) override
         {
-            if (!bot->HasAuraType(SPELL_AURA_MOD_STEALTH))
+            if (!bot->HasStealthAura())
                 return false;
 
             const float edgeGap = 2.5f;
@@ -322,7 +336,12 @@ namespace ai
                 standDist,
                 std::max(15.0f, standDist + 10.0f));
             WorldPosition stand(target->GetMapId(), dest.x, dest.y, target->GetPositionZ());
-            stand.setZ(stand.GetHeight());
+            float standZ = 0.0f;
+            if (!stand.ResolveFloorHeight(target->GetPositionZ(), standZ))
+                return false;
+            stand.setZ(standZ);
+            if (ai::OwnStepShutDoorPathVetoed(ai, bot, stand.getX(), stand.getY(), stand.getZ(), "sap"))
+                return SkipApproach(target, WorldTimer::getMSTime());
             return MoveTo(stand.GetMapId(), stand.getX(), stand.getY(), stand.getZ());
         }
 
@@ -331,6 +350,7 @@ namespace ai
         // keeps out of their stealth detection (RogueSapApproachPolicy.h); with no
         // such route the Sap is skipped for a while and the tank pulls.
         bool ApproachAroundPack(Unit* target, float standDist);
+        bool SkipApproach(Unit* target, uint32 now);
 
         TortoiseBots::SapPlanCache planCache;
     };
@@ -357,7 +377,7 @@ namespace ai
 
         virtual bool isUseful() override
         {
-            return sServerFacade.IsInCombat(bot) || bot->HasAuraType(SPELL_AURA_MOD_STEALTH);
+            return sServerFacade.IsInCombat(bot) || bot->HasStealthAura();
         }
 
     protected:
@@ -436,6 +456,14 @@ namespace ai
         CastDeathMarkAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "death mark") {}
     };
 
+    class CastShankAction : public CastMeleeSpellAction
+    {
+    public:
+        // Forever's off-hand strike (Shank, 1329283/1329549): generates energy
+        // and can trigger Venom and Boot Knife. Gated by RogueShankTrigger.
+        CastShankAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "shank") {}
+    };
+
     class CastMarkForDeathAction : public CastMeleeSpellAction
     {
     public:
@@ -487,21 +515,6 @@ namespace ai
         CastRiposteAction(PlayerbotAI* ai) : CastComboAction(ai, "riposte") {}
     };
 
-    class CastSurpriseAttackAction : public CastComboAction
-    {
-    public:
-        CastSurpriseAttackAction(PlayerbotAI* ai) : CastComboAction(ai, "surprise attack") {}
-    };
-
-    class CastNoxiousAssaultAction : public CastComboAction
-    {
-    public:
-        // Tortoise 52714: +30% AP strike that also fires main- and off-hand
-        // poisons (core OnAfterHit). Combo-gated like other strikes; poison
-        // presence only scales value, absence must not block the strike.
-        CastNoxiousAssaultAction(PlayerbotAI* ai) : CastComboAction(ai, "noxious assault") {}
-    };
-
     class CastGougeAction : public CastComboAction
     {
     public:
@@ -533,12 +546,6 @@ namespace ai
     {
     public:
         CastGhostlyStrikeAction(PlayerbotAI* ai) : CastComboAction(ai, "ghostly strike") {}
-
-        virtual bool isUseful()
-        {
-            return CastComboAction::isUseful() && GetTarget() && (GetTarget()->GetClass() == CLASS_WARRIOR ||
-                GetTarget()->GetClass() == CLASS_ROGUE);
-        }
     };
 
     SPELL_ACTION(CastPremeditationAction, "premeditation");
@@ -608,7 +615,7 @@ namespace ai
                     Item* poisonItem = bot->GetItemByEntry(poisonItemId, ItemSearchLocation::Inventory);
                     if (poisonItem)
                     {
-                        if (bot->HasAura(SPELL_AURA_MOD_STEALTH))
+                        if (bot->HasStealthAura())
                             bot->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
                         if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
                             bot->SetStandState(UNIT_STAND_STATE_STAND);

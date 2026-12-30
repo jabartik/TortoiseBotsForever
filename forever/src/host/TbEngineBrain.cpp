@@ -8,8 +8,11 @@
 //   Destroy = PlayerbotAIAdapter::Shutdown         (runtime/PlayerbotAIAdapter.cpp:149-158)
 // See forever/docs/SLICE1-R5-NOTES.md.
 #include "host/TbCoreGlue.h"
+#include "host/cmd/TbArena.h"
+#include "host/TbIdCheck.h"
 #include "TbEngineBrain.h"
 #include "TbBotSession.h"
+#include "host/TbAutoCc.h"
 #include "host/TbH3.h"
 #include "host/TbCc.h"
 #include "host/chat/TbChatIn.h"
@@ -39,7 +42,9 @@
 #include <memory>
 #include <sstream>
 #include "ByteBuffer.h"
+#include "Group.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "Unit.h"
@@ -47,14 +52,19 @@
 
 #include "playerbot/BotActionLog.h"
 #include "playerbot/BotDiagnostics.h"
+#include "playerbot/CastCancelLog.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/BotState.h"
 #include "playerbot/MagePortalPolicy.h"
+#include "playerbot/strategy/actions/RpgCampAction.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/ReactionMetricsPolicy.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/WorldPosition.h"
 #include "runtime/policy/movement/TeleportLandingPolicy.h"
 #include "playerbot/TravelMgr.h"
+#include "playerbot/TravelNode.h"
 #include "playerbot/strategy/values/TravelValues.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/Value.h"
@@ -62,10 +72,14 @@
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "PlayerbotAIStorage.h"
+#include "runtime/BossPlanQuery.h"
 #include "runtime/BotManager.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/PoolBotIdentityPolicy.h"
+#include "runtime/policy/OrderGuardPolicy.h"
 #include "TbBotMgr.h"
+
+namespace ai { void PetIdleHoldOnHarmfulCast(PlayerbotAI* ai, Player* bot, Unit* target); }
 
 namespace TortoiseBots
 {
@@ -83,12 +97,18 @@ struct Brain
     uint32 castSeenId = 0;       // the "last spell cast" as of the last step (id, target, whole-second time): a change means a new cast started
     ObjectGuid castSeenTarget;
     time_t castSeenTime = 0;
+    sd::PushbackTracker pushback;    // pushbacks counted against the live preparing generic cast (by its core cast id)
+    uint32 pushbackStartMs = 0;      // world time the tracked cast was first seen
+    ObjectGuid suppressedFailureCastId;  // the cast the bound cancelled: its own failure packet must not clear a retry
     uint32 pendingMs = 0;        // R4: world time the engine has not been given yet (Tick hands it over in steps of kMinEngineStepMs)
+    ObjectGuid autoCcGroupGuid;  // last group/master facts ApplyAutoCcDefault saw; a change re-applies the auto CC default
+    ObjectGuid autoCcMasterGuid;
 };
 
 namespace
 {
 bool g_configReady = false;
+sd::PushbackBound g_pushbackBound;
 
 bool Usable(Brain const* brain)
 {
@@ -104,48 +124,143 @@ BotSession* BotSessionOf(Player* bot)
     return session && session->IsBot() ? dynamic_cast<BotSession*>(session) : nullptr;
 }
 
+Spell* LivePreparingGenericCast(Player* bot)
+{
+    if (!bot)
+        return nullptr;
+    Spell* cast = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    return cast && cast->m_spellInfo && cast->getState() == SPELL_STATE_PREPARING ? cast : nullptr;
+}
+
+sd::PushbackCastKey CastKey(ObjectGuid const& id)
+{
+    return sd::PushbackCastKey{ id.GetRawValue(0), id.GetRawValue(1) };
+}
+
+void SyncPushbackToLiveCast(Brain* brain)
+{
+    if (Spell* live = LivePreparingGenericCast(brain->bot))
+    {
+        if (brain->pushback.SyncCast(CastKey(live->m_castId)))
+        {
+            uint32 const now = WorldTimer::getMSTime();
+            brain->castStartMs = now;
+            brain->pushbackStartMs = now;
+        }
+        return;
+    }
+    brain->pushback.SyncCast(sd::PushbackCastKey{});
+}
+
 // S2: the engine's "last spell cast" carries a whole-second clock (time(0)), so it cannot say how long ago a cast started. After each engine step the
 // host looks at it: a new (id, target, time) means a cast began during this step, and the world time (milliseconds) is kept beside it.
 void NoteCastStart(Brain* brain)
 {
+    uint32 const now = WorldTimer::getMSTime();
     ai::LastSpellCast const& last = brain->ai->GetAiObjectContext()->GetValue<ai::LastSpellCast&>("last spell cast")->Get();
-    if (last.id == brain->castSeenId && last.target == brain->castSeenTarget && last.time == brain->castSeenTime)
-        return;
-    brain->castSeenId = last.id;
-    brain->castSeenTarget = last.target;
-    brain->castSeenTime = last.time;
-    brain->castStartMs = WorldTimer::getMSTime();
+    bool const castChanged = last.id != brain->castSeenId || last.target != brain->castSeenTarget || last.time != brain->castSeenTime;
+    if (castChanged)
+    {
+        brain->castSeenId = last.id;
+        brain->castSeenTarget = last.target;
+        brain->castSeenTime = last.time;
+        brain->castStartMs = now;
+    }
+    if (Spell* live = LivePreparingGenericCast(brain->bot))
+    {
+        if (brain->pushback.SyncCast(CastKey(live->m_castId)))
+            brain->pushbackStartMs = castChanged ? brain->castStartMs : now;
+    }
+    else
+        brain->pushback.SyncCast(sd::PushbackCastKey{});
 }
 
 // S2: a cast of the bot's own ended without the spell (SMSG_SPELL_FAILURE or the async SMSG_CAST_FAILED). The legacy SpellInterrupted does the
 // work when the failure comes in a later wall second than the cast start; when it left the cast in place (the same second: its clock is time(0),
 // PlayerbotAI.cpp:3184, left unchanged for Turtle) the host clears it and cuts the engine's wait on a millisecond clock, so a failed heal does not
 // keep the bot waiting out the whole bar.
-void RearmAfterCastFailure(Brain* brain, uint32 spellId)
+void RearmAfterCastFailure(Brain* brain, uint32 spellId, uint32 fallbackStartMs = 0)
 {
     PlayerbotAI* pai = brain->ai;
-    pai->SpellInterrupted(spellId);
     ai::LastSpellCast& last = pai->GetAiObjectContext()->GetValue<ai::LastSpellCast&>("last spell cast")->Get();
+    bool const knownCast = spellId && last.id == spellId;
+    pai->SpellInterrupted(spellId);
     if (!spellId || last.id != spellId)
+    {
+        if (knownCast)
+            return;
+        if (spellId && fallbackStartMs)
+        {
+            uint32 const wait = TortoiseBots::sd::FailureWaitMs(fallbackStartMs, WorldTimer::getMSTime(), pai->CalculateGlobalCooldown(spellId), sPlayerbotAIConfig.reactDelay);
+            pai->NoteCastFailureWait(wait);
+            ai::botdiag::BotActionLog::Write(pai, "CAST_FAILURE_REARM", "spell=%u wait=%u", spellId, wait);
+        }
         return;
+    }
     uint32 const wait = TortoiseBots::sd::FailureWaitMs(brain->castStartMs, WorldTimer::getMSTime(), pai->CalculateGlobalCooldown(spellId), sPlayerbotAIConfig.reactDelay);
     pai->NoteCastFailureWait(wait);
     last.id = 0;
     ai::botdiag::BotActionLog::Write(pai, "CAST_FAILURE_REARM", "spell=%u wait=%u", spellId, wait);
 }
 
-// One cast result, handed to the engine the way the Turtle packet handlers do (PlayerbotAIPackets.cpp:187-199, :202-217 and :554-591).
-void DeliverCastResult(Brain* brain, CastResult const& result)
+// The bound reached: drop the live preparing generic cast so the next engine tick can act (melee, a defensive
+// cooldown, a potion) instead of waiting out a bar the pushbacks have stretched.
+void CancelPushbackCast(Brain* brain, uint32 spellId, ObjectGuid castId)
 {
     PlayerbotAI* pai = brain->ai;
+    ai::botdiag::BotActionLog::Write(pai, "CAST_PUSHBACK_CANCEL", "spell=%u count=%u extra=%llu",
+        spellId, brain->pushback.count, static_cast<unsigned long long>(brain->pushback.extraMs));
+    brain->suppressedFailureCastId = castId;
+    ai::LogCastCancel(pai, "pushback_bound", CURRENT_GENERIC_SPELL);
+    if (brain->bot && spellId)
+        brain->bot->InterruptNonMeleeSpells(false, spellId);
+    RearmAfterCastFailure(brain, spellId, brain->pushbackStartMs);
+    brain->pushback.Reset();
+    brain->pushbackStartMs = 0;
+}
+
+// One cast result, handed to the engine the way the Turtle packet handlers do (PlayerbotAIPackets.cpp:187-199, :202-217 and :554-591).
+// True when the bound cancelled the live bar and the rest of this batch's delays belong to that dropped cast.
+bool DeliverCastResult(Brain* brain, CastResult const& result)
+{
+    PlayerbotAI* pai = brain->ai;
+    if ((result.kind == CastResult::Kind::SpellFailure || result.kind == CastResult::Kind::CastFailed) &&
+        !result.injected &&
+        sd::IsCancelledCastFailure(result.castId.GetRawValue(0), result.castId.GetRawValue(1),
+            brain->suppressedFailureCastId.GetRawValue(0), brain->suppressedFailureCastId.GetRawValue(1)))
+    {
+        brain->suppressedFailureCastId.Clear();
+        return false;
+    }
     if (result.kind == CastResult::Kind::SpellDelayed)
     {
         // SMSG_SPELL_DELAYED of the bot's own cast -> the engine's wait grows by the pushback (PlayerbotAIPackets.cpp:202-217): the cast bar
         // keeps the length the core reports, so the next action cannot start before it ends. The legacy case ignored a delay above 1000 ms.
         uint32 const extra = TortoiseBots::sd::PushbackExtraMs(int64(result.delayMs));
         ai::botdiag::BotActionLog::Write(pai, "SPELL_DELAYED", "delay=%u extra=%u%s", result.delayMs, extra, result.injected ? " injected=1" : "");
+        Spell* live = LivePreparingGenericCast(brain->bot);
+        if (!live)
+        {
+            pai->NoteSpellDelayed(extra);
+            return false;
+        }
+        uint32 const liveSpellId = live->m_spellInfo->Id;
+        ObjectGuid const liveCastId = live->m_castId;
+        // A queued delay carries no cast id: count it only while the live bar is the cast the last step saw, so a
+        // replacement cast cannot inherit the old bar's hits. A failure result in this batch re-syncs a replacement first.
+        if (!brain->pushback.Tracks(CastKey(liveCastId)))
+        {
+            pai->NoteSpellDelayed(extra);
+            return false;
+        }
+        if (extra && brain->pushback.NoteDelay(extra) && g_pushbackBound.on &&
+            sd::PushbackBoundReached(g_pushbackBound, brain->pushback.count, brain->pushback.extraMs))
+        {
+            CancelPushbackCast(brain, liveSpellId, liveCastId);
+            return true;
+        }
         pai->NoteSpellDelayed(extra);
-        return;
+        return false;
     }
     if (result.kind == CastResult::Kind::SpellFailure)
     {
@@ -153,7 +268,8 @@ void DeliverCastResult(Brain* brain, CastResult const& result)
         // clears "last spell cast" and shortens its wait to the remaining global cooldown (PlayerbotAI.cpp:3172-3194).
         ai::botdiag::BotActionLog::Write(pai, "SPELL_FAILURE", "spell=%u reason=%u%s", result.spellId, result.reason, result.injected ? " injected=1" : "");
         RearmAfterCastFailure(brain, result.spellId);
-        return;
+        SyncPushbackToLiveCast(brain);
+        return false;
     }
 
     // SMSG_CAST_FAILED that the engine did not get as the return value of its own call: the cast bar ended badly (out of range,
@@ -177,6 +293,8 @@ void DeliverCastResult(Brain* brain, CastResult const& result)
     // "last spell cast" (PlayerbotAI.cpp:3172-3194), which is exactly this case: the wait is cut to the rest of the global cooldown (or the
     // react delay) and the next tick may plan at once. No "cast failed" trigger is fed and nothing is whispered, as on Turtle's own handler.
     RearmAfterCastFailure(brain, result.spellId);
+    SyncPushbackToLiveCast(brain);
+    return false;
 }
 
 bool HandleMageTeleportWhisper(Brain* brain, Player* sender, chatin::Envelope const& line)
@@ -252,6 +370,7 @@ void DeliverChat(Brain* brain)
             chatin::Drop(brain->guidLow);
             continue;
         }
+        brain->ai->lastOrderWord = orderguard::FirstWord(line.text);
         // The owner's guild management words (guild invite/join/leave/promote/demote/remove/leader) are
         // answered by the guild host driver; every other line keeps going to the legacy chat commands.
         if (tbhost::guildjoin::HandleWhisper(brain->bot, sender, line.text))
@@ -268,10 +387,25 @@ void DeliverCastResults(Brain* brain)
     if (!brain->session)
         return;
     std::vector<CastResult> results;
+    bool const hadSuppressedFailure = !brain->suppressedFailureCastId.IsEmpty();
     if (brain->session->DrainCastResults(results) == 0)
+    {
+        if (hadSuppressedFailure)
+            brain->suppressedFailureCastId.Clear();
         return;
+    }
+    bool cancelledPushback = false;
     for (CastResult const& result : results)
-        DeliverCastResult(brain, result);
+    {
+        if (cancelledPushback && result.kind == CastResult::Kind::SpellDelayed)
+            continue;
+        if (DeliverCastResult(brain, result))
+            cancelledPushback = true;
+    }
+    // The cancelled cast's own failure is queued during the drain that cancelled it: any suppression still left in
+    // the next drain had no failure to match and must not outlive it.
+    if (hadSuppressedFailure && !cancelledPushback && !brain->suppressedFailureCastId.IsEmpty())
+        brain->suppressedFailureCastId.Clear();
 }
 
 void Dispose(Brain* brain)
@@ -286,10 +420,15 @@ void Dispose(Brain* brain)
     }
     // PlayerbotAIAdapter::Shutdown (:149-158): RemoveAI first (hooks resolve the AI through the registry, so none can
     // reach it afterwards), then the action log, then the AI itself.
-    // Piece c-store: the saved values go to characters.ai_playerbot_db_store before the AI is gone (by guidLow: the
-    // Player may be mid-logout, so no Player is touched). A brain that never entered the world saved nothing anyway.
+    // The Player may be mid-logout, so use the stored guid.
     if (brain->ai && brain->guidLow)
-        ai::slice::aistore::SaveValues(brain->ai, brain->guidLow, std::string());
+    {
+        if (brain->ai->GetDefaultValuesReadGuid() == brain->guidLow)
+            ai::slice::aistore::SaveValues(brain->ai, brain->guidLow, std::string());
+        else
+            sLog.outString("TortoiseBots: skipped saving unread default settings for character %u at logout",
+                brain->guidLow);
+    }
     if (brain->bot)
         PlayerbotAIStorage::Instance().RemoveAI(brain->bot);
     if (brain->guidLow)
@@ -305,6 +444,27 @@ bool Built()
     return true;
 }
 
+void NoteDroppedOrder(Player const* who, std::string_view order, char const* what)
+{
+    static orderguard::LogLimit limit;
+    if (!limit.Due(who ? who->GetGUID().GetCounter() : 0, WorldTimer::getMSTime()))
+        return;
+    sLog.outError("TortoiseBots: dropped an order for %s (first word '%s'): %s", who ? who->GetName().c_str() : "a player who left",
+        orderguard::FirstWord(order).c_str(), what);
+}
+
+void LoadConfig()
+{
+    sd::ParsedPushbackBound parsed = sd::ParsePushbackBound(
+        sConfigMgr->GetStringDefault("TortoiseBots.Run.CastPushbackBound", "0", true));
+    if (!parsed.ok)
+    {
+        sLog.outError("TortoiseBots: TortoiseBots.Run.CastPushbackBound is neither 0 nor \"<count>,<seconds>\"; the pushback bound stays off");
+        parsed.bound = sd::PushbackBound{};
+    }
+    g_pushbackBound = parsed.bound;
+}
+
 TickBudgetConfig ReadTickBudgetConfig()
 {
     TickBudgetConfig config;
@@ -312,14 +472,13 @@ TickBudgetConfig ReadTickBudgetConfig()
     config.combatUs = sPlayerbotAIConfig.combatTickBudgetUs;
     config.targetMs = sPlayerbotAIConfig.targetWorldTickMs;
     config.gateMs = sPlayerbotAIConfig.poolBudgetWhenTickOverMs;
+    config.maxUs = sPlayerbotAIConfig.tickBudgetMaxUs;
     return config;
 }
 
-std::string EnsureConfig()
+std::string EnsureConfig(void (*beforeWorldData)())
 {
-    // The Turtle host calls sPlayerbotAIConfig.Initialize() once at startup (host/BotHostAdapter.cpp:116). Here it is
-    // done lazily, on the first brain, which is after World::SetInitialWorldSettings (Initialize reads the object
-    // manager and, for the random-bot keys, the databases).
+    // The world-start hook calls this after the object stores and databases are ready. Later callers retry a failed load.
     //
     // Initialize() reads aiplayerbot.conf through the legacy `Config::SetSource` and the host's `sConfig`
     // (ai/playerbot/PlayerbotAIConfig.cpp:650-676), and returns false when there is no such file. ForeverCore's
@@ -339,16 +498,24 @@ std::string EnsureConfig()
     std::string const mainConfig = sConfigMgr->GetFilename();
     size_t const slash = mainConfig.find_last_of("/\\");
     std::string const engineConfig = (slash == std::string::npos ? std::string() : mainConfig.substr(0, slash + 1)) + "aiplayerbot.conf";
-    if (std::string(sConfigMgr->GetStringDefault("AiPlayerbot.ConfigFile", "")).empty() && !std::filesystem::exists(engineConfig))
+    if (std::string(sConfigMgr->GetStringDefault("AiPlayerbot.ConfigFile", "", true)).empty() && !std::filesystem::exists(engineConfig))
     {
         result = "no " + engineConfig + " (copy aiplayerbot.conf.dist from worldserver.conf.d to that path)";
         return result;
     }
 
-    if (!sPlayerbotAIConfig.Initialize())
+    if (!sPlayerbotAIConfig.Initialize(beforeWorldData))
         result = "PlayerbotAIConfig::Initialize failed (no aiplayerbot.conf or AiPlayerbot.Enabled = 0; see the server log)";
     else if (!sPlayerbotAIConfig.enabled)
         result = "AiPlayerbot.Enabled is 0";
+    // #1250: the isolated start zone ids are checked here, once the set is filled. Only a successful load reaches it, and
+    // g_configReady is remembered, so it runs once per process; nothing re-reads the set after that, so a reload cannot change it.
+    if (result.empty())
+    {
+        std::vector<std::uint32_t> const configured(sPlayerbotAIConfig.isolatedStartZones.begin(),
+            sPlayerbotAIConfig.isolatedStartZones.end());
+        TortoiseBots::idcheck::LogIsolatedStartZones(configured);
+    }
     g_configReady = result.empty();
     return result;
 }
@@ -356,6 +523,11 @@ std::string EnsureConfig()
 bool ConfigReady()
 {
     return g_configReady;
+}
+
+bool ReloadRunKeys()
+{
+    return sPlayerbotAIConfig.ReloadDungeonRunKeys();
 }
 
 float BotXpRate()
@@ -422,11 +594,167 @@ void NoteBotLevelChanged(Player* bot)
     if (!ai || !ai->GetAiObjectContext())
         return;
     TravelTarget* travelTarget = ai->GetAiObjectContext()->GetValue<TravelTarget*>("travel target")->Get();
-    if (!travelTarget)
+    if (!travelTarget || travelTarget->IsTbPinned())
         return;
     sTravelMgr.SetNullTravelTarget(travelTarget);
     travelTarget->SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
     travelTarget->SetExpireIn(1000);
+}
+
+bool FollowsNow(Player* bot)
+{
+    PlayerbotAI* const pai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    return pai && pai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) &&
+        !pai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) && !pai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT);
+}
+
+bool HasPinnedTravelTarget(Player* bot)
+{
+    if (!bot)
+        return false;
+    PlayerbotAI* pai = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (!pai || !pai->GetAiObjectContext())
+        return false;
+    ai::Value<ai::TravelTarget*>* value = pai->GetAiObjectContext()->GetValue<ai::TravelTarget*>("travel target");
+    ai::TravelTarget* target = value ? value->Get() : nullptr;
+    return target && target->IsTbPinned();
+}
+
+void HoldMovement(Player* bot, MovementOrder const& order)
+{
+    PlayerbotAI* pai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    if (!pai || !pai->GetAiObjectContext())
+        return;
+    std::string const word = order.On(bot->GetMapId());
+    bool const holding = pai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || pai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT);
+    if (word.empty() || (word == "follow" && !holding))
+        return;
+    pai->SetMovementStrategy(word);
+    pai->ChangeStrategy(word == "guard" ? "-stay" : "-guard", BotState::BOT_STATE_ALL);
+    // A guard goes back to its post when that is near; else both hold where the bot stands, never at a point an old save gave back.
+    if (word != "follow")
+        pai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get()[word].Set(
+            word == "guard" && bot->GetExactDist(order.x, order.y, order.z) <= kGuardReturnYd
+                ? ai::WorldPosition(order.map, order.x, order.y, order.z, bot->GetOrientation()) : ai::WorldPosition(bot));
+}
+
+TbTravelOutcome StartPinnedTravel(Player* bot, uint32 mapId, float x, float y, float z)
+{
+    ai::TbTravelStartInputs in;
+    BotSession* session = BotSessionOf(bot);
+    in.isBot = session != nullptr;
+    PlayerbotAI* pai = (bot && bot->IsInWorld()) ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    ai::AiObjectContext* context = pai ? pai->GetAiObjectContext() : nullptr;
+    in.hasEngine = pai != nullptr && context != nullptr && pai->GetCurrentEngine() != nullptr;
+    in.alive = bot && bot->IsAlive();
+    in.beingTeleported = bot && bot->IsBeingTeleported();
+    in.inFlight = bot && bot->IsInFlight();
+    MapEntry const* targetEntry = sMapStore.LookupEntry(mapId);
+    in.validCoords = targetEntry != nullptr &&
+        std::isfinite(x) && std::isfinite(y) && std::isfinite(z) &&
+        Trinity::IsValidMapCoord(x, y, z);
+    // Travel destinations are open-world places: an instance has no travel node
+    // route in, and the move action stands down in one.
+    in.instanceDestination = targetEntry != nullptr && targetEntry->Instanceable();
+    in.sameMap = bot && bot->GetMapId() == mapId;
+
+    ai::WorldPosition const botPos = bot ? ai::WorldPosition(bot) : ai::WorldPosition();
+    ai::WorldPosition const targetPos(mapId, x, y, z);
+
+    if (in.isBot && in.hasEngine && in.alive && !in.beingTeleported && !in.inFlight &&
+        in.validCoords && !in.instanceDestination)
+    {
+        if (!in.sameMap)
+        {
+            std::vector<ai::WorldPosition> startPath, endPath;
+            ai::TravelNodeRoute route = sTravelNodeMap.getRoute(botPos, targetPos, startPath, endPath, bot);
+            in.hasCrossMapRoute = !route.isEmpty();
+            route.cleanTempNodes();
+        }
+        Map* targetMap = in.sameMap ? bot->FindMap() : targetPos.getMap(0);
+        if (targetMap)
+        {
+            float const groundZ = targetMap->GetHeight(bot->GetPhaseShift(), x, y,
+                z + ai::kTbTravelGroundProbeAboveYd, true, ai::kTbTravelGroundSearchYd);
+            in.hasGround = std::isfinite(groundZ) && groundZ > INVALID_HEIGHT;
+        }
+    }
+
+    ai::TbTravelStartDecision const decision = ai::DecideTbTravelStart(in);
+    if (!decision.accepted)
+        return { false, decision.codeText, decision.detail, -1 };
+
+    ai::Value<ai::TravelTarget*>* value = context->GetValue<ai::TravelTarget*>("travel target");
+    ai::TravelTarget* target = value ? value->Get() : nullptr;
+    if (!target)
+        return { false, "no-engine", "the bot has no travel target slot", -1 };
+
+    if (target->IsTbPinned())
+        target->FinishTbTravel("given-up", "replaced");
+
+    if (!pai->HasStrategy("travel", BotState::BOT_STATE_NON_COMBAT))
+    {
+        pai->ChangeStrategy("+travel", BotState::BOT_STATE_NON_COMBAT);
+        if (ai::Value<bool>* lent = context->GetValue<bool>("manual bool", ai::kTbTravelLentStrategyKey))
+            lent->Set(true);
+    }
+
+    if (bot->isMoving())
+        pai->StopMoving();
+
+    // The old target's flight plan would stage the walk at its master and board
+    // its taxi: the pinned point is not that target.
+    ai::ClearFlightPlanForBot(pai);
+    ai::TbTravelDestination* dest = new ai::TbTravelDestination(targetPos);
+    target->SetTarget(dest, dest->getPosition());
+    target->SetTbPinned(true);
+    target->SetForced(true);
+    target->SetConditions({});
+    target->SetGroupCopy(ai::GuidPosition());
+    target->SetRetry(true, 0);
+    target->SetRetry(false, 0);
+
+    if (ai::Value<std::string>* purpose = context->GetValue<std::string>("manual string", "future travel purpose"))
+        purpose->Set("");
+    if (ai::Value<bool>* activeVal = context->GetValue<bool>("travel target active"))
+        activeVal->Reset();
+
+    int32 distYd = -1;
+    if (in.sameMap)
+        distYd = ai::TbTravelRoundedDistanceYd(botPos.distance(targetPos));
+    else
+    {
+        float const transDist = sTravelMgr.MapTransDistance(botPos, targetPos, true);
+        if (std::isfinite(transDist) && transDist >= 0.0f && transDist < 1000000.0f)
+            distYd = ai::TbTravelRoundedDistanceYd(transDist);
+    }
+
+    sPlayerbotAIConfig.logEvent(pai, ai::kTbTravelEventName, "started", std::to_string(distYd));
+    return { true, "", "", distYd };
+}
+
+TbTravelOutcome StopPinnedTravel(Player* bot)
+{
+    if (!BotSessionOf(bot))
+        return { false, "not-a-bot", "the character is not a host bot", -1 };
+    PlayerbotAI* pai = (bot && bot->IsInWorld()) ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    ai::AiObjectContext* context = pai ? pai->GetAiObjectContext() : nullptr;
+    if (!pai || !context || !pai->GetCurrentEngine())
+        return { false, "no-engine", "the bot has no engine running", -1 };
+    ai::Value<ai::TravelTarget*>* value = context->GetValue<ai::TravelTarget*>("travel target");
+    ai::TravelTarget* target = value ? value->Get() : nullptr;
+    if (!target || !target->IsTbPinned())
+        return { false, "not-traveling", "the bot has no active .tb travel target", -1 };
+
+    int32 distYd = -1;
+    ai::WorldPosition const* wPos = target->getPosition();
+    if (wPos && wPos->GetMapId() == bot->GetMapId())
+        distYd = ai::TbTravelRoundedDistanceYd(wPos->distance(ai::WorldPosition(bot)));
+
+    target->FinishTbTravel("given-up", "stop");
+    if (bot->isMoving())
+        pai->StopMoving();
+    return { true, "", "", distYd };
 }
 
 AuctionHouseTrip ReadAuctionHouseTrip(Player* bot)
@@ -510,6 +838,31 @@ std::string ServerBotsJson()
        << ",\"remote_commander\":\"" << flag(sPlayerbotAIConfig.remoteCommander) << "\""
        << ",\"camps_enabled\":\"" << flag(sPlayerbotAIConfig.campEnabled) << "\"";
     return ss.str();
+}
+
+bool CampEnabled()
+{
+    return g_configReady && sPlayerbotAIConfig.campEnabled;
+}
+
+std::string CampSummary(Player* bot)
+{
+    if (!CampEnabled() || !bot)
+        return {};
+    return ai::camp::CampSummaryFor(bot);
+}
+
+uint32 CampCooldownSec(Player* bot)
+{
+    if (!CampEnabled() || !bot)
+        return 0;
+    return ai::camp::CampCooldownSec(bot);
+}
+
+void HoldForCast(Player* bot, uint32 castMs)
+{
+    if (PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr)
+        ai->SetActionDuration(castMs + 500);
 }
 
 std::string ServerDiagnosticsJson()
@@ -615,6 +968,9 @@ Brain* Create(Player* bot, Player* master, std::string& error, bool free)
     ai::botdiag::BotActionLog::NoteLogin(brain->guidLow);
     PlayerbotAIStorage::Instance().SetAI(bot, pai);
     tbhost::worldpvp::ApplyGrantedRole(bot);
+    // The stance or form the bot already wears is a Cast row of this engine session: the core applied it when the spell
+    // was learned (Battle Stance) or it persisted through login, so neither passed PlayerbotAI::CastSpell.
+    pai->NoteCurrentShapeShift();
 
     if (!Usable(brain.get()))
     {
@@ -674,20 +1030,63 @@ void Tick(Brain* brain, uint32 diff)
         DeliverCastResults(brain);
         DeliverChat(brain);                                        // S1-R2: the chat lines the hook queued since the last step
         TortoiseBots::h3::BeforeEngineTick(brain->bot, brain->ai);   // H3: the bot's queued orders, before its tick
+        TortoiseBots::bossplan::BeforeTick(brain->bot, brain->ai);
+        {
+            Group* const group = brain->bot->GetGroup();
+            ObjectGuid const groupGuid = group ? group->GetGUID() : ObjectGuid();
+            Player* const master = brain->ai->GetMaster();
+            ObjectGuid const masterGuid = master ? master->GetGUID() : ObjectGuid();
+            if (groupGuid != brain->autoCcGroupGuid || masterGuid != brain->autoCcMasterGuid)
+            {
+                brain->autoCcGroupGuid = groupGuid;
+                brain->autoCcMasterGuid = masterGuid;
+                TortoiseBots::autocc::ApplyAutoCcDefault(brain->bot, brain->ai);
+            }
+        }
         tbhost::taxi::TickLandingWatch(brain->bot);
         onyxia::Tick(brain->bot, brain->ai, diff);
+        if (ai::Value<ai::TravelTarget*>* tv = brain->ai->GetAiObjectContext()->GetValue<ai::TravelTarget*>("travel target"))
+        {
+            if (ai::TravelTarget* t = tv->Get(); t && t->IsTbPinned() && !brain->bot->IsAlive())
+                t->FinishTbTravel("given-up", "dead");
+        }
         // #215: during a ride (waiting at the dock, stepping onto the deck, aboard) the ride alone moves the bot: the
         // engine's follow walked it off the dock and out of the deck in world space. A fight still gets the engine.
         TortoiseBots::perfguard::Work("engine", "ai", "");
-        if (!tbhost::ride::HoldsMovement(brain->bot) || brain->bot->IsInCombat())
+        // `.tb spellcheck` casts for the bot: the engine would add its own debuffs, moves and spells to the measurement.
+        if (!TortoiseBots::arena::HoldsAi(brain->bot) && (!tbhost::ride::HoldsMovement(brain->bot) || brain->bot->IsInCombat()))
             brain->ai->UpdateAI(diff, false);
+        ai::FollowShutDoorRetryRound(brain->ai, brain->bot);
         NoteCastStart(brain);
+        if (ai::Value<ai::TravelTarget*>* tv = brain->ai->GetAiObjectContext()->GetValue<ai::TravelTarget*>("travel target"))
+        {
+            if (ai::TravelTarget* t = tv->Get(); t && t->IsTbPinned())
+            {
+                if (!brain->bot->IsAlive())
+                    t->FinishTbTravel("given-up", "dead");
+                else
+                {
+                    ai::WorldPosition const* wPos = t->getPosition();
+                    bool const onTransport = brain->bot->GetTransport() != nullptr;
+                    bool const sameMap = wPos && wPos->GetMapId() == brain->bot->GetMapId();
+                    float const dist = sameMap ? wPos->distance(ai::WorldPosition(brain->bot)) : 0.0f;
+                    if (ai::TbTravelArrived(sameMap, onTransport, dist))
+                        t->FinishTbTravel("arrived", "");
+                }
+            }
+        }
     }
     catch (ByteBufferException const&)
     {
         // Packet actions parse opcode-specific payloads; a bad one must drop this tick, not unwind through the world
         // update (the Turtle adapter does the same, runtime/PlayerbotAIAdapter.cpp:68-76).
         sLog.outError("TortoiseBots engine: dropped a malformed packet while updating bot %s", brain->bot->GetName().c_str());
+    }
+    catch (std::exception const& e)
+    {
+        // An order, or a step of the engine, that cannot be read or carried out ends this tick. Every queue hands an
+        // order over before it runs, so it does not come again; the world update goes on.
+        NoteDroppedOrder(brain->bot, brain->ai->lastOrderWord, e.what());
     }
 }
 
@@ -707,6 +1106,20 @@ void NoteThrown(Brain* brain, uint32 jumpUntilMs, bool start)
     // plain stamp compare would wrap (non-advancing for 24.8 days of uptime): kb::RaisesDeadline answers both.
     if (kb::RaisesDeadline(pai->GetJumpTime(), jumpUntilMs))
         pai->SetJumpTime(jumpUntilMs);
+}
+
+void RunOnAfterJump(Brain* brain, Player* bot)
+{
+    if (!Usable(brain) || !bot)
+        return;
+    WorldPosition const to = brain->ai->TakeRunOnAfterJump();
+    if (!to || to.GetMapId() != bot->GetMapId() || !bot->movespline->Finalized())
+        return;
+    MotionMaster* mm = bot->GetMotionMaster();
+    if (!ai::RunDoorPoint(brain->ai, bot, 0, to.getX(), to.getY(), to.getZ(), true, "run on after jump"))
+        return;
+    // The point generator would launch its spline at the next motion update: launch it in this one.
+    mm->Update(0);
 }
 
 // How far the navmesh polygon found by NavFloorUnder may lie from the bot's own x/y (yd).
@@ -734,14 +1147,19 @@ bool NavFloorUnder(Player* bot, float& z)
 
 bool NavPolyAround(Player* bot, float z, float rangeYd, float heightYd, float& polyZ, float& polyDxyYd)
 {
+    return bot && NavPolyAt(bot, bot->GetPositionX(), bot->GetPositionY(), z, rangeYd, heightYd, polyZ, polyDxyYd);
+}
+
+bool NavPolyAt(Player* bot, float x, float y, float z, float rangeYd, float heightYd, float& polyZ, float& polyDxyYd)
+{
     if (!bot)
         return false;
-    ai::WorldPosition probe(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), z);
+    ai::WorldPosition probe(bot->GetMapId(), x, y, z);
     if (!probe.isMmapLoaded(bot->GetInstanceId()) || !probe.ClosestCorrectPoint(rangeYd, heightYd, bot->GetInstanceId()))
         return false;
     polyZ = probe.getZ();
-    float const dx = probe.getX() - bot->GetPositionX();
-    float const dy = probe.getY() - bot->GetPositionY();
+    float const dx = probe.getX() - x;
+    float const dy = probe.getY() - y;
     polyDxyYd = std::sqrt(dx * dx + dy * dy);
     return true;
 }
@@ -751,9 +1169,20 @@ float JumpHeightLimit()
     return sPlayerbotAIConfig.jumpHeightLimit;
 }
 
+float PoolNearPlayerYd()
+{
+    return sPlayerbotAIConfig.poolNearPlayerYd;
+}
+
 bool InFlight(Brain* brain)
 {
     return Usable(brain) && brain->ai->IsJumping();
+}
+
+void NoteCoreShapeShiftCast(Player* bot, SpellInfo const* info)
+{
+    if (PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot))
+        ai->NoteCoreShapeShiftCast(info);
 }
 
 uint32 NextThinkMs(Brain const* brain)
@@ -800,7 +1229,13 @@ void BindMaster(Brain* brain, Player* master)
     brain->ai->Reset(true);
     if (!brain->ai->IsJumping())     // a flight in the air is not cut by a rebind: it lands where it was thrown
         brain->ai->StopMoving();
-    ReapplyStrategies(brain, false);
+    if (master)
+    {
+        TortoiseBots::h3::RebuildBoundKit(brain->ai);
+        tbhost::worldpvp::ApplyGrantedRole(brain->bot);
+    }
+    else
+        ReapplyStrategies(brain, false);
 }
 
 void FollowMaster(Player* bot, Player* master)
@@ -809,7 +1244,8 @@ void FollowMaster(Player* bot, Player* master)
     if (!pai || !master || !master->IsInWorld())
         return;
     ai::Event event("host summon", std::string(), master);
-    pai->DoSpecificAction("follow chat shortcut", event, true);
+    orderguard::Run([&] { pai->DoSpecificAction("follow chat shortcut", event, true); },
+        [&](char const* what) { NoteDroppedOrder(bot, "follow", what); });
 }
 
 void AnchorBotAt(Player* bot, uint32 mapId, float x, float y, float z)
@@ -850,10 +1286,63 @@ void HandleTeleportAck(Brain* brain)
     {
         sLog.outError("TortoiseBots engine: dropped a malformed packet in the teleport acknowledgement of bot %s", brain->bot->GetName().c_str());
     }
+    catch (std::exception const& e)
+    {
+        NoteDroppedOrder(brain->bot, "teleport", e.what());
+    }
+}
+
+void RestoreStandLeashPet(Player* bot)
+{
+    if (!bot)
+        return;
+    if (PlayerbotAI* pai = PlayerbotAIStorage::Instance().GetAI(bot))
+        pai->RestoreStandLeashPet();
+}
+
+void PersistStandLeashPetStance(Player* bot, bool keepLiveHold)
+{
+    if (!bot)
+        return;
+    if (PlayerbotAI* pai = PlayerbotAIStorage::Instance().GetAI(bot))
+        pai->PersistStandLeashPetStance(keepLiveHold);
+}
+
+void RestoreIdlePetHold(Player* bot)
+{
+    if (!bot)
+        return;
+    if (PlayerbotAI* pai = PlayerbotAIStorage::Instance().GetAI(bot))
+        pai->RestoreIdlePetHold();
+}
+
+void PetIdleHoldOnHarmfulCast(Player* bot, Unit* target)
+{
+    if (!bot || !target)
+        return;
+    if (PlayerbotAI* pai = PlayerbotAIStorage::Instance().GetAI(bot))
+        ai::PetIdleHoldOnHarmfulCast(pai, bot, target);
 }
 
 void Destroy(Brain* brain)
 {
+    // The Player is still alive here (Destroy runs before it is deleted) and the core saves its pet with the stance it has: a parked
+    // stance must not reach that save (fu-pet-stays-at-stand-1215).
+    if (brain && brain->bot)
+    {
+        // The save of the logout writes the stance the holds kept, even when a hold outlives the leash's release.
+        PersistStandLeashPetStance(brain->bot);
+        RestoreStandLeashPet(brain->bot);
+        RestoreIdlePetHold(brain->bot);
+    }
+    if (brain && brain->bot && brain->ai && brain->ai->GetAiObjectContext())
+    {
+        if (ai::Value<ai::TravelTarget*>* tv = brain->ai->GetAiObjectContext()->GetValue<ai::TravelTarget*>("travel target"))
+        {
+            if (ai::TravelTarget* t = tv->Get(); t && t->IsTbPinned())
+                t->FinishTbTravel("given-up", "logout");
+        }
+    }
     if (brain)
         Dispose(brain);
 }
@@ -988,7 +1477,10 @@ bool RunAction(Player* bot, char const* action, char const* param)
     PlayerbotAI* pai = PlayerbotAIStorage::Instance().GetAI(bot->GetGUID());
     if (!pai)
         return false;
-    return pai->DoSpecificAction(action, ai::Event("host", param ? std::string(param) : std::string(), bot), true);
+    bool done = false;
+    orderguard::Run([&] { done = pai->DoSpecificAction(action, ai::Event("host", param ? std::string(param) : std::string(), bot), true); },
+        [&](char const* what) { NoteDroppedOrder(bot, action, what); });
+    return done;
 }
 
 bool RaiseTrigger(Player* bot, char const* trigger, WorldPacket const& packet)
@@ -1069,6 +1561,62 @@ void DumpActionCounts()
 {
     ai::botdiag::DumpActionCounts();
 }
+
+std::vector<std::string> TakeTurnCostLines()
+{
+    if (!g_configReady)
+        return {};
+    return ai::turncost::globalRecorder.TakeLines(ai::turncost::Clock::now(), sPlayerbotAIConfig.turnCostLog);
+}
+
+std::vector<std::string> TakeReactionMetricLines()
+{
+    if (!g_configReady || !sPlayerbotAIConfig.reactionMetrics)
+        return {};
+    ai::reaction::ReactionAggregator& agg = ai::reaction::GlobalReactionAggregator();
+    std::vector<std::string> lines = ai::reaction::FormatWindowLines(agg.TakeSnapshot());
+    for (std::string& line : ai::reaction::FormatKickWindowLines(agg.TakeKickSnapshot()))
+        lines.push_back(std::move(line));
+    for (std::string& line : ai::reaction::FormatHazardWindowLines(agg.TakeHazardSnapshot()))
+        lines.push_back(std::move(line));
+    for (std::string& line : ai::reaction::FormatHazardExitWindowLines(agg.TakeHazardExitSnapshot()))
+        lines.push_back(std::move(line));
+    return lines;
+}
+
+void NoteHazardDamage(Player* victim, uint32 spellId, uint32 damage)
+{
+    if (!g_configReady || !sPlayerbotAIConfig.reactionMetrics || !victim || !spellId || !damage)
+        return;
+    if (PlayerbotAI* const ai = GET_PLAYERBOT_AI(victim))
+        ai->NoteReactionHazardDamage(spellId, damage);
+}
+
+std::vector<std::string> TakeHazardStayLines()
+{
+    if (!g_configReady || !sPlayerbotAIConfig.reactionMetrics)
+        return {};
+    return ai::reaction::GlobalReactionAggregator().TakeHazardLines();
+}
+
+std::string TakeHazardRunLine(std::vector<ObjectGuid> const& bots, bool runEnds)
+{
+    if (!g_configReady || !sPlayerbotAIConfig.reactionMetrics)
+        return {};
+    std::vector<std::uint64_t> keys;
+    for (ObjectGuid const& guid : bots)
+    {
+        keys.push_back(guid.GetCounter());
+        if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(guid))
+        {
+            if (runEnds)
+                ai->CloseReactionHazard();
+            else
+                ai->StartReactionHazardRun();
+        }
+    }
+    return ai::reaction::FormatHazardRunLine(ai::reaction::GlobalReactionAggregator().TakeHazardLongest(keys));
+}
 }
 }
 
@@ -1079,8 +1627,10 @@ namespace TortoiseBots
 namespace engine
 {
 bool Built() { return false; }
+void LoadConfig() {}
 TickBudgetConfig ReadTickBudgetConfig() { return TickBudgetConfig(); }
-std::string EnsureConfig() { return "the engine is not built in (TORTOISEBOTS_SLICE1 is off)"; }
+void NoteDroppedOrder(Player const*, std::string_view, char const*) { }
+std::string EnsureConfig(void (*)()) { return "the engine is not built in (TORTOISEBOTS_SLICE1 is off)"; }
 Brain* Create(Player*, Player*, std::string& error, bool /*free*/)
 {
     error = "the engine is not built in (TORTOISEBOTS_SLICE1 is off)";
@@ -1094,11 +1644,19 @@ void AnchorBotAt(Player*, uint32, float, float, float) {}
 void Tick(Brain*, uint32) {}
 void HandleTeleportAck(Brain*) {}
 void Destroy(Brain*) {}
+void RestoreStandLeashPet(Player*) {}
+void PersistStandLeashPetStance(Player*, bool) {}
+void RestoreIdlePetHold(Player*) {}
+void PetIdleHoldOnHarmfulCast(Player*, Unit*) {}
 void NoteThrown(Brain*, uint32, bool) {}
+void RunOnAfterJump(Brain*, Player*) {}
 bool NavFloorUnder(Player*, float&) { return false; }
 bool NavPolyAround(Player*, float, float, float, float&, float&) { return false; }
+bool NavPolyAt(Player*, float, float, float, float, float, float&, float&) { return false; }
 float JumpHeightLimit() { return 60.0f; }
+float PoolNearPlayerYd() { return 0.0f; }
 bool InFlight(Brain*) { return false; }
+void NoteCoreShapeShiftCast(Player*, SpellInfo const*) {}
 uint32 NextThinkMs(Brain const*) { return 0; }
 bool InCombatEngine(Brain const*) { return false; }
 std::string InjectCastResult(Player*, uint32, uint32, bool) { return "this build has no engine (TORTOISEBOTS_SLICE1 is off)"; }
@@ -1106,14 +1664,30 @@ std::string InjectSpellDelay(Player*, uint32) { return "this build has no engine
 std::vector<std::string> Describe(Brain const*) { return { "engine: not built with the slice" }; }
 bool ReadTelemetry(Player*, Telemetry& out, bool /*withStrategies*/) { out = Telemetry{}; return false; }
 bool ConfigReady() { return false; }
+bool ReloadRunKeys() { return false; }
 std::string ServerBotsJson() { return {}; }
 std::string ServerDiagnosticsJson() { return {}; }
+bool CampEnabled() { return false; }
+std::string CampSummary(Player*) { return {}; }
+uint32 CampCooldownSec(Player*) { return 0; }
+void HoldForCast(Player*, uint32) {}
 float BotXpRate() { return 1.0f; }
 LootBoostRates BotLootBoostRates() { return LootBoostRates(); }
 void NoteBotSelfKill(Player*) {}
 void ApplyBotXpRate(Player*, uint32&) {}
 void NoteBotLevelChanged(Player*) {}
 bool HasActiveTravelTarget(Player*) { return false; }
+bool HasPinnedTravelTarget(Player*) { return false; }
+bool FollowsNow(Player*) { return false; }
+void HoldMovement(Player*, MovementOrder const&) {}
+TbTravelOutcome StartPinnedTravel(Player*, uint32, float, float, float)
+{
+    return { false, "engine-not-built", "the engine is not built in (TORTOISEBOTS_SLICE1 is off)", -1 };
+}
+TbTravelOutcome StopPinnedTravel(Player*)
+{
+    return { false, "engine-not-built", "the engine is not built in (TORTOISEBOTS_SLICE1 is off)", -1 };
+}
 AuctionHouseTrip ReadAuctionHouseTrip(Player*) { return {}; }
 uint32 DuelMinimumLevel() { return 10; }
 bool TryGetValidatedAreaLevel(uint32, int32&) { return false; }
@@ -1122,6 +1696,11 @@ bool IsGuardedHostileTownFor(Player const*, uint32, float, float, float, float) 
 bool RunAction(Player*, char const*, char const*) { return false; }
 bool RaiseTrigger(Player*, char const*, WorldPacket const&) { return false; }
 void DumpActionCounts() {}
+std::vector<std::string> TakeTurnCostLines() { return {}; }
+std::vector<std::string> TakeReactionMetricLines() { return {}; }
+void NoteHazardDamage(Player*, uint32, uint32) {}
+std::vector<std::string> TakeHazardStayLines() { return {}; }
+std::string TakeHazardRunLine(std::vector<ObjectGuid> const&, bool) { return {}; }
 }
 }
 

@@ -134,6 +134,48 @@ static void TestMountedCallStaysQuiet()
     CHECK(!ShouldCallPet(CallInputs(false, false, true, false, true, 600000)));
 }
 
+// Lone Wolf pays more than the pet only when the key is on and the hunter
+// knows the talent; the default-off key leaves every other hunter unchanged.
+static void TestLoneWolfRule()
+{
+    CHECK(!HunterLoneWolfKeepsPetAway(false, false));
+    CHECK(!HunterLoneWolfKeepsPetAway(false, true));
+    CHECK(!HunterLoneWolfKeepsPetAway(true, false));
+    CHECK(HunterLoneWolfKeepsPetAway(true, true));
+    CHECK(!HunterLoneWolfKeepsPetAway(true, true, true));
+    CHECK(!ShouldDismissPetForLoneWolf(HunterLoneWolfKeepsPetAway(true, true, true), true, false));
+}
+
+static void TestLoneWolfDismiss()
+{
+    CHECK(!ShouldDismissPetForLoneWolf(false, true, false));
+    CHECK(ShouldDismissPetForLoneWolf(true, true, false));
+    CHECK(!ShouldDismissPetForLoneWolf(true, false, false));
+    CHECK(!ShouldDismissPetForLoneWolf(true, true, true));
+    CHECK(!ShouldDismissPetForLoneWolf(true, true, false, true));
+}
+
+static void TestLoneWolfSuppressesCallPet()
+{
+    HunterPetCallInputs call = CallInputs(false, false, false, false, false, 0);
+    call.loneWolfKeepsPetAway = true;
+    CHECK(!ShouldCallPet(call));
+    call.petOut = true;
+    CHECK(!ShouldCallPet(call));
+    call.petOut = false;
+    call.loneWolfKeepsPetAway = false;
+    CHECK(ShouldCallPet(call));
+}
+
+static void TestLoneWolfSuppressesCombatRevive()
+{
+    PetReviveGateInputs gate = Inputs(true, 0, false);
+    gate.loneWolfKeepsPetAway = true;
+    CHECK(!CanRevivePetNow(gate));
+    gate.loneWolfKeepsPetAway = false;
+    CHECK(CanRevivePetNow(gate));
+}
+
 int main()
 {
     TestSafeReviveFires();
@@ -146,6 +188,10 @@ int main()
     TestLiveAndDeadPetsStayQuiet();
     TestSummonedMinionStaysQuiet();
     TestMountedCallStaysQuiet();
+    TestLoneWolfRule();
+    TestLoneWolfDismiss();
+    TestLoneWolfSuppressesCallPet();
+    TestLoneWolfSuppressesCombatRevive();
     std::printf("test_pet_revive_policy: %d checks passed\n", checks);
     return 0;
 }

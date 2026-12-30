@@ -10,17 +10,8 @@ namespace ai
     public:
         ExternalEventHelper(AiObjectContext* aiObjectContext) : aiObjectContext(aiObjectContext) {}
 
-        bool ParseChatCommand(std::string command, Player* owner = NULL)
+        bool ParseChatCommand(std::string const& command, Player* owner, bool forceCommand)
         {
-            std::string linkCommand = ChatHelper::parseValue("command", command);
-            bool forceCommand = false;
-
-            if (!linkCommand.empty())
-            {
-                command = linkCommand;
-                forceCommand = true;
-            }
-
             if (HandleCommand(command, "", owner, forceCommand))
                 return true;
 
@@ -49,7 +40,7 @@ namespace ai
                 return true;
             }
 
-            if (owner->GetSession() && HasNetworkTransportCompat(owner->GetSession()))
+            if (owner && owner->GetSession() && HasNetworkTransportCompat(owner->GetSession()))
             {
                 HandleCommand("c", command, owner);
                 HandleCommand("t", command, owner);
@@ -73,6 +64,7 @@ namespace ai
                 return false;
 
             WorldPacket p(packet);
+            trigger->SetExternalEvent(true);
             trigger->ExternalEvent(p, owner);
 
             return true;
@@ -88,6 +80,7 @@ namespace ai
                 trigger->ExternalEvent(param, owner);
             else
                 trigger->ExternalEventForce(param, owner);
+            trigger->SetExternalEvent(true);
             return true;
         }
 

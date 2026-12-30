@@ -113,7 +113,7 @@ class ReadyCheckWiring(unittest.TestCase):
             self.assertIn(token, self.impl, f"TbReadyCheck.cpp missing {token}")
         self.assertIn('#include "PartyPackets.h"', self.impl)
         # The byte layout is pinned to the core's reader and writer in the comments the reviewer follows.
-        for cite in ("PartyPackets.cpp:433-439", "GroupHandler.cpp:607-615", "Group.cpp:1472-1494"):
+        for cite in ("PartyPackets.cpp:475-481", "GroupHandler.cpp:777-785", "Group.cpp:1555-1577"):
             self.assertIn(cite, self.hdr + self.impl)
 
     # 3. The bot session keeps the packet the core sent it; the fields are read in the core writer's order.
@@ -127,7 +127,7 @@ class ReadyCheckWiring(unittest.TestCase):
         self.assertIn("CaptureReadyCheckStart", self.session_cpp)
         # PartyIndex, PartyGUID, InitiatorGUID, Duration (int64): the writer's order, cited.
         self.assertIn("start.partyIndex >> start.party >> start.initiator >> start.durationMs", self.session_cpp)
-        self.assertIn("PartyPackets.cpp:423-431", self.session_cpp)
+        self.assertIn("PartyPackets.cpp:465-473", self.session_cpp)
         # The packet may arrive on any sending thread; the keep, the peek and the consume are locked.
         self.assertIn("std::lock_guard<std::mutex> lock(_readyCheckLock)", self.session_cpp)
         self.assertIn("_readyCheckLock", self.session_h)

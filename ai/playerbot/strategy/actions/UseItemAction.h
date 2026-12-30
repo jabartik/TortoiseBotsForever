@@ -1,18 +1,23 @@
 #pragma once
 #include "host/TbItemTemplateHelpers.h"
+#include "host/run/TbRunHooks.h"   // BotRunNoDrink
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/policy/combat/BandageSafetyPolicy.h"
 #include "playerbot/policy/combat/HealerItemPolicy.h"
 #include "playerbot/policy/combat/MealGatePolicy.h"
 #include "playerbot/policy/combat/NamedCombatItemPolicy.h"
 #include "GenericActions.h"
+#include "MovementActions.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "host/TbBehaviourStats.h"
+#include "../../../../runtime/RunGivenItemRegistry.h"
 
 namespace ai
 {
+    bool StandsInGroundCloud(PlayerbotAI* ai, Player* bot); // NearestGameObjects.cpp
+
     // The hand-built Spell of the Turtle item-cheat paths (a lock opened without its key, a poison cast onto the weapon).
     // ForeverCore casts an owned item through Player::CastItemUseSpell, so no such Spell exists here: the poison item
     // cheat answers "not cast" first.
@@ -32,14 +37,27 @@ namespace ai
         bool UseItem(Player* requester, uint32 itemId, Unit* target = nullptr);
         bool UseItem(Player* requester, uint32 itemId, GameObject* target);
         bool UseItem(Player* requester, uint32 itemId, Item* target);
+        // An automatic use casts only the one on-use spell its caller's rules checked.
+        bool UseItemSpell(Player* requester, uint32 itemId, uint32 spellId);
         bool UseGameObject(Player* requester, Event& event, GameObject* gameObject);
+
+        // The other half of a meal from the bags (food with drink), when its own
+        // "should eat" / "should drink" says so: one meal's sleep would otherwise
+        // leave that bar waiting.
+        bool UseSecondMeal(Event& event, std::string const& should, std::string const& kind)
+        {
+            if (!AI_VALUE(bool, should))
+                return false;
+            std::list<Item*> const items = AI_VALUE2(std::list<Item*>, "inventory items", kind);
+            return !items.empty() && UseItem(event.GetOwner(), items.front()->GetEntry());
+        }
 
         //void TellConsumableUse(Player* requester, Item* item, std::string action, float percent);
 
         bool HasItemCooldown(uint32 itemId) const;
 
     private:
-        bool UseItemInternal(Player* requester, uint32 itemId, Unit* target, GameObject* gameObjectTarget, Item* itemTarget);
+        bool UseItemInternal(Player* requester, uint32 itemId, Unit* target, GameObject* gameObjectTarget, Item* itemTarget, uint32 onlySpellId = 0);
         bool UseQuestGiverItem(Player* requester, Item* item);
         bool OpenItem(Player* requester, Item* item);
         GameObject* NearestLockFor(uint32 keyItemId);
@@ -132,12 +150,21 @@ namespace ai
         virtual uint32 GetItemId() override
         {
             std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", getName());
+            // A dungeon run's loan the bot may no longer use is not its item.
+            items.remove_if([this](Item* item) { return TortoiseBots::RunGivenItems::Barred(item->GetGUID().GetCounter(), bot->GetGUID().GetCounter()); });
+            if (effect == SPELL_EFFECT_ENERGIZE)
+                return items.empty() ? 0 : BestOffCooldownItemId(items);
             if (items.empty())
             {
                 return sRandomItemMgr.GetRandomPotion(bot->GetLevel(), effect);
             }
 
-            return BestOffCooldownItemId(items);
+            // Healing potions from the run take priority over the bot's own.
+            std::list<Item*> given;
+            for (Item* item : items)
+                if (TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
+                    given.push_back(item);
+            return BestOffCooldownItemId(given.empty() ? items : given);
         }
 
         bool Execute(Event& event) override
@@ -191,6 +218,10 @@ namespace ai
     {
     public:
         UseManaPotionAction(PlayerbotAI* ai) : UsePotionAction(ai, "mana potion", SPELL_EFFECT_ENERGIZE) {}
+        bool isUseful() override;
+
+    protected:
+        bool Execute(Event& event) override;
     };
 
     class UseHearthStoneAction : public UseAction
@@ -535,7 +566,7 @@ namespace ai
 
         virtual bool isUseful() override
         {
-            if (!UseTargetedItemIdAction::isUseful())
+            if (!UseTargetedItemIdAction::isUseful() || StandsInGroundCloud(ai, bot))
                 return false;
 
             if (BandageGateCheck(bot->HasAura(11196),
@@ -631,31 +662,10 @@ namespace ai
     {
     public:
         UseDarkRuneAction(PlayerbotAI* ai) : UseItemIdAction(ai, "dark rune") {}
+        bool isUseful() override;
 
-        virtual bool isUseful() override
-        {
-            if(!UseItemIdAction::isUseful())
-                return false;
-
-            if (bot->GetClass() == CLASS_MAGE)
-            {
-                // Gem and rune share a cooldown line: prefer the free gem
-                // while one is held and ready; fall through to the rune
-                // once the gem is spent or on cooldown. Live H8: the old
-                // blanket mage block silenced the rune row for the whole
-                // fight, so mages burned the gem hourly-on-cooldown then
-                // wanded below 5% mana with the rune never firing.
-                static const uint32 gemIds[] = { 8008, 8007, 5513, 5514 };
-                for (uint32 gemId : gemIds)
-                    if (bot->HasItemCount(gemId, 1) && !HasItemCooldown(gemId))
-                        return false;
-            }
-
-            // Endgame drop (Scholomance, Stratholme) with no level requirement.
-            return bot->GetLevel() >= 50 && bot->GetHealth() > 1000;
-        }
-
-        virtual uint32 GetItemId() override { return 20520; }
+    protected:
+        uint32 GetItemId() override;
     };
 
     class UseFireProtectionPotionAction : public UseItemIdAction
@@ -743,6 +753,9 @@ namespace ai
             if (sServerFacade.IsInCombat(bot))
                 return false;
 
+            if (StandsInGroundCloud(ai, bot))
+                return false;
+
             if (bot->GetPowerType() != POWER_MANA)
                 return false;
 
@@ -751,9 +764,15 @@ namespace ai
             if (bot->IsSitState() && ai->HasSeatedMeal(true))
             {
                 SetDuration(SitFor());
+                ai->NoteMealSleep(uint32(SitFor()));
                 SET_AI_VALUE(bool, "drink unfinished", true);
                 return true;
             }
+
+            // A run's gather waits for him: no new drink while he is well stocked.
+            if (bot->GetMaxPower(POWER_MANA) && TortoiseBots::run::BotRunNoDrink(bot,
+                    uint32(uint64(bot->GetPower(POWER_MANA)) * 100 / bot->GetMaxPower(POWER_MANA))))
+                return false;
 
             if (ai->HasCheat(BotCheatMask::item))
             {
@@ -769,6 +788,7 @@ namespace ai
                     if (ai->AddAura(bot, 24355))
                         tbhost::behaviour::NoteCheatMeal(counted, tbhost::behaviour::IDrink);
                     SetDuration(SitFor());
+                    ai->NoteMealSleep(uint32(SitFor()));
                     SET_AI_VALUE(bool, "drink unfinished", true);
                     return true;
                 }
@@ -799,9 +819,17 @@ namespace ai
 
                 ai->Unmount();
 
-                if (ai->CastSpell(24355, bot))
-                    tbhost::behaviour::NoteCheatMeal(counted, tbhost::behaviour::IDrink);
+                // A refused meal cast falls back on the aura itself (as the second meal below does); with neither
+                // the bot must not sit out a meal it never started.
+                if (!ai->CastSpell(24355, bot) && !ai->AddAura(bot, 24355))
+                {
+                    bot->SetStandState(UNIT_STAND_STATE_STAND);
+                    SetDuration(sPlayerbotAIConfig.globalCoolDown);
+                    return false;
+                }
+                tbhost::behaviour::NoteCheatMeal(counted, tbhost::behaviour::IDrink);
                 SetDuration(drinkDuration);
+                ai->NoteMealSleep(uint32(drinkDuration));
                 bot->GetSpellHistory()->ResetCooldown(pSpellInfo->Id);
                 SET_AI_VALUE(bool, "drink unfinished", true);
 
@@ -826,13 +854,30 @@ namespace ai
 
             bool const used = UseAction::Execute(event);
             if (used)
+            {
                 SET_AI_VALUE(bool, "drink unfinished", true);
+                // Eat and drink at the same time, from the bags too.
+                UseSecondMeal(event, "should eat", "food");
+            }
             return used;
         }
 
         bool isUseful() override
         {
-            return UseAction::isUseful() && AI_VALUE(bool, "should drink") && !GroupIsFighting(ai);
+            if (!UseAction::isUseful() || !AI_VALUE(bool, "should drink") || GroupIsFighting(ai) ||
+                RunFollowDefersMeal(ai, bot))
+                return false;
+
+            // The last ration is consumed when the meal starts: while the
+            // seated aura is active, keep refreshing the duration even with
+            // empty bags.
+            if (bot->IsSitState() && ai->HasSeatedMeal(true))
+                return true;
+
+            if (!ai->HasCheat(BotCheatMask::item) &&
+                AI_VALUE2(std::list<Item*>, "inventory items", name).empty())
+                return false;
+            return true;
         }
 
         bool isPossible() override
@@ -860,9 +905,13 @@ namespace ai
             if (sServerFacade.IsInCombat(bot))
                 return false;
 
+            if (StandsInGroundCloud(ai, bot))
+                return false;
+
             if (bot->IsSitState() && ai->HasSeatedMeal(false))
             {
                 SetDuration(SitFor());
+                ai->NoteMealSleep(uint32(SitFor()));
                 return true;
             }
 
@@ -878,6 +927,7 @@ namespace ai
                     if (ai->AddAura(bot, 24005))
                         tbhost::behaviour::NoteCheatMeal(counted, tbhost::behaviour::IFood);
                     SetDuration(SitFor());
+                    ai->NoteMealSleep(uint32(SitFor()));
                     return true;
                 }
 
@@ -907,9 +957,17 @@ namespace ai
 
                 ai->Unmount();
 
-                if (ai->CastSpell(24005, bot))
-                    tbhost::behaviour::NoteCheatMeal(counted, tbhost::behaviour::IFood);
+                // A refused meal cast falls back on the aura itself (as the second meal below does); with neither
+                // the bot must not sit out a meal it never started.
+                if (!ai->CastSpell(24005, bot) && !ai->AddAura(bot, 24005))
+                {
+                    bot->SetStandState(UNIT_STAND_STATE_STAND);
+                    SetDuration(sPlayerbotAIConfig.globalCoolDown);
+                    return false;
+                }
+                tbhost::behaviour::NoteCheatMeal(counted, tbhost::behaviour::IFood);
                 SetDuration(eatDuration);
+                ai->NoteMealSleep(uint32(eatDuration));
                 bot->GetSpellHistory()->ResetCooldown(pSpellInfo->Id);
 
                 // Eat and drink at the same time
@@ -930,12 +988,17 @@ namespace ai
             if (AI_VALUE2(std::list<Item*>, "inventory items", name).empty())
                 return false;
 
-            return UseAction::Execute(event);
+            bool const used = UseAction::Execute(event);
+            // Eat and drink at the same time, from the bags too.
+            if (used && UseSecondMeal(event, "should drink", "drink"))
+                SET_AI_VALUE(bool, "drink unfinished", true);
+            return used;
         }
 
         bool isUseful() override
         {
-            if (!UseAction::isUseful() || !AI_VALUE(bool, "should eat") || GroupIsFighting(ai))
+            if (!UseAction::isUseful() || !AI_VALUE(bool, "should eat") || GroupIsFighting(ai) ||
+                RunFollowDefersMeal(ai, bot))
                 return false;
 
             // A CC bot whose mark is alive and in sight does not sit down to
@@ -946,6 +1009,16 @@ namespace ai
             // not touched.
             if (AI_VALUE2(uint8, "health", "self target") >= sPlayerbotAIConfig.mediumHealth &&
                 ai->HasStrategy("cc", BotState::BOT_STATE_COMBAT) && AI_VALUE(Unit*, "rti cc target"))
+                return false;
+
+            // The last ration is consumed when the meal starts: while the
+            // seated aura is active, keep refreshing the duration even with
+            // empty bags.
+            if (bot->IsSitState() && ai->HasSeatedMeal(false))
+                return true;
+
+            if (!ai->HasCheat(BotCheatMask::item) &&
+                AI_VALUE2(std::list<Item*>, "inventory items", name).empty())
                 return false;
 
             return true;

@@ -17,7 +17,8 @@ ai::NextAction** StayStrategy::GetDefaultCombatActions()
 
 void StayStrategy::OnStrategyAdded(BotState state)
 {
-    if (state == ai->GetState() && ai->GetBot()->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
+    if (ai->StayStopOnAddActive() && state == ai->GetState() &&
+        ai->GetBot()->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
     {
         ai->StopMoving();
     }
@@ -33,6 +34,11 @@ void StayStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 void StayStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     InitNonCombatTriggers(triggers);
+    // #1265: a member the run calls back to its fight point walks before its next cast (TortoiseBots.Run.RecallWalkFirst),
+    // and the lead tank walks back to the stand before he attacks (TortoiseBots.Run.StandHoldWalkFirst).
+    triggers.push_back(new TriggerNode(
+        "run recall",
+        NextAction::array(0, new NextAction("return to stay position", 95.0f), NULL)));
 }
 
 void SitStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)

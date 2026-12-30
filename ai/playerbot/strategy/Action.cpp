@@ -3,6 +3,7 @@
 #include <stdarg.h>
 #include "AiObjectContext.h"
 #include "Action.h"
+#include "ActionArrayPure.h"
 #include "Unit.h"
 
 using namespace ai;
@@ -34,20 +35,7 @@ NextAction** NextAction::clone(NextAction** actions)
 
 NextAction** NextAction::merge(NextAction** left, NextAction** right)
 {
-    int leftSize = NextAction::size(left);
-    int rightSize = NextAction::size(right);
-
-    NextAction** res = new NextAction*[leftSize + rightSize + 1];
-    for (int i=0; i<leftSize; i++)
-        res[i] = new NextAction(*left[i]);
-    for (int i=0; i<rightSize; i++)
-        res[leftSize + i] = new NextAction(*right[i]);
-    res[leftSize + rightSize] = NULL;
-
-    NextAction::destroy(left);
-    NextAction::destroy(right);
-
-    return res;
+    return MergeOwnedArrays(left, right);
 }
 
 //NextAction** NextAction::array(uint8 nil, ...)

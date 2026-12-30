@@ -3,20 +3,20 @@
 //
 // Pickpocket: Stealth 1784 then Pick Pocket 921 on a nearby humanoid whose
 // pickpocketing loot is still there (Creature::CanGeneratePickPocketLoot,
-// Creature.cpp:3930), then the loot window the core opened
-// (Spell::EffectPickPocket, SpellEffects.cpp:2352). Lockbox: Pick Lock 1804
-// on a bag item (Spell::EffectOpenLock, SpellEffects.cpp:1730, clears
+// Creature.cpp:4048), then the loot window the core opened
+// (Spell::EffectPickPocket, SpellEffects.cpp:2368). Lockbox: Pick Lock 1804
+// on a bag item (Spell::EffectOpenLock, SpellEffects.cpp:1746, clears
 // ITEM_FIELD_FLAG_UNLOCKED at :1793), then CMSG_OPEN_ITEM
-// (WorldSession::HandleOpenItemOpcode, SpellHandler.cpp:66) and the loot
+// (WorldSession::HandleOpenItemOpcode, SpellHandler.cpp:125) and the loot
 // window behind it. Lockbox mail: a guild bot mails a box it cannot open to
 // the guild's best rogue bot (online or offline), the rogue opens it at a
 // mailbox and mails the contents back; the core charges the 30-copper
-// postage per mail (MailHandler.cpp:171) and the box's own coins cover it.
+// postage per mail (MailHandler.cpp:172) and the box's own coins cover it.
 // Trade box: a real player parks a locked box in their Do Not Trade slot and
 // the rogue records Pick Lock on its side of the trade data; the core casts
 // that record at the partner's Do Not Trade item when the window completes
-// (TradeHandler.cpp:386-460) and EffectOpenLock clears its unlocked flag
-// (SpellEffects.cpp:1793). The Do Not Trade item is never traded, so the box
+// (TradeHandler.cpp:404-478) and EffectOpenLock clears its unlocked flag
+// (SpellEffects.cpp:1809). The Do Not Trade item is never traded, so the box
 // comes back to the player unlocked.
 //
 // The gates are in ai/playerbot/policy/profession/ThieveryPolicy.h
@@ -259,7 +259,7 @@ struct LockFacts
 };
 
 // The lock's Lockpicking case, read the way Spell::CanOpenLock does
-// (Spell.cpp:9146-9188): the first LOCK_KEY_SKILL row whose
+// (Spell.cpp:9398-9415): the first LOCK_KEY_SKILL row whose
 // SkillByLockType is Lockpicking.
 LockFacts ReadLock(ItemTemplate const* proto)
 {
@@ -365,7 +365,7 @@ void CastSpellAt(Player* bot, uint32_t spellId, uint32_t targetFlags, ObjectGuid
 // Every unlooted piece of an open loot window through the core's autostore
 // handler, then its money; the window is released only once nothing is left
 // (an item container is destroyed by that release, DoLootRelease
-// LootHandler.cpp:345-373).
+// LootHandler.cpp:356-393).
 struct LootTake
 {
     bool fullyLooted = false;
@@ -1091,30 +1091,32 @@ void ReceiveLockboxMail(Player* bot, BotState& st, GameObject* mailbox)
                 return;
             }
 
+            // Copies: the take removes this attachment from the letter, and `info` then points at another one.
+            uint64_t const attachId = info.item_guid;
             uint64_t const mailId = mail->messageID;
             uint64_t const senderLow = mail->sender;
             std::string senderName;
             if (!sCharacterCache->GetCharacterNameByGuid(ObjectGuid::Create<HighGuid::Player>(senderLow), senderName))
                 senderName = std::to_string(senderLow);
 
-            if (!tbhost::town::TakeMailItem(bot, mailbox->GetGUID(), mailId, info.item_guid))
+            if (!tbhost::town::TakeMailItem(bot, mailbox->GetGUID(), mailId, attachId))
             {
                 TC_LOG_ERROR("tortoisebots", "[W7] lockbox-take bot={} mail={} attach={}: the take did not land",
-                    bot->GetName(), mailId, info.item_guid);
+                    bot->GetName(), mailId, attachId);
                 return;
             }
-            Item* taken = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(info.item_guid));
+            Item* taken = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(attachId));
             if (!taken)
             {
                 TC_LOG_ERROR("tortoisebots", "[W7] lockbox-take bot={} mail={} attach={}: the take landed but the box is not in the bags",
-                    bot->GetName(), mailId, info.item_guid);
+                    bot->GetName(), mailId, attachId);
                 return;
             }
             bool const mailEmpty = mail->items.empty() && mail->money == 0;
             if (mailEmpty)
                 tbhost::town::DeleteMail(bot, mailId);
             TC_LOG_INFO("tortoisebots", "[W7] lockbox-intake bot={} item={} guid={} from={}",
-                bot->GetName(), taken->GetEntry(), info.item_guid, senderName);
+                bot->GetName(), taken->GetEntry(), attachId, senderName);
             StartBox(bot, st, taken, senderLow, senderName);
             return;
         }
@@ -1241,7 +1243,7 @@ void ExecuteMailTask(Player* bot, BotState& st, GameObject* mailbox)
 
 // A bot holding a box it cannot open: pick the guild's best rogue and mail
 // it. The sender pays this mail's postage out of its own purse (30 copper,
-// MailHandler.cpp:171).
+// MailHandler.cpp:172).
 bool StartLockboxMail(Player* bot, BotState& st, Item* box)
 {
     if (!box)
@@ -1347,9 +1349,9 @@ bool ReadTradedBox(Player* bot, TradedBox& out)
 
 void LoadConfig()
 {
-    g_pickpocket.store(sConfigMgr->GetBoolDefault("TortoiseBots.World.Pickpocket", true), std::memory_order_release);
-    g_lockboxes.store(sConfigMgr->GetBoolDefault("TortoiseBots.World.Lockboxes", true), std::memory_order_release);
-    g_lockboxMail.store(sConfigMgr->GetBoolDefault("TortoiseBots.World.LockboxMail", true), std::memory_order_release);
+    g_pickpocket.store(sConfigMgr->GetBoolDefault("TortoiseBots.World.Pickpocket", true, true), std::memory_order_release);
+    g_lockboxes.store(sConfigMgr->GetBoolDefault("TortoiseBots.World.Lockboxes", true, true), std::memory_order_release);
+    g_lockboxMail.store(sConfigMgr->GetBoolDefault("TortoiseBots.World.LockboxMail", true, true), std::memory_order_release);
 }
 
 bool PickpocketEnabled() { return g_pickpocket.load(std::memory_order_acquire); }
@@ -1545,7 +1547,7 @@ void TickTradedLockbox(Player* bot)
     }
 
     // The core casts a trade-window spell only after both accepts, at the
-    // partner's Do Not Trade item (TradeHandler.cpp:386-460). Recording it is
+    // partner's Do Not Trade item (TradeHandler.cpp:404-478). Recording it is
     // what TB does with a trade open (PlayerbotAISpells CastSpell) and what
     // the enchant trade does (TbHostGuildOrderEnchant.cpp). A real cast is
     // not used: a client Pick Lock is a five-second bar, and the core's

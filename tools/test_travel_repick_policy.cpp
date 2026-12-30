@@ -14,6 +14,7 @@ using ai::IsNoPathTrapped;
 using ai::NoPathTrapStreak;
 using ai::ShouldKeepTravelAcrossStuckReset;
 using ai::ShouldRetireStuckTravelKeep;
+using ai::TravelInvalidFutureReason;
 using ai::TravelInvalidParkKey;
 using ai::TravelIsNoRouteFallbackPoint;
 using ai::TravelIsResetToNull;
@@ -63,6 +64,12 @@ int main()
     CHECK(TravelInvalidParkKey("4096") == "4096");
     CHECK(ai::TRAVEL_FUTURE_INVALID_PARK_SECONDS == 60);
     std::cout << "  [PASS] invalid-result park key and duration\n";
+
+    // A quest destination reload discards every pending search; those rows
+    // must say "reloaded" so they do not count as invalid async results.
+    CHECK(TravelInvalidFutureReason(true) == "reloaded");
+    CHECK(TravelInvalidFutureReason(false) == "invalid");
+    std::cout << "  [PASS] invalid-future reason separates reloads from invalid results\n";
 
     // (d) Null recognition: no destination, or the null destination. A real
     // destination is not null. The caller snapshots the old target BEFORE
@@ -299,6 +306,12 @@ int main()
         CHECK(!MeshHopRepeats(100.0f, 100.0f, 100.0f, 1000, 100.0f, 100.0f, 100.0f, 1000 + kMeshHopRepeatSeconds));
     }
     std::cout << "  [PASS] a repeated mesh hop is no step\n";
+    // An empty pick: the quest errand waits ten minutes, unless the search only ended because its centre walked on.
+    CHECK(ai::TravelEmptyPickParkSeconds(true, false) == 10 * 60);
+    CHECK(ai::TravelEmptyPickParkSeconds(true, true) == ai::TRAVEL_FUTURE_INVALID_PARK_SECONDS);
+    CHECK(ai::TravelEmptyPickParkSeconds(false, false) == ai::TRAVEL_FUTURE_INVALID_PARK_SECONDS);
+    CHECK(ai::TravelEmptyPickParkSeconds(false, true) == ai::TRAVEL_FUTURE_INVALID_PARK_SECONDS);
+    std::cout << "  [PASS] a search that ended \"moved\" parks shortly\n";
     std::cout << "travel repick policy: OK\n";
     return 0;
 }

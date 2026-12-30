@@ -6,8 +6,11 @@
 // LEAD is owned but whose third member is a pool bot answers `not-yours` naming it. R1b adds the hire cases: a companion the
 // caller hired passes the owner row (lead or member), but only in the `inparty` shape; the Remote shape refuses it
 // `hire-in-party`, a hire whose end is already queued answers `hire-ending` in both shapes, and another player's hire and an
-// in-run hire are still refused.
+// in-run hire are still refused. #1270 adds the Group Finder fill bots: a fill bot in the caller's party passes the owner row
+// (in-party bind and orders), the Remote shape refuses it `fill-in-party`, and another player's or an already released fill
+// bot stays `not-yours`.
 #include "host/player/TbPlayerCommanderPure.h"
+#include "host/run/TbRunPlayerWaitPure.h"
 
 #include <cstdio>
 #include <utility>
@@ -362,6 +365,80 @@ int main()
         CHECK(c::JudgeBind(other).name == "Mdps1");
     }
 
+    // A Group Finder fill bot of the caller's party passes the owner row like a hire: Decide answers not-yours (a pool bot is
+    // not on the caller's account), and the fill's claim on it for the caller's entry is what makes it the caller's. It holds
+    // for the lead and for a member.
+    // case: bind_accepts_the_callers_fill_inparty
+    {
+        c::BindFacts f = InParty();
+        f.members[1].verdict = Pool;
+        f.members[1].fillOfCaller = true;
+        CHECK(c::MemberOwned(f.members[1]));
+        CHECK(c::OwnerOfAll(f));
+        CHECK(c::DecideBind(f) == c::BindRefusal::None);
+
+        c::BindFacts filledLead = InParty();
+        filledLead.members[0].verdict = Pool;
+        filledLead.members[0].fillOfCaller = true;
+        CHECK(c::OwnerOfAll(filledLead));
+        CHECK(c::DecideBind(filledLead) == c::BindRefusal::None);
+    }
+
+    // The Remote shape never takes a fill bot, the lead included: leaving the party ends the fill and the fill lets its bots
+    // go, so the answer names the bot and says to use inparty.
+    // case: remote_bind_refuses_the_callers_fill
+    {
+        c::BindFacts f = Remote();
+        f.members[1].verdict = Pool;
+        f.members[1].fillOfCaller = true;
+        CHECK(c::OwnerOfAll(f));
+        c::BindDecision const decision = c::JudgeBind(f);
+        CHECK(decision.refusal == c::BindRefusal::FillOutOfParty);
+        CHECK(decision.code == "fill-in-party");
+        CHECK(decision.name == "Mheal");
+        CHECK(decision.text.find("Mheal") != std::string::npos);
+        CHECK(decision.text.find("Group Finder fill") != std::string::npos);
+        CHECK(decision.text.find("inparty") != std::string::npos);
+
+        c::BindFacts filledLead = Remote();
+        filledLead.members[0].verdict = Pool;
+        filledLead.members[0].fillOfCaller = true;
+        CHECK(Refused(filledLead, c::BindRefusal::FillOutOfParty, "fill-in-party"));
+        CHECK(c::JudgeBind(filledLead).name == "Mtank");
+    }
+
+    // Another player's fill bot and a fill bot the fill already released carry no fill claim for this caller, so the owner
+    // row refuses them as not-yours in both shapes.
+    // case: bind_refuses_anothers_or_released_fill
+    {
+        c::BindFacts other = InParty();
+        other.members[1].verdict = Pool;                    // fillOfCaller false: another player's fill
+        CHECK(!c::OwnerOfAll(other));
+        CHECK(Refused(other, c::BindRefusal::NotOwned, "not-yours"));
+        CHECK(c::JudgeBind(other).name == "Mheal");
+
+        c::BindFacts released = Remote();
+        released.members[1].verdict = Pool;                 // fillOfCaller false: the fill released it
+        CHECK(Refused(released, c::BindRefusal::NotOwned, "not-yours"));
+
+        c::BindFacts otherLead = InParty();
+        otherLead.members[0].verdict = Pool;
+        CHECK(Refused(otherLead, c::BindRefusal::NotOwned, "not-yours"));
+    }
+
+    // Orders follow the same owner rule: a fill bot of the caller's party is ordered, another player's or a released one is
+    // refused not-yours.
+    // case: cmd_accepts_the_callers_fill
+    {
+        c::OrderFacts f = Order();
+        f.members[1].verdict = Pool;
+        f.members[1].fillOfCaller = true;
+        CHECK(c::JudgeOrder(f).refusal == c::OrderRefusal::None);
+        f.members[1].fillOfCaller = false;
+        CHECK(c::JudgeOrder(f).refusal == c::OrderRefusal::NotOwned);
+        CHECK(c::JudgeOrder(f).code == "not-yours");
+    }
+
     // A companion the caller hired whose end is already queued is refused in both shapes, the lead included: it was removed
     // from its group, and the dismissal drain deletes it on a later tick whatever party it stands in by then (the drain reads
     // the hire record, never the group). The bind would be followed by the deletion, so it must not be written.
@@ -406,6 +483,40 @@ int main()
         c::BindFacts f = Remote();
         CHECK(c::OwnerOfAll(f));
         CHECK(c::DecideBind(f) == c::BindRefusal::None);
+    }
+
+    // F2: a refusal that names a GameMaster `.tb` command gives a player the `.bot` sentence, and a GameMaster keeps
+    // the `.tb` words.
+    // case: player_refusals_use_bot_words_gm_keeps_tb
+    {
+        c::BindFacts raid = Remote();
+        raid.raidWord = true;
+        CHECK(c::JudgeBind(raid).text.find(".tb") == std::string::npos);
+        CHECK(c::JudgeBind(raid).text.find("GameMaster") != std::string::npos);
+        raid.callerGm = true;
+        CHECK(c::JudgeBind(raid).text.find(".tb master") != std::string::npos);
+
+        c::BindFacts inRun = InParty();
+        inRun.members[1].verdict = p::Verdict::InRun;
+        CHECK(c::JudgeBind(inRun).text.find(".tb") == std::string::npos);
+        CHECK(c::JudgeBind(inRun).text.find(".bot run pause") != std::string::npos);
+        inRun.callerGm = true;
+        CHECK(c::JudgeBind(inRun).text.find(".tb run pause") != std::string::npos);
+
+        c::OrderFacts unbound = Order();
+        unbound.bound = false;
+        CHECK(c::JudgeOrder(unbound).text.find(".tb") == std::string::npos);
+        CHECK(c::JudgeOrder(unbound).text.find(".bot commander bind party") != std::string::npos);
+        unbound.callerGm = true;
+        CHECK(c::JudgeOrder(unbound).text == "You command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
+
+        c::OrderFacts inparty = Order();
+        inparty.kind = c::RC::BindingKind::InParty;
+        inparty.gates.remoteCommander = false;
+        inparty.gates.dungeonSelfClear = true;
+        CHECK(c::JudgeOrder(inparty).text.find(".tb") == std::string::npos);
+        inparty.callerGm = true;
+        CHECK(c::JudgeOrder(inparty).text.find(".tb cmd") != std::string::npos);
     }
 
     // Row 15: the ownership guard, with its own two codes.
@@ -1138,6 +1249,24 @@ int main()
         CHECK(c::ViewRefusalText(c::ViewRefusal::Disabled).find("AiPlayerbot.RemoteCommander") != std::string::npos);
     }
 
+    // A player who is the tank cannot start a run (live 12-23): the refusal says a bot tank is needed and what to type,
+    // and `tank <own name>` is answered the same way, not "not a bot of your party".
+    // case: run_needs_bot_tank
+    {
+        std::string const text = c::kRunNeedsBotTank;
+        CHECK(text.find("a player cannot be its tank") != std::string::npos);
+        CHECK(text.find(".bot run start [<plan>] tank <Bot>") != std::string::npos);
+        CHECK(text.find(".bot run start [<plan>] lead=player tank <Bot>") != std::string::npos);   // else a player-led start turns bot-led
+        CHECK(text.find(".bot hire warrior tank") != std::string::npos);
+        CHECK(text.find("/uninvite <Bot>") != std::string::npos);
+        CHECK(c::NamesSelfAsTank({ "start", "scarlet_armory", "tank", "flptank" }, "Flptank"));
+        CHECK(c::NamesSelfAsTank({ "start", "lead=player", "TANK", "Flptank" }, "Flptank"));
+        CHECK(!c::NamesSelfAsTank({ "start", "tank", "Mtank" }, "Flptank"));
+        CHECK(!c::NamesSelfAsTank({ "start", "Flptank" }, "Flptank"));
+        CHECK(!c::NamesSelfAsTank({ "start", "tank" }, "Flptank"));
+        CHECK(!c::NamesSelfAsTank({}, "Flptank"));
+    }
+
     // `bind party`: the lead is the named bot, else the one bot that can tank; none or several are refused, never guessed.
     // case: party_lead_pick
     {
@@ -1297,6 +1426,106 @@ int main()
         CHECK(c::AutoBindReleaseText(false).find("released again") != std::string::npos);
         CHECK(c::AutoBindReleaseText(false).find("stay") == std::string::npos);
         CHECK(c::AutoBindReleaseText(true).find("could not be removed") != std::string::npos);
+    }
+
+    // case: player_step_numbers -- `.bot run` says every step from 1, as its status line does and as `from step` takes it.
+    {
+        auto const p = [](char const* text) { return c::PlayerStepNumbers(text); };
+        CHECK(p("step 0: move unreachable 3 times: 40.0 0.0 0.0") == "step 1: move unreachable 3 times: 40.0 0.0 0.0");
+        CHECK(p("item 5 left to the loot row at step 9") == "item 5 left to the loot row at step 10");
+        CHECK(p("respawned-pack-cleared step=71 spawn=4416") == "respawned-pack-cleared step=72 spawn=4416");
+        CHECK(p("x open-step=9 item=5; resume-step=12 target=3") == "x open-step=10 item=5; resume-step=13 target=3");
+        CHECK(p("stand pull step 4: 644 guid") == "stand pull step 5: 644 guid");
+        CHECK(p("the run left step 9 for step 10") == "the run left step 10 for step 11");
+        CHECK(p("tether at 1.0 2.0 3.0, 8.0 yd, after step 99") == "tether at 1.0 2.0 3.0, 8.0 yd, after step 100");
+        CHECK(p("(item 2 for step 7, body 30 s)") == "(item 2 for step 8, body 30 s)");
+        CHECK(p("looting the body of 12 (died as an add) for item 2 before step 7") ==
+              "looting the body of 12 (died as an add) for item 2 before step 8");
+        CHECK(p("plan rows reloaded: 2 changes; restarted at step 0") == "plan rows reloaded: 2 changes; restarted at step 1");
+        // Already from 1: left as they are.
+        for (char const* same : { "stopped before step 65 (until leg 4)", "skipped step 9", "step 12: move refused",
+                 "the wipe on the stand pull of step 4", "kill order: step 3: focus 1", "resuming at step 8",
+                 "for the loot row at step 8", "12.0 yd from step 3 (2 walk-backs at this step)", "step 3 (pull)",
+                 "died as an add", "before step ", "stand pull step ", "the bag read was for step 5, not this step" })
+            CHECK(p(same) == same);
+    }
+
+    // case: player_run_reason
+    {
+        CHECK(c::PlayerRunReason("stand pull step 4: 644 0x0000000000000010 at -10.0 20.0 30.0 could not be pulled") ==
+              "stand pull step 5: 644 at that point could not be pulled");
+        CHECK(c::PlayerRunReason("step 0: move unreachable 3 times: 40.0 0.0 0.0") ==
+              "step 1: move unreachable 3 times: that point");
+        CHECK(c::PlayerRunReason("respawned-pack-cleared step=71 spawn=4416 entry=644 guid=0x0000000000000010") ==
+              "respawned-pack-cleared step=72 entry=644");
+        CHECK(c::PlayerRunReason("stand pull step 5: spawn 4416 (644) left to later row 1:9", false) ==
+              "stand pull step 5: entry 644 left to later row 1:9");
+        CHECK(c::PlayerRunReason("start: pack-spawns 644 spawn 4416; fight-units 644 0x0000000000000010") ==
+              "start: pack-spawns 644; fight-units 644");
+        CHECK(c::PlayerRunReason("pack left alive: 644 spawn 4416 0x0000000000000010 (its own spawn is alive)") ==
+              "pack left alive: 644 (its own spawn is alive)");
+        CHECK(c::PlayerRunReason("step 2 at -10.0 20.0 30.0: entry 644 guid 16 hp 85% at 7.0 yd") ==
+              "step 2 at that point: entry 644 hp 85% at 7.0 yd");
+        CHECK(c::PlayerRunReason("verb=pull target=00000000000000000000000000000010") == "verb=pull");
+        CHECK(c::PlayerRunReason("source=pull end=(-10.0, 20.0, 30.0)") == "source=pull");
+        CHECK(c::PlayerRunReason("waiting for a door") == "waiting for a door");
+    }
+
+    // case: run_status_says_why -- a stop's reason, a pause's reason with the verbs, a player-led run's wait note.
+    {
+        CHECK(c::RunStatusWhy("stopped", false, "by .bot run stop", "old note") == "by .bot run stop");
+        CHECK(c::RunStatusWhy("running", true, "", "pull ready: x, stand still to pull") == "pull ready: x, stand still to pull");
+        CHECK(c::RunStatusWhy("running", false, "", "walking to the lever").empty());
+        CHECK(c::RunStatusWhy("done", true, "", "old note").empty());
+        CHECK(c::RunStatusWhy("paused", false, "", "two death rounds") ==
+              "two death rounds (.bot run resume goes on, .bot run skip leaves this step out)");
+        CHECK(c::RunStatusWhy("paused", true, "", "") == "(.bot run resume goes on, .bot run skip leaves this step out)");
+    }
+
+    // case: player_wait_line -- one line per wait on the player, after 20 s.
+    {
+        namespace w = TortoiseBots::run::playerwait;
+        std::string const pack = "pack (step 6, leg targorr_the_dread)";
+        CHECK(w::WaitsForPlayerOn("pull ready: " + pack + ", stand still to pull") == pack);
+        CHECK(w::WaitsForPlayerOn("pull ready: " + pack + ", the tank does not see it yet: come closer") == pack);
+        CHECK(w::WaitsForPlayerOn("holding " + pack + ": your bots stay (follow to go on)") == pack);
+        CHECK(w::WaitsForPlayerOn("next: " + pack + ", 18.1 yd NE (the run does it when you stand within 40.0 yd of it)") == pack);
+        CHECK(w::WaitsForPlayerOn("next: " + pack + ", 9.0 yd S, one floor down (the run does it when you stand within 40.0 yd of it)"
+              "; the packs of later steps may lie behind it") == pack);
+        CHECK(w::WaitsForPlayerOn("pull ready: " + pack + ", waiting for the bots to come within 20.0 yd of you").empty());
+        CHECK(w::WaitsForPlayerOn("waiting for Flppri (30.0 yd away)").empty());
+        CHECK(w::WaitsForPlayerOn("").empty());
+
+        w::Wait wait;
+        CHECK(!w::SayDue(wait, pack, 500));                 // the wait starts
+        CHECK(!w::SayDue(wait, pack, w::kSayAfterMs - 1));
+        CHECK(w::SayDue(wait, pack, 1));
+        CHECK(!w::SayDue(wait, pack, 60000));               // once
+        CHECK(!w::SayDue(wait, "", 500));                   // the bots are behind, then the same wait again
+        CHECK(!w::SayDue(wait, pack, 60000));
+        CHECK(!w::SayDue(wait, "another pack", 500));       // a new wait is said again
+        CHECK(!w::SayDue(wait, "another pack", 15000));
+        CHECK(!w::SayDue(wait, "", 500));                   // a break starts the 20 s over
+        CHECK(!w::SayDue(wait, "another pack", 15000));
+        CHECK(w::SayDue(wait, "another pack", 5000));
+
+        // The wait for a player healer's mana: not at every pull, and apart from the other lines.
+        w::Tell tell;
+        CHECK(w::TellDue(tell, w::Told::Mana, 1000));
+        CHECK(!w::TellDue(tell, w::Told::Mana, 1000 + w::kManaTellAgainMs - 1));
+        CHECK(w::TellDue(tell, w::Told::End, 2000));
+        CHECK(w::TellDue(tell, w::Told::Mana, 1000 + w::kManaTellAgainMs));
+    }
+
+    // case: stale_binding_at_a_start -- after a relog the old binding names a lead that leads no party: the start binds the party anew.
+    {
+        // args: the caller leads his party, the bound lead is in it, the lead may lead a run there, a run is live on it, the start could bind.
+        CHECK(c::StaleStartBinding(true, true, false, false, true));
+        CHECK(!c::StaleStartBinding(false, true, false, false, true)); // somebody else leads the party
+        CHECK(!c::StaleStartBinding(true, false, false, false, true)); // the lead is elsewhere: a Remote binding stays
+        CHECK(!c::StaleStartBinding(true, true, true, false, true));   // the binding works
+        CHECK(!c::StaleStartBinding(true, true, false, true, true));   // a run holds it
+        CHECK(!c::StaleStartBinding(true, true, false, false, false)); // nothing could be bound in its place
     }
 
     std::printf("%d checks, %d failed\n", g_checks, g_fail);

@@ -1,13 +1,16 @@
 
 #include "playerbot/playerbot.h"
 #include "DB2Stores.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbSpellHelpers.h"
 #include "LootRollAction.h"
 #include "LootAddonPush.h"
 #include "../../policy/loot/LootHistoryPolicy.h"
 #include "../../policy/loot/LootRollPolicy.h"
+#include "../../policy/loot/RunRestJunkPolicy.h"
 #include "../../policy/loot/LootSpecPriorityPolicy.h"
+#include "../../policy/loot/LootRollNeedFitPolicy.h"
 #include "../../policy/world/PoolRegistryPolicy.h"
 #include "AccountMgr.h"
 #include "Config.h"
@@ -19,6 +22,9 @@
 #include "../../../runtime/HireLifecycle.h"
 #include "../../../runtime/policy/hire/HireLootPolicy.h"
 #include "../../../../runtime/AltBotService.h"
+#include "../../../../runtime/RunGivenItemRegistry.h"
+#include "../../../../runtime/PlayerGivenItemRegistry.h"
+#include "../../../../runtime/ClaimLifecycle.h"
 #include "../../../../runtime/AltBotPolicy.h"
 #include "../../../../runtime/policy/provision/GatherToolPolicy.h"
 #include "playerbot/GroupMembers.h"
@@ -476,6 +482,28 @@ BotRollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier, BotRollV
         needVote = ROLL_GREED;
     }
 
+    // Issue #1284: NEED only gear this class/role/spec actually uses well.
+    // A healer must not NEED a strength two-hander made for warriors; the
+    // item's primary stat family is checked against the spec's stat family
+    // (pure policy in LootRollNeedFitPolicy.h), and a mismatch steps down to
+    // GREED. An explicit FORCE_NEED order still wins.
+    bool roleMismatch = false;
+    if (usage != ItemUsage::ITEM_USAGE_FORCE_NEED && needVote == ROLL_NEED &&
+        itemProto && (itemProto->GetClass() == ITEM_CLASS_ARMOR ||
+                      itemProto->GetClass() == ITEM_CLASS_WEAPON))
+    {
+        ai::ItemStatSummary const itemStats = SummarizeItemStats(itemProto);
+        ai::ItemStatFamily const itemFamily = ai::DeriveItemStatFamily(itemStats);
+        ai::ItemStatFamily botFamily = sRandomItemMgr.GetSpecStatFamily(specId);
+        if (botFamily == ai::ItemStatFamily::None)
+            botFamily = ai::GetFallbackClassStatFamily(bot->GetClass());
+        if (!ai::LootRollNeedFitsRole(itemFamily, botFamily, bot->GetClass()))
+        {
+            needVote = ROLL_GREED;
+            roleMismatch = true;
+        }
+    }
+
     // Donor-parity vote gates (mod-playerbots LootRollAction::Execute,
     // CanBotUseToken, RollUniqueCheck; E08). All three apply only to the
     // plain auto vote: an explicit FORCE_NEED / FORCE_GREED from the
@@ -552,9 +580,10 @@ BotRollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier, BotRollV
 
     std::string reason = "because it can not be looted.";
     if (canLoot)
-        reason = futureUpgrade && itemQualifier.GetTemplate() ?
-            "as a future upgrade (requires level " + std::to_string(tbhost::GetItemRequiredLevel(itemQualifier.GetTemplate())) + ")." :
-            ItemUsageValue::ReasonForNeed(usage, itemQualifier, 1, bot);
+        reason = roleMismatch ? "because it does not fit the bot's class, role and spec stats." :
+            futureUpgrade && itemQualifier.GetTemplate() ?
+                "as a future upgrade (requires level " + std::to_string(tbhost::GetItemRequiredLevel(itemQualifier.GetTemplate())) + ")." :
+                ItemUsageValue::ReasonForNeed(usage, itemQualifier, 1, bot);
 
     if (AI_VALUE2(bool, "manual bool", "roll feedback"))
     {
@@ -1356,7 +1385,7 @@ namespace
         std::string accountName;
         if (!session || !AccountMgr::GetName(session->GetAccountId(), accountName))
             return false;
-        return TortoiseBots::world::CreateAccountAllowed(accountName, sConfigMgr->GetStringDefault("TortoiseBots.Create.TestAccounts", ""));
+        return TortoiseBots::world::CreateAccountAllowed(accountName, tbhost::livekeys::Get().testAccounts);
     }
 
     // How many copies of `itemId` the bot may wear at once: two rings, two trinkets, two one-handers when it dual wields.
@@ -1568,6 +1597,97 @@ uint32 ai::DestroyRunBagPicks(PlayerbotAI* ai, Player* bot, std::vector<RunBagPi
     return destroyed;
 }
 
+namespace
+{
+    // One grey stack of the bags with the facts a rest keeps it for (RunRestJunkPolicy.h). Read fresh for every item: the pick
+    // list only names stacks, the destroy pass asks again.
+    RestJunkCandidate BuildRestJunkCandidate(PlayerbotAI* ai, Player* bot, Item* item, TradeData* trade)
+    {
+        RestJunkCandidate c;
+        c.base = BuildReliefCandidate(ai, bot, item, true);
+        ItemTemplate const* proto = item->GetTemplate();
+        c.extra.conjured = proto->HasFlag(ITEM_FLAG_CONJURED);
+        c.extra.runGiven = TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter());
+        c.extra.playerGiven = TortoiseBots::PlayerGivenItems::Has(uint32(bot->GetGUID().GetCounter()), item->GetEntry(),
+            uint32(item->GetGUID().GetCounter()));
+        c.extra.equipped = item->IsEquipped();
+        c.extra.inTrade = trade && trade->HasItem(item->GetGUID());
+        return c;
+    }
+
+    // Every grey stack in the plain bags (the backpack and general-purpose bags; never a quiver, ammo pouch or profession bag).
+    void RestJunkStacks(PlayerbotAI* ai, Player* bot, std::vector<RestJunkCandidate>& candidates, std::vector<ObjectGuid>& guids)
+    {
+        TradeData* trade = bot->GetTradeData();
+        auto visit = [&](Item* item)
+        {
+            ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
+            if (!proto || proto->GetQuality() != ITEM_QUALITY_POOR || !ItemInPlainBag(bot, item))
+                return;
+            candidates.push_back(BuildRestJunkCandidate(ai, bot, item, trade));
+            guids.push_back(item->GetGUID());
+        };
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
+            visit(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+        for (int bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+        {
+            Bag* bag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot);
+            if (!bag || !bag->GetTemplate())
+                continue;
+            for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
+                visit(bag->GetItemByPos(slot));
+        }
+    }
+}
+
+uint32 ai::ClearRunRestJunk(PlayerbotAI* ai, Player* bot, bool hostBot, bool playersBot, std::vector<uint32> const& protectedItems)
+{
+    if (!ai || !bot)
+        return 0;
+    RestJunkBotFacts who;
+    who.hostBot = hostBot;
+    who.playersBot = playersBot;
+    who.alive = bot->IsAlive();
+    who.hired = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
+    who.claimed = TortoiseBots::ClaimLifecycle::Instance().MayBeClaimed(uint32(bot->GetGUID().GetCounter()));
+    who.autonomous = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID());
+    if (!hostBot || playersBot || !who.alive || who.hired || who.claimed || who.autonomous)
+        return 0;                                   // the account read below only for a bot that may be cleaned at all
+    who.testOrPoolAccount = BotOnTestOrPoolAccount(bot);
+    if (!RestJunkBotMayBeCleaned(who))
+        return 0;
+    uint32 const free = FreePlainBagSlots(bot);
+    uint32 const need = RestJunkSlotsToFree(free);
+    if (!need)
+        return 0;
+
+    std::vector<RestJunkCandidate> candidates;
+    std::vector<ObjectGuid> guids;
+    RestJunkStacks(ai, bot, candidates, guids);
+    std::vector<std::size_t> const plan = PlanRestJunk(candidates, free, protectedItems);
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    TradeData* trade = bot->GetTradeData();
+    uint32 destroyed = 0;
+    for (std::size_t index : plan)
+    {
+        if (destroyed >= need)
+            break;
+        // The same stack, asked again just before it goes: it must still be that instance, still grey, still eligible.
+        Item* item = bot->GetItemByGuid(guids[index]);
+        if (!item || !item->GetTemplate() || item->GetEntry() != candidates[index].base.itemId ||
+            item->GetTemplate()->GetQuality() != ITEM_QUALITY_POOR || !ItemInPlainBag(bot, item))
+            continue;
+        RestJunkCandidate const fresh = BuildRestJunkCandidate(ai, bot, item, trade);
+        if (!IsRestJunkEligible(fresh, protectedItems.data(), protectedItems.size()))
+            continue;
+        bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+        RESET_AI_VALUE(uint8, "bag space");
+        ++destroyed;
+    }
+    return destroyed;
+}
+
 bool ai::MakeRoomForGuildOrderLoot(PlayerbotAI* ai, Player* bot, uint32 itemId, uint32 count)
 {
     return MakeRoomForItem(ai, bot, itemId, count, false);
@@ -1669,7 +1789,15 @@ bool ai::ServicePendingWonLoot(PlayerbotAI* ai, bool explicitPlayerOrder)
             TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
             sPlayerbotAIConfig.hireLoot);
         if (hireMayLoot && (!itr->queuedForLoot || explicitPlayerOrder))
-            lootStack->NotePlayerOrder(itr->lootGuid);
+        {
+            // A player's explicit sweep is an order; the automatic won-loot pass queues the
+            // source under its own mark so the window never takes a quest/key item the real
+            // player wanted.
+            if (explicitPlayerOrder)
+                lootStack->NotePlayerOrder(itr->lootGuid);
+            else
+                lootStack->NoteWonLootFetch(itr->lootGuid);
+        }
 
         bool const added = lootStack->Add(itr->lootGuid, true);
         if (!added && !lootStack->Contains(itr->lootGuid))

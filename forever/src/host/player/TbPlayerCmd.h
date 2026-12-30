@@ -31,11 +31,22 @@ bool VisibleToCaller(Player* requester, Player* bot);
 // The rule's verdict for one bot with the live facts and the caller's Battle.net account read fresh, the same the
 // `.bot` handlers decide with; the verb files beside the entry (TbPlayerOps.cpp, TbPlayerUse.cpp) use it instead of
 // rebuilding the facts.
-Verdict CallerVerdict(Player* requester, Player* bot, Tier tier);
+Verdict CallerVerdict(Player* requester, Player* bot, Tier tier, bool applyRunGate = true);
+bool IsOwnedForOrders(Player const* bot);
+// Whether `.bot summon` would bring this bot of the caller's group (owner, hirer, GM, or a world pool bot nobody owns that is in
+// the caller's group and not another player's companion), read fresh.
+bool MaySummonFromParty(Player* requester, Player* bot);
+// `.bot summon`'s battleground bar: no summon to or from a battleground or arena. `.bot dungeon`'s summons ask it too.
+bool SummonBarredByBattleground(Player* requester, Player* bot);
+// Whether `.bot revive` answers this player for this bot: owner, hirer or GM, the revive switch on, death not permanent.
+bool MayRevive(Player* requester, Player* bot);
+std::uint32_t ReviveHereSummonWait(Player* requester, Player* bot);
 void Say(Player* player, std::string const& line);
 void Refuse(Player* player, std::string const& verb, char const* code, std::string const& text);
 // TortoiseBots.Player.Commands and TortoiseBots.Player.MaxBots, read at world config load and on a reload.
 void LoadConfig();
+// World tick: ends a lone-fight minute when its bot left combat between asks.
+void UpdateSummonAsks();
 // Addon-channel capture (f-verbs): while a sink is set, Say/Refuse append the reply line to it instead of chatting; null
 // restores chat. The autogear Say honors the same sink. World thread only (chat opcodes and the addon drain both run there).
 void SetReplySink(std::vector<std::string>* sink);
@@ -51,5 +62,9 @@ bool Dispatch(Player* player, std::string_view rest);
 // sender's Battle.net account's game accounts, read fresh now, the way `.bot` decides ownership? False for a stranger, for bnet 0 and with the
 // engine off. GMs are decided by the caller.
 bool CallerOwnsBotForChat(Player const& sender, Player const& bot);
+// Whether a bot answers `inviter`'s party invite with yes as far as ownership goes (MayTakeInvite). False with the engine off.
+bool InviteAllowed(Player* inviter, Player* bot);
+// Whether being the bot's recorded master makes `sender` its owner for the chat words (MasterCountsAsOwner). False with the engine off.
+bool MasterOwnsBotForChat(Player const& sender, Player const& bot);
 }
 }

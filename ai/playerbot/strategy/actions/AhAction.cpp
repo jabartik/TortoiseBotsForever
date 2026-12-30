@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbPoolBags.h"
 #include "playerbot/PerformanceMonitor.h"
 #include "AhAction.h"
 #include "playerbot/strategy/values/ItemCountValue.h"
@@ -14,6 +15,8 @@
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbHostAuction.h"
 #include "host/TbHostAhMarketBuyPure.h"
+#include "host/gear/TbGearSourceTier.h"
+#include "runtime/GearEffectiveLevelPolicy.h"
 #include "AuctionHouseMgr.h"
 
 #include <unordered_map>
@@ -75,6 +78,18 @@ bool MatchesItemQuery(Item* item, std::string const& query)
     if (std::all_of(q.begin(), q.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))
         return proto->GetId() == static_cast<uint32>(std::stoul(q));
     return LowerCopy(proto->GetDefaultLocaleName()).find(LowerCopy(q)) != std::string::npos;
+}
+
+bool CanUseItemNow(Player* bot, ItemTemplate const* proto, uint32& outEffectiveRequiredLevel)
+{
+    outEffectiveRequiredLevel = TortoiseBots::GearEffectiveRequiredLevel(tbhost::GetItemRequiredLevel(proto),
+        proto->GetBaseItemLevel());
+    if (outEffectiveRequiredLevel > bot->GetLevel())
+        return false;
+    if (bot->CanUseItem(proto) != EQUIP_ERR_OK)
+        return false;
+    uint32 const skill = proto->GetSkill();
+    return skill == 0 || bot->GetSkillValue(skill) != 0;
 }
 } // namespace
 
@@ -146,11 +161,20 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
     std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", "all");
     uint32 freeMoney = AI_VALUE2(uint32, "free money for", static_cast<uint32>(NeedMoneyFor::ah));
     bool postedAny = false;
+    bool kit = false;
     std::string lastSellFail;
 
     for (Item* item : items)
     {
         if (!item || !MatchesItemQuery(item, itemFilter))
+            continue;
+
+        if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
+        {
+            kit = true;
+            continue;
+        }
+        if (isExplicitSell && postedAny)
             continue;
 
         ItemTemplate const* proto = item->GetTemplate();
@@ -195,6 +219,11 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
         in.explicitItem = isExplicitSell;
         in.isUsageAh = (usage == ItemUsage::ITEM_USAGE_AH);
         in.isProfessionTool = IsAhProfessionTool(proto->GetId(), ItemUsageValue::IsCraftingTool(proto->GetId()));
+        bool const keepsItem = usage != ItemUsage::ITEM_USAGE_AH && usage != ItemUsage::ITEM_USAGE_BROKEN_AH &&
+            usage != ItemUsage::ITEM_USAGE_VENDOR && usage != ItemUsage::ITEM_USAGE_NONE;
+        in.unusableGear = AhMarketGearSellable(proto->GetClass(), proto->GetQuality(), item->IsSoulBound(),
+            item->IsEquipped(), proto->HasFlag(ITEM_FLAG_CONJURED), item->IsNotEmptyBag(),
+            in.isProfessionTool, in.reservedTradeGood, keepsItem);
         in.worldAuctionEnabled = tbhost::ah::IsWorldAuctionEnabled();
 
         AhSellDecision const decision = DecideAhSell(in);
@@ -213,8 +242,6 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
                 freeMoney -= static_cast<uint32>(deposit);
             else
                 freeMoney = 0;
-            if (isExplicitSell)
-                break;
         }
         else if (!failReason.empty())
         {
@@ -222,8 +249,19 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
         }
     }
 
+    if (kit && isExplicitSell)
+    {
+        if (!postedAny)
+            tbhost::ah::SetLastFailCode(bot, "kit-item");
+        std::string answer = postedAny ? "Auction posted. " : "";
+        answer += TortoiseBots::poolbags::kKitItemRefusal;
+        ai->TellPlayerNoFacing(requester, answer);
+        return true;
+    }
     if (!postedAny && !lastSellFail.empty())
         tbhost::ah::SetLastFailCode(bot, lastSellFail);
+    if (!postedAny && lastSellFail == "kit-money")
+        ai->TellError(requester, TortoiseBots::hiretrade::kHireMoneyRefusal);
 
     return postedAny;
 }
@@ -263,8 +301,10 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
     {
         static uint32 vendorPageOffset = 0;
         uint32 const offset = vendorPageOffset;
-        std::vector<tbhost::ah::AhListingView> page = tbhost::ah::QueryMarketByName(bot, auctioneer, "", offset);
-        vendorPageOffset = tbhost::ah_market::NextPageOffset(offset, page.empty());
+        uint32 totalBuckets = 0;
+        std::vector<tbhost::ah::AhListingView> page =
+            tbhost::ah::QueryMarketByName(bot, auctioneer, "", offset, &totalBuckets);
+        vendorPageOffset = tbhost::ah_market::NextPageOffset(offset, page.empty(), totalBuckets);
         if (page.empty() && offset > 0)
             page = tbhost::ah::QueryMarketByName(bot, auctioneer, "", 0);
 
@@ -302,20 +342,41 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             candIn.itemClass = proto->GetClass();
             candIn.inventoryType = static_cast<uint32>(proto->GetInventoryType());
             candIn.quality = proto->GetQuality();
-            candIn.requiredLevel = static_cast<uint32>(std::max<int32>(0, proto->GetBaseRequiredLevel()));
+            candIn.itemLevel = proto->GetBaseItemLevel();
             candIn.botLevel = bot->GetLevel();
-            candIn.canUse = bot->CanUseItem(proto) == EQUIP_ERR_OK;
+            candIn.canUse = CanUseItemNow(bot, proto, candIn.requiredLevel);
             candIn.hasNonOwnListing = true;
             candIn.unitPrice = l.buyoutPrice;
             candIn.maxUnitPrice = maxUnitPrice;
             candIn.maxSpendPerBot = sPlayerbotAIConfig.ahMarketMaxSpendPerBot;
-            if (!tbhost::ah_market::IsBuyCandidate(candIn))
+            candIn.botMoney = bot->GetMoney();
+            candIn.maxSpendPercentOfGold = sPlayerbotAIConfig.ahMarketMaxSpendPercent;
+            candIn.maxItemLevelAboveLevel = sPlayerbotAIConfig.ahMarketBuyMaxItemLevelAboveLevel;
+            candIn.globalMaxItemLevel = sPlayerbotAIConfig.randomGearMaxLevel;
+            candIn.isPvp = TortoiseBots::gear::GearItemIsPvp(proto->GetId());
+            candIn.isRaid = TortoiseBots::gear::GearItemIsRaid(proto->GetId());
+            if (!tbhost::ah_market::IsBuyOfferEligible(candIn))
                 continue;
             if (budget < l.buyoutPrice)
                 continue;
 
             ++probed;
             if (AI_VALUE2(ItemUsage, "item usage", ItemQualifier(l.itemId).GetQualifier()) != ItemUsage::ITEM_USAGE_EQUIP)
+                continue;
+            uint8 slot = ItemUsageValue::GetPreferredEquipSlot(bot, nullptr, proto, ai);
+            if (slot == NULL_SLOT || slot >= EQUIPMENT_SLOT_END)
+                continue;
+            if (Item* oldItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            {
+                if (ItemTemplate const* oldProto = oldItem->GetTemplate())
+                {
+                    candIn.hasEquipped = true;
+                    candIn.equippedItemLevel = oldProto->GetBaseItemLevel();
+                    candIn.equippedQuality = oldProto->GetQuality();
+                }
+            }
+            candIn.coreUpgrade = true;
+            if (!tbhost::ah_market::IsBuyCandidate(candIn))
                 continue;
 
             AhBuyInput in;
@@ -340,6 +401,8 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
             std::string failReason;
             if (tbhost::ah::BuyFromDecision(bot, auctioneer, l, decision, &failReason))
             {
+                if (proto->GetClass() == ITEM_CLASS_WEAPON || proto->GetClass() == ITEM_CLASS_ARMOR)
+                    ai->DoSpecificAction("equip upgrades", Event(), true);
                 std::ostringstream out;
                 out << "Bought item=" << l.itemId << " x" << decision.buyQuantity << " for " << decision.totalPrice << "c on AH";
                 ai->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
@@ -350,6 +413,8 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
         }
 
         tbhost::ah::SetLastFailCode(bot, lastFailReason.empty() ? "no-upgrade" : lastFailReason);
+        if (lastFailReason == "kit-money")
+            ai->TellError(requester, TortoiseBots::hiretrade::kHireMoneyRefusal);
         return false;
     }
 
@@ -438,6 +503,9 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
         std::string failReason;
         if (tbhost::ah::BuyFromDecision(bot, auctioneer, l, decision, &failReason))
         {
+            if (!l.isCommodity && proto &&
+                (proto->GetClass() == ITEM_CLASS_WEAPON || proto->GetClass() == ITEM_CLASS_ARMOR))
+                ai->DoSpecificAction("equip upgrades", Event(), true);
             std::ostringstream out;
             out << "Bought item=" << l.itemId << " x" << decision.buyQuantity << " for " << decision.totalPrice << "c on AH";
             ai->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
@@ -449,6 +517,8 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
 
     if (!lastFailReason.empty())
         tbhost::ah::SetLastFailCode(bot, lastFailReason);
+    if (lastFailReason == "kit-money")
+        ai->TellError(requester, TortoiseBots::hiretrade::kHireMoneyRefusal);
 
     return false;
 }

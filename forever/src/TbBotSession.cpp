@@ -1,5 +1,8 @@
 #include "TbBotSession.h"
+#include "host/TbBotLoginPolicy.h"
+#include "host/TbCharStore.h"
 #include "host/TbHostAltGuild.h"
+#include "host/TbHostLfgRoles.h"
 #include "host/TbPerfGuard.h"
 #include "host/TbQuestShareOfferPure.h"
 #include "BattlenetAccountMgr.h"
@@ -12,11 +15,13 @@
 #include "LoginQueryHolder.h"
 #include "MapManager.h"
 #include "MovementPackets.h"
+#include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "WorldPacket.h"
 #include "Spell.h"
 #include "SpellPackets.h"
+#include "World.h"
 #include "WorldSocket.h"
 
 #include <chrono>
@@ -25,6 +30,79 @@ namespace TortoiseBots
 {
 namespace
 {
+struct LoginCount
+{
+    std::size_t query;
+    std::string_view table;
+    std::string_view key = "guid";
+    std::string_view extraFilter{};
+    std::string_view join{};
+};
+
+constexpr LoginCount LoginCounts[] = {
+    { PLAYER_LOGIN_QUERY_LOAD_INVENTORY, "character_inventory", "guid", "",
+        " JOIN item_instance ii ON character_inventory.item = ii.guid" },
+    { PLAYER_LOGIN_QUERY_LOAD_QUEST_STATUS, "character_queststatus", "guid", " AND status <> 0" },
+    { PLAYER_LOGIN_QUERY_LOAD_QUEST_STATUS_OBJECTIVES, "character_queststatus_objectives" },
+    { PLAYER_LOGIN_QUERY_LOAD_QUEST_STATUS_OBJECTIVES_CRITERIA, "character_queststatus_objectives_criteria" },
+    { PLAYER_LOGIN_QUERY_LOAD_QUEST_STATUS_OBJECTIVES_CRITERIA_PROGRESS,
+        "character_queststatus_objectives_criteria_progress" },
+    { PLAYER_LOGIN_QUERY_LOAD_QUEST_STATUS_OBJECTIVES_SPAWN_TRACKING, "character_queststatus_objectives_spawn_tracking" },
+    { PLAYER_LOGIN_QUERY_LOAD_QUEST_STATUS_REW, "character_queststatus_rewarded", "guid", " AND active = 1" },
+    { PLAYER_LOGIN_QUERY_LOAD_DAILY_QUEST_STATUS, "character_queststatus_daily" },
+    { PLAYER_LOGIN_QUERY_LOAD_WEEKLY_QUEST_STATUS, "character_queststatus_weekly" },
+    { PLAYER_LOGIN_QUERY_LOAD_MONTHLY_QUEST_STATUS, "character_queststatus_monthly" },
+    { PLAYER_LOGIN_QUERY_LOAD_SEASONAL_QUEST_STATUS, "character_queststatus_seasonal" },
+    { PLAYER_LOGIN_QUERY_LOAD_TALENTS, "character_talent" },
+    { PLAYER_LOGIN_QUERY_LOAD_PVP_TALENTS, "character_pvp_talent" },
+    { PLAYER_LOGIN_QUERY_LOAD_GLYPHS, "character_glyphs" },
+    { PLAYER_LOGIN_QUERY_LOAD_AURAS, "character_aura" },
+    { PLAYER_LOGIN_QUERY_LOAD_AURA_EFFECTS, "character_aura_effect" },
+    { PLAYER_LOGIN_QUERY_LOAD_AURA_STORED_LOCATIONS, "character_aura_stored_location", "Guid" },
+    { PLAYER_LOGIN_QUERY_LOAD_SPELL_COOLDOWNS, "character_spell_cooldown", "guid", " AND time > UNIX_TIMESTAMP()" },
+    { PLAYER_LOGIN_QUERY_LOAD_SPELL_CHARGES, "character_spell_charges", "guid", " AND rechargeEnd > UNIX_TIMESTAMP()" },
+    { PLAYER_LOGIN_QUERY_LOAD_PET_SLOTS, "character_pet", "owner" },
+    { PLAYER_LOGIN_QUERY_LOAD_BG_DATA, "character_battleground_data" },
+    { PLAYER_LOGIN_QUERY_LOAD_CUF_PROFILES, "character_cuf_profiles" },
+    { PLAYER_LOGIN_QUERY_LOAD_BANK_TAB_SETTINGS, "character_bank_tab_settings", "characterGuid" },
+};
+
+std::string LoginCountSql(ObjectGuid characterGuid)
+{
+    std::string const guid = std::to_string(characterGuid.GetCounter());
+    std::string sql = "SELECT ";
+    for (auto const& check : LoginCounts)
+    {
+        if (&check != LoginCounts)
+            sql += ", ";
+        sql += "(SELECT COUNT(*) FROM ";
+        sql += check.table;
+        sql += check.join;
+        sql += " WHERE ";
+        sql += check.table;
+        sql += '.';
+        sql += check.key;
+        sql += " = ";
+        sql += guid;
+        sql += check.extraFilter;
+        sql += ") AS n";
+        sql += std::to_string(&check - LoginCounts);
+    }
+    return sql;
+}
+
+char const* MissingLoginTable(LoginQueryHolder const& holder, QueryResult const& counts)
+{
+    if (!counts)
+        return "login count query";
+
+    Field* field = counts->Fetch();
+    for (auto const& check : LoginCounts)
+        if (!botlogin::Complete((field++)->GetUInt64(), bool(holder.GetPreparedResult(check.query))))
+            return check.table.data();
+    return nullptr;
+}
+
 // The milliseconds one half of a far-teleport ack took (timing starts only when the slow-step key is on).
 std::uint32_t ElapsedMs(std::chrono::steady_clock::time_point started)
 {
@@ -60,33 +138,81 @@ BotSession::BotSession(uint32 accountId, std::string accountName)
 
 bool BotSession::BeginLogin(ObjectGuid characterGuid)
 {
-    if (_loginPending || GetPlayer())
+    if (_loginPending || GetPlayer() || _logoutRequested)
         return false;
 
-    std::shared_ptr<LoginQueryHolder> holder = std::make_shared<LoginQueryHolder>(GetAccountId(), characterGuid);
+    _characterGuid = characterGuid;
+    return StartLogin();
+}
+
+bool BotSession::StartLogin()
+{
+    auto holder = std::make_shared<LoginQueryHolder>(GetAccountId(), _characterGuid);
     if (!holder->Initialize())
     {
-        TC_LOG_ERROR("tortoisebots", "BotSession: login query set failed for {}", characterGuid.ToString());
+        TC_LOG_ERROR("tortoisebots", "BotSession: could not initialize the login query set");
         return false;
     }
 
-    _characterGuid = characterGuid;
     _loginPending = true;
 
-    // The same path a client login takes after CMSG_PLAYER_LOGIN: load, then WorldSession::HandlePlayerLogin puts the
-    // Player in the world. The callback runs from WorldSession::Update (our Tick), on the world thread.
-    AddQueryHolderCallback(CharacterDatabase.DelayQueryHolder(holder)).AfterComplete([this](SQLQueryHolderBase const& done)
+    // Count after the batch so a cooldown that expires between the reads cannot make a healthy login fail.
+    AddQueryHolderCallback(CharacterDatabase.DelayQueryHolder(holder))
+        .AfterComplete([this, holder](SQLQueryHolderBase const&)
     {
-        _loginPending = false;
-        HandlePlayerLogin(static_cast<LoginQueryHolder const&>(done));
-        if (!GetPlayer())
+        GetQueryProcessor().AddCallback(TbCharStore::QueryAsync(LoginCountSql(_characterGuid))
+            .WithCallback([this, holder](QueryResult counts)
         {
-            TC_LOG_ERROR("tortoisebots", "BotSession: character {} did not load", _characterGuid.ToString());
-            _logoutRequested = true;
-        }
+            if (char const* missing = MissingLoginTable(*holder, counts))
+            {
+                TC_LOG_ERROR("tortoisebots", "BotSession: login refused, missing result for {}", missing);
+                auto const retry = botlogin::AfterFailure(_loginFailures);
+                _retryAt = std::chrono::steady_clock::now() + std::chrono::seconds(retry.seconds);
+                _loginFailureNotice |= retry.notify;
+                return;
+            }
+            _loadedLogin = holder;
+        }));
     });
 
     return true;
+}
+
+namespace
+{
+uint32 g_loginsPerPass = 0;
+uint32 g_loginsThisPass = 0;
+}
+
+void BotSession::BeginLoginPass(uint32 limit)
+{
+    g_loginsPerPass = limit;
+    g_loginsThisPass = 0;
+}
+
+void BotSession::FinishLogin()
+{
+    if (!_loadedLogin || _logoutRequested)
+        return;
+    if (g_loginsPerPass && g_loginsThisPass >= g_loginsPerPass)
+        return;   // a later pass: the session keeps the holder and stays LoginPending
+    if (WorldSession* real = sWorld->FindSession(GetAccountId()); real && real->PlayerLoading() && !real->GetPlayer())
+        return;
+
+    std::shared_ptr<LoginQueryHolder> const loaded = std::move(_loadedLogin);
+    _loginPending = false;
+    if (ObjectAccessor::FindConnectedPlayer(_characterGuid))
+    {
+        _logoutRequested = true;
+        return;
+    }
+    ++g_loginsThisPass;
+    HandlePlayerLogin(*loaded);
+    if (!GetPlayer())
+    {
+        TC_LOG_ERROR("tortoisebots", "BotSession: character {} did not load", _characterGuid.ToString());
+        _logoutRequested = true;
+    }
 }
 
 void BotSession::SetGuildOfferSink(bool on)
@@ -138,6 +264,8 @@ void BotSession::SendPacket(WorldPacket const* packet, bool /*forced*/)
             CaptureReadyCheckStart(*packet);
         else if (opcode == SMSG_PARTY_UPDATE)
             CapturePartyUpdate(*packet);
+        else if (opcode == SMSG_ROLE_POLL_INFORM)
+            CaptureRolePoll(*packet);
         else if (_feedbackSink.load(std::memory_order_relaxed) &&
                  (opcode == SMSG_BUY_FAILED || opcode == SMSG_INVENTORY_CHANGE_FAILURE))
             CaptureFailure(*packet);
@@ -159,8 +287,8 @@ void BotSession::SendPacket(WorldPacket const* packet, bool /*forced*/)
 
 void BotSession::CaptureReadyCheckStart(WorldPacket const& packet)
 {
-    // PartyPackets.cpp:423-431 writes PartyIndex (int8), PartyGUID, InitiatorGUID, then Duration, whose writer sends the
-    // underlying int64 (PacketUtilities.h:340-344; the field is WorldPackets::Duration<Milliseconds> with the default
+    // PartyPackets.cpp:465-473 writes PartyIndex (int8), PartyGUID, InitiatorGUID, then Duration, whose writer sends the
+    // underlying int64 (PacketUtilities.h:345-349; the field is WorldPackets::Duration<Milliseconds> with the default
     // int64 underlying type). Read in that order; the party index is the group category the answer must name.
     ReadyCheckStart start;
     try
@@ -180,10 +308,10 @@ void BotSession::CaptureReadyCheckStart(WorldPacket const& packet)
 
 void BotSession::CapturePartyUpdate(WorldPacket const& packet)
 {
-    // PartyUpdate::Write (ForeverCore src/server/game/Server/Packets/PartyPackets.cpp:584-590) writes uint16 PartyFlags,
+    // PartyUpdate::Write (ForeverCore src/server/game/Server/Packets/PartyPackets.cpp:626-632) writes uint16 PartyFlags,
     // uint8 PartyIndex, uint8 PartyType, int32 MyIndex, ObjectGuid PartyGUID, then the rest. Only the flags and the party
     // are read. GROUP_FLAG_DESTROYED is the core's own word that this player is no longer in that group: Group::RemoveMember
-    // and Group::Disband send it through SendUpdateDestroyGroupToPlayer (Group.cpp:961-973, called at 695 and 786). A
+    // and Group::Disband send it through SendUpdateDestroyGroupToPlayer (Group.cpp:981-992, called at 699 and 790). A
     // ready-check start that party raised can never be answered once the bot has left it — the core does not replay a
     // check's start to a member who joins later — so the starts are dropped here, even if the bot rejoins the same
     // surviving group before the next poll.
@@ -209,7 +337,7 @@ void BotSession::CapturePartyUpdate(WorldPacket const& packet)
         _hasReadyCheckStart.store(_readyCheckStarts.HasUnraised(), std::memory_order_relaxed);
 }
 
-// SMSG_SUMMON_REQUEST (WorldPackets::Movement::SummonRequest::Write, MovementPackets.cpp:1100): ObjectGuid SummonerGUID, then the
+// SMSG_SUMMON_REQUEST (WorldPackets::Movement::SummonRequest::Write, MovementPackets.cpp:1107): ObjectGuid SummonerGUID, then the
 // realm address, area and reason, which the host does not read. The answer is Player::SummonIfPossible (host/TbHostSummonFlow.cpp),
 // the same call the client's CMSG_SUMMON_RESPONSE reaches.
 void BotSession::CaptureSummonRequest(WorldPacket const& packet)
@@ -228,6 +356,46 @@ void BotSession::CaptureSummonRequest(WorldPacket const& packet)
     std::lock_guard<std::mutex> lock(_summonLock);
     _summoner = summoner;
     _hasSummonRequest = true;
+}
+
+// SMSG_ROLE_POLL_INFORM (WorldPackets::Party::RolePollInform::Write, PartyPackets.cpp:514-520): int8 PartyIndex,
+// ObjectGuid From. The bot has no client; its answer runs on the world tick through the core's set-role handler.
+void BotSession::CaptureRolePoll(WorldPacket const& packet)
+{
+    int8_t partyIndex = 0;
+    ObjectGuid from;
+    try
+    {
+        WorldPacket in(packet);
+        in.rpos(0);
+        in >> partyIndex >> from;
+    }
+    catch (ByteBufferException const&)
+    {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(_rolePollLock);
+    _rolePollPartyIndex = partyIndex;
+    _rolePollFrom = from;
+    _rolePollPending = true;
+    _hasRolePoll.store(true, std::memory_order_relaxed);
+}
+
+bool BotSession::HasRolePoll() const
+{
+    return _hasRolePoll.load(std::memory_order_relaxed);
+}
+
+bool BotSession::TakeRolePoll(int8_t& partyIndex, ObjectGuid& from)
+{
+    std::lock_guard<std::mutex> lock(_rolePollLock);
+    if (!_rolePollPending)
+        return false;
+    partyIndex = _rolePollPartyIndex;
+    from = _rolePollFrom;
+    _rolePollPending = false;
+    _hasRolePoll.store(false, std::memory_order_relaxed);
+    return true;
 }
 
 bool BotSession::TakeSummonRequest(ObjectGuid& summoner)
@@ -354,8 +522,8 @@ void BotSession::CaptureCastResult(WorldPacket const& packet)
 
 void BotSession::CaptureSpellDelay(WorldPacket const& packet)
 {
-    // WorldPackets::Spells::SpellDelayed::Write (SpellPackets.cpp:1128-1134): ObjectGuid Caster, uint32 ActualDelay. Spell::Delayed sends it
-    // with SendMessageToSet(..., true), so it reaches the caster's own session too (Spell.cpp:8470-8474), and it is no failure: the cast goes
+    // WorldPackets::Spells::SpellDelayed::Write (SpellPackets.cpp:1156-1162): ObjectGuid Caster, uint32 ActualDelay. Spell::Delayed sends it
+    // with SendMessageToSet(..., true), so it reaches the caster's own session too (Spell.cpp:8660-8664), and it is no failure: the cast goes
     // on, just later. The packet is copied first: reading moves the read position, and the same packet object is also handed to the set's
     // other receivers.
     CastResult result;
@@ -436,11 +604,50 @@ uint64_t BotSession::CastFailureSerial() const
     return _spellFailureSerial;
 }
 
+void BotSession::WatchPullSwing(ObjectGuid target)
+{
+    std::lock_guard<std::mutex> lock(_pullSwingLock);
+    _pullSwingTarget = target;
+    _pullSwingSeen = false;
+    _watchPullSwing.store(!target.IsEmpty(), std::memory_order_relaxed);
+}
+
+void BotSession::NotePullSwing(ObjectGuid target)
+{
+    if (!_watchPullSwing.load(std::memory_order_relaxed))
+        return;
+    std::lock_guard<std::mutex> lock(_pullSwingLock);
+    if (_pullSwingTarget == target)
+        _pullSwingSeen = true;
+}
+
+bool BotSession::TakePullSwing(ObjectGuid target)
+{
+    std::lock_guard<std::mutex> lock(_pullSwingLock);
+    if (_pullSwingTarget != target || !_pullSwingSeen)
+        return false;
+    _pullSwingSeen = false;
+    return true;
+}
+
 bool BotSession::TakeSpellFailure(uint32 spellId, uint64 afterSerial, CastResult& out)
 {
     std::lock_guard<std::mutex> lock(_castResultLock);
     for (auto it = _spellFailures.begin(); it != _spellFailures.end(); ++it)
         if (it->result.spellId == spellId && it->serial > afterSerial)
+        {
+            out = it->result;
+            _spellFailures.erase(it);
+            return true;
+        }
+    return false;
+}
+
+bool BotSession::TakeSpellFailureReason(uint32 reason, uint64 afterSerial, CastResult& out)
+{
+    std::lock_guard<std::mutex> lock(_castResultLock);
+    for (auto it = _spellFailures.begin(); it != _spellFailures.end(); ++it)
+        if (it->result.reason == reason && it->serial > afterSerial)
         {
             out = it->result;
             _spellFailures.erase(it);
@@ -731,17 +938,33 @@ bool BotSession::Tick(uint32 diff)
     perfguard::Work(_loginPending || !GetPlayer() ? "login" : "session", "session", "tick");
 
     // A kick (a GM's `.kick`, a ban, the account owner taking the character over) is a forceExit in the core and was invisible to a
-    // session without a socket; IsKickRequested() is the public read (WorldSession.h:1104). The reason is not kept, so the log line
+    // session without a socket; IsKickRequested() is the public read (WorldSession.h:1106). The reason is not kept, so the log line
     // names the request only. The kick poll normally wins: the core sets the kick flag at once, so this sees it first. The account-owner
     // case is the fallback: BotMgr::Update (ownerLoadingMs, 2 s) logs the bot out when the kick poll has not.
     if (IsKickRequested() && !_logoutRequested)
         RequestLogout("the core asked this session to leave (kick or ban)");
+
+    if (_logoutRequested && !GetPlayer())
+        return false;
+
+    if (_retryAt != std::chrono::steady_clock::time_point{})
+    {
+        auto const now = std::chrono::steady_clock::now();
+        if (now >= _retryAt)
+        {
+            _retryAt = {};
+            if (ObjectAccessor::FindConnectedPlayer(_characterGuid) || !StartLogin())
+                return false;
+        }
+    }
 
     // The base Update is safe without a socket: it reads no packets, runs the finished database callbacks (our login)
     // and the timed logout. It returns false for a session without a socket; that only means "drop me from the world's
     // session map", which a bot session is not in.
     WorldSessionFilter filter(this);
     WorldSession::Update(diff, filter);
+    // A character loaded in an earlier pass that had no login slot left.
+    FinishLogin();
 
     if (Player* player = GetPlayer())
     {
@@ -760,7 +983,7 @@ bool BotSession::Tick(uint32 diff)
 
     AcknowledgeTeleports();
 
-    if (_logoutRequested && !_loginPending)
+    if (_logoutRequested)
     {
         if (GetPlayer())
             LogoutPlayer(true);
@@ -770,6 +993,11 @@ bool BotSession::Tick(uint32 diff)
     // The core logged the player out by itself (for example the owner logged in to this character).
     if (_sawPlayer && !GetPlayer() && !PlayerLoading())
         return false;
+
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (Player* player = GetPlayer(); player && player->IsInWorld() && !player->IsBeingTeleported() && HasRolePoll())
+        TortoiseBots::lfgroles::AnswerRolePoll(player);
+#endif
 
     return true;
 }

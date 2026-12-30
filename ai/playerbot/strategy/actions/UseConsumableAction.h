@@ -68,6 +68,8 @@ namespace ai
 
         bool HasAnyCandidateAura(const ConsumableCandidate& candidate) const;
 
+        bool StackWasted(const ConsumableCandidate& candidate) const;
+
         float ScoreCandidate(const ConsumableCandidate& candidate) const;
 
         float ScoreSpellStats(uint32 spellId) const;

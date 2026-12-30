@@ -1,0 +1,3 @@
+# spell	effect	rank	name	base_low	base_high	coefficient	ap_coefficient	school	cast_ms	core
+900001	0	1	Test Bolt	596	760	0.857	0	4	3000	a7675fb9b7
+900002	0	1	Test Rot	100	100	0.2	0	32	0	a7675fb9b7

@@ -3,6 +3,7 @@
 #include "playerbot/GuildOrderSources.h"
 #include "runtime/GuildOrderSourcesPolicy.h"
 #include "playerbot/policy/travel/TravelRoutePolicy.h"
+#include "playerbot/policy/travel/TravelPartitionScanPolicy.h"
 #include "playerbot/policy/travel/ExploreDestinationPolicy.h"
 #include "playerbot/GrindSpotPolicy.h"
 #include "playerbot/policy/pull/PullRegenPolicy.h"
@@ -15,10 +16,12 @@
 #include "playerbot/policy/rpg/WorkIdlePolicy.h"
 #include <numeric>
 #include <mutex>
+#include <type_traits>
 #include <iomanip>
 
 #include "playerbot/strategy/values/SharedValueContext.h"
 #include "playerbot/strategy/values/TravelValues.h"
+#include "playerbot/strategy/actions/ChooseTravelTargetAction.h"
 #include "PathGenerator.h"
 #include "TravelNode.h"
 #include "PlayerbotAI.h"
@@ -35,6 +38,8 @@
 
 #include <optional>
 #include "playerbot/policy/travel/TravelGraphPolicy.h"
+
+char* strstri(const char* haystack, const char* needle);
 
 using namespace ai;
 using namespace MaNGOS;
@@ -186,7 +191,8 @@ std::string EntryTravelDestination::GetShortName() const
 };
 
 std::string QuestTravelDestination::GetTitle() const {
-    return ChatHelper::formatQuest(GetQuestTemplate());
+    Quest const* quest = GetQuestTemplate();
+    return quest ? ChatHelper::formatQuest(quest) : "quest " + std::to_string(questId);
 }
 
 bool QuestRelationTravelDestination::IsPossible(const PlayerTravelInfo& info) const
@@ -204,6 +210,8 @@ bool QuestRelationTravelDestination::IsPossible(const PlayerTravelInfo& info) co
         return false;
 
     const Quest* quest = GetQuestTemplate();
+    if (!quest)
+        return false;
 
     if (GetRelation() == 0)
     {
@@ -408,6 +416,10 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
     if (forceThisQuest && !info.IsFocusQuest(GetQuestId()))
         return false;
 
+    Quest const* const objectiveQuest = GetQuestTemplate();
+    if (!objectiveQuest)
+        return false;
+
     bool skipShouldGrindCheck = false;
 
     //Check mob level
@@ -417,14 +429,13 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
 
     if (!forceThisQuest)
     {
-        if ((int32)GetQuestTemplate()->GetClassicQuestLevel() > (int32)info.GetLevel() + (int32)1)
+        if ((int32)objectiveQuest->GetClassicQuestLevel() > (int32)info.GetLevel() + (int32)1)
             return false;
 
-        if (!skipShouldGrindCheck && GetQuestTemplate()->GetClassicQuestLevel() + 5 > (int)info.GetLevel() && !info.GetBoolValue("can fight equal"))
+        if (!skipShouldGrindCheck && objectiveQuest->GetClassicQuestLevel() + 5 > (int)info.GetLevel() && !info.GetBoolValue("can fight equal"))
             return false;
     }
 
-    Quest const* const objectiveQuest = GetQuestTemplate();
     bool const objectiveDungeon = objectiveQuest && objectiveQuest->GetQuestTag() && *objectiveQuest->GetQuestTag() == QuestTagType::Dungeon;
     bool const objectiveRaid = objectiveQuest && objectiveQuest->GetQuestTag() && *objectiveQuest->GetQuestTag() == QuestTagType::Raid;
     bool const objectivePvp = objectiveQuest && objectiveQuest->GetQuestTag() && *objectiveQuest->GetQuestTag() == QuestTagType::Pvp;
@@ -520,7 +531,7 @@ bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelIn
 
     // #24: this pool bot came to the site past the quest spot cap and gave the objective up for GiveUpSeconds: no target
     // there until the book runs out (only a pool bot of the share is ever booked, so every other bot answers false).
-    if (tbhost::sharemobs::GivenUp(bot, GetQuestTemplate()->GetQuestId(), GetObjective()))
+    if (tbhost::sharemobs::GivenUp(bot, GetQuestId(), GetObjective()))
         return false;
 
     bool forceThisQuest = info.HasFocusQuest();
@@ -539,7 +550,7 @@ bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelIn
         }
     }
 
-    std::vector<std::string> qualifier = { std::to_string(GetQuestTemplate()->GetQuestId()), std::to_string(GetObjective()) };
+    std::vector<std::string> qualifier = { std::to_string(GetQuestId()), std::to_string(GetObjective()) };
 
     if (!AI_VALUE2(bool, "group or", "following party,need quest objective::" + Qualified::MultiQualify(qualifier, ","))) //Noone needs the quest objective.
         return false;
@@ -1270,6 +1281,10 @@ bool GatherTravelDestination::IsActiveAt(Player* bot, const PlayerTravelInfo& in
         // the template's nearest spawn, so a depleted spawn beside the bot refused a farther one that may still stand.
         WorldPosition const botPos(bot);
         bool const out = point ? (point->GetMapId() != botPos.GetMapId() || point->distance(botPos) > GetRadiusMax()) : IsOut(botPos);
+        // A herb/ore spawn its pool moved elsewhere or that waits on a respawn (#1261) is dead on the way too: the trip
+        // ends now instead of at the empty spot.
+        if (out && point && GetEntry() <= 0 && !tbhost::travel::GatherSpawnLive(bot, *point))
+            return false;
         if (!out)
         {
             if (this->GetEntry() > 0)
@@ -1342,14 +1357,33 @@ TravelTarget::TravelTarget(PlayerbotAI* ai) : AiObject(ai)
     SetStatus(TravelStatus::TRAVEL_STATUS_EXPIRED);
 }
 
-void TravelTarget::SetTarget(TravelDestination* tDestination1, WorldPosition* wPosition1) {
-    if (dynamic_cast<TemporaryTravelDestination*>(tDestination) && tDestination1 != tDestination)
-        delete tDestination;
+// #1295: a temporary destination (a `.tb travel` point) is never deleted, only retired here for good. Its pointer is
+// shared: ChooseTravelTargetAction's group copy (a local TravelTarget takes a member's destination and CopyTarget hands it
+// to the bot, then the local's destructor deleted it under both owners), and UnstuckAction's keep path (the reset deleted
+// the destination, then SetTarget put the freed pointer back and deleted it a second time). Each was a use-after-free or
+// a double free of heap memory the bots' AI objects reused: the worldserver crashed in Trigger/Value code within minutes
+// of a `.tb travel` flood. One small object per `.tb travel` order stays allocated instead (a few hundred bytes).
+static void RetireTemporaryDestination(TravelDestination* destination)
+{
+    static std::mutex lock;
+    static std::vector<TravelDestination*> retired;
+    if (!destination)
+        return;
+    std::lock_guard<std::mutex> guard(lock);
+    retired.push_back(destination);
+}
 
+void TravelTarget::SetTarget(TravelDestination* tDestination1, WorldPosition* wPosition1) {
+    static_assert(std::has_virtual_destructor<TravelDestination>::value,
+        "TravelDestination is deleted through the base pointer");
+    // Release the old spot before a temporary destination is deleted: ReleaseGrindSpot reads
+    // the destination, and reading it after the delete crashed the server (a second .tb travel).
     if (tDestination != tDestination1)
     {
         sTravelMgr.ReleaseGrindSpot(tDestination);
         sTravelMgr.AcquireGrindSpot(tDestination1);
+        if (dynamic_cast<TemporaryTravelDestination*>(tDestination))
+            RetireTemporaryDestination(tDestination);
     }
 
     wPosition = wPosition1;
@@ -1376,15 +1410,69 @@ void TravelTarget::SetTarget(TravelDestination* tDestination1, WorldPosition* wP
 
 TravelTarget::~TravelTarget()
 {
+    if (dynamic_cast<TemporaryTravelDestination*>(tDestination))
+    {
+        RetireTemporaryDestination(tDestination);
+        tDestination = nullptr;
+    }
     // A bot that logs out must not leave its grind spot counted as taken, or the
     // pool would slowly fill the world with "crowded" spots nobody is on.
     sTravelMgr.ReleaseGrindSpot(tDestination);
+}
+
+void ai::ClearFlightPlanForBot(PlayerbotAI* playerBotAI)
+{
+    AiObjectContext* context = playerBotAI ? playerBotAI->GetAiObjectContext() : nullptr;
+    if (!context)
+        return;
+    if (auto* fromNode = context->GetValue<int32>("manual int", "flight from node"))
+        fromNode->Set(0);
+    if (auto* toNode = context->GetValue<int32>("manual int", "flight to node"))
+        toNode->Set(0);
+    if (auto* failNode = context->GetValue<int32>("manual int", "flight board fail node"))
+        failNode->Set(0);
+}
+
+void TravelTarget::FinishTbTravel(char const* status, char const* reason)
+{
+    if (!tbPinned)
+        return;
+
+    std::int32_t distYd = -1;
+    if (bot && wPosition && wPosition->GetMapId() == bot->GetMapId())
+        distYd = ai::TbTravelRoundedDistanceYd(wPosition->distance(WorldPosition(bot)));
+
+    tbPinned = false;
+    forced = false;
+
+    if (ai)
+    {
+        ai::ClearFlightPlanForBot(ai);
+        if (AiObjectContext* context = ai->GetAiObjectContext())
+        {
+            if (auto* lentVal = context->GetValue<bool>("manual bool", ai::kTbTravelLentStrategyKey))
+            {
+                if (lentVal->Get())
+                {
+                    ai->ChangeStrategy("-travel", BotState::BOT_STATE_NON_COMBAT);
+                    lentVal->Set(false);
+                }
+            }
+            if (auto* activeVal = context->GetValue<bool>("travel target active"))
+                activeVal->Reset();
+        }
+        sPlayerbotAIConfig.logEvent(ai, ai::kTbTravelEventName, status ? status : "",
+            std::to_string(distYd), reason ? reason : "");
+    }
+
+    sTravelMgr.SetNullTravelTarget(this);
 }
 
 void TravelTarget::CopyTarget(TravelTarget* const target) {
     SetTarget(target->tDestination, target->wPosition);
     groupMember = target->groupMember;
     forced = target->forced;
+    tbPinned = target->tbPinned;
     relevance = target->relevance;
     extendRetryCount = target->extendRetryCount;
 }
@@ -1405,10 +1493,13 @@ void TravelTarget::SetStatus(TravelStatus status) {
     case TravelStatus::TRAVEL_STATUS_TRAVEL:
         // Short-hop floor (TravelStatusTravelMsFloor): a trip picked a few
         // yards out used to budget ~4 s - one move visit - so failing
-        // dispatch timed it out before the 6-fail drop could engage. Far
-        // trips keep their computed clock.
-        statusTime = (uint32)ai::TravelStatusTravelMsFloor(
-            (std::int64_t)GetMaxTravelTime() * 2 + sPlayerbotAIConfig.maxWaitForMove);
+        // dispatch timed it out before the 6-fail drop could engage. Gather
+        // trips keep at least 5 min so a roadside fight or corpse run does
+        // not expire the walk en route; far trips keep their computed clock.
+        statusTime = (uint32)ai::GatherTravelStatusMs(
+            ai::TravelStatusTravelMsFloor(
+                (std::int64_t)GetMaxTravelTime() * 2 + sPlayerbotAIConfig.maxWaitForMove),
+            GatherTravelDestination::AsNode(tDestination) != nullptr);
         break;
     case TravelStatus::TRAVEL_STATUS_WORK:
         statusTime = tDestination->GetExpireDelay();
@@ -1480,6 +1571,11 @@ bool TravelTarget::IsDestinationActive()
         PlayerTravelInfo const info(player);
         if (!ai::GatherPointInSight(sameMap, sameMap ? wPosition->distance(playerPos) : 0.0f, sPlayerbotAIConfig.sightDistance))
             return node->IsPossibleAt(info, &at);
+        // Clear the 1 s object-list cache once inside sight of the gather spot so
+        // GatherNodeStandsAt and GatherNodeAtPoint do not judge a live node from
+        // a scan taken outside sight distance moments earlier.
+        if (AiObjectContext* playerContext = PlayerbotAIStorage::Instance().GetAI(player)->GetAiObjectContext())
+            playerContext->ClearValues("nearest game objects no los");
         return node->IsActiveAt(player, info, &at);
     }
 
@@ -1564,8 +1660,23 @@ void TravelTarget::CheckStatus()
 
     if (!ai->HasStrategy("travel", BotState::BOT_STATE_NON_COMBAT) && !ai->HasStrategy("travel once", BotState::BOT_STATE_NON_COMBAT))
     {
+        if (tbPinned)
+        {
+            FinishTbTravel("given-up", "strategy");
+            return;
+        }
         ai->TellDebug(ai->GetMaster(), "The target is clearing because it was a travel once destination.", "debug travel");
         sTravelMgr.SetNullTravelTarget(this);
+        return;
+    }
+
+    if (tbPinned)
+    {
+        bool const onTransport = bot && bot->GetTransport() != nullptr;
+        bool const sameMap = bot && wPosition && wPosition->GetMapId() == bot->GetMapId();
+        float const dist = sameMap ? wPosition->distance(WorldPosition(bot)) : 0.0f;
+        if (ai::TbTravelArrived(sameMap, onTransport, dist))
+            FinishTbTravel("arrived", "");
         return;
     }
 
@@ -1610,6 +1721,9 @@ void TravelTarget::CheckStatus()
             // WorkIdlePolicy.h; the caller only clears it.
             ai->GetAiObjectContext()->GetValue<time_t>("manual time", ai::WorkIdleAnchorKey())->Set(time_t(0));
             SetStatus(TravelStatus::TRAVEL_STATUS_WORK);
+            // Reset the 2 s cached "travel target working" value so arrival actions
+            // can queue the gather node on the very next tick.
+            ai->GetAiObjectContext()->ClearValues("travel target working");
             return;
         }
         else if(IsForced()) return; //While traveling do not go into cooldown
@@ -1673,10 +1787,17 @@ void TravelTarget::CheckStatus()
             // Expire it so the next tick walks a live node; the dead one is
             // skipped (SetBestTarget requires IsActive). An arrived trip
             // (WORK) keeps today's behaviour. Owned bots keep the cooldown.
-            if (destinationInactive && GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL &&
-                sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster() &&
+            // A gather trip whose node went inactive in TRAVEL (empty on arrival)
+            // or WORK (gathered and despawned) expires instead of holding a
+            // 1-minute COOLDOWN, so the next tick can pick another destination.
+            bool const isGatherNode = tDestination &&
                 (tDestination->GetPurpose() == TravelDestinationPurpose::GatherMining ||
-                 tDestination->GetPurpose() == TravelDestinationPurpose::GatherHerbalism))
+                 tDestination->GetPurpose() == TravelDestinationPurpose::GatherHerbalism);
+            if (ai::ShouldExpireGatherNodeOnInactive(destinationInactive,
+                    GetStatus() == TravelStatus::TRAVEL_STATUS_TRAVEL,
+                    GetStatus() == TravelStatus::TRAVEL_STATUS_WORK,
+                    sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster(),
+                    isGatherNode))
             {
                 ai->TellDebug(ai->GetMaster(), "The target is expiring because its gather node is gone.", "debug travel");
                 // Remember the spawn point seen empty for about a respawn, so
@@ -1769,15 +1890,24 @@ void TravelTarget::CheckStatus()
         AiObjectContext* workContext = ai->GetAiObjectContext();
         Unit* grindPrey = workContext->GetValue<Unit*>("grind target")->Get();
         bool const hasAttackers = !bot->getAttackers().empty() || bot->IsInCombat();
+        bool const isGatherWork = GatherTravelDestination::AsNode(tDestination) != nullptr;
+        bool const hasAvailableLoot = isGatherWork && workContext->GetValue<bool>("has available loot")->Get();
+        bool const castingInProgress = isGatherWork && bot->IsNonMeleeSpellCast(false, true, true);
+        bool const hasWork = ai::GatherWorkHasActiveWork(isGatherWork, grindPrey != nullptr,
+            hasAttackers, hasAvailableLoot, castingInProgress);
         time_t const now = time(0);
         time_t anchor = workContext->GetValue<time_t>("manual time", ai::WorkIdleAnchorKey())->Get();
-        anchor = ai::WorkIdleAnchor(anchor, now, grindPrey != nullptr, hasAttackers);
+        anchor = ai::WorkIdleAnchor(anchor, now, hasWork, false);
         workContext->GetValue<time_t>("manual time", ai::WorkIdleAnchorKey())->Set(anchor);
-        if (ai::WorkIdleStale(anchor, now, grindPrey != nullptr, hasAttackers))
+        if (ai::WorkIdleStale(anchor, now, hasWork, false))
         {
             ai->TellDebug(ai->GetMaster(), "The target is expiring because there is nothing to do here.", "debug travel");
             sPlayerbotAIConfig.logEvent(ai, "WorkIdleStale", tDestination ? tDestination->GetShortName() : "unknown");
             workContext->GetValue<time_t>("manual time", ai::WorkIdleAnchorKey())->Set(time_t(0));
+            // If a gather arrival sat 30 s with no progress (blocked/unreachable
+            // node), remember the spot empty so the bot does not re-pick it at once.
+            if (isGatherWork && wPosition && wPosition->GetMapId() == bot->GetMapId())
+                ai->MarkEmptyGatherSpot(wPosition->GetMapId(), wPosition->getX(), wPosition->getY(), WorldTimer::getMSTime());
             // An AH visit with nothing to post or bid on: park the purpose like a
             // fruitless sale (AhAction), or the bot walks from auctioneer to
             // auctioneer re-picking AH every minute.
@@ -1851,8 +1981,16 @@ TravelState TravelTarget::GetTravelState() {
 
 void TravelMgr::Clear()
 {
+    AdvanceTravelDestinationGeneration();
+    InvalidateTravelPickResumes();
     for (auto const& entry : ObjectAccessor::GetPlayers())
         TravelMgr::SetNullTravelTarget(entry.second);
+    std::unique_lock<std::shared_mutex> writeLock(destinationReloadMutex);
+    ClearData();
+}
+
+void TravelMgr::ClearData()
+{
     for (auto& [purpose, entries] : destinationMap)
         for (auto& [id, dests] : entries)
             for (auto& dest : dests)
@@ -1954,7 +2092,7 @@ void TravelMgr::LoadTaxiNodeZones()
     uint32 resolved = 0;
     for (TaxiNodesEntry const* node : sTaxiNodesStore)
     {
-        if (!node)
+        if (!node || !sMapStore.LookupEntry(node->ContinentID))
             continue;
 
         ++nodes;
@@ -2036,6 +2174,157 @@ void TravelMgr::LoadAreaLevelRows()
     } while (result->NextRow());
 
     sLog.outString(">> Loaded %u area levels.", uint32(areaLevels.size()));
+}
+
+void TravelMgr::RefreshQuestDestinations()
+{
+    if (destinationMap.empty())
+        return;
+
+    // The quest destinations are about to be replaced: every result or pick
+    // that was built from the old map is stale from this point on.
+    AdvanceTravelDestinationGeneration();
+
+    static TravelDestinationPurpose const questPurposes[] = {
+        TravelDestinationPurpose::QuestGiver,
+        TravelDestinationPurpose::QuestObjective1,
+        TravelDestinationPurpose::QuestObjective2,
+        TravelDestinationPurpose::QuestObjective3,
+        TravelDestinationPurpose::QuestObjective4,
+        TravelDestinationPurpose::QuestTaker,
+    };
+
+    std::unordered_set<TravelDestination*> retired;
+    for (TravelDestinationPurpose purpose : questPurposes)
+    {
+        auto it = destinationMap.find(purpose);
+        if (it == destinationMap.end())
+            continue;
+        for (auto& [id, dests] : it->second)
+            for (TravelDestination* dest : dests)
+                if (dest)
+                    retired.insert(dest);
+    }
+
+    // Retire in-flight targets and pending travel results while their
+    // destination pointers are still valid. Resetting an async future waits
+    // for its worker to finish before the map below is reclaimed.
+    if (!retired.empty())
+    {
+        for (auto const& entry : ObjectAccessor::GetPlayers())
+        {
+            Player* player = entry.second;
+            if (!player)
+                continue;
+            PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(player);
+            AiObjectContext* context = ai ? ai->GetAiObjectContext() : nullptr;
+            if (!context)
+                continue;
+            Value<TravelTarget*>* holder = context->GetValue<TravelTarget*>("travel target");
+            TravelTarget* target = holder ? holder->Get() : nullptr;
+            if (target && retired.count(target->GetDestination()))
+                SetNullTravelTarget(target);
+            Value<FutureDestinations*>* futureHolder = context->GetValue<FutureDestinations*>("future travel destinations");
+            FutureDestinations* future = futureHolder ? futureHolder->Get() : nullptr;
+            if (future)
+                future->InvalidateForReload();
+        }
+    }
+    InvalidateTravelPickResumes();
+
+    // Serialize the map rebuild with async partition readers.
+    std::unique_lock<std::shared_mutex> writeLock(destinationReloadMutex);
+
+    for (TravelDestinationPurpose purpose : questPurposes)
+    {
+        auto it = destinationMap.find(purpose);
+        if (it == destinationMap.end())
+            continue;
+        for (auto& [id, dests] : it->second)
+            for (TravelDestination* dest : dests)
+                delete dest;
+        destinationMap.erase(it);
+    }
+
+    // Reuse the spawn points the map already holds (every creature spawn was indexed at boot); a new relation whose
+    // game-object spawn was not a destination yet is added from the template's spawn rows.
+    std::unordered_map<int32, std::vector<WorldPosition*>> pointsByEntry;
+    for (auto& [key, point] : pointsMap)
+    {
+        bool const gameObject = point.IsGameObject();
+        int32 const entry = gameObject ? -int32(point.GetEntry()) : int32(point.GetEntry());
+        pointsByEntry[entry].push_back(static_cast<WorldPosition*>(&point));
+    }
+
+    EntryQuestRelationMap const& relations = tbhost::travel::QuestRelations();
+    std::unordered_set<int32> missingEntries;
+    for (auto const& [entry, relation] : relations)
+        if (!relation.empty() && pointsByEntry.find(entry) == pointsByEntry.end())
+            missingEntries.insert(entry);
+
+    auto addSpawn = [&](int32 entry, AsyncGuidPosition const& point)
+    {
+        TravelPointKey const key = MakeTravelPointKey(point.GetRawValue(1), point.GetRawValue(0));
+        auto [it, inserted] = pointsMap.emplace(key, point);
+        if (inserted)
+            pointsByEntry[entry].push_back(static_cast<WorldPosition*>(&it->second));
+    };
+    if (!missingEntries.empty())
+    {
+        for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
+        {
+            if (data.mapId > 1 || !missingEntries.count(int32(data.id)))
+                continue;
+            AsyncGuidPosition point(GuidPosition(ObjectGuid::Create<HighGuid::Creature>(data.mapId, data.id, spawnId),
+                WorldPosition(data.mapId, data.spawnPoint.GetPositionX(), data.spawnPoint.GetPositionY(),
+                    data.spawnPoint.GetPositionZ(), data.spawnPoint.GetOrientation())));
+            if (!point.isValid() || point.IsEventUnspawned())
+                continue;
+            point.FetchArea();
+            addSpawn(int32(data.id), point);
+        }
+        for (auto const& [spawnId, data] : sObjectMgr->GetAllGameObjectData())
+        {
+            if (data.mapId > 1 || !missingEntries.count(-int32(data.id)))
+                continue;
+            AsyncGuidPosition point(GuidPosition(ObjectGuid::Create<HighGuid::GameObject>(data.mapId, data.id, spawnId),
+                WorldPosition(data.mapId, data.spawnPoint.GetPositionX(), data.spawnPoint.GetPositionY(),
+                    data.spawnPoint.GetPositionZ(), data.spawnPoint.GetOrientation())));
+            if (!point.isValid() || point.IsEventUnspawned())
+                continue;
+            point.FetchArea();
+            addSpawn(-int32(data.id), point);
+        }
+    }
+
+    uint32 rebuilt = 0;
+    for (auto const& [entry, relation] : relations)
+    {
+        auto pointsIt = pointsByEntry.find(entry);
+        if (pointsIt == pointsByEntry.end() || pointsIt->second.empty())
+            continue;
+        for (auto const& [questId, flag] : relation)
+        {
+            for (uint32 purposeFlagNr = 0; purposeFlagNr < 6; ++purposeFlagNr)
+            {
+                TravelDestinationPurpose const purposeFlag =
+                    static_cast<TravelDestinationPurpose>(1u << purposeFlagNr);
+                if (!(flag & uint32(purposeFlag)))
+                    continue;
+                QuestTravelDestination* loc = nullptr;
+                if (purposeFlag == TravelDestinationPurpose::QuestGiver ||
+                    purposeFlag == TravelDestinationPurpose::QuestTaker)
+                    loc = AddDestination<QuestRelationTravelDestination>(entry, purposeFlag, questId);
+                else
+                    loc = AddDestination<QuestObjectiveTravelDestination>(entry, purposeFlag, questId);
+                for (WorldPosition* point : pointsIt->second)
+                    loc->AddPoint(point);
+                ++rebuilt;
+            }
+        }
+    }
+
+    sLog.outString(">> refreshed %u quest travel destinations.", rebuilt);
 }
 
 void TravelMgr::LoadQuestTravelTable()
@@ -2884,6 +3173,8 @@ void TravelMgr::LoadFishLocations()
 
         std::string name = fields[0].GetString();
         uint32 mapId = fields[1].GetUInt16();
+        if (!sMapStore.LookupEntry(mapId))
+            continue;
         float positionX = float(fields[2].GetDouble());
         float positionY = float(fields[3].GetDouble());
         float positionZ = float(fields[4].GetDouble());
@@ -2992,6 +3283,12 @@ bool TravelMgr::NearestFishSpotOnMap(uint32 mapId, WorldPosition const& from, fl
 
 DestinationList TravelMgr::GetDestinations(const PlayerTravelInfo& info, uint32 purposeFlag, const std::vector<int32>& entries, bool onlyPossible, float maxDistance, bool allMaps) const
 {
+    std::shared_lock<std::shared_mutex> readLock(destinationReloadMutex);
+    return GetDestinationsLocked(info, purposeFlag, entries, onlyPossible, maxDistance, allMaps);
+}
+
+DestinationList TravelMgr::GetDestinationsLocked(const PlayerTravelInfo& info, uint32 purposeFlag, const std::vector<int32>& entries, bool onlyPossible, float maxDistance, bool allMaps) const
+{
     WorldPosition center = info.getPosition();
     DestinationList retDests;
 
@@ -3010,6 +3307,8 @@ DestinationList TravelMgr::GetDestinations(const PlayerTravelInfo& info, uint32 
 
                 for (auto& dest : it->second)
                 {
+                    if (!dest)
+                        continue;
                     if (!allMaps)
                     {
                         float const dist = dest->DistanceTo(center);
@@ -3030,6 +3329,8 @@ DestinationList TravelMgr::GetDestinations(const PlayerTravelInfo& info, uint32 
             {
                 for (auto& dest : dests)
                 {
+                    if (!dest)
+                        continue;
                     if (!allMaps)
                     {
                         float const dist = dest->DistanceTo(center);
@@ -3328,94 +3629,469 @@ bool TravelMgr::IsLocationLevelValid(const WorldPosition& position, const Player
     return true;
 }
 
+namespace
+{
+    // The destination walk behind TravelMgr::GetPartitions and TravelPartitionTask.
+    struct PartitionScanHooks
+    {
+        using Destination = TravelDestination*;
+        using Point = WorldPosition*;
+
+        WorldPosition const* filterCenter = nullptr;
+        WorldPosition const* center = nullptr;
+        std::vector<uint32> const* partitions = nullptr;
+        TravelSearchJob const* job = nullptr;
+        PlayerTravelInfo const* info = nullptr;
+        unsigned seed = 0;
+        PartitionedTravelList* out = nullptr;
+
+        // TEMPORARY PARTPROBE counters (see GetPartitions).
+        mutable uint32 probeTotal = 0, probeNoPartition = 0, probeNoPoint = 0;
+        mutable uint32 probeRejectLevel = 0, probeRejectDistance = 0, probeFarthest = 0;
+        mutable uint32 lastPartition = 0;
+
+        bool KeepDestination(Destination dest) const
+        {
+            if (!dest || !job || !filterCenter || !info)
+                return false;
+            float const dist = dest->DistanceTo(*filterCenter);
+            if (dist == FLT_MAX || (job->maxDistance > 0 && dist > job->maxDistance))
+                return false;
+            if (job->onlyPossible && !dest->IsPossible(*info))
+                return false;
+            ++probeTotal;
+            return true;
+        }
+
+        uint32 ClosestPartition(Destination dest, std::vector<Point>& points) const
+        {
+            lastPartition = 0;
+            if (!dest || !center || !partitions || partitions->empty())
+                return 0;
+            std::pair<uint32, std::vector<WorldPosition*>> pointRange = dest->GetClosestPartition(*center, *partitions);
+            lastPartition = pointRange.first;
+            if (!pointRange.first)
+            {
+                ++probeNoPartition;
+                return 0;
+            }
+            points = std::move(pointRange.second);
+            return pointRange.first;
+        }
+
+        float PointDistance(Point point) const
+        {
+            if (!point || !center)
+                return FLT_MAX;
+            return point->distance(*center);
+        }
+
+        bool PointAllowed(Point point, float distance) const
+        {
+            if (!point || !point->GetMapEntry() || distance == FLT_MAX || !job || !info)
+                return false;
+            if (job->maxDistance > 0 && distance > job->maxDistance)
+            {
+                ++probeRejectDistance;
+                if (distance > probeFarthest)
+                    probeFarthest = uint32(distance);
+                return false;
+            }
+            if (info->GetLevel() <= 5 && distance > 1500.0f)
+            {
+                ++probeRejectDistance;
+                return false;
+            }
+            if (!TravelMgr::IsLocationLevelValid(*point, *info, job->purposeFlag, job->grindZoneFloor, job->excludeZoneId))
+            {
+                ++probeRejectLevel;
+                return false;
+            }
+            return true;
+        }
+
+        void Emit(Destination dest, Point point, float distance, uint32 partition) const
+        {
+            if (out)
+                (*out)[partition].emplace_back(dest, point, distance);
+        }
+
+        void DestinationFinished(Destination, bool emitted) const
+        {
+            if (!emitted && lastPartition)
+                ++probeNoPoint;
+        }
+
+        unsigned SelectionSeed() const { return seed; }
+    };
+
+    // The zone-scoped order leg walk behind TravelMgr::GetOrderZonePartitions
+    // and TravelPartitionTask: GetDestinationsLocked's filters, the same shuffle
+    // seed, then the nearest valid in-zone point per distance band.
+    struct OrderZoneScanHooks
+    {
+        using Destination = TravelDestination*;
+        using Point = WorldPosition*;
+
+        PlayerTravelInfo const* info = nullptr;
+        WorldPosition const* center = nullptr;
+        std::vector<uint32> const* partitions = nullptr;
+        TravelSearchJob const* job = nullptr;
+        std::uint32_t zoneId = 0;
+        unsigned seed = 0;
+        PartitionedTravelList* out = nullptr;
+
+        bool KeepDestination(Destination dest) const
+        {
+            if (!dest || !info || !job)
+                return false;
+            float const dist = dest->DistanceTo(info->getPosition());
+            if (dist == FLT_MAX || (job->maxDistance > 0 && dist > job->maxDistance))
+                return false;
+            return !(job->onlyPossible && !dest->IsPossible(*info));
+        }
+
+        std::vector<Point> Points(Destination dest) const
+        {
+            return dest ? dest->GetPoints() : std::vector<Point>{};
+        }
+
+        float PointDistance(Point position) const
+        {
+            return position && center ? position->distance(*center) : FLT_MAX;
+        }
+
+        bool PointWithinDistance(float distance) const
+        {
+            if (distance == FLT_MAX || !job || !info)
+                return false;
+            if (job->maxDistance > 0 && distance > job->maxDistance)
+                return false;
+            if (info->GetLevel() <= 5 && distance > 1500.0f)
+                return false;
+            return true;
+        }
+
+        std::uint32_t Band(float distance) const
+        {
+            if (!partitions || partitions->empty())
+                return 0;
+            float const sqDist = distance * distance;
+            for (uint32 partition : *partitions)
+            {
+                uint32 const sqPartition = partition * partition;
+                if (partition == partitions->back() || sqDist < float(sqPartition))
+                    return sqPartition;
+            }
+            return 0;
+        }
+
+        bool PointAllowed(Destination dest, Point position, float) const
+        {
+            if (!dest || !position || !position->GetMapEntry() || !info || !job)
+                return false;
+            std::optional<tbhost::travel::KeptAreaPosition> kept;
+            WorldPosition const* judged = position;
+            if (GatherTravelDestination::AsNode(dest))
+            {
+                uint16_t key = 0;
+                if (!tbhost::travel::KeptAreaKey(position, key))
+                    return false;
+                kept.emplace(*position, key);
+                judged = &*kept;
+            }
+            AreaTableEntry const* area = judged->GetArea();
+            uint32 const pointZoneId = AreaZoneOrSelf(area);
+            if (pointZoneId != zoneId)
+                return false;
+            return TravelMgr::IsLocationLevelValid(*judged, *info, job->purposeFlag);
+        }
+
+        void Emit(Destination dest, Point position, float distance, std::uint32_t band) const
+        {
+            if (out)
+                (*out)[band].emplace_back(dest, position, distance);
+        }
+
+        unsigned SelectionSeed() const { return seed; }
+    };
+
+    // The named zone walk behind the pvp and guild meeting requests: the
+    // Explore destinations GetDestinations returns, in order, filtered by name
+    // and distance to the bot's own snapshot, then each destination's next point
+    // around the request centre.
+    struct NamedZoneScanHooks
+    {
+        using Destination = TravelDestination*;
+        using Point = WorldPosition*;
+
+        PlayerTravelInfo const* info = nullptr;
+        WorldPosition const* center = nullptr;
+        TravelSearchJob const* job = nullptr;
+        PartitionedTravelList* out = nullptr;
+
+        bool KeepDestination(Destination dest) const
+        {
+            if (!dest || !info || !job)
+                return false;
+            float const dist = dest->DistanceTo(info->getPosition());
+            if (dist == FLT_MAX || (job->maxDistance > 0 && dist > job->maxDistance))
+                return false;
+            return strstri(dest->GetTitle().c_str(), job->name.c_str()) != nullptr;
+        }
+
+        Point NextPoint(Destination dest) const
+        {
+            if (!dest || !center)
+                return nullptr;
+            std::list<uint8> chancesToGoFar = { 10, 50, 90 }; //Closest map, grid, cell.
+            Point const point = dest->GetNextPoint(*center, chancesToGoFar);
+            return point && point->GetMapEntry() ? point : nullptr;
+        }
+
+        float PointDistance(Point point) const
+        {
+            return point && center ? point->distance(*center) : FLT_MAX;
+        }
+
+        void Emit(Destination dest, Point point, float distance) const
+        {
+            if (out && distance != FLT_MAX)
+                (*out)[0].emplace_back(dest, point, distance);
+        }
+    };
+
+    void LogEmptyPartitionProbe(PartitionedTravelList const& points, TravelSearchJob const& job,
+        PlayerTravelInfo const& info, PartitionScanHooks const& used)
+    {
+        if (points.empty() && used.probeTotal && (job.purposeFlag & (uint32)TravelDestinationPurpose::QuestTaker))
+            sLog.outBasic("PARTPROBE: level %u, %u taker destinations, none survived - %u had no partition, %u no usable point; points rejected: %u by level, %u by distance (max allowed %.0f, farthest seen %u)",
+                info.GetLevel(), used.probeTotal, used.probeNoPartition, used.probeNoPoint,
+                used.probeRejectLevel, used.probeRejectDistance, job.maxDistance, used.probeFarthest);
+    }
+}
+
+DestinationList TravelMgr::SnapshotDestinationsLocked(uint32 purposeFlag, const std::vector<int32>& entries) const
+{
+    DestinationList retDests;
+    for (auto& [purpose, entryDests] : destinationMap)
+    {
+        if (purposeFlag != (uint32)TravelDestinationPurpose::None && !((uint32)purpose & (uint32)purposeFlag))
+            continue;
+
+        if (!entries.empty())
+        {
+            for (int32 entry : entries)
+            {
+                auto it = entryDests.find(entry);
+                if (it == entryDests.end())
+                    continue;
+                for (auto& dest : it->second)
+                    if (dest)
+                        retDests.push_back(dest);
+            }
+        }
+        else
+        {
+            for (auto& [destEntry, dests] : entryDests)
+                for (auto& dest : dests)
+                    if (dest)
+                        retDests.push_back(dest);
+        }
+    }
+    return retDests;
+}
+
 PartitionedTravelList TravelMgr::GetPartitions(const WorldPosition& center, const std::vector<uint32>& distancePartitions, const PlayerTravelInfo& info, uint32 purposeFlag, const std::vector<int32>& entries, bool onlyPossible, float maxDistance, int32 grindZoneFloor, uint32 excludeZoneId) const
 {
+    std::shared_lock<std::shared_mutex> readLock(destinationReloadMutex);
     sTravelMgr.GetPartitionsLock();
 
     PartitionedTravelList pointMap;
-    DestinationList destinations = GetDestinations(info, purposeFlag, entries, onlyPossible, maxDistance);
-
-
-
-    unsigned seed = GetStableTravelSelectionSeed(info.GetIdentitySeed(), purposeFlag,
+    TravelSearchJob job{ purposeFlag, entries, onlyPossible, maxDistance, grindZoneFloor, excludeZoneId };
+    unsigned const seed = GetStableTravelSelectionSeed(info.GetIdentitySeed(), purposeFlag,
         center.GetMapId(), center.getX(), center.getY());
-    std::shuffle(destinations.begin(), destinations.end(), std::default_random_engine(seed));
-
-    // TEMPORARY counters. Quest takers are offered to a bot and nothing comes
-    // back: 79 destinations across ten bots in 42 minutes produced two journeys,
-    // and every failure ended with an empty list. Four things here can discard a
-    // destination and from outside they are indistinguishable. Remove once the
-    // answer is in.
-    uint32 probeTotal = destinations.size(), probeNoPartition = 0, probeNoPoint = 0;
-    uint32 probeRejectLevel = 0, probeRejectDistance = 0, probeFarthest = 0;
-
-    for (auto& dest : destinations)
+    PartitionScanHooks hooks{ &info.getPosition(), &center, &distancePartitions, &job, &info, seed, &pointMap };
+    TravelPartitionScan<PartitionScanHooks> scan(hooks);
+    scan.SetDestinations(SnapshotDestinationsLocked(purposeFlag, entries));
+    while (!scan.Step([] { return false; }))
     {
-        TravelPoint point(dest, sTravelMgr.nullWorldPosition, 0.0f);
-
-        std::pair<uint32, std::vector<WorldPosition*>> pointRange = dest->GetClosestPartition(center, distancePartitions);
-
-        if (!pointRange.first)
-        {
-            probeNoPartition++;
-            continue;
-        }
-
-        ASSERT(pointRange.second.size());
-        std::vector<WorldPosition*> points = pointRange.second;
-        unsigned const pointSeed = MixTravelRouteSeed(seed ^ pointRange.first);
-        std::shuffle(points.begin(), points.end(), std::default_random_engine(pointSeed));
-
-        float minDistance = FLT_MAX;
-        for (auto& position : points)
-        {
-            float distance = position->distance(center);
-
-            if (maxDistance > 0 && distance > maxDistance)
-            {
-                probeRejectDistance++;
-                if (distance > probeFarthest)
-                    probeFarthest = uint32(distance);
-                continue;
-            }
-
-            if (info.GetLevel() <= 5 && distance > 1500.0f)
-            {
-                probeRejectDistance++;
-                continue;
-            }
-
-            if (!IsLocationLevelValid(*position, info, purposeFlag, grindZoneFloor, excludeZoneId))
-            {
-                probeRejectLevel++;
-                continue;
-            }
-
-            if (distance < minDistance)
-            {
-                minDistance = distance;
-                point = TravelPoint(dest, position, distance);
-            }
-        }
-
-        if (std::get<2>(point) > 0)
-            pointMap[pointRange.first].push_back(point);
-        else
-            probeNoPoint++;
     }
 
-    if (pointMap.empty() && probeTotal && (purposeFlag & (uint32)TravelDestinationPurpose::QuestTaker))
-        sLog.outBasic("PARTPROBE: level %u, %u taker destinations, none survived - %u had no partition, %u no usable point; points rejected: %u by level, %u by distance (max allowed %.0f, farthest seen %u)",
-            info.GetLevel(), probeTotal, probeNoPartition, probeNoPoint,
-            probeRejectLevel, probeRejectDistance, maxDistance, probeFarthest);
+    LogEmptyPartitionProbe(pointMap, job, info, scan.HooksRef());
 
     sTravelMgr.GetPartitionsLock(false);
 
     return pointMap;
 }
 
+class TravelPartitionTask::Impl
+{
+public:
+    Impl(PlayerTravelInfo info, WorldPosition center, std::vector<uint32> partitions,
+        std::vector<TravelSearchJob> jobs, std::optional<TravelSearchJob> fallback)
+        : info_(std::move(info)), center_(std::move(center)), partitions_(std::move(partitions)),
+        jobs_(std::move(jobs)), fallback_(std::move(fallback))
+    {
+    }
+
+    template <class MakeDestinations>
+    TravelPartitionTask::Status Step(std::chrono::steady_clock::time_point visitStart, uint64_t budgetUs,
+        MakeDestinations&& makeDestinations)
+    {
+        auto overBudget = [&] { return TravelPickOverBudget(visitStart, budgetUs); };
+        auto finishJob = [&]()
+        {
+            if (scan_)
+                LogEmptyPartitionProbe(jobResult_, *activeJob_, info_, scan_->HooksRef());
+            if (activeJob_->filter)
+                activeJob_->filter(jobResult_);
+            for (auto& [partition, points] : jobResult_)
+                result_[partition].insert(result_[partition].end(), points.begin(), points.end());
+            jobResult_.clear();
+            scan_.reset();
+            orderScan_.reset();
+            namedScan_.reset();
+            if (!activeFallback_ && jobIndex_ < jobs_.size())
+                ++jobIndex_;
+            activeJob_ = nullptr;
+            activeFallback_ = false;
+        };
+
+        while (true)
+        {
+            if (!activeJob_)
+            {
+                TravelSearchJob const* job = nullptr;
+                while (jobIndex_ < jobs_.size())
+                {
+                    if (jobs_[jobIndex_].skipIfNotEmpty && !result_.empty())
+                    {
+                        ++jobIndex_;
+                        continue;
+                    }
+                    job = &jobs_[jobIndex_];
+                    break;
+                }
+                bool fallback = false;
+                if (!job)
+                {
+                    if (fallback_ && !fallbackStarted_ && !fallbackDone_ && result_.empty())
+                    {
+                        fallbackStarted_ = true;
+                        fallbackDone_ = true;
+                        job = &*fallback_;
+                        fallback = true;
+                    }
+                    else
+                        return TravelPartitionTask::Status::Done;
+                }
+
+                activeJob_ = job;
+                activeFallback_ = fallback;
+                jobResult_.clear();
+
+                if (job->kind == TravelSearchJob::Kind::Partition)
+                {
+                    unsigned const seed = GetStableTravelSelectionSeed(info_.GetIdentitySeed(), job->purposeFlag,
+                        center_.GetMapId(), center_.getX(), center_.getY());
+                    PartitionScanHooks hooks{ &info_.getPosition(), &center_, &partitions_, job, &info_, seed, &jobResult_ };
+                    scan_.emplace(hooks);
+                    scan_->SetDestinations(makeDestinations(job->purposeFlag, job->entries));
+                }
+                else if (job->kind == TravelSearchJob::Kind::OrderZone)
+                {
+                    if (job->zoneId == 0 || partitions_.empty() || job->entries.empty())
+                    {
+                        finishJob();
+                        continue;
+                    }
+                    unsigned const seed = GetStableTravelSelectionSeed(info_.GetIdentitySeed(), job->purposeFlag,
+                        center_.GetMapId(), center_.getX(), center_.getY());
+                    OrderZoneScanHooks hooks{ &info_, &center_, &partitions_, job, job->zoneId, seed, &jobResult_ };
+                    orderScan_.emplace(hooks);
+                    orderScan_->SetDestinations(makeDestinations(job->purposeFlag, job->entries));
+                }
+                else
+                {
+                    NamedZoneScanHooks hooks{ &info_, &center_, job, &jobResult_ };
+                    namedScan_.emplace(hooks);
+                    namedScan_->SetDestinations(makeDestinations(job->purposeFlag, job->entries));
+                }
+            }
+
+            bool done;
+            if (scan_)
+                done = scan_->Step(overBudget);
+            else if (orderScan_)
+                done = orderScan_->Step(overBudget);
+            else
+                done = namedScan_->Step(overBudget);
+            if (!done)
+                return TravelPartitionTask::Status::Pending;
+            finishJob();
+        }
+    }
+
+    PartitionedTravelList TakeResult() { return std::move(result_); }
+    std::uint32_t RequestMapId() const { return info_.getPosition().GetMapId(); }
+
+private:
+    PlayerTravelInfo info_;
+    WorldPosition center_;
+    std::vector<uint32> partitions_;
+    std::vector<TravelSearchJob> jobs_;
+    std::optional<TravelSearchJob> fallback_;
+    PartitionedTravelList result_;
+    PartitionedTravelList jobResult_;
+    size_t jobIndex_ = 0;
+    bool fallbackStarted_ = false;
+    bool fallbackDone_ = false;
+    TravelSearchJob const* activeJob_ = nullptr;
+    bool activeFallback_ = false;
+    std::optional<TravelPartitionScan<PartitionScanHooks>> scan_;
+    std::optional<TravelOrderZoneScan<OrderZoneScanHooks>> orderScan_;
+    std::optional<TravelNamedDestinationScan<NamedZoneScanHooks>> namedScan_;
+};
+
+TravelPartitionTask::TravelPartitionTask(PlayerTravelInfo info, WorldPosition center,
+    std::vector<std::uint32_t> distancePartitions, std::vector<TravelSearchJob> jobs,
+    std::uint64_t generation, std::optional<TravelSearchJob> fallbackJob)
+    : impl_(std::make_unique<Impl>(std::move(info), std::move(center), std::move(distancePartitions),
+        std::move(jobs), std::move(fallbackJob))), generation_(generation)
+{
+}
+
+TravelPartitionTask::~TravelPartitionTask() = default;
+
+TravelPartitionTask::Status TravelPartitionTask::Step(std::chrono::steady_clock::time_point visitStart, std::uint64_t budgetUs)
+{
+    if (generation_ != TravelDestinationGeneration())
+        return Status::Stale;
+    std::shared_lock<std::shared_mutex> readLock(sTravelMgr.destinationReloadMutex);
+    if (generation_ != TravelDestinationGeneration())
+        return Status::Stale;
+    return impl_->Step(visitStart, budgetUs, [](uint32 purposeFlag, std::vector<int32> const& entries)
+        {
+            return sTravelMgr.SnapshotDestinationsLocked(purposeFlag, entries);
+        });
+}
+
+PartitionedTravelList TravelPartitionTask::TakeResult()
+{
+    if (generation_ != TravelDestinationGeneration())
+        return {};
+    return impl_->TakeResult();
+}
+
+std::uint32_t TravelPartitionTask::RequestMapId() const
+{
+    return impl_->RequestMapId();
+}
+
 PartitionedTravelList TravelMgr::GetOrderZonePartitions(const WorldPosition& center, const std::vector<uint32>& distancePartitions, const PlayerTravelInfo& info, uint32 purposeFlag, const std::vector<int32>& entries, uint32 zoneId, bool onlyPossible, float maxDistance) const
 {
+    std::shared_lock<std::shared_mutex> readLock(destinationReloadMutex);
     sTravelMgr.GetPartitionsLock();
 
     PartitionedTravelList pointMap;
@@ -3424,72 +4100,21 @@ PartitionedTravelList TravelMgr::GetOrderZonePartitions(const WorldPosition& cen
         sTravelMgr.GetPartitionsLock(false);
         return pointMap;
     }
-    DestinationList destinations = GetDestinations(info, purposeFlag, entries, onlyPossible, maxDistance);
 
-    unsigned seed = GetStableTravelSelectionSeed(info.GetIdentitySeed(), purposeFlag,
+    TravelSearchJob job;
+    job.purposeFlag = purposeFlag;
+    job.entries = entries;
+    job.onlyPossible = onlyPossible;
+    job.maxDistance = maxDistance;
+    job.kind = TravelSearchJob::Kind::OrderZone;
+    job.zoneId = zoneId;
+    unsigned const seed = GetStableTravelSelectionSeed(info.GetIdentitySeed(), purposeFlag,
         center.GetMapId(), center.getX(), center.getY());
-    std::shuffle(destinations.begin(), destinations.end(), std::default_random_engine(seed));
-
-    for (auto& dest : destinations)
+    OrderZoneScanHooks hooks{ &info, &center, &distancePartitions, &job, zoneId, seed, &pointMap };
+    TravelOrderZoneScan<OrderZoneScanHooks> scan(hooks);
+    scan.SetDestinations(SnapshotDestinationsLocked(purposeFlag, entries));
+    while (!scan.Step([] { return false; }))
     {
-        std::vector<WorldPosition*> points = dest->GetPoints();
-        unsigned const pointSeed = MixTravelRouteSeed(seed ^ uint32(points.size() + 1));
-        std::shuffle(points.begin(), points.end(), std::default_random_engine(pointSeed));
-
-        // Nearest valid in-zone point per distance band: the band walk (not
-        // just the closest band) is what keeps a planned zone servable when
-        // another zone's spawns of the same entry sit nearer the bot. Cheap
-        // tests first: distance and band are plain math, while the area and
-        // level checks can load terrain, so they only run for a point that
-        // would beat its band's best.
-        std::map<uint32, TravelPoint> bestByBand;
-        for (auto& position : points)
-        {
-            if (!position)
-                continue;
-            float distance = position->distance(center);
-            if (maxDistance > 0 && distance > maxDistance)
-                continue;
-            if (info.GetLevel() <= 5 && distance > 1500.0f)
-                continue;
-            float sqDist = distance * distance;
-            uint32 band = 0;
-            for (uint32 partition : distancePartitions)
-            {
-                uint32 sqPartition = partition * partition;
-                if (partition == distancePartitions.back() || sqDist < float(sqPartition))
-                {
-                    band = sqPartition;
-                    break;
-                }
-            }
-            auto found = bestByBand.find(band);
-            if (found != bestByBand.end() && distance >= std::get<2>(found->second))
-                continue;
-            // A herb or ore spawn (#302) is judged through its kept area key, never the raw terrain (review of
-            // 776de27c3, high): this search runs on a worker thread with AsyncTravelPartitions, and the core frees
-            // unreferenced terrain grids on the world thread. A spawn without a kept key is left out here; the
-            // bot-thread fill (TbSpawnAreaKeys.h KeepAreaKey) keeps it, and a later search sees it.
-            std::optional<tbhost::travel::KeptAreaPosition> kept;
-            WorldPosition const* judged = position;
-            if (GatherTravelDestination::AsNode(dest))
-            {
-                uint16_t key = 0;
-                if (!tbhost::travel::KeptAreaKey(position, key))
-                    continue;
-                kept.emplace(*position, key);
-                judged = &*kept;
-            }
-            AreaTableEntry const* area = judged->GetArea();
-            uint32 pointZoneId = AreaZoneOrSelf(area);
-            if (pointZoneId != zoneId)
-                continue;
-            if (!IsLocationLevelValid(*judged, info, purposeFlag))
-                continue;
-            bestByBand[band] = TravelPoint(dest, position, distance);
-        }
-        for (auto& [band, point] : bestByBand)
-            pointMap[band].push_back(point);
     }
 
     sTravelMgr.GetPartitionsLock(false);
@@ -3598,6 +4223,7 @@ void TravelMgr::SetNullTravelTarget(TravelTarget* target) const
 {
     if (target)
     {
+        target->SetTbPinned(false);
         target->SetTarget(nullTravelDestination, nullWorldPosition);
         target->SetStatus(TravelStatus::TRAVEL_STATUS_NONE);
     }

@@ -238,10 +238,11 @@ namespace ai
 
     // A runner let go at a ledge stays let go while the mark holds and it is
     // still more than kRunnerLedgeDropYd below the bot, running or not; once
-    // it is back up on the bot's floor (it came back), it is a target again.
-    inline bool RunnerStaysLetGo(bool marked, unsigned nowMs, unsigned untilMs, float dropYd)
+    // it is back up on the bot's floor (it came back), it is a target again; so is one that stands and fights the party (a
+    // caster or an archer shooting up from below).
+    inline bool RunnerStaysLetGo(bool marked, unsigned nowMs, unsigned untilMs, float dropYd, bool standsOnParty = false)
     {
-        return marked && nowMs < untilMs && dropYd > kRunnerLedgeDropYd;
+        return !standsOnParty && marked && nowMs < untilMs && dropYd > kRunnerLedgeDropYd;
     }
 
     // How far this bot may go after a runner (0 = not at all).

@@ -17,28 +17,29 @@
 //   2. a key of this file's enums (TbW2U32Key, TbW2BoolKey, TbW2FloatKey) for a setting ForeverCore does not have: the helper returns
 //      the Turtle default (the second argument of setConfig in the Turtle World.cpp, cited per key) and logs it once. Never a value
 //      of our own. "Rate.Talent" is the one exception that has a ForeverCore spelling as a config-file key and not as a World
-//      member: TraitMgr.cpp:95-105 reads it with sConfigMgr->GetFloatDefault, same meaning (talent points per level times it).
+//      member: TraitMgr.cpp:95-105 reads it from the config, same meaning (talent points per level times it).
 // The per-key table (Turtle key and default, ForeverCore enumerator, its default, file:line) is in WIDE-PASS-R2-NOTES.md.
 // =====================================================================================================================
 #include <atomic>
+#include "host/TbLiveKeys.h"
 
 // Settings ForeverCore has no member for. The enumerator is the Turtle name; the helper below returns the Turtle default.
 enum TbW2U32Key : uint32
 {
-    CONFIG_UINT32_AUCTION_DEPOSIT_MIN,              // Turtle World.cpp:1007 "Auction.Deposit.Min", default 0 (a floor on the deposit, in copper)
-    CONFIG_UINT32_ACCOUNT_CONCURRENT_AUCTION_LIMIT, // Turtle World.cpp:1008 "Auction.AccountConcurrentLimit", default 0 (0 = no limit)
-    CONFIG_UINT32_AV_MIN_PLAYERS_IN_QUEUE,          // Turtle World.cpp:1236 "Alterac.MinPlayersInQueue", default 0
+    CONFIG_UINT32_AUCTION_DEPOSIT_MIN,              // Turtle World.cpp:1038 "Auction.Deposit.Min", default 0 (a floor on the deposit, in copper)
+    CONFIG_UINT32_ACCOUNT_CONCURRENT_AUCTION_LIMIT, // Turtle World.cpp:1039 "Auction.AccountConcurrentLimit", default 0 (0 = no limit)
+    CONFIG_UINT32_AV_MIN_PLAYERS_IN_QUEUE,          // Turtle World.cpp:1270 "Alterac.MinPlayersInQueue", default 0
     TBW2_U32_KEYS
 };
 enum TbW2BoolKey : uint32
 {
-    CONFIG_BOOL_ALLOW_TWO_SIDE_ACCOUNTS,            // Turtle World.cpp:1072 "AllowTwoSide.Accounts", default false
+    CONFIG_BOOL_ALLOW_TWO_SIDE_ACCOUNTS,            // Turtle World.cpp:1106 "AllowTwoSide.Accounts", default false
     TBW2_BOOL_KEYS
 };
 enum TbW2FloatKey : uint32
 {
-    CONFIG_FLOAT_RATE_XP_KILL_ELITE,                // Turtle World.cpp:978 "Rate.XP.Kill.Elite", default 1.0 (ForeverCore has one kill rate, Rate.XP.Kill)
-    CONFIG_FLOAT_RATE_TALENT,                       // Turtle World.cpp:1015 "Rate.Talent", default 1.0; ForeverCore: the config key, TraitMgr.cpp:105
+    CONFIG_FLOAT_RATE_XP_KILL_ELITE,                // Turtle World.cpp:1009 "Rate.XP.Kill.Elite", default 1.0 (ForeverCore has one kill rate, Rate.XP.Kill)
+    CONFIG_FLOAT_RATE_TALENT,                       // Turtle World.cpp:1046 "Rate.Talent", default 1.0; ForeverCore: the config key, TraitMgr.cpp:105
     TBW2_FLOAT_KEYS
 };
 
@@ -76,7 +77,7 @@ inline uint32 WorldU32ConfigW2(TbW2U32Key key)
 }
 
 // The Turtle int32 store. ForeverCore keeps every integer setting as uint32; Quests.LowLevelHideDiff is the one int32 key read
-// (default 4, World.cpp:849), so the value is read back as signed, as the Turtle getter returns it.
+// (default 4, World.cpp:892), so the value is read back as signed, as the Turtle getter returns it.
 inline int32 WorldI32ConfigW2(WorldIntConfigs key) { return int32(sWorld->getIntConfig(key)); }
 
 inline bool WorldBoolConfigW2(WorldBoolConfigs key) { return sWorld->getBoolConfig(key); }
@@ -95,7 +96,7 @@ inline float WorldFloatConfigW2(TbW2FloatKey key)
     switch (key)
     {
         case CONFIG_FLOAT_RATE_TALENT:
-            return sConfigMgr->GetFloatDefault("Rate.Talent", 1.0f);   // TraitMgr.cpp:105, default 1 (worldserver.conf.dist:2758)
+            return tbhost::livekeys::Get().rateTalent;   // TraitMgr.cpp:105, default 1 (worldserver.conf.dist:2758)
         default:
             break;
     }
@@ -107,7 +108,7 @@ inline float WorldFloatConfigW2(TbW2FloatKey key)
 
 // =====================================================================================================================
 // Family 3: a group's id as an in-memory identity. T `Group::GetId()` is the groups-table id (persisted, reused across restarts);
-// F has no such member. F's group guid (Group.h:312 GetGUID(), HighGuid::Party, set in Group.cpp:150 and :224 from
+// F has no such member. F's group guid (Group.h:314 GetGUID(), HighGuid::Party, set in Group.cpp:154 and :225 from
 // GroupMgr::GenerateGroupId, GroupMgr.cpp:91-98: starts at 1, counts up, never reused in a process, not stored) is the same kind of
 // number for the lifetime of the session: one per live group, unique, non-zero. Offered ONLY to sites that compare it, keep it in a
 // struct or use it as a map key and never write it to a database, a text, a log or a packet; the dashboard JSON and the telemetry
@@ -118,7 +119,7 @@ inline uint32 GroupIdW2(Group const* group) { return uint32(group->GetGUID().Get
 
 // =====================================================================================================================
 // Family 4: one component of a spawn record's position. T: CreatureData and GameObjectData hold `WorldLocation position`
-// (Creature.h:286) and the sites read one field of it. F: the record is a SpawnData (Maps/SpawnData.h:132-149): the map is
+// (Creature.h:290) and the sites read one field of it. F: the record is a SpawnData (Maps/SpawnData.h:132-149): the map is
 // SpawnMetadata::mapId (:121), the point `Position spawnPoint` (:136) read through GetPositionX/Y/Z and GetOrientation. These
 // answer the sites that read one number of the record. The map id is the fifth component the same sites read
 // (`position.mapId`).

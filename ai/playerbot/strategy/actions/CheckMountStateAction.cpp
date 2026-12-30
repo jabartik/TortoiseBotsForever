@@ -1,23 +1,72 @@
 
 #include "playerbot/MountDismountPolicy.h"
+#include "playerbot/policy/travel/MountFollowPolicy.h"
 #include "playerbot/policy/travel/MountShopPolicy.h"
 #include "playerbot/policy/travel/MountBreakEvenPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/playerbot.h"
 #include "host/TbSpellHelpers.h"
 #include "CheckMountStateAction.h"
+#include "FollowActions.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/MountValues.h"
 #include "Battleground.h"
+#include "Timer.h"
 #include "playerbot/TravelMgr.h"
 
 using namespace ai;
+
+namespace
+{
+// A living member on the bot's map, near enough to serve (MountFollowPolicy.h).
+bool CountsForTravelForm(Player* bot, Player* member, bool inTravelForm)
+{
+    return member && member->IsAlive() && member->IsInWorld() &&
+        member->GetMapId() == bot->GetMapId() && member->GetInstanceId() == bot->GetInstanceId() &&
+        ai::TravelFormGroupMemberCounts(bot->GetDistance(member), sPlayerbotAIConfig.sightDistance, inTravelForm);
+}
+
+// Somebody of the group is below the heal line and this bot can heal: a restoration shaman
+// leaves Ghost Wolf (the core refuses spells in a shapeshift form instead of stripping it).
+bool GroupMemberNeedsHeal(Player* bot, bool inTravelForm)
+{
+    if (!bot || !bot->GetGroup() || !PlayerbotAI::IsHeal(bot))
+        return false;
+    if (bot->GetClass() != CLASS_SHAMAN && bot->GetClass() != CLASS_DRUID)
+        return false;
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+    {
+        if (!CountsForTravelForm(bot, member, inTravelForm))
+            continue;
+        if (member->GetHealthPct() < sPlayerbotAIConfig.almostFullHealth)
+            return true;
+    }
+    return false;
+}
+
+bool GroupInFight(Player* bot, bool inTravelForm)
+{
+    if (!bot || !bot->GetGroup())
+        return false;
+    if (bot->GetClass() != CLASS_SHAMAN && bot->GetClass() != CLASS_DRUID)
+        return false;
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+    {
+        if (!CountsForTravelForm(bot, member, inTravelForm))
+            continue;
+        if (member->IsInCombat() || !member->getAttackers().empty())
+            return true;
+    }
+    return false;
+}
+}
 
 uint64 extractGuid(WorldPacket& packet);
 
 bool CheckMountStateAction::Execute(Event& event)
 {
+    SetDuration(sPlayerbotAIConfig.reactDelay);
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
     bool const acted = Decide(requester);
     safeMountRoll = -1;
@@ -32,6 +81,8 @@ bool CheckMountStateAction::DebugMount() const
 bool CheckMountStateAction::Decide(Player* requester)
 {
     Player* groupMaster = ai->GetGroupMaster();
+    Unit* masterUnit = AI_VALUE(Unit*, "master target");
+    Unit* leader = masterUnit ? masterUnit : groupMaster;
 
     if (bot->IsMounted() && (bot->GetTransport() || bot->IsInFlight() || bot->IsBeingTeleported()))
     {
@@ -41,13 +92,16 @@ bool CheckMountStateAction::Decide(Player* requester)
         return UnMount();
     }
 
+    if (ai::RunFollowRequiresFoot(ai, bot))
+        return UnMount();
+
     bool hasAttackers = AI_VALUE(bool, "has attackers");
     bool hasEnemy = AI_VALUE(bool, "has enemy player targets") || AI_VALUE(Unit*, "dps target");
 
     bool farFromMaster = false;
 
-    if(groupMaster)
-        farFromMaster = bot->GetMapId() != groupMaster->GetMapId() || bot->GetDistance(groupMaster) > sPlayerbotAIConfig.sightDistance;
+    if (leader && leader != bot)
+        farFromMaster = bot->GetMapId() != leader->GetMapId() || bot->GetDistance(leader) > sPlayerbotAIConfig.sightDistance;
 
     bool canAttackTarget = false;
     bool shouldChaseTarget = false;
@@ -66,8 +120,12 @@ bool CheckMountStateAction::Decide(Player* requester)
         farFromTarget = sServerFacade.IsDistanceGreaterThan(distToTarget, 40.0f);
     }
 
-    bool IsMounted = AI_VALUE2(uint32, "current mount speed", "self target");
-    bool IsLeaderMounted = groupMaster && AI_VALUE2(uint32, "current mount speed", "master target");
+    uint32 const selfMountSpeed = AI_VALUE2(uint32, "current mount speed", "self target");
+    bool IsMounted = bot->IsMounted() || selfMountSpeed > 0;
+    bool const travelForm = selfMountSpeed > 0 && !bot->IsMounted() && bot->GetShapeshiftForm() != FORM_NONE;
+    bool const leaderIsMasterTarget = (leader == masterUnit);
+    bool IsLeaderMounted = leader && leader != bot &&
+        (leader->IsMounted() || (leaderIsMasterTarget && AI_VALUE2(uint32, "current mount speed", "master target") > 0));
 
     //Mount up in battle grounds
     if (bot->InBattleground())
@@ -114,200 +172,105 @@ bool CheckMountStateAction::Decide(Player* requester)
     {
         if (DebugMount() && IsMounted)
             ai->TellPlayerNoFacing(requester, "Unmount. Able to attack target.");
-        return UnMount();
+        return IsMounted ? UnMount() : false;
     }
 
     //No more logic needed in bg.
     if (bot->InBattleground())
         return false;
 
-    //Chase to current target.
-    if (!canAttackTarget && (farFromTarget || shouldChaseTarget))
-    {
-        if (DebugMount() && !IsMounted)
-            ai->TellPlayerNoFacing(requester, "Mount. Unable to attack target and target is far or chaseable.");
+    MountFollowFacts facts;
+    facts.botMounted = IsMounted;
+    facts.botTravelForm = travelForm;
+    facts.botCastingNonMelee = bot->IsNonMeleeSpellCast(false, true, true);
+    facts.indoorsOrRestricted = !bot->IsOutdoors() || (bot->IsMountRestrictedHere(false) && bot->GetMapId() != 531);
+    facts.canAttackTarget = canAttackTarget;
+    facts.farOrChaseTarget = !canAttackTarget && (farFromTarget || shouldChaseTarget);
+    facts.hasFollowOrWander = ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) ||
+        ai->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT);
+    facts.hasLeader = leader && leader != bot;
+    facts.leaderMounted = IsLeaderMounted;
+    facts.farFromLeader = farFromMaster;
+    facts.botInCombat = bot->IsInCombat();
+    facts.hasAttackers = hasAttackers;
+    facts.groupFights = GroupInFight(bot, travelForm);
+    facts.groupNeedsHeal = GroupMemberNeedsHeal(bot, travelForm);
+    facts.hasEnemy = hasEnemy;
+    facts.inCombatState = ai->IsStateActive(BotState::BOT_STATE_COMBAT);
+    groupFightsForTravelForm = facts.groupFights;
+    groupNeedsHealForTravelForm = facts.groupNeedsHeal;
 
-        return Mount(requester);
-    }
-
-    //Following master and close to master that is unmounted.
-    if ((ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) ||
-        ai->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT)) &&
-        groupMaster && groupMaster != bot &&
-        !farFromMaster && !IsLeaderMounted)
-    {
-        if (DebugMount() && IsMounted)
-            ai->TellPlayerNoFacing(requester, "Unmount. Near umounted group master.");
-
-        return UnMount();
-    }
-
-    //Near guard position
     if (ai->HasStrategy("guard", ai->GetState()))
     {
         PositionMap& posMap = AI_VALUE(PositionMap&, "position");
         PositionEntry guardPosition = posMap["guard"];
-
         float distance = AI_VALUE2(float, "distance", "position_guard");
-
-        if (guardPosition.isSet() && distance < ai->GetRange("follow"))
-        {
-            if (DebugMount() && IsMounted)
-                ai->TellPlayerNoFacing(requester, "Unmount. Near umounted guard position.");
-
-            return UnMount();
-        }
+        facts.nearGuard = guardPosition.isSet() && distance < ai->GetRange("follow");
+        facts.farGuard = guardPosition.isSet() && distance > 40.0f;
     }
 
-    //Near stay position
     if (ai->HasStrategy("stay", ai->GetState()))
     {
         PositionMap& posMap = AI_VALUE(PositionMap&, "position");
         PositionEntry stayPosition = posMap["stay"];
-
         float distance = AI_VALUE2(float, "distance", "position_stay");
-
-        if (stayPosition.isSet() && distance < ai->GetRange("follow"))
-        {
-            if (DebugMount() && IsMounted)
-                ai->TellPlayerNoFacing(requester, "Unmount. Near stay location.");
-
-            return UnMount();
-        }
+        facts.nearStay = stayPosition.isSet() && distance < ai->GetRange("follow");
+        facts.farStay = stayPosition.isSet() && distance > 40.0f;
     }
 
-    // At a herb/ore node: the gather cast needs the bot on foot, and a gather trip
-    // can stop a few yards short of the node while its status still reads
-    // TRAVEL, so the "working" rule below never dismounted it (live 2026-10-09:
-    // bots mounted 3-14 yd from their node until the 5-min move-stuck reset).
-    // No mount rule below may fire here either: "rpg target far away" re-mounted
-    // a bot standing at its node every tick (issue #1097).
+    bool const followDecided = facts.hasFollowOrWander && facts.hasLeader &&
+        ((!facts.farFromLeader && !facts.leaderMounted) ||
+         (facts.leaderMounted && !facts.hasAttackers) ||
+         (facts.farFromLeader && !facts.botInCombat));
+
+    if (!facts.indoorsOrRestricted && !facts.farOrChaseTarget && !facts.nearGuard && !facts.nearStay && !followDecided)
     {
         TravelTarget* gatherTarget = AI_VALUE(TravelTarget*, "travel target");
-        if (gatherTarget && dynamic_cast<GatherTravelDestination*>(gatherTarget->GetDestination()) &&
-            AI_VALUE2(float, "distance", "travel target") < 20.0f)
-            return IsMounted ? UnMount() : false;
+        facts.nearGatherTarget = gatherTarget &&
+            dynamic_cast<GatherTravelDestination*>(gatherTarget->GetDestination()) &&
+            AI_VALUE2(float, "distance", "travel target") < 20.0f;
+        facts.travelWorking = !facts.nearGatherTarget && AI_VALUE(bool, "travel target working");
+        facts.nearRpgTarget = !facts.nearGatherTarget && !facts.travelWorking &&
+            AI_VALUE(GuidPosition, "rpg target") &&
+            sServerFacade.IsDistanceLessThan(AI_VALUE2(float, "distance", "rpg target"), sPlayerbotAIConfig.farDistance);
+
+        if (!facts.nearGatherTarget && !facts.travelWorking && !facts.nearRpgTarget &&
+            !facts.inCombatState && !facts.hasEnemy)
+        {
+            facts.travelTravelingCanMount = AI_VALUE(bool, "travel target traveling") &&
+                AI_VALUE(bool, "can move around") &&
+                AI_VALUE2(float, "distance", "travel target") > MountBreakEvenDistance() &&
+                (bot->IsMounted() || sServerFacade.isMoving(bot));
+
+            if (!facts.travelTravelingCanMount && !facts.hasAttackers)
+            {
+                facts.farRpgTarget = AI_VALUE(GuidPosition, "rpg target") &&
+                    sServerFacade.IsDistanceGreaterThan(AI_VALUE2(float, "distance", "rpg target"),
+                        std::max(sPlayerbotAIConfig.sightDistance, MountBreakEvenDistance()));
+
+                if (!facts.farRpgTarget)
+                    facts.safePlacePreMount = ai->HasRealPlayerMaster() &&
+                        !ai->HasStrategy("guard", ai->GetState()) &&
+                        !ai->HasStrategy("stay", ai->GetState()) &&
+                        !AI_VALUE(std::list<ObjectGuid>, "possible rpg targets").empty() &&
+                        SafeMountRoll();
+            }
+        }
     }
 
-    //Doing stuff nearby.
-    if (AI_VALUE(bool, "travel target working"))
+    MountActionVerdict const verdict = ai::DecideMountState(facts);
+    if (verdict == MountActionVerdict::Dismount)
     {
         if (DebugMount() && IsMounted)
-            ai->TellPlayerNoFacing(requester, "Unmount. Near travel target.");
-
+            ai->TellPlayerNoFacing(requester, "Unmount.");
         return UnMount();
     }
-
-    //Rping nearby.
-    if (AI_VALUE(GuidPosition, "rpg target") && sServerFacade.IsDistanceLessThan(AI_VALUE2(float, "distance", "rpg target"), sPlayerbotAIConfig.farDistance))
+    if (verdict == MountActionVerdict::Mount)
     {
-        if (DebugMount() && IsMounted)
-            ai->TellPlayerNoFacing(requester, "Unmount. Near rpg target.");
-
-        return UnMount();
-    }
-
-    if ((ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) ||
-        ai->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT)) &&
-        groupMaster && groupMaster != bot)
-    {
-        //Mounting with master.
-        if (IsLeaderMounted && !hasAttackers)
-        {
-            if (DebugMount() && !IsMounted)
-                ai->TellPlayerNoFacing(requester, "Mount. Group master mounted and no attackers.");
-
-            return Mount(requester);
-        }
-
-        //Mounting to move to master.
-        if (farFromMaster && !bot->IsInCombat())
-        {
-            if (DebugMount() && !IsMounted)
-                ai->TellPlayerNoFacing(requester, "Mount. Far from group master and not in combat.");
-
-            return Mount(requester);
-        }
-    }
-
-    if (!ai->IsStateActive(BotState::BOT_STATE_COMBAT) && !hasEnemy)
-    {
-        //Mounting to travel: only when the remaining trip is long enough
-        // for the cast to pay off (see MountBreakEvenDistance), and only while
-        // the bot is already walking to the target (or already mounted). A 3 s
-        // mount cast consumes the whole tick - it always beats "move to travel
-        // target" on relevance ties - so a standing bot whose cast never sticks
-        // re-casts instead of walking: 63 same-spot repeat groups live
-        // (Oct 2026, e.g. a shaman casting every ~31 s for 14 min with zero
-        // displacement). Walking first means a failed cast degrades to run-speed
-        // travel instead of a standstill, and a wedged walk counts toward the
-        // travel move-failure drop instead of being starved by re-casts.
-        if (AI_VALUE(bool, "travel target traveling") && AI_VALUE(bool, "can move around") &&
-            AI_VALUE2(float, "distance", "travel target") > MountBreakEvenDistance() &&
-            (bot->IsMounted() || sServerFacade.isMoving(bot)))
-        {
-            if (DebugMount() && !IsMounted)
-                ai->TellPlayerNoFacing(requester, "Mount. Traveling some place.");
-
-            return Mount(requester, true);
-        }
-        else if (!hasAttackers)
-        {
-            //Mounting to move to rpg target.
-            if (AI_VALUE(GuidPosition, "rpg target") && sServerFacade.IsDistanceGreaterThan(AI_VALUE2(float, "distance", "rpg target"), std::max(sPlayerbotAIConfig.sightDistance, MountBreakEvenDistance())))
-            {
-                if (DebugMount() && !IsMounted)
-                    ai->TellPlayerNoFacing(requester, "Mount. Rpg target far away.");
-
-                return Mount(requester, true);
-            }
-
-            //Mounting in safe place: only for bots with a real-player master
-            // (pre-mounted so they can follow when the party moves). Random
-            // masterless bots never coin-flip a mount here: a 3 s cast for a
-            // speculative hop is pure loss.
-            if (ai->HasRealPlayerMaster() && !ai->HasStrategy("guard", ai->GetState()) && !ai->HasStrategy("stay", ai->GetState()) && !AI_VALUE(std::list<ObjectGuid>, "possible rpg targets").empty() && SafeMountRoll())
-            {
-                if (DebugMount() && !IsMounted)
-                    ai->TellPlayerNoFacing(requester, "Mount. Near rpg targets.");
-
-                return Mount(requester, true);
-            }
-        }
-
-        //Far from guard position
-        if (ai->HasStrategy("guard", ai->GetState()))
-        {
-            PositionMap& posMap = AI_VALUE(PositionMap&, "position");
-            PositionEntry guardPosition = posMap["guard"];
-
-            float distance = AI_VALUE2(float, "distance", "position_guard");
-
-            if (guardPosition.isSet() && distance > 40.0f)
-            {
-                if (DebugMount() && !IsMounted)
-                    ai->TellPlayerNoFacing(requester, "Mount. Move to guard.");
-
-                return Mount(requester);
-            }
-        }
-
-        //Far from stay position
-        if (ai->HasStrategy("stay", ai->GetState()))
-        {
-            PositionMap& posMap = AI_VALUE(PositionMap&, "position");
-            PositionEntry guardPosition = posMap["stay"];
-
-            float distance = AI_VALUE2(float, "distance", "position_stay");
-
-            if (guardPosition.isSet() && distance > 40.0f)
-            {
-                if (DebugMount() && !IsMounted)
-                    ai->TellPlayerNoFacing(requester, "Mount. Move to stay.");
-
-                return Mount(requester);
-            }
-        }
+        bool const limitSpeedToGroup = facts.travelTravelingCanMount || facts.farRpgTarget || facts.safePlacePreMount;
+        if (DebugMount() && !IsMounted)
+            ai->TellPlayerNoFacing(requester, "Mount.");
+        return Mount(requester, limitSpeedToGroup);
     }
 
     return false;
@@ -321,8 +284,9 @@ bool CheckMountStateAction::isUseful()
     if (!bot->IsInWorld())
         return false;
 
-    bool isOutdoor = (bot)->IsOutdoors();
-    if (!isOutdoor)
+    bool const mountedNow = bot->IsMounted() || AI_VALUE2(uint32, "current mount speed", "self target") > 0;
+    bool const isOutdoor = bot->IsOutdoors();
+    if (!isOutdoor && !mountedNow)
         return false;
 
     if (bot->IsInFlight())
@@ -335,18 +299,18 @@ bool CheckMountStateAction::isUseful()
         return false;
 
 
-    if (!ai->HasStrategy("mount", BotState::BOT_STATE_NON_COMBAT) && !bot->IsMounted())
+    if (!ai->HasStrategy("mount", BotState::BOT_STATE_NON_COMBAT) && !mountedNow)
         return false;
 
-    if (!bot->IsMounted() && bot->IsInWater())
+    if (!mountedNow && bot->IsInWater())
         return false;
 
     // Do not use with BG Flags, except forms like "Travel Form" and "Ghost Wolf"
     if (bot->HasAura(23333) || bot->HasAura(23335))
-{
-    if (!bot->HasSpell(783) && !bot->HasSpell(2645))
-        return false;
-}
+    {
+        if (!bot->HasSpell(783) && !bot->HasSpell(2645))
+            return false;
+    }
 
 
     // Only mount if BG starts in less than 30 sec
@@ -357,10 +321,10 @@ bool CheckMountStateAction::isUseful()
             return false;
     }
 
-    if (!!(bot)->IsMountRestrictedHere(false) && bot->GetMapId() != 531)
+    if (!!(bot)->IsMountRestrictedHere(false) && bot->GetMapId() != 531 && !mountedNow)
         return false;
 
-    if (AI_VALUE(std::vector<MountValue>, "mount list").empty())
+    if (!mountedNow && AI_VALUE(std::vector<MountValue>, "mount list").empty())
         return false;
 
     // Useful only when the decision would change something. Execute returns
@@ -458,7 +422,11 @@ float CheckMountStateAction::MountBreakEvenDistance() const
 
 bool CheckMountStateAction::Mount(Player* requester, bool limitSpeedToGroup)
 {
+    if (bot->IsNonMeleeSpellCast(false, true, true))
+        return false;
+
     uint32 currentSpeed = AI_VALUE2(uint32, "current mount speed", "self target");
+    bool const botMounted = bot->IsMounted() || currentSpeed > 0;
 
     uint32 maxSpeed = 9999;
 
@@ -522,38 +490,26 @@ bool CheckMountStateAction::Mount(Player* requester, bool limitSpeedToGroup)
                 return pi > pj;
             return ai::StableMountTieBreak(sortGuid, i.GetSpellId()) < ai::StableMountTieBreak(sortGuid, j.GetSpellId());
         });
+    bool const travelFormBlocked = ai::TravelFormBlockedForGroup(bot->IsInCombat(),
+        AI_VALUE(bool, "has attackers"), groupFightsForTravelForm, groupNeedsHealForTravelForm,
+        travelFormLeftForFight, WorldTimer::getMSTimeDiff(travelFormLeftAtMs, WorldTimer::getMSTime()));
     for (auto& mount : mountList)
     {
         uint32 mountSpeed = mount.GetSpeedFor(bot, riderSpeed);
         if (mountSpeed > maxSpeed)
             continue;
 
-        if (currentSpeed > maxSpeed)
+        // Ghost Wolf / Travel Form after a fight: the party's attackers can outlast the combat flag, so the form is not
+        // entered again while they are there or for kTravelFormFightBlockMs after it was left for a fight.
+        if (MountValue::IsTravelForm(mount.GetSpellId()) && travelFormBlocked)
         {
             if (DebugMount())
-                ai->TellPlayerNoFacing(requester, "Mounted, unmount to mount slower next time.");
-            return UnMount();
+                ai->TellPlayerNoFacing(requester, "Travel form is not used now (a fight or just after one).",
+                    PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
+            continue;
         }
 
-        if (DebugMount())
-            ai->TellPlayerNoFacing(requester, "Try to mount with " + chat->formatSpell(mount.GetSpellId()));
-
-        if (currentSpeed >= mountSpeed)
-        {
-            if (DebugMount())
-                ai->TellPlayerNoFacing(requester, "Speed not faster than current.");
-
-            return false;
-        }
-
-        if (currentSpeed) //Already mounted
-        {
-            if (DebugMount())
-                ai->TellPlayerNoFacing(requester, "Mounted, unmount to mount faster next time.");
-            return UnMount();
-        }
-
-        // Usability first, so an unusable mount neither cancels a form nor
+        // Usability first, so an unusable mount neither dismounts nor
         // stops the bot, and planOnly can answer without side effects.
         if (!mount.IsValidLocation(bot))
         {
@@ -574,6 +530,31 @@ bool CheckMountStateAction::Mount(Player* requester, bool limitSpeedToGroup)
             if (DebugMount())
                 ai->TellPlayerNoFacing(requester, "Bot does not have this mount spell.", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
             continue;
+        }
+
+        if (currentSpeed > maxSpeed)
+        {
+            if (DebugMount())
+                ai->TellPlayerNoFacing(requester, "Mounted, unmount to mount slower next time.");
+            return UnMount();
+        }
+
+        if (DebugMount())
+            ai->TellPlayerNoFacing(requester, "Try to mount with " + chat->formatSpell(mount.GetSpellId()));
+
+        MountCastDecision const decision = ai::DecideMountCandidate(
+            botMounted, bot->HasAura(mount.GetSpellId()), currentSpeed, mountSpeed);
+        if (decision == MountCastDecision::None)
+        {
+            if (DebugMount())
+                ai->TellPlayerNoFacing(requester, "Speed not faster than current.");
+            return false;
+        }
+        if (decision == MountCastDecision::DismountFirst)
+        {
+            if (DebugMount())
+                ai->TellPlayerNoFacing(requester, "Mounted, unmount to mount faster next time.");
+            return UnMount();
         }
 
         if (planOnly)
@@ -628,12 +609,8 @@ bool CheckMountStateAction::Mount(Player* requester, bool limitSpeedToGroup)
 
         if (didMount)
         {
-            if (wasMoving)
-            {
-                ai->HandleCommand(CHAT_MSG_WHISPER, "queue do check mount state", *bot);
-                ai->TellDebug(requester, "was moving trying to mount again.", "debug mount");
-            }
-
+            if (auto* follow = dynamic_cast<FollowAction*>(ai->GetAiObjectContext()->GetAction("follow")))
+                follow->RestartRunTrackStall();
             if (DebugMount())
                 ai->TellPlayerNoFacing(requester, "Mounting.");
 
@@ -644,9 +621,9 @@ bool CheckMountStateAction::Mount(Player* requester, bool limitSpeedToGroup)
     return false;
 }
 
-bool CheckMountStateAction::UnMount() const
+bool CheckMountStateAction::UnMount()
 {
-    if (!AI_VALUE2(uint32, "current mount speed", "self target"))
+    if (!bot->IsMounted() && !AI_VALUE2(uint32, "current mount speed", "self target"))
         return false;
 
     if (bot->IsFlying() && WorldPosition(bot).currentHeight() > 10.0f)
@@ -656,6 +633,13 @@ bool CheckMountStateAction::UnMount() const
 
     if (planOnly)
         return true;
+
+    bool const travelForm = !bot->IsMounted() && bot->GetShapeshiftForm() != FORM_NONE;
+    if (travelForm)
+    {
+        travelFormLeftForFight = bot->IsInCombat() || AI_VALUE(bool, "has attackers") || GroupInFight(bot, true) || GroupMemberNeedsHeal(bot, true);
+        travelFormLeftAtMs = travelFormLeftForFight ? WorldTimer::getMSTime() : 0;
+    }
 
     if (bot->IsMounted())
     {

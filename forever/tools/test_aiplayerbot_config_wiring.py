@@ -67,6 +67,24 @@ class ConfigAccess(unittest.TestCase):
         for key in ("remoteCommander", "dungeonSelfClear", "botLfgGroups"):
             self.assertIn(f"config.{key}", body)
 
+    def test_root_has_no_local_configs_or_reports(self):
+        leftovers = sorted(path.name for pattern in ("*.conf", "report-*.md") for path in ROOT.glob(pattern))
+        self.assertEqual([], leftovers)
+
+    def test_unused_jump_settings_are_gone_from_code_and_config(self):
+        for relative in (
+            "ai/playerbot/PlayerbotAIConfig.cpp",
+            "ai/playerbot/PlayerbotAIConfig.h",
+            "forever/conf/aiplayerbot.conf.dist",
+            "forever/conf/tortoisebots.conf.dist",
+            "forever/data/waterys/config-knobs.csv",
+            "forever/data/waterys/tortoisebots.conf.dist",
+            "docs/server/config-keys.md",
+        ):
+            with self.subTest(file=relative):
+                config = (ROOT / relative).read_text(encoding="utf-8")
+                self.assertIsNone(re.search(r"\bjump(?:InPlace|Backward)Chance\b", config, re.IGNORECASE))
+
 
 if __name__ == "__main__":
     unittest.main()

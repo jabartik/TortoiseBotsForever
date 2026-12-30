@@ -3,13 +3,16 @@
 
 The generator is run by tools/verify_all.sh (section 8c) and refuses to write a template that advertises a key no
 compiled file consumes. These tests pin the two halves that a plausible mistake would break: the compiled file list
-(read from CMakeLists.txt, never hand kept) and the wired/unread classification that decides what ships.
+(read from CMakeLists.txt, never hand kept) and the wired/unread classification that decides what ships. The merge
+regen step runs tools/verify_config_usage.py --conf on the generated template, so that scope is pinned here too.
 
 Run: python3 -m unittest forever/tools/test_config_key_wiring.py
 """
 import importlib.util
 import pathlib
+import re
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
@@ -17,6 +20,36 @@ SPEC = importlib.util.spec_from_file_location(
     "gen_aiplayerbot_conf", ROOT / "forever" / "tools" / "gen_aiplayerbot_conf.py")
 GEN = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GEN)
+
+USAGE_SPEC = importlib.util.spec_from_file_location(
+    "verify_config_usage", ROOT / "tools" / "verify_config_usage.py")
+USAGE = importlib.util.module_from_spec(USAGE_SPEC)
+USAGE_SPEC.loader.exec_module(USAGE)
+CONF = ROOT / "forever" / "conf" / "aiplayerbot.conf.dist"
+MODULE_CONF = CONF.with_name("tortoisebots.conf.dist")
+HOST_CONF = CONF.with_name("tortoisebots.conf.dist")
+
+# This setting belongs to the core logger. Its implementation is outside the module's compiled sources.
+CORE_SETTINGS = {"Logger.tortoisebots"}
+KEY = r"[A-Za-z][\w.]*"
+READ = r"(?:\.|->)\s*Get(?:Bool|Int|Float|String)Default|\b(?:ConfigMs|DataFilePath|SecondsOf|ReadRestLines)"
+CONFIG_CALL = re.compile(r'(?:(?:' + READ + r')\s*\(\s*|\bHunterRunKeyOn\(\w+,\s*)(?:"(' + KEY + r')"|(\w+))')
+CACHED_CONFIG_CALL = re.compile(r'\b(?:flag|number)\(\s*"(' + KEY + r')"')
+LIVE_KEYS = pathlib.Path("forever/src/host/TbLiveKeys.cpp")
+NAMED_KEY = re.compile(r'\b(\w+)\s*=\s*"(' + KEY + r')"\s*;')
+ASSIGNMENT = re.compile(r'^[ \t]*(?:#[ \t]*)?(' + KEY + r')[ \t]*=', re.M)
+
+
+def source_readers(files):
+    readers = set()
+    for file in files:
+        source = ROOT / file
+        code = USAGE.strip_comments(source.read_text(errors="replace"))
+        names = dict(NAMED_KEY.findall(code))
+        readers.update(key or names.get(name) for key, name in CONFIG_CALL.findall(code))
+        if source == ROOT / LIVE_KEYS:
+            readers.update(CACHED_CONFIG_CALL.findall(code))
+    return readers - {None}
 
 
 class CompiledFileList(unittest.TestCase):
@@ -96,7 +129,7 @@ class Render(unittest.TestCase):
                          {"AiPlayerbot.On": True, "AiPlayerbot.Off": False})
         self.assertIn("AiPlayerbot.On = 1", out)
         self.assertNotIn("AiPlayerbot.Off = 0", out)
-        self.assertIn("1 key(s) the loader reads are consumed by no compiled file", out)
+        self.assertIn("The loader reads 1 additional settings", out)
 
     def test_docs_mark_both_states(self):
         entries = {
@@ -111,7 +144,70 @@ class Render(unittest.TestCase):
         self.assertIn("**not wired**", docs)
 
 
+class ShippedConfigScope(unittest.TestCase):
+    def test_only_active_lines_count_as_shipped(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".conf", delete=False) as fh:
+            fh.write("# AiPlayerbot.Commented = 1\n"
+                     "AiPlayerbot.Shipped = 1\n"
+                     "[section]\n"
+                     "AiPlayerbot.AlsoShipped = 0\n"
+                     "Something = else\n")
+            conf = fh.name
+        self.addCleanup(pathlib.Path(conf).unlink)
+        self.assertEqual(USAGE.shipped_keys(conf),
+                         {"AiPlayerbot.Shipped", "AiPlayerbot.AlsoShipped"})
+
+    def test_shipped_settings_have_readers(self):
+        # The engine census checks known config members. The host check follows literal and named key reads and the
+        # local wrappers that read them. A source check cannot prove that an arbitrary C++ call reaches a live decision.
+        ai_template = CONF.read_text()
+        host_template = HOST_CONF.read_text()
+        engine_keys = set(ASSIGNMENT.findall(ai_template))
+        host_keys = set(re.findall(r"^([A-Za-z][\w.]*)\s*=", host_template, re.M))
+        entries, _, _ = GEN.collect((ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text())
+        wired, _ = GEN.census(entries)
+        self.assertEqual([], GEN.advertised_unread(ai_template, wired))
+        self.assertEqual([], USAGE.check(shipped=engine_keys - GEN.INACTIVE.keys()))
+        files = GEN.include_closure(*GEN.compiled_sources())
+        self.assertEqual([], sorted(host_keys - CORE_SETTINGS - source_readers(files)))
+        for key, reason in GEN.INACTIVE.items():
+            self.assertIn(f"has no effect in this version: {reason}.\n{key} =", ai_template)
+
+    def test_module_log_reads_at_start_and_reload(self):
+        scripts = (ROOT / "forever/src/TbScripts.cpp").read_text()
+        loader = (ROOT / "host/ModuleLog.cpp").read_text()
+        header = (ROOT / "host/ModuleLog.h").read_text()
+        for hook in ("OnConfigLoad(bool reload)", "OnWorldInitialized()"):
+            with self.subTest(hook=hook):
+                start = scripts.index(f"void {hook} override")
+                self.assertIn("ModuleLog::Instance().ApplyConfig();", scripts[start:scripts.index("\n    }", start)])
+        self.assertRegex(loader, r'GetIntDefault\("TortoiseBots\.LogLevel",\s*static_cast<int32>\(ModuleLogLevel::Detail\)')
+        self.assertIn("Detail  = 2", header)
+        self.assertIn("TortoiseBots.LogLevel = 2", HOST_CONF.read_text())
+
+
 class LiveRepository(unittest.TestCase):
+    def test_reload_notes_follow_the_engine_reload(self):
+        text = CONF.read_text()
+        reloaded = {"DungeonRunTotemFocus", "ObservabilityRaids"}
+        for key in ("DungeonRunTotemFocus", "ObservabilityRaids", "DungeonRunFightTetherYd", "IsolatedStartZones"):
+            with self.subTest(key=key):
+                entry = text.split(f"# AiPlayerbot.{key}  (", 1)[1].split("\n\n", 1)[0]
+                self.assertEqual("Re-read on .reload config." in entry, key in reloaded)
+
+    def test_summon_cooldown_comments_explain_the_separate_reads(self):
+        key = "AiPlayerbot.OwnedBotSummonCooldown"
+        engine = CONF.read_text().split(f"# {key}  (", 1)[1].split("\n\n", 1)[0]
+        module = MODULE_CONF.read_text().split(f"#    {key}", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("tortoisebots.conf sets the separate wait", engine)
+        self.assertIn("`.bot revive`; .reload config applies it", module)
+        self.assertIn("from aiplayerbot.conf and needs a restart", module)
+
+    def test_corpse_path_cache_comment_requires_both_positions_to_match(self):
+        text = MODULE_CONF.read_text()
+        entry = text.split("#    TortoiseBots.Run.CorpseLootPathCache", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("neither the member nor the corpse has moved", entry)
+
     def test_the_generator_check_passes_on_the_shipped_files(self):
         old_argv = sys.argv
         sys.argv = ["gen_aiplayerbot_conf.py", "--check"]

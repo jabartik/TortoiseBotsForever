@@ -31,6 +31,12 @@ inline constexpr uint64_t kDuelCooldownMs = 120000;
 inline constexpr long long kBotDuelMaxSecs = 120;
 inline constexpr uint64_t kDuelScanIntervalMs = 5000;
 
+// Stormwind City, Ironforge and Darnassus; the other capitals are the Horde's.
+inline bool IsAllianceCapitalZoneId(uint32_t zoneId)
+{
+    return zoneId == 1519 || zoneId == 1537 || zoneId == 1657;
+}
+
 inline bool IsCapitalZoneId(uint32_t zoneId)
 {
     switch (zoneId)
@@ -206,6 +212,13 @@ inline bool CanInitiateBotDuel(DuelCandidateInput const& in)
     return true;
 }
 
+// Each bot gets one roll for its session (0-99): it takes part in bot-vs-bot duels when the roll is under the
+// configured percentage. 0 disables bot-vs-bot duels, 100 lets every eligible bot duel as before.
+inline bool DuelBotWilling(uint32_t rollPercent, uint32_t duelPercent)
+{
+    return duelPercent > 0 && (duelPercent >= 100 || rollPercent < duelPercent);
+}
+
 inline bool ShouldAcceptBotDuel(
     bool botAlive,
     bool botInCombat,
@@ -233,6 +246,14 @@ inline bool BotsMayDuel(bool groupedWithRealPlayer, bool commandedByRealPlayer, 
 inline bool BotPairMayDuel(bool sameGroup, bool firstMayDuel, bool secondMayDuel)
 {
     return !sameGroup && firstMayDuel && secondMayDuel;
+}
+
+// Whether a player's challenge is a stranger's, which the bot refuses. A free pool bot takes anybody's. Any other bot is somebody's: it takes
+// the challenge of its master, of a member of its group, and of its owner (the Battle.net account), a guild bot's claimer or officer, or a
+// GameMaster (`ownerOrGm`, the whisper gate's owner tier). A bot's challenge is judged by the two rules above, not here.
+inline bool DuelChallengerIsStranger(bool challengerIsBot, bool challengerIsMaster, bool freePoolBot, bool sameGroup, bool ownerOrGm)
+{
+    return !challengerIsBot && !challengerIsMaster && !freePoolBot && !sameGroup && !ownerOrGm;
 }
 
 } // namespace world

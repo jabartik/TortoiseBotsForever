@@ -1,19 +1,68 @@
 #pragma once
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/values/TankTargetValue.h"   // BoundTankLeavesTaunt
 #include "playerbot/strategy/actions/VictimEscapeActions.h"
 #include "playerbot/ServerFacade.h"
+#include "runtime/policy/class/JudgementUpkeepPolicy.h"
+#include "PlayerSealOrder.h"
 
 namespace ai
 {
 	// seals
-	BUFF_ACTION(CastSealOfRighteousnessAction, "seal of righteousness");
-	BUFF_ACTION(CastSealOfJusticeAction, "seal of justice");
-	BUFF_ACTION(CastSealOfLightAction, "seal of light");
-	BUFF_ACTION(CastSealOfWisdomAction, "seal of wisdom");
-	BUFF_ACTION(CastSealOfCommandAction, "seal of command");
+	class CastSealAction : public CastBuffSpellAction
+	{
+	public:
+		CastSealAction(PlayerbotAI* ai, std::string spell) : CastBuffSpellAction(ai, spell) {}
+		bool isUseful() override
+		{
+			// Noted before anything can refuse: the order also counts when this Seal is already up.
+			if (playerOrder)
+				NotePlayerSealOrder(ai, GetSpellName());
+			else if (TortoiseBots::SealOrderHolds(false, PlayerSealHeld(ai, bot)))
+				return false;
+			return CastBuffSpellAction::isUseful();
+		}
+		bool Execute(Event& event) override
+		{
+			bool const cast = CastBuffSpellAction::Execute(event);
+			if (cast && !event.IsPlayerOrder())
+				context->GetValue<std::string>("manual string", kPlayerSealKey)->Set("");
+			return cast;
+		}
+	};
+
+	class CastSealOfRighteousnessAction : public CastSealAction
+	{
+	public:
+		CastSealOfRighteousnessAction(PlayerbotAI* ai) : CastSealAction(ai, "seal of righteousness") {}
+	};
+	class CastSealOfJusticeAction : public CastSealAction
+	{
+	public:
+		CastSealOfJusticeAction(PlayerbotAI* ai) : CastSealAction(ai, "seal of justice") {}
+	};
+	class CastSealOfLightAction : public CastSealAction
+	{
+	public:
+		CastSealOfLightAction(PlayerbotAI* ai) : CastSealAction(ai, "seal of light") {}
+	};
+	class CastSealOfWisdomAction : public CastSealAction
+	{
+	public:
+		CastSealOfWisdomAction(PlayerbotAI* ai) : CastSealAction(ai, "seal of wisdom") {}
+	};
+	class CastSealOfCommandAction : public CastSealAction
+	{
+	public:
+		CastSealOfCommandAction(PlayerbotAI* ai) : CastSealAction(ai, "seal of command") {}
+	};
 	// ForeverCore's tank Seal (level 10); its Judgement (Judgement of Fury) taunts, see CastFuryJudgementAction.
-	BUFF_ACTION(CastSealOfFuryAction, "seal of fury");
+	class CastSealOfFuryAction : public CastSealAction
+	{
+	public:
+		CastSealOfFuryAction(PlayerbotAI* ai) : CastSealAction(ai, "seal of fury") {}
+	};
 
 	class CastJudgementAction : public CastMeleeDebuffSpellAction
 	{
@@ -36,11 +85,13 @@ namespace ai
 	public:
 		CastFuryJudgementAction(PlayerbotAI* ai) : CastSpellAction(ai, "judgement") { range = 10.0f; }
 		virtual std::string getName() override { return "fury judgement"; }
+		bool IsTaunt() const override { return true; }
 		virtual bool isUseful() override
 		{
 			Unit* const target = GetTarget();
 			return target && ai->HasAura("seal of fury", bot) && target->GetVictim() != bot && CastSpellAction::isUseful() &&
-				!TauntRefusedByGate(ai, bot, target, "judgement") && !TauntTargetHeldByOtherTank(bot, target);
+				!TauntRefusedByGate(ai, bot, target, "judgement") && !TauntTargetHeldByOtherTank(bot, target) &&
+				!BoundTankLeavesTaunt(ai, bot, target, GetSpellName(), range, GetSpellID());
 		}
 	};
 
@@ -54,6 +105,27 @@ namespace ai
 		virtual std::string GetTargetName() override { return "attacker of non-tank target"; }
 	};
 
+	// The second taunt: Swift Judgement with Seal of Fury up is Judgement of Fury again, on its own cooldown. Offered on
+	// the same two rows as the judgement above, only while that one is on cooldown (ProtStrikePolicy.h).
+	class CastFurySwiftJudgementAction : public CastSpellAction
+	{
+	public:
+		CastFurySwiftJudgementAction(PlayerbotAI* ai) : CastSpellAction(ai, "swift judgement") { range = 10.0f; }
+		virtual std::string getName() override { return "fury swift judgement"; }
+		bool IsTaunt() const override { return true; }
+		virtual bool isUseful() override;
+	};
+
+	class CastFurySwiftJudgementOnAttackerAction : public CastFurySwiftJudgementAction
+	{
+	public:
+		CastFurySwiftJudgementOnAttackerAction(PlayerbotAI* ai) : CastFurySwiftJudgementAction(ai) {}
+		virtual std::string getName() override { return "fury swift judgement on attacker"; }
+
+	protected:
+		virtual std::string GetTargetName() override { return "attacker of non-tank target"; }
+	};
+
 	// judgements
 	MELEE_DEBUFF_ACTION_R(CastJudgementOfLightAction, "judgement of light", 10.0f);
 	MELEE_DEBUFF_ACTION_R(CastJudgementOfWisdomAction, "judgement of wisdom", 10.0f);
@@ -61,6 +133,15 @@ namespace ai
 
 	SPELL_ACTION(CastHolyShockAction, "holy shock");
 	HEAL_PARTY_ACTION_E(CastHolyShockOnPartyAction, "holy shock", 25, HealManaEfficiency::LOW);
+
+	// Aimed at the bot: Holy Shock heals a friendly target, so this heals
+	// instead of damaging the current enemy target.
+	class CastHolyShockOnSelfAction : public CastHealingSpellAction
+	{
+	public:
+		CastHolyShockOnSelfAction(PlayerbotAI* ai) : CastHealingSpellAction(ai, "holy shock") {}
+		std::string getName() override { return "holy shock on self"; }
+	};
 
 	// Holy talent setup casts on the group's tank: Light's Vigil makes the
 	// next Holy Shock on that ally cooldown-free, Oath of Light raises the
@@ -197,7 +278,7 @@ namespace ai
 		bool Execute(Event&) override
 		{
 			Unit* target = AI_VALUE(Unit*, "current target");
-			if (!target || !sServerFacade.IsAlive(target))
+			if (!target || !sServerFacade.IsAlive(target) || ai->AvoidsHeldTarget(target))
 				return false;
 			return bot->Attack(target, true);
 		}
@@ -626,10 +707,10 @@ namespace ai
         }
     };
 
-    class CastHolyLightAction : public CastHealingSpellAction
+    class CastHolyLightAction : public CastSelfHealAction
     {
     public:
-        CastHolyLightAction(PlayerbotAI* ai) : CastHealingSpellAction(ai, "holy light") {}
+        CastHolyLightAction(PlayerbotAI* ai) : CastSelfHealAction(ai, "holy light", 50, HealManaEfficiency::MEDIUM) {}
     };
 
     class CastHolyLightOnPartyAction : public HealPartyMemberAction
@@ -638,10 +719,10 @@ namespace ai
         CastHolyLightOnPartyAction(PlayerbotAI* ai) : HealPartyMemberAction(ai, "holy light", 50, HealManaEfficiency::MEDIUM) {}
     };
 
-    class CastFlashOfLightAction : public CastHealingSpellAction
+    class CastFlashOfLightAction : public CastSelfHealAction
     {
     public:
-        CastFlashOfLightAction(PlayerbotAI* ai) : CastHealingSpellAction(ai, "flash of light") {}
+        CastFlashOfLightAction(PlayerbotAI* ai) : CastSelfHealAction(ai, "flash of light", 15, HealManaEfficiency::HIGH) {}
     };
 
     class CastFlashOfLightOnPartyAction : public HealPartyMemberAction
@@ -654,6 +735,7 @@ namespace ai
     {
     public:
         CastLayOnHandsAction(PlayerbotAI* ai) : CastHealingSpellAction(ai, "lay on hands") {}
+        bool isUseful() override;
     };
 
     // Lay on Hands drains all of the caster's mana (1 h cooldown), so one
@@ -685,6 +767,7 @@ namespace ai
 	{
 	public:
 		CastDivineProtectionAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "divine protection") {}
+		bool isUseful() override;
 	};
 
     class CastDivineProtectionOnPartyAction : public HealPartyMemberAction
@@ -698,6 +781,7 @@ namespace ai
 	{
 	public:
 		CastDivineShieldAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "divine shield") {}
+		bool isUseful() override;
 	};
 
     class CastHolyWrathAction : public CastMeleeSpellAction
@@ -748,7 +832,8 @@ namespace ai
 		virtual bool isUseful() override
 		{
 			return CastSpellAction::isUseful() && !TauntRefusedByGate(ai, bot, GetTarget(), "hand of reckoning") &&
-				!TauntTargetHeldByOtherTank(bot, GetTarget());
+				!TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+				!BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
 		}
 	};
 
@@ -828,6 +913,23 @@ namespace ai
     {
     public:
         CastHammerOfJusticeOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "hammer of justice") {}
+    };
+
+    // The interrupt row's cast, on the picked enemy. No walk: the pick is within the stun's range already.
+    class CastHammerOfJusticeOnCastingEnemyAction : public CastSpellAction
+    {
+    public:
+        CastHammerOfJusticeOnCastingEnemyAction(PlayerbotAI* ai) : CastSpellAction(ai, "hammer of justice") {}
+        bool Execute(Event& event) override;
+        bool StopsCastOf(Unit* target) const override
+        {
+            return ai->IsInterruptableSpellCasting(target, GetSpellName(), true, true);
+        }
+
+    protected:
+        std::string GetTargetName() override { return "paladin stun target"; }
+        std::string GetReachActionName() override { return ""; }
+        std::string getName() override { return "hammer of justice on casting enemy"; }
     };
 
     class CastHammerOfJusticeSnareAction : public CastSnareSpellAction

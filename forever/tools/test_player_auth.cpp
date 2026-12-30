@@ -38,8 +38,66 @@ p::BotFacts OtherBot()
 }
 }
 
+static void SummonUsageListsAbsentOwnedBots()
+{
+    CHECK(p::SummonUsageText({}) == ".bot summon <bot>");
+    CHECK(p::SummonUsageText({{"A", true, 41}}) == ".bot summon <bot>. Your bots that are not with you: A.");
+    CHECK(p::SummonUsageText({{"A", true, 40}, {"B", true, 10}}) == ".bot summon <bot>. All your bots are with you.");
+    CHECK(p::SummonUsageText({{"A", false, 0}, {"B", true, 39}}) ==
+        ".bot summon <bot>. Your bots that are not with you: A.");
+    std::vector<p::SummonRosterBot> bots{{"A", false, 0}, {"B", true, 41}, {"C", false, 0}, {"D", false, 0},
+        {"E", false, 0}, {"F", false, 0}, {"G", false, 0}, {"H", false, 0}, {"Near", true, 40}};
+    std::string const eight = ".bot summon <bot>. Your bots that are not with you: A, B, C, D, E, F, G, H";
+    CHECK(p::SummonUsageText(bots) == eight + ".");
+    bots.push_back({"I", false, 0});
+    CHECK(p::SummonUsageText(bots) == eight + ", and 1 more.");
+    bots.push_back({"J", true, 41});
+    CHECK(p::SummonUsageText(bots) == eight + ", and 2 more.");
+}
+
+static void UninviteRights()
+{
+    p::BotFacts owned = OwnerBot();
+    owned.groupLeader = Stranger.guid;
+    p::BotFacts stranger = OtherBot();
+    stranger.groupLeader = Owner.guid;
+    stranger.commandedByCaller = true;
+    p::BotFacts hire = stranger;
+    hire.hirer = Owner.guid;
+    p::BotFacts noParty = owned;
+    noParty.groupLeader = 0;
+    p::BotFacts running = owned;
+    running.inRun = true;
+    running.runOrders = true;
+
+    struct Case
+    {
+        p::BotFacts bot;
+        bool sameParty;
+        bool hired;
+        std::string_view code;
+    };
+    Case const cases[] = {
+        {owned, true, false, ""},
+        {stranger, true, false, "not-yours"},
+        {hire, true, true, "would-dismiss-hire"},
+        {owned, false, false, "not-in-your-party"},
+        {noParty, false, false, "not-in-your-party"},
+        {running, true, false, "in-run"},
+        {running, false, false, "not-in-your-party"},
+    };
+    for (Case const& test : cases)
+        CHECK(p::CheckUninvite(Owner, test.bot, test.sameParty, test.hired).code == test.code);
+    CHECK(std::string_view(p::CheckUninvite(Owner, hire, true, true).text).find(".bot logout") != std::string_view::npos);
+    CHECK(std::string_view(p::CheckUninvite(Owner, running, true, false).text).find("stop the run first")
+        != std::string_view::npos);
+}
+
 int main()
 {
+    SummonUsageListsAbsentOwnedBots();
+    UninviteRights();
+
     // THE FAILING CASE: the owner (the bot's own Battle.net account) may order its alt, and follow is a tactical verb.
     // case: owner_same_account_follow_allowed
     {
@@ -58,6 +116,44 @@ int main()
         p::Verdict const v = p::Decide(Stranger, OtherBot(), p::Tier::Tactical);
         CHECK(v == p::Verdict::NotYours);
         CHECK(std::string_view(p::CodeOf(v)) == "not-yours");
+    }
+
+    // The game's own party invite: somebody's bot goes with its owner, its hirer, its guild bot controller or a GM only.
+    // case: party_invite_and_master_binding
+    {
+        p::BotFacts alt = OtherBot();
+        alt.account = 0;                  // FactsOf: 0 when it is not the caller's
+        alt.owned = true;
+        CHECK(!p::MayTakeInvite(Stranger, alt, false));
+        CHECK(p::MayTakeInvite(GameMaster, alt, false));
+        CHECK(p::MayTakeInvite(Stranger, alt, true));   // it plays on its own: strangers may take it along (#872)
+        p::BotFacts own = OwnerBot();
+        own.owned = true;
+        CHECK(p::MayTakeInvite(Owner, own, false));
+        p::BotFacts hire = OtherBot();
+        hire.account = 0;
+        hire.owned = true;
+        hire.hirer = 100;
+        CHECK(p::MayTakeInvite(Owner, hire, false));
+        CHECK(!p::MayTakeInvite(Stranger, hire, false));
+        p::BotFacts guild = alt;
+        guild.guildControl = true;
+        CHECK(p::MayTakeInvite(Stranger, guild, false));
+        p::BotFacts pool;
+        pool.isBot = true;
+        CHECK(p::MayTakeInvite(Stranger, pool, false)); // a world bot nobody owns goes with anybody
+
+        // The master binding: an owner's word only for a bot nobody owns and for a hire's hirer.
+        pool.master = 200;
+        CHECK(p::MasterCountsAsOwner(Stranger, pool));
+        CHECK(!p::MasterCountsAsOwner(Owner, pool));
+        alt.master = 200;
+        CHECK(!p::MasterCountsAsOwner(Stranger, alt));
+        hire.master = 200;
+        CHECK(!p::MasterCountsAsOwner(Stranger, hire));
+        hire.master = 100;
+        CHECK(p::MasterCountsAsOwner(Owner, hire));
+        CHECK(!p::MasterCountsAsOwner(p::Caller{false, 0, 0}, p::BotFacts{})); // guid 0 is nobody
     }
 
     // A master that is not on the bot's Battle.net account may use the tactical verbs, never the owner verbs (logout).
@@ -229,6 +325,24 @@ int main()
         owned.account = 42;
         CHECK(p::DecideSummon(player, owned, false).verdict == p::Verdict::Allowed);
         CHECK(p::DecideSummon(player, owned, false).ownRights);
+    }
+
+    // `.bot logout` on a hire: the recorded hirer may dismiss it outside a run, a third player is refused, and a run still refuses the hirer.
+    // case: logout_hirer_may_dismiss
+    {
+        p::Caller hirer{false, 42, 100};
+        p::BotFacts hire;
+        hire.isBot = true;
+        hire.account = 0;                 // the hire account is not the hirer's Battle.net account
+        hire.hirer = 100;
+        CHECK(p::DecideOwnerOrHirer(hirer, hire) == p::Verdict::Allowed);
+        p::Caller third{false, 43, 200};
+        CHECK(p::DecideOwnerOrHirer(third, hire) == p::Verdict::NotYours);
+        CHECK(std::string_view(p::CodeOf(p::DecideOwnerOrHirer(third, hire))) == "not-yours");
+        p::BotFacts inRun = hire;
+        inRun.inRun = true;
+        CHECK(p::DecideOwnerOrHirer(hirer, inRun) == p::Verdict::InRun);
+        CHECK(std::string_view(p::CodeOf(p::DecideOwnerOrHirer(hirer, inRun))) == "in-run");
     }
 
     // case: hire_in_run_refused_even_for_hirer
@@ -444,6 +558,27 @@ int main()
         CHECK(p::EncDecode("%7e%7E") == "~~");
         CHECK(p::EncDecode("bad%zz%") == "bad%zz%");     // not two hex digits: left as typed
         CHECK(p::EncDecode("cut%2") == "cut%2");         // a trailing, unfinished escape too
+    }
+
+    // One helper for a `.bot` refusal that names a GameMaster `.tb` command: a GameMaster keeps the GM words, a player
+    // gets the `.bot` sentence instead.
+    // case: bot_or_gm_refusal_text
+    {
+        CHECK(p::BotOrGmText(true, "not-bound (`.tb master <bot|party> <commander>`)", "bind with .bot commander bind party") ==
+            "not-bound (`.tb master <bot|party> <commander>`)");
+        CHECK(p::BotOrGmText(false, "not-bound (`.tb master <bot|party> <commander>`)", "bind with .bot commander bind party") ==
+            "bind with .bot commander bind party");
+    }
+
+    // case: refused_order_says_why -- an order refused because a run walks the bot names what works instead.
+    {
+        std::string const run = p::OrderRefusalText(p::Verdict::InRun, "Flpwar");
+        CHECK(run.find("Flpwar is in a running dungeon run") != std::string::npos);
+        CHECK(run.find(".bot run pause") != std::string::npos);
+        CHECK(run.find(".bot run resume") != std::string::npos);
+        CHECK(run.find(".bot run stop") != std::string::npos);
+        CHECK(run.find("player-led") != std::string::npos);
+        CHECK(p::OrderRefusalText(p::Verdict::NotYours, "Flpwar") == "you may not order that bot");
     }
 
     std::printf("%d checks, %d failed\n", g_checks, g_fail);

@@ -17,7 +17,7 @@
 // TbCompat_Names.h maps (FEIGN_DEATH is F's DIED).
 #define UNIT_STAT_CAN_NOT_REACT (UNIT_STATE_STUNNED | UNIT_STATE_DIED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING)
 
-// The guid on a raid target icon slot (0..7), empty when the slot is unset. T Group.h returns the raw uint64 of the guid, F Group.h:365
+// The guid on a raid target icon slot (0..7), empty when the slot is unset. T Group.h returns the raw uint64 of the guid, F Group.h:367
 // returns the ObjectGuid.
 inline ObjectGuid TargetIconGuidCompat(Group* group, uint8 icon) { return group->GetTargetIcon(icon); }
 
@@ -81,7 +81,7 @@ inline void VisitFriendlyUnitsCompat(Unit const* center, std::list<Unit*>& out, 
     VisitUnitsCompat(center, out, check, range);
 }
 
-// Is the unit silenced (any school). T: the unit flag, F: the silenced school mask (Unit.h:1540).
+// Is the unit silenced (any school). T: the unit flag, F: the silenced school mask (Unit.h:1562).
 inline bool IsSilencedCompat(Unit const* unit) { return unit->IsSilenced(SPELL_SCHOOL_MASK_ALL); }
 // The guid the unit has selected / is aiming at. T `GetGuidValue(UNIT_FIELD_TARGET)`, F Unit.h GetTarget (same field).
 inline ObjectGuid UnitTargetGuidCompat(Unit const* unit) { return unit->GetTarget(); }
@@ -105,7 +105,7 @@ inline bool ForEachThreatenerCompat(Unit* me, Fn&& fn)
 }
 
 // The same walk with the threat `me` has on each attacker's list: fn(attacker, threat). T `HostileReference::getThreat`, F
-// `ThreatReference::GetThreat` (ThreatManager.h:295, the amount plus the temporary modifier, never below 0). Added in R4M for
+// `ThreatReference::GetThreat` (ThreatManager.h:299, the amount plus the temporary modifier, never below 0). Added in R4M for
 // TellTargetAction (A), which printed the amount and was the last user of the HostileRefManager walk besides the commander.
 template <class Fn>
 inline bool ForEachThreatenerThreatCompat(Unit* me, Fn&& fn)
@@ -128,7 +128,7 @@ inline bool CreatureTauntImmuneCompat(Creature const* creature)
     return (creature->GetCreatureTemplate()->flags_extra & CREATURE_FLAG_EXTRA_NO_TAUNT) != 0;
 }
 // Has the creature a tap (loot rights) holder / is it tapped by this player or a member of their party. T Creature.h:741,746,
-// F Creature.h:314,317 (spelt with a lower case first letter).
+// F Creature.h:318,317 (spelt with a lower case first letter).
 inline bool CreatureHasLootRecipientCompat(Creature const* creature) { return creature->hasLootRecipient(); }
 inline bool CreatureIsTappedByCompat(Creature const* creature, Player const* player) { return creature->isTappedBy(player); }
 
@@ -145,7 +145,7 @@ inline bool CanSeeOrDetectCompat(Player* viewer, Unit const* target)
 }
 // Does the viewer see the object (T WorldObject::isVisibleFor(viewer, viewPoint), the viewpoint being the viewer itself in the bot).
 inline bool IsVisibleForCompat(WorldObject const* target, Player const* viewer) { return viewer->CanSeeOrDetect(target); }
-// A GM hidden from players (T VISIBILITY_OFF; F Unit::IsVisible is the GM visibility, Unit.cpp:9278).
+// A GM hidden from players (T VISIBILITY_OFF; F Unit::IsVisible is the GM visibility, Unit.cpp:9785).
 inline bool IsHiddenGmCompat(Unit* unit) { return !unit->IsVisible(); }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -168,7 +168,7 @@ inline bool SpellDestinationCompat(Spell const* spell, float& x, float& y, float
 }
 // Is the cast still being prepared (the cast time runs). Both cores name the state the same (T Spell.h, F Spell.h:257).
 inline bool SpellIsPreparingCompat(Spell* spell) { return spell->getState() == SPELL_STATE_PREPARING; }
-// The spells of a pet that are not removed. T Pet::m_petSpells (state PETSPELL_REMOVED marks a gone one), F Pet.h:182 m_spells.
+// The spells of a pet that are not removed. T Pet::m_petSpells (state PETSPELL_REMOVED marks a gone one), F Pet.h:206 m_spells.
 inline std::vector<uint32> PetSpellIdsCompat(Pet const* pet)
 {
     std::vector<uint32> ids;
@@ -180,26 +180,26 @@ inline std::vector<uint32> PetSpellIdsCompat(Pet const* pet)
 // Is the pet a "mini pet" (a vanity companion). T Pet::getPetType() == MINI_PET; F has no such pet type, a companion is a plain
 // creature (Pet.h PetType holds SUMMON_PET, HUNTER_PET): a Pet is never one.
 inline bool PetIsMiniPetCompat(Pet const* /*pet*/) { return false; }
-// Is a hunter's pet happy. T `GetHappinessState() == HAPPY`, F the enum is nested (Pet.h:97).
+// Is a hunter's pet happy. T `GetHappinessState() == HAPPY`, F the enum is nested (Pet.h:100).
 inline bool PetIsHappyCompat(Pet const* pet) { return pet->GetHappinessState() == Pet::HAPPY; }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Controlled units, combo points, items, home bind
 // ---------------------------------------------------------------------------------------------------------------------
 // Calls fn(Unit*) for every unit the unit controls: pet, mini pet, guardians, totems and charm. T CallForAllControlledUnits with
-// the five CONTROLLED_* kinds (Unit.h:1579), F Unit.h:1271 m_Controlled (one set holding pets, guardians, totems and charms).
+// the five CONTROLLED_* kinds (Unit.h:1599), F Unit.h:1293 m_Controlled (one set holding pets, guardians, totems and charms).
 template <class Fn>
 inline void ForEachControlledUnitCompat(Unit* unit, Fn&& fn)
 {
     for (Unit* controlled : unit->m_Controlled)
         fn(controlled);
 }
-// The guid of the unit the player's combo points are on, and how many there are. T Player.h:1832,1834, F Unit.h:1240
+// The guid of the unit the player's combo points are on, and how many there are. T Player.h:1832,1834, F Unit.h:1262
 // (GetClassicComboTarget) and the combo power.
 inline ObjectGuid ComboTargetGuidCompat(Player const* player) { return player->GetClassicComboTarget(); }
 inline uint8 ComboPointsCompat(Player const* player) { return uint8(player->GetPower(POWER_COMBO_POINTS)); }
 
-// The player's home bind (map and point). T Player::GetHomeBindLocation, F Player.h:2821 m_homebind.
+// The player's home bind (map and point). T Player::GetHomeBindLocation, F Player.h:2834 m_homebind.
 inline WorldLocation const& HomeBindLocationCompat(Player* player) { return player->m_homebind; }
 
 // The distance between two objects as the bot meant by "combat distance" (T Object.h:890): the combat-reach form,

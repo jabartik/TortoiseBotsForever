@@ -137,7 +137,7 @@ def check_botperf():
 
 def check_player_lines():
     player = read(HOST / "player" / "TbPlayerCmd.cpp")
-    for pin in ("bool HandleVersion(Player* player)", "GitRevision::GetFullVersion()", "TBM:VERSION|forever-port",
+    for pin in ("bool HandleVersion(Player* player)", "VersionReport()", "TBM:VERSION|",
                 "TortoiseBots: version: by Sagiroth", "https://gitlab.com/tortoisebots/TortoiseBots",
                 "bool HandleFeatures(Player* player)", "addoninfo::FeaturesChatLines()",
                 "\" bot(s) online, \"", "\" owned by you, \"", "\" with an engine\""):

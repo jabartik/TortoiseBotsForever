@@ -1,16 +1,25 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbAoeKeepLanding.h"
+#include "host/run/TbRunTuning.h"
+#include "runtime/CommandedGroupQuery.h"
+#include "runtime/DungeonRunTuning.h"  // TortoiseBots.Run.HazardWalkOutFirm
+#include "playerbot/FollowShutDoorGlue.h"
+#include "playerbot/TravelMgr.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
 #include "PositionAction.h"
+#include "playerbot/policy/move/FloorLevelPolicy.h"
 #include "BossTacticsActions.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/ServerFacade.h"
 #include "DB2Stores.h"
+#include "Map.h"
 #include "MoveSpline.h"
 #include "../../../../runtime/StayArrivalPolicy.h"
+#include "../../../../runtime/RemoteCommanderPolicy.h"
 
 using namespace ai;
 
@@ -57,6 +66,11 @@ bool PositionAction::Execute(Event& event)
     }
 
     std::string name = params[0];
+    if (name.find_first_of("=^,>") != std::string::npos && params[1] != "?" && params[1] != "reset")
+    {
+        ai->TellPlayer(requester, "Position names cannot contain an equals sign, a caret, a comma, or a greater-than sign.");
+        return false;
+    }
     std::string action = params[1];
 	ai::PositionEntry pos = posMap[name];
 	if (action == "?")
@@ -117,8 +131,58 @@ bool MoveToPositionAction::Execute(Event& event)
     return moved;
 }
 
+bool ReturnToStayPositionAction::MoveBackToStay(PositionEntry const& pos, bool& doorHeld)
+{
+    LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+    uint32 const map = bot->GetMapId();
+    Map const* const instanceMap = bot->GetMap();
+    int32 const waitSec = TortoiseBots::run::tuning::FollowShutDoorWaitSec();
+    if (!lastMove.stayWalk.reached || waitSec <= 0 || !TortoiseBots::run::tuning::OwnStepsShutDoorsOn() ||
+        !bot->IsAlive() || !instanceMap || bot->IsBeingTeleported() ||
+        (instanceMap->IsRaid() ? !TortoiseBots::run::tuning::OwnStepsShutDoorsRaidOn() : !instanceMap->IsDungeon()) ||
+        bot->IsFlying() || bot->IsInFlight() || bot->GetTransport() || bot->IsInWater() || bot->IsUnderWater() ||
+        bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) || sServerFacade.IsUnderwater(bot) ||
+        !TortoiseBots::BotCommands::RunNearShutDoors(bot))
+        return MoveTo(map, pos.x, pos.y, pos.z, idle);
+
+    bool const walking = bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized();
+    if (walking && lastMove.stayWalk.doorCheckedSplineId &&
+        bot->movespline->GetId() == lastMove.stayWalk.doorCheckedSplineId)
+        return true;
+
+    uint32 const round = lastMove.followShutDoor.roundSplineId;
+    uint32 const nowMs = WorldTimer::getMSTime();
+    uint32 const instance = bot->GetInstanceId();
+    doorHeld = (round && walking && bot->movespline->GetId() == round) ||
+        (doorRefusalInstance == instance &&
+            TortoiseBots::DoorVeto::RefusedBefore(doorRefusal, map, pos.x, pos.y, pos.z, getName(), nowMs));
+    if (doorHeld)
+        return false;
+
+    bool doorChecked = false;
+    launchGuard = [&](std::vector<G3D::Vector3> const& vertices)
+    {
+        doorHeld = ai::FollowShutDoorHoldsPositionReturn(ai, bot, vertices, getName(), waitSec);
+        doorChecked = !doorHeld;
+        return doorChecked;
+    };
+    bool const moved = MoveTo(map, pos.x, pos.y, pos.z, idle);
+    launchGuard = nullptr;
+    if (doorHeld)
+    {
+        doorRefusalInstance = instance;
+        TortoiseBots::DoorVeto::NoteRefused(doorRefusal, map, pos.x, pos.y, pos.z, getName(), nowMs);
+    }
+    if (moved && doorChecked)
+        lastMove.stayWalk.doorCheckedSplineId = lastMove.splineId;
+    return moved;
+}
+
 bool MoveToPositionAction::isUseful()
 {
+    TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+    if (travelTarget && ai::TbTravelSuppressesGroupMovement(travelTarget->IsTbPinned()))
+        return false;
     ai::PositionEntry pos = context->GetValue<ai::PositionMap&>("position")->Get()[qualifier];
     float distance = AI_VALUE2(float, "distance", std::string("position_") + qualifier);
     return pos.isSet() && distance > ai->GetRange("follow") && ai->CanMove();
@@ -146,6 +210,9 @@ bool GuardAction::isUseful()
     }
     else
     {
+        TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+        if (travelTarget && ai::TbTravelSuppressesGroupMovement(travelTarget->IsTbPinned()))
+            return false;
         if (AI_VALUE(GuidPosition, "rpg target") && CanFreeMoveValue::CanFreeMoveTo(ai, AI_VALUE(GuidPosition, "rpg target")))
         {
             return false;
@@ -166,8 +233,18 @@ bool SetReturnPositionAction::Execute(Event& event)
         float dist = ai->GetRange("follow") * urand(0, 1000) / 1000.0f;
         float x = returnPos.x + cos(angle) * dist,
              y = returnPos.y + sin(angle) * dist,
-             z = bot->GetPositionZ();
-        bot->UpdateAllowedPositionZ(x, y, z);
+             z = returnPos.z;
+        bool const floorExempt = bot->IsFlying() || bot->IsInFlight() || bot->GetTransport() ||
+            bot->IsInWater() || bot->IsUnderWater() || bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING);
+        if (!floorExempt)
+        {
+            if (!WorldPosition::ResolveSameLevelFloorHeight(bot->GetMap(), x, y, returnPos.z, z))
+            {
+                bot->UpdateAllowedPositionZ(x, y, z);
+                if (!ai::FloorHeightOnSameLevel(returnPos.z, z))
+                    return false;
+            }
+        }
 
         if (!bot->IsWithinLOS(x, y, z, LINEOFSIGHT_ALL_CHECKS))
             return false;
@@ -192,9 +269,22 @@ bool ReturnAction::isUseful()
     return pos.isSet() && AI_VALUE2(float, "distance", "position_random") > ai->GetRange("follow");
 }
 
+PositionEntry ai::EffectiveStayPoint(PlayerbotAI* ai, PositionEntry stay)
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    uint32 map = 0;
+    if (ai && ai->SightHoldAnchor(x, y, z, map))
+        stay.Set(x, y, z, map);
+    return stay;
+}
+
 bool ReturnToStayPositionAction::isPossible()
 {
     PositionMap& posMap = AI_VALUE(PositionMap&, "position");
+    float ax = 0.0f, ay = 0.0f, az = 0.0f;
+    uint32 amap = 0;
+    if (ai->SightHoldAnchor(ax, ay, az, amap))
+        return true;   // the hold's own point is where the bot stands: nothing to give up on, and the saved stay entry is never rewritten
     PositionEntry stayPosition = posMap["stay"];
     if (stayPosition.isSet())
     {
@@ -240,10 +330,23 @@ bool ai::StayWalkPoint(PlayerbotAI* ai, Player* bot, PositionEntry& stay)
 
 bool ai::StayWalkDueNow(PlayerbotAI* ai, Player* bot, PositionEntry const& stayPosition)
 {
+    // A follower's direct crossing is one spline across the gap: the stay walk must not interrupt it for the landing ahead.
+    if (ai && ai->GetAiObjectContext())
+    {
+        LastMovement const& lastMove = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+        if (TortoiseBots::RemoteCommander::DirectFollowerSplineRunning(
+                bot->movespline && bot->movespline->Initialized(),
+                !bot->movespline || bot->movespline->Finalized(),
+                bot->movespline ? bot->movespline->GetId() : 0,
+                lastMove.directFollowerSplineId))
+            return false;
+    }
     PositionEntry point = stayPosition;
     StayWalkPoint(ai, bot, point);
     TortoiseBots::StayWalkBackoff& backoff = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().stayWalk;
     TortoiseBots::StayWalkTrack(backoff, point.x, point.y, point.z, point.mapId);
+    if (ai::FollowShutDoorRoundHasPriority(ai, bot))
+        return false;
     // A step-out owns a bot that stands inside a hostile ground ring, and the
     // stay spot itself may be covered: the return walk would yank the bot back
     // into the fire it just left (or never let it leave). Not due until the
@@ -257,6 +360,17 @@ bool ai::StayWalkDueNow(PlayerbotAI* ai, Player* bot, PositionEntry const& stayP
         if (InsideAoeHazard(ring, point.x, point.y, point.z))
             return false;
     }
+    // #1265: nor back through one (after a step over a ledge line he waits there until the cloud is gone).
+    if (TortoiseBots::aoe::KeepLandingOn(bot) && TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm &&
+        AoeWalkCrosses(rings, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), point.x, point.y))
+        return false;
+
+    // #1265: a stay point in magma (or a liquid that names a damage spell) is no point to walk back to: the return would put the bot back into
+    // the fire the leave-the-magma rule just took it out of. Read once per stay point (StayWalkTrack starts the backoff over with a new point).
+    if (backoff.pointWet < 0)
+        backoff.pointWet = DamagingLiquidAtPoint(bot, point.x, point.y, point.z) ? 1 : 0;
+    if (backoff.pointWet == 1)
+        return false;
 
     float const dx = bot->GetPositionX() - point.x;
     float const dy = bot->GetPositionY() - point.y;
@@ -269,14 +383,19 @@ bool ai::StayWalkDueNow(PlayerbotAI* ai, Player* bot, PositionEntry const& stayP
             for (auto const& effect : info->GetEffects())
                 if (effect.Effect == SPELL_EFFECT_OPEN_LOCK)
                     openingCast = true;
-    return TortoiseBots::StayWalkDue(backoff, TortoiseBots::StayPointReached(dx, dy, dz, ai->GetRange("follow")),
+    // The range an order that set this stay point asked for, when tighter than the follow range (the fight-back stand return).
+    return TortoiseBots::StayWalkDue(backoff,
+        TortoiseBots::StayPointReached(dx, dy, dz, TortoiseBots::StayRangeFor(backoff, ai->GetRange("follow"))),
         TortoiseBots::StayPointDistance(dx, dy, dz), moving, bot->IsInCombat(), bot->GetTransport() != nullptr, WorldTimer::getMSTime(),
         openingCast);
 }
 
 bool ReturnToStayPositionAction::isUseful()
 {
-    PositionEntry stayPosition = AI_VALUE(PositionMap&, "position")["stay"];
+    TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+    if (travelTarget && ai::TbTravelSuppressesGroupMovement(travelTarget->IsTbPinned()))
+        return false;
+    PositionEntry stayPosition = EffectiveStayPoint(ai, AI_VALUE(PositionMap&, "position")["stay"]);
     if (!stayPosition.isSet() || stayPosition.mapId != bot->GetMapId() || !ai->CanMove())
         return false;
     // A bot standing in deep water is settled onto its swim z each tick (SettleSwimZ): Execute takes that before the stay walk.
@@ -292,7 +411,7 @@ bool ReturnToStayPositionAction::isUseful()
 bool ReturnToStayPositionAction::Execute(Event& event)
 {
     (void)event;
-    PositionEntry stayPosition = AI_VALUE(PositionMap&, "position")["stay"];
+    PositionEntry stayPosition = EffectiveStayPoint(ai, AI_VALUE(PositionMap&, "position")["stay"]);
     if (!stayPosition.isSet())
         return false;
     // A bot standing in deep water floats at its swim z before the stay walk (the walk's z is the stay point's). It is not a
@@ -304,9 +423,17 @@ bool ReturnToStayPositionAction::Execute(Event& event)
     // The walk's point is the trigger's (StayWalkDueNow): the stay, or its clamp under a live boss anchor.
     PositionEntry point = stayPosition;
     bool const pointOk = StayWalkPoint(ai, bot, point);
-    bool const moved = pointOk && MoveTo(bot->GetMapId(), point.x, point.y, point.z, idle);
-    AI_VALUE(LastMovement&, "last movement").positionMoveFailMs = moved ? 0 : (WorldTimer::getMSTime() | 1u);
-    TortoiseBots::StayWalkBackoff& backoff = AI_VALUE(LastMovement&, "last movement").stayWalk;
+    bool doorHeld = false;
+    bool const moved = pointOk && MoveBackToStay(point, doorHeld);
+    LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+    lastMove.positionMoveFailMs = moved ? 0 : (WorldTimer::getMSTime() | 1u);
+    TortoiseBots::StayWalkBackoff& backoff = lastMove.stayWalk;
+    if (doorHeld)
+    {
+        lastMove.moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;
+        backoff.attemptOn = false;
+        return false;
+    }
     TortoiseBots::StayWalkTrack(backoff, point.x, point.y, point.z, point.mapId);
     TortoiseBots::StayWalkDispatched(backoff, moved, TortoiseBots::StayPointDistance(bot->GetPositionX() - point.x,
         bot->GetPositionY() - point.y, bot->GetPositionZ() - point.z), bot->IsInCombat(),

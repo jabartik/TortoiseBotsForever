@@ -2,12 +2,14 @@
 #include "policy/loot/CorpseLootPolicy.h"
 #include "policy/loot/CorpseRefusalReasonPolicy.h"
 #include "playerbot.h"
+#include "playerbot/CampMgr.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/SharedValueContext.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "playerbot/policy/quest/QuestLogPolicy.h"
 #include "playerbot/policy/loot/GameObjectPickupPolicy.h"
+#include "playerbot/policy/loot/LootRollPolicy.h"
 #include "../../runtime/policy/provision/GatherToolPolicy.h"
 #include "../../runtime/CommandedGroupQuery.h"
 #include "Map.h"
@@ -18,6 +20,11 @@
 #include "../../runtime/GuildOrderStore.h"
 #include "playerbot/GuildOrderSources.h"
 #include "host/TbBackpackSlots.h"
+#include "host/TbPartyChatPure.h"
+
+#include "playerbot/policy/loot/GatherLootPolicy.h"
+#include <mutex>
+#include <unordered_map>
 
 using namespace ai;
 
@@ -29,8 +36,9 @@ using namespace ai;
 // has to outlast the reason the bot could not get to the corpse yet. That reason is a fight - the
 // loot chain is non-combat only - while the corpse itself stays for Corpse.Decay.NORMAL (300s).
 // The old 30s window dropped the corpse of the kill that started a fight before the bot was out of
-// combat again, so those kills were never looted at all.
-#define LOOT_OBJECT_TTL_SECONDS 180
+// combat again, so those kills were never looted at all. One time for both the queued corpse and the
+// won-loot fetch mark: the pending window in LootRollPolicy.h.
+static constexpr time_t LOOT_OBJECT_TTL_SECONDS = static_cast<time_t>(ai::kWonLootPendingTimeoutSec);
 
 LootTarget::LootTarget(ObjectGuid guid, bool playerOrder) : guid(guid), asOfTime(time(0)), playerOrder(playerOrder)
 {
@@ -168,6 +176,65 @@ static bool CollectCommonChestLoot(LootTemplateAccess const* access, std::vector
     return true;
 }
 
+static bool IsPlayerLedDungeonLoot(Player* bot)
+{
+    Group const* group = bot->GetGroup();
+    if (Map const* map = bot->FindMap(); !group || group->isRaidGroup() || !map || !map->IsDungeon() || map->IsRaid())
+        return false;
+    Player const* leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+    return leader && leader->GetSession() && !leader->GetSession()->IsBot() &&
+        TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
+}
+
+static bool HasDungeonObjectItem(GameObject const* go)
+{
+    // Dungeons on different map threads ask at the same time.
+    static std::mutex entriesMutex;
+    std::lock_guard<std::mutex> const guard(entriesMutex);
+    static std::unordered_map<uint32, bool> byEntry;
+    auto [cached, inserted] = byEntry.try_emplace(go->GetEntry(), false);
+    if (!inserted)
+        return cached->second;
+    static auto const lockKeys = []
+    {
+        std::set<uint32> keys;
+        for (LockEntry const* lock : sLockStore)
+            for (uint32 i = 0; lock && i < MAX_LOCK_CASE; ++i)
+                if (lock->Type[i] == LOCK_KEY_ITEM && lock->Index[i] > 0)
+                    keys.insert(uint32(lock->Index[i]));
+        return keys;
+    }();
+    auto const hasKey = [](auto const& scan, uint32 lootId, unsigned depth) -> bool
+    {
+        auto const& table = tbs9::LootTableOf(depth ? "reference_loot_template" : "gameobject_loot_template");
+        auto const rows = table.byEntry.find(lootId);
+        return rows != table.byEntry.end() && std::any_of(rows->second.begin(), rows->second.end(), [&](auto const& row)
+        {
+            if (row.item.mincountOrRef < 0)
+                return depth == 8 || scan(scan, uint32(-row.item.mincountOrRef), depth + 1);
+            if (lockKeys.count(row.item.itemid))
+                return true;
+            ItemTemplate const* item = sObjectMgr->GetItemTemplate(row.item.itemid);
+            if (!item || item->HasFlag(ITEM_FLAG_LEGACY))
+                return false;
+            for (ItemEffectEntry const* effect : item->Effects)
+            {
+                if (!effect || effect->SpellID <= 0 || (effect->TriggerType != ITEM_SPELLTRIGGER_ON_USE &&
+                    effect->TriggerType != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE))
+                    continue;
+                SpellInfo const* spell = sSpellMgr->GetSpellInfo(uint32(effect->SpellID), DIFFICULTY_NONE);
+                if (spell && (spell->GetExplicitTargetMask() & (TARGET_FLAG_GAMEOBJECT | TARGET_FLAG_GAMEOBJECT_ITEM)))
+                    return true;
+            }
+            return false;
+        });
+    };
+    auto const& chest = go->GetGOInfo()->chest;
+    cached->second = hasKey(hasKey, chest.chestLoot, 0) || hasKey(hasKey, chest.chestPersonalLoot, 0) ||
+        hasKey(hasKey, chest.chestPushLoot, 0);
+    return cached->second;
+}
+
 // An open chest holding only common/poor items and nothing a quest of this
 // bot needs: a world prop (festive mug, feast food). A player's or commander's
 // explicit order on the object keeps it (playerOrder).
@@ -224,6 +291,18 @@ bool LootObject::ReopenableByOrder(Player* bot, GameObject* go, bool playerOrder
             if (Player* player = ref.GetSource(); player && player != bot && player->GetLootByWorldObjectGUID(go->GetGUID()))
                 anotherLooter = true;
     return ai::AllowReopenOrderedChest(true, true, playerOrder, lootLeftForBot, anotherLooter);
+}
+
+bool LootObject::NeedsQuestFromNode(Player* bot, GameObject* go)
+{
+    if (!bot || !go || go->GetGoType() != GAMEOBJECT_TYPE_CHEST || go->getLootState() == GO_NOT_READY)
+        return false;
+    GameObjectTemplate const* info = go->GetGOInfo();
+    return bot->HasQuestForGO(go->GetEntry())
+        || bot->GetQuestStatus(info->chest.questID) == QUEST_STATUS_INCOMPLETE
+        || LootTemplates_Gameobject.HaveQuestLootForPlayer(info->chest.chestLoot, bot)
+        || LootTemplates_Gameobject.HaveQuestLootForPlayer(info->chest.chestPersonalLoot, bot)
+        || LootTemplates_Gameobject.HaveQuestLootForPlayer(info->chest.chestPushLoot, bot);
 }
 
 // A working farm order owns the bot's skinning: only a corpse whose skin can
@@ -362,6 +441,13 @@ void LootObject::Refresh(Player* bot, ObjectGuid guid, bool debug)
                 ai->TellDebug(ai->GetMaster(), "Go is a Bone Chew Toy pile.", "debug loot");
             return;
         }
+        // Placed camp features (Fishing Rack, Toxin Study, Trapper's Workbench, ...) are buff stations, not chests to gather.
+        if (!playerOrder && sCampMgr.IsFeatureEntry(goId, false))
+        {
+            if (debug)
+                ai->TellDebug(ai->GetMaster(), "Go is a camp feature.", "debug loot");
+            return;
+        }
         std::set<uint32>& skipGoLootList = ai->GetAiObjectContext()->GetValue<std::set<uint32>&>("skip go loot list")->Get();
         if (skipGoLootList.find(goId) != skipGoLootList.end())
         {
@@ -430,6 +516,9 @@ void LootObject::Refresh(Player* bot, ObjectGuid guid, bool debug)
             this->guid = ObjectGuid();
         }
     }
+    if (this->guid.IsGameObject() && !playerOrder && skillId != SKILL_MINING && skillId != SKILL_HERBALISM &&
+        IsPlayerLedDungeonLoot(bot) && HasDungeonObjectItem(go))
+        this->guid.Clear();
 }
 
 WorldObject* LootObject::GetWorldObject(Player* bot)
@@ -511,7 +600,10 @@ bool LootObject::IsLootPossible(Player* bot, char const** why)
 
     PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
 
-    if (reqItem && !bot->HasItemCount(reqItem, 1))
+    // Lock rows are alternatives (Spell::CanOpenLock opens on the first row that fits): a key item next to a
+    // gathering skill row is another way in, not a second requirement. Live #1261: most ore and herb nodes carry
+    // one, so every arrived gather trip was refused here and stood idle beside a standing node.
+    if (ai::LockKeyItemBlocks(reqItem != 0, reqItem && bot->HasItemCount(reqItem, 1), skillId != SKILL_NONE))
         return LootRefused(why, "key-missing");
 
     if (guid.IsCreature())
@@ -612,7 +704,7 @@ bool LootObject::IsLootPossible(Player* bot, char const** why)
             {
                 if (sObjectMgr->IsGameObjectForQuests(guid.GetEntry()))
                 {
-                    if (go->ActivateToQuest(bot))
+                    if (NeedsQuestFromNode(bot, go))
                     {
                         bool hasQuestItems = false;
                         for (auto& entry : GAI_VALUE2_COMPAT(std::list<uint32>, "entry loot list", -1*int(go->GetEntry())))
@@ -674,10 +766,9 @@ bool LootObject::IsLootPossible(Player* bot, char const** why)
 
 // Mirrors the range the server itself enforces when a loot window is requested, so the bot
 // keeps approaching until the server will really open the object instead of standing a few
-// yards off it: creatures use the 3D Player::GetMaxLootDistance rule (Player::SendLoot ->
-// Object::_IsWithinDist with SizeFactor::None), game objects the plain INTERACTION_DISTANCE
-// check. A plain 2D "distance" comparison here once let "can loot" fire (2D <= 5) while
-// "open loot" failed the 3D gate on sloped ground, which re-fired every tick.
+// yards off (or directly above/below) it: creatures use the 3D Player::GetMaxLootDistance rule
+// (Player::SendLoot -> Object::_IsWithinDist with SizeFactor::None), game objects the 3D
+// INTERACTION_DISTANCE check.
 bool LootObject::IsInLootRange(Player* bot)
 {
     if (IsEmpty())
@@ -694,7 +785,7 @@ bool LootObject::IsInLootRange(Player* bot)
         return creature->IsWithinDistInMap(bot, std::max(float(INTERACTION_DISTANCE), reach), true, false, false);
     }
 
-    return sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, wo), INTERACTION_DISTANCE);
+    return wo->IsWithinDistInMap(bot, INTERACTION_DISTANCE, true);
 }
 
 void LootObjectStack::NoteApproachFailure(ObjectGuid guid)
@@ -717,6 +808,25 @@ void LootObjectStack::NoteApproachFailure(ObjectGuid guid)
 
 bool LootObjectStack::IsAbandoned(ObjectGuid guid)
 {
+    auto const leave = playerLeaves.find(guid);
+    if (leave != playerLeaves.end())
+    {
+        time_t const now = time(0);
+        for (auto const& entry : leave->second)
+            if (TortoiseBots::partychat::pure::LeftForPlayerActive(entry.second, now))
+                return true;
+    }
+
+    // A refused won-roll fetch waits kWonLootPackHoldSec (20 s) while its source stays queued,
+    // then the walk question is asked again; any real order clears the hold.
+    std::map<ObjectGuid, time_t>::iterator hold = wonLootHolds.find(guid);
+    if (hold != wonLootHolds.end())
+    {
+        if (time(0) - hold->second < kWonLootPackHoldSec)
+            return true;
+        wonLootHolds.erase(hold);
+    }
+
     std::map<ObjectGuid, std::pair<uint32, time_t> >::iterator i = approachFailures.find(guid);
     if (i == approachFailures.end())
         return false;
@@ -743,6 +853,53 @@ void LootObjectStack::Abandon(ObjectGuid guid)
     Remove(guid);
 }
 
+void LootObjectStack::LeftItemForPlayer(ObjectGuid guid, uint32 itemId)
+{
+    if (guid.IsEmpty() || !itemId)
+        return;
+    time_t const now = time(0);
+    for (auto it = playerLeaves.begin(); it != playerLeaves.end();)
+    {
+        for (auto entry = it->second.begin(); entry != it->second.end();)
+        {
+            if (now - entry->second >= 600)
+                entry = it->second.erase(entry);
+            else
+                ++entry;
+        }
+        if (it->second.empty())
+            it = playerLeaves.erase(it);
+        else
+            ++it;
+    }
+    // The first leave starts the clock: a revisit inside the window keeps the same deadline.
+    auto& items = playerLeaves[guid];
+    if (items.find(itemId) == items.end())
+        items[itemId] = now;
+    Remove(guid);
+}
+
+bool LootObjectStack::LeftItemForPlayerDue(ObjectGuid guid, uint32 itemId)
+{
+    auto const bySource = playerLeaves.find(guid);
+    if (bySource == playerLeaves.end())
+        return false;
+    auto const entry = bySource->second.find(itemId);
+    if (entry == bySource->second.end())
+        return false;
+    return TortoiseBots::partychat::pure::LeftForPlayerDue(entry->second, time(0));
+}
+
+void LootObjectStack::ClearLeftItemForPlayer(ObjectGuid guid, uint32 itemId)
+{
+    auto bySource = playerLeaves.find(guid);
+    if (bySource == playerLeaves.end())
+        return;
+    bySource->second.erase(itemId);
+    if (bySource->second.empty())
+        playerLeaves.erase(bySource);
+}
+
 void LootObjectStack::NotePlayerOrder(ObjectGuid guid)
 {
     time_t now = time(0);
@@ -757,6 +914,10 @@ void LootObjectStack::NotePlayerOrder(ObjectGuid guid)
     }
 
     approachFailures.erase(guid);
+    wonLootHolds.erase(guid);
+    // A player's explicit order also supersedes any "left to the player" window on this source:
+    // IsAbandoned would otherwise refuse it (and OrderByDistance skip it) for up to 60 s.
+    playerLeaves.erase(guid);
     playerOrders[guid] = now;
 }
 
@@ -768,6 +929,54 @@ bool LootObjectStack::TakePlayerOrder(ObjectGuid guid)
 
     bool const fresh = time(0) - i->second <= APPROACH_FAILURE_TTL;
     playerOrders.erase(i);
+    return fresh;
+}
+
+void LootObjectStack::NoteWonLootFetch(ObjectGuid guid)
+{
+    time_t now = time(0);
+
+    // Drop aged-out marks (a handful of entries at most, only on a won-loot fetch).
+    for (std::map<ObjectGuid, time_t>::iterator i = wonLootFetches.begin(); i != wonLootFetches.end();)
+    {
+        if (!ai::WonLootFetchMarkFresh(i->second, now))
+            i = wonLootFetches.erase(i);
+        else
+            ++i;
+    }
+
+    approachFailures.erase(guid);
+    wonLootHolds.erase(guid);
+    wonLootFetches[guid] = now;
+}
+
+bool LootObjectStack::HasPlayerOrder(ObjectGuid guid) const
+{
+    std::map<ObjectGuid, time_t>::const_iterator i = playerOrders.find(guid);
+    return i != playerOrders.end() && time(0) - i->second <= APPROACH_FAILURE_TTL;
+}
+
+bool LootObjectStack::HasWonLootFetch(ObjectGuid guid) const
+{
+    std::map<ObjectGuid, time_t>::const_iterator i = wonLootFetches.find(guid);
+    return i != wonLootFetches.end() && ai::WonLootFetchMarkFresh(i->second, time(0));
+}
+
+void LootObjectStack::HoldWonLootFetch(ObjectGuid guid)
+{
+    // The source stays queued (and keeps its won-loot mark): IsAbandoned holds it out of the
+    // stack for 20 s, then it is offered again while the corpse or chest is still there.
+    wonLootHolds[guid] = time(0);
+}
+
+bool LootObjectStack::TakeWonLootFetch(ObjectGuid guid)
+{
+    std::map<ObjectGuid, time_t>::iterator i = wonLootFetches.find(guid);
+    if (i == wonLootFetches.end())
+        return false;
+
+    bool const fresh = ai::WonLootFetchMarkFresh(i->second, time(0));
+    wonLootFetches.erase(i);
     return fresh;
 }
 
@@ -788,8 +997,11 @@ bool LootObjectStack::Add(ObjectGuid guid, bool playerOrder)
     // A refresh is not an addition, though (donor LootObjectStack::Add returns false too):
     // "add gathering loot" runs every second above travel, and counting the node it had
     // already queued as done took the decision of bots standing next to an ore vein or herb.
+    // The automatic "add all loot" sweep re-adds a queued corpse with playerOrder=false: a live
+    // player-order mark is never lowered by that refresh (the 2nd and 3rd ordered corpse stay ordered).
+    bool const orderedEntry = playerOrder || HasPlayerOrder(guid);
     bool const known = availableLoot.erase(LootTarget(guid)) > 0;
-    availableLoot.insert(LootTarget(guid, playerOrder));
+    availableLoot.insert(LootTarget(guid, orderedEntry));
 
     if (availableLoot.size() < MAX_LOOT_OBJECT_COUNT)
         return !known;
@@ -801,18 +1013,32 @@ bool LootObjectStack::Add(ObjectGuid guid, bool playerOrder)
     return !known;
 }
 
-void LootObjectStack::Remove(ObjectGuid guid)
+void LootObjectStack::Dequeue(ObjectGuid guid)
 {
     LootTargetList::iterator i = availableLoot.find(guid);
     if (i != availableLoot.end())
         availableLoot.erase(i);
 }
 
+void LootObjectStack::Remove(ObjectGuid guid)
+{
+    Dequeue(guid);
+
+    // A mark belongs to one bot, one object and one order: a removed or finished object
+    // never passes its order (or won-loot fetch) on to a later window on the same guid.
+    playerOrders.erase(guid);
+    wonLootFetches.erase(guid);
+    wonLootHolds.erase(guid);
+}
+
 void LootObjectStack::Clear()
 {
+    playerLeaves.clear();
     availableLoot.clear();
     approachFailures.clear();
     playerOrders.clear();
+    wonLootFetches.clear();
+    wonLootHolds.clear();
 }
 
 bool LootObjectStack::CanLoot(float maxDistance)
@@ -841,7 +1067,7 @@ bool LootObjectStack::IsWithinMasterLootRange(LootObject& loot)
     if (!creature || sServerFacade.getDeathState(creature) != CORPSE)
         return true;
 
-    return sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(master, creature), sPlayerbotAIConfig.lootDistance);
+    return creature->IsWithinDistInMap(master, sPlayerbotAIConfig.lootDistance, true);
 }
 
 std::vector<LootObject> LootObjectStack::OrderByDistance(float maxDistance)

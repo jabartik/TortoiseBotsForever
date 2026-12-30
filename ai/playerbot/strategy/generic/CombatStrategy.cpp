@@ -1,12 +1,16 @@
 
 #include "playerbot/playerbot.h"
+#include "host/run/TbRunPlan.h"
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
 #include "playerbot/strategy/generic/CombatStrategy.h"
+#include "host/run/TbRunPlan.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "playerbot/BossTacticsFiveManPolicy.h"
 #endif
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/actions/ReachTargetActions.h"
+#include "playerbot/strategy/actions/GenericSpellActions.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
 
 using namespace ai;
@@ -15,7 +19,8 @@ void CombatStrategy::InitCombatTriggers(std::list<TriggerNode*> &triggers)
 {
     triggers.push_back(new TriggerNode(
         "invalid target",
-        NextAction::array(0, new NextAction("select new target", 89.0f), NULL)));
+        NextAction::array(0, new NextAction("select new target", 89.0f),
+            new NextAction("reach leader", 88.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "mounted",
@@ -91,6 +96,13 @@ void AvoidAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void AvoidAoeStrategy::InitReactionTriggers(std::list<TriggerNode*>& triggers)
 {
     InitCombatTriggers(triggers);
+
+    // #1265: standing in magma (or a liquid that names a damage spell): leave it, above every other row (eating, resting, loot, follow, stay,
+    // return and the AoE step-out below). Every bot's reaction engine carries this strategy, so the rule holds in a run, behind a player and
+    // in the open world, in and out of combat. Not in the combat engine: the reaction engine runs while the combat engine's own action goes on.
+    triggers.push_back(new TriggerNode(
+        "standing in magma",
+        NextAction::array(0, new NextAction("leave magma", ACTION_EMERGENCY + 6), NULL)));
 
     // A taunt-immune boss on a non-tank (AiPlayerbot.DungeonRunImmuneBossVictimEscape), from the reaction engine too:
     // the combat engine sleeps through the bot's own cast, and the boss's 2-4 k swings kill cloth inside one, so the
@@ -225,15 +237,53 @@ uint8 WaitForAttackStrategy::GetWaitTime(PlayerbotAI* ai)
     return AI_VALUE(uint8, "wait for attack time");
 }
 
+namespace
+{
+// dmn-r9c: the actions a healer may still use in a stand pull's join delay: its heals, defensive support on the party (shields,
+// dispels) and the walk those need. The party buffs and protection casts queue the generic "reach spell" (CastBuffSpellAction),
+// the heals and dispels "reach party member to heal"; a reach toward an enemy is never the support's, so it stays waited (the
+// leashed reach would let it approach the pack). Judgement, the melee weave and every damage cast stay waited.
+bool IsStandPullHealerSupport(Action* action, Player* bot)
+{
+    if (!action)
+        return false;
+    if (dynamic_cast<ReachSpellAction*>(action))
+    {
+        Unit* const target = action->GetTarget();
+        return target && sServerFacade.IsFriendlyTo(bot, target);
+    }
+    return dynamic_cast<CastHealingSpellAction*>(action) || dynamic_cast<CurePartyMemberAction*>(action) ||
+        dynamic_cast<BuffOnPartyAction*>(action) || dynamic_cast<GreaterBuffOnPartyAction*>(action) ||
+        dynamic_cast<CastProtectSpellAction*>(action) || dynamic_cast<ReachPartyMemberToHealAction*>(action);
+}
+}
+
+bool ai::TankFetchAllowsAction(Player* bot, Action* action, Event const& event)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (!event.IsPlayerOrder() && TortoiseBots::run::TankFetchHoldsMember(bot))
+        return action->getName() == "surface for breath" ||
+            (PlayerbotAI::IsHeal(bot, true) && IsStandPullHealerSupport(action, bot) &&
+                !dynamic_cast<ReachSpellAction*>(action) && !dynamic_cast<ReachPartyMemberToHealAction*>(action));
+#endif
+    return true;
+}
+
 float WaitForAttackMultiplier::GetValue(Action* action)
 {
     // Allow some movement and targeting actions
     const std::string& actionName = action->getName();
+    if (actionName == "slow runner" && TortoiseBots::run::RunnerGuardOfMember(ai->GetBot()))
+        return 1.0f;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     if (BossTacticsMap(ai->GetBot()->GetMapId()) && FiveManPullWaitAllowed(actionName) &&
         ai->HasStrategy("boss tactics",BotState::BOT_STATE_COMBAT) && ai->HasPullWindow() &&
         ai->PullWindowLeadKeyed() && !ai->HasEngagePullWindow() && !ai->PullWindowFightStart()) return 1.0f;
 #endif
+    // dmn-r9c: a healer under a stand pull's leash keeps its heals and support through the join delay; ShouldWait stays true, so its
+    // damage and every other action wait as before.
+    if (StandPullHealerPassesWaitFor(ai, ai->GetBot()) && IsStandPullHealerSupport(action, ai->GetBot()))
+        return 1.0f;
     if ((actionName != "wait for attack keep safe distance") &&
         (actionName != "dps assist") &&
         (actionName != "set facing") &&
@@ -243,6 +293,7 @@ float WaitForAttackMultiplier::GetValue(Action* action)
         (actionName != "pull action") &&
         (actionName != "pull end") &&
         (actionName != "release pull hold") &&
+        (actionName != "surface for breath") && // a stealthed rogue drowned under water (bfd-full-1500): the breath watch's order must land
         (actionName != "boss tactics avoid cast"))
     {
         return WaitForAttackStrategy::ShouldWait(ai) ? 0.0f : 1.0f;

@@ -18,7 +18,7 @@ namespace ai
 #ifdef GenerateBotHelp
         virtual std::string GetHelpName() { return "raid consumables"; } //Must equal iternal name
         virtual std::string GetHelpDescription() {
-            return "In a raid map, out of combat, keeps up the role's flask or elixirs, food buff and weapon stone or oil from "
+            return "In a raid map, out of combat, keeps up the role's flask and elixirs, food buff and weapon stone or oil from "
                    "the bags (TortoiseBots.RaidConsumables = 1) or as a free cast (2), only in a group with a real player.";
         }
 #endif

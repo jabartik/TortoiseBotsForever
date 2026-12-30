@@ -91,7 +91,8 @@ class FollowOwnerStepsWiringTest(unittest.TestCase):
         self.assertNotIn("FindSpotBeside", step)
         # the movement modes: the catch-up does not need the follow mode, only that the player has not parked the bot
         self.assertIn("OwnerCatchUpModeOk(HasStrategy(\"stay\", BotState::BOT_STATE_NON_COMBAT)", step)
-        self.assertNotIn("HasStrategy(\"follow\", BotState::BOT_STATE_NON_COMBAT) ||", step)
+        # the walkway guard and the way back need his steps in every mode, in fights too
+        self.assertIn("bool const recordSteps = stepsOn || gapTrail;", step)
         self.assertIn("OwnerStepsModeOk(HasStrategy(\"follow\", BotState::BOT_STATE_NON_COMBAT))", step)
         self.assertIn('HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT), HasStrategy("free", BotState::BOT_STATE_NON_COMBAT),\n        HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT));', step)
         # the core's near-point result is only ever used inside the sanity check
@@ -106,6 +107,7 @@ class FollowOwnerStepsWiringTest(unittest.TestCase):
         self.assertTrue(free)
         for name in sorted(stubbed | free):
             self.assertNotRegex(step, r"(?<![\w])" + re.escape(name) + r"\(", name + " is a slice stand-in")
+        self.assertIn("bot->TeleportTo(bot->GetMapId(), x, y, z", step)
         self.assertIn("TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET", step)
         # the catch-up waits for the movement permission (a run's revive hold, a root, a stun) and the walk for the pack hold
         self.assertIn("CanMove();", step)
@@ -132,13 +134,14 @@ class FollowOwnerStepsWiringTest(unittest.TestCase):
 
     def test_the_follow_action_walks_the_steps_and_jumps(self):
         self.assertIn("bool FollowOwnerSteps(Unit* followTarget, bool& moved);", FOLLOW_H)
-        execute = body(FOLLOW, "bool FollowAction::Execute(Event& event)")
+        execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(Unit* followTarget)")
         self.assertIn("FollowOwnerSteps(followTarget, moved)", execute)
         # before the hold and the stall rescues, so the normal follow cannot pull the bot off the way
         self.assertLess(execute.index("FollowOwnerSteps("), execute.index("FollowHoldingBeforePacks("))
         walk = body(FOLLOW, "bool FollowAction::FollowOwnerSteps(")
         for needle in ("ai::TrailReindex(", "ai::TrailStepFor(", "action == ai::TrailAction::Jump", "MoveJump(EVENT_JUMP,",
-                       "ai::TrailAction::Done", "MovePoint(0, target.x, target.y, target.z, target.ms == st.joinStepMs)", "kOwnerStepsLostPauseMs",
+                       "ai::TrailAction::Done", "RunDoorPoint(ai, bot, 0, target.x, target.y, target.z,",
+                       "target.ms == st.joinStepMs", "kOwnerStepsLostPauseMs",
                        "ai::OwnerStepsWanted(sPlayerbotAIConfig.followOwnerSteps, sPlayerbotAIConfig.dungeonFollowHoldBeforePacks,"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, walk)
@@ -173,12 +176,6 @@ class FollowOwnerStepsWiringTest(unittest.TestCase):
         self.assertIn("Fleet/OwnerTrail.h", read("docs/developers/licensing-audit.md"))
         self.assertIn("OwnerCatchUp.h", read("docs/developers/licensing-audit.md"))
         self.assertIn("OwnerTrail.h", read("NOTICE.md"))
-        changelog = read("CHANGELOG.md")
-        # Both strings must sit on the #956 entry, not anywhere in the file.
-        entry = [line for line in changelog.splitlines() if "/issues/956)" in line]
-        self.assertEqual(len(entry), 1, "the #956 changelog entry")
-        self.assertIn("FollowOwnerSteps", entry[0])
-        self.assertIn("Karrz", entry[0])
 
 
 if __name__ == "__main__":

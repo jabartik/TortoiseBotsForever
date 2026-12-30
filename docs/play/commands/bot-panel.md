@@ -34,7 +34,7 @@ On ForeverCore, the bot panel is split between chat commands (`.bot ...`) and ad
 .bot who [all]
 ```
 
-Prints the count and one line per online bot you may order: name, level, class, map id, movement (`follow`, `stay`, `free`) and brain (`engine`, or `spike` for a bot without an AI). `roster` and `list` are aliases. A GameMaster's `all` lists every bot in the world.
+Prints the count and one line per online bot you may order, with the name, level, class, map id, movement (`follow`, `stay`, `free`) and brain (`engine`, or `basic` for a bot without the engine). `.bot list` is an alias. A GameMaster's `all` lists every bot in the world. `.bot roster` gives the same chat list until your character sends TBM during this server run, when it becomes a [chat fallback for the addon](addon.md#transport).
 
 ### `.bot stats`
 
@@ -74,7 +74,7 @@ The gear readiness of the bots you may order: the claimed guild bots you control
 - `TBM:ARMORY|<name>|<classId>|<level>|<online>|<inGroup>|<role>|<spec>|<avgIlvl>|<meleeHit>|<rangedHit>|<spellHit>|<defense>|<fire>+<nature>+<frost>+<shadow>+<arcane>|<hitCap>|<defCap>|<stats>` describes one bot:
   - `<role>` is `tank`, `healer`, `melee`, `ranged` or `caster`, read from the same spec read the gear code uses (spent talents, with a forced `.bot role` winning where it names a single tree). `<spec>` is the talent tree name (`Protection`, `Holy`, `Fury`, ...), or `-`.
   - The three hit values are the bonuses the core adds in its own miss roll (gear, talents and auras), in percent. `<defense>` is the defense skill value including bonuses. The five resists are total resistance per school.
-  - `<hitCap>` is the hit bonus this bot's role needs against an opponent three levels above it (a level-63 boss at 60), from ForeverCore's own miss rules. Melee, tank and ranged use the core's melee roll: 5% base, plus 0.1% per weapon-skill point below the opponent's defense (0.2% when more than 10 below, the boss case), plus the 1% of hit the core throws away against a boss - so 300 weapon skill needs 9.0%. Casters use the core's spell roll: 94% hit against a creature 3 levels up, 11% less per further level, floored at 22%. The core never lets more than 99% hit land, so the last 1% of miss cannot be removed and the level-60 goal is 16.0%. Healers have no goal and read 0.
+  - `<hitCap>` is the hit bonus this bot's role needs against an opponent three levels above it (a level-63 boss at 60), from ForeverCore's own miss rules. Melee, tank and ranged use the core's melee roll: 5% base, plus 0.1% per weapon-skill point below the opponent's defense (0.2% when more than 10 below, the boss case), plus the 1% of hit the core throws away against a boss - so 300 weapon skill needs 9.0%. Casters use the core's spell roll: 94% hit against a creature 2 levels up, 83% hit against a creature 3 levels up, 11% less per further level, floored at 22%. The core never lets more than 99% hit land, so the last 1% of miss cannot be removed and the level-60 goal is 16.0%. Healers have no goal and read 0.
   - `<defCap>` is the defense a tank needs so an opponent three levels up cannot crit it: 440 at level 60 (`315` for the boss plus `5 / 0.04`), else 0.
   - `<stats>` is `ap=<n>,crit=<pct>,armor=<n>,sta=<n>,sp=<n>,heal=<n>,scrit=<pct>,mp5=<n>,int=<n>`; the addon picks the block by role.
 - `TBM:ARMORY_EQ|<name>|<part>/<parts>|<slot>:<itemId>:<enchantId>:<miss>:<quality>,...` follows every online bot with slots `0`-`18` except shirt (`3`) and tabard (`18`), in slot order; an offline bot has no such line:
@@ -89,7 +89,7 @@ The gear readiness of the bots you may order: the claimed guild bots you control
 .bot version
 ```
 
-Aliases: `.bot v`, `.bot about`, `.bot credits`. Prints the build line, the `TBM:VERSION` line the addon handshakes, and the author credit.
+Aliases: `.bot v`, `.bot about`, `.bot credits`. Prints `TortoiseBots: version: <version> (commit <module commit>, core <core commit>)`, the `TBM:VERSION` line the addon handshakes, and the author credit. Copy the first line into a fault report. What the version says for a release, a development or a source-archive build: [Checking the build](../../server/install.md#checking-the-build).
 
 ### `.bot features`
 
@@ -97,7 +97,10 @@ Aliases: `.bot v`, `.bot about`, `.bot credits`. Prints the build line, the `TBM
 .bot features
 ```
 
-Prints one `TortoiseBots: feature <key>=<value> (<label>)` line per server switch the addon's Info window reads: engine by default, pool, battlegrounds, tactical orders, player commands, the add-on hint, quest group offers, bots per player, ritual fill (and its range and hold) and object use, follow distance, master grace, auto-learn, auto-talents, auto-professions, auto-tools, hunter pet, auto food, class quest spells, the free-bot world switches (gathering, fishing, disenchanting, gear enchanting, auction house), group quests, capital errands, guild mail, guild invites by whisper, lockbox by guild mail, rogue pickpocket and lockboxes, and the rest thresholds.
+Prints one `TortoiseBots: feature <id>=<value> (<label>)` line per server switch the addon's Info window reads: engine by default (`TortoiseBots.Slice.EngineByDefault`), pool (`TortoiseBots.Pool.Enable`), battlegrounds (`TortoiseBots.Bg.Enable`), tactical orders (`TortoiseBots.Orders.Tactical`), player commands (`TortoiseBots.Player.Commands`), the add-on hint (`TortoiseBots.Player.AddonHint`), quest group offers (`TortoiseBots.World.QuestGroupOffer`), bot whispers in your language (`TortoiseBots.Texts.Localize`), bot reply lines (`TortoiseBots.BotTexts.Enable`), party chat lines (`TortoiseBots.PartyChat.Enable`), bots per player (`TortoiseBots.Player.MaxBots`), ritual fill (and its range and hold) (`TortoiseBots.RitualFill.Enable`, `TortoiseBots.RitualFill.Range`, `TortoiseBots.RitualFill.HoldSeconds`) and object use (`TortoiseBots.ObjectUse.Commands`), follow distance (`TortoiseBots.Spike.FollowDistance`), master grace (`TortoiseBots.Slice.MasterGraceSeconds`), auto-learn (`TortoiseBots.AutoLearnOnLevel`), auto-talents (`TortoiseBots.AutoTalentsOnLevel`), auto-professions (`TortoiseBots.AutoProfessions`), auto-tools (`TortoiseBots.AutoTools`), hunter pet (`TortoiseBots.AutoHunterPet`), auto food (`TortoiseBots.AutoFood`), class quest spells (`TortoiseBots.ClassQuestSpells`), the free-bot world switches (gathering (`TortoiseBots.World.Professions`), all flight paths known (`TortoiseBots.World.AllFlightPaths`), fishing (`TortoiseBots.World.Fishing`), disenchanting (`TortoiseBots.World.Disenchant`), gear enchanting (`TortoiseBots.World.EnchantGear`), auction house (`TortoiseBots.World.Auction`)), group quests (`TortoiseBots.World.GroupQuests`), capital errands (`TortoiseBots.World.CapitalErrands`), guild mail (`TortoiseBots.World.GuildMail`), guild invites by whisper (`TortoiseBots.World.GuildAcceptPlayers`), lockbox by guild mail (`TortoiseBots.World.LockboxMail`), rogue pickpocket (`TortoiseBots.World.Pickpocket`) and lockboxes (`TortoiseBots.World.Lockboxes`), dungeon teleport (`TortoiseBots.Player.DungeonTeleport`) and boss plans (`TortoiseBots.Player.BossPlans`), and the rest thresholds (`TortoiseBots.Slice.RestHealthPct`, `TortoiseBots.Slice.RestManaPct`).
+
+The chat command prints these 41 entries. With the bot engine included, the addon request also shows
+`hiring`, `hire-max`, `hire-pvp`, `hire-anywhere`, `hire-tier`, `alt-bots` and `campfire`.
 
 The addon's `features` request adds `features all <text>`, a search of the `TortoiseBots.*` and `AiPlayerbot.*` keys with values masked for secrets.
 
@@ -123,7 +126,9 @@ The bots' mechanic calls in party and raid chat (`TortoiseBots.RaidChat.Enable`)
 .bot help
 ```
 
-Prints the usage rows for the commands you may use: version, features, offers, who, follow, stay, attack, flee, stats, summon, add, logout, maintenance, totem, behavior, blessing, choice, service and the dungeon-finder fill.
+Prints usage rows for player commands, including version, features, offers, who, follow, stay, attack, flee, stats,
+summon, add, logout, maintenance, totem, behavior, blessing, choice, service and the dungeon-finder fill. The list
+includes commands that need a server switch.
 
 ### `.tb state` (GameMaster)
 
@@ -150,7 +155,7 @@ trade [<bot>]
 - `professions` emits the skill values, the known recipes with their colour steps and whether each may be ordered, and the missing recipes the bot could still learn.
 - `trade` opens a trade window with the named bot or your selected bot; `item <bot> trade` does the same from the inventory view. The bot accepts on its own side.
 
-There is no `.bot inv`, `.bot item` or `.bot professions` chat command on Forever.
+The addon can also request inventory, item actions and professions through its [chat fallback](addon.md#transport).
 
 ## Loot History
 
@@ -169,9 +174,16 @@ The addon request replays the last 24 hours of loot and roll rows for the bots i
 .bot behavior <bot|party|raid> status
 ```
 
-Keys: `loot`, `aoe`, `autocc`, `savemana`, `boost`, `threat`, `potions`, `mimic`, `spread`, `hold`, `noblink`, `offheal`, `offdps`. `offheal` and `offdps` exist only on paladins, priests, shamans and druids (other classes answer `class`); a strategy this build does not register answers `not-in-build`, and a change the engine does not hold answers `failed`. Values live until logout.
+Keys: `loot`, `aoe`, `autocc`, `savemana`, `boost`, `threat`, `potions`, `mimic`, `spread`, `hold`, `noblink`, `offheal`, `offdps`. `offheal` and `offdps` exist only on paladins, priests, shamans and druids (other classes answer `class`); a strategy this build does not register answers `not-in-build`, and a change the engine does not hold answers `failed`. `autocc` (auto CC) starts on for a bot owned by a real player in a party (open world and 5-man dungeons) and an explicit choice is saved with the bot's strategies, so it survives a reload and wins over the default; the other values live until logout.
 
 The addon's behavior verb takes `bot`, `party` or `raid` and refreshes each changed bot's `TBM:BOTSTATE` line.
+
+### Bags and upgrades for you
+
+Bots do not say in chat that their bags are full or that they found something for you. The same facts are in the state line instead, and the panel shows them:
+
+- `bags=<n>`: the bot's free bag slots. The panel warns at 0 (the bot can no longer loot).
+- `gift=<itemId>:<bag>:<slot>`: the one item in the bot's bags that is the best upgrade for you: a weapon or armour piece you can use, that can be traded to you (not soulbound to the bot, not a quest item), and that beats what you wear in that slot by at least 5% in your spec's stat weight (an empty slot of yours counts as nothing). The panel offers **Give**, which is the inventory's `item <bot> give <bag> <slot>` trade. Only a bot whose master is a real player gets the field.
 
 Area-of-effect fears are a strategy, not a behaviour key: the priest's *Psychic Scream*, the warlock's *Howl of Terror* and the warrior's *Intimidating Shout* stay off inside dungeons and raids and with a real player master until that bot holds `aoe fear`. Set it with `.bot strategy +aoe fear` (the addon's AoE Fear tactic sends the same change) and clear it with `.bot strategy -aoe fear`.
 
@@ -184,7 +196,7 @@ Area-of-effect fears are a strategy, not a behaviour key: the priest's *Psychic 
 .bot totem <bot|party|raid> status
 ```
 
-A shaman's per-slot orders; `auto` keeps the automatic pick, `none` leaves the slot to the automatic pick. `set` validates all four slots before changing any. A totem the bot has not trained is refused `not-known`. Values live until logout.
+A shaman's per-slot orders; `auto` keeps the automatic pick, `none` leaves the slot to the automatic pick. `set` validates all four slots before changing any. A totem the bot has not trained is refused `not-known`. An order saved for a totem this server no longer offers reads as `auto`, so the slot falls back to the automatic pick instead of waiting for a totem the bot cannot train. Values live until logout.
 
 The addon's totem verb adds `drop`, which queues the configured totems now, and reads `TBM:TOTEM|<bot>|earth=...,fire=...,water=...,air=...,mode=...,known=...`.
 
@@ -218,6 +230,8 @@ The addon's blessing verb also accepts `raid` as a party scope and reads `TBM:BL
 
 `auto` clears the order. A bot whose class does not have the kind is refused `class` (a party summary counts it as refused), and an untrained value is refused `not-known`. Values live until logout.
 
+On Forever, Curse of Shadow was merged into Curse of the Elements: the `shadow` and `elements` words both order *Curse of the Elements*, so a bot trained in it is never refused `not-known` for `shadow`, and an order already saved as `shadow` keeps casting it.
+
 ## Service
 
 ```text
@@ -246,8 +260,8 @@ Writes every AI tick of one bot to the server log for up to 120 seconds (default
 .tb trace status
 ```
 
-The opt-in run recorder (`AiPlayerbot.RunTrace.Enabled`). Schema, files and the scorer: [Run Trace](../../server/run-trace.md).
+The opt-in run recorder (`AiPlayerbot.RunTrace.Enabled`). Up to four traces run at once, each bot in one trace; status lists the running traces the caller may see (and a trace that ended with a write failure until its starter or a GameMaster asks once), and a plain stop ends the caller's own trace when he owns exactly one, else the only running one. Schema, files and the scorer: [Run Trace](../../server/run-trace.md).
 
 ## Not on ForeverCore Yet
 
-`.bot inv`, `.bot professions`, `.bot lootlog`, `.bot item`, `.bot trace` and `.bot why` as player chat commands do not exist here; the addon serves the inventory and profession panels, and the GameMaster uses `.tb` for loot history and diagnosis. There is no `.bot totem ... drop` in chat (the addon sends it), and no persistence for behaviour, totem, blessing or choice values across a logout.
+`.bot inv`, `.bot inventory`, `.bot item`, `.bot professions` and `.bot lootlog` are [chat fallback commands for the addon](addon.md#transport). GameMasters can use `.tb lootlog`, `.tb trace` and `.tb why` in chat. There is no `.bot totem ... drop` in chat (the addon sends it), and totem, blessing and choice values are cleared on logout. Auto CC choices are saved with the bot’s strategies.

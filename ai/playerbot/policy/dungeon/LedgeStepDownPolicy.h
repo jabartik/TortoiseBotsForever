@@ -1,5 +1,8 @@
 #pragma once
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -8,8 +11,8 @@
 // Dungeon navmeshes have islands: raised daises, ledges and roofs that the
 // mesh does not connect to the floor around them (Uldaman's Hall of the
 // Keepers has 17 of them, about 4 yd above the floor). A bot that lands on one
-// (a summon, a teleport, a jump) gets only a partial path to its target, and
-// the partial end lies about a yard from where it stands. The core's chase
+// (a summon, a teleport, a jump) gets only a partial path to its target,
+// which can end about a yard from where it stands. The core's chase
 // and follow stand still on such a path in sight of the target, the module's
 // MoveTo walks the yard and stops, and the bot waited out the whole fight.
 // A player simply steps off the edge, so the bot does too: it looks for floor
@@ -35,7 +38,7 @@ namespace ai
     {
         bool valid = false;
         LedgePoint point; // the landing point on the floor
-        LedgePoint edge;  // out over the edge, at the bot's own height
+        LedgePoint edge;  // where the two checked legs meet
     };
 
     // What the navmesh says about a path from a landing point to the target:
@@ -55,9 +58,8 @@ namespace ai
     // middle, the inner ring catches a narrow ledge whose far side is wall.
     static float const kLedgeStepOuterRadius = 8.0f;
     static float const kLedgeStepInnerRadius = 5.0f;
-    // A step of less than 2 yd is one the navmesh would have climbed (its
-    // WMO step is 1.2 yd) or the same platform; more than 8 yd is a fall that
-    // hurts and is no longer "stepping off".
+    // The ledge search handles drops of 2-8 yd. Nearby floor with a smaller
+    // drop can still be disconnected and is checked by the side-step search.
     static float const kLedgeStepMinDrop = 2.0f;
     static float const kLedgeStepMaxDrop = 8.0f;
     // The partial path makes no headway when it ends this close to the bot.
@@ -91,6 +93,51 @@ namespace ai
         float const dx = a.x - b.x;
         float const dy = a.y - b.y;
         return std::sqrt(dx * dx + dy * dy);
+    }
+
+    inline constexpr float kFollowIslandDropYd = 6.0f;
+    inline constexpr float kFollowIslandRimDropYd = 5.0f;
+    inline constexpr float kFollowIslandRiseYd = 1.5f;
+
+    template <typename Point, typename Clear>
+    bool FollowIslandRimClear(Point from, Point landing, Clear clear, float maxDrop = kFollowIslandRimDropYd)
+    {
+        Point const up{from.x, from.y, from.z + 1.6f}, across{landing.x, landing.y, up.z};
+        return landing.z < from.z && from.z - landing.z <= maxDrop &&
+            std::hypot(landing.x - from.x, landing.y - from.y) <= 4.0f &&
+            clear(from, up) && clear(up, across) && clear(across, landing);
+    }
+
+    inline bool FollowIslandLandingHeight(float fromZ, float landingZ, float maxDrop)
+    {
+        return landingZ >= fromZ - maxDrop && landingZ <= fromZ + kFollowIslandRiseYd;
+    }
+
+    template <typename Floor, typename Score, typename Walk>
+    bool TryFollowIslandLanding(LedgePoint const& bot, LedgePoint const& leader, bool connected,
+        Floor floor, Score score, Walk walk, float maxDrop = kFollowIslandDropYd)
+    {
+        if (connected)
+            return false;
+        struct Candidate
+        {
+            LedgePoint point;
+            float distance;
+        };
+        std::array<Candidate, 24> candidates;
+        std::size_t count = 0;
+        float const bearing = std::atan2(leader.y - bot.y, leader.x - bot.x);
+        for (float const radius : {2.0f, 4.0f, 6.0f})
+            for (int direction = 0; direction < 8; ++direction)
+            {
+                float const angle = bearing + direction * (3.14159265f / 4.0f);
+                LedgePoint point{bot.x + radius * std::cos(angle), bot.y + radius * std::sin(angle), bot.z};
+                if (floor(point) && FollowIslandLandingHeight(bot.z, point.z, maxDrop))
+                    candidates[count++] = {point, score(point)};
+            }
+        auto const end = candidates.begin() + count;
+        std::stable_sort(candidates.begin(), end, [](auto const& a, auto const& b) { return a.distance < b.distance; });
+        return std::any_of(candidates.begin(), end, [&](auto const& candidate) { return walk(candidate.point); });
     }
 
     // Only inside a dungeon or raid (the owner's choice), only on a partial
@@ -161,21 +208,24 @@ namespace ai
     // fanning out 30, 60 and 90 degrees to either side, outer ring before
     // inner ring. z is the bot's own height; the caller replaces it with the
     // ground height found under the point.
-    inline std::vector<LedgePoint> LedgeStepDownCandidates(LedgePoint const& bot, LedgePoint const& target)
+    inline std::vector<LedgePoint> LedgeStepDownCandidates(LedgePoint const& bot, LedgePoint const& target,
+        float outerRadius = kLedgeStepOuterRadius, float innerRadius = kLedgeStepInnerRadius, std::size_t maxCandidates = 14)
     {
         float const dx = target.x - bot.x;
         float const dy = target.y - bot.y;
         float const bearing = (dx * dx + dy * dy) > 0.0001f ? std::atan2(dy, dx) : 0.0f;
         float const step = 3.14159265f / 6.0f;
         float const offsets[] = { 0.0f, step, -step, 2.0f * step, -2.0f * step, 3.0f * step, -3.0f * step };
-        float const radii[] = { kLedgeStepOuterRadius, kLedgeStepInnerRadius };
+        float const radii[] = { outerRadius, innerRadius };
 
         std::vector<LedgePoint> candidates;
-        candidates.reserve(14);
+        candidates.reserve(maxCandidates);
         for (float const radius : radii)
         {
             for (float const offset : offsets)
             {
+                if (candidates.size() == maxCandidates)
+                    return candidates;
                 LedgePoint point;
                 point.x = bot.x + radius * std::cos(bearing + offset);
                 point.y = bot.y + radius * std::sin(bearing + offset);
@@ -195,10 +245,11 @@ namespace ai
     // - a clear line for both legs (`clearLine(a, b)`: bot to edge, edge to
     //   landing; the caller checks low enough to catch railings),
     // - a complete navmesh path from it to the target that starts on the point
-    //   itself (`pathFromLanding(point)` -> LedgePathProbe, LedgeLandingOnMesh).
-    template <typename GroundFn, typename SafeFn, typename LineFn, typename PathFn>
+    //   itself (`pathFromLanding(point)` -> LedgePathProbe, LedgeLandingOnMesh),
+    // - no sleeping pack woken on the two legs or the landing (`wakes(edge, point)`).
+    template <typename GroundFn, typename SafeFn, typename LineFn, typename PathFn, typename WakesFn>
     inline LedgeStepDownChoice SelectLedgeStepDownPoint(LedgePoint const& bot, LedgePoint const& target,
-        GroundFn groundAt, SafeFn landingSafe, LineFn clearLine, PathFn pathFromLanding)
+        GroundFn groundAt, SafeFn landingSafe, LineFn clearLine, PathFn pathFromLanding, WakesFn wakes)
     {
         LedgeStepDownChoice result;
         for (LedgePoint candidate : LedgeStepDownCandidates(bot, target))
@@ -222,6 +273,8 @@ namespace ai
             LedgePathProbe const probe = pathFromLanding(candidate);
             if (!probe.normal || !probe.hasStart || !LedgeLandingOnMesh(candidate, probe.start))
                 continue;
+            if (wakes(edge, candidate))
+                continue;
 
             result.valid = true;
             result.point = candidate;
@@ -229,6 +282,65 @@ namespace ai
             return result;
         }
         return result;
+    }
+
+    template <typename GroundFn, typename SafeFn, typename LineFn, typename PathFn>
+    inline LedgeStepDownChoice SelectLedgeStepDownPoint(LedgePoint const& bot, LedgePoint const& target,
+        GroundFn groundAt, SafeFn landingSafe, LineFn clearLine, PathFn pathFromLanding)
+    {
+        return SelectLedgeStepDownPoint(bot, target, groundAt, landingSafe, clearLine, pathFromLanding,
+            [](LedgePoint const&, LedgePoint const&) { return false; });
+    }
+
+    template <typename GroundFn, typename SafeFn, typename LineFn, typename PathFn, typename WakesFn>
+    inline LedgeStepDownChoice SelectMeshSideStep(LedgePoint const& bot, LedgePoint const& target,
+        GroundFn groundAt, SafeFn landingSafe, LineFn clearLine, PathFn pathFromLanding, WakesFn wakes)
+    {
+        auto const groundInBand = [&](float x, float y, float& z)
+        {
+            return groundAt(x, y, bot.z, z) && bot.z - z < kLedgeStepMinDrop && z - bot.z <= kLedgeEdgeMaxRise;
+        };
+        for (LedgePoint candidate : LedgeStepDownCandidates(bot, target, 2.5f, 1.5f, 8))
+        {
+            if (!groundInBand(candidate.x, candidate.y, candidate.z))
+                continue;
+
+            float const distance = LedgeHorizontalDistance(bot, candidate);
+            float d = kLedgeEdgeSampleStep;
+            for (; d < distance; d += kLedgeEdgeSampleStep)
+            {
+                float const fraction = d / distance;
+                float groundZ = 0.0f;
+                if (!groundInBand(bot.x + (candidate.x - bot.x) * fraction,
+                        bot.y + (candidate.y - bot.y) * fraction, groundZ))
+                    break;
+            }
+            if (d < distance || !landingSafe(candidate))
+                continue;
+
+            LedgePoint const edge{ (bot.x + candidate.x) * 0.5f, (bot.y + candidate.y) * 0.5f,
+                std::fmax(bot.z, candidate.z) };
+            if (!clearLine(bot, edge) || !clearLine(edge, candidate))
+                continue;
+
+            LedgePathProbe const probe = pathFromLanding(candidate);
+            if (!probe.normal || !probe.hasStart || !LedgeLandingOnMesh(candidate, probe.start) || wakes(edge, candidate))
+                continue;
+
+            return { true, candidate, edge };
+        }
+        return {};
+    }
+
+    template <typename LedgeFn, typename SideFn>
+    inline LedgeStepDownChoice SelectLedgeRecovery(bool ledge, bool side, LedgeFn searchLedge, SideFn searchSide)
+    {
+        LedgeStepDownChoice choice;
+        if (ledge)
+            choice = searchLedge();
+        if (!choice.valid && side)
+            choice = searchSide();
+        return choice;
     }
 
     enum class LedgeProbeResult

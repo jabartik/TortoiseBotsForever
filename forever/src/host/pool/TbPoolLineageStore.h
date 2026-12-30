@@ -50,8 +50,12 @@ struct Totals
 // by a pool reset's rebuild.
 void Load();
 
-// A pool reset is a new world: every row goes and the memory is cleared. No-op when the table is missing.
-void Reset();
+// A pool reset is a new world: every row goes and the memory is cleared. `keep` names the characters that outlive the
+// reset: their rows stay, in the table and in memory. An empty `keep` deletes every row only with `kPoolIsEmpty` and is
+// refused without it, because a failed registry read looks the same. No-op when the table is missing. False: nothing was
+// changed, in the table or in memory (the refusal, or the table's columns could not be asked, also not on a retry).
+constexpr bool kPoolIsEmpty = true;
+bool Reset(std::vector<std::uint32_t> const& keep, bool poolIsEmpty = false);
 
 bool Ready();
 

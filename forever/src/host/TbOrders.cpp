@@ -5,31 +5,48 @@
 // (TbEngineBrain.cpp) calls right before the bot's UpdateAI: the legacy ACTION is called by its key through
 // PlayerbotAI::DoSpecificAction (PlayerbotAI.h:466), never PlayerbotAI::HandleCommand (spec D1). Both the command and the tick run on the
 // world thread (TbH3.h), so the queue is plain data. The outcome of an order is kept per bot and shown by `.tb state` (ord=<seq>:<result>).
+#include "host/TbSavedCharKey.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbH3.h"
+#include "host/player/TbPlayerGmContext.h"
+#include "host/player/TbTbPlayerCmd.h"
+#include "host/player/TbTbPlayerScopePure.h"
 #include "host/TbHostAuction.h"
 #include "host/TbHostProfession.h"
 #include "host/TbHostTaxi.h"
 #include "host/TbHostTown.h"
 #include "host/TbHostTransport.h"
+#include "host/TbGuidKey.h"  // #1116 f2: the guarded-walk table's key for a bot's guid
 #include "host/TbIgnore.h"   // I13: explicit orders take a listed mob off the commander's ignore list
 #include "host/TbHostDowntime.h"     // an accepted order ends a downtime errand window
 #include "host/TbHostRitualFill.h"   // #14: an explicit movement order ends a named-use hold
 #include "host/TbHostLfgFill.h"      // #1029: the fill's claims hold a bot's role (FillHoldsBot)
 #include "host/TbHostGroupFinder.h"  // #1029: a live bot-led listing holds its members' role (ListingHoldsBot)
 #include "host/TbHostBotLfg.h"       // #1029: the server-formed crews hold their members' role (IsCrewMember)
+#include "playerbot/FollowDrinkHoldPolicy.h"
+#include "playerbot/MovementModePolicy.h"   // kMovementModeStrategies: the movement mode a sight pull's straggler hold replaces
+#include "playerbot/SideRoomGlue.h"
+#include "playerbot/FollowShutDoorGlue.h"
+#include "playerbot/policy/combat/MealSleepPolicy.h"
 #include "playerbot/policy/profession/ProfessionPickPolicy.h"
 #include "host/TbOnyxiaGround.h"
 #include "MiscPackets.h"
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
+#include "runtime/policy/OrderGuardPolicy.h"
 #include "host/TbAutogear.h"
+#include "host/TbAutoFood.h"
+#include "host/TbAutoFoodPure.h"
 #include "host/TbTalents.h"   // #927: a spec word re-spends the talents (talents::RespecForSpec)
 #include "host/TbOrdersApi.h"
+#include "host/TbOrderDispatchPure.h"
 #include "host/TbLuaBotsOrdersPure.h"
 #include "host/TbOrderQueuePure.h"
 #include "host/TbOrderRingPure.h"
 #include "host/TbOrderOutcomePure.h"
+#include "host/TbOrderFailTextPure.h"   // #1300: the player is told why an order failed
+#include "host/TbAddonChannel.h"
+#include "Chat.h"
 #include "host/TbPullJoinPure.h"
 #include "host/TbTactics.h"
 #include "host/TbTacticsPure.h"
@@ -40,6 +57,7 @@
 #include "host/run/TbRunLiquid.h"
 #include "host/run/TbRunFacts.h"
 #include "host/run/TbRunHoldPure.h"
+#include "host/run/TbRunPlan.h"
 #include "host/run/TbRunOrdersPure.h"
 #include "host/run/TbRunRolesPure.h"   // RoleAfterTemporary: a temporary role's release goes back to the bot's own role
 #include "host/run/TbRun.h"               // #846: the run record a remembered hold belongs to (RunOf, run::Find)
@@ -60,6 +78,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <unordered_map>
 #include "Group.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
@@ -70,6 +89,9 @@
 #include "playerbot/AiFactory.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/FightTetherGlue.h"
+#include "playerbot/LedgeHoldGlue.h"
+#include "playerbot/policy/combat/FightTetherPolicy.h"   // #1116 f2: PlanGuardedWalkRecheck
+#include "playerbot/policy/dungeon/ReturnPositionPolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/PlayerbotDbStore.h"
 #include "playerbot/PullStartPolicy.h"
@@ -78,6 +100,7 @@
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"   // #1088 r3: the keep-out ring read of a leash walk's end point
+#include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/Value.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "playerbot/strategy/actions/MovementActions.h"
@@ -85,17 +108,25 @@
 #include "playerbot/strategy/actions/PullActions.h"
 #include "playerbot/strategy/values/RtiTargetValue.h"
 #include "PlayerbotAIStorage.h"
+#include "runtime/BossPlanQuery.h"
 #include "runtime/BotManager.h"
 
 // #945 r5: ReachTargetActions.cpp (the stand-pull leash's per-tick supervision, SuperviseStandLeash below).
 namespace ai { bool StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz); }
+// dmn-r10: the one stand-leash policy's per-tick supervision (ReachTargetActions.cpp, GenericActions.cpp).
+namespace ai { bool StandLeashEndRinged(PlayerbotAI* ai, float x, float y, float z); bool StandLeashEndKeepout(PlayerbotAI* ai, float x, float y, float z); bool StandLeashRingStepOut(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz); void StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot); void StandLeashPetSupervise(PlayerbotAI* ai, Player* bot); void PetIdleHoldSupervise(PlayerbotAI* ai, Player* bot);
+              bool StandLeashWalkBackVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z); bool StandLeashWalkBackRemember(PlayerbotAI* ai, Player* bot); }
 // #1088 r4: ReachTargetActions.cpp (the party walks' live-mine-ring check, asked by PartyWalkAllowed below).
 namespace ai { bool StandPullWalkEntersMineRing(Player* bot, float x, float y, float z); }
+// ReachTargetActions.cpp: the lead ranking's read-only ask of the active hold or stand-pull leash (no chase end, no throttle).
+namespace ai { bool StandPullLeashHoldsTarget(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd, bool standLeash,
+              StandPullLeash const& leash, bool tankFighting, uint64_t tankTarget); }
 
 namespace TortoiseBots
 {
 namespace h3
 {
+void TellOrderFailure(Player* bot, ObjectGuid owner, std::string const& verb, std::string const& result);   // #1300
 namespace
 {
 constexpr uint32 OrderMaxAgeMs = 15000;     // an order the engine could not run within this long (no tick: the bot is teleporting, away) expires
@@ -127,14 +158,27 @@ struct Order
     uint32 instance = 0;        // move-direct: the Map instance the point was made in (Codex review fix)
     uint8 directJoin = 0;       // move-direct: a direct step's follower crossing (DirectFollowerJoin), 0 for the lead's own straight walk
     float launchX = 0, launchY = 0, launchZ = 0;
+    bool directHold = false;    // stay: a direct step's landed follower hold; x/y/z carry the verified landing point (z its floor)
     uint32 queuedAt = 0;
     bool placeMaintenance = false; // automatic walk-back or release, not a new player command
+    bool straightSwim = false;
+    bool precisePoint = false;
+    bool hazardFirm = false;    // come: stop what holds him, then walk (TortoiseBots.Run.HazardWalkOutFirm)
     bool fromRun = false;       // O6: the run leader's order (QueueOrder): owner is the bot itself, a pull hold anchors on the tank's own spot
     uint32 losSerial = 0;       // the line-of-sight pull's move number: the hold this order places carries it (LosPullHoldIs)
     bool disengage = false;     // come: the fall back (stop the attack/cast/pet and hold passive on the way)
     bool placed = false;        // come: the placement's own order (only it keeps the combat-time behaviour)
+    bool keepCombatStay = false; // come: keep `stay` in the combat state (a combat-time walk that still needs the stay trigger)
+    std::uint64_t combatLootGuid = 0; // come: the in-combat loot body this walk serves (0: not a combat loot walk)
+    uint32 retreatRunId = 0;     // come: the fight-back member retreat's run id, step and pull generation
+    size_t retreatStep = size_t(-1);
+    uint32 retreatGen = 0;
     uint32 passiveToken = 0;    // come: the row's passive owner a walk back carries; 0 = the fall back's own come
     uint32 standHoldToken = 0;  // come: the run's stand-pull tank walk back (DungeonRun::StandHoldWalkToken); 0 = any other come
+    uint32 recallToken = 0;     // come: the run's member recall walk (DungeonRun::StandHoldRecallToken); 0 = any other come
+    uint32 standReturnToken = 0; // come/follow: the firing-stand return move token (DungeonRun::StandReturnMoveToken); 0 = none
+    float stayRangeYd = 0.0f;   // come: a tighter stay range than the follow range for this order's point (the fight-back stand return and retreat); 0 = none
+    bool keepPassive = false;   // come: `passive` held when the order runs stays on through the walk (the sneak row's quiet)
 };
 
 struct BotRec
@@ -334,7 +378,7 @@ bool ResolveTarget(Player* bot, Player* sender, std::string const& argument, Obj
 
 // The eight raid marks of a group as the engine's mark-based attack reads them: set the mark, run the action, put every mark back. The marks
 // are the group's own state and the group (a GM's client) sees them change, so the order leaves nothing of itself behind.
-bool AttackThroughMark(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid unit, char const* action)
+bool AttackThroughMark(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid unit, char const* action, bool runIssued)
 {
     Group* group = bot->GetGroup();
     if (!group)
@@ -342,6 +386,7 @@ bool AttackThroughMark(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid u
     ObjectGuid saved[8];
     for (uint8 i = 0; i < 8; ++i)
         saved[i] = group->GetTargetIcon(i);
+    bossplan::NoteMark(group, unit, runIssued);
 
     std::string rti = "skull";
     if (ai::Value<std::string>* value = ai->GetAiObjectContext()->GetValue<std::string>("rti"))
@@ -350,17 +395,53 @@ bool AttackThroughMark(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid u
     if (index < 0)
         index = 7;
 
+    // The group's marks go back on every way out, an action that throws included.
+    orderguard::AtExit const putBack([&]
+    {
+        for (int pass = 0; pass < 2; ++pass)
+            for (uint8 i = 0; i < 8; ++i)
+                if (group->GetTargetIcon(i) != saved[i])
+                    group->SetTargetIcon(i, saved[i], owner->GetGUID());
+    });
     group->SetTargetIcon(uint8(index), unit, owner->GetGUID());
     // "rti target" is a cached value: ask again.
     if (ai::Value<Unit*>* value = ai->GetAiObjectContext()->GetValue<Unit*>("rti target"))
         value->Reset();
-    bool const ok = ai->DoSpecificAction(action, Event("tb order", unit, owner), true);
+    return ai->DoSpecificAction(action, Event(runIssued ? "tb run order" : "tb order", unit, owner), true);
+}
 
-    for (int pass = 0; pass < 2; ++pass)
-        for (uint8 i = 0; i < 8; ++i)
-            if (group->GetTargetIcon(i) != saved[i])
-                group->SetTargetIcon(i, saved[i], owner->GetGUID());
-    return ok;
+// The run's `attack` order path: an explicit target over stale movement and stay/follow, then the engine's mark-based action. The lead's
+// own out-of-fight engagement goes through it too, but as autonomous defence: it must not erase a same-tick player movement order, the
+// commander's ignore list (IgnoredMobAttacksParty already lets the defence pick through), or the active run's default movement.
+bool RunAttackTarget(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid unit, bool fromRun, bool autonomous = false)
+{
+    if (!bot || !ai || !bot->GetGroup())
+        return false;
+    if (!autonomous)
+    {
+        TortoiseBots::i13::NoteExplicitTarget(bot, unit);
+        ai->DropQueuedMovementOrders();
+        ai->EndStayForOrder();
+    }
+    // The next event wave may be awake before the tank enters combat.
+    // Restoring follow here would let the run leader park again that tick.
+    if (!autonomous && fromRun && RunLeads().count(bot->GetGUID()))
+    {
+        ai->ChangeStrategy("-follow", BotState::BOT_STATE_NON_COMBAT);
+        ai->ChangeStrategy("-follow", BotState::BOT_STATE_REACTION);
+    }
+    return AttackThroughMark(bot, ai, owner ? owner : bot, unit, "attack rti target", fromRun);
+}
+
+// A run-issued attack or focus order marks its target as the run's own, after the command commit cleared the mark (AttackAction).
+// A player's or a GM's order leaves it cleared, so the stand-pull leash can tell the run's order from the player's and
+// exempt only the player's.
+void MarkRunAttackTarget(PlayerbotAI* ai, bool runIssued, ObjectGuid unit)
+{
+    if (!runIssued || !ai || unit.IsEmpty())
+        return;
+    if (ai::Value<ObjectGuid>* mark = ai->GetAiObjectContext()->GetValue<ObjectGuid>("automated attack target"))
+        mark->Set(unit);
 }
 
 // O6: the stay position written the way `come` writes it (below): the entry "stay" of the position value. The facts' leadStayKnown reads this entry.
@@ -530,18 +611,53 @@ void RelaxTankForPull(Player* tank, PlayerbotAI* ai, bool fromRun)
 }
 
 // Role: the forced role of the AI, then a rebuild of the kit from it (the slice's AiFactory reads it), then the movement mode back as it was.
-void ApplyKit(PlayerbotAI* ai, uint8 role, bool setRole)
+void ApplyKit(PlayerbotAI* ai, uint8 role, bool setRole, bool adopting = false)
 {
-    bool const freeMove = ai->HasStrategy("free", BotState::BOT_STATE_NON_COMBAT);
-    bool const stay = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
-    bool const guard = ai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT);
     if (setRole)
         ai->SetForcedRole(role);
+    // ResetStrategies drops the sight overlay and ends the pull window. Coalesce
+    // rebuilds until the owner releases the hold, including any movement still owed.
+    // A queued rekit can arrive before the deferred bind gets its turn.
+    adopting = adopting || ai->KitAdoptionPending();
+    ai->SetKitPending(ai->SightHoldActive() || ai->HasPullWindow(), adopting);
+    if (ai->KitPending())
+        return;
+
+    bool const freeMove = !adopting && ai->HasStrategy("free", BotState::BOT_STATE_NON_COMBAT);
+    bool const stay = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
+    bool const guard = ai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT);
+    // #1265: the run's stay stays the run's through the new kit; unmarked, the run's end takes it for the player's and the bot stands on.
+    bool const runStay = stay && ai->RunHoldActive();
+    // Only a free bot is adopted, and its wander comes from its own free kit (RandomBotNonCombatStrategies): nobody
+    // ordered it, so the bot follows its new master.
+    bool const wander = !adopting && ai->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT);
+    // Passive is independent of movement. A hold covers combat and non-combat,
+    // while a strategy edit can address just one engine.
+    bool const passiveCombat = ai->HasStrategy("passive", BotState::BOT_STATE_COMBAT);
+    bool const passiveIdle = ai->HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT);
+    bool const passiveReaction = ai->HasStrategy("passive", BotState::BOT_STATE_REACTION);
+    // The saved position map predates the current orders. Keep the live map as a
+    // whole, except for a leftover pull anchor with no window to release it.
+    auto live = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
+    auto const pull = live.find("pull hold");
+    if (pull != live.end() && pull->second.isSet())
+        live.erase("stay");
     // A new role or spec tab re-targets every gear pass; the usages cached
     // under the old one must not survive into the next equip or vendor pass.
     ai->ClearCachedItemUsage();
     ai->ResetStrategies();
-    ai->SetMovementStrategy(freeMove ? "free" : (stay ? "stay" : (guard ? "guard" : "follow")));
+    ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get().swap(live);
+    char const* mode = freeMove ? "free" : stay ? "stay" : guard ? "guard" :
+        wander ? "wander" : "follow";
+    ai->SetMovementStrategy(mode);
+    if (passiveCombat)
+        ai->ChangeStrategy("+passive", BotState::BOT_STATE_COMBAT);
+    if (passiveIdle)
+        ai->ChangeStrategy("+passive", BotState::BOT_STATE_NON_COMBAT);
+    if (passiveReaction)
+        ai->ChangeStrategy("+passive", BotState::BOT_STATE_REACTION);
+    if (runStay)
+        ai->SetRunHoldActive(true);
 }
 
 // #846: whether a live, in-combat hostile of this bot's fight has a live party member of its group as victim. The attackers
@@ -561,6 +677,221 @@ bool MobsOnPartyMember(Player* bot, PlayerbotAI* ai)
             victim->GetGroup() != group)
             continue;
         return true;
+    }
+    return false;
+}
+
+// A group member the lead's fight scans can act on: the same Map object (a second copy of the dungeon shares the map id) and
+// instance as the bot, alive and in the world.
+bool SameMapInstance(Player* bot, Player* member)
+{
+    return bot && member && run::PartyMemberOnSameInstance(member->IsAlive(), member->IsInWorld(),
+        bot->GetMap() && member->GetMap() == bot->GetMap(), member->GetInstanceId() == bot->GetInstanceId());
+}
+
+// Whether any living member of the bot's group on its map is in a fight. Cheap enough to sit before the run lookup on every tick
+// of a held bot out of combat; nothing else is scanned until a member's combat flag says there is a fight.
+bool GroupMemberInCombat(Player* bot)
+{
+    Group* group = bot ? bot->GetGroup() : nullptr;
+    if (!group)
+        return false;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        Player* member = ObjectAccessor::FindPlayer(slot.guid);
+        if (member && SameMapInstance(bot, member) && member->IsInCombat())
+            return true;
+    }
+    return false;
+}
+
+bool PartyAttackerOnMember(Player* bot, Player* member, Unit* attacker)
+{
+    return bot && member && attacker && attacker->IsAlive() && attacker->IsInCombat() && attacker->GetVictim() == member &&
+        bot->IsHostileTo(attacker) && attacker->GetMap() == member->GetMap();
+}
+
+// Out of the fight a run lead is not on the pack's threat list, so its own attackers value is empty. The fight is the party's: a
+// member on the lead's map in combat names its core attackers, and a live in-combat hostile whose victim is that member is the mob.
+bool MobsOnPartyMemberOf(Player* bot)
+{
+    Group* group = bot ? bot->GetGroup() : nullptr;
+    if (!group)
+        return false;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        Player* member = ObjectAccessor::FindPlayer(slot.guid);
+        if (!member || !SameMapInstance(bot, member) || !member->IsInCombat())
+            continue;
+        for (Unit* attacker : member->getAttackers())
+            if (PartyAttackerOnMember(bot, member, attacker))
+                return true;
+    }
+    return false;
+}
+
+struct PartyAttacker
+{
+    Unit* unit = nullptr;
+    Player* victim = nullptr;
+    bool healer = false;
+    float yd = 0.0f;
+};
+
+// The policy's live unit shape for the held lead's target bounds (DungeonRun::LeadEngageTargetAllowed): entry, place, distance
+// to the lead, and whether the unit hits its victim from range (the rest guard's caster read).
+DungeonRun::UnitFact LeadEngageUnitFact(Player* bot, Player* victim, Unit* unit)
+{
+    DungeonRun::UnitFact u;
+    u.guid = TortoiseBots::guid::Key(unit->GetGUID());
+    u.entry = unit->GetEntry();
+    u.x = unit->GetPositionX();
+    u.y = unit->GetPositionY();
+    u.z = unit->GetPositionZ();
+    u.distLead = bot->GetDistance(unit);
+    u.hostile = bot->IsHostileTo(unit);
+    bool const melee = victim && unit->IsWithinMeleeRange(victim);
+    u.hitting = melee || (!IsMovingCompat(unit) && unit->IsNonMeleeSpellCast(false));
+    u.castingAtRange = u.hitting && !melee;
+    if (victim)
+        u.victimBot = victim->GetName();
+    return u;
+}
+
+// The party's attackers and engaged victims as the policy's Facts read them, so the unpulled-row guard sees every pack whose
+// units are already fighting the party. Only asked on the rare out-of-fight lead lift/retry path.
+void FillLeadEngageFacts(Player* bot, DungeonRun::Facts& facts)
+{
+    facts.leadAlive = bot && bot->IsAlive();
+    if (!bot)
+        return;
+    facts.leadX = bot->GetPositionX();
+    facts.leadY = bot->GetPositionY();
+    facts.leadZ = bot->GetPositionZ();
+    Group* group = bot->GetGroup();
+    if (!group)
+        return;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        Player* member = ObjectAccessor::FindPlayer(slot.guid);
+        if (!member || !SameMapInstance(bot, member))
+            continue;
+        DungeonRun::MemberFact mf;
+        mf.name = member->GetName();
+        mf.yd = bot->GetDistance(member);
+        facts.members.push_back(mf);
+        if (member->IsInCombat())
+            for (Unit* attacker : member->getAttackers())
+                if (PartyAttackerOnMember(bot, member, attacker))
+                {
+                    DungeonRun::UnitFact const u = LeadEngageUnitFact(bot, member, attacker);
+                    facts.partyAttackers.push_back(u);
+                    if (member == bot)
+                    {
+                        facts.leadHasAttacker = true;
+                        facts.leadAttacker = u;
+                    }
+                }
+        Unit* const victim = member->GetVictim();
+        if (victim && victim->IsAlive() && victim->IsInWorld() && victim->GetMap() == bot->GetMap() && bot->IsHostileTo(victim))
+            facts.engagedUnits.push_back(LeadEngageUnitFact(bot, nullptr, victim));
+    }
+}
+
+// The attack path's own target gates (RtiTargetValue::CalculateMark and AttackAction::IsTargetValid) asked before an
+// attacker is ranked: a healer's attacker behind a wall must not hide an accessible one.
+bool LeadAttackerEligible(Player* bot, PlayerbotAI* ai, Unit* attacker)
+{
+    if (!bot || !ai || !attacker || !attacker->IsAlive() || !attacker->IsInWorld() || !bot->GetMap() || attacker->GetMap() != bot->GetMap())
+        return false;
+    if (attacker->IsCreature() && static_cast<Creature*>(attacker)->IsInEvadeMode())
+        return false;
+    if (run::AvoidHeldTarget(bot, attacker))
+        return false;
+    if (ai::AttackersValue::CharmedAllyOffLimits(attacker, bot))
+        return false;
+    // A held crowd-control mark stays untouched while other enemies fight; committing it as the explicit attack target would
+    // exempt it from InvalidTargetValue's own held-mark check.
+    ai::CcGuard ccGuard(ai);
+    if (ccGuard.IsHeldCcMark(attacker))
+        return false;
+    if (TortoiseBots::i13::IsIgnored(bot, attacker->GetGUID()) &&
+        !ai::PossibleAttackTargetsValue::IgnoredMobAttacksParty(attacker, bot))
+        return false;
+    if (!ai::PossibleAttackTargetsValue::IsPossibleTarget(attacker, bot, sPlayerbotAIConfig.sightDistance, false))
+        return false;
+    return bot->IsWithinLOSInMap(attacker);
+}
+
+// Whether the lead would have to walk to an attacker the active hold or stand-pull leash refuses to walk toward: arming the
+// attack still succeeds when the reach refuses to move, so a leash-held pick must not consume the engagement.
+bool LeadAttackerReachBlocked(Player* bot, PlayerbotAI* ai, Unit* attacker)
+{
+    if (!bot || !ai || !attacker)
+        return false;
+    bool const rangedKit = ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT) &&
+        !ai->HasStrategy("close", BotState::BOT_STATE_COMBAT);
+    float const reachYd = rangedKit ? ai->GetRange("spell") : sPlayerbotAIConfig.meleeDistance;
+    bool const inReach = rangedKit ? bot->GetDistance(attacker) <= reachYd : bot->IsWithinMeleeRange(attacker);
+    if (inReach)
+        return false;
+    ai::StandPullLeash leash;
+    bool tankFighting = false;
+    uint64_t tankTarget = 0;
+    bool const standLeash = run::StandLeashOfMember(bot, leash, tankFighting, tankTarget);
+    return ai::StandPullLeashHoldsTarget(ai, bot, attacker, reachYd, standLeash, leash, tankFighting, tankTarget);
+}
+
+// The lead's eligible targets out of the fight: an attacker of a healer first, else the attacker nearest to the lead, inside
+// the run's pull radius of the lead and clear of every unpulled plan pack (the current pull's own camp included).
+std::vector<PartyAttacker> PickPartyAttackersForLead(Player* bot, PlayerbotAI* ai, run::RunRec const* runRec)
+{
+    std::vector<PartyAttacker> picks;
+    Group* group = bot ? bot->GetGroup() : nullptr;
+    if (!group || !runRec)
+        return picks;
+    DungeonRun::Facts leadFacts;
+    FillLeadEngageFacts(bot, leadFacts);
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        Player* member = ObjectAccessor::FindPlayer(slot.guid);
+        if (!member || !SameMapInstance(bot, member) || !member->IsInCombat())
+            continue;
+        bool const healer = PlayerbotAI::IsHeal(member, true);
+        for (Unit* attacker : member->getAttackers())
+        {
+            if (!PartyAttackerOnMember(bot, member, attacker) || !LeadAttackerEligible(bot, ai, attacker) ||
+                LeadAttackerReachBlocked(bot, ai, attacker) ||
+                !DungeonRun::LeadEngageTargetAllowed(runRec->run, leadFacts, LeadEngageUnitFact(bot, member, attacker)))
+                continue;
+            picks.push_back({ attacker, member, healer, bot->GetDistance(attacker) });
+        }
+    }
+    std::sort(picks.begin(), picks.end(), [](PartyAttacker const& a, PartyAttacker const& b)
+    {
+        if (a.healer != b.healer)
+            return a.healer;
+        return a.yd < b.yd;
+    });
+    return picks;
+}
+
+// One engagement attempt across the ranked eligible attackers: a refused pick falls through to the next instead of leaving the
+// lead idle for the whole fight.
+bool EngagePartyAttackerForLead(Player* bot, PlayerbotAI* ai, std::vector<PartyAttacker> const& picks)
+{
+    if (!bot || run::CombatLetGoFor(bot->GetGUID()))
+        return false;
+    for (PartyAttacker const& pick : picks)
+    {
+        bool const engaged = RunAttackTarget(bot, ai, bot, pick.unit->GetGUID(), true, true);
+        sLog.outString("TortoiseBots: %s engages %s (entry %u) on %s%s", bot->GetName().c_str(), pick.unit->GetName().c_str(),
+            pick.unit->GetEntry(), pick.victim->GetName().c_str(), engaged ? "" : " (refused)");
+        if (engaged)
+        {
+            MarkRunAttackTarget(ai, true, pick.unit->GetGUID());
+            return true;
+        }
     }
     return false;
 }
@@ -585,16 +916,10 @@ run::RunRec* RunOf(Player* bot)
     return fallback;
 }
 
-// #1029 follow-up #5: whether a dungeon run, a group fill, the dungeon finder or a server-formed crew holds this bot's role right now.
-// The temporary-role check of ApplyRoleSpec read the stored roles only, so a run leader whose lasting role is already tank (active ==
-// lasting) passed it, and a `.tb spec <tank> <dps tree>` dropped Righteous Fury mid-run. The holders are asked directly instead.
-bool RoleHeldByFeature(Player* bot)
+// 1215: the bounded check of this bot's run record (TbRunSanity.h) at a named site; nothing when the bot is in no run.
+void CheckBotRun(Player* bot, char const* site)
 {
-    if (!bot)
-        return false;
-    ObjectGuid const guid = bot->GetGUID();
-    return run::LiveRunMember(guid) || TortoiseBots::lfg::FillHoldsBot(guid) || TortoiseBots::groupfinder::ListingHoldsBot(guid) ||
-        TortoiseBots::botlfg::IsCrewMember(guid);
+    run::CheckRunRecord(RunOf(bot), site);
 }
 
 // #945 r5: the stand-pull leash (StandPullLeashPolicy.h) walks a member that stands past its edge back inside it, every engine
@@ -614,8 +939,85 @@ bool PartyWalkAllowed(PlayerbotAI* ai, float wx, float wy, float wz)
     Player* const bot = ai ? ai->GetBot() : nullptr;
     if (!bot || !sPlayerbotAIConfig.avoidCreatureAuras)
         return true;
-    return !PossibleTriggersValue::EndPointRinged(ai, wx, wy, wz, nullptr, false) &&
+    // The wider clear radius (keep-out + kStandLeashRingClearYd) is the stand pull's: the fight tether and every other party walk keep
+    // the row's own radius.
+    bool const leashed = ai::StandLeashHoldsMember(ai, bot);
+    return !(leashed ? ai::StandLeashEndRinged(ai, wx, wy, wz) : ai::StandLeashEndKeepout(ai, wx, wy, wz)) &&
         !ai::StandPullWalkEntersMineRing(bot, wx, wy, wz);
+}
+
+// #1116 f2: the send-time ring check above is not enough. The leash and the tether send a pathfinding point move, and nothing looked
+// at it again while it ran: a mine an agent drops on the remaining route, or a re-path the core makes after a root or a speed change,
+// walked the member into the ring. The point each walk was sent to is remembered here, and a walk still running (the same point move,
+// its flat destination gone no farther than kGuardedWalkDestYd) is asked again every kGuardedWalkRecheckMs; a ring that appeared on it
+// stops the walk. A walk the core pauses for a root keeps its record, so the route it re-paths is asked before it is walked.
+// The leash and the tether send again on their own throttles, and their send-time check decides the next walk.
+struct GuardedWalk
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    uint32 checkMs = 0;
+};
+
+std::unordered_map<uint64, GuardedWalk>& GuardedWalks()
+{
+    static thread_local std::unordered_map<uint64, GuardedWalk> walks;
+    return walks;
+}
+
+void RecordGuardedPartyWalk(Player* bot, float wx, float wy, float wz)
+{
+    if (!bot)
+        return;
+    auto& walks = GuardedWalks();
+    if (walks.size() > 4096)
+        walks.clear();   // the leash tables' own rule (ReachTargetActions.cpp): a table grown by bots that left is dropped whole
+    GuardedWalk& rec = walks[TortoiseBots::guid::Key(bot->GetGUID())];
+    rec.x = wx;
+    rec.y = wy;
+    rec.z = wz;
+    rec.checkMs = NowMs();
+}
+
+void RecheckGuardedPartyWalk(Player* bot, PlayerbotAI* ai)
+{
+    if (!bot || !ai)
+        return;
+    auto& walks = GuardedWalks();
+    auto const it = walks.find(TortoiseBots::guid::Key(bot->GetGUID()));
+    if (it == walks.end())
+        return;
+    GuardedWalk& rec = it->second;
+    MotionMaster& mm = *bot->GetMotionMaster();
+    bool const pointMove = mm.GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE;
+    float dx = 0.0f, dy = 0.0f, dz = 0.0f;
+    bool const hasDest = mm.GetDestination(dx, dy, dz);
+    uint32 const now = NowMs();
+    switch (ai::PlanGuardedWalkRecheck(pointMove, hasDest, ai::GuardedWalkFlatOffYd(dx, dy, rec.x, rec.y), now - rec.checkMs))
+    {
+        case ai::GuardedWalkRecheck::Forget:
+            walks.erase(it);
+            return;
+        case ai::GuardedWalkRecheck::Hold:
+            // A root or a cast makes the core StopMoving during the point move and GetDestination return false; when it ends the
+            // core re-paths on its own, with no walk gate on that route. Keeping the record and making the check due means the
+            // first tick after the root ends asks the gate, before that route is walked far.
+            rec.checkMs = now - ai::kGuardedWalkRecheckMs;
+            return;
+        case ai::GuardedWalkRecheck::Wait:
+            return;
+        case ai::GuardedWalkRecheck::Check:
+            break;
+    }
+    rec.checkMs = now;
+    if (PartyWalkAllowed(ai, rec.x, rec.y, rec.z))
+        return;
+    float const gx = rec.x, gy = rec.y, gz = rec.z;
+    mm.Clear();
+    mm.Clear(MOTION_SLOT_DEFAULT);
+    mm.MoveIdle();
+    walks.erase(it);
+    sLog.outString("TortoiseBots: a live mine or keep-out ring now lies on %s's walk back (%.1f %.1f %.1f): the walk is stopped",
+        bot->GetName().c_str(), gx, gy, gz);
 }
 
 // Returns whether it walked the member this tick (the fight tether below does not walk it again: one owner per member per tick).
@@ -627,6 +1029,20 @@ bool SuperviseStandLeash(Player* bot, PlayerbotAI* ai)
     // Nobody is walked mid-cast (a walk cancels it): a caster is moved in the gap between two casts.
     if (bot->IsNonMeleeSpellCast(false, false, true))
         return false;
+    // Maraudon 286: a leashed member inside a ringed unit's clear radius (keep-out + 2 yd) steps out first, healer included (a ring's
+    // damage outweighs the heal-reach walk below), through the same walk checks as the walk back.
+    if (ai::StandLeashRingStepOut(ai, bot, wx, wy, wz))
+    {
+        if (!PartyWalkAllowed(ai, wx, wy, wz) || ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz))
+            return false;
+        if (!ai::RunDoorPoint(ai, bot, 0, wx, wy, wz, true, "stand leash step out"))
+            return false;
+        if (!ai::StandLeashWalkBackRemember(ai, bot)) // Codex r18: the core's launched route is read first; a failing one is stopped (hold in place)
+            return false;
+        RecordGuardedPartyWalk(bot, wx, wy, wz);
+        sLog.outString("TortoiseBots: the stand-pull leash steps %s out of a keep-out ring (%.1f %.1f %.1f)", bot->GetName().c_str(), wx, wy, wz);
+        return true;
+    }
     if (!ai::StandPullLeashSupervise(ai, bot, wx, wy, wz))
         return false;
     // A healer is not sent where it could not reach or see the tank (the heal reach walks it to the tank; a walk back and a
@@ -646,7 +1062,14 @@ bool SuperviseStandLeash(Player* bot, PlayerbotAI* ai)
     }
     if (!PartyWalkAllowed(ai, wx, wy, wz))
         return false;
-    MovePointCompat(*bot->GetMotionMaster(), 0, wx, wy, wz, MOVE_PATHFINDING);
+    // Codex r15: the walk back takes the idle-pack route guard like every other walk of a member under the leash.
+    if (ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz))
+        return false;
+    if (!ai::RunDoorPoint(ai, bot, 0, wx, wy, wz, true, "stand leash walk back"))
+        return false;
+    if (!ai::StandLeashWalkBackRemember(ai, bot))
+        return false;
+    RecordGuardedPartyWalk(bot, wx, wy, wz);
     sLog.outString("TortoiseBots: the stand-pull leash walks %s back inside the stand's edge (%.1f %.1f %.1f)", bot->GetName().c_str(), wx, wy, wz);
     return true;
 }
@@ -661,9 +1084,26 @@ void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)
         return;
     if (!PartyWalkAllowed(ai, wx, wy, wz))
         return;
-    MovePointCompat(*bot->GetMotionMaster(), 0, wx, wy, wz, MOVE_PATHFINDING);
+    if (ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz)) // Codex r15: the same idle-pack route guard
+        return;
+    if (!ai::RunDoorPoint(ai, bot, ai::kFightTetherGuardMoveId, wx, wy, wz, true, "fight tether walk back"))
+    {
+        ai::FightTetherWalkHeld(bot);
+        return;
+    }
+    if (!ai::StandLeashWalkBackRemember(ai, bot))
+        return;
+    if (!ai::FightTetherIdleGuardRemember(ai, bot, wx, wy, wz))
+        return;
+    RecordGuardedPartyWalk(bot, wx, wy, wz);
+    // TortoiseBots.Run.TetherHoldAfterChecks: every walk check and the remember passed: the member's target is held now. Off, the hold
+    // was already stamped in FightTetherSupervise (no hold here).
+    ai::FightTetherHoldCurrentTarget(ai, bot);
     sLog.outString("TortoiseBots: the fight tether walks %s back inside the bound (%.1f %.1f %.1f)", bot->GetName().c_str(), wx, wy, wz);
 }
+
+constexpr uint32 kLeadEngageRetryMs = 1000;   // a refused or unseen party attacker is looked for again once a second
+constexpr uint8 kLeadEngageMaxTries = 60;     // ... bounded, while the lead stays idle and the party fights
 
 // A run hold a fight lifted, kept until the bot leaves the fight: the order that placed it (re-issued on the same run step), and
 // the run id and step it belonged to. One per bot, bounded with the bot's order record.
@@ -672,14 +1112,146 @@ struct LiftedRunHold
     h3::OrderSpec spec;                 // stay | come | move-direct, as the run issued it; placeMaintenance for the re-issue
     uint32 runId = 0;
     size_t step = size_t(-1);           // the run's step when the hold was placed
+    uint32 engageRunId = 0;             // the run id of the out-of-fight lift's engagement (its step may have advanced since the hold)
+    size_t engageStep = size_t(-1);     // the run's step when the out-of-fight lead lifted
     uint32 losSerial = 0;               // the sight pull's move number that placed it (0: no sight-pull hold)
+    uint32 standReturnToken = 0;        // the firing-stand return move token that placed it (0: none)
+    uint32 combatLootSeq = 0;           // the in-combat loot walk's own order seq (0: not one)
     bool lifted = false;                // a fight lifted it; ResumeLiftedRunHold puts it back or drops it
+    bool leadOutOfFight = false;        // the lift came from the run lead out of the fight; Resume waits for the party's fight too
+    bool leadEngageDone = true;         // the out-of-fight lead's engagement landed or was not needed
+    uint8 leadEngageTries = 0;          // bounded retries while the lead stays idle in the party fight
+    uint32 leadEngageNextMs = 0;
+    uint32 epoch = 0;                   // the bot's movement epoch right after the lift (PlayerbotAI::MovementEpoch): a newer movement edit changes it
 };
 
 std::map<ObjectGuid, LiftedRunHold>& RunHolds()
 {
     static std::map<ObjectGuid, LiftedRunHold> holds;
     return holds;
+}
+
+// The sight-pull holds by the run that placed them: the pull's end releases that run's bots only, never by scanning every run hold (with a run lookup
+// per bot) on each update - a completed pull leaves losMoveSet set, so its release gate stays open for the rest of the step. An entry lives until that
+// release: a hold released earlier (a refused move, a departing member, a newer order) is skipped by the record's own checks.
+std::map<uint32, std::set<ObjectGuid>>& RunSightHolds()
+{
+    static std::map<uint32, std::set<ObjectGuid>> holds;
+    return holds;
+}
+
+// The movement the sight hold took away (the placement's "+stay,-follow,-wander,-passive"): the hold still stands when its stay is in the engine and
+// none of those modes came back. A mode the hold never took (guard, free) is the bot's own and says nothing about the hold.
+bool SightHoldStands(PlayerbotAI* ai)
+{
+    if (!ai || !ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT))
+        return false;
+    for (char const* mode : { "follow", "wander", "passive" })
+        if (ai->HasStrategy(mode, BotState::BOT_STATE_NON_COMBAT) || ai->HasStrategy(mode, BotState::BOT_STATE_REACTION))
+            return false;
+    return true;
+}
+
+// A sight hold's run entry: the pull's end releases its own run's bots only (RunSightHolds).
+void EraseSightHoldEntry(uint32 runId, ObjectGuid guid)
+{
+    auto const run = RunSightHolds().find(runId);
+    if (run == RunSightHolds().end())
+        return;
+    run->second.erase(guid);
+    if (run->second.empty())
+        RunSightHolds().erase(run);
+}
+
+// The sight pull's ONE release (DungeonRun::SightHoldExit), for the tank's hold and a straggler's alike. A straggler's hold is an overlay owned by
+// its bot (PlayerbotAI::InstallSightHold / ReleaseSightHold): this release strips it whatever the host's record says (a record that is gone or was
+// overwritten never leaves the stay behind) and the exit's rule decides the movement: a refused move, a departing member and a death give the replaced
+// mode back at once, a fight or not; a pull or run end in a fight drops the stay now and owes the movement to the fight's end (BeforeEngineTick);
+// a newer movement order owns the bot, so the hold's replaced mode never goes back over it. Nothing here stops a motion generator: a chase is the
+// combat engine's and survives the release. The tank's hold is the run's own stay (the record and the run flag), released the same way.
+void ReleaseSightHold(Player* bot, PlayerbotAI* ai, DungeonRun::SightHoldExit exit)
+{
+    if (!bot)
+        return;
+    auto const found = RunHolds().find(bot->GetGUID());
+    bool const sightRecord = found != RunHolds().end() && found->second.losSerial != 0;
+    bool const overlay = ai && ai->SightHoldActive();
+    if (!sightRecord && !overlay)
+        return;
+    if (overlay)
+    {
+        bool const inCombat = bot->IsInCombat();
+        bool const defers = (exit == DungeonRun::SightHoldExit::PullEnd || exit == DungeonRun::SightHoldExit::RunEnded) && inCombat;
+        if (sightRecord)
+        {
+            EraseSightHoldEntry(found->second.runId, bot->GetGUID());
+            RunHolds().erase(found);
+        }
+        if (defers)
+            ai->ReleaseSightHold(false);
+        else if (DungeonRun::SightHoldExitRestoresMovement(exit, inCombat))
+            ai->ReleaseSightHold(true);
+        else
+            ai->DropSightHold();
+        sLog.outString("TortoiseBots: %s's sight hold is released (%s)%s", bot->GetName().c_str(), DungeonRun::SightHoldExitName(exit),
+            defers ? "; its movement comes back when the fight ends" : "");
+        return;
+    }
+    LiftedRunHold const hold = found->second;
+    EraseSightHoldEntry(hold.runId, bot->GetGUID());
+    if (!ai)
+    {
+        RunHolds().erase(found);
+        return;
+    }
+    // The record is still the run's: its claim is live, or this release already deferred it in a fight (the deferral's lift drops the claim; the
+    // record is what carries the movement owed). A record a newer order took has neither.
+    // A lifted record is the run's only while nothing newer set the bot's movement since the lift (the generation, not the mode): a stay the player gave
+    // the tank in between is the player's, and this cleanup neither strips it nor restores a default over it.
+    bool const owned = ai->RunHoldActive() || (hold.lifted && hold.epoch == ai->MovementEpoch());
+    bool const inCombat = bot->IsInCombat();
+    if (!owned || !DungeonRun::SightHoldExitRestoresMovement(exit, inCombat))
+    {
+        if (owned && (exit == DungeonRun::SightHoldExit::PullEnd || exit == DungeonRun::SightHoldExit::RunEnded))
+        {
+            // The pull ended in a fight: the stay goes now, the movement when the fight ends (ResumeLiftedRunHold, CombatEnd).
+            found->second.lifted = true;
+            ai->LiftRunHold(false);
+            found->second.epoch = ai->MovementEpoch();
+        }
+        else
+            RunHolds().erase(found);
+        sLog.outString("TortoiseBots: %s's sight hold is released (%s)%s", bot->GetName().c_str(), DungeonRun::SightHoldExitName(exit),
+            owned ? "" : "; a newer order owns its movement");
+        return;
+    }
+    RunHolds().erase(found);
+    ai->LiftRunHold(true);
+    sLog.outString("TortoiseBots: %s's sight hold is released (%s; the bot's own movement comes back)", bot->GetName().c_str(), DungeonRun::SightHoldExitName(exit));
+}
+
+// The overlay's own check, every tick of a bot that carries one (a bot without one pays a flag read): an owed movement goes back out of the fight, and an
+// installed stay that nothing of the live pull still keeps - its record gone or overwritten, its run ended, stopped, restarted or paused, its pull over
+// or its move number replaced - is released here, whichever release path missed it.
+void SuperviseSightHold(Player* bot, PlayerbotAI* ai)
+{
+    if (!bot || !ai || !ai->SightHoldActive())
+        return;
+    if (ai->SightHoldOwed())
+    {
+        if (ai->ResolveOwedSightHold())
+            sLog.outString("TortoiseBots: %s's sight hold's movement comes back (the fight ended)", bot->GetName().c_str());
+        return;
+    }
+    auto const found = RunHolds().find(bot->GetGUID());
+    run::RunRec* const runRec = RunOf(bot);
+    bool const runLive = runRec && !runRec->stopped && runRec->run.state == DungeonRun::State::Running && found != RunHolds().end() &&
+        found->second.losSerial != 0 && found->second.runId == runRec->runId;
+    if (!runLive)
+        ReleaseSightHold(bot, ai, DungeonRun::SightHoldExit::RunEnded);
+    else if (!DungeonRun::LosHoldKeptWithPull(found->second.runId, runRec->runId, DungeonRun::LosPullKeepsHold(runRec->run),
+                 DungeonRun::LosPullHoldIs(runRec->run, found->second.step, found->second.losSerial)))
+        ReleaseSightHold(bot, ai, DungeonRun::SightHoldExit::PullEnd);
 }
 
 // #846: remembers the hold the order just placed as the run's latest one, with the run step it was placed on. A later hold (a
@@ -702,14 +1274,28 @@ void RememberRunHold(Player* bot, Order const& o)
     hold.spec.launchX = o.launchX;
     hold.spec.launchY = o.launchY;
     hold.spec.launchZ = o.launchZ;
+    hold.spec.directHold = run::LiftedHoldReplayDirectHold(o.directHold);
     hold.spec.fromRun = true;
     hold.spec.placeMaintenance = true;
+    hold.spec.keepCombatStay = o.keepCombatStay;
+    hold.spec.combatLootGuid = o.combatLootGuid;
+    hold.combatLootSeq = o.seq;
+    hold.spec.retreatRunId = o.retreatRunId;
+    hold.spec.retreatStep = o.retreatStep;
+    hold.spec.retreatGen = o.retreatGen;
+    hold.spec.recallToken = o.recallToken;
     hold.losSerial = o.losSerial;
+    hold.standReturnToken = o.standReturnToken;
     if (run::RunRec* runRec = RunOf(bot))
     {
         hold.runId = runRec->runId;
         hold.step = runRec->run.step;
+        // Round 6 (review, finding 1): the replayed order carries the walk's token too (body-pull rows only), so a walk cancelled while the
+        // hold was lifted is dropped when it runs again, as the walk itself is (the executor checks StandReturnMoveLiveFor).
+        hold.spec.standReturnToken = run::LiftedHoldReplayToken(DungeonRun::StandReturnBodyRow(runRec->run), hold.standReturnToken);
     }
+    if (hold.losSerial != 0 && hold.runId != 0)
+        RunSightHolds()[hold.runId].insert(bot->GetGUID());
     RunHolds()[bot->GetGUID()] = hold;
 }
 
@@ -727,6 +1313,135 @@ void RememberLeadStand(Player* bot)
     RememberRunHold(bot, order);
 }
 
+bool FightBackRetreatLiveFor(Player* bot, uint32 runId, size_t step, uint32 gen)
+{
+    run::RunRec* const rec = bot ? RunOf(bot) : nullptr;
+    if (!rec || rec->stopped || rec->run.state == DungeonRun::State::Done ||
+        rec->leader == bot->GetGUID() || rec->runId != runId)
+        return false;
+    return DungeonRun::StandFightBackRetreatLive(rec->run, step, gen);
+}
+
+bool CombatLootWalkLiveFor(Player* bot, std::uint64_t guid)
+{
+    run::RunRec* const rec = bot ? RunOf(bot) : nullptr;
+    return rec && !rec->stopped && rec->run.state == DungeonRun::State::Running &&
+        DungeonRun::LootAheadInCombatWalkLive(rec->run, guid);
+}
+
+bool StandReturnMoveLiveFor(Player* bot, uint32 token)
+{
+    run::RunRec* const rec = bot ? RunOf(bot) : nullptr;
+    if (!rec || rec->stopped || rec->run.state != DungeonRun::State::Running)
+        return false;
+    return DungeonRun::StandReturnMoveLive(rec->run, token);
+}
+
+void SuperviseStandReturnHold(Player* bot, PlayerbotAI* ai)
+{
+    if (!bot || !ai || !bot->IsAlive() || bot->IsBeingTeleported())
+        return;
+    auto const found = RunHolds().find(bot->GetGUID());
+    if (found == RunHolds().end() || found->second.lifted || found->second.standReturnToken == 0)
+        return;
+    if (StandReturnMoveLiveFor(bot, found->second.standReturnToken))
+        return;
+    // Round 5: the walk's claim is given up only once the stay replaces it (or no hold stands). A bot in combat keeps the claim, so
+    // the veto is read again on the next tick, after the fight (the core's combat flag may disagree with the policy's fight).
+    run::RunRec* const standRec = RunOf(bot);
+    bool const bodyRow = standRec && !standRec->stopped && DungeonRun::StandReturnBodyRow(standRec->run);
+    run::StandReturnHoldFate const fate = run::SuperviseStandReturnHold(false, bodyRow, ai->RunHoldActive(), bot->IsInCombat());
+    if (fate == run::StandReturnHoldFate::KeepForCombat)
+        return;
+    found->second.standReturnToken = 0;
+    if (fate != run::StandReturnHoldFate::ReplaceStay)
+        return;
+    ai->StopMoving();
+    if (MotionMaster* mm = bot->GetMotionMaster())
+        mm->Clear();
+    WriteStay(ai, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
+    SyncRunReturnToStay(bot);
+    ai->SetMovementStrategy("stay");
+    ai->SetRunHoldActive(true);
+    RememberLeadStand(bot);
+    sLog.outString("TortoiseBots: %s's firing-stand return movement is stopped (the stand is no longer clear)",
+        bot->GetName().c_str());
+}
+
+void SuperviseFightBackRetreatHold(Player* bot, PlayerbotAI* ai)
+{
+    if (!bot || !ai || !bot->IsAlive() || bot->IsBeingTeleported())
+        return;
+    auto const found = RunHolds().find(bot->GetGUID());
+    if (found == RunHolds().end() || found->second.lifted)
+        return;
+    LiftedRunHold& hold = found->second;
+    bool const isRetreat = run::RunHoldRetreatExcluded(hold.spec.keepCombatStay, hold.spec.retreatGen);
+    if (!isRetreat)
+        return;
+    run::RunRec* const runRec = RunOf(bot);
+    bool const runLive = runRec && !run::Ended(*runRec) && !runRec->stopped &&
+        runRec->run.state != DungeonRun::State::Done;
+    bool const retreatLive = runLive && runRec->leader != bot->GetGUID() &&
+        runRec->runId == hold.spec.retreatRunId &&
+        DungeonRun::StandFightBackRetreatLive(runRec->run, hold.spec.retreatStep, hold.spec.retreatGen);
+    switch (run::SuperviseRetreatHold(true, hold.lifted, isRetreat, retreatLive, ai->RunHoldActive(), runLive,
+        bot->IsInCombat()))
+    {
+        case run::RetreatHoldFate::Ignore:
+            return;
+        case run::RetreatHoldFate::DropRecord:
+            RunHolds().erase(found);
+            return;
+        case run::RetreatHoldFate::ReleaseNow:
+            RunHolds().erase(found);
+            ai->LiftRunHold(true);
+            sLog.outString("TortoiseBots: %s's fight-back retreat hold is released (its pull ended)",
+                bot->GetName().c_str());
+            return;
+        case run::RetreatHoldFate::DeferToCombatEnd:
+            hold.lifted = true;
+            ai->LiftRunHold(false);
+            hold.epoch = ai->MovementEpoch();
+            sLog.outString("TortoiseBots: %s's fight-back retreat hold is lifted in combat (its pull ended)",
+                bot->GetName().c_str());
+            return;
+    }
+}
+
+// The in-combat loot walk's own hold: kept while the policy still names its body, then dropped and cleaned up (the stay
+// cleared and the walk stopped) so no corpse stay outlives the fight or the order.
+void SuperviseCombatLootHold(Player* bot, PlayerbotAI* ai)
+{
+    if (!bot || !ai)
+        return;
+    auto const found = RunHolds().find(bot->GetGUID());
+    if (found == RunHolds().end() || found->second.spec.combatLootGuid == 0)
+        return;
+    if (CombatLootWalkLiveFor(bot, found->second.spec.combatLootGuid))
+        return;
+    LiftedRunHold const hold = found->second;
+    RunHolds().erase(found);
+    if (!bot->IsAlive() || bot->IsBeingTeleported())
+        return;
+    OrderStatus const last = LastOrder(bot->GetGUID());
+    bool const ownsWalk = hold.combatLootSeq != 0 && last.seq == hold.combatLootSeq && last.verb == "come";
+    if (ownsWalk)
+    {
+        ReleasePlaceStay(bot, hold.combatLootSeq, hold.spec.x, hold.spec.y, hold.spec.z, hold.spec.map);
+        CancelRunOrders(bot->GetGUID());
+        if (!ai->IsJumping())
+            ai->StopMoving();
+    }
+    if (ai->RunHoldActive() || ownsWalk)
+    {
+        run::RunRec* const runRec = RunOf(bot);
+        bool const runLive = runRec && !run::Ended(*runRec) && !runRec->stopped &&
+            runRec->run.state == DungeonRun::State::Running;
+        ai->LiftRunHold(run::RunHoldRestoresDefault(runLive, bot->IsInCombat()));
+    }
+}
+
 // #846: the run's own hold never roots a bot in a fight. While the bot fights a mob on a party member the hold is lifted -
 // the tank has to move and taunt - and the run puts its hold back once the bot is out of the fight. A `stay` a player gave
 // the bot was never marked, so it is not lifted here.
@@ -734,49 +1449,224 @@ void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)
 {
     if (!bot || !ai || !ai->RunHoldActive())
         return;
-    // The attackers read is a value, not a scan, but it is only needed in a fight: a run lead stands held out of combat
-    // for most of a run.
-    bool const inCombat = bot->IsInCombat();
-    bool const mobOnPartyMember = inCombat && MobsOnPartyMember(bot, ai);
+    bool const leadInCombat = bot->IsInCombat();
+    bool const memberInCombat = GroupMemberInCombat(bot);
+    bool const anyInCombat = leadInCombat || memberInCombat;
+    // The run lookup and the party attacker read wait for a fight: a run lead stands held out of combat for most of a run.
+    run::RunRec* runRec = anyInCombat ? RunOf(bot) : nullptr;
+    if (runRec && DungeonRun::TankFetchActive(runRec->run))
+        return;
+    bool const isRunLead = runRec && runRec->leader == bot->GetGUID();
+    // A stopped or finished record stays for status and events; it owns no new out-of-fight lead engagement.
+    // A run in its end-fight still counts: its held tank goes for the party's attackers and gets no `follow`.
+    bool const runLive = runRec && run::RunHoldRunLive(run::Ended(*runRec), runRec->stopped,
+        runRec->run.state == DungeonRun::State::Done, runRec->endFight);
+    bool const leadOutOfFight = !leadInCombat && isRunLead && runLive;
+    bool const mobOnPartyMember = leadInCombat ? MobsOnPartyMember(bot, ai) : leadOutOfFight && MobsOnPartyMemberOf(bot);
     // #858: a fight the party lets go (units it cannot attack only) is no reason to move the held bot; it holds until the flags drop.
-    bool const combatLetGo = inCombat && run::CombatLetGoFor(bot->GetGUID());
-    if (!run::RunHoldLifted(true, inCombat, mobOnPartyMember) || combatLetGo)
+    // The lead out of the fight is held by the same rule: a let-go fight must not send it at units the party cannot attack.
+    bool const combatLetGo = (leadInCombat || leadOutOfFight) && run::CombatLetGoFor(bot->GetGUID());
+    if (!run::RunHoldLiftedForLead(true, isRunLead, runLive, leadInCombat, mobOnPartyMember) || combatLetGo)
+        return;
+    if (run::RunHoldKeptForRetreat(leadOutOfFight, runRec && runRec->run.retreatOn))
         return;
     // The sight pull's move and hold (AiPlayerbot.DungeonRunLosPull): the tank stays at the point it hid at until the run's own release
     // (a shooter in, a unit on the tank, the time), else this lift would let it walk back into their sight. Asked only once the lift is
     // due (in a fight with a mob on a party member), never on the ticks of a held bot out of combat.
-    run::RunRec* runRec = RunOf(bot);
     // #1016: the stand-pull row's tank hold (AiPlayerbot.DungeonRunStandPullLeash): the walk back to the stand placed this hold, and the fight
     // it is for has a mob on a party member by definition, so the lift would send the tank off the stand again. Kept until the run's own
     // release (the tank hurt, a member hit or hurt, a healer hit out of range, the fight's timeout), the lead bot's only. Asked only here, once
     // the fight and the mob on a member are known (the run lookup is not paid on every tick of every held bot).
-    if (!run::RunHoldLiftedInFight(true, inCombat, mobOnPartyMember,
-            runRec && runRec->leader == bot->GetGUID() && DungeonRun::StandTankHoldKeeps(runRec->run)))
+    auto const runHold = RunHolds().find(bot->GetGUID());
+    bool const retreatKept = runHold != RunHolds().end() && runHold->second.spec.keepCombatStay && runRec &&
+        runRec->leader != bot->GetGUID() &&
+        (runHold->second.spec.retreatGen == 0 ||
+            (runRec->runId == runHold->second.spec.retreatRunId &&
+                DungeonRun::StandFightBackRetreatLive(runRec->run, runHold->second.spec.retreatStep,
+                    runHold->second.spec.retreatGen))) &&
+        DungeonRun::StandFightBackRetreatKeepsHold(runRec->run, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    // The member recall walk (DungeonRun::StandHoldRecallLive) calls a hit member off the stand back while the fight goes on: its hold keeps
+    // the stay that executes that walk for as long as the recall is live. The lead's own hold is the tank's (StandTankHoldKeeps above).
+    bool const recallKept = runHold != RunHolds().end() && runHold->second.spec.recallToken != 0 && runRec &&
+        runRec->leader != bot->GetGUID() && DungeonRun::StandHoldRecallLive(runRec->run, runHold->second.spec.recallToken);
+    bool const combatLootKept = runHold != RunHolds().end() && runHold->second.spec.combatLootGuid != 0 &&
+        CombatLootWalkLiveFor(bot, runHold->second.spec.combatLootGuid);
+    if (!run::RunHoldLiftedInFightForLead(true, isRunLead, runLive, leadInCombat, mobOnPartyMember,
+            (isRunLead && DungeonRun::StandTankHoldKeeps(runRec->run)) || retreatKept || recallKept || combatLootKept))
         return;
-    if (runRec && runRec->leader == bot->GetGUID() && runRec->run.state == DungeonRun::State::Running && DungeonRun::LosPullKeepsHold(runRec->run))
+    if (isRunLead && runRec->run.state == DungeonRun::State::Running && DungeonRun::LosPullKeepsHold(runRec->run))
         return;
-    bool const runActive = runRec && !runRec->stopped && runRec->run.state != DungeonRun::State::Done;
+    // A straggler's hold from the same live pull is kept too: it is the bot's ground, not a movement order for the fight to lift, and the stay it
+    // wrote lives in the non-combat and reaction engines, so the combat engine's chase is untouched. Same run, that step, that move number.
+    auto const sightHold = RunHolds().find(bot->GetGUID());
+    if (runRec && runRec->run.state == DungeonRun::State::Running && sightHold != RunHolds().end() && sightHold->second.losSerial != 0 &&
+        DungeonRun::LosHoldKeptWithPull(sightHold->second.runId, runRec->runId, DungeonRun::LosPullKeepsHold(runRec->run),
+            DungeonRun::LosPullHoldIs(runRec->run, sightHold->second.step, sightHold->second.losSerial)))
+        return;
+    // A straggler's sight hold the live pull no longer keeps is the overlay's own to release: its stay goes now and its movement comes back when the
+    // fight ends, through the one owner (never the generic lift below, which would hand the follow back mid-fight or lose what is owed).
+    if (ai->SightHoldInstalled())
+    {
+        ReleaseSightHold(bot, ai, DungeonRun::SightHoldExit::PullEnd);
+        return;
+    }
+    // #1265: out of the fight the lead lifts only for a target inside its pull radius of the lead and clear of unpulled plan packs;
+    // with none it keeps its hold and the members fight the mob where they are.
+    std::vector<PartyAttacker> picks;
+    if (leadOutOfFight)
+    {
+        picks = PickPartyAttackersForLead(bot, ai, runRec);
+        if (picks.empty())
+            return;
+    }
+    bool const runActive = runLive;
     // A run that is still active keeps the bot off its default movement: `follow` lives in the reaction engine, which runs in a
     // fight, and would walk the lead toward its commander mid-pull. Out of the fight ResumeLiftedRunHold puts the run's hold back.
-    // A run that has ended (its final stay) hands the bot back to its own movement at once, as the release always has.
-    bool const restoreDefault = run::RunHoldRestoresDefault(runActive, inCombat);
+    // A run that has ended (its final stay) hands the bot back to its own movement at once, as the release always has. A lead out of
+    // the fight in a party fight is still in that run's fight: it keeps the default off too.
+    bool const restoreDefault = run::RunHoldRestoresDefault(runActive, leadInCombat || leadOutOfFight);
+    // The lift's identity, copied: the engagement below runs a bot action, and the run record may not be read after it (1215).
+    uint32 const liftRunId = runRec ? runRec->runId : 0;
+    size_t const liftStep = runRec ? runRec->run.step : size_t(-1);
     if (auto hold = RunHolds().find(bot->GetGUID()); hold != RunHolds().end())
+    {
         hold->second.lifted = true;
+        hold->second.leadOutOfFight = leadOutOfFight;
+        if (leadOutOfFight && runRec)
+        {
+            hold->second.engageRunId = runRec->runId;
+            hold->second.engageStep = runRec->run.step;
+        }
+        hold->second.leadEngageDone = !leadOutOfFight;
+        hold->second.leadEngageTries = 0;
+        hold->second.leadEngageNextMs = 0;
+    }
     else if (!restoreDefault)
     {
         // A hold with no order behind it (a rescue before its queued stay ran): remember the lift itself, so the bot gets a
         // movement mode back once the fight is over.
         LiftedRunHold none;
         none.lifted = true;
+        none.leadOutOfFight = leadOutOfFight;
+        none.leadEngageDone = !leadOutOfFight;
         if (runRec)
         {
             none.runId = runRec->runId;
             none.step = runRec->run.step;
+            if (leadOutOfFight)
+            {
+                none.engageRunId = runRec->runId;
+                none.engageStep = runRec->run.step;
+            }
         }
         RunHolds()[bot->GetGUID()] = none;
     }
     ai->LiftRunHold(restoreDefault);
-    sLog.outString("TortoiseBots: %s's run hold lifts (a mob is on a party member)", bot->GetName().c_str());
+    if (leadOutOfFight)
+        sLog.outString("TortoiseBots: %s's run hold lifts (a mob is on a party member; the lead was out of the fight)", bot->GetName().c_str());
+    else
+        sLog.outString("TortoiseBots: %s's run hold lifts (a mob is on a party member)", bot->GetName().c_str());
+    if (leadOutOfFight)
+    {
+        bool const hadVictim = bot->GetVictim() != nullptr;
+        bool engaged = false;
+        if (!hadVictim)
+        {
+            // Codex follow-up (1215): a failed check stops the run (CorruptAbort off): a stopped run engages no one.
+            bool const intact = run::CheckRunRecord(runRec, "LiftRunHoldInFight.before") && (!runRec || !runRec->corrupt);
+            if (intact)
+                engaged = EngagePartyAttackerForLead(bot, ai, picks);
+            CheckBotRun(bot, "LiftRunHoldInFight.after");
+        }
+        // The same write rule as the retry: a fresh find, and only the lift this engagement belongs to (1215).
+        if (LiftedRunHold* const hold = run::NoteLeadEngageResult(RunHolds(), bot->GetGUID(), liftRunId, liftStep, engaged || hadVictim))
+        {
+            hold->leadEngageTries = hold->leadEngageDone ? kLeadEngageMaxTries : 1;
+            hold->leadEngageNextMs = NowMs() + kLeadEngageRetryMs;
+        }
+    }
+    // The generation the lift left, after every engagement edit this tick: only a newer movement edit takes the hold away.
+    if (auto hold = RunHolds().find(bot->GetGUID()); hold != RunHolds().end())
+        hold->second.epoch = ai->MovementEpoch();
+}
+
+// TortoiseBots.Run.HoldClearOfIdle (the chase is held in ai::IdleClearReachHeld): a tank whose chase is held is not left idle.
+void SuperviseIdleClear(Player* bot, PlayerbotAI* ai)
+{
+    if (!ai::IdleClearEngageDue(ai, bot))
+        return;
+    // The lead engage's own picks (a healer's attacker first, then the nearest), those in melee reach only.
+    std::vector<PartyAttacker> picks = PickPartyAttackersForLead(bot, ai, RunOf(bot));
+    picks.erase(std::remove_if(picks.begin(), picks.end(),
+        [bot](PartyAttacker const& pick) { return !bot->IsWithinMeleeRange(pick.unit); }), picks.end());
+    EngagePartyAttackerForLead(bot, ai, picks);
+}
+
+// A refused or unseen pick must not leave the out-of-fight lead idle for the whole party fight: retry the ranked eligible
+// attackers once a second, bounded, while the lead stays idle and the live run's party still fights. A newer movement order
+// or the run's end/replacement stops it; ResumeLiftedRunHold then puts the hold back or drops it.
+void RetryLiftedLeadEngagement(Player* bot, PlayerbotAI* ai)
+{
+    if (!bot || !ai || !bot->IsAlive() || bot->IsBeingTeleported())
+        return;
+    ObjectGuid const guid = bot->GetGUID();
+    // The hold is read once into locals: the engagement below runs a bot action, and nothing here keeps a reference into RunHolds()
+    // across it (1215). Every later write goes through a fresh find.
+    bool lifted = false, engageDone = true, leadOutOfFight = false;
+    uint32 engageRunId = 0, epoch = 0, nextMs = 0;
+    size_t engageStep = size_t(-1);
+    uint8 tries = 0;
+    {
+        auto const found = RunHolds().find(guid);
+        if (found == RunHolds().end())
+            return;
+        lifted = found->second.lifted;
+        engageDone = found->second.leadEngageDone;
+        leadOutOfFight = found->second.leadOutOfFight;
+        engageRunId = found->second.engageRunId;
+        engageStep = found->second.engageStep;
+        epoch = found->second.epoch;
+        tries = found->second.leadEngageTries;
+        nextMs = found->second.leadEngageNextMs;
+    }
+    if (!lifted || engageDone)
+        return;
+    uint32 const now = NowMs();
+    if (nextMs && now < nextMs)
+        return;
+    bool const leadInCombat = bot->IsInCombat();
+    bool const anyInCombat = leadInCombat || GroupMemberInCombat(bot);
+    bool const leadIdle = !bot->GetVictim();
+    bool const takenOver = ai->HasActiveMovementStrategy() || epoch != ai->MovementEpoch();
+    run::RunRec* const runRec = (leadOutOfFight && anyInCombat) ? RunOf(bot) : nullptr;
+    bool const runLive = runRec && run::RunHoldRunLive(run::Ended(*runRec), runRec->stopped,
+            runRec->run.state == DungeonRun::State::Done, runRec->endFight) &&
+        runRec->leader == bot->GetGUID() &&
+        run::RunLeadEngageLiftMatches(engageRunId, runRec->runId, engageStep, runRec->run.step);
+    bool const retreatOn = runRec && runRec->run.retreatOn;
+    bool const combatLetGo = leadOutOfFight && anyInCombat && run::CombatLetGoFor(bot->GetGUID());
+    if (!run::RunLeadEngageRetryAllowed(leadOutOfFight, leadInCombat, anyInCombat, leadIdle, runLive, retreatOn,
+            combatLetGo, takenOver, tries, kLeadEngageMaxTries))
+        return;
+    // The retry clock and count go in before the engagement, through a fresh find: a refused or crashing engagement still spent its try.
+    {
+        auto const mine = RunHolds().find(guid);
+        if (mine == RunHolds().end())
+            return;
+        mine->second.leadEngageNextMs = now + kLeadEngageRetryMs;
+        mine->second.leadEngageTries = uint8(tries + 1);
+    }
+    std::vector<PartyAttacker> const picks = PickPartyAttackersForLead(bot, ai, runRec);
+    if (picks.empty())
+        return;
+    // Codex follow-up (1215): a failed check stops the run (CorruptAbort off): a stopped run engages no one.
+    if (!run::CheckRunRecord(runRec, "RetryLiftedLeadEngagement.before") || runRec->corrupt)
+        return;
+    bool const engaged = EngagePartyAttackerForLead(bot, ai, picks);
+    CheckBotRun(bot, "RetryLiftedLeadEngagement.after");
+    // The result lands only on the same lift (run id and step) the entry still holds; an entry the action dropped or replaced stays as it is.
+    if (engaged)
+        run::NoteLeadEngageResult(RunHolds(), guid, engageRunId, engageStep, true);
 }
 
 // #846: the other half of the lift. Out of the fight the run's own order goes back when the run still wants it: the same run (not
@@ -792,6 +1682,10 @@ void ResumeLiftedRunHold(Player* bot, PlayerbotAI* ai)
     // The fight decides when the hold comes back; a dead or teleporting bot gets it when it is back.
     if (!bot->IsAlive() || bot->IsBeingTeleported() || bot->IsInCombat())
         return;
+    // A lead lifted out of the fight waits for its party's fight too: re-issuing the hold while LiftRunHoldInFight's own
+    // GroupMemberInCombat gate still holds would lift and resume it every tick.
+    if (found->second.lifted && found->second.leadOutOfFight && GroupMemberInCombat(bot))
+        return;
     if (!found->second.lifted)
     {
         // The hold a sight pull's move placed that no fight ever lifted (the last shooter died, or the pack evaded, while the tank was held
@@ -800,13 +1694,16 @@ void ResumeLiftedRunHold(Player* bot, PlayerbotAI* ai)
         run::RunRec* const losRun = RunOf(bot);
         if (losRun && losRun->leader == bot->GetGUID() && losRun->runId == found->second.runId && !DungeonRun::LosPullKeepsHold(losRun->run) &&
             DungeonRun::LosPullHoldIs(losRun->run, found->second.step, found->second.losSerial))
-        {
-            RunHolds().erase(found);
-            // A newer order (a player's own `stay`) owns the bot now: the stale record goes, its movement is not touched.
-            if (ai->RunHoldActive())
-                ai->LiftRunHold(true);
-            sLog.outString("TortoiseBots: %s's run hold is released (the line-of-sight pull ended with no fight to lift it)", bot->GetName().c_str());
-        }
+            // Out of the fight, the owner releases it now and gives the movement mode back (SightHoldExit::CombatEnd):
+            // a newer order that owns the bot keeps its movement.
+            ReleaseSightHold(bot, ai, DungeonRun::SightHoldExit::CombatEnd);
+        return;
+    }
+    if (found->second.losSerial != 0)
+    {
+        // The deferred pull end: the stay went when the fight was still on, so the owner gives the movement the hold replaced back now, and the
+        // straggler that was following its lead follows it again (never its configured wander default).
+        ReleaseSightHold(bot, ai, DungeonRun::SightHoldExit::CombatEnd);
         return;
     }
     LiftedRunHold hold = found->second;
@@ -814,21 +1711,15 @@ void ResumeLiftedRunHold(Player* bot, PlayerbotAI* ai)
 
     run::RunRec* runRec = RunOf(bot);
     bool const sameRun = runRec != nullptr;
-    // The hold a sight pull's move placed ends with that pull: the tank does not walk back to the point after the fight.
-    if (runRec && DungeonRun::LosPullHoldIs(runRec->run, hold.step, hold.losSerial))
-    {
-        sLog.outString("TortoiseBots: %s's lifted run hold is dropped (the line-of-sight pull ended)", bot->GetName().c_str());
-        if (!ai->HasActiveMovementStrategy())
-            ai->EnsureDefaultMovementStrategy();
-        return;
-    }
     // A movement mode the bot gained meanwhile is someone else's order (a chat `follow`, a pull hold, a kit rebuild): the run does
     // not talk over it.
-    run::HoldFate const fate = ai->HasActiveMovementStrategy()
+    bool const chainKeep = sameRun && hold.spec.verb == "stay" && hold.step != runRec->run.step &&
+        DungeonRun::HopSameDropChain(runRec->run.plan, hold.step, runRec->run.step);
+    run::HoldFate const fate = (ai->HasActiveMovementStrategy() || hold.epoch != ai->MovementEpoch())
         ? run::HoldFate::TakenOver
         : run::RunHoldFate(sameRun, hold.runId, sameRun ? runRec->runId : 0,
               sameRun && !runRec->stopped && runRec->run.state == DungeonRun::State::Running,
-              hold.step, sameRun ? runRec->run.step : size_t(-1));
+              hold.step, !sameRun ? size_t(-1) : chainKeep ? hold.step : runRec->run.step);
     bool const hasOrder = !hold.spec.verb.empty();
     if (fate != run::HoldFate::PutBack || !hasOrder)
     {
@@ -836,8 +1727,14 @@ void ResumeLiftedRunHold(Player* bot, PlayerbotAI* ai)
             hasOrder ? run::HoldFateNote(fate) : "no order to put back");
         // Out of the fight the bot's own movement mode is safe. A bot left without one would stand where the fight ended
         // until the next order (or, for a masterless one, forever).
-        if (!ai->HasActiveMovementStrategy())
-            ai->EnsureDefaultMovementStrategy();
+        ai->RestoreRunHoldMovement(std::string());
+        return;
+    }
+    if (run::RunHoldRetreatExcluded(hold.spec.keepCombatStay, hold.spec.retreatGen))
+    {
+        sLog.outString("TortoiseBots: %s's lifted run hold is dropped (the fight-back member retreat ended)",
+            bot->GetName().c_str());
+        ai->RestoreRunHoldMovement(std::string());
         return;
     }
     std::string code, detail;
@@ -845,14 +1742,36 @@ void ResumeLiftedRunHold(Player* bot, PlayerbotAI* ai)
     if (!h3::QueueOrder(bot, hold.spec, code, detail, seq))
     {
         sLog.outString("TortoiseBots: %s's lifted run hold cannot go back (%s: %s)", bot->GetName().c_str(), code.c_str(), detail.c_str());
-        if (!ai->HasActiveMovementStrategy())
-            ai->EnsureDefaultMovementStrategy();
+        ai->RestoreRunHoldMovement(std::string());
         return;
     }
     // The re-issue is the run's own order: its new seq must not read as an order from outside (the run pauses over one) or as
     // the player's (a player-led run's order). The run takes the new baseline past it.
     if (runRec)
         runRec->orderSeen[bot->GetGUID()] = seq;
+    CheckBotRun(bot, "ResumeLiftedRunHold.queued");
+}
+
+// The return position of a run's bot after its fight: once the bot is out of combat and has arrived at its place (its stay point when one is set,
+// else the return point), it goes. Every class and role; a player's own bot outside a run keeps its return (ReturnPositionPolicy.h).
+void SuperviseRunReturnPosition(Player* bot, PlayerbotAI* ai)
+{
+    if (!bot || !ai || !ai->GetAiObjectContext() || !bot->IsAlive() || bot->IsInCombat() || bot->IsBeingTeleported())
+        return;
+    ai::PositionMap& positions = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
+    ai::PositionEntry ret = positions["return"];
+    if (!ret.isSet())
+        return;
+    run::RunRec* const rec = RunOf(bot);
+    bool const inRun = rec && !run::Ended(*rec) && !rec->stopped;
+    if (!inRun)
+        return;
+    ai::PositionEntry place = positions["stay"].isSet() ? positions["stay"] : ret;
+    bool const arrived = place.mapId == bot->GetMapId() &&
+        TortoiseBots::StayPointReached(bot->GetPositionX() - place.x, bot->GetPositionY() - place.y,
+            bot->GetPositionZ() - place.z, ai->GetRange("follow"));
+    if (ai::ReturnPositionClearedOnArrival(inRun, bot->IsInCombat(), arrived))
+        ApplyReturnPositionEvent(bot, inRun, ai::ReturnPositionEvent::FightEndedArrived);
 }
 
 // The provenance of the hold the order just placed: the run's own (fromRun) or not. A run hold is remembered (so it can go back after
@@ -893,12 +1812,90 @@ bool StandHoldWalkLiveFor(Player* bot, Order const& o)
         DungeonRun::StandHoldWalkLive(holdRec->run, o.standHoldToken);
 }
 
-std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
+// Whether a queued fight-back member retreat may still run: its run is still active, not led by this bot, on the same
+// step, and the pull generation the order carried is still live.
+bool FightBackRetreatLiveFor(Player* bot, Order const& o)
 {
+    return FightBackRetreatLiveFor(bot, o.retreatRunId, o.retreatStep, o.retreatGen);
+}
+
+// The bot's current motion in the policy's terms: a straggler hold stops a follow walk and the formation slot walk the follow strategy sent (the station's
+// own point move, told by where its spline ends), never a chase or a point move something else placed.
+DungeonRun::LosHoldMotion LosHoldMotionOf(Player* bot, PlayerbotAI* ai)
+{
+    if (!bot || !bot->GetMotionMaster())
+        return DungeonRun::LosHoldMotion::Other;
+    if (ai && ai->GetAiObjectContext() && bot->movespline && !bot->movespline->Finalized())
+    {
+        G3D::Vector3 const end = bot->movespline->FinalDestination();
+        if (ai::FormationWalkInFlight(ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().formationStation, true, end.x, end.y))
+            return DungeonRun::LosHoldMotion::FormationWalk;
+    }
+    switch (bot->GetMotionMaster()->GetCurrentMovementGeneratorType())
+    {
+        case IDLE_MOTION_TYPE: return DungeonRun::LosHoldMotion::Idle;
+        case FOLLOW_MOTION_TYPE: return DungeonRun::LosHoldMotion::Follow;
+        case CHASE_MOTION_TYPE: return DungeonRun::LosHoldMotion::Chase;
+        default: return DungeonRun::LosHoldMotion::Other;
+    }
+}
+
+// The sight pull's own stay on a straggler: it stops following the tank's walk to the cover on the ground it stands on, but never through the chat
+// shortcut's PlayerbotAI::Reset, which would drop the target, attack target and chase of a bot that is already fighting (#1248). The stay is an overlay
+// the bot owns (PlayerbotAI::InstallSightHold: written without the stop-on-add hook, never saved with its AI settings, released by every edit that names
+// a movement mode); the host's record only names the pull that placed it (its serial), so the pull's end releases it (ReleaseLosPullHold) and the tick
+// checks it (SuperviseSightHold). False: the engines would not take the stay.
+bool PlaceLosStragglerHold(Player* bot, PlayerbotAI* ai, Order const& o)
+{
+    // A hold this pull already placed is refreshed, never placed twice: the stay stands, its record moves to the newer step and move number, and the
+    // mode it replaced stays the one it took. A hold of another run moves its run entry with it.
+    run::RunRec* const runRec = RunOf(bot);
+    auto const live = RunHolds().find(bot->GetGUID());
+    if (ai->SightHoldInstalled() && live != RunHolds().end() && live->second.losSerial != 0)
+    {
+        if (runRec && live->second.runId != runRec->runId)
+            EraseSightHoldEntry(live->second.runId, bot->GetGUID());
+        live->second.runId = runRec ? runRec->runId : live->second.runId;
+        live->second.step = runRec ? runRec->run.step : live->second.step;
+        live->second.losSerial = o.losSerial;
+        if (live->second.runId != 0)
+            RunSightHolds()[live->second.runId].insert(bot->GetGUID());
+        return true;
+    }
+    // The modes this hold takes the bot out of (the follow it was walking on) are the overlay's to remember and give back, engine by engine. Its
+    // anchor is the overlay's own point: the bot's stay point (a position entry that is saved with its settings) is never written.
+    // A pull's anchor marker is superseded, as an explicit movement order does, so its release cannot drop this stay.
+    ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get().erase("pull hold");
+    // The motion is read before the install: it is the walk the bot was on when the hold took the follow away.
+    DungeonRun::LosHoldMotion const motion = LosHoldMotionOf(bot, ai);
+    if (!ai->InstallSightHold(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId()))
+    {
+        if (live != RunHolds().end() && live->second.losSerial != 0)
+        {
+            EraseSightHoldEntry(live->second.runId, bot->GetGUID());
+            RunHolds().erase(live);
+        }
+        return false;
+    }
+    // Only the follow walk is stopped here; a chase and a point move keep their motion generator.
+    if (DungeonRun::LosStragglerHoldStopsMotion(motion))
+        ai->StopMoving();
+    TortoiseBots::StayWalkOrdered(ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().stayWalk);
+    NoteRunHold(bot, ai, o);
+    return true;
+}
+
+std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& directSleepMs)
+{
+    directSleepMs = 0;
     Player* owner = ObjectAccessor::FindPlayer(o.owner);
     if (!owner || !owner->IsInWorld())
         owner = bot;
     auto const act = [&](char const* key, Event event) { return ai->DoSpecificAction(key, event, true); };
+
+    // #1265: a player's explicit movement order (not the run's own) is not turned back by the leave-the-magma rule for ai::kLeaveMagmaPlayerOrderMs.
+    if (!o.fromRun && (o.verb == "follow" || o.verb == "stay" || o.verb == "come" || o.verb == "move-direct"))
+        ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().playerOrderMs = WorldTimer::getMSTime();
 
     // A sight pull's move that outlived its pull: reported as carried out (a late refusal would pause the run over an order only the sight
     // pull itself dropped), and it changes nothing.
@@ -908,27 +1905,52 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         return "ok";
     }
 
-    // #846: only a stay, come or direct step places a hold. Every other order ends the claim, so a later lift never
-    // touches a stay the run did not place (a player's own `stay`, a pull's anchor), and a remembered hold is not put
-    // back over the newer order either.
-    bool const holdOrder = o.verb == "stay" || o.verb == "come" || o.verb == "move-direct";
-    if (!holdOrder)
-    {
-        ai->SetRunHoldActive(false);
-        RunHolds().erase(bot->GetGUID());
-    }
+    // #846: only a stay, come or direct step places a hold (the claim's other side is the Run wrapper below: an order that does not take the
+    // movement leaves a live sight hold exactly where it is).
 
     if (o.verb == "follow")
     {
         if (!o.arg.empty() && !act("follow target", Event("tb order", o.arg, owner)))
             return "fail:follow-target";
-        return act("follow chat shortcut", Event("tb order", std::string(), owner)) ? "ok" : "fail:follow";
+        // The run withdrawing its wait's walker pull (`stand`) at the wait's deadline: the pull still queued or active on the
+        // tank ends here, so its opener cannot fire after the run paused. Orders reach the bot in sequence, so this one
+        // follows the pullback it withdraws.
+        if (ai::PullStrategy* standPull = ai::PullStrategy::Get(ai))
+            if (standPull->IsCommandStationary())
+                standPull->CancelStationaryPull();
+        ai->TakeFollowWalkRefused();     // a chat word's earlier refusal is not this order's
+        if (act("follow chat shortcut", Event("tb order", std::string(), owner)))
+            return "ok";
+        return ai->TakeFollowWalkRefused() ? "fail:follow-wakes" : "fail:follow";
     }
     if (o.verb == "stay")
     {
+        // Review r5 H2: a direct step's landed follower hold re-checks landing where it runs. A follower that moved off
+        // the landing while the order waited is not frozen short of it: the order reports the recoverable fail:not-landed.
+        if (o.directHold)
+        {
+            Map* const map = bot->FindMap();
+            if (!map || bot->IsBeingTeleported() ||
+                !PointOnBotMap(o.map, o.instance, bot->GetMapId(), bot->GetInstanceId()))
+                return "fail:not-landed";
+            bool const onLanding = run::orders::DirectFollowerOnLanding(bot->GetPositionX(), bot->GetPositionY(),
+                bot->GetPositionZ(), o.x, o.y, o.z, DungeonRun::kArriveYd);
+            if (run::orders::DirectFollowerExecution(true, onLanding) != run::orders::DirectFollowerExec::Hold)
+                return "fail:not-landed";
+        }
+        // The sight pull's own stay on a straggler (PlaceLosStragglerHold), the pull's hold by its serial, released with it (ReleaseLosPullHold).
+        if (o.losSerial != 0)
+            return PlaceLosStragglerHold(bot, ai, o) ? "ok" : "fail:strategy-not-registered:stay";
+        // A bot-led run withdraws its wait's walker pull on the tank with `stay` (the run's `follow` of the lead is a `stay` there,
+        // TbRunOrders.cpp): the stand pull still queued or active ends here, as it does on `follow`.
+        if (ai::PullStrategy* standPull = ai::PullStrategy::Get(ai))
+            if (standPull->IsCommandStationary())
+                standPull->CancelStationaryPull();
         bool const stayed = act("stay chat shortcut", Event("tb order", std::string(), owner));
         if (stayed)
             NoteRunHold(bot, ai, o);
+        if (stayed && o.fromRun)
+            SyncRunReturnToStay(bot);
         return stayed ? "ok" : "fail:stay";
     }
     if (o.verb == "come" && o.standHoldToken)
@@ -938,8 +1960,24 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         if (!StandHoldWalkLiveFor(bot, o))
             return "fail:cancelled";
     }
+    if (o.verb == "come" && o.combatLootGuid != 0 && !CombatLootWalkLiveFor(bot, o.combatLootGuid))
+        return "fail:cancelled";
+    if (o.verb == "come" && (o.retreatGen != 0 || o.keepCombatStay) && !FightBackRetreatLiveFor(bot, o))
+    {
+        sLog.outString("TortoiseBots: %s's fight-back retreat is dropped (the pull it belonged to ended)", bot->GetName().c_str());
+        return "ok";
+    }
+    if ((o.verb == "come" || o.verb == "follow") && o.standReturnToken != 0 && !StandReturnMoveLiveFor(bot, o.standReturnToken))
+    {
+        sLog.outString("TortoiseBots: %s's firing-stand return move is dropped (the stand is no longer clear)", bot->GetName().c_str());
+        return "ok";
+    }
     if (o.verb == "come")
     {
+        if (o.straightSwim && (!o.fromRun || !bot->FindMap() || bot->IsBeingTeleported() || !ai->CanMove() ||
+                !PointOnBotMap(o.map, o.instance, bot->GetMapId(), bot->GetInstanceId()) ||
+                !run::liquid::ShortSwimClear(bot, o.x, o.y, o.z)))
+            return "fail:swim-line";
         // The stay position is the spot (PullActions.cpp:128-133 writes it the same way); the stay strategy's own trigger
         // ("return to stay position", StayStrategy.cpp:25-30) walks the bot there. An explicit order is a fresh walk (StayWalkOrdered).
         //
@@ -947,7 +1985,7 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         // combat state so reach/LOS micro-movement still works. Every other `come` (a run's walk, a rally, a plain order) resets first,
         // exactly as it always has: a run's pull depends on "return to stay position" answering. A fall back additionally disengages: the
         // swing, the cast and the pet's attack stop, and the bot is held passive on the way, so it leaves instead of re-engaging.
-        place::ComePlan const come = place::PlanCome(o.placed, o.disengage, bot->IsInCombat());
+        place::ComePlan const come = place::PlanCome(o.placed, o.disengage, bot->IsInCombat(), o.keepCombatStay || o.combatLootGuid != 0);
         if (come.stopFight)
         {
             bot->AttackStop();
@@ -966,6 +2004,9 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
             handoffAttack = ai->GetAiObjectContext()->GetValue<ObjectGuid>("attack target")->Get();
             handoffSelection = bot->GetTarget();
         }
+        // Read before anything below changes a strategy: the sneak row's walk keeps the quiet the bot holds (`stay` would take it off).
+        bool const keptPassive = o.keepPassive && (ai->HasStrategy("passive", BotState::BOT_STATE_REACTION) ||
+            ai->HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT) || ai->HasStrategy("passive", BotState::BOT_STATE_COMBAT));
         if (come.reset)
             ai->Reset();
         if (keepHandoff && handoffTarget && handoffTarget->IsAlive() && bot->IsValidAttackTarget(handoffTarget))
@@ -978,7 +2019,15 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         ai::PositionEntry stay = positions["stay"];
         stay.Set(o.x, o.y, o.z, o.map);
         positions["stay"] = stay;
+        if (o.fromRun)
+            ApplyReturnPositionEvent(bot, true, ai::ReturnPositionEvent::RunMove, o.x, o.y, o.z, o.map);
         ai->SetMovementStrategy("stay");
+        if (keptPassive)
+        {
+            ai->ChangeStrategy("+passive", BotState::BOT_STATE_REACTION);
+            ai->ChangeStrategy("+passive", BotState::BOT_STATE_NON_COMBAT);
+            ai->ChangeStrategy("+passive", BotState::BOT_STATE_COMBAT);
+        }
         if (come.passive)
         {
             // F1: the row owns the passive it adds, so its exit never strips one an owner order set (`hold`, `flee`, `.bot co +passive`).
@@ -1011,9 +2060,46 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         if (come.keepCombatStayOut)
             ai->ChangeStrategy("-stay", BotState::BOT_STATE_COMBAT);
         TortoiseBots::StayWalkOrdered(ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().stayWalk);
+        // The fight-back stand return and retreat ask for a tighter arrival than the follow range, for this stay point only.
+        TortoiseBots::StayWalkSetRange(ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().stayWalk, o.x, o.y, o.z,
+            o.map, o.stayRangeYd);
         bool const staying = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
         if (staying)
             NoteRunHold(bot, ai, o);
+        if (staying && o.straightSwim)
+        {
+            if (bot->IsSitState())
+                bot->SetStandState(UNIT_STAND_STATE_STAND);
+            bool const wasSwimming = bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING);
+            bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_SWIMMING);
+            if (!ai::RunDoorPoint(ai, bot, 0, o.x, o.y, o.z, false, "run swim",
+                    MovementWalkRunSpeedSelectionMode::ForceRun, true))
+            {
+                if (!wasSwimming)
+                    bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_SWIMMING);
+                return "fail:shut-door";
+            }
+            float const length = ai::PlanDistance(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                o.x, o.y, o.z);
+            directSleepMs = RemoteCommander::DirectMoveSleepMs(length, bot->GetSpeed(MOVE_SWIM),
+                sPlayerbotAIConfig.reactDelay, false);
+        }
+        // A normal stay walk may finish four yards short. Keep the hold,
+        // but path to the point itself, including from inside that deadband.
+        // The run's walk out of a ground effect takes this way too: the stay walk rests while the bot is inside a ring.
+        if (staying && o.fromRun && o.precisePoint && !bot->IsInCombat() && bot->GetMapId() == o.map)
+        {
+            if (o.hazardFirm)
+            {
+                bot->InterruptNonMeleeSpells(false);
+                bot->RemoveAurasByType(SPELL_AURA_FEIGN_DEATH);
+                directSleepMs = DungeonRun::kHazardFirmMs; // no next cast over the first steps
+            }
+            if (bot->IsSitState())
+                bot->SetStandState(UNIT_STAND_STATE_STAND);
+            if (!ai::RunDoorPoint(ai, bot, 0, o.x, o.y, o.z, true, o.verb.c_str()))
+                return "fail:walk-refused";
+        }
         return staying ? "ok" : "fail:strategy-not-registered:stay";
     }
     if (o.verb == "attack" || o.verb == "assist")
@@ -1031,18 +2117,13 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         }
         if (!bot->GetGroup())
             return "fail:no-party";
+        if (o.fromRun && bossplan::OverridesRunOrder(ai, bot, unit))
+            return "ok";
         // I13: an explicit order wins over `.tb ignore`: the mob leaves the commander's list before the attack runs.
-        TortoiseBots::i13::NoteExplicitTarget(bot, unit);
-        ai->DropQueuedMovementOrders();
-        ai->EndStayForOrder();
-        // The next event wave may be awake before the tank enters combat.
-        // Restoring follow here would let the run leader park again that tick.
-        if (o.fromRun && RunLeads().count(bot->GetGUID()))
-        {
-            ai->ChangeStrategy("-follow", BotState::BOT_STATE_NON_COMBAT);
-            ai->ChangeStrategy("-follow", BotState::BOT_STATE_REACTION);
-        }
-        return AttackThroughMark(bot, ai, owner, unit, "attack rti target") ? "ok" : "fail:attack";
+        if (!RunAttackTarget(bot, ai, owner, unit, o.fromRun))
+            return "fail:attack";
+        MarkRunAttackTarget(ai, o.fromRun, unit);
+        return "ok";
     }
     if (o.verb == "pull")
     {
@@ -1051,9 +2132,15 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         // request refuses.
         ai::PullOrderOption option;
         ai::ParsePullOrderOption(o.arg, option);
+        // `stand` is a pullback's word: a plain pull walks in, so it is refused here and never inherits a stand command.
+        if (option.stationary)
+            return "fail:pull-stand-needs-pullback";
         uint32 const delay = PullJoinDelay(false, option);
         bool const command = option.ranged || option.body;
         ai::PullStrategy* const pullStrategy = ai::PullStrategy::Get(ai);
+        // A plain pull (no BeginCommand) must not inherit the stand flag of a pullback command still active.
+        if (!command && pullStrategy)
+            pullStrategy->SetCommandStationary(false);
         // A plain pull order is not a pullback: the tank attacks at the pack even when its kit carries "pull back" for
         // automatic pulls. Recorded for this request only; the pull end clears it.
         if (!command && pullStrategy)
@@ -1073,7 +2160,7 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         }
         // I13: an explicit order wins over `.tb ignore`, as for attack above.
         TortoiseBots::i13::NoteExplicitTarget(bot, o.unit);
-        if (!act("pull my target", Event("tb order", o.unit, owner)))
+        if (!act("pull my target", Event(o.fromRun ? "tb run order" : "tb order", o.unit, owner)))
         {
             if (!command && pullStrategy)
                 pullStrategy->ClearReturnSuppression();
@@ -1254,6 +2341,8 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
     }
     if (o.verb == "co" || o.verb == "nc")
     {
+        if (!o.fromRun)
+            ai->ClearGroupStrategyChanges();
         ai->ChangeStrategy(o.arg, o.verb == "co" ? BotState::BOT_STATE_COMBAT : BotState::BOT_STATE_NON_COMBAT);
         if (!sPlayerbotAIConfig.bExplicitDbStoreSave)
             sPlayerbotDbStore.Save(ai);
@@ -1288,8 +2377,9 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
     if (o.verb == "move-direct")
     {
         // CommanderMoveDirect for the lead (Commander.cpp:3810): a straight walk (no path) to the point; the AI would re-plan it on the navmesh at its next
-        // step (the stay spot is ahead), so it sleeps for the walk, at most 4 s (RemoteCommander::kDirectMaxSleepMs), and not in a fight. The point's z is
-        // the floor the judge read under it.
+        // step (the stay spot is ahead), so it sleeps for the walk, at most 4 s (RemoteCommander::kDirectMaxSleepMs), and not in a fight. A follower's
+        // crossing is one spline across the hole: its sleep covers the whole spline, capped at 10 s (kDirectFollowerMaxSleepMs), and a woken follow
+        // stays off that spline until it lands. The point's z is the floor the judge read under it.
         // R6 (review item 7, round 2): the straight line is read again where it is walked (the judge read it when the order was made; the bot may have moved since),
         // with the same move rule as the judge (TbRunLiquid.h): wet samples only as the contiguous prefix that holds the bot's own spot, the end dry.
         // Review fix 4: the order was queued up to 15 s ago for a bot on map `o.map`. A bot that is teleporting (GetMap() asserts with no map) or stands on another
@@ -1300,6 +2390,29 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
             return "fail:wrong-map";
         if (o.directJoin != DirectJoinNone)
         {
+            // Review r5 H2: the crossing was queued for a follower behind the lead bot; if it has since landed, the
+            // order is done and it is never sent back across the gap.
+            bool const landed = run::orders::DirectFollowerOnLanding(bot->GetPositionX(), bot->GetPositionY(),
+                bot->GetPositionZ(), o.x, o.y, o.z, DungeonRun::kArriveYd);
+            if (run::orders::DirectFollowerPlacesHold(run::orders::DirectFollowerExecution(false, landed)))
+            {
+                // Review r7: held on the landing as a follower that had landed at dispatch is: queued movement dropped, a stay,
+                // and the stay recorded as the run's hold (a replay of it is a plain stay).
+                Order hold = o;
+                hold.verb = "stay";
+                hold.directJoin = DirectJoinNone;
+                hold.directHold = false;
+                ai->DropQueuedMovementOrders();
+                if (ai::PullStrategy* standPull = ai::PullStrategy::Get(ai))
+                    if (standPull->IsCommandStationary())
+                        standPull->CancelStationaryPull();
+                bool const stayed = act("stay chat shortcut", Event("tb order", std::string(), owner));
+                if (stayed)
+                    NoteRunHold(bot, ai, hold);
+                if (stayed && o.fromRun)
+                    SyncRunReturnToStay(bot);
+                return stayed ? "ok" : "fail:stay";
+            }
             // A direct step's follower (CommanderMoveDirect's own route, TortoiseBots commit 562459f15): to the lead bot's spot on the navmesh first, then its
             // straight line across the hole, in one spline because a follower runs one queued movement a tick. The join the judge admitted is read again
             // here from where the bot stands now: a path that no longer reaches the launch, or a straight approach that is no longer beside it on its floor
@@ -1352,25 +2465,52 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
             append(landing);
             if (route.size() < 2)
                 route.push_back(landing);
+            if (ai::RunWalkDoorVetoed(ai, bot, route, "move-direct"))
+                return "fail:shut-door";
+            if (ai::PlayerGroundRouteBlocked(ai, bot, route))
+                return "fail:no-path";
             ai->DropQueuedMovementOrders();
-            // The party follows the lead bot again after the crossing, as after a plain move (FormUpOnLead: the follow shortcut, then the spline).
-            (void)act("follow chat shortcut", Event("tb order", std::string(), owner));
+            // The stay at the landing is the run's, only for a follower on its lift list on a marked drop over 3 yd; every
+            // other direct row (a short or upward row, or a person's own order) gives follow as before.
+            run::RunRec* const rec = o.fromRun ? RunOf(bot) : nullptr;
+            bool const landingHold = rec && !rec->stopped && rec->run.state == DungeonRun::State::Running &&
+                DungeonRun::HopMarkedDropRow(rec->run, DungeonRun::CrossingRow(rec->run)) &&
+                rec->run.hopStayWho.count(bot->GetName()) != 0;
+            bool stayed = false;
+            if (landingHold)
+            {
+                // Written as the stay point AFTER the strategy is set so the old one is gone, and recorded as the run's own
+                // hold so the row's end, a fight, a pause or a stop lifts it.
+                stayed = act("stay chat shortcut", Event("tb order", std::string(), owner));
+                if (!stayed)
+                    return "fail:stay";
+                WriteStay(ai, o.x, o.y, o.z, o.map);
+                Order hold = o;
+                hold.verb = "stay";
+                hold.directJoin = DirectJoinNone;
+                hold.directHold = true;
+                NoteRunHold(bot, ai, hold);
+            }
+            else
+                (void)act("follow chat shortcut", Event("tb order", std::string(), owner));
             bot->GetMotionMaster()->Clear();
             MoveSplineInitCompat init(*bot, "move-direct");
             init.MovebyPath(route);
             init.SetWalk(false);
-            init.Launch();
-            if (!bot->IsInCombat())
-            {
-                float length = 0.0f;
-                for (std::size_t i = 1; i < route.size(); ++i)
-                    length += (route[i] - route[i - 1]).length();
-                float const speed = bot->GetSpeed(MOVE_RUN) > 1.0f ? bot->GetSpeed(MOVE_RUN) : 7.0f;
-                ai->SetActionDuration(std::min<uint32>(uint32(length / speed * 1000.0f) + sPlayerbotAIConfig.reactDelay,
-                    RemoteCommander::kDirectMaxSleepMs));
-            }
-            // A follower crossing ends on the follow shortcut: that is not a hold.
-            ai->SetRunHoldActive(false);
+            int32 const launchMs = init.Launch();
+            float length = 0.0f;
+            for (std::size_t i = 1; i < route.size(); ++i)
+                length += (route[i] - route[i - 1]).length();
+            // The crossing is one spline: record it so a woken follow does not clear it before the follower lands (FollowAction::Execute).
+            RemoteCommander::DirectFollowerLaunch const launched = RemoteCommander::DirectFollowerLaunchResult(
+                launchMs, bot->movespline ? bot->movespline->GetId() : 0,
+                RemoteCommander::DirectMoveSleepMs(length, bot->GetSpeed(MOVE_RUN), sPlayerbotAIConfig.reactDelay, true));
+            ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().directFollowerSplineId = launched.splineId;
+            // #1265: the run's own crossing is an ordered one: the ledge hold's net leaves exactly this spline alone until the member has landed.
+            ai::StandLeashRouteExempt(bot);
+            directSleepMs = launched.sleepMs;
+            if (!landingHold)
+                ai->SetRunHoldActive(false);
             return "ok";
         }
         if (run::liquid::SegmentPrefixRefusedOnMap(map, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), o.x, o.y, o.z))
@@ -1379,21 +2519,36 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         ai->Reset();
         ai->SetMovementStrategy("stay");
         WriteStay(ai, o.x, o.y, o.z, o.map);
+        if (o.fromRun)
+            ApplyReturnPositionEvent(bot, true, ai::ReturnPositionEvent::RunMove, o.x, o.y, o.z, o.map);
         TortoiseBots::StayWalkOrdered(ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().stayWalk);
         bot->GetMotionMaster()->Clear();
-        bot->GetMotionMaster()->MovePoint(0, o.x, o.y, o.z, false);
-        if (!bot->IsInCombat())
+        if (!ai::RunDoorPoint(ai, bot, 0, o.x, o.y, o.z, false, "move-direct"))
+            return "fail:shut-door";
+        // #1265: the run's own direct walk is an ordered one: the ledge hold's net leaves exactly this movement alone until it ends.
+        ai::StandLeashRouteExempt(bot);
         {
             float const dx = o.x - bot->GetPositionX(), dy = o.y - bot->GetPositionY(), dz = o.z - bot->GetPositionZ();
             float const length = std::sqrt(dx * dx + dy * dy + dz * dz);
-            float const speed = bot->GetSpeed(MOVE_RUN) > 1.0f ? bot->GetSpeed(MOVE_RUN) : 7.0f;
-            ai->SetActionDuration(std::min<uint32>(uint32(length / speed * 1000.0f) + sPlayerbotAIConfig.reactDelay, 4000u));
+            float const speed = bot->GetSpeed(MOVE_RUN);
+            directSleepMs = RemoteCommander::DirectMoveSleepMs(length, speed, sPlayerbotAIConfig.reactDelay, false);
         }
-        NoteRunHold(bot, ai, o);
-        return ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) ? "ok" : "fail:strategy-not-registered:stay";
+        bool const staying = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
+        if (staying)
+            NoteRunHold(bot, ai, o);
+        return staying ? "ok" : "fail:strategy-not-registered:stay";
     }
     if (o.verb == "pullback")
     {
+        // A wait's walker pull (`stand`) fires at its exact queued unit or not at all: the walker may have unloaded, moved, joined a
+        // fight or gained a neighbor since the run vetted it, and `pull my target` would fall back to the requester's selection. Dropped
+        // as an invalid target, which the run reads as "read the walker again", never as a pause.
+        {
+            ai::PullOrderOption standOption;
+            ai::ParsePullOrderOption(o.arg, standOption);
+            if (standOption.stationary && !run::WaitWalkerStillVetted(bot, ObjectAccessor::GetUnit(*bot, o.unit)))
+                return "fail:invalid-target";
+        }
         // The chat action `pullback my target` (PullbackMyTargetAction, PullActions.cpp:278) is not in the slice's action context, so its steps are done here
         // with the same public calls: the tank's "pull back" strategy on for this pull, the per-command mode recorded on the PullStrategy (the return leg and
         // the ranged opening read it), then `pull my target` (the same request action), and everything rolled back when the request refuses. The pull
@@ -1401,6 +2556,8 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         // for a run order, so the request's "pull" position is the same spot). The stay position is written there, the way `come` writes it, before the
         // request runs (the facts' leadStayKnown, and the walk back after a pick-up).
         WriteStay(ai, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
+        if (o.fromRun)
+            SyncRunReturnToStay(bot);
         ai::PullOrderOption option;
         ai::ParsePullOrderOption(o.arg, option);
         uint32 const delay = PullJoinDelay(true, option);
@@ -1414,8 +2571,11 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         }
         ai->ChangeStrategy("+pull back", BotState::BOT_STATE_ALL);
         if (ai::PullStrategy* strategy = ai::PullStrategy::Get(ai))
+        {
             strategy->BeginCommand(true, hadPullBack, delay, option.ranged, option.body);
-        if (!act("pull my target", Event("tb order", o.unit, owner)))
+            strategy->SetCommandStationary(option.stationary); // `stand`: the shot from this spot, never a walk to a firing position
+        }
+        if (!act("pull my target", Event(o.fromRun ? "tb run order" : "tb order", o.unit, owner)))
         {
             if (ai::PullStrategy* strategy = ai::PullStrategy::Get(ai))
             {
@@ -1444,8 +2604,30 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         Group* group = bot->GetGroup();
         if (!group)
             return "fail:no-party";
+        // A player's own skull on a living unit is his until he takes it off or the unit dies: a focus the run gives by
+        // itself for another unit (an escort's attacker, a pick while his unit is not in the fight yet) leaves the skull
+        // where the player put it, and the attack is ordered by the unit's guid all the same.
+        if (ObjectGuid const his = o.fromRun ? bossplan::PlayerSkull(group) : ObjectGuid::Empty; !his.IsEmpty() && his != o.unit)
+            if (Unit const* marked = ObjectAccessor::GetUnit(*bot, his); marked && marked->IsAlive())
+            {
+                TortoiseBots::i13::NoteExplicitTarget(bot, o.unit);
+                ai->DropQueuedMovementOrders();
+                ai->EndStayForOrder();
+                if (o.fromRun && bossplan::OverridesRunOrder(ai, bot, o.unit))
+                    return "ok";
+                // AttackRTITargetAction takes the event's own unit for a run order: the attack goes to o.unit by guid and
+                // the player's skull is neither read nor moved.
+                if (act("attack rti target", Event("tb run order", o.unit, owner)))
+                {
+                    MarkRunAttackTarget(ai, o.fromRun, o.unit);
+                    return "ok";
+                }
+                return "fail:focus";
+            }
         // I13: a focus is an explicit order too: it takes the mob off the commander's ignore list before the mark goes on.
         TortoiseBots::i13::NoteExplicitTarget(bot, o.unit);
+        bossplan::NoteMark(group, o.unit, o.fromRun);
+        bool const planned = o.fromRun && bossplan::OverridesRunOrder(ai, bot, o.unit);
         group->SetTargetIcon(uint8(MarkIndex("skull")), o.unit, owner->GetGUID());
         ai->DropQueuedMovementOrders();
         ai->EndStayForOrder();
@@ -1456,8 +2638,13 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
             return "fail:focus-rti";
         if (ai::Value<Unit*>* value = ai->GetAiObjectContext()->GetValue<Unit*>("rti target"))
             value->Reset();
-        if (act("attack rti target", Event("focus skull", std::string(), owner)))
+        if (planned)
             return "ok";
+        if (act("attack rti target", Event(o.fromRun ? "tb run focus" : "focus skull", std::string(), owner)))
+        {
+            MarkRunAttackTarget(ai, o.fromRun, o.unit);
+            return "ok";
+        }
         // N6: "attack rti target" refuses when the marked unit is not in the bot's sight yet: the value `rti target` (RtiTargetValue.h CalculateMark) needs the unit
         // within AiPlayerbot.SightDistance AND in line of sight, and a pack is marked before the pull, usually out of both. The order is the MARK, and it is
         // set (group icon + `rti` value above): the tank's and the damage bots' own target picks read it every tick (CalculateFocus) as soon as the unit is
@@ -1482,6 +2669,17 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
             return "ok";
         if (!bot->IsAlive())
             return "fail:rest-dead";
+        // maro-restcap-1209: a run member is stocked from the vendor ration ladder (food, and water for mana users) when it runs low,
+        // so the run's rest drinks instead of regenerating (TortoiseBots.AutoFood; the pool, free and hire paths are unchanged).
+        // Only while the run is live: an ended record stays in the table for `status` and `events`, and a manual rest after it is
+        // no run rest.
+        run::RunRec* const restRec = RunOf(bot);
+        bool const inActiveRun = restRec && !run::Ended(*restRec);
+        if (autofood::RunRestStocksRations(autofood::Enabled(), inActiveRun, needMana, needHealth))
+        {
+            autofood::RunRestRations const rations = autofood::RunRestWants(needMana, needHealth);
+            autofood::StockRations(bot, true, "dungeon-run rest", rations.food, rations.drink, false);
+        }
         ai::Value<bool>* restToFull = ai->GetAiObjectContext()->GetValue<bool>("rest to full");
         if (restToFull)
             restToFull->Set(true);
@@ -1516,6 +2714,75 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
     return "fail:unknown-verb";
 }
 
+// The order's one way in, and the sight pull's hold ownership around it. #846: only a stay, come or direct step places a hold; every other order
+// ends an ordinary hold's claim, so a later lift never touches a stay the run did not place and a remembered hold is not put back over a newer
+// order. A live sight hold is not touched before the order runs: an unrelated order (a repair, a sell, a tactic) leaves the movement alone and the
+// hold stays the pull's - dropping its record there would orphan the stay it installed, and the pull's end could never give the follow back. An
+// order that does take the movement releases it as SightHoldExit::NewerMovementOrder: its own mode owns the bot from then on.
+std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
+{
+    auto const sightHeld = RunHolds().find(bot->GetGUID());
+    // A deferred hold (a pull that ended in a fight: its stay is off, its movement owed at the fight's end) still belongs to the pull.
+    bool const sightOwned = sightHeld != RunHolds().end() && sightHeld->second.losSerial != 0 &&
+        (ai->RunHoldActive() || ai->SightHoldActive() || sightHeld->second.lifted);
+    uint32 sightSerial = 0;
+    if (sightOwned)
+        sightSerial = sightHeld->second.losSerial;
+    bool const holdOrder = o.verb == "stay" || o.verb == "come" || o.verb == "move-direct";
+    // #1265: the run's own rest, hold and release leave its stay standing, so the mark stays too: without it the end takes the stay for the player's.
+    // So does a new role or spec (`.tb role`, `.tb spec`, by hand too): the kit is rebuilt and its movement mode put back (ApplyKit).
+    bool const keepsRunStay = ((o.fromRun && (o.verb == "rest" || o.verb == "hold" || o.verb == "release")) || o.verb == "role" || o.verb == "spec" || o.verb == "rekit") && ai->RunHoldActive();
+    // Any other order's claim ends here too; one that turns out to edit no movement mode gets the mark back below.
+    bool const runStay = !holdOrder && ai->RunHoldActive();
+    uint32 const movement = ai->MovementEpoch();
+    MovementOrder const told = BotMgr::Instance().MovementOrderOf(bot->GetGUID());
+    auto const onHold = [&] { return told.Holds() && !ai->RunHoldActive() && ai->HasStrategy(told.word, BotState::BOT_STATE_NON_COMBAT); };
+    bool const heldBefore = onHold();
+    if (!holdOrder && !sightOwned && !keepsRunStay)
+    {
+        ai->SetRunHoldActive(false);
+        RunHolds().erase(bot->GetGUID());
+    }
+    // A rest the player or the run asks for takes back the player's last order's "no meals now" before it runs: the meal is
+    // judged inside the verb.
+    if (!o.placed && !o.disengage && !o.placeMaintenance && ai::FollowDrinkHoldOrderClears(o.fromRun, o.verb))
+        BotMgr::Instance().NotePlayerOrder(bot, o.verb);
+    std::string const result = RunOrderDispatch(o.verb,
+        [&](uint32& directSleepMs) { return RunVerb(bot, ai, o, directSleepMs); },
+        [&] { return bot->IsInCombat(); },
+        [&] { return bot->IsSitState(); },
+        [&] { bot->SetStandState(UNIT_STAND_STATE_STAND); },
+        [&] { ai->ClearActionClock(); },
+        [&](uint32 sleepMs) { ai->SetActionDuration(sleepMs); });
+    // keepsRunStay: the run's `hold` adds `+passive`, which names a movement mode and drops the mark.
+    if (keepsRunStay || run::stoppolicy::RunStayStays(runStay, ai->MovementEpoch() != movement,
+            ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT)))
+        ai->SetRunHoldActive(true);
+    // A hold order installed its own hold (or refreshed this one): the record is its own now, never a stale sight claim. Any other order that took
+    // the movement (its stay is gone, a mode the hold had taken came back, or the flag changed hands) ends the hold here, before a later pull end
+    // could give the hold's follow back over the order. An unrelated order leaves both the stay and the record with the pull.
+    if (sightOwned && !holdOrder)
+    {
+        auto const after = RunHolds().find(bot->GetGUID());
+        bool const stillOurs = after != RunHolds().end() && after->second.losSerial == sightSerial;
+        // An installed hold is untouched while its stay stands and none of its modes came back; a deferred one (its stay already off, its movement
+        // owed at the fight's end) while no mode has appeared. Anything else is the order's movement now.
+        // A straggler's overlay answers for itself: any edit of a movement mode released it (PlayerbotAI::ChangeStrategy).
+        bool const untouched = stillOurs && (ai->SightHoldActive() ? true : after->second.lifted ? (!ai->HasActiveMovementStrategy() && after->second.epoch == ai->MovementEpoch()) : SightHoldStands(ai));
+        if (!untouched)
+            ReleaseSightHold(bot, ai, DungeonRun::SightHoldExit::NewerMovementOrder);
+    }
+    if (GoesBackToHold(o.fromRun, heldBefore, onHold(), result.compare(0, 5, "fail:") == 0))
+        engine::HoldMovement(bot, told);
+    if (PlayersMovementOrder(o.fromRun, o.placed || o.disengage || o.placeMaintenance, result))
+        BotMgr::Instance().NoteMovementOrder(bot, o.verb != "nc" ? o.verb : EditedMovement(o.arg,
+            [ai](std::string const& name) { return ai->HasStrategy(name, BotState::BOT_STATE_NON_COMBAT); }));
+    if (PlayersMovementOrder(o.fromRun, o.placed || o.disengage || o.placeMaintenance, result))
+        BotMgr::Instance().NotePlayerOrder(bot, o.verb != "nc" ? o.verb : EditedMovement(o.arg,
+            [ai](std::string const& name) { return ai->HasStrategy(name, BotState::BOT_STATE_NON_COMBAT); }));
+    return result;
+}
+
 // Queues one order for one bot. Empty string = queued (seq in `seq`), else the refusal code and detail in `code`/`detail`.
 bool Enqueue(Player* bot, Order order, std::string& code, std::string& detail, uint32& seq)
 {
@@ -1543,6 +2810,8 @@ bool Enqueue(Player* bot, Order order, std::string& code, std::string& detail, u
     rec.result = "queued";
     rec.ring.Push(order.seq, order.verb, "queued");
     Outcomes().Push(order.seq, "queued");
+    if (!order.fromRun && !order.placeMaintenance && order.verb != "rekit")
+        ai->ClearPartyReclaimHold();
     rec.queue.push_back(std::move(order));
     return true;
 }
@@ -1555,6 +2824,23 @@ std::string JoinFrom(std::vector<std::string> const& words, size_t from)
     return out;
 }
 
+}
+
+// #1029 follow-up #5: whether a dungeon run, a group fill, the dungeon finder or a server-formed crew holds this bot's role right now.
+// The temporary-role check of ApplyRoleSpec read the stored roles only, so a run leader whose lasting role is already tank (active ==
+// lasting) passed it, and a `.tb spec <tank> <dps tree>` dropped Righteous Fury mid-run. The holders are asked directly instead.
+bool RoleHeldByFeature(Player* bot)
+{
+    if (!bot)
+        return false;
+    ObjectGuid const guid = bot->GetGUID();
+    return run::LiveRunMember(guid) || TortoiseBots::lfg::FillHoldsBot(guid) || TortoiseBots::groupfinder::ListingHoldsBot(guid) ||
+        TortoiseBots::botlfg::IsCrewMember(guid);
+}
+
+void RebuildBoundKit(PlayerbotAI* ai)
+{
+    ApplyKit(ai, ai->GetForcedRole(), false, true);
 }
 
 bool QueueRekit(Player* bot, std::string& code, uint32* seq)
@@ -1652,7 +2938,7 @@ void ApplyMaster(Player* commander, std::vector<Player*> const& bots, Player* le
 
 // H4 (slice 4, spec section 2): who offered the dead bot a resurrection, when that is a member of its party or its commander (a stranger's offer is
 // DECLINED: the bot does nothing, the offer lapses by itself; the legacy action would accept any). The core keeps the pending offer on the Player
-// (Player::SetResurrectRequestData, Player.cpp:25625); `IsResurrectRequestedBy` is the public question. Reading the Player's own state replaces a capture
+// (Player::SetResurrectRequestData, Player.cpp:26481); `IsResurrectRequestedBy` is the public question. Reading the Player's own state replaces a capture
 // of SMSG_RESURRECT_REQUEST in the session: the same fact, on the world thread, with no packet to parse.
 Player* ResurrectOffererOf(Player* bot)
 {
@@ -1682,6 +2968,19 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         return;
     ObjectGuid const guid = bot->GetGUID();
 
+    // A spec given in a fight leaves a gearup rogue's weapons to be judged once he is free (TbGearup.cpp).
+    RejudgeWeaponsWhenFree(bot);
+
+    // The sight pull's hold does not outlive its bot (SightHoldExit::Death): a dead straggler's record and stay go now, so the corpse run and the
+    // resurrected bot are not walked by a stay nobody owns. A bot without one pays a map lookup.
+    if (!bot->IsAlive())
+        ReleaseLosStragglerHoldOnDeath(bot);
+
+    // The sight hold's overlay never outlives what placed it (SuperviseSightHold): a missed release path leaves nothing parked.
+    SuperviseSightHold(bot, ai);
+    if (ai->KitPending() && !ai->SightHoldActive() && !ai->HasPullWindow())
+        ApplyKit(ai, ai->GetForcedRole(), false);
+
     // M3 (D7): re-enforce the per-bot toggle settings every tick, so a ResetStrategies or a `co`/`nc` change of the same
     // strategy does not win over the host table.
     tactics::BeforeTick(bot, ai);
@@ -1689,37 +2988,100 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     // #846: a run-issued hold never roots a bot in a fight. The moment the bot fights a mob on a party member it is
     // lifted (the tank has to move and taunt); out of the fight the run's own order goes back, or is dropped when the run
     // no longer wants it.
+    SuperviseStandReturnHold(bot, ai);
+    SuperviseFightBackRetreatHold(bot, ai);
+    SuperviseCombatLootHold(bot, ai);
     LiftRunHoldInFight(bot, ai);
+    RetryLiftedLeadEngagement(bot, ai);
     ResumeLiftedRunHold(bot, ai);
+    SuperviseRunReturnPosition(bot, ai);
 
     // #313 (b): a healer the run's pull holds on its own spot is let go the moment the tank leaves its reach or its sight.
     SuperviseRunPullHealer(bot, ai);
 
+    // #1116 f2: a leash or tether walk under way is checked again for a ring that appeared on it, and stopped before the member
+    // enters one. It runs before the two supervise calls, so a walk they send this tick is the record they make below.
+    RecheckGuardedPartyWalk(bot, ai);
+    // dmn-r10: the guarded support route is the spline the guard read; a spline that took its place (a generator's re-path, a later move) is
+    // read by the same guard before it walks on, and a pet on a unit the leash holds it from is recalled.
+    ai::StandLeashRouteSupervise(ai, bot);
+    // A ranged bot stops where it first sees its target in reach (not a dungeon run's member).
+    ai::RangedReachWalkSupervise(ai, bot);
+    if ((ai->openingFight.startedMs || ai->openingFight.ended) && !bot->IsInCombat() && !GroupMemberInCombat(bot))
+    {
+        ai->openingFight = {};
+        ai->openingRead = {};
+    }
+    ai::PlayerChaseSupervise(ai, bot);
+    // A hunter's walk onto its own freezing trap target in a player-led dungeon ends when it grows long or would wake.
+    ai::HunterTrapWalkSupervise(ai, bot);
+    // A bot-led run's ranged damage dealer out of sight of his target walks until he sees it.
+    ai::RangedSightSupervise(ai, bot);
+    // TortoiseBots.Run.TetherIdleGuard: the tether's guarded walk is read on the spline it runs now (a patrol that moved onto it, a
+    // core re-path after a root or speed change), before this tick's walk decisions.
+    ai::FightTetherIdleGuardSupervise(ai, bot);
+    ai::StandLeashPetSupervise(ai, bot);
+    ai::PetIdleHoldSupervise(ai, bot);
     // #945: a member past the stand-pull leash's edge is walked back inside it.
     bool const leashWalked = SuperviseStandLeash(bot, ai);
     // #1049: ... and one past the fight tether's bound (the tank's, or the stand's) when the leash left it alone this tick.
     SuperviseFightTether(bot, ai, leashWalked);
+    // #1265: a chase of a unit beyond the current row's ledge line is ended (the reach holds it too).
+    ai::LedgeHoldSupervise(ai, bot);
+    // #1265 round 4: the net over the real motion of the member and his pet (the spline each really has), at the AI tick's rate.
+    ai::LedgeHoldNet(ai, bot);
+    ai::SideRoomNet(ai, bot);
+    ai::FollowShutDoorWaitNet(ai, bot);
+    SuperviseIdleClear(bot, ai);
 
     // H4: a dead bot with a pending resurrection from its own party answers it ("accept resurrect", the legacy action, with the offerer's guid as the event's
-    // object: the shape the action reads). At most once per second per bot; the core's accept (ResurrectResponse, Response 0 = accept, MiscHandler.cpp:507-534)
+    // object: the shape the action reads). At most once per second per bot; the core's accept (ResurrectResponse, Response 0 = accept, MiscHandler.cpp:553-584)
     // is what the engine side turns the action into.
     if (!bot->IsAlive() && bot->IsResurrectRequested() && ActionRegistered(ai, "accept resurrect"))
         if (Player* offerer = ResurrectOffererOf(bot))
         {
-            uint32 const nowMs = NowMs();
-            uint32& last = LastAcceptMs()[guid];
-            if (!last || nowMs - last >= 1000)
+            // A body the run's revive read found in a live, unpulled pack's reach (RunRec::rezBodyHeld, DungeonRunPolicy.h
+            // SyncRezBodyHeld). The raise does not land on the corpse: the core records the caster's own place when the spell
+            // lands, lifted onto the floor there, and teleports the member to it when it answers (Player::SetResurrectRequestData,
+            // Player::ResurrectUsingRequestData). That recorded place cannot be read from the module, and the caster's place a
+            // tick later is not it: a caster that walked out of the pack after the spell landed would still raise the member in
+            // it. So no offer is taken over a held body; it is declined instead (which clears the core's single request slot,
+            // so a later offer is judged afresh), and the run's far-body rescue raises the member at the lead bot where its rules
+            // allow. The hold is the run's alone while it is active: an ended run's record (RunOf's fallback) or a paused one
+            // keeps its last copy, and a body released by hand afterwards is nobody's to veto.
+            run::RunRec* const heldRec = RunOf(bot);
+            bool const held = heldRec && BotMgr::Instance().IsBot(offerer->GetGUID()) && // #1265: a player's raise is taken
+                heldRec->run.state == DungeonRun::State::Running &&
+                std::find(heldRec->rezBodyHeld.begin(), heldRec->rezBodyHeld.end(), bot->GetName()) != heldRec->rezBodyHeld.end();
+            if (held)
             {
-                last = nowMs;
-                bool const done = ai->DoSpecificAction("accept resurrect", Event("resurrect request", offerer->GetGUID(), bot), true);
-                sLog.outString("TortoiseBots: %s answers the resurrection offered by %s: %s", bot->GetName().c_str(), offerer->GetName().c_str(), done ? "accepted" : "the action did not accept");
+                if (bot->GetSession())
+                {
+                    WorldPackets::Misc::ResurrectResponse decline{ WorldPacket(CMSG_RESURRECT_RESPONSE) };
+                    decline.Response = 1;
+                    bot->GetSession()->HandleResurrectResponse(decline);
+                    sLog.outString("TortoiseBots: %s declined the resurrection offered by %s: its body lies in a live pack the run "
+                        "does not revive in, and the raise lands where the caster stood when the spell landed, a place the run "
+                        "cannot check", bot->GetName().c_str(), offerer->GetName().c_str());
+                }
+            }
+            else
+            {
+                uint32 const nowMs = NowMs();
+                uint32& last = LastAcceptMs()[guid];
+                if (!last || nowMs - last >= 1000)
+                {
+                    last = nowMs;
+                    bool const done = ai->DoSpecificAction("accept resurrect", Event("resurrect request", offerer->GetGUID(), bot), true);
+                    sLog.outString("TortoiseBots: %s answers the resurrection offered by %s: %s", bot->GetName().c_str(), offerer->GetName().c_str(), done ? "accepted" : "the action did not accept");
+                }
             }
         }
 
     // N7 (package N): a resurrection request that is NOT from the bot's party or its commander (a GM or a player outside) is DECLINED, not left pending: the core
-    // keeps one request per player and refuses a second caster's while one is stored (Spell::EffectResurrect, SpellEffects.cpp:3833), so a stranger's request
+    // keeps one request per player and refuses a second caster's while one is stored (Spell::EffectResurrect, SpellEffects.cpp:3887), so a stranger's request
     // would block the party priest and the body would wait. The core's own decline: ResurrectResponse with Response != 0 clears the request whoever sent it
-    // (WorldSession::HandleResurrectResponse, MiscHandler.cpp:511-515).
+    // (WorldSession::HandleResurrectResponse, MiscHandler.cpp:558-562).
     if (!bot->IsAlive() && bot->IsResurrectRequested() && !ResurrectOffererOf(bot) && bot->GetSession())
     {
         WorldPackets::Misc::ResurrectResponse decline{ WorldPacket(CMSG_RESURRECT_RESPONSE) };
@@ -1760,6 +3122,7 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         if (ShouldHoldLead(following, bot->IsInCombat(), pullActive))
         {
             WriteStay(ai, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
+            SyncRunReturnToStay(bot);
             ai->SetMovementStrategy("stay");
             ai->SetRunHoldActive(true);
             // #846: the stand is the run's hold like any order's; remember it so a fight's lift can put it back on the spot.
@@ -1815,48 +3178,122 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
             pending.queuedAt = now;
         return;
     }
-    while (!rec->second.queue.empty())
+    // #1265: a run's movement order (a walk, a come) does not interrupt the bot's own way out of a damaging liquid: it waits here until the bot stands
+    // dry (the exit ends at the latest after RunnerLiquidPolicy.h kExitLatchMaxMs), refreshed like the breath wait so it never expires, and is then issued.
+    if (!rec->second.queue.empty() && ai::ExitLatchBlocks(ai, bot))
     {
-        Order order = std::move(rec->second.queue.front());
-        rec->second.queue.pop_front();
+        bool delayed = false;
+        for (Order& pending : rec->second.queue)
+            if (pending.fromRun && (pending.verb == "move-direct" || pending.verb == "come"))
+            {
+                pending.queuedAt = now;
+                delayed = true;
+            }
+        if (delayed)
+            return;
+    }
+    // The record is found again before every order (1215): an order's action can drop it (a logout inside an engine action), and
+    // nothing here touches the old record after that. Each order's own terminal word is still pushed once.
+    run::DrainQueues(Recs(), guid, [&](BotRec& queued)
+    {
+        Order order = std::move(queued.queue.front());
+        queued.queue.pop_front();
         // A sight-pull move that outlived its pull (the tank's come or a follower's follow) is a benign discard: it runs nothing, places no
         // hold, cancels no pending interrupt and no errand, and never expires into a failure the run would pause over.
         bool const staleSightMove = order.losSerial != 0 && !LosPullMoveLive(bot, order);
         // #1108: the same for a stand-pull walk back whose hold was released, cleared, moved on or superseded since it was queued: Run answers
         // fail:cancelled without doing anything, so the drop must not cancel the tank's pending interrupt or an errand either.
-        bool const staleHoldWalk = !staleSightMove && order.verb == "come" && order.standHoldToken != 0 &&
-            !StandHoldWalkLiveFor(bot, order);
-        bool const expired = !staleSightMove && !staleHoldWalk && now - order.queuedAt > OrderMaxAgeMs;
+        bool const staleHoldWalk = !staleSightMove &&
+            ((order.verb == "come" && order.standHoldToken != 0 && !StandHoldWalkLiveFor(bot, order)) ||
+                (order.verb == "come" && order.combatLootGuid != 0 && !CombatLootWalkLiveFor(bot, order.combatLootGuid)));
+        bool const staleRetreat = !staleSightMove && !staleHoldWalk && order.verb == "come" &&
+            (order.retreatGen != 0 || order.keepCombatStay) && !FightBackRetreatLiveFor(bot, order);
+        bool const staleStandReturn = !staleSightMove && !staleHoldWalk && !staleRetreat &&
+            (order.verb == "come" || order.verb == "follow") && order.standReturnToken != 0 &&
+            !StandReturnMoveLiveFor(bot, order.standReturnToken);
+        bool const expired = !staleSightMove && !staleHoldWalk && !staleRetreat && !staleStandReturn &&
+            now - order.queuedAt > OrderMaxAgeMs;
         // The pending interrupt this order drops (0 = none), by its own sequence: a newer interrupt that runs supersedes it, any other order
         // cancels it. Its ticket must end with that word; a sequence left `pending:interrupt` is called `lost` by the engine after 30 s, even
         // when it landed. An expired order runs nothing, so an expired interrupt replaces nothing and the pending attempt keeps its own poll.
-        uint32 const droppedInterrupt = staleSightMove || staleHoldWalk ? 0
+        uint32 const droppedInterrupt = staleSightMove || staleHoldWalk || staleRetreat || staleStandReturn ? 0
             : order.verb == "interrupt" ? (expired ? 0 : tactics::PendingInterruptSeq(bot))
                                         : tactics::CancelPendingInterrupt(bot);
-        if (!staleSightMove && !staleHoldWalk && order.verb != "gather" && order.verb != "craft")
+        if (!staleSightMove && !staleHoldWalk && !staleRetreat && !staleStandReturn && order.verb != "gather" && order.verb != "craft")
             tbhost::prof::CancelOrderErrand(bot);
-        if (!staleSightMove && !staleHoldWalk && order.verb != "ride")
+        if (!staleSightMove && !staleHoldWalk && !staleRetreat && !staleStandReturn && order.verb != "ride")
             tbhost::ride::CancelOrderErrand(bot);
-        std::string result = staleSightMove ? "ok" : staleHoldWalk ? "fail:cancelled" : expired ? "fail:expired" : Run(bot, ai, order);
-        if (result == "ok" || result.compare(0, 7, "pending") == 0)
-            NoteRanOrderPassive(rec->second, order);
+        std::string result = staleSightMove || staleRetreat || staleStandReturn ? "ok" : staleHoldWalk ? "fail:cancelled" : expired ? "fail:expired" : Run(bot, ai, order);
+        // A body-pull walk cancelled while a fight had lifted its hold: its replay runs nothing and the lift took the stay, so
+        // the tank is held where it stands, as a hold of the run (its next order or its end takes it).
+        if (staleStandReturn && order.fromRun && order.verb == "come" && !ai->HasActiveMovementStrategy())
+        {
+            WriteStay(ai, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
+            SyncRunReturnToStay(bot);
+            ai->SetMovementStrategy("stay");
+            ai->SetRunHoldActive(true);
+            RememberLeadStand(bot);
+        }
+        auto const afterRun = Recs().find(guid);
+        BotRec* const live = afterRun == Recs().end() ? nullptr : &afterRun->second;
+        if (live && (result == "ok" || result.compare(0, 7, "pending") == 0))
+            NoteRanOrderPassive(*live, order);
         // TBF-B1 review finding 2: this order's own outcome is kept for the provider whatever the record's newest word is (a newer
         // order may have taken `seq` over, and its ok/fail used to be the only one the API ever saw).
-        rec->second.ring.Push(order.seq, order.verb, result);
+        if (live)
+            live->ring.Push(order.seq, order.verb, result);
         Outcomes().Push(order.seq, result);
         // TBF-B2 review finding: the dropped interrupt's ticket, by its own sequence, one terminal word (superseded or cancelled).
         std::vector<luabots::OutcomePush> interruptDrops;
         luabots::InterruptDropPushes(order.verb, droppedInterrupt, interruptDrops);
         for (luabots::OutcomePush const& drop : interruptDrops)
             PushOrderOutcome(guid, drop.seq, "interrupt", drop.word);
-        if (rec->second.seq == order.seq)       // a later order of the same bot keeps the later one's name and seq
-            rec->second.result = result;
+        if (live && live->seq == order.seq)     // a later order of the same bot keeps the later one's name and seq
+            live->result = result;
         if (result != "ok" && result.compare(0, 7, "pending") != 0)
             sLog.outString("TortoiseBots order: %s seq %u (%s) -> %s", bot->GetName().c_str(), order.seq, order.verb.c_str(), result.c_str());
+        if (result.compare(0, 5, "fail:") == 0 && !order.placeMaintenance && !order.fromRun && !staleHoldWalk)
+            TellOrderFailure(bot, order.owner, order.verb, result);
         if (droppedInterrupt)
             sLog.outString("TortoiseBots order: %s seq %u (interrupt) -> %s", bot->GetName().c_str(), droppedInterrupt,
                 luabots::DroppedInterruptResult(order.verb == "interrupt").c_str());
-    }
+    });
+}
+
+// #1300: the player who gave an order that failed is told why, once per bot+verb+code every 8 s: a line in chat and
+// TBM:ORDER_FAIL for the addon. Only the player's own orders (not the run's, not a walk-back or release the host places).
+void TellOrderFailure(Player* bot, ObjectGuid owner, std::string const& verb, std::string const& result)
+{
+    if (!bot || owner.IsEmpty() || owner == bot->GetGUID())
+        return;
+    Player* const player = ObjectAccessor::FindPlayer(owner);
+    if (!player || !player->IsInWorld() || !player->GetSession())
+        return;
+    std::string const code = orderfail::CodeOf(result);
+    if (code.empty() || code == "cancelled")
+        return;
+    static std::map<std::string, uint32> lastTold;
+    uint32 const now = NowMs();
+    std::string const key = std::to_string(bot->GetGUID().GetCounter()) + "|" + verb + "|" + code;
+    auto const it = lastTold.find(key);
+    if (!orderfail::ShouldTell(it != lastTold.end(), it != lastTold.end() ? it->second : 0, now))
+        return;
+    if (lastTold.size() > 4096)
+        lastTold.clear();
+    lastTold[key] = now;
+    std::string blocker;
+    if (code == "rest-in-combat")
+        for (auto const& [guid, ref] : bot->GetCombatManager().GetPvECombatRefs())
+            if (Unit* other = ref ? ref->GetOther(bot) : nullptr; other && other->IsAlive())
+            {
+                blocker = other->GetName();
+                if (!other->GetVictim())
+                    blocker += " (it attacks nobody)";
+                break;
+            }
+    std::string const text = orderfail::Sentence(bot->GetName(), verb, code, orderfail::DetailOf(result), blocker);
+    addon::Send(player, orderfail::AddonLine(bot->GetName(), verb, code, text));
+    ChatHandler(player->GetSession()).SendSysMessage(text);
 }
 
 bool IsCommandedBot(Player* bot)
@@ -1882,6 +3319,16 @@ uint32 CancelPlaceWalkBackOrders(ObjectGuid bot)
         if (rec != Recs().end() && rec->second.seq == order.seq)
             rec->second.result = "fail:cancelled";
     }));
+}
+
+int PendingSpecTab(ObjectGuid bot)
+{
+    int tab = -1;
+    if (auto rec = Recs().find(bot); rec != Recs().end())
+        for (Order const& order : rec->second.queue)
+            if (order.verb == "spec")
+                tab = std::atoi(order.arg.c_str());   // the last one queued wins
+    return tab;
 }
 
 OrderStatus LastOrder(ObjectGuid bot)
@@ -2045,13 +3492,63 @@ bool ReleasePlaceHold(Player* bot, float x, float y, float z)
     return true;
 }
 
+bool ReleaseHopStay(Player* bot, Player* owner)
+{
+    PlayerbotAI* ai = AiOf(bot);
+    if (!ai || !ai->GetAiObjectContext())
+        return false;
+    auto const held = RunHolds().find(bot->GetGUID());
+    if (held != RunHolds().end() && held->second.losSerial == 0)
+        RunHolds().erase(held);
+    ai->SetRunHoldActive(false);
+    return ai->DoSpecificAction("follow chat shortcut", Event("tb order", std::string(), owner ? owner : bot), true);
+}
+
+void ApplyReturnPositionEvent(Player* bot, bool inRun, ai::ReturnPositionEvent event, float x, float y, float z, uint32 map)
+{
+    ai::ReturnPositionFate const fate = ai::ReturnPositionFateFor(inRun, event);
+    if (fate == ai::ReturnPositionFate::Keep || !bot)
+        return;
+    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (!ai || !ai->GetAiObjectContext())
+        return;
+    ai::PositionMap& positions = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
+    positions["random"].Reset();
+    if (fate == ai::ReturnPositionFate::Clear)
+    {
+        positions["return"].Reset();
+        return;
+    }
+    ai::PositionEntry place = positions["return"];
+    place.Set(x, y, z, map);
+    positions["return"] = place;
+}
+
+void SyncRunReturnToStay(Player* bot)
+{
+    if (!bot)
+        return;
+    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (!ai || !ai->GetAiObjectContext())
+        return;
+    ai::PositionMap& positions = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
+    ai::PositionEntry stay = positions["stay"];
+    if (!stay.isSet())
+    {
+        positions["return"].Reset();
+        positions["random"].Reset();
+        return;
+    }
+    ApplyReturnPositionEvent(bot, true, ai::ReturnPositionEvent::RunStay, stay.x, stay.y, stay.z, stay.mapId);
+}
+
 // ---- O6: the queue as a call (TbOrdersApi.h) ----
 
 namespace
 {
 // The refusals PullRequestAction::Execute would make later (PullActions.cpp:200-224), asked now (commands/Party.cpp:528 CheckPullTarget, same codes and
 // texts): a refused pull must change no bot's state, and the run leader's pause rules read the code.
-bool CheckPullUnit(Player* bot, ObjectGuid guid, std::string& code, std::string& detail)
+bool CheckPullUnit(Player* bot, ObjectGuid guid, bool fromRun, std::string& code, std::string& detail)
 {
     Unit* target = ObjectAccessor::GetUnit(*bot, guid);
     if (!target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId())
@@ -2079,7 +3576,11 @@ bool CheckPullUnit(Player* bot, ObjectGuid guid, std::string& code, std::string&
         detail = "The target is too far from the tank to pull (more than " + std::to_string(uint32(maxPullDistance)) + " yd).";
         return false;
     }
-    if (!ai::AttackersValue::IsValid(target, bot, nullptr, false))
+    // Ask the one quest-giver rule with the order's provenance (the player's own pull names the target; a run's
+    // pull does not), and the ordinary attack check with that rule left out so the other refusals still apply.
+    bool const questGiverBlocked = ai::AttackersValue::FriendlyQuestGiverBlocked(target, bot, !fromRun);
+    bool const valid = ai::AttackersValue::IsValid(target, bot, nullptr, false, true, true);
+    if (questGiverBlocked || !valid)
     {
         code = "invalid-target";
         detail = "The tank cannot pull the target: it is not attackable, evading, out of the tank's sight, or a player.";
@@ -2187,7 +3688,7 @@ bool PreflightOrder(Player* bot, OrderSpec const& spec, std::string& code, std::
                 detail = "the bot has no `pull` combat strategy or is not a tank (give it the tank role)";
                 return false;
             }
-            return CheckPullUnit(bot, spec.unit, code, detail);
+            return CheckPullUnit(bot, spec.unit, spec.fromRun, code, detail);
         }
         Unit* unit = ObjectAccessor::GetUnit(*bot, spec.unit);
         if (!unit)
@@ -2235,19 +3736,32 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     order.launchX = spec.launchX;
     order.launchY = spec.launchY;
     order.launchZ = spec.launchZ;
+    order.directHold = spec.directHold;
     order.placeMaintenance = spec.placeMaintenance;
     order.fromRun = spec.fromRun;
+    order.straightSwim = spec.straightSwim;
+    order.precisePoint = spec.precisePoint;
+    order.hazardFirm = spec.hazardFirm;
     order.disengage = spec.disengage;
     order.placed = spec.placed;
+    order.keepCombatStay = spec.keepCombatStay;
+    order.combatLootGuid = spec.combatLootGuid;
+    order.retreatRunId = spec.retreatRunId;
+    order.retreatStep = spec.retreatStep;
+    order.retreatGen = spec.retreatGen;
     order.passiveToken = spec.passiveToken;
     order.standHoldToken = spec.standHoldToken;
+    order.recallToken = spec.recallToken;
+    order.standReturnToken = spec.standReturnToken;
+    order.stayRangeYd = spec.stayRangeYd;
+    order.keepPassive = spec.keepPassive;
     order.losSerial = spec.losSerial;
     Player* commander = CommanderOf(bot);
     order.owner = (commander && !spec.fromRun) ? commander->GetGUID() : bot->GetGUID();
     bool const queued = Enqueue(bot, std::move(order), code, detail, seq);
-    // #14: an explicit movement order ends the bot's hold (a `use` hold or the fill's); a held bot's engine is idle, so the
-    // order would otherwise never run. Released after the order is queued, so a refused order never frees the bot.
-    if (queued && (spec.verb == "follow" || spec.verb == "stay" || spec.verb == "attack"))
+    // Any accepted player order ends the bot's ritual-fill or `use` hold; a held bot's engine is paused, so the
+    // order would otherwise sit in the queue. Released after queueing so a refused order never frees the bot.
+    if (queued && !spec.fromRun && !spec.placeMaintenance && ai::OrderWakesBot(spec.verb))
         tbhost::ritualfill::ReleaseForOrder(bot);
     // The same goes for a downtime errand window: its engine is paused, so no accepted order (an attack
     // included) would run until the errand ends. Any owner order ends the window and runs at once. The order
@@ -2261,41 +3775,146 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     return queued;
 }
 
-// The line-of-sight pull ended: the hold its own move placed goes with it at once, in a fight too. LiftRunHoldInFight's gate (a mob on a
-// party member) would otherwise keep the tank rooted at the point until combat drops, which the sight-lost ending can hit while the only
-// mob is on a pet. Only the lead bot's hold, on that step, by that move's number: a newer hold is left alone.
-void ReleaseLosPullHold(ObjectGuid leader)
+// The line-of-sight pull ended: every hold its own move placed goes with it — the tank's and the straggler's the move told to hold its ground.
+// The run that placed them names them (RunSightHolds), so the release touches its own bots alone.
+void ReleaseLosPullHold(uint32 runId)
 {
-    Player* const bot = ObjectAccessor::FindPlayer(leader);
+    // That run's sight holds, named by the run that placed them (RunSightHolds): a completed pull leaves its move set, so this gate stays open for the
+    // rest of the step, and with the entry gone the call costs one lookup. The entry goes first: a deferred record (a pull that ended in a fight) is
+    // the out-of-combat resume's from here.
+    auto const tracked = RunSightHolds().find(runId);
+    if (tracked == RunSightHolds().end())
+        return;
+    std::vector<ObjectGuid> const sightHolds(tracked->second.begin(), tracked->second.end());
+    RunSightHolds().erase(tracked);
+    for (ObjectGuid const& guid : sightHolds)
+    {
+        Player* const bot = ObjectAccessor::FindPlayer(guid);
+        if (!bot)
+            continue;
+        auto const found = RunHolds().find(guid);
+        if (found == RunHolds().end() || found->second.losSerial == 0 || found->second.runId != runId)
+            continue;
+        run::RunRec* const runRec = RunOf(bot);
+        if (!runRec ||
+            !DungeonRun::LosHoldReleasedWithPull(found->second.runId, runRec->runId, DungeonRun::LosPullKeepsHold(runRec->run),
+                DungeonRun::LosPullHoldIs(runRec->run, found->second.step, found->second.losSerial)))
+            continue;
+        ReleaseSightHold(bot, AiOf(bot), DungeonRun::SightHoldExit::PullEnd);
+    }
+}
+
+// A straggler's hold this move placed, released when the move is refused after it (a hold that could not be placed, the batch's own): the move never
+// went out, so the hold and the movement it replaced go back at once, a fight or not (SightHoldExit::RefusedMove, never the pull-end deferral).
+void ReleaseLosStragglerHold(Player* bot)
+{
+    ReleaseSightHold(bot, bot ? AiOf(bot) : nullptr, DungeonRun::SightHoldExit::RefusedMove);
+}
+
+// A member leaving the run's party: the sight-pull hold that run placed on it goes with the binding. The run's own release could no longer find it
+// (RunOf reads the roster the binding is being removed from), so the bot would stay parked where the pull put it until another order. Only that run's
+// sight hold, by its number: a hold a newer order placed is not this run's. The member gets its movement back at once (SightHoldExit::MemberLeaves).
+void ReleaseLosStragglerHoldOfRun(Player* bot, uint32 runId)
+{
     if (!bot)
         return;
     auto const found = RunHolds().find(bot->GetGUID());
-    if (found == RunHolds().end() || found->second.losSerial == 0)
-        return;   // no record, or an ordinary hold: never a run lookup
-    run::RunRec* const runRec = RunOf(bot);
-    if (!runRec || runRec->leader != bot->GetGUID() || DungeonRun::LosPullKeepsHold(runRec->run) ||
-        !DungeonRun::LosPullHoldIs(runRec->run, found->second.step, found->second.losSerial))
-        return;
     PlayerbotAI* const ai = AiOf(bot);
-    if (!ai)
+    // A record of this run's pull goes with the binding; so does an overlay no record names any more (nothing else could release it).
+    bool const recordIsThis = found != RunHolds().end() &&
+        DungeonRun::LosHoldReleasesWithBinding(found->second.losSerial != 0, found->second.runId, runId);
+    bool const orphan = found == RunHolds().end() && ai && ai->SightHoldActive();
+    if (!recordIsThis && !orphan)
         return;
-    // A newer order owns the bot (a player's own `stay` clears the flag and leaves this record behind): the stale record goes, its movement
-    // is not touched. A record this release already lifted in the fight waits for the out-of-combat resume, which restores the movement.
-    if (!ai->RunHoldActive())
+    ReleaseSightHold(bot, ai, DungeonRun::SightHoldExit::MemberLeaves);
+}
+
+// The bot died: the sight hold does not outlive it (SightHoldExit::Death), so a resurrected bot is not walked to a stay the pull left behind and the
+// run's record keeps no corpse's claim.
+void ReleaseLosStragglerHoldOnDeath(Player* bot)
+{
+    ReleaseSightHold(bot, bot ? AiOf(bot) : nullptr, DungeonRun::SightHoldExit::Death);
+}
+
+// Why the bot cannot take the sight move's straggler hold right now (DungeonRun::LosStragglerHoldBlocked), with the reason in `why`: true when it cannot.
+// The move asks every straggler this BEFORE it applies any hold, so a move refused over one participant leaves no hold to roll back in a fight.
+bool LosStragglerHoldRefusal(Player* bot, PlayerbotAI* ai, uint32 losSerial, std::string& why)
+{
+    Order order;
+    order.verb = "stay";
+    order.fromRun = true;
+    order.losSerial = losSerial;
+    if (bot)
     {
-        if (!found->second.lifted)
-            RunHolds().erase(found);
-        return;
+        order.x = bot->GetPositionX();
+        order.y = bot->GetPositionY();
+        order.z = bot->GetPositionZ();
+        order.map = bot->GetMapId();
     }
-    bool const inCombat = bot->IsInCombat();
-    bool const runActive = !runRec->stopped && runRec->run.state != DungeonRun::State::Done;
-    if (inCombat)
-        found->second.lifted = true;   // ... so the resume drops it and restores the movement, never this call's erase
-    ai->LiftRunHold(run::RunHoldRestoresDefault(runActive, inCombat));
-    // Out of the fight the drop is this call's own (the lift just restored the movement when none was active).
-    if (!inCombat)
-        RunHolds().erase(found);
-    sLog.outString("TortoiseBots: %s's run hold is released (the line-of-sight pull ended)", bot->GetName().c_str());
+    DungeonRun::LosHoldBlocked const blocked = DungeonRun::LosStragglerHoldBlocked(
+        bot && bot->IsInWorld() && bot->IsAlive(), bot && bot->IsBeingTeleported(), bot && bot->IsInFlight(),
+        ai && ai->GetAiObjectContext(), ai && ai::SurfacingForBreath(ai), bot && LosPullMoveLive(bot, order));
+    switch (blocked)
+    {
+        case DungeonRun::LosHoldBlocked::None: return false;
+        case DungeonRun::LosHoldBlocked::Dead: why = "is dead or out of the world"; return true;
+        case DungeonRun::LosHoldBlocked::Teleporting: why = "is teleporting"; return true;
+        case DungeonRun::LosHoldBlocked::Flying: why = "is on a taxi"; return true;
+        case DungeonRun::LosHoldBlocked::NoEngine: why = "has no engine"; return true;
+        case DungeonRun::LosHoldBlocked::Surfacing: why = "is surfacing for breath"; return true;
+        case DungeonRun::LosHoldBlocked::PullOver: why = "is no longer part of the line-of-sight pull"; return true;
+    }
+    return true;
+}
+
+// Whether the bot can take the sight move's hold now: false, with the reason in `why`, when it cannot (TbOrdersApi.h).
+bool LosStragglerHoldReady(Player* bot, uint32 losSerial, std::string& why)
+{
+    return !LosStragglerHoldRefusal(bot, bot ? AiOf(bot) : nullptr, losSerial, why);
+}
+
+// The sight pull's straggler hold, applied there and then instead of queued (TbOrdersApi.h): each bot drains its own order queue, and a bot surfacing
+// for breath holds every order back, so a queued hold could still be waiting while the tank walked toward the cover. False, with the reason, when the
+// bot cannot take it now; the caller refuses the whole move.
+bool ApplyLosStragglerHold(Player* bot, uint32 losSerial, std::string& why)
+{
+    PlayerbotAI* const ai = bot ? AiOf(bot) : nullptr;
+    if (LosStragglerHoldRefusal(bot, ai, losSerial, why))
+        return false;
+    Order order;
+    order.verb = "stay";
+    order.fromRun = true;
+    order.losSerial = losSerial;
+    if (bot)
+    {
+        order.x = bot->GetPositionX();
+        order.y = bot->GetPositionY();
+        order.z = bot->GetPositionZ();
+        order.map = bot->GetMapId();
+    }
+    if (!PlaceLosStragglerHold(bot, ai, order))
+    {
+        why = "would not take the stay";
+        return false;
+    }
+    return true;
+}
+
+// The core signals map entry even when the destination is another copy of the
+// same dungeon. Position entries alone cannot distinguish those copies.
+void ForgetMapAnchors(Player* player)
+{
+    PlayerbotAI* const ai = AiOf(player);
+    if (!ai || !ai->GetAiObjectContext())
+        return;
+    if (ai->SightHoldInstalled())
+        ai->ReleaseSightHold(true);
+    ai->ReleasePullHold();
+    auto& positions = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
+    for (char const* key : { "stay", "guard", "return", "random", "pull hold" })
+        positions.erase(key);
+    if (ai->RunHoldActive())
+        ai->LiftRunHold(true);
 }
 
 // The ground watch of `.tb order` (TbOrdersApi.h): the one place the console and the script provider agree on when a queued order drops it.
@@ -2312,6 +3931,16 @@ void AfterOrderQueued(Player* bot, std::string const& verb, ObjectGuid unit)
 uint8 BotNaturalRoles(Player* bot)
 {
     return bot ? uint8(AiFactory::GetPlayerRoles(bot)) : uint8(0);
+}
+
+uint8 TalentRole(Player* player)
+{
+    if (!player)
+        return 0;
+    std::map<uint32, int32> const tabs = AiFactory::GetPlayerSpecTabs(player);
+    unsigned const classId = unsigned(player->GetClass());
+    return TortoiseBots::slice::spec::DefaultSpecRole(classId, player->GetLevel(),
+        TortoiseBots::slice::spec::PickSpecTab(classId, player->GetLevel(), -1, tabs.at(0), tabs.at(1), tabs.at(2)));
 }
 
 bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std::string& code, std::string& detail)
@@ -2397,6 +4026,16 @@ bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std
     if (eff.specTab >= -1)
         PlayerbotAIStorage::Instance().SetPlayerForcedSpecTab(guid, eff.specTab);
 
+    // A lasting release returns the bot to its own role. The ordered tank kit's own stance is a tank read for the automatic
+    // role (HasTankSignal, SliceAiFactory.cpp), so it goes before the kit is rebuilt: otherwise the rebuild reads the stance
+    // the release is undoing and builds the protection kit again. Its own (now tab-free) talents still name the tank, a
+    // protection warrior's kit puts the stance back at once; a paladin's aura is decided below on the rebuilt kit, and a
+    // druid's form is left to the kit (its cat rows shift it).
+    if (eff.roleSet && eff.lasting && eff.role == 0 && hostBot && bot->GetClass() == CLASS_WARRIOR &&
+        TortoiseBots::slice::spec::DefaultSpecRole(unsigned(bot->GetClass()), bot->GetLevel(), AiFactory::GetPlayerSpecTab(bot)) !=
+            TortoiseBots::slice::hybrid::RoleTank)
+        bot->RemoveAurasDueToSpell(71);   // Defensive Stance
+
     if (engine)
     {
         engineNow = true;
@@ -2407,12 +4046,18 @@ bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std
             autogear::RefitRecordedGearMode(bot);
     }
     else if (hostBot && (specChanged || eff.roleSet))
-        ai::slice::aistore::InvalidateStrategySnapshots(guid.GetCounter());
+    {
+        if (auto const key = charrows::SavedKey(guid.GetCounter()))
+            ai::slice::aistore::InvalidateStrategySnapshots(*key);
+    }
 
     // #927: a spec word re-spends the talents into its tree, after the forced tab above is saved (a spec change, or points
     // spent outside the word's tree). A bare role (specTab -1) never respecs here.
     if (eff.specTab >= 0)
+    {
         TortoiseBots::talents::RespecForSpec(bot, eff.specTab, specChanged);
+        RejudgeWeaponsAfterSpec(bot);
+    }
 
     // #1029: Righteous Fury (25780) belongs to the kit the engine plays, so the decision is taken on that kit after the writes (the engine
     // builds it above). A role a run or a group fill holds for a while keeps a forced protection tree, a `.tb spec` write sets no role, and a
@@ -2430,7 +4075,7 @@ bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std
     return true;
 }
 
-bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail)
+bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail, bool follow)
 {
     PlayerbotAI* ai = bot ? AiOf(bot) : nullptr;
     if (!ai || !ai->GetAiObjectContext())
@@ -2448,7 +4093,8 @@ bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail)
     if (!ApplyRoleSpec(bot, write, engineNow, code, detail))
         return false;
     // A bot taken out of free play keeps the free movement strategy through ApplyKit; a fill bot follows the player it was grouped with.
-    ai->SetMovementStrategy("follow");
+    if (follow)
+        ai->SetMovementStrategy("follow");
     return true;
 }
 
@@ -2463,7 +4109,13 @@ bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how)
     if (ai && ai->GetAiObjectContext())
     {
         std::string code, detail;
-        bool const done = SetBotRole(bot, role, code, detail);
+        bool const done = SetBotRole(bot, role, code, detail, false);
+        // The kit rebuild writes the movement anew: the player's word goes on it, and without one no hold is left over.
+        MovementOrder back = BotMgr::Instance().MovementOrderOf(guid);
+        if (back.word.empty())
+            back.word = "follow";
+        if (done)
+            engine::HoldMovement(bot, back);
         if (done)
             how = "engine";
         else
@@ -2480,7 +4132,7 @@ bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how)
 }
 
 // R6 (review item 1): see TbOrdersApi.h. The queue part is the pure CancelFromRun (TbOrderQueuePure.h, tools/test_run_cancel.cpp).
-uint32 CancelRunOrders(ObjectGuid bot)
+uint32 CancelRunOrders(ObjectGuid bot, std::optional<uint32> onlySeq)
 {
     auto rec = Recs().find(bot);
     if (rec == Recs().end())
@@ -2491,7 +4143,7 @@ uint32 CancelRunOrders(ObjectGuid bot)
     size_t const removed = CancelFromRun(rec->second.queue, [&lastCancelled, bot](Order const& order) {
         lastCancelled = std::max(lastCancelled, order.seq);
         PushOrderOutcome(bot, order.seq, order.verb, "fail:cancelled");
-    });
+    }, onlySeq);
     // The bot's last order was one of them: its result must not read "queued" (nothing is going to run it), and the run's late-failure read hears the truth.
     if (removed && rec->second.seq == lastCancelled)
         rec->second.result = "fail:cancelled";
@@ -2520,21 +4172,26 @@ void EndRunPull(Player* bot)
 
 // ---- `.tb order <bot|party [leader]> <verb> [arg] [#token]` ----
 
+Address ResolveOrderAddress(Words const& args, size_t& pos, Player* sender, bool requireControl)
+{
+    bool const leaderFollows = args.w.size() >= 2 && Lower(args.w[0]) == "party" && !IsVerb(Lower(args.w[1]));
+    return ResolveAddress(args, pos, sender, leaderFollows, false, requireControl);
+}
+
 bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 {
     Words const args = Split(tail);
     if (!RequireBuilt(handler, args, "order"))
         return false;
     Player* sender = SenderPlayer(handler);
+    bool const playerScope = sender && !player::CallerIsGameMaster(sender);
 
     // A later command from the commander ends a pending `place ... cursor` request.
-    if (sender)
+    if (sender && !playerScope)
         place::CancelPending(sender->GetGUID(), handler);
 
-    // `party` takes the next word as the leader unless that word is already the verb.
-    bool const leaderFollows = args.w.size() >= 2 && Lower(args.w[0]) == "party" && !IsVerb(Lower(args.w[1]));
     size_t pos = 0;
-    Address who = ResolveAddress(args, pos, sender, leaderFollows);
+    Address who = ResolveOrderAddress(args, pos, sender, !playerScope);
     if (!who.ok())
         return Fail(handler, args, "order", who.code, who.detail);
     if (pos >= args.w.size())
@@ -2559,6 +4216,12 @@ bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     }
     if (!IsVerb(verb))
         return Fail(handler, args, "order", "unknown-verb", verb);
+    if (playerScope)
+    {
+        if (!tbplayer::ScopeOrderTargets(sender, *handler, "order", who, player::TbOrderTier(verb)))
+            return false;
+        place::CancelPending(sender->GetGUID(), handler);
+    }
     std::string const rest = JoinFrom(args.w, pos);
 
     // The tactical verbs have their own words (a stance name, the engage seconds) and their own refusal codes.
@@ -2679,8 +4342,9 @@ bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             optionText = rest.substr(space + 1);
         }
         ai::PullOrderOption option;
-        if (!ai::ParsePullOrderOption(optionText, option))
-            return Fail(handler, args, "order", "bad-argument", "pull <target> [seconds 0-60] [ranged|body]");
+        // `stand` is a pullback's word: a plain pull walks in, so it refuses it.
+        if (!ai::ParsePullOrderOption(optionText, option) || option.stationary)
+            return Fail(handler, args, "order", "bad-argument", "pull <target> [seconds 0-60] [ranged|body] (stand is a pullback word)");
         pullOption = run::orders::PullOptionText(option);
     }
 
@@ -2855,7 +4519,7 @@ bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         else if (verb == "release")
         {
             needAction[0] = "release";
-            // D2: no entrance on the instance = the core would revive the bot at a graveyard OUTSIDE (Player::RepopAtGraveyard, Player.cpp:5258-5263): refused.
+            // D2: no entrance on the instance = the core would revive the bot at a graveyard OUTSIDE (Player::RepopAtGraveyard, Player.cpp:5414-5415): refused.
             if (!BotMgr::Instance().ReleaseHasEntrance(bot))
             {
                 refuse("no-entrance", "the instance has no entrance point (no script or no trigger target): a release would revive the bot outside, so it is held");
@@ -2916,6 +4580,8 @@ bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             refuse(code, detail);
             continue;
         }
+        if (ai::OrderWakesBot(verb))
+            tbhost::ritualfill::ReleaseForOrder(bot);
         AfterOrderQueued(bot, verb, queuedUnit);
         ++queued;
         outcomes.push_back({ bot, std::string() });
@@ -2952,9 +4618,13 @@ bool HandleRole(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     }
     else
     {
-        who = ResolveAddress(args, pos, SenderPlayer(handler), leaderFollows, true);
+        Player* sender = SenderPlayer(handler);
+        bool const playerScope = sender && !player::CallerIsGameMaster(sender);
+        who = ResolveAddress(args, pos, sender, leaderFollows, true, !playerScope);
         if (!who.ok())
             return Fail(handler, args, "role", who.code, who.detail);
+        if (playerScope && !tbplayer::ScopeOrderTargets(sender, *handler, "role", who, player::Tier::OwnedMaster))
+            return false;
     }
     if (pos >= args.w.size())
         return Fail(handler, args, "role", "missing-role", "tank, healer (heal), dps or none");
@@ -3119,6 +4789,12 @@ bool HandleMaster(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     for (Player* bot : who.bots)
         if (bot == commander)
             return Fail(handler, args, "master", "self-master", "a bot cannot command itself");
+    if (release)
+    {
+        std::string const why = cmd::ReleaseRefusal(who.bots);
+        if (!why.empty())
+            return Fail(handler, args, "master", "lead-held", why);
+    }
 
     // One row per addressed bot; the BG verdict of the plain refusal is the caller's own pre-refusal, and h3::ApplyMaster
     // (the body `.bot commander bind` shares) does the writes, the kit rebuild and the card note.

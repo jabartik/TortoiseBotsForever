@@ -83,7 +83,7 @@ public:
     }
 
 public:
-    bool Initialize();
+    bool Initialize(void (*beforeWorldData)() = nullptr);
     // The run leader's keys (AiPlayerbot.DungeonSelfClear and AiPlayerbot.DungeonRun*) and the `.reload`-able combat
     // keys (AiPlayerbot.InterruptIgnoresThreat, AiPlayerbot.InterruptAllowStun, AiPlayerbot.SpellFacingPrecheck), read
     // from the loaded aiplayerbot.conf: by Initialize, and again by ReloadDungeonRunKeys after a `.reload config`.
@@ -117,7 +117,13 @@ public:
         fleeDistance, tooCloseDistance, meleeDistance, followDistance, raidFollowDistance, wanderMinDistance, wanderMaxDistance, whisperDistance, contactDistance,
         aoeRadius, rpgDistance, targetPosRecalcDistance, farDistance, healDistance, healDistanceBg, aggroDistance, proximityDistance, walkDistance;
     uint32 criticalHealth, lowHealth, mediumHealth, almostFullHealth;
+    bool tankTakesRaidElitesFromPet = true;
+    // Rescue below this percent, release five points higher (PetHoldPolicy.h). Zero disables health checks.
+    int tankTakesFromPetBelowPct = 35;
     uint32 lowMana, mediumMana, innervateManaThreshold;
+    // Healer wand-mana reserve (WandPolicy.h WandLowMana): DPS wand casters
+    // use lowMana, healers this reserve.
+    uint32 healerWandManaPct;
 
     uint32 openGoSpell;
     bool randomBotAutologin;
@@ -130,7 +136,6 @@ public:
     std::list<std::string> toggleAlwaysOnlineAccounts;
     std::list<std::string> toggleAlwaysOnlineChars;
     bool enableMinimalMove;
-    uint32 transportTeleportType;
     uint32 randomGearMaxLevel;
     uint32 randomGearMaxDiff;
     // Owner rule (Oct 2026): generated gear is bounded by the bot's own level,
@@ -195,13 +200,13 @@ public:
     uint32 auctionPriceRefreshInterval = 60; // seconds between price mirror refreshes
     // Default-on bounded AH market population (module-only, native transaction path).
     bool ahMarketEnabled = false;
-    uint32 ahMarketInterval = 120; // seconds between market ticks
-    uint32 ahMarketBatchSize = 1;  // max auctions posted per tick
+    uint32 ahMarketInterval = 60; // seconds between market ticks
+    uint32 ahMarketBatchSize = 5;  // max sellers and buyers handled per tick
     // Organic AH buyer (bots standing at an auctioneer bid with their own gold)
     bool ahMarketBuyer = false;
     uint32 ahMarketBudgetUs = 2000;         // Max execution microseconds per world tick (budget cap)
     uint32 ahMarketMaxOperations = 32;      // Max work operations per world tick (op-count cap)
-    uint32 ahMarketChanceBuy = 10;          // Chance % per cycle to enter Buy
+    uint32 ahMarketChanceBuy = 100;         // Chance % per selected buyer to enter Buy
     // Observability telemetry UDP emitter (module-only). Zero/empty means
     // "not set here"; the emitter then falls back to the module config.
     bool observability = false;
@@ -217,6 +222,8 @@ public:
     bool observabilityRaidsDetail = false;
     uint32 ahMarketBuyValue = 80;           // Buyer evaluation willingness % (relative to fair value)
     uint32 ahMarketMaxSpendPerBot = 0;      // Max spend per bot (0 = unlimited up to AH budget)
+    uint32 ahMarketBuyMaxItemLevelAboveLevel = 5; // AH market buyer: highest item level = bot level + this (greens sit ~5 above their required level)
+    uint32 ahMarketMaxSpendPercent = 25;    // Max single offer as a % of the bot's current gold
     uint32 ahMarketVariance = 10;           // Random price variance (+/- %)
     // AhBot price
     static constexpr size_t kAhBotMaxItemClass = 16;
@@ -473,6 +480,9 @@ public:
     // Repop brings a random masterless bot back at the nearest graveyard instead of its
     // racial starting area, so evacuations stop draining bots into the starting zones.
     bool repopAtGraveyard = true;
+    // A player's party outdoors: a ghost with no spot free of enemies at its body comes back at the spirit healer once
+    // the player is alive at the graveyard (PartyGhostPolicy.h).
+    bool playerGraveyardRevive = false;
     // Login/level-up mount grant: a free pool bot at 40 or above is set to
     // riding 75 and learns one of its race's normal mounts, and at 60 to riding
     // 150 and one of its epic mounts. Runs on login and on the level change;
@@ -496,6 +506,10 @@ public:
     // once per level. Never hired, claimed or player-led bots. Default false
     // (opt-in).
     bool poolMoneyTopUp = false;
+    // A fresh pool bot's starting purse: "level:gold" points interpolated in
+    // level, rolled +/- this percent around the expected value.
+    std::string poolStartingPurseCurve;
+    uint32 poolStartingPurseSpreadPercent = 50;
     // Safety factor on the mount break-even distance: bots mount for travel
     // only when the remaining trip exceeds
     // 7 y/s * castTime / (mountSpeed/100) * this. 0 disables the threshold
@@ -602,18 +616,23 @@ public:
     // Hired companions loot and roll by default. Unset: a hire never opens a
     // corpse and passes on every roll (pool bots and alts are unaffected).
     bool hireLoot = true;
+    // Hired companions get their bags once, at the hire, into empty slots
+    // only (no bag is ever replaced or upgraded later). 0: the old upkeep
+    // for hires.
+    bool hireBagsByLevel = true;
     // Issue #1125: the experimental 7.3 shaman tank build. 0 withholds it from
     // the recruiter spec menu, `.bot hire`, raid hire and the random pool roll.
     bool shamanTankEnabled = false;
 
-    // Autonomous bots setting up Traveler's Tent + campfire at camp spots.
+    // Free bots lighting WoW Forever campfires at camp spots and sitting at the fires they pass.
     bool campEnabled = true;
     uint32 campChancePct = 15;
     uint32 campNightChancePct = 30;
     uint32 campMinLevel = 10;
-    uint32 campSitDurationSec = 1200;
-    bool campKeepRestedXp = false;
-    uint32 campJoinChancePct = 10;
+    uint32 campSitDurationSec = 900;
+    uint32 campCooldownMin = 60;
+    bool campRoadsideEnabled = false;
+    uint32 campJoinChancePct = 30;
     uint32 campJoinMinSec = 60;
     uint32 campJoinMaxSec = 180;
     uint32 campGreetChancePct = 15;
@@ -809,6 +828,7 @@ public:
     // A follower of a real player repeats his jumps where the navmesh has no route to him (the chains up to Upper Blackrock Spire, ledges):
     // OwnerTrailPolicy.h, PlayerbotAI::UpdateOwnerSteps, FollowAction::FollowOwnerSteps.
     bool followOwnerSteps;
+    bool followPlayerWaterTrack;
     // A follower that has had no way closer to its player for 15 s while he is well away or on another level is set down beside him
     // (OwnerCatchUpPolicy.h, PlayerbotAI::UpdateOwnerSteps).
     bool catchUpToOwner;
@@ -824,10 +844,12 @@ public:
     bool sapApproachAvoidPack;
     bool warriorGapCloser;
     bool announceSunderStacks;
+    bool warriorTankKeptRage;
     // Hunter swaps to Aspect of the Viper on low mana and back to Hawk once mana recovers (opt-in).
     bool hunterViperOnLowMana;
     // Hunters cast Carve only on a target already in melee reach, never walking in for it.
     bool hunterCarveInReachOnly;
+    bool hunterSummonHawk;
     // Paladin bots keep Judgement of Wisdom / Light up on the boss in groups (opt-in).
     bool paladinJudgementUpkeep;
     // Protection paladin tanks use Seal of Wisdom on 5-man dungeon trash and backfill Judgement of Wisdom.
@@ -856,6 +878,8 @@ public:
     // every engine's trigger list and every spread verdict is what it was while the strategy had no creator
     // (default off; the lists are built when an engine inits, so it needs a restart).
     bool raidReactions = false;
+    // #1265: the melee chase reads its route and holds before more than ai::kMagmaChaseCrossYd of magma on it (default off).
+    bool magmaChaseRouteGuard = false;
     // A raid boss fight's healer guard: an add on a healer goes to the nearest ranged dps, up to two, and the off-tanks
     // take such an add only when none is free (only with dungeonRunRaidBossRules; default off, the off-tanks take it).
     bool dungeonRunRaidHealerGuard = false;
@@ -864,6 +888,12 @@ public:
     // its target off the tank (bot threat plus the spell's flat threat under 110 % of the tank's in melee, 130 %
     // ranged). Earth Shock and Death Coil interrupt rows stay gated. Off = as before (vetoed at the high line).
     bool interruptIgnoresThreat = false;
+    // While an enemy with a hand `ai_boss_tactic` interrupt row is in the fight, the party's best ready kicker keeps
+    // its interrupt for listed casts (InterruptRotationPolicy.h InterruptKeptForListed). Off = as before.
+    bool interruptKeepForListed = false;
+    // AiPlayerbot.AoeIgnoresLooseTrash (#1265): the area-spell threat check leaves out a non-elite enemy that attacks
+    // somebody who is no tank of the group (ThreatCapPolicy.h AoeThreatIgnores). Off = as before.
+    bool aoeIgnoresLooseTrash = false;
     // A stun counts as an interrupt (InterruptCastingPolicy): Bash, Hammer of Justice, War Stomp, Repentance and
     // Intercept's triggered stun interrupt a cast the target is not stun-immune to, even where the spell has no
     // interrupt-cast effect and the victim's cast is not silence-prevented. Off = as before (only silence / interrupt
@@ -889,11 +919,17 @@ public:
     // below the row's param % and burn them together once all are there (BossTacticsPolicy.h; its own key on top of
     // the tactics gate, default off).
     bool dungeonRunLinkedDeath = false;
+    // The run's own skull stays on its held unit while another living tank of the group holds it (its victim), instead
+    // of yielding to the group tank's target (#846); player skulls and a group with one tank keep the old rule. Default off.
+    bool dungeonRunSkullStaysOnHeldUnit = false;
     // The aura tactic kinds and their row gates (dps_hold_after, dispel_priority, flee_on_aura, freeze_on_aura,
     // taunt_after_cast, swap_on_aura, and a row's hp_min/hp_max/bot_aura gate): on, the fight scan keeps them (its own
     // key on top of the tactics gate). Off, the six kinds are ignored and a gated row is closed, so the table behaves
-    // exactly as before them (BossTacticsPolicy.h RowGateOpen; default off).
+    // exactly as before them (BossTacticsPolicy.h RowGateOpen; on by default since 1.0, five-man maps only).
     bool dungeonRunAuraTactics = false;
+    // AiPlayerbot.DungeonRunRaidAuraTactics: the raid maps (every map that is no five-man) get the aura tactics only with
+    // this key and the one above both on (BossTacticsFiveManPolicy.h AuraTacticsOnMap; default off).
+    bool dungeonRunRaidAuraTactics = false;
     // The needs_aura boss-tactic kind (a bot without the row's aura never targets that unit, and the run guard sends
     // nobody at it): on, the rows are read; off, the rows load but nothing reads them (its own key on top of the
     // tactics gate; default off).
@@ -908,12 +944,6 @@ public:
     // A kill-first focus on a totem is DPS-only and goes out before the guard, and the guard skips totems: off, the
     // focus sends every bot and the guard picks totems, as today (its own key; default off).
     bool dungeonRunTotemFocus = false;
-    // The pack's fallback skull (PickPackFocus) spares every unit the boss tactics own, on every step kind: one whose
-    // entry has its own live rows on the plan's map (a boss engaged before its boss step, an add the rows key on itself),
-    // and one a row of the step or of a unit of the fight names as its target (a seek_aura's Son, a tank_post's unit, a
-    // hold_kill's blocker). Off, the fallback skips the boss and the kill_first/linked_death entries of a boss step only,
-    // as today (its own key; default off).
-    bool dungeonRunPackFocusSparesTacticUnits = false;
     // The use_object boss-tactic kind (one bot clicks the ready game object nearest the boss; mode tank_anchor also
     // walks the boss over): on, the fight scan keeps the rows (its own key on top of the tactics gate). Off, the
     // rows are ignored, so the table behaves exactly as before the kind (default off).
@@ -931,10 +961,6 @@ public:
     // the rows are read (its own key on top of the tactics gate). Off, the rows are ignored, so the table behaves
     // exactly as before the kind (default off).
     bool dungeonRunAddCrew = false;
-    // The raid guard leaves a unit to the tank a boss-tactic row assigns it to (an until_tank row with a tank slot, or
-    // a tank_post row): on, the off-tank pick-ups never send another tank at it; off, the raid's off-tanks take it as
-    // before (its own key on top of the raid and boss rules; default off).
-    bool dungeonRunGuardLeavesAssignedTank = false;
     // The raid guard's assignment clock starts on the first hittable tick (the unit attackable and selectable: a boss
     // still in the air does not spend the grace), and a tank_post unit gets the post's 15 s grace instead of 8 s: on,
     // those rules; off, the clock starts on the first loose tick and every unit gets 8 s, as before (its own key on top
@@ -1089,6 +1115,7 @@ public:
     // a tank. Off by default: the walk shows an uncertain net (DPS cost against fewer non-tank deaths), so it ships as
     // an A/B and turns on only after the siphon clock has a walk.
     bool dungeonRunThreatResetWindow = false;
+    bool threatWipeHold = false;
     // The pull_gate boss-tactic kind (the run leader refuses a boss pull while the boss wears the row's spell above
     // its stack band, then ends the run): off, the rows are ignored (default off).
     bool dungeonRunPullGate = false;
@@ -1145,6 +1172,12 @@ public:
     // walks to the floor under it and stops at the trigger's own combat-reach distance instead of giving up under the
     // body (default off, recommended on).
     bool rangedReachHoverTarget = false;
+    // A ranged bot or healer walks into range on its own side, to a point that stays put when the target turns.
+    // The bot stops where it can cast (default off).
+    bool rangedChaseOwnSide = false;
+    bool chaseKeepsSide = false;
+    // Enables checked walks into healing range and sight, including urgent help in player-led five-player dungeons.
+    bool healerSightWalk = true;
     // The airborne-boss wand row yields to the class nuke rows for damage-dealing wand casters (Onyxia P2: mage,
     // warlock and non-healer priest; their class rows already wand only when the nuke cannot go out). Hunters,
     // melee, tanks and healers keep the row (default off).
@@ -1191,6 +1224,7 @@ public:
     // again under 85 %, Auto Shot under 80 % (its SINGLE veto). A 0 reference (a tank Hex) never stops them
     // (ThreatCapPolicy.h SuccessorWhiteLatch). Off = as before.
     bool dungeonRunThreatSuccessorStrict = false;
+    bool dungeonRunLooseTrash = false;
     // The successor pick keeps a tank wearing Delusions of Jin'do (24306, on its Shade by design) as on the boss, like a
     // Hexed one, while its threat is above 0 and at least half the highest tank's (ThreatCapPolicy.h
     // ThreatCapCursedOnBoss). A charmed tank is still skipped. Off = as before.
@@ -1213,10 +1247,8 @@ public:
     // once before a pull that brings more than the ceiling (opt-in; ceiling default 6 joiners).
     bool dungeonRunAggroEstimate;
     uint32 dungeonRunAggroCeiling;
-    // ... the ring estimate (EstimateAggroRing): the walk to the pull, the stand and the fight point wake a pack, and
-    // every member calls for help within dungeonRunAggroRingYd (only read with dungeonRunAggroEstimate).
+    // The ring estimate includes the walk to the pull, the stand, the fight point and enemies that call for help.
     bool dungeonRunAggroWalkRing;
-    float dungeonRunAggroRingYd;
     // The run leader's pack-cleared gate: a pull step is done only when no unit of its entries is left within its
     // radius + this many yards (2D, 10 yd of height), a unit that spawned inside the radius belongs to the step
     // wherever it walks, and a formation follower of a waypoint leader counts as a patroller. 0 turns it off.
@@ -1253,35 +1285,48 @@ public:
     // HoldForShot, StandDisciplineOutOfPlace; default off).
     bool dungeonRunStandDiscipline;
     // 1: a stand-pull row's pull whose unit the stand cannot see pauses the run with "stand <point> has no line of sight to <unit>"
-    // instead of the tank walking off the stand to shoot it (DungeonRunPolicy.h StandPullNoLosCheck). 0 (default): the line is only
-    // logged and the pull goes out as before (a corner stand's pullback can be the plan's design).
+    // instead of the tank stepping off the stand to shoot it (DungeonRunPolicy.h StandPullNoLosCheck). 0 (default): the run walks the
+    // tank to the first point up to kStandPullStepOffYd (8) off the stand that sees it and the pull goes out from there; farther, or no
+    // point on the way seeing it, the pull pauses anyway.
     bool dungeonRunStandPullLosPause;
     // 1 (default): once a stand-pull row's pack is engaged the tank is walked back to the stand and held there, until it is under 50% hp,
     // a healer is hit out of range or the fight times out (DungeonRunPolicy.h StandTankHoldTick). 0: no walk back, no hold.
     bool dungeonRunStandPullLeash;
+    // fu-pet-stays-at-stand-1215: a party pet is kept at the stand during a stand-pull leash (the pet is parked and called back while it is
+    // out, PlayerbotAI::ParkPetForStandLeash). 0 (default): no pet is touched, as before. Read every tick.
+    bool dungeonRunStandPullPetStay;
     // The run leader marks crowd control on a pack from what the raid has when the pull brings more than
     // dungeonRunAutoCcAbove bodies (DungeonRunPolicy.h RunAutoCcPickOrder; default off), the fear families only with
     // dungeonRunAutoCcRisky.
     bool dungeonRunAutoCc;
+    bool dungeonRunAutoCcSet = false;   // a config line names the key (AutoCcKeyOn, policy/combat/AutoCcPolicy.h)
     uint32 dungeonRunAutoCcAbove;
+    // A kill_first unit at or under this health (percent) is the run's focus ahead of every rank (DungeonRunPolicy.h
+    // LowKillFirstUnit). 0: off.
+    uint32 dungeonRunLowKillFirstPct;
     bool dungeonRunAutoCcRisky;
     // 1: the run leader walks the tank back to the guard's stand point after every guarded fight, as before
     // 2026-10-22; 0 (default): not once the step's pack is cleared (DungeonRunPolicy.h GuardWalkBackWanted).
     bool dungeonRunWalkBackAfterWonFight;
     bool dungeonRunRetreatAt2Dead;
     // A pull whose ranged units stand back and shoot: the party steps out of their sight and holds until they close in
-    // (DungeonRunPolicy.h LosPullTick; default off).
+    // (DungeonRunPolicy.h LosPullTick; on by default since 1.0).
     bool dungeonRunLosPull;
     bool dungeonRunWalkBackRescue;
-    // 0 (default): the walk to the next step keeps its own retry rule. 1: a goal re-sent without motion, and a partial route re-driven
+    // 0: the walk to the next step keeps its own retry rule. 1 (default since 1.0): a goal re-sent without motion, and a partial route re-driven
     // without closing in, are abandoned with a `stall:` pause note the run's own pause/resume path handles (DungeonRunPolicy.h WalkTo).
     bool dungeonRunStallGuards;
+    // 1 (default; a safety fix, #1013): the first move after a `tb run resume` or a wipe return reads the live hostiles at the next plain move
+    // point and pauses, naming the pack and the point, when a live pack not yet pulled holds it (DungeonRunPolicy.h ResumeLiveGateTick). 0: the old
+    // walk, no gate.
+    bool dungeonRunResumeLiveGate;
     // The run leader's route picks stay off deep water (DungeonRunPolicy.h DryWalkWanted, the glue's DryWayPath;
     // default off).
     bool dungeonRunDryWalk;
     // 0 (default): the run's moves keep the liquid rule (deep water pauses). 1: a run-issued move, pull or boss point over
     // deep water swims at the surface (DungeonRunPolicy.h MoveMaySwim, BotSwimPolicy.h SwimGoalZ), and the route is judged
     // by the swim rule (TbRunLiquid.h): water and ocean pass, lava, dark water or a damaging liquid still refuse.
+    // TBF #1032: read through ai::DungeonRunSwimOn(mapId), which is also on for a map whose plan flags a row as deep water.
     bool dungeonRunSwim;
     // A member a run brings back from farther than this is teleported with its combat dropped (0: the old summon).
     float runTeleportReturnYd;
@@ -1290,6 +1335,9 @@ public:
     float dungeonReviveHoldYd;
     bool dungeonRunFightForward;
     bool dungeonRunLightRest;
+    // A dungeon run's hunters start and rest with a matching ammo bag full of the best vendor/crafted ammo for their level
+    // (runtime/RunAmmoPolicy.h, forever/src/host/run/TbRunAmmo.cpp); default on.
+    bool dungeonRunAmmoRefill;
     // A run's own pull keeps each healer where it stands (TbOrders.cpp HoldRunPullHealers: on "stay" under the pull window,
     // heals only) while the tank is within the pull healer's reach and in its sight; 0: the healer follows as before.
     bool dungeonRunPullHoldHealer;
@@ -1352,6 +1400,11 @@ public:
     bool botLfgChat;
     // Bots stay out of listed creatures' permanent damaging auras, e.g. Maraudon's Creeping Sludge (opt-in).
     bool avoidCreatureAuras;
+    // The step out of a ground effect neither lands by nor walks past a pack nobody has pulled (#1265).
+    bool avoidAoePackGuard;
+    // A step out of a ground effect is walked to its end instead of being ordered again every pass (#1265).
+    bool avoidAoeKeepLanding;
+    bool avoidAoeKeepLandingSet = false;   // a config line names the key (AoeKeepLandingOn, AvoidAoePolicy.h)
     // Bots may fly the taxi paths a core repair fixes (TaxiPathPolicy.h).
     bool allowRepairedTaxiPaths;
     // Test shortcut: a bot that boards a taxi arrives at the destination
@@ -1480,6 +1533,10 @@ public:
     // minutes to logs/action_counts.csv. Default off so production servers
     // pay one branch per executed action and nothing else.
     bool actionCountsLog;
+    // Opt-in movement reason log: out of combat, a grouped bot logs each point
+    // move it issues (action name, target, distance), rate-limited per bot.
+    // Default off so production servers pay one branch per issued move.
+    bool movementReasonLog = false;
     bool healerDiagnostics = false;
     // Filename (relative to LogsDir) for the bot subsystem log. When set,
     // all sLog calls from bot .cpp files are redirected there instead of
@@ -1514,6 +1571,9 @@ public:
     float poolNearPlayerYd = 0.0f;
     uint32 poolBudgetWhenTickOverMs = 0;
     uint32 combatTickBudgetUs = 15000;
+    // Pool + combat budget the controller may reach past those two ceilings while the world tick has clear room under
+    // TargetWorldTickMs and bots are still left waiting (runtime/AdaptiveBudget.h). 0 = never past the ceilings.
+    uint32 tickBudgetMaxUs = 60000;
     // Self-tuning tick budget: when nonzero, a controller moves the effective
     // pool/combat budgets each tick from the measured previous world tick so
     // the tick stays near this target (above target + 10 ms -> shrink, at or
@@ -1525,6 +1585,8 @@ public:
     // Mirrored into ai::gValueRefreshAtInterval (strategy/ValueRefreshPolicy.h)
     // so the per-read check does no config lookup.
     bool valueRefreshAtInterval = false;
+    // One raw enemy scan per bot, filtered by every enemy list (SharedEnemyScanPolicy.h).
+    bool sharedEnemyScan = false;
     // Issue #84: bounded failure backoff tuning. Zero base/max disables.
     uint32 failedActionRetryBaseMs;
     uint32 failedActionRetryMaxMs;
@@ -1556,17 +1618,21 @@ public:
     bool petAutoTrainAlts;
     bool autoDoQuests;
     bool autoShareConjuredOnTrade;
+    // A party warlock hands its Healthstone to party bots that have none and keeps extra Soul Shards for them.
+    bool partyHealthstones;
     // First-boot travel graph generation (TravelNode.cpp): when the travel tables are empty, node seeding and walk linking
     // run once, synchronously, during startup, before bots log in; later boots load the saved graph. Opt-out.
     bool generateTravelNodes;
+    bool upgradeStoredShipRoutes;
     // Milliseconds slept every 50 finished walk-link nodes of the first-boot build; 0 runs without a pause. The build
     // already yields CPU and disk through its priority class and keeps a bounded tile working set; this is the manual
     // pace knob for a very small box.
     uint32 travelGraphBuildPause;
     bool asyncTravelPartitions;
-    // Fish-location generation scans populated grids and writes the resulting
-    // points to WorldDatabase. Keep the expensive persistent rebuild opt-in.
-    bool generateFishLocations;
+    // Threads that search long travel routes in a slice at the start of the bot pass, while the world is still (-1: from
+    // the CPU count, 0: on the world thread inside the bot's own turn, as before), and the longest slice in microseconds.
+    int32 travelPathWorkers;
+    uint32 travelPathSliceUs;
     bool syncAltLevelToMaster;
 
     bool randomBotLoginWithPlayer;
@@ -1601,8 +1667,6 @@ public:
     float jumpNoCombatChance;
     float jumpMeleeInCombatChance;
     float jumpRandomChance;
-    float jumpInPlaceChance;
-    float jumpBackwardChance;
     float jumpHeightLimit;
     // A near teleport whose destination ends in mid-air (Jin'do's Banish 24466) lands the bot on the floor under
     // it instead of leaving it hovering. Off by default: it changes every near teleport.
@@ -1627,6 +1691,9 @@ public:
     // path counts nothing (CastEventPolicy.h). Needs bot_events.csv in AllowedLogFiles.
     bool castEvents = false;
     uint32 castEventWindowSeconds = 60;
+    // Opt-in per-role GCD gap reaction metrics (ReactionMetricsPolicy.h), logged once per minute.
+    bool reactionMetrics = false;
+    uint32 turnCostLog = 0;
     std::list<std::string> allowedLogFiles;
     std::list<std::string> debugFilter;
 

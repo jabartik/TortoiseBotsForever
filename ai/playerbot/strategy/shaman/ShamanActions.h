@@ -5,14 +5,18 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/values/TankTargetValue.h"   // BoundTankLeavesTaunt
 #include "playerbot/strategy/actions/ChangeStrategyAction.h"
+#include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/policy/class/ShamanFireGatePolicy.h"
 #include "playerbot/policy/class/ShamanTankPolicy.h"
 #include "ShamanTotemCommandPolicy.h"
+#include "ShamanTotemSubgroup.h"
 
 namespace ai
 {
     BUFF_ACTION(CastGhostWolfAction, "ghost wolf");
+    BUFF_ACTION(CastShamanNaturesSwiftnessAction, "nature's swiftness");
     // Self-target direct heals share the party downrank swap: the base
     // HealPartyMemberAction::Execute only runs for the "on party" lines,
     // so the self rows ("healing wave", "lesser healing wave") always paid
@@ -169,13 +173,20 @@ namespace ai
     {
     public:
         CastOrderedTotemAction(PlayerbotAI* ai, int slot, std::string const& name) : Action(ai, name), slot(slot) {}
-        bool Execute(Event& event) override { return ai->DoSpecificAction(Ordered(), event, true); }
+        bool Execute(Event& event) override
+        {
+            Player* const owner = event.getOwner();
+            if (!owner && event.HasOwner())
+                return false;
+            Event order("totem order", event.getParam(), owner ? owner : ai->GetMaster());
+            return ai->DoSpecificAction(Ordered(), order, true);
+        }
         bool isUseful() override { return !Ordered().empty(); }
 
     private:
         std::string Ordered()
         {
-            return OrderedTotemForSlot(AI_VALUE2(std::string, "manual saved string", TotemOrderKey(slot)));
+            return OrderedTotemForSlot(slot, AI_VALUE2(std::string, "manual saved string", TotemOrderKey(slot)));
         }
         int slot;
     };
@@ -192,7 +203,7 @@ namespace ai
             {
                 time_t now = time(0);
                 SET_AI_VALUE2(time_t, "manual time", "last totem cast time", now);
-                if (IsAirTotem(name))
+                if (TotemNameIsAir(name))
                     SET_AI_VALUE2(time_t, "manual time", "last air totem cast time", now);
             }
             return ok;
@@ -216,13 +227,18 @@ namespace ai
                 if (!bot->IsInCombat() || !target || bot->GetDistance(target) > 10.0f)
                     return false;
             }
+            bool const ordered = TotemOrderedByPlayer();
+            if (TotemNeedsWakeGuard(name, ordered) &&
+                CcGuard(ai).UninvolvedEnemyNear(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                    kTotemWakeGuardRangeYd, nullptr, true))
+                return false;
             if (!CastBuffSpellAction::isUseful())
                 return false;
 
             if (AI_VALUE2(bool, "has totem", name))
                 return false;
 
-            if (IsAirTotem(name))
+            if (TotemNameIsAir(name))
             {
                 time_t lastAir = AI_VALUE2(time_t, "manual time", "last air totem cast time");
                 if (lastAir && time(0) - lastAir < 4)
@@ -235,6 +251,8 @@ namespace ai
             if (!group)
                 return true;
 
+            bool nearbyOther = false;
+            bool nearbyMissing = false;
             for (Player* member : LiveGroupMembers(group))
             {
                 if (!member || !sServerFacade.IsAlive(member))
@@ -257,11 +275,15 @@ namespace ai
                 // (live Naxx 2026-10-14: 3x air + 2x water rows USELESS
                 // every tick all fight). Match by the totem spell's aura
                 // id instead: any rank's aura on the member counts.
+                nearbyOther = true;
                 if (!HasTotemAura(GetSpellName(), member))
-                    return true;
+                {
+                    nearbyMissing = true;
+                    break;
+                }
             }
 
-            return false;
+            return TotemDropForNearbyGroup(nearbyOther, nearbyMissing);
         }
 
     protected:
@@ -284,21 +306,20 @@ namespace ai
                 CastBuffSpellAction::getPrerequisites());
         }
 
-        static bool IsAirTotem(std::string const& totemName)
+        // True when the action was ordered by a player (drop, ordered slot)
+        // or a saved slot order names this totem: those pass the wake guard
+        // and the upkeep mana floor.
+        bool TotemOrderedByPlayer()
         {
-            return totemName == "windfury totem" ||
-                   totemName == "tranquil air totem" ||
-                   totemName == "grace of air totem" ||
-                   totemName == "grounding totem" ||
-                   totemName == "nature resistance totem" ||
-                   totemName == "windwall totem" ||
-                   totemName == "sentry totem";
+            std::string stored[4];
+            for (int slot = 0; slot < 4; ++slot)
+                stored[slot] = ai->GetAiObjectContext()->GetValue<std::string>("manual saved string", TotemOrderKey(slot))->Get();
+            return TotemOrderPassesGuards(playerOrder, name, stored);
         }
 
         bool HasAnyAirTotem()
         {
             return AI_VALUE2(bool, "has totem", "windfury totem") ||
-                   AI_VALUE2(bool, "has totem", "tranquil air totem") ||
                    AI_VALUE2(bool, "has totem", "grace of air totem") ||
                    AI_VALUE2(bool, "has totem", "grounding totem") ||
                    AI_VALUE2(bool, "has totem", "nature resistance totem") ||
@@ -310,23 +331,7 @@ namespace ai
         // spell (own or a group mate's — either one covers them).
         bool HasTotemAura(std::string const& totemSpell, Player* member)
         {
-            if (!member)
-                return false;
-            std::uint32_t spellId = AI_VALUE2(std::uint32_t, "spell id", totemSpell);
-            if (!spellId)
-                return false;
-            SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
-            if (!info)
-                return false;
-            for (size_t effect = 0, n = std::min<size_t>(3, info->GetEffects().size()); effect < n; ++effect)
-            {
-                std::uint32_t auraId = info->GetEffects()[effect].TriggerSpell;
-                if (!auraId)
-                    continue;
-                if (ai->HasAura(auraId, member))
-                    return true;
-            }
-            return ai->HasAura(spellId, member);
+            return TotemAuraOnMember(ai, member, totemSpell);
         }
     };
 
@@ -364,13 +369,21 @@ namespace ai
     {
     public:
         CastStrengthOfEarthTotemAction(PlayerbotAI* ai) : CastTotemAction(ai, "strength of earth totem") {}
+        virtual bool isUseful() override
+        {
+            return ShamanTotemSlotWants(ai, bot, 0, name) && CastTotemAction::isUseful();
+        }
     };
 
     class CastManaSpringTotemAction : public CastTotemAction
     {
     public:
         CastManaSpringTotemAction(PlayerbotAI* ai) : CastTotemAction(ai, "mana spring totem") {}
-        virtual bool isUseful() override { return CastTotemAction::isUseful() && !AI_VALUE2(bool, "has totem", "healing stream totem"); }
+        virtual bool isUseful() override
+        {
+            return ShamanTotemSlotWants(ai, bot, 2, name) && !AI_VALUE2(bool, "has totem", "healing stream totem") &&
+                CastTotemAction::isUseful();
+        }
     };
 
     // Mana Tide shares the water slot with Mana Spring / Healing Stream,
@@ -401,6 +414,10 @@ namespace ai
 	{
 	public:
 		CastHealingStreamTotemAction(PlayerbotAI* ai) : CastTotemAction(ai, "healing stream totem") {}
+        virtual bool isUseful() override
+        {
+            return ShamanTotemSlotWants(ai, bot, 2, name) && CastTotemAction::isUseful();
+        }
 	};
 
     class CastFrostResistanceTotemAction : public CastTotemAction
@@ -450,6 +467,10 @@ namespace ai
     {
     public:
         CastWindfuryTotemAction(PlayerbotAI* ai) : CastTotemAction(ai, "windfury totem") {}
+        virtual bool isUseful() override
+        {
+            return ShamanTotemSlotWants(ai, bot, 3, name) && CastTotemAction::isUseful();
+        }
     };
 
     class CastWindwallTotemAction : public CastTotemAction
@@ -462,15 +483,10 @@ namespace ai
     {
     public:
         CastGraceOfAirTotemAction(PlayerbotAI* ai) : CastTotemAction(ai, "grace of air totem") {}
-    };
-
-    // Turtle custom (25908): threat-reduction air totem, preferred for
-    // caster subgroups when trained. No strategy gate: the air trigger's
-    // subgroup census picks it, the slot check quiets it once down.
-    class CastTranquilAirTotemAction : public CastTotemAction
-    {
-    public:
-        CastTranquilAirTotemAction(PlayerbotAI* ai) : CastTotemAction(ai, "tranquil air totem") {}
+        virtual bool isUseful() override
+        {
+            return ShamanTotemSlotWants(ai, bot, 3, name) && CastTotemAction::isUseful();
+        }
     };
 
     class CastSearingTotemAction : public CastTotemAction
@@ -478,7 +494,11 @@ namespace ai
     public:
         CastSearingTotemAction(PlayerbotAI* ai) : CastTotemAction(ai, "searing totem") {}
         virtual std::string GetTargetName() override { return "self target"; }
-        virtual bool isUseful() override { return CastTotemAction::isUseful() && !AI_VALUE2(bool, "has totem", "flametongue totem"); }
+        virtual bool isUseful() override
+        {
+            return ShamanTotemSlotWants(ai, bot, 1, name) && !AI_VALUE2(bool, "has totem", "flametongue totem") &&
+                (TotemOrderedByPlayer() || HasManaForBuff()) && CastTotemAction::isUseful();
+        }
     };
 
     class CastMagmaTotemAction : public CastMeleeSpellAction
@@ -486,7 +506,18 @@ namespace ai
     public:
         CastMagmaTotemAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "magma totem") {}
         virtual std::string GetTargetName() override { return "self target"; }
-        virtual bool isUseful() override { return CastMeleeSpellAction::isUseful() && !AI_VALUE2(bool, "has totem", name) && !TotemBlockedByOrder(ai, name); }
+        virtual bool isUseful() override
+        {
+            if (!CastMeleeSpellAction::isUseful() || AI_VALUE2(bool, "has totem", name) || TotemBlockedByOrder(ai, name))
+                return false;
+            std::string stored[4];
+            for (int slot = 0; slot < 4; ++slot)
+                stored[slot] = ai->GetAiObjectContext()->GetValue<std::string>("manual saved string", TotemOrderKey(slot))->Get();
+            bool const ordered = TotemOrderPassesGuards(playerOrder, name, stored);
+            return !TotemNeedsWakeGuard(name, ordered) ||
+                !CcGuard(ai).UninvolvedEnemyNear(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                    kTotemWakeGuardRangeYd, nullptr, true);
+        }
     };
 
     // The fire-slot totems the bot can drop. Forever's Fire Nova bursts
@@ -552,7 +583,8 @@ namespace ai
         {
             return GetTarget() && GetTarget()->GetVictim() && GetTarget()->GetVictim() != bot &&
                 !TauntRefusedByGate(ai, bot, GetTarget(), "earthshaker slam") &&
-                !TauntTargetHeldByOtherTank(bot, GetTarget());
+                !TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+                !BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
         }
     };
 
@@ -614,11 +646,10 @@ namespace ai
         CastEarthquakeAction(PlayerbotAI* ai) : CastSpellAction(ai, "earthquake") {}
     };
 
-    class CastSpiritLinkOnPartyTankAction : public BuffOnTankAction
+    class CastRageOfTheFarseerAction : public CastBuffSpellAction
     {
     public:
-        // Tortoise 51363: 10min damage-redistribution link on the tank.
-        CastSpiritLinkOnPartyTankAction(PlayerbotAI* ai) : BuffOnTankAction(ai, "spirit link") {}
+        CastRageOfTheFarseerAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "rage of the farseer") {}
     };
 
     class CastAncestralSwiftnessAction : public CastBuffSpellAction
@@ -628,12 +659,6 @@ namespace ai
         // reduced); healing unaffected. Pair with Healing Wave via the
         // active-aura consumer trigger.
         CastAncestralSwiftnessAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "ancestral swiftness") {}
-    };
-
-    class CastBloodlustAction : public CastBuffSpellAction
-    {
-    public:
-        CastBloodlustAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "bloodlust") {}
     };
 
     class CastWaterBreathingAction : public CastBuffSpellAction

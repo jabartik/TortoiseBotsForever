@@ -143,7 +143,9 @@ inline std::string ChoiceSpell(int kind, std::string const& word)
     case CHOICE_ASPECT:
         return "aspect of the " + word;
     case CHOICE_CURSE:
-        if (word == "elements")
+        // Forever merged Curse of Shadow into Curse of the Elements: the old
+        // "shadow" order casts the merged curse, so ordering it is not refused.
+        if (word == "elements" || word == "shadow")
             return "curse of the elements";
         return "curse of " + word;
     case CHOICE_POISON_MH:
@@ -240,9 +242,10 @@ inline bool IsChoiceWord(int kind, std::string const& word)
     return word == "auto" || ChoiceWordIndex(kind, word) >= 0;
 }
 
-// `no curse` only claims the target slot when no `.bot choice` curse is active.
+// The automatic Bane of Agony stands down only for a `.bot choice` order in the
+// Bane slot; a Curse order stands beside it.
 inline bool ShouldNoCurseTriggerFire(std::string const& orderedCurse)
 {
-    return orderedCurse.empty();
+    return orderedCurse != "curse of agony" && orderedCurse != "curse of doom";
 }
 }

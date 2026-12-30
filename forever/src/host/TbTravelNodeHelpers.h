@@ -33,7 +33,7 @@
 // THE NODE STORE (TravelNodeMap::loadNodeStore, saveNodeStore)
 // ===============================================================================================================
 // A read of ai_playerbot_travelnode, _link or _path. The guard first asks information_schema whether the table and every column
-// the query names exist: ForeverCore's connection ABORTS THE SERVER on a missing table or column (MySQLConnection.cpp:596-601),
+// the query names exist: ForeverCore's connection ABORTS THE SERVER on a missing table or column (MySQLConnection.cpp:804-806),
 // Turtle logs and answers null. A missing table therefore reads as "no rows" here (schemaMissing), which is what the loader
 // already handles: the travel graph stays empty and travel does nothing.
 inline QueryResult TravelNodeQueryCompat(char const* sql, bool* schemaMissing = nullptr)
@@ -119,7 +119,7 @@ inline bool TravelGenParallelCompat()
 }
 
 // Load the map data under one grid of a map, the way the core loads it when an object is added to that grid
-// (Map::EnsureGridCreated, Map.cpp:300-301: TerrainInfo::LoadMapAndVMap + LoadMMap). ForeverCore loads it per instance id.
+// (Map::EnsureGridCreated, Map.cpp:303-304: TerrainInfo::LoadMapAndVMap + LoadMMap). ForeverCore loads it per instance id.
 // Used by the generation boot (round B) for the far ends of the paths it builds: PathGenerator needs the navmesh tile and the
 // terrain grid of both ends. False when the map has no terrain (the caller does less: no path from that tile).
 inline bool MmapTileLoadCompat(uint32 mapId, uint32 instanceId, int x, int y)
@@ -247,7 +247,7 @@ inline uint32 GameObjectSpellcasterSpellCompat(GameObjectTemplate const* data) {
 inline uint32 GameObjectMoTransportTaxiPathCompat(GameObjectTemplate const* data) { return data->moTransport.taxiPathID; }
 
 // The landing position of a spell: T `GetSpellTargetPosition(id)` (the first effect), F takes the effect index too
-// (SpellMgr.h:695); effect 0 is the one the legacy call answered.
+// (SpellMgr.h:696); effect 0 is the one the legacy call answered.
 inline SpellTargetPosition const* SpellTargetPositionCompat(uint32 spellId)
 {
     return sSpellMgr->GetSpellTargetPosition(spellId, EFFECT_0);
@@ -264,7 +264,7 @@ inline float TaxiNodeXCompat(TaxiNodesEntry const* node) { return node->Pos.X; }
 inline float TaxiNodeYCompat(TaxiNodesEntry const* node) { return node->Pos.Y; }
 inline float TaxiNodeZCompat(TaxiNodesEntry const* node) { return node->Pos.Z; }
 inline bool PlayerTaxiMaskKnowsCompat(Player* bot, uint32 node) { return bot->m_taxi.IsTaximaskNodeKnown(node); }
-// F's path node list is a vector of pointers (DB2Stores.h:375), T's a Path of values.
+// F's path node list is a vector of pointers (DB2Stores.h:376), T's a Path of values.
 inline uint32 TaxiPathNodeMapIdCompat(TaxiPathNodeList const& nodes, std::size_t i) { return nodes[i]->ContinentID; }
 inline float TaxiPathNodeXCompat(TaxiPathNodeList const& nodes, std::size_t i) { return nodes[i]->Loc.X; }
 inline float TaxiPathNodeYCompat(TaxiPathNodeList const& nodes, std::size_t i) { return nodes[i]->Loc.Y; }
@@ -363,7 +363,7 @@ inline float PlayerInfoOrientationCompat(PlayerInfo const* info) { return info->
 // ===============================================================================================================
 // THE FIGHT GATES OF THE DUNGEON-FOLLOW HOLD (TravelPath::ClipBeforePack) AND THE STACK DISTANCES
 // ===============================================================================================================
-// Can this creature start a fight with `target`: T CanInitiateAttack(), F CanStartAttack (Creature.h:334), each core's own rule.
+// Can this creature start a fight with `target`: T CanInitiateAttack(), F CanStartAttack (Creature.h:338), each core's own rule.
 inline bool CreatureCanInitiateAttackCompat(Creature* creature, Unit* target) { return creature->CanStartAttack(target, false); }
 
 // The combat reach of `from` against `to`: T takes the target (and the extra flags), F reads the unit's own reach (Unit.h).
@@ -374,7 +374,7 @@ inline float CombatReachToCompat(Unit* from, Unit* /*to*/) { return from->GetCom
 // ===============================================================================================================
 // One map's navmesh for the generator's own Detour queries, held under the navmesh read lock: no tile load or unload can
 // change the mesh while a query runs, and the query is the calling thread's own (the query MMapManager hands out per
-// instance is shared and not thread-safe, MMapManager.h:69-71). GetNavMesh (MMapManager.h:72) answers null until the map's
+// instance is shared and not thread-safe, MMapManager.h:78-80). GetNavMesh (MMapManager.h:81) answers null until the map's
 // mesh data exists, which the caller's tile load creates.
 class TravelGenNavMeshCompat
 {
@@ -393,7 +393,7 @@ public:
 private:
     // The core's own instance query node pool (MMapManager.cpp:39: long bot routes ran out at 1024).
     static constexpr int kMaxNodes = 8192;
-    // The documented pattern for a search off a map-update thread (MMapManager.h:107-112): the thread flag, then the
+    // The documented pattern for a search off a map-update thread (MMapManager.h:124-129): the thread flag, then the
     // shared tile lock for the whole search.
     MMAP::ScopedThreadNavMeshQuery _threadQuery;
     MMAP::NavMeshReadLock _lock;

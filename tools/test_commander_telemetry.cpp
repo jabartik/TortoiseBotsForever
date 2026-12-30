@@ -202,6 +202,7 @@ MobInfo Mob(uint64_t id, std::string name, char reaction = 'h', char kind = 0, u
     m.hpPct = 85;
     m.x = -1234.56f;
     m.y = 987.65f;
+    m.z = -123.46f;
     m.victim = victim;
     m.reaction = reaction;
     m.kind = kind;
@@ -251,7 +252,7 @@ void TestMapData()
     Check(Has(json, "\"reaction\":\"f\",\"kind\":\"g\""), "friendly guard");
     Check(Count(json, "\"reaction\":\"h\"") == 2, "unknown reaction letters read as hostile");
     Check(Count(json, "\"kind\":") == 2, "unknown kinds are left out");
-    Check(Has(json, "\"hp\":85") && Has(json, "\"x\":-1234.6") && Has(json, "\"y\":987.7"), "mob hp and place");
+    Check(Has(json, "\"hp\":85") && Has(json, "\"x\":-1234.6") && Has(json, "\"y\":987.7") && Has(json, "\"z\":-123.5"), "mob hp and place");
 
     // Old shape: nothing reported, nothing added.
     BindingInfo plain;
@@ -324,6 +325,9 @@ void TestUnitInfo()
     bot.extra.rest = 'd';
     bot.extra.moving = true;
     bot.extra.targetName = "Revelosh";
+    bot.extra.attack = 'c';
+    bot.extra.why = "los";
+    bot.extra.trace = "ran follow; passed over \"attack\" (out-of-range)";
     b.bots.push_back(bot);
     b.bots.push_back(Bot("Plain", false)); // no extra: no activity fields
     b.mobsReported = true;
@@ -332,6 +336,7 @@ void TestUnitInfo()
     boss.rank = 'b';
     boss.cc = 'f';
     boss.cast = "Chain Lightning";
+    boss.spawn = 40123;
     b.mobs.push_back(boss);
     MobInfo plain = Mob(6, "Rat");
     plain.rank = 'x';
@@ -344,6 +349,12 @@ void TestUnitInfo()
     Check(Has(json, "\"cast\":\"Mortal \\\"Strike\\\"\""), "the spell a bot casts, escaped");
     Check(Has(json, "\"cc\":\"s\"") && Has(json, "\"rest\":\"d\"") && Has(json, "\"mv\":true") && Has(json, "\"tname\":\"Revelosh\""), "a bot's crowd control, rest, movement and target name");
     Check(Count(json, "\"st\":") == 1 && Count(json, "\"act\":") == 1, "a bot without extra keeps the old shape");
+    Check(Has(json, "\"atk\":\"c\"") && Has(json, "\"why\":\"los\""), "whether it attacks and why the last cast was refused");
+    Check(Has(json, "\"trace\":\"ran follow; passed over \\\"attack\\\" (out-of-range)\""), "the why trace's tick, escaped");
+    Check(AttackKind(true, true, true) == 'r' && AttackKind(false, true, true) == 'm' && AttackKind(false, true, false) == 'c' &&
+              AttackKind(false, false, true) == 0,
+        "shooting, swinging, out of melee reach, or no attack");
+    Check(Count(json, "\"sp\":") == 1 && Has(json, "\"sp\":40123"), "a creature's spawn id, only where it has one");
     Check(Has(json, "\"lvl\":47") && Has(json, "\"rank\":\"b\"") && Has(json, "\"cast\":\"Chain Lightning\""), "a mob's level, rank and cast");
     Check(Count(json, "\"rank\":") == 1 && Count(json, "\"lvl\":") == 1, "an ordinary mob has no rank or level field");
     Check(Count(json, "\"cc\":") == 2, "unknown crowd-control letters are left out");
@@ -366,6 +377,8 @@ void TestUnitInfo()
         x.extra.rest = 'e';
         x.extra.moving = true;
         x.extra.targetName = std::string(90, 't');
+        x.extra.attack = 'm';
+        x.extra.why = std::string(90, 'w');
         big.bots.push_back(x);
     }
     for (int i = 0; i < 8; ++i)
@@ -384,6 +397,7 @@ void TestUnitInfo()
         m.castLeftMs = 5000;
         m.castTotalMs = 5000;
         m.castTarget = 0xFFFFFFFFFFFFFFFFull;
+        m.spawn = 9999999; // spawn ids of the world database stay well under eight digits
         m.hasShape = true;
         m.shape.kind = TortoiseBots::SpellShape::Kind::Line;
         m.shape.length = 151.53f;
@@ -396,10 +410,13 @@ void TestUnitInfo()
         big.mobs.push_back(m);
     }
     std::vector<BindingInfo> many(kMaxBindings + 3, big);
+    many[0].bots[0].extra.trace = std::string(300, 'y'); // one trace runs per server, so one row of the report carries it
     std::string const worst = BuildPayload(9, 1, 1, 1, many);
     Check(!Has(worst, std::string(kMaxActionName + 1, 'a')) && !Has(worst, std::string(kMaxCastName + 1, 'c')) &&
               !Has(worst, std::string(kMaxTargetName + 1, 't')),
         "action, cast and target names are clipped");
+    Check(!Has(worst, std::string(kMaxWhyCode + 1, 'w')) && !Has(worst, std::string(kMaxTraceText + 1, 'y')),
+        "the reason code and the trace tick are clipped");
     Check(Count(worst, "\"cid\":") == kMaxMobOverlaysPerPayload, "the overlay rows per datagram are capped");
     Check(worst.size() < 60000 && worst.size() < 65000, "the worst case with unit info still fits one datagram");
     std::printf("worst case with unit info (%zu bindings, %zu mobs): %zu bytes\n", kMaxBindings, kMaxMobsPerPayload, worst.size());
@@ -413,6 +430,46 @@ std::string MobJson(MobInfo& m)
     ss.precision(1);
     AppendMobJson(ss, m);
     return ss.str();
+}
+
+void TestMobHealthPayload()
+{
+    BindingInfo b;
+    b.commander = "Lead";
+    b.bots.push_back(Bot("Tank", true));
+    b.mobsReported = true;
+    MobInfo boss = Mob(5, "Onyxia");
+    boss.hpPct = 75;
+    boss.hp = 89800;
+    boss.maxHp = 120000;
+    b.mobs.push_back(boss);
+    std::string const json = BuildPayload(9, 1, 1, 1, {b});
+    Check(Has(json, "\"hp\":75,\"mhp\":120000,\"chp\":89800"), "a mob carries real current and maximum health");
+    MobInfo old = Mob(6, "Rat");
+    old.hp = 10; // no maximum reported: the key pair is not invented
+    std::ostringstream ss;
+    ss.setf(std::ios::fixed);
+    ss.precision(1);
+    AppendMobJson(ss, old);
+    Check(!Has(ss.str(), "\"mhp\"") && !Has(ss.str(), "\"chp\""), "a row without a reported maximum keeps the old shape");
+}
+
+void TestBotCastTimingPayload()
+{
+    BindingInfo b;
+    b.commander = "Lead";
+    BotInfo healer = Bot("Healer", true);
+    healer.hasExtra = true;
+    healer.extra.cast = "Flash Heal";
+    healer.extra.castId = 116;
+    healer.extra.castLeftMs = 1200;
+    healer.extra.castTotalMs = 2500;
+    healer.extra.castChannel = true;
+    healer.extra.castTarget = 77;
+    b.bots.push_back(healer);
+    std::string const json = BuildPayload(9, 1, 1, 1, {b});
+    Check(Has(json, "\"cast\":\"Flash Heal\",\"cid\":116,\"cleft\":1200,\"ctot\":2500,\"ch\":1,\"ctgt\":\"77\""),
+        "a bot cast carries its spell id, time left, total time, channel flag and target");
 }
 
 // The boss overlay (fight debugger phase 2): facing, the cast and its shape ride the mob row, only when they were read,
@@ -439,7 +496,7 @@ void TestBossOverlay()
     boss.shape.angle = 120;
     boss.shape.length = 45.0f;
     Check(MobJson(boss) ==
-              "{\"id\":\"5\",\"entry\":10184,\"name\":\"Onyxia\",\"hp\":80,\"x\":1.5,\"y\":-2.5,\"reaction\":\"h\",\"lvl\":63,"
+              "{\"id\":\"5\",\"entry\":10184,\"name\":\"Onyxia\",\"hp\":80,\"x\":1.5,\"y\":-2.5,\"z\":-123.5,\"reaction\":\"h\",\"lvl\":63,"
               "\"rank\":\"b\",\"cast\":\"Flame Breath\",\"o\":1.57,\"cid\":18435,\"cleft\":1200,\"ctot\":2000,\"ctg\":\"814\","
               "\"shape\":{\"k\":\"cone\",\"a\":120,\"l\":45.0}}",
         "a boss's facing, cast and cone are written exactly");
@@ -456,7 +513,7 @@ void TestBossOverlay()
     plain.rank = 'b';
     plain.hasO = true;
     plain.o = -0.001f; // rounds to zero
-    Check(MobJson(plain) == "{\"id\":\"6\",\"entry\":4863,\"name\":\"Rat\",\"hp\":85,\"x\":-1234.6,\"y\":987.7,"
+    Check(MobJson(plain) == "{\"id\":\"6\",\"entry\":4863,\"name\":\"Rat\",\"hp\":85,\"x\":-1234.6,\"y\":987.7,\"z\":-123.5,"
                             "\"reaction\":\"h\",\"rank\":\"b\",\"o\":0.00}",
         "a facing of zero is sent as 0.00, never -0.00, and a mob without a cast has no cast fields");
 
@@ -565,6 +622,27 @@ void TestAuraSelection()
         "bits above the seven schools are ignored");
     Check(!ImmuneToAllSchools(FoldImmuneSchools(std::vector<int32_t>{})),
         "no immunity aura is not full immunity");
+
+    // A debuff from two casters (or two aura holders) is one row per spell: stacks add, the longest time left wins.
+    std::vector<AuraRead> dup;
+    AuraRead d1;
+    d1.aura.id = 7057;
+    d1.aura.name = "Arugal's Gift";
+    d1.aura.stacks = 2;
+    d1.aura.leftMs = 4000;
+    d1.negative = true;
+    d1.hostileCaster = true;
+    AuraRead d2 = d1;
+    d2.aura.stacks = 3;
+    d2.aura.leftMs = 9000;
+    dup.push_back(d1);
+    dup.push_back(d2);
+    std::vector<AuraInfo> const mergedDebuffs = SelectBotDebuffs(dup);
+    Check(mergedDebuffs.size() == 1 && mergedDebuffs[0].stacks == 5 && mergedDebuffs[0].leftMs == 9000,
+        "duplicate debuffs merge into one row with summed stacks and the longest left");
+    std::vector<AuraInfo> const mergedAuras = SelectUnitAuras(dup);
+    Check(mergedAuras.size() == 1 && mergedAuras[0].stacks == 5 && mergedAuras[0].leftMs == 9000,
+        "duplicate unit auras merge the same way");
 }
 
 // The boss state rides an overlay row only: its auras (capped) and flag letters; an ordinary mob carries neither.
@@ -709,6 +787,7 @@ void TestPosPayload()
     boss.id = 17370386927380123ull;
     boss.x = -20.14f;
     boss.y = 40.26f;
+    boss.z = 12.34f;
     boss.hpPct = 87;
     boss.victim = 4021;
     ref.mobs.push_back(boss);
@@ -724,7 +803,7 @@ void TestPosPayload()
         "a bot row: x/y/z in one decimal, the facing at two, alive 1");
     Check(Has(json, "{\"g\":4022,\"m\":249,\"x\":-12.3,\"y\":45.7,\"z\":-80.1,\"o\":3.14,\"hp\":0,\"mhp\":6000,\"a\":0}"),
         "a dead bot: hp 0 and alive 0");
-    Check(Has(json, "{\"id\":\"17370386927380123\",\"x\":-20.1,\"y\":40.3,\"hp\":87,\"v\":\"4021\"}"),
+    Check(Has(json, "{\"id\":\"17370386927380123\",\"x\":-20.1,\"y\":40.3,\"z\":12.3,\"hp\":87,\"v\":\"4021\"}"),
         "a mob row with its place, health and victim");
     Check(json.find('\n') == std::string::npos, "the datagram is one line");
 
@@ -734,10 +813,11 @@ void TestPosPayload()
     ordinary.id = 5;
     ordinary.x = 1.0f;
     ordinary.y = 2.0f;
+    ordinary.z = 3.0f;
     ordinary.hpPct = 60;
     plain.mobs.push_back(ordinary);
     std::string const old = BuildPosPayload(12, 77, 4413, 1, 1, plain);
-    Check(Has(old, "{\"id\":\"5\",\"x\":1.0,\"y\":2.0,\"hp\":60,\"v\":\"\"}"), "a mob with no victim sends an empty v");
+    Check(Has(old, "{\"id\":\"5\",\"x\":1.0,\"y\":2.0,\"z\":3.0,\"hp\":60,\"v\":\"\"}"), "a mob with no victim sends an empty v");
 }
 
 // The caps of the position report: 40 bots and 24 mobs per datagram, one decimal for a place and 20-digit ids, still
@@ -778,6 +858,87 @@ void TestPosCapsAndSize()
     Check(Count(json, "\"id\":\"") == kMaxPosMobs, "mobs are capped at 24");
     Check(json.size() <= kPosByteBudget, "the worst case stays within the position budget");
     Check(json.size() < 16384, "and under 16 KiB at the caps");
+}
+
+
+OwnedInfo Owned(uint64_t id, uint32_t owner, std::string name, char kind = 'p', uint32_t entry = 416)
+{
+    OwnedInfo u;
+    u.id = id;
+    u.owner = owner;
+    u.entry = entry;
+    u.name = std::move(name);
+    u.kind = kind;
+    u.hpPct = 85;
+    u.x = -1234.56f;
+    u.y = 987.65f;
+    u.z = 12.34f;
+    u.o = 3.14159f;
+    return u;
+}
+
+void TestOwned()
+{
+    Check(OwnedKind(true, true, true, true) == 'p' && OwnedKind(false, true, true, true) == 't' &&
+              OwnedKind(false, false, true, true) == 'g' && OwnedKind(false, false, false, true) == 'g' &&
+              OwnedKind(false, false, false, false) == 0,
+        "an owned unit is a pet, then a totem, else a guardian or other summon");
+    BindingInfo b;
+    b.commander = "Warlock";
+    b.ownedReported = true;
+    b.owned.push_back(Owned(0xF1400000000000C1ull, 700, "Imp"));
+    b.owned.push_back(Owned(0xF1300000000000C2ull, 700, "Stoneclaw \"Totem\"", 't', 5920));
+    b.owned.push_back(Owned(0xF1300000000000C3ull, 701, std::string(60, 'N'), 'g', 18540));
+    b.owned.push_back(Owned(4, 701, "Odd", 'x', 1));
+    std::string const json = BuildPayload(9, 1, 1, 1, {b});
+    Check(Has(json, ",\"owned\":["), "the owned list rides the binding");
+    Check(Has(json, "{\"id\":\"17383894561650114753\",\"owner\":700,\"entry\":416,\"name\":\"Imp\",\"k\":\"p\",\"hp\":85,\"x\":-1234.6,\"y\":987.7,\"z\":12.3,\"o\":3.14}"),
+        "an owned row carries its raw guid, owner, entry, name, kind, health and place");
+    Check(Has(json, "\"name\":\"Stoneclaw \\\"Totem\\\"\",\"k\":\"t\""), "an owned name is escaped and a totem is t");
+    Check(!Has(json, std::string(60, 'N')) && Has(json, std::string(kMaxMobName, 'N')), "an owned name is clipped");
+    Check(Count(json, "\"k\":\"g\"") == 2, "an unknown kind is written as g");
+
+    BindingInfo plain;
+    plain.commander = "Old";
+    std::string const old = BuildPayload(9, 1, 1, 1, {plain});
+    Check(!Has(old, "\"owned\""), "a binding without an owned report keeps the old shape");
+    plain.ownedReported = true;
+    Check(Has(BuildPayload(9, 1, 1, 1, {plain}), "\"owned\":[]"), "an empty owned list that was read is sent");
+
+    BindingInfo many;
+    many.commander = "Many";
+    many.ownedReported = true;
+    for (int i = 0; i < 40; ++i)
+        many.owned.push_back(Owned(0xFFFFFFFFFFFFFFFFull, 700, "Pet" + std::to_string(i), 'g'));
+    std::string const capped = BuildPayload(9, 1, 1, 1, {many});
+    Check(Count(capped, "\"k\":") == kMaxOwnedPerBinding, "owned units per binding are capped");
+}
+
+void TestPosOwned()
+{
+    PosRef ref;
+    ref.commander = "Auralyn";
+    PosOwned u;
+    u.id = 17370386927380123ull;
+    u.x = -20.14f;
+    u.y = 40.26f;
+    u.z = 12.34f;
+    u.o = 3.14159f;
+    u.hpPct = 87;
+    ref.owned.push_back(u);
+    for (int i = 0; i < 30; ++i)
+    {
+        PosOwned v = u;
+        v.id = 17000000000000000000ull + i;
+        ref.owned.push_back(v);
+    }
+    std::string const json = BuildPosPayload(12, 77, 4412, 1793210001, 1793210001500, ref);
+    Check(Has(json, ",\"owned\":[{\"id\":\"17370386927380123\",\"x\":-20.1,\"y\":40.3,\"z\":12.3,\"o\":3.14,\"hp\":87}"),
+        "an owned position row has id, x/y/z, facing and health percent");
+    Check(Count(json, "\"id\":\"") == kMaxPosOwned, "owned positions are capped at 24");
+    PosRef empty;
+    empty.commander = "Auralyn";
+    Check(Has(BuildPosPayload(12, 1, 2, 3, 4, empty), "\"owned\":[]"), "an empty owned position list is sent");
 }
 
 void TestRunInfo()
@@ -855,6 +1016,7 @@ void TestPathData()
         st.kind = i == 0 ? "move" : i == 1 ? "pull" : "boss";
         st.x = -6000.25f + i;
         st.y = -2900.5f;
+        st.z = -12.5f + i;
         st.radius = i == 0 ? 0.0f : 15.0f;
         st.entry = i == 2 ? 4854 : 0;
         st.name = i == 2 ? "Grimlok \"the\" Stonebreaker" : "";
@@ -878,8 +1040,8 @@ void TestPathData()
 
     Check(Has(json, "\"cast\":\"Flash Heal\",\"ctgt\":\"17379391094613082370\""), "a cast names its unit target");
     Check(Count(json, "\"ctgt\":") == 1, "no cast, no cast target");
-    Check(Has(json, "\"plan_steps\":[{\"i\":40,\"k\":\"move\",\"x\":-6000.2,\"y\":-2900.5}"), "the first step has no radius or entry");
-    Check(Has(json, "{\"i\":41,\"k\":\"pull\",\"x\":-5999.2,\"y\":-2900.5,\"r\":15.0,\"sk\":true}"), "a pull with its radius, marked skipped");
+    Check(Has(json, "\"plan_steps\":[{\"i\":40,\"k\":\"move\",\"x\":-6000.2,\"y\":-2900.5,\"z\":-12.5}"), "the first step has no radius or entry");
+    Check(Has(json, "{\"i\":41,\"k\":\"pull\",\"x\":-5999.2,\"y\":-2900.5,\"z\":-11.5,\"r\":15.0,\"sk\":true}"), "a pull with its radius, marked skipped");
     Check(Has(json, "\"e\":4854,\"n\":\"Grimlok \\\"the\\\" Stonebreak") && !Has(json, "Stonebreaker"), "a boss with its entry, an escaped name clipped");
     Check(Has(json, "\"objects\":[{\"id\":\"17370383762768003081\",\"entry\":2087"), "objects carry their guid as a decimal string");
     Check(Has(json, "\"type\":\"c\",\"state\":\"u\"}") && Has(json, "\"type\":\"o\",\"state\":\"r\"}"), "type and state letters, unknown ones cleaned");
@@ -1821,12 +1983,16 @@ int main()
     TestMapDataCapsAndSize();
     TestUnitInfo();
     TestBossOverlay();
+    TestMobHealthPayload();
+    TestBotCastTimingPayload();
     TestAuraSelection();
     TestBossStatePayload();
     TestBotDebuffPayload();
     TestAuraNameEscaping();
+    TestOwned();
     TestPosPayload();
     TestPosCapsAndSize();
+    TestPosOwned();
     TestRunInfo();
     TestPathData();
     TestBosses();

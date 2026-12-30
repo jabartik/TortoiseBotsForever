@@ -1,8 +1,13 @@
 
+#include "playerbot/GroupMembers.h"
 #include "playerbot/playerbot.h"
 #include "CollisionValue.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/FormationStationPolicy.h"
+#include "playerbot/strategy/actions/MovementActions.h"
+#include "playerbot/strategy/values/Formations.h"
+#include "playerbot/strategy/values/LastMovementValue.h"
 
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
@@ -17,6 +22,19 @@ bool CollisionValue::Calculate()
     if (!target)
         return false;
 
+    bool stationHoldsSlot = false;
+    if (Formation* formation = AI_VALUE(Formation*, "formation"))
+    {
+        FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
+        stationHoldsSlot = FormationStationHoldsSlot(station, formation->GetSerial(),
+            bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY());
+    }
+    Unit* followTarget = stationHoldsSlot ? AI_VALUE(Unit*, "follow target") : nullptr;
+    Group* group = bot->GetGroup();
+    auto const& stand = AI_VALUE(LastMovement&, "last movement").formationStand;
+    Player* const leader = stand.stands ? DungeonFollowGuardLeader(ai, bot) : nullptr;
+    bool const standing = leader && stand.stands && bot->GetExactDist(leader) <= 10.0f;
+
     std::list<Unit*> targets;
     float range = sPlayerbotAIConfig.contactDistance;
     MaNGOS::AnyUnitInObjectRangeCheck u_check(bot, range);
@@ -24,14 +42,27 @@ bool CollisionValue::Calculate()
 
     for (std::list<Unit*>::iterator i = targets.begin(); i != targets.end(); ++i)
     {
-        Unit* target = *i;
-        if (bot == target) continue;
+        Unit* other = *i;
+        if (bot == other) continue;
 
-        if (!bot->CanSeeOrDetect(target))
+        if (!bot->CanSeeOrDetect(other))
             continue;
 
-        float dist = sServerFacade.GetDistance2d(bot, target->GetPositionX(), target->GetPositionY());
-        if (sServerFacade.IsDistanceLessThan(dist, target->GetBoundingRadius())) return true;
+        // A pet or guardian of the bot or of a party member counts as the party (#1286:
+        // a hunter's own pet stood inside her settled slot and looped collision/station).
+        ObjectGuid const ownerGuid = other->GetCharmerOrOwnerGUID();
+        bool const partyPet = !ownerGuid.IsEmpty() &&
+            (ownerGuid == bot->GetGUID() || (group && group->IsMember(ownerGuid)));
+        bool const partyOrLeader = partyPet || (group && group->IsMember(other->GetGUID())) ||
+            (followTarget && followTarget->GetGUID() == other->GetGUID());
+        bool const stackedBots = standing && partyOrLeader && other->IsPlayer() && !ai->IsRealPlayer(other);
+        if (stackedBots ? !(other->GetGUID() < bot->GetGUID() &&
+                FormationStationSameFloor(bot->GetPositionZ(), other->GetPositionZ())) :
+            !CollisionUnstackAllowed(stationHoldsSlot, partyOrLeader))
+            continue;
+
+        float dist = sServerFacade.GetDistance2d(bot, other->GetPositionX(), other->GetPositionY());
+        if (sServerFacade.IsDistanceLessThan(dist, other->GetBoundingRadius())) return true;
     }
 
     return false;

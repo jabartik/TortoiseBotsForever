@@ -181,6 +181,7 @@ void SwimWalk(ai::DungeonPlan const& plan)
     f.walkSwimX = 10.0f;
     f.walkSwimY = 0.0f;
     f.walkSwimZ = -57.2f;
+    f.walkSwimPointZ = -65.0f; // the read names the walk point it was made for
     std::string order;
     Check(WalkTo(r, f, 10.0f, 0.0f, -65.0f, false, 1000, order), "a swim walk arrives over a pool-floor point");
     Check(r.anchorZ == f.walkSwimZ, "the anchor is the surface the bot floats at, not the pool floor");

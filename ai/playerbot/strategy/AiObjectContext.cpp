@@ -3,6 +3,8 @@
 #include "Action.h"
 #include "AiObjectContext.h"
 #include "NamedObjectContext.h"
+#include "Trigger.h"
+#include "runtime/policy/OrderGuardPolicy.h"
 
 
 using namespace ai;
@@ -116,20 +118,42 @@ std::list<std::string> AiObjectContext::Save()
     return result;
 }
 
-void AiObjectContext::Load(std::list<std::string> data)
+void AiObjectContext::ResetExternalTriggers()
 {
+    triggerContexts.ResetIf([](Trigger const& trigger) { return trigger.CanHoldExternalEvent(); });
+}
+
+bool AiObjectContext::Load(std::list<std::string> data)
+{
+    bool positionsRead = true;
     for (std::list<std::string>::iterator i = data.begin(); i != data.end(); ++i)
     {
         std::string row = *i;
         std::vector<std::string> parts = split(row, '>');
+        // A place's name may hold a '>': the positions row is split at its first one only.
+        std::string const positionKey = "position>";
+        if (parts.size() > 2 && row.compare(0, positionKey.size(), positionKey) == 0)
+            parts = { "position", row.substr(positionKey.size()) };
         if (parts.empty() || parts.size() > 2) continue;
 
         std::string name = parts[0];
         std::string text = (parts.size() == 2) ? parts[1] : "";
 
-        UntypedValue* value = GetUntypedValue(name);
-        if (!value) continue;
-
-        value->Load(text);
+        // A row that cannot be read is skipped and logged; the other rows are read as usual.
+        TortoiseBots::orderguard::Run([&]
+        {
+            if (UntypedValue* value = GetUntypedValue(name))
+            {
+                if (!value->Load(text) && name == "position")
+                    positionsRead = false;
+            }
+        }, [&](char const*)
+        {
+            if (name == "position")
+                positionsRead = false;
+            sLog.outError("TortoiseBots: a stored value of character %llu cannot be read and is skipped: %s",
+                static_cast<unsigned long long>(ai->GetBot()->GetGUID().GetCounter()), name.c_str());
+        });
     }
+    return positionsRead;
 }

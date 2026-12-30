@@ -26,7 +26,10 @@ class AttackRelease(unittest.TestCase):
         movement = (ROOT / 'ai/playerbot/strategy/actions/MovementActions.cpp').read_text()
         pure = (ROOT / 'forever/src/host/TbOrderQueuePure.h').read_text()
         dispatch = block(orders, 'if (o.verb == "attack" || o.verb == "assist")')
-        ownership = orders[orders.index('bool const holdOrder ='):orders.index('    if (o.verb == "follow")', orders.index('bool const holdOrder ='))]
+        attack_target = ('bool RunAttackTarget(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid unit, bool fromRun, bool autonomous = false) '
+                         + block(orders, 'bool RunAttackTarget('))
+        # The Run wrapper clears an ordinary order's hold before the verb runs (RunVerb).
+        ownership = orders[orders.index('bool const holdOrder ='):orders.index('std::string const result = RunOrderDispatch(', orders.index('bool const holdOrder ='))]
         release = block(player, 'void PlayerbotAI::EndStayForOrder()')
         active = block(player, 'bool PlayerbotAI::HasActiveMovementStrategy()')
         park = 'if (RunLeads().count(bot->GetGUID())) ' + block(orders, 'if (RunLeads().count(guid))')
@@ -38,7 +41,10 @@ class AttackRelease(unittest.TestCase):
 #include <map>
 #include <sstream>
 #include <iostream>
+#include "MOVEMENT_ORDER_HEADER"
+using TortoiseBots::MovementOrder;
 using ObjectGuid = int;
+using uint32 = unsigned;
 namespace BotState { enum State { BOT_STATE_COMBAT, BOT_STATE_NON_COMBAT, BOT_STATE_REACTION }; }
 using namespace BotState;
 struct Unit { bool IsAlive() { return true; } int GetGUID() { return 2; } };
@@ -53,10 +59,12 @@ struct Player {
 };
 Player* assistPlayer=nullptr;
 namespace ObjectAccessor { Player* FindPlayer(int){return assistPlayer;} Unit* GetUnit(Player&,int){return nullptr;} }
+int ignoreNotes=0;
 struct PlayerbotAI {
- std::set<std::string> modes[3]; bool runHold=false, dropped=false; int selected=0;
+ std::set<std::string> modes[3]; bool runHold=false, dropped=false; int selected=0; int strategyEdits=0;
  bool HasStrategy(std::string const& s, int state){return modes[state].count(s);}
  void ChangeStrategy(std::string const& names, int state) {
+  ++strategyEdits;
   std::istringstream input(names); std::string word;
   while(std::getline(input,word,',')) {if(word[0]=='+') modes[state].insert(word.substr(1)); else modes[state].erase(word.substr(1));}
   // Production ChangeStrategy revokes movement ownership on movement changes.
@@ -67,6 +75,8 @@ struct PlayerbotAI {
   runHold=false;
  }
  void SetRunHoldActive(bool v){runHold=v;}
+ bool RunHoldActive(){return runHold;}
+ uint32 MovementEpoch(){return strategyEdits;}
  bool HasActiveMovementStrategy();
  std::string GetDefaultMovementStrategy(){return "follow";}
  int GetState(){return BOT_STATE_COMBAT;}
@@ -74,21 +84,29 @@ struct PlayerbotAI {
  void EndStayForOrder();
 };
 namespace ai { constexpr char const* kMovementModeStrategies[]={"stay","follow","guard","free","passive","wander"}; struct PullStrategy { static PullStrategy* Get(PlayerbotAI*){return nullptr;} bool HasPullStarted(){return false;} bool IsCommandActive(){return false;} }; }
-namespace TortoiseBots { namespace i13 { void NoteExplicitTarget(Player*,int){} } }
+namespace TortoiseBots { namespace i13 { void NoteExplicitTarget(Player*,int){++ignoreNotes;} } }
+namespace bossplan { template<class G,class U> void NoteMark(G*,U const&,bool){} template<class A,class U> bool OverridesRunOrder(A*,Player*,U const&){return false;} }
 std::set<int> leads{1};
 auto& RunLeads(){return leads;}
 std::map<int,int> holds;
 auto& RunHolds(){return holds;}
 void WriteStay(PlayerbotAI*,float,float,float,int){}
+void SyncRunReturnToStay(Player*){}
 void RememberLeadStand(Player*){holds[1]=1;}
-bool AttackThroughMark(Player*,PlayerbotAI* ai,Player*,int unit,char const*) {ai->selected=unit; return true;}
-struct Order {std::string verb="attack"; bool fromRun=true; int unit=2,who=0;};
+void MarkRunAttackTarget(PlayerbotAI*,bool,int){}
+bool AttackThroughMark(Player*,PlayerbotAI* ai,Player*,int unit,char const*, bool runIssued) {ai->selected=unit; return true;}
+ATTACK_TARGET
+struct Order {std::string verb="attack"; bool fromRun=true; int unit=2,who=0; bool placed=false,disengage=false,placeMaintenance=false;};
+namespace ai { inline bool FollowDrinkHoldOrderClears(bool, std::string const& verb) { return verb=="rest"; } }   // the real rule: tools/test_follow_drink_hold_policy.cpp
+// The player's kept movement order: none here, the order under test is the stay the doubles set.
+struct BotMgr { static BotMgr& Instance(){static BotMgr m; return m;} MovementOrder MovementOrderOf(int){return {};} void NotePlayerOrder(Player*,std::string const&){} };
 bool ShouldHoldLead(bool following,bool inCombat,bool pullActive) SHOULD_HOLD
 void Park(Player* bot, PlayerbotAI* ai) { PARK }
 bool PlayerbotAI::HasActiveMovementStrategy() ACTIVE
 void PlayerbotAI::EndStayForOrder() RELEASE
 bool CanReach(PlayerbotAI* ai) USEFUL
 std::string Dispatch(Player* bot,PlayerbotAI* ai,Player* owner,Order const& o) {
+ bool const sightOwned = false; // the doubles carry no sight hold
  OWNERSHIP
  DISPATCH
 }
@@ -136,11 +154,30 @@ int main(){
  // Rejected no-party command does not clear a player's stay.
  tank.group=false; brain.SetMovementStrategy("stay");
  CHECK(Dispatch(&tank,&brain,&tank,order)=="fail:no-party"); CHECK(!CanReach(&brain));
+ // Autonomous out-of-fight lead defence (the lift's own engagement) must not drop a same-tick player stay/flee order
+ // or remove the commander's ignore entry, and must not rewrite the bot's movement modes (its saved epoch).
+ Player lead; PlayerbotAI leadBrain; leadBrain.SetMovementStrategy("stay");
+ int editsBefore = leadBrain.strategyEdits;
+ int ignoreBefore = ignoreNotes;
+ CHECK(RunAttackTarget(&lead,&leadBrain,&lead,2,true,true));
+ CHECK(leadBrain.selected==2);
+ CHECK(leadBrain.HasStrategy("stay",BOT_STATE_NON_COMBAT));
+ CHECK(!leadBrain.dropped);
+ CHECK(leadBrain.strategyEdits==editsBefore);
+ CHECK(ignoreNotes==ignoreBefore);
+ // An explicit order still takes the mob off the ignore list, drops stale movement orders and ends a stay.
+ PlayerbotAI explicitBrain;
+ int explicitIgnoreBefore = ignoreNotes;
+ CHECK(RunAttackTarget(&lead,&explicitBrain,&lead,2,true,false));
+ CHECK(ignoreNotes==explicitIgnoreBefore+1);
+ CHECK(explicitBrain.dropped);
+ CHECK(!explicitBrain.HasStrategy("stay",BOT_STATE_NON_COMBAT));
  std::cout<<"between-Keeper host regression: "<<failures<<" failures\n";
  return failures ? 1 : 0;
 }
 '''
-        for key, value in [('SHOULD_HOLD',should_hold),('PARK',park),('ACTIVE',active),('RELEASE',release),('USEFUL',useful),('OWNERSHIP',ownership),('DISPATCH',dispatch)]:
+        code = code.replace('MOVEMENT_ORDER_HEADER', str(ROOT / 'forever/src/host/MovementOrderPure.h'))
+        for key, value in [('SHOULD_HOLD',should_hold),('PARK',park),('ACTIVE',active),('RELEASE',release),('USEFUL',useful),('OWNERSHIP',ownership),('DISPATCH',dispatch),('ATTACK_TARGET',attack_target)]:
             code = code.replace(key, value)
         with tempfile.TemporaryDirectory(prefix='tb-attack-release-') as tmp:
             src = Path(tmp)/'test.cpp'; src.write_text(code)

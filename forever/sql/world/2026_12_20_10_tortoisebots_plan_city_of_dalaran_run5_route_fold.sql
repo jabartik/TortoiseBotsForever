@@ -1,0 +1,136 @@
+-- City of Dalaran legs 1 and 2 (TBF #1265, run dal-full5-1220-0234): the four live fixes of run 5 as one migration.
+-- The run ended at step 167 of 167 with every boss dead and no wipe, after four route fixes (the run's step numbers):
+--   step 21 (leg 1): the straight hop from the stand 238.5 299.0 to the ramp 250.0 278.0 wades the sewer pit (21.6 yd deep at
+--     242.7 293.9). One dry point 258.1 291.7 58.4, east of the pit, goes in front of the ramp (leg 1 seq 6).
+--   step 36 (leg 2 seq 0): the first climb hop from the circle crossed the sewer channel (14.9 yd at 229.6 174.3). The Lyn
+--     stand 226.93 175.73 59.3 and the dry bank 228.3 177.6 59.8 come first (leg 2 seq 0-1).
+--   step 41 (leg 2 seq 9): the mirror of the step 21 hop, from the ramp top 252.0 280.0 to 238.5 299.0. The dry points
+--     254.0 284.8 58.2 and 258.1 291.7 58.4 go between them (leg 2 seq 7-8).
+--   steps 47 and 48 (leg 2 seq 11-13): the hop 236.0 323.0 -> 214.0 325.0 wades the pit at x 216-219 (6.6 yd). The island
+--     point 227.0 312.4 58.6 is kept, then ONE move_direct up the ramp to 214.8 333.0 60.0 (dry, no swim), then the west lane
+--     205.7 321.0 59.0 and the old 214.733 347.467 65.190. The waypoint 215.0 312.2 and the row 214.0 325.0 both became that
+--     move_direct in the live edit; the run's UPDATE changed one row (the 214.0 325.0 row had already moved to 205.7 321.0),
+--     so one move_direct is kept and 215.0 312.2 is gone.
+-- 160 -> 167 steps: +1 (leg 1), +6 (leg 2). No pull, boss or unit row is added, removed or moved; unit rows follow their pull row.
+-- Replay form (generated from the post-fix rows, never hand-renumbered): legs 1 and 2 unit rows, then step rows, are deleted
+-- and inserted again in one transaction. Never edit once applied.
+-- city_of_dalaran: map 2959, 8 legs, 167 steps, 33 pull groups, 132 unit rows
+START TRANSACTION;
+DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'city_of_dalaran' AND `leg` = 1;
+DELETE FROM `ai_dungeon_step` WHERE `plan` = 'city_of_dalaran' AND `leg` = 1;
+DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'city_of_dalaran' AND `leg` = 2;
+DELETE FROM `ai_dungeon_step` WHERE `plan` = 'city_of_dalaran' AND `leg` = 2;
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `flags`, `timeout_s`, `entries`, `comment`) VALUES
+('city_of_dalaran', 1, 0, 'move', 0, 233.000, 316.000, 58.800, 0.000, 0, 0, 0, 0, '', 'Summoning Circle'),
+('city_of_dalaran', 1, 1, 'pull', 0, 215.610, 299.093, 57.997, 6.000, 0, 0, 0, 0, '255066', 'Fallen Mage'),
+('city_of_dalaran', 1, 2, 'move', 0, 236.000, 323.000, 58.800, 0.000, 0, 0, 0, 0, '', 'Summoning Circle'),
+('city_of_dalaran', 1, 3, 'pull', 0, 253.089, 308.509, 58.673, 6.000, 0, 0, 0, 0, '269134', 'Kirin Tor Necromancer'),
+('city_of_dalaran', 1, 4, 'pull', 0, 245.000, 293.000, 58.000, 9.440, 0, 0, 0, 0, '255066', 'Fallen Mage patrol'),
+('city_of_dalaran', 1, 5, 'move', 0, 238.500, 299.000, 58.800, 0.000, 0, 0, 0, 0, '', 'Summoning Circle'),
+('city_of_dalaran', 1, 6, 'move', 0, 258.100, 291.700, 58.400, 0.000, 0, 0, 0, 0, '', 'via: east of the sewer pit (fix1)'),
+('city_of_dalaran', 1, 7, 'move', 0, 250.000, 278.000, 62.700, 0.000, 0, 0, 0, 0, '', 'Summoning Circle'),
+('city_of_dalaran', 1, 8, 'pull', 0, 229.000, 267.000, 69.000, 8.750, 0, 0, 0, 0, '255071,255072,269134', 'Sewer Fiend, Dark Caster and patrolling necromancer'),
+('city_of_dalaran', 1, 9, 'pull', 0, 254.690, 245.115, 64.783, 16.947, 0, 0, 0, 0, '255066,255068,255069,255070', 'Fallen Mage, Skeletal Warder, Mindless Horror, Fallen Warrior'),
+('city_of_dalaran', 1, 10, 'move', 0, 245.444, 258.078, 66.890, 0.000, 0, 0, 0, 0, '', 'Summoning Circle'),
+('city_of_dalaran', 1, 11, 'move', 0, 240.333, 237.000, 65.824, 0.000, 0, 0, 0, 0, '', 'Summoning Circle'),
+('city_of_dalaran', 1, 12, 'move', 0, 236.333, 217.733, 63.957, 0.000, 0, 0, 0, 0, '', 'Summoning Circle'),
+('city_of_dalaran', 1, 13, 'move', 0, 230.267, 198.200, 62.757, 0.000, 0, 0, 0, 0, '', 'Summoning Circle'),
+('city_of_dalaran', 1, 14, 'move', 0, 228.430, 190.748, 61.557, 0.000, 0, 0, 0, 0, '', 'Summoning Circle'),
+('city_of_dalaran', 1, 15, 'pull', 0, 222.000, 170.000, 59.000, 18.480, 0, 0, 0, 0, '255066,255068,255072,269134', 'Clear both sides of the Summoning Circle'),
+('city_of_dalaran', 1, 16, 'move', 0, 226.289, 183.378, 60.250, 0.000, 0, 0, 0, 0, '', 'Summoning Circle'),
+('city_of_dalaran', 1, 17, 'wait_clear', 0, 223.378, 173.780, 58.900, 15.000, 0, 0, 0, 45, '', 'Clear the circle before burning the Tome'),
+('city_of_dalaran', 1, 18, 'rest', 0, 226.289, 183.378, 60.250, 0.000, 0, 0, 0, 0, '', 'Recover before the ritual'),
+('city_of_dalaran', 1, 19, 'use_item_at', 275989, 223.378, 173.780, 58.900, 10.000, 0, 0, 2048, 0, '247032', 'Burn the Tome and wait for Lyn'),
+('city_of_dalaran', 1, 20, 'boss', 247032, 226.930, 175.730, 59.290, 40.000, 0, 0, 262144, 120, '', 'Lyn the Ignored'),
+('city_of_dalaran', 2, 0, 'move', 0, 226.930, 175.730, 59.300, 0.000, 0, 0, 0, 0, '', 'via: Lyn stand, dry (fix2)'),
+('city_of_dalaran', 2, 1, 'move', 0, 228.300, 177.600, 59.800, 0.000, 0, 0, 0, 0, '', 'via: dry bank north of the circle (fix2)'),
+('city_of_dalaran', 2, 2, 'move', 0, 231.689, 204.644, 63.201, 0.000, 0, 0, 0, 0, '', 'Climb to the city door'),
+('city_of_dalaran', 2, 3, 'move', 0, 236.960, 224.835, 64.575, 0.000, 0, 0, 0, 0, '', 'Climb to the city door'),
+('city_of_dalaran', 2, 4, 'move', 0, 242.211, 244.244, 66.079, 0.000, 0, 0, 0, 0, '', 'Climb to the city door'),
+('city_of_dalaran', 2, 5, 'move', 0, 248.044, 263.844, 65.990, 0.000, 0, 0, 0, 0, '', 'Climb to the city door'),
+('city_of_dalaran', 2, 6, 'move', 0, 252.000, 280.000, 61.500, 0.000, 0, 0, 0, 0, '', 'Climb to the city door'),
+('city_of_dalaran', 2, 7, 'move', 0, 254.000, 284.800, 58.200, 0.000, 0, 0, 0, 0, '', 'via: ramp foot east of the sewer pit (fix2)'),
+('city_of_dalaran', 2, 8, 'move', 0, 258.100, 291.700, 58.400, 0.000, 0, 0, 0, 0, '', 'via: east of the sewer pit (fix2)'),
+('city_of_dalaran', 2, 9, 'move', 0, 238.500, 299.000, 58.800, 0.000, 0, 0, 0, 0, '', 'Climb to the city door'),
+('city_of_dalaran', 2, 10, 'move', 0, 236.000, 323.000, 58.800, 0.000, 0, 0, 0, 0, '', 'Climb to the city door'),
+('city_of_dalaran', 2, 11, 'move', 0, 227.000, 312.400, 58.600, 0.000, 0, 0, 0, 0, '', 'via: north lane between the boss stand and 215 312, dry (fix3)'),
+('city_of_dalaran', 2, 12, 'move_direct', 0, 214.800, 333.000, 60.000, 0.000, 0, 0, 0, 0, '', 'via: ramp up from the island, dry, no swim (fix4)'),
+('city_of_dalaran', 2, 13, 'move', 0, 205.700, 321.000, 59.000, 0.000, 0, 0, 0, 0, '', 'via: west of the sewer pit, on the walked lane to the pull at 205 319 (fix3)'),
+('city_of_dalaran', 2, 14, 'move', 0, 214.733, 347.467, 65.190, 0.000, 0, 0, 0, 0, '', 'Climb to the city door'),
+('city_of_dalaran', 2, 15, 'move', 0, 230.844, 359.289, 67.401, 0.000, 0, 0, 0, 0, '', 'Climb to the city door'),
+('city_of_dalaran', 2, 16, 'move', 0, 250.444, 355.022, 67.801, 0.000, 0, 0, 0, 0, '', 'Climb to the city door'),
+('city_of_dalaran', 2, 17, 'move', 0, 267.267, 344.422, 67.757, 0.000, 0, 0, 0, 0, '', 'Climb to the city door'),
+('city_of_dalaran', 2, 18, 'move', 0, 286.827, 338.720, 67.810, 0.000, 0, 0, 0, 0, '', 'Climb to the city door'),
+('city_of_dalaran', 2, 19, 'move', 0, 307.267, 336.800, 67.824, 0.000, 0, 0, 0, 0, '', 'Stand below the hill patrol'),
+('city_of_dalaran', 2, 20, 'pull', 0, 330.000, 337.000, 73.000, 18.000, 0, 0, 8192, 0, '255069,269134', 'Wait for the Fallen Warriors and necromancers below the city gate'),
+('city_of_dalaran', 2, 21, 'move', 0, 328.104, 336.926, 72.935, 0.000, 0, 0, 0, 0, '', 'Climb to the city door'),
+('city_of_dalaran', 2, 22, 'move', 0, 349.874, 336.955, 73.127, 0.000, 0, 0, 0, 0, '', 'Climb to the city door'),
+('city_of_dalaran', 2, 23, 'move', 0, 368.855, 347.111, 74.635, 0.000, 0, 0, 0, 0, '', 'Climb to the city door'),
+('city_of_dalaran', 2, 24, 'move', 0, 372.655, 350.400, 76.057, 0.000, 0, 0, 0, 0, '', 'Climb to the city door'),
+('city_of_dalaran', 2, 25, 'pull', 0, 382.858, 364.393, 81.671, 10.393, 0, 0, 0, 0, '255069,269134', 'Kirin Tor Necromancer, Fallen Warrior'),
+('city_of_dalaran', 2, 26, 'move', 0, 367.000, 356.000, 88.300, 0.000, 0, 0, 0, 0, '', 'Climb to the city door'),
+('city_of_dalaran', 2, 27, 'wait_object', 665036, 357.814, 349.755, 89.163, 0.000, 0, 1, 0, 30, '', 'Atrexis opens the city door'),
+('city_of_dalaran', 2, 28, 'pull', 0, 345.808, 340.020, 90.105, 18.000, 0, 0, 0, 0, '246683,247003', 'Mana Phantom, Seeking Remnant and crossing patrols'),
+('city_of_dalaran', 2, 29, 'move', 0, 348.422, 349.681, 89.401, 0.000, 0, 0, 0, 0, '', 'Unstable Sentinel approach'),
+('city_of_dalaran', 2, 30, 'move', 0, 332.267, 347.067, 89.624, 0.000, 0, 0, 0, 0, '', 'Unstable Sentinel approach'),
+('city_of_dalaran', 2, 31, 'pull', 0, 313.090, 328.372, 90.038, 18.192, 0, 0, 0, 0, '246600,246664,246890,247003', 'Fragmented Sentry, Arcane Manaling, Mana Echo, Seeking Remnant'),
+('city_of_dalaran', 2, 32, 'move', 0, 333.378, 333.067, 89.846, 0.000, 0, 0, 0, 0, '', 'Unstable Sentinel approach'),
+('city_of_dalaran', 2, 33, 'pull', 0, 349.000, 305.000, 91.000, 16.220, 0, 0, 0, 0, '246664,254856', 'Angry Tomes and crossing sentries'),
+('city_of_dalaran', 2, 34, 'move', 0, 323.547, 314.107, 90.590, 0.000, 0, 0, 0, 0, '', 'Unstable Sentinel approach'),
+('city_of_dalaran', 2, 35, 'move', 0, 338.533, 300.867, 89.257, 0.000, 0, 0, 0, 0, '', 'Unstable Sentinel approach'),
+('city_of_dalaran', 2, 36, 'move', 0, 350.667, 290.867, 88.779, 0.000, 0, 0, 0, 0, '', 'Unstable Sentinel approach'),
+('city_of_dalaran', 2, 37, 'pull', 0, 373.101, 284.634, 91.966, 6.540, 0, 0, 0, 0, '254856', 'Angry Tome'),
+('city_of_dalaran', 2, 38, 'move', 0, 359.467, 281.955, 87.979, 0.000, 0, 0, 0, 0, '', 'Unstable Sentinel approach'),
+('city_of_dalaran', 2, 39, 'rest', 0, 359.467, 281.955, 87.979, 0.000, 0, 0, 0, 0, '', 'Recover before Unstable Sentinel'),
+('city_of_dalaran', 2, 40, 'boss', 246017, 362.928, 263.183, 88.330, 40.000, 0, 0, 262144, 120, '', 'Unstable Sentinel');
+INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`) VALUES
+('city_of_dalaran', 1, 1, 0, 255066, 215.610, 299.093, 57.997, 'pack', ''),
+('city_of_dalaran', 1, 3, 0, 269134, 253.089, 308.509, 58.673, 'pack', ''),
+('city_of_dalaran', 1, 4, 0, 255066, 244.769, 292.703, 58.004, 'patrol', ''),
+('city_of_dalaran', 1, 8, 0, 255071, 232.382, 268.679, 68.702, 'pack', ''),
+('city_of_dalaran', 1, 8, 1, 255072, 227.907, 265.887, 69.737, 'pack', ''),
+('city_of_dalaran', 1, 8, 2, 269134, 196.076, 311.421, 58.591, 'patrol', ''),
+('city_of_dalaran', 1, 9, 0, 255066, 247.422, 251.913, 65.612, 'pack', ''),
+('city_of_dalaran', 1, 9, 1, 255070, 245.345, 246.034, 65.166, 'pack', ''),
+('city_of_dalaran', 1, 9, 2, 255068, 258.584, 239.736, 64.197, 'pack', ''),
+('city_of_dalaran', 1, 9, 3, 255069, 267.408, 242.776, 64.157, 'pack', ''),
+('city_of_dalaran', 1, 15, 0, 255072, 231.771, 168.629, 58.591, 'pack', ''),
+('city_of_dalaran', 1, 15, 1, 269134, 207.927, 176.436, 58.591, 'pack', ''),
+('city_of_dalaran', 1, 15, 2, 269134, 235.947, 165.999, 58.591, 'pack', ''),
+('city_of_dalaran', 1, 15, 3, 255066, 219.667, 166.934, 58.661, 'pack', ''),
+('city_of_dalaran', 1, 15, 4, 269134, 221.762, 160.018, 58.746, 'pack', ''),
+('city_of_dalaran', 1, 15, 5, 255068, 212.471, 174.393, 58.530, 'pack', ''),
+('city_of_dalaran', 1, 20, 0, 247032, 226.930, 175.730, 59.290, 'boss', ''),
+('city_of_dalaran', 2, 20, 0, 255069, 357.179, 343.025, 73.578, 'patrol', ''),
+('city_of_dalaran', 2, 20, 1, 255069, 359.148, 337.779, 73.626, 'patrol', ''),
+('city_of_dalaran', 2, 20, 2, 269134, 355.701, 339.258, 73.375, 'patrol', ''),
+('city_of_dalaran', 2, 20, 3, 269134, 366.519, 346.505, 74.268, 'patrol', ''),
+('city_of_dalaran', 2, 25, 0, 269134, 385.453, 358.558, 81.388, 'pack', ''),
+('city_of_dalaran', 2, 25, 1, 269134, 385.686, 368.235, 82.151, 'pack', ''),
+('city_of_dalaran', 2, 25, 2, 255069, 377.434, 366.387, 81.475, 'pack', ''),
+('city_of_dalaran', 2, 28, 0, 246683, 346.032, 347.831, 89.200, 'patrol', ''),
+('city_of_dalaran', 2, 28, 1, 247003, 345.583, 332.209, 91.009, 'pack', ''),
+('city_of_dalaran', 2, 28, 2, 246683, 333.060, 334.918, 89.908, 'patrol', ''),
+('city_of_dalaran', 2, 31, 0, 246664, 310.319, 342.288, 89.757, 'patrol', ''),
+('city_of_dalaran', 2, 31, 1, 246890, 312.403, 332.725, 90.014, 'patrol', ''),
+('city_of_dalaran', 2, 31, 2, 246890, 312.182, 329.528, 90.120, 'patrol', ''),
+('city_of_dalaran', 2, 31, 3, 246890, 308.122, 329.052, 90.213, 'patrol', ''),
+('city_of_dalaran', 2, 31, 4, 246890, 316.098, 328.442, 90.066, 'patrol', ''),
+('city_of_dalaran', 2, 31, 5, 246600, 318.642, 327.670, 90.033, 'pack', ''),
+('city_of_dalaran', 2, 31, 6, 246890, 311.813, 324.722, 90.264, 'patrol', ''),
+('city_of_dalaran', 2, 31, 7, 246890, 306.573, 325.057, 90.413, 'pack', ''),
+('city_of_dalaran', 2, 31, 8, 246890, 316.982, 325.046, 89.910, 'patrol', ''),
+('city_of_dalaran', 2, 31, 9, 247003, 317.767, 319.186, 89.593, 'pack', ''),
+('city_of_dalaran', 2, 33, 0, 254856, 337.782, 310.791, 92.822, 'pack', ''),
+('city_of_dalaran', 2, 33, 1, 254856, 360.255, 300.492, 91.388, 'pack', ''),
+('city_of_dalaran', 2, 33, 2, 254856, 341.365, 309.373, 92.822, 'pack', ''),
+('city_of_dalaran', 2, 33, 3, 254856, 360.973, 299.399, 91.388, 'pack', ''),
+('city_of_dalaran', 2, 33, 4, 254856, 343.520, 311.983, 92.822, 'pack', ''),
+('city_of_dalaran', 2, 33, 5, 254856, 356.519, 302.820, 92.116, 'pack', ''),
+('city_of_dalaran', 2, 33, 6, 246664, 359.176, 275.674, 87.687, 'patrol', ''),
+('city_of_dalaran', 2, 33, 7, 246664, 321.964, 249.295, 91.097, 'patrol', ''),
+('city_of_dalaran', 2, 37, 0, 254856, 372.210, 286.896, 91.228, 'pack', ''),
+('city_of_dalaran', 2, 37, 1, 254856, 374.509, 284.819, 92.367, 'pack', ''),
+('city_of_dalaran', 2, 37, 2, 254856, 372.585, 282.188, 92.302, 'pack', ''),
+('city_of_dalaran', 2, 40, 0, 246017, 362.928, 263.183, 88.330, 'boss', '');
+COMMIT;

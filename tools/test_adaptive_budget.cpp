@@ -245,8 +245,67 @@ static void TestPoolSpikeOnBusyCoreStillShrinks()
     CHECK(budget.PoolUs() == 10000);
 }
 
+// Strong machine: the tick has room (60 ms against a 100 ms target) and the
+// pass keeps getting cut. The budget grows past the 22+15 ms ceilings up to
+// the cap, and only while the pass is cut.
+static void TestGrowsPastCeilingsOnlyWhenCutWithHeadroom()
+{
+    AdaptiveBudget budget(100, 22000, 15000, 60000);
+    for (int i = 0; i < 200; ++i)
+        budget.Update(60, 37, false);
+    CHECK(budget.ExtraUs() == 0);                       // served everyone: no need for more
+    CHECK(budget.PoolUs() + budget.CombatUs() == 37000);
+    for (int i = 0; i < 10; ++i)
+        budget.Update(60, 37, true);
+    CHECK(budget.ExtraUs() == 10000);                   // 1 ms a tick
+    for (int i = 0; i < 100; ++i)
+        budget.Update(60, 37, true);
+    CHECK(budget.PoolUs() + budget.CombatUs() == 60000); // capped
+    CHECK(budget.CombatUs() == 15000);                   // the extra rides the pool share
+    // The default (no cap) never leaves the ceilings, as before.
+    AdaptiveBudget plain(100, 22000, 15000);
+    for (int i = 0; i < 100; ++i)
+        plain.Update(60, 37, true);
+    CHECK(plain.PoolUs() + plain.CombatUs() == 37000);
+}
+
+// No headroom: a tick near the target (95 ms of 100) never grows past the
+// ceilings, however often the pass is cut. A weak machine stays as it was.
+static void TestNoGrowthWithoutHeadroom()
+{
+    AdaptiveBudget budget(100, 22000, 15000, 60000);
+    for (int i = 0; i < 200; ++i)
+        budget.Update(95, 40, true);
+    CHECK(budget.ExtraUs() == 0);
+    CHECK(budget.PoolUs() == 22000 && budget.CombatUs() == 15000);
+}
+
+// Over the target with an extra share: the extra is given back first, then
+// the ceilings shrink as before.
+static void TestExtraRetreatsFirst()
+{
+    AdaptiveBudget budget(100, 22000, 15000, 60000);
+    for (int i = 0; i < 100; ++i)
+        budget.Update(60, 37, true);
+    CHECK(budget.ExtraUs() == 23000);
+    int ticks = 0;
+    while (budget.ExtraUs() > 0 && ticks < 200)
+    {
+        budget.Update(150, 140, true);
+        ++ticks;
+        if (budget.ExtraUs() > 0)
+            CHECK(budget.CombatUs() == 15000 && budget.PoolUs() > 22000);
+    }
+    CHECK(budget.ExtraUs() == 0);
+    Drive(budget, 150, 20);
+    CHECK(budget.PoolUs() < 22000);                     // then the ceilings shrink as before
+}
+
 int main()
 {
+    TestGrowsPastCeilingsOnlyWhenCutWithHeadroom();
+    TestNoGrowthWithoutHeadroom();
+    TestExtraRetreatsFirst();
     TestOffHoldsCeilings();
     TestShrinkIsMultiplicativeAndFloors();
     TestGrowIsAdditiveAndCeilings();

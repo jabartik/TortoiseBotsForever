@@ -18,6 +18,7 @@
 #include "playerbot/strategy/actions/AddLootAction.h"
 #include "playerbot/strategy/actions/AhAction.h"
 #include "playerbot/strategy/actions/AttackAction.h"
+#include "playerbot/strategy/actions/BossPlanActions.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/actions/BotStateActions.h"
 #include "playerbot/strategy/actions/BuffAction.h"
@@ -89,6 +90,7 @@
 #include "playerbot/strategy/actions/ResistGearActions.h"
 #include "playerbot/strategy/actions/ReviveFromCorpseAction.h"
 #include "playerbot/strategy/actions/RpgAction.h"
+#include "playerbot/strategy/actions/RpgCampAction.h"
 #include "playerbot/strategy/actions/RpgSubActions.h"
 #include "playerbot/strategy/actions/RtiAction.h"
 #include "playerbot/strategy/actions/SaveManaAction.h"
@@ -183,6 +185,7 @@
 #include "playerbot/strategy/generic/WanderStrategy.h"
 #include "playerbot/strategy/generic/WorldPacketHandlerStrategy.h"
 #include "playerbot/strategy/generic/WorldPvpStrategy.h"
+#include "playerbot/strategy/triggers/BossPlanTriggers.h"
 #include "playerbot/strategy/triggers/BossTacticsTriggers.h"
 #include "playerbot/strategy/triggers/BotStateTriggers.h"
 #include "playerbot/strategy/triggers/ChatCommandTrigger.h"
@@ -310,7 +313,7 @@ namespace ai
 {
 namespace slice
 {
-    // the registry of StrategyContext (98 of its keys)
+    // the registry of StrategyContext (101 of its keys)
     class SliceStrategyContext : public NamedObjectContext<Strategy>
     {
     public:
@@ -318,6 +321,7 @@ namespace slice
         {
             creators["close"] = [](PlayerbotAI* ai) { return new MeleeCombatStrategy(ai); };
             creators["no aoe"] = [](PlayerbotAI* ai) { return new NoAoeStrategy(ai); };
+            creators["auto cc"] = [](PlayerbotAI* ai) { return new AutoCcStrategy(ai); };
             creators["ranged"] = [](PlayerbotAI* ai) { return new RangedCombatStrategy(ai); };
             creators["food"] = [](PlayerbotAI* ai) { return new UseFoodStrategy(ai); };
             creators["loot"] = [](PlayerbotAI* ai) { return new LootNonCombatStrategy(ai); };
@@ -337,6 +341,7 @@ namespace slice
             creators["answer quest share"] = [](PlayerbotAI* ai) { return new AnswerQuestShareStrategy(ai); };
             creators["chat"] = [](PlayerbotAI* ai) { return new ChatCommandHandlerStrategy(ai); };
             creators["flee"] = [](PlayerbotAI* ai) { return new FleeStrategy(ai); };
+            creators["solo pack"] = [](PlayerbotAI* ai) { return new SoloPackStrategy(ai); };
             creators["kite"] = [](PlayerbotAI* ai) { return new KiteStrategy(ai); };
             creators["react"] = [](PlayerbotAI* ai) { return new ReactionStrategy(ai); };
             creators["avoid aoe"] = [](PlayerbotAI* ai) { return new AvoidAoeStrategy(ai); };
@@ -347,6 +352,7 @@ namespace slice
             creators["focus rti targets"] = [](PlayerbotAI* ai) { return new FocusRtiTargetsStrategy(ai); };
             creators["potions"] = [](PlayerbotAI* ai) { return new UsePotionsStrategy(ai); };
             creators["consumables"] = [](PlayerbotAI* ai) { return new ConsumableStrategy(ai); };
+            creators["auto cc off"] = [](PlayerbotAI* ai) { return new AutoCcOffStrategy(ai); };
             creators["conserve mana"] = [](PlayerbotAI* ai) { return new ConserveManaStrategy(ai); };
             creators["mimic consumables"] = [](PlayerbotAI* ai) { return new MimicConsumableStrategy(ai); };
             creators["spread"] = [](PlayerbotAI* ai) { return new SpreadStrategy(ai); };
@@ -433,14 +439,13 @@ namespace slice
         }
     };
 
-    // the registry of AssistStrategyContext (4 of its keys)
+    // the registry of AssistStrategyContext (3 of its keys)
     class SliceAssistStrategyContext : public NamedObjectContext<Strategy>
     {
     public:
         SliceAssistStrategyContext() : NamedObjectContext<Strategy>(false, true)
         {
             creators["dps assist"] = [](PlayerbotAI* ai) { return new DpsAssistStrategy(ai); };
-            creators["auto cc"] = [](PlayerbotAI* ai) { return new AutoCcStrategy(ai); };
             creators["tank assist"] = [](PlayerbotAI* ai) { return new TankAssistStrategy(ai); };
             creators["dps aoe"] = [](PlayerbotAI* ai) { return new DpsAoeStrategy(ai); };
         }
@@ -457,7 +462,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (204 of its keys)
+    // the registry of ActionContext (210 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -469,6 +474,7 @@ namespace slice
             creators["stop follow"] = [](PlayerbotAI* ai) { return new StopFollowAction(ai); };
             creators["dps assist"] = [](PlayerbotAI* ai) { return new DpsAssistAction(ai); };
             creators["select new target"] = [](PlayerbotAI* ai) { return new SelectNewTargetAction(ai); };
+            creators["reach leader"] = [](PlayerbotAI* ai) { return new ReachLeaderFightAction(ai); };
             creators["set combat state"] = [](PlayerbotAI* ai) { return new SetCombatStateAction(ai); };
             creators["set non combat state"] = [](PlayerbotAI* ai) { return new SetNonCombatStateAction(ai); };
             creators["set dead state"] = [](PlayerbotAI* ai) { return new SetDeadStateAction(ai); };
@@ -476,6 +482,7 @@ namespace slice
             creators["formation station"] = [](PlayerbotAI* ai) { return new FormationStationAction(ai); };
             creators["guard"] = [](PlayerbotAI* ai) { return new GuardAction(ai); };
             creators["reach spell"] = [](PlayerbotAI* ai) { return new ReachSpellAction(ai); };
+            creators["ranged sight walk"] = [](PlayerbotAI* ai) { return new RangedSightWalkAction(ai); };
             creators["reach party member to heal"] = [](PlayerbotAI* ai) { return new ReachPartyMemberToHealAction(ai); };
             creators["flee"] = [](PlayerbotAI* ai) { return new FleeAction(ai); };
             creators["shoot"] = [](PlayerbotAI* ai) { return new CastShootAction(ai); };
@@ -526,7 +533,9 @@ namespace slice
             creators["pool money top up"] = [](PlayerbotAI* ai) { return new PoolMoneyTopUpAction(ai); };
             creators["auto share quest"] = [](PlayerbotAI* ai) { return new AutoShareQuestAction(ai); };
             creators["defend self"] = [](PlayerbotAI* ai) { return new DefendSelfAction(ai); };
+            creators["slow runner"] = [](PlayerbotAI* ai) { return new SlowRunnerAction(ai); };
             creators["avoid aoe"] = [](PlayerbotAI* ai) { return new AvoidAoeAction(ai); };
+            creators["leave magma"] = [](PlayerbotAI* ai) { return new LeaveMagmaAction(ai); };
             creators["flee from area"] = [](PlayerbotAI* ai) { return new FleeFromAreaAction(ai); };
             creators["runaway"] = [](PlayerbotAI* ai) { return new RunAwayAction(ai); };
             creators["mark rti"] = [](PlayerbotAI* ai) { return new MarkRtiAction(ai); };
@@ -596,6 +605,7 @@ namespace slice
             creators["rpg buy"] = [](PlayerbotAI* ai) { return new RpgBuyAction(ai); };
             creators["rpg repair"] = [](PlayerbotAI* ai) { return new RpgRepairAction(ai); };
             creators["rpg train"] = [](PlayerbotAI* ai) { return new RpgTrainAction(ai); };
+            creators["rpg camp"] = [](PlayerbotAI* ai) { return new RpgCampAction(ai); };
             creators["smart destroy item"] = [](PlayerbotAI* ai) { return new SmartDestroyItemAction(ai); };
             creators["rpg ah sell"] = [](PlayerbotAI* ai) { return new RpgAHSellAction(ai); };
             creators["rpg ah buy"] = [](PlayerbotAI* ai) { return new RpgAHBuyAction(ai); };
@@ -650,6 +660,7 @@ namespace slice
             creators["boss tactics step behind"] = [](PlayerbotAI* ai) { return new BossTacticsStepBehindAction(ai); };
             creators["boss tactics avoid cast"] = [](PlayerbotAI* ai) { return new BossTacticsAvoidCastAction(ai); };
             creators["boss tactics stand"] = [](PlayerbotAI* ai) { return new BossTacticsStandAction(ai); };
+            creators["boss plan tank spot"] = [](PlayerbotAI* ai) { return new BossPlanTankSpotAction(ai); };
             creators["boss protection potion"] = [](PlayerbotAI* ai) { return new UseBossProtectionPotionAction(ai); };
             creators["immune boss victim escape"] = [](PlayerbotAI* ai) { return new ImmuneBossVictimEscapeAction(ai); };
             creators["bop immune boss victim"] = [](PlayerbotAI* ai) { return new ImmuneBossVictimProtectAction(ai); };
@@ -814,7 +825,7 @@ namespace slice
         }
     };
 
-    // the registry of TriggerContext (223 of its keys)
+    // the registry of TriggerContext (242 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -856,6 +867,7 @@ namespace slice
             creators["medium mana"] = [](PlayerbotAI* ai) { return new MediumManaTrigger(ai); };
             creators["no mana"] = [](PlayerbotAI* ai) { return new NoManaTrigger(ai); };
             creators["high mana"] = [](PlayerbotAI* ai) { return new HighManaTrigger(ai); };
+            creators["run tank potion"] = [](PlayerbotAI* ai) { return new RunTankPotionTrigger(ai); };
             creators["medium health"] = [](PlayerbotAI* ai) { return new MediumHealthTrigger(ai); };
             creators["healer should attack"] = [](PlayerbotAI* ai) { return new HealerShouldAttackTrigger(ai); };
             creators["healer should wand"] = [](PlayerbotAI* ai) { return new HealerShouldAttackTrigger(ai, "healer should wand", false); };
@@ -885,6 +897,8 @@ namespace slice
             creators["tank face needed"] = [](PlayerbotAI* ai) { return new TankFaceNeededTrigger(ai); };
             creators["high threat"] = [](PlayerbotAI* ai) { return new HighThreatTrigger(ai); };
             creators["return to stay position"] = [](PlayerbotAI* ai) { return new ReturnToStayPositionTrigger(ai); };
+            creators["run recall"] = [](PlayerbotAI* ai) { return new RunRecallTrigger(ai); };
+            creators["exit follow"] = [](PlayerbotAI* ai) { return new ExitFollowTrigger(ai); };
             creators["pull start"] = [](PlayerbotAI* ai) { return new PullStartTrigger(ai); };
             creators["pull end"] = [](PlayerbotAI* ai) { return new PullEndTrigger(ai); };
             creators["pull hold expired"] = [](PlayerbotAI* ai) { return new PullHoldExpiredTrigger(ai); };
@@ -914,7 +928,9 @@ namespace slice
             creators["enough mana"] = [](PlayerbotAI* ai) { return new EnoughManaTrigger(ai); };
             creators["healer low mana"] = [](PlayerbotAI* ai) { return new HealerLowManaTrigger(ai); };
             creators["medium aoe heal"] = [](PlayerbotAI* ai) { return new AoeHealTrigger(ai, "medium aoe heal", "medium", 2); };
-            creators["ranged medium aoe and healer should attack"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "ranged medium aoe", "healer should attack"); };
+            creators["chain heal in reach"] = [](PlayerbotAI* ai) { return new AoeHealInReachTrigger(ai, "chain heal in reach", 12.5f, 2, false, true); };
+            creators["wild growth in reach"] = [](PlayerbotAI* ai) { return new AoeHealInReachTrigger(ai, "wild growth in reach", 15.0f, 2); };
+            creators["ranged medium aoe and healer should attack"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "ranged medium aoe::chain lightning", "healer should attack"); };
             creators["target of attacker close"] = [](PlayerbotAI* ai) { return new TargetOfAttackerClose(ai); };
             creators["loose adds near"] = [](PlayerbotAI* ai) { return new LooseAddsNearTrigger(ai); };
             creators["no pet"] = [](PlayerbotAI* ai) { return new NoPetTrigger(ai); };
@@ -927,9 +943,11 @@ namespace slice
             creators["dead"] = [](PlayerbotAI* ai) { return new DeadTrigger(ai); };
             creators["corpse near"] = [](PlayerbotAI* ai) { return new CorpseNearTrigger(ai); };
             creators["val"] = [](PlayerbotAI* ai) { return new ValueTrigger(ai); };
+            creators["travel request"] = [](PlayerbotAI* ai) { return new TravelRequestTrigger(ai); };
             creators["equipment audit"] = [](PlayerbotAI* ai) { return new EquipmentAuditTrigger(ai); };
             creators["vendor between runs"] = [](PlayerbotAI* ai) { return new VendorBetweenRunsTrigger(ai); };
             creators["self defence needed"] = [](PlayerbotAI* ai) { return new SelfDefenceNeededTrigger(ai); };
+            creators["runner to slow"] = [](PlayerbotAI* ai) { return new RunnerToSlowTrigger(ai); };
             creators["feared"] = [](PlayerbotAI* ai) { return new FearedTrigger(ai); };
             creators["stunned"] = [](PlayerbotAI* ai) { return new StunnedTrigger(ai); };
             creators["fear sleep sap"] = [](PlayerbotAI* ai) { return new FearSleepSapTrigger(ai); };
@@ -939,8 +957,12 @@ namespace slice
             creators["panic"] = [](PlayerbotAI* ai) { return new PanicTrigger(ai); };
             creators["outnumbered"] = [](PlayerbotAI* ai) { return new OutNumberedTrigger(ai); };
             creators["critical health no master"] = [](PlayerbotAI* ai) { return new CriticalHealthNoMasterTrigger(ai); };
+            creators["solo pack"] = [](PlayerbotAI* ai) { return new SoloPackTrigger(ai); };
+            creators["solo pack fear"] = [](PlayerbotAI* ai) { return new SoloPackFearTrigger(ai); };
+            creators["solo pack escape"] = [](PlayerbotAI* ai) { return new SoloPackEscapeTrigger(ai); };
             creators["has nearest adds"] = [](PlayerbotAI* ai) { return new HasNearestAddsTrigger(ai); };
             creators["aoe threat nearby"] = [](PlayerbotAI* ai) { return new AoeThreatNearbyTrigger(ai); };
+            creators["standing in magma"] = [](PlayerbotAI* ai) { return new StandingInMagmaTrigger(ai); };
             creators["has area debuff"] = [](PlayerbotAI* ai) { return new HasAreaDebuffTrigger(ai); };
             creators["no rti target"] = [](PlayerbotAI* ai) { return new NoRtiTrigger(ai); };
             creators["berserking"] = [](PlayerbotAI* ai) { return new BerserkingTrigger(ai); };
@@ -957,6 +979,8 @@ namespace slice
             creators["has poison debuff"] = [](PlayerbotAI* ai) { return new HasPoisonDebuffTrigger(ai); };
             creators["use trinket"] = [](PlayerbotAI* ai) { return new UseTrinketTrigger(ai); };
             creators["dispel enrage"] = [](PlayerbotAI* ai) { return new DispelEnrageOnTargetTrigger(ai); };
+            creators["wand low mana"] = [](PlayerbotAI* ai) { return new WandLowManaTrigger(ai); };
+            creators["finish with wand"] = [](PlayerbotAI* ai) { return new FinishWithWandTrigger(ai); };
             creators["not dps aoe target active"] = [](PlayerbotAI* ai) { return new NotDpsAoeTargetActiveTrigger(ai); };
             creators["has blessing of salvation"] = [](PlayerbotAI* ai) { return new HasBlessingOfSalvationTrigger(ai); };
             creators["has greater blessing of salvation"] = [](PlayerbotAI* ai) { return new HasGreaterBlessingOfSalvationTrigger(ai); };
@@ -985,6 +1009,7 @@ namespace slice
             creators["rpg use"] = [](PlayerbotAI* ai) { return new RpgUseTrigger(ai); };
             creators["rpg quest use"] = [](PlayerbotAI* ai) { return new RpgQuestUseTrigger(ai); };
             creators["rpg item"] = [](PlayerbotAI* ai) { return new RpgItemTrigger(ai); };
+            creators["rpg camp"] = [](PlayerbotAI* ai) { return new RpgCampTrigger(ai); };
             creators["quest log nearly full"] = [](PlayerbotAI* ai) { return new QuestLogNearlyFullTrigger(ai); };
             creators["rpg ah sell"] = [](PlayerbotAI* ai) { return new RpgAHSellTrigger(ai); };
             creators["rpg ah buy"] = [](PlayerbotAI* ai) { return new RpgAHBuyTrigger(ai); };
@@ -993,6 +1018,7 @@ namespace slice
             creators["rpg craft"] = [](PlayerbotAI* ai) { return new RpgCraftTrigger(ai); };
             creators["rpg gossip talk"] = [](PlayerbotAI* ai) { return new RpgGossipTalkTrigger(ai); };
             creators["new player nearby"] = [](PlayerbotAI* ai) { return new NewPlayerNearbyTrigger(ai); };
+            creators["ammo warning empty"] = [](PlayerbotAI* ai) { return new AmmoWarningEmptyTrigger(ai); };
             creators["rpg ai chat"] = [](PlayerbotAI* ai) { return new RpgAIChatTrigger(ai); };
             creators["no attackers"] = [](PlayerbotAI* ai) { return new NoAttackersTrigger(ai); };
             creators["resist gear due"] = [](PlayerbotAI* ai) { return new ResistGearDueTrigger(ai); };
@@ -1002,6 +1028,9 @@ namespace slice
             creators["enemy flagcarrier near"] = [](PlayerbotAI* ai) { return new EnemyFlagCarrierNear(ai); };
             creators["enter raid dungeon"] = [](PlayerbotAI* ai) { return new RaidDungeonEnterTrigger(ai); };
             creators["breath low"] = [](PlayerbotAI* ai) { return new BreathWatchTrigger(ai); };
+            creators["charmed ally shoot"] = [](PlayerbotAI* ai) { return new CharmedAllySoleShootTrigger(ai); };
+            creators["charmed ally auto shot"] = [](PlayerbotAI* ai) { return new CharmedAllySoleAutoShotTrigger(ai); };
+            creators["charmed ally melee"] = [](PlayerbotAI* ai) { return new CharmedAllySoleMeleeTrigger(ai); };
             creators["leave raid dungeon"] = [](PlayerbotAI* ai) { return new RaidDungeonLeaveTrigger(ai); };
             creators["raid boss fight start"] = [](PlayerbotAI* ai) { return new RaidBossFightStartTrigger(ai); };
             creators["raid boss fight end"] = [](PlayerbotAI* ai) { return new RaidBossFightEndTrigger(ai); };
@@ -1030,6 +1059,7 @@ namespace slice
             creators["boss tactics front"] = [](PlayerbotAI* ai) { return new BossTacticsFrontTrigger(ai); };
             creators["boss tactics avoid cast"] = [](PlayerbotAI* ai) { return new BossTacticsAvoidCastTrigger(ai); };
             creators["boss tactics stand"] = [](PlayerbotAI* ai) { return new BossTacticsStandTrigger(ai); };
+            creators["boss plan tank spot"] = [](PlayerbotAI* ai) { return new BossPlanTankSpotTrigger(ai); };
             creators["boss row protection potion ready"] = [](PlayerbotAI* ai) { return new BossRowProtectionPotionReadyTrigger(ai); };
             creators["immune boss victim"] = [](PlayerbotAI* ai) { return new ImmuneBossVictimTrigger(ai); };
             creators["immune boss victim protect"] = [](PlayerbotAI* ai) { return new ImmuneBossVictimProtectTrigger(ai); };
@@ -1199,7 +1229,7 @@ namespace slice
         }
     };
 
-    // the registry of ValueContext (297 of its keys)
+    // the registry of ValueContext (302 of its keys)
     class SliceValueContext : public NamedObjectContext<UntypedValue>
     {
     public:
@@ -1241,6 +1271,7 @@ namespace slice
             creators["enemy healer target"] = [](PlayerbotAI* ai) { return new EnemyHealerTargetValue(ai); };
             creators["energy"] = [](PlayerbotAI* ai) { return new EnergyValue(ai); };
             creators["estimated group dps"] = [](PlayerbotAI* ai) { return new EstimatedGroupDpsValue(ai); };
+            creators["estimated lifetime"] = [](PlayerbotAI* ai) { return new EstimatedLifetimeValue(ai); };
             creators["explicit attack target"] = [](PlayerbotAI* ai) { return new ExplicitAttackTargetValue(ai); };
             creators["facing"] = [](PlayerbotAI* ai) { return new IsFacingValue(ai); };
             creators["focus heal targets"] = [](PlayerbotAI* ai) { return new FocusHealTargetValue(ai); };
@@ -1339,6 +1370,7 @@ namespace slice
             creators["stored hazards"] = [](PlayerbotAI* ai) { return new StoredHazardsValue(ai); };
             creators["swimming"] = [](PlayerbotAI* ai) { return new IsSwimmingValue(ai); };
             creators["talent spec"] = [](PlayerbotAI* ai) { return new TalentSpecValue(ai); };
+            creators["tank area pack"] = [](PlayerbotAI* ai) { return new TankAreaPackValue(ai); };
             creators["tank target"] = [](PlayerbotAI* ai) { return new TankTargetValue(ai); };
             creators["tank threat"] = [](PlayerbotAI* ai) { return new TankThreatValue(ai); };
             creators["tank to remove roots"] = [](PlayerbotAI* ai) { return new TankToRemoveRoots(ai); };
@@ -1425,6 +1457,7 @@ namespace slice
             creators["manual saved string"] = [](PlayerbotAI* ai) { return new StringManualSetSavedValue(ai); };
             creators["all targets"] = [](PlayerbotAI* ai) { return new AllTargetsValue(ai); };
             creators["keepout set aside"] = [](PlayerbotAI* ai) { return new KeepoutSetAsideValue(ai); };
+            creators["buff walk notes"] = [](PlayerbotAI* ai) { return new BuffWalkNotesValue(ai); };
             creators["runners let go"] = [](PlayerbotAI* ai) { return new RunnersLetGoValue(ai); };
             creators["unreachable entries"] = [](PlayerbotAI* ai) { return new UnreachableEntriesValue(ai); };
             creators["unreachable targets"] = [](PlayerbotAI* ai) { return new UnreachableTargetsValue(ai); };
@@ -1446,6 +1479,7 @@ namespace slice
             creators["vendor trip needed"] = [](PlayerbotAI* ai) { return new VendorTripNeededValue(ai); };
             creators["not"] = [](PlayerbotAI* ai) { return new NotValue(ai); };
             creators["or"] = [](PlayerbotAI* ai) { return new BoolOrValue(ai); };
+            creators["riding lift"] = [](PlayerbotAI* ai) { return new RidingLiftValue(ai); };
             creators["train cost"] = [](PlayerbotAI* ai) { return new TrainCostValue(ai); };
             creators["trainable spells"] = [](PlayerbotAI* ai) { return new TrainableSpellsValue(ai); };
             creators["distance moved since"] = [](PlayerbotAI* ai) { return new DistanceMovedSinceValue(ai); };
@@ -1490,6 +1524,7 @@ namespace slice
             creators["last emote"] = [](PlayerbotAI* ai) { return new LastEmoteValue(ai); };
             creators["talk target"] = [](PlayerbotAI* ai) { return new TalkTargetValue(ai); };
             creators["last said"] = [](PlayerbotAI* ai) { return new LastSaidValue(ai); };
+            creators["ammo warning"] = [](PlayerbotAI* ai) { return new AmmoWarningValue(ai); };
             creators["enemy player target"] = [](PlayerbotAI* ai) { return new EnemyPlayerValue(ai); };
             creators["enemy player targets"] = [](PlayerbotAI* ai) { return new EnemyPlayersValue(ai); };
             creators["has enemy player targets"] = [](PlayerbotAI* ai) { return new HasEnemyPlayersValue(ai); };
@@ -1506,7 +1541,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 111, kActions = 330, kTriggers = 358, kValues = 297;
+    constexpr unsigned kStrategies = 113, kActions = 336, kTriggers = 377, kValues = 302;
 }
 }
 

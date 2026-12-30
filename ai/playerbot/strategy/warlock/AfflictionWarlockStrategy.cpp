@@ -21,7 +21,7 @@ void AfflictionWarlockStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         NextAction::array(0, new NextAction("drain life", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "medium health",
+        "affliction medium health",
         NextAction::array(0, new NextAction("drain life", ACTION_NORMAL + 2), NULL)));
 
     // No Forever spell carries either name: the rows stay for the Turtle build only.
@@ -359,6 +359,10 @@ void AfflictionWarlockPetPveStrategy::InitCombatTriggers(std::list<TriggerNode*>
 {
     AfflictionWarlockPetStrategy::InitCombatTriggers(triggers);
     WarlockPetPveStrategy::InitCombatTriggers(triggers);
+    // A fight can start before the upkeep summon lands (or after the pet died
+    // and a fast turnaround gave no downtime): recover the demon in combat.
+    // A live pet is never swapped here.
+    WarlockPetPveStrategy::InitSummonTriggers(triggers);
 }
 
 void AfflictionWarlockPetPveStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -394,6 +398,11 @@ void AfflictionWarlockPetRaidStrategy::InitNonCombatTriggers(std::list<TriggerNo
 void AfflictionWarlockCursesStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     WarlockCursesStrategy::InitCombatTriggers(triggers);
+
+    // The Curse slot beside the Bane: below Agony, above the DoT upkeep.
+    triggers.push_back(new TriggerNode(
+        "curse of the elements for casters",
+        NextAction::array(0, new NextAction("curse of the elements", ACTION_NORMAL + 1.5f), NULL)));
 }
 
 void AfflictionWarlockCursesPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

@@ -18,6 +18,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace MountShopPolicy
 {
@@ -210,5 +211,18 @@ namespace MountShopPolicy
         if (level >= 40 && GetRacialMounts(race, MountTier::Normal).contains(itemId))
             return 1;
         return 0;
+    }
+
+    // Every item id in the racial mount tables plus the Turtle mount item, one entry per id (the boot id
+    // check resolves them through the item store).
+    inline std::vector<uint32_t> AllMountItemIds()
+    {
+        std::vector<uint32_t> ids;
+        for (uint8_t race = 1; race <= 10; ++race)
+            for (MountItemSpan const& span : { GetRacialMounts(race, MountTier::Normal),
+                                               GetRacialMounts(race, MountTier::Epic) })
+                ids.insert(ids.end(), span.begin(), span.end());
+        ids.push_back(TurtleMountItem);
+        return ids;
     }
 }

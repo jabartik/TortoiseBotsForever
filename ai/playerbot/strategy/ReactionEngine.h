@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine.h"
+#include "playerbot/ReactionCastRetryPolicy.h"
 
 namespace ai
 {
@@ -8,21 +9,23 @@ namespace ai
     {
         bool IsValid() const { return action != nullptr; }
         bool IsActive() const { return IsValid() ? duration > 100U : false; }
-        void Reset() { action = nullptr; duration = 0U; }
+        void Reset() { action = nullptr; duration = 0U; event = Event(); }
 
         bool Update(uint32 elapsed);
 
         void SetAction(Action* inAction);
         Action* GetAction() const { return action; }
 
-        void SetEvent(const Event& inEvent) { event = Event(inEvent); }
-        Event& GetEvent() { return event; }
+        void SetEvent(const Event& inEvent) { event = inEvent; }
+        Event const& GetEvent() const { return event; }
 
         uint32 GetDuration() const { return duration; }
         void SetDuration(uint32 inDuration) { duration = inDuration; }
+        bool EndsEarly() const { return action ? action->ReactionEndsEarly() : false; }
         bool ShouldInterruptCast() const { return action ? action->ShouldReactionInterruptCast() : false; }
         bool ShouldInterruptMovement() const { return action ? action->ShouldReactionInterruptMovement() : false; }
         bool YieldsToHealCast() const { return action ? action->ReactionYieldsToHealCast() : false; }
+        bool DefersCastBreak() const { return action ? action->ReactionDefersCastBreak() : false; }
 
     private:
         Event event;
@@ -41,6 +44,9 @@ namespace ai
         bool HasIncomingReaction() const { return incomingReaction.IsValid(); }
         void SetReactionDuration(const Action* action);
         const Reaction* GetReaction() const;
+        // False while a cast-breaking action that failed to act last time is stood down
+        // (ReactionCastRetryPolicy.h): FindReaction skips it and its pick breaks no cast.
+        bool CastBreakAllowed(Action* action) const;
 
     private:
         bool FindReaction(bool isStunned);
@@ -63,5 +69,6 @@ namespace ai
 
     private:
         uint32 aiReactionUpdateDelay;
+        std::unordered_map<std::string, ReactionCastRetryState> castBreakRetries;
     };
 }

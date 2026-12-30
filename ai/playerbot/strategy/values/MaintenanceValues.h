@@ -9,6 +9,7 @@
 #include "runtime/policy/ah/AhBuyerPolicy.h"
 #include "playerbot/policy/gear/VendorTripPolicy.h"
 #include "playerbot/policy/group/GroupFightReadinessPolicy.h"
+#include "playerbot/FollowDrinkHoldPolicy.h"
 #include "playerbot/FollowUrgencyPolicy.h"
 
 
@@ -209,6 +210,8 @@ namespace ai
         static bool CanAffordVendorWeaponUpgrade(PlayerbotAI* ai);
     };
 
+    bool CanAHSellMarket(PlayerbotAI* ai);
+
     class ShouldAHSellValue : public ShouldSellValue
     {
     public:
@@ -220,21 +223,7 @@ namespace ai
     {
     public:
         CanAHSellValue(PlayerbotAI* ai) : BoolCalculatedValue(ai, "can ah sell", 2) {}
-        virtual bool Calculate() override { return ai->HasStrategy("rpg vendor", BotState::BOT_STATE_NON_COMBAT) && AI_VALUE2(uint32, "item count", "usage " + std::to_string((uint8)ItemUsage::ITEM_USAGE_AH)) > 1 && AI_VALUE2(uint32, "free money for", (uint32)NeedMoneyFor::ah) > GetAuctionDeposit(); };
-
-        uint32 GetAuctionDeposit()
-        {
-            float minDeposit = 0;
-            for (auto item : AI_VALUE2(std::list<Item*>, "inventory items", "usage " + std::to_string((uint8)ItemUsage::ITEM_USAGE_AH)))
-            {
-                uint32 deposit = ItemUsageValue::GetAhDepositCost(item->GetTemplate(), item->GetCount());
-
-                if (minDeposit == 0 || deposit < minDeposit)
-                    minDeposit = deposit;
-            }
-
-            return minDeposit;
-        }
+        virtual bool Calculate() override { return CanAHSellMarket(ai); }
     };
 
     class CanAHBuyValue : public BoolCalculatedValue
@@ -327,18 +316,34 @@ namespace ai
     {
     public:
         ShouldDrinkValue(PlayerbotAI* ai) : BoolCalculatedValue(ai, "should drink", 2) {}
+        bool Get() override
+        {
+            return (!ai->IsDungeonFollowMealBlocked(true) || AI_VALUE(bool, "rest to full")) && BoolCalculatedValue::Get();
+        }
         virtual bool Calculate() override
         {
+            // An explicit order of the real player who leads starts no drink for 20 s
+            // unless the bot has arrived, the player has stood still for 5 s and nobody fights.
+            if (ai->IsFollowDrinkHoldOrderOff())
+                return false;
+
             // Exactly zero mana is still a mana user who needs to drink.
             // Stop at almost-full for cheat bots, 85 otherwise: the drink
             // trigger ("high mana") still opens below its line, but a
             // cheat-bot caster that stops at 85 re-pulls half-oom and
             // chain-pulls OOM the same way a wounded bot chain-pulls dead.
             uint8 const manaPct = AI_VALUE2(uint8, "mana", "self target");
-            uint32 const stopManaPct = AI_VALUE(bool, "rest to full") ? 100 : DrinkStopManaPct(
-                ai->HasCheat(BotCheatMask::item), sPlayerbotAIConfig.almostFullHealth);
+            bool const hold = ai->IsFollowDrinkHold();
+            uint32 const stopManaPct = FollowDrinkHoldStopManaPct(hold,
+                AI_VALUE(bool, "rest to full"),
+                DrinkStopManaPct(ai->HasCheat(BotCheatMask::item), sPlayerbotAIConfig.almostFullHealth));
             if (!ShouldDrinkAtManaPct(bot->GetPowerType() == POWER_MANA, manaPct, stopManaPct))
                 return false;
+
+            // Player-led drink hold (FollowDrinkHoldPolicy.h): finish the running
+            // drink to 90 % while the player stays within 60 yd.
+            if (hold)
+                return true;
 
             Player* master = ai->GetMaster();
             if (!master)
@@ -363,19 +368,10 @@ namespace ai
             if (ai::FollowOverridesDowntime(botToMaster, followRange))
                 return false;
 
-            if (!bot->IsWithinDist(master, sPlayerbotAIConfig.EatDrinkMaxDistance))
-                return true;
-
-            float minDistance = sPlayerbotAIConfig.EatDrinkMinDistance;
-            if (!bot->GetGroup()->isRaidGroup())
-                minDistance += sPlayerbotAIConfig.followDistance;
-            else
-                minDistance += sPlayerbotAIConfig.raidFollowDistance;
-
-            if (bot->IsWithinDist(master, minDistance))
-                return true;
-
-            return false;
+            // The meal range: inside the in-place band and between it and
+            // EatDrinkMaxDistance are allowed; past the max the bot follows first.
+            return ai::EatDrinkAllowedByMasterDistance(botToMaster,
+                sPlayerbotAIConfig.EatDrinkMaxDistance);
         }
     };
 
@@ -383,8 +379,17 @@ namespace ai
     {
     public:
         ShouldEatValue(PlayerbotAI* ai) : BoolCalculatedValue(ai, "should eat", 2) {}
+        bool Get() override
+        {
+            return (!ai->IsDungeonFollowMealBlocked(false) || AI_VALUE(bool, "rest to full")) && BoolCalculatedValue::Get();
+        }
         virtual bool Calculate() override
         {
+            // An explicit order of the real player who leads starts no food for 20 s
+            // unless the bot has arrived, the player has stood still for 5 s and nobody fights.
+            if (ai->IsFollowDrinkHoldOrderOff())
+                return false;
+
             // Matches the trigger band UseFoodStrategy installs: a bot with free
             // conjured rations (the item cheat) tops up to AlmostFullHealth
             // before it takes another fight, everyone else still stops at
@@ -419,19 +424,11 @@ namespace ai
             if (ai::FollowOverridesDowntime(botToMaster, followRange))
                 return false;
 
-            if (!bot->IsWithinDist(master, sPlayerbotAIConfig.EatDrinkMaxDistance))
-                return true;
-
-            float minDistance = sPlayerbotAIConfig.EatDrinkMinDistance;
-            if (!bot->GetGroup()->isRaidGroup())
-                minDistance += sPlayerbotAIConfig.followDistance;
-            else
-                minDistance += sPlayerbotAIConfig.raidFollowDistance;
-
-            if (bot->IsWithinDist(master, minDistance))
-                return true;
-
-            return false;
+            // Follow-first, then the meal range: inside the in-place band and
+            // between it and EatDrinkMaxDistance are allowed; past the max the
+            // bot follows first.
+            return ai::EatDrinkAllowedByMasterDistance(botToMaster,
+                sPlayerbotAIConfig.EatDrinkMaxDistance);
         }
     };
 

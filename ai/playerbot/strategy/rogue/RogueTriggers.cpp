@@ -1,32 +1,16 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbLiveKeys.h"
 #include "RogueTriggers.h"
 #include "RogueActions.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "../../../runtime/policy/class/RogueThreatPolicy.h"
+#include "../../../runtime/policy/class/RogueShankPolicy.h"
 
 using namespace ai;
 
 bool RiposteCastTrigger::IsActive()
 {
-	Unit* target = GetTarget();
-	if (!target)
-		return false;
-
-	bool isMelee = true;
-	if (target->IsPlayer())
-	{
-		isMelee = !ai->IsRanged((Player*)target);
-	}
-
-	return SpellCanBeCastedTrigger::IsActive() && isMelee;
-}
-
-bool SurpriseAttackTrigger::IsActive()
-{
-	// Tortoise 52511 requires the reactive dodge target (core OnCheckCast
-	// enforces REACTIVE_ROGUE_DODGE); mirror the Riposte melee sanity so a
-	// queued proc is not wasted on a ranged target.
 	Unit* target = GetTarget();
 	if (!target)
 		return false;
@@ -78,6 +62,79 @@ bool DeathMarkTrigger::IsActive()
 	return AI_VALUE2(uint8, "health", "current target") > 30;
 }
 
+bool SubtletySliceAndDiceTrigger::IsActive()
+{
+    Unit* target = AI_VALUE(Unit*, "current target");
+    return target && target->IsAlive() && target->GetHealthPct() > 40.0f &&
+        AI_VALUE2(uint8, "combo", "current target") <= 3 && SliceAndDiceTrigger::IsActive() &&
+        ai->CanCastSpell("slice and dice", target, true, nullptr, true);
+}
+
+bool SubtletyRuptureTrigger::IsActive()
+{
+    return RuptureTrigger::IsActive() && AI_VALUE2(float, "estimated lifetime", "current target") >= 8.0f;
+}
+
+bool SubtletyEviscerateTrigger::IsActive()
+{
+    return AI_VALUE2(uint8, "combo", "current target") >= 5 && SpellCanBeCastedTrigger::IsActive();
+}
+
+bool SubtletyBackstabTrigger::IsActive()
+{
+    return !ai->HasSpell("hemorrhage") && BackstabTrigger::IsActive();
+}
+
+bool SubtletySinisterStrikeTrigger::IsActive()
+{
+    if (!ai->HasSpell("hemorrhage") && ai->HasSpell("backstab"))
+    {
+        Unit* target = GetTarget();
+        Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+        ItemTemplate const* proto = weapon ? weapon->GetTemplate() : nullptr;
+        bool const dagger = proto && proto->GetClass() == ITEM_CLASS_WEAPON &&
+            proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_DAGGER;
+        // Sinister Strike would spend the energy before Backstab could fire.
+        if (RogueBackstabCastable(dagger, target && !target->HasInArc(M_PI_F, bot)))
+            return false;
+    }
+    return SpellCanBeCastedTrigger::IsActive();
+}
+
+bool RogueShankTrigger::IsActive()
+{
+    // On by default; refreshed on `.reload config` through TbLiveKeys.
+    if (!tbhost::livekeys::Get().rogueShank)
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target || !target->IsAlive())
+        return false;
+
+    Item* offHand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
+    ItemTemplate const* offHandProto = offHand ? sObjectMgr->GetItemTemplate(offHand->GetEntry()) : nullptr;
+
+    uint32 const spellId = AI_VALUE2(uint32, "spell id", "shank");
+
+    TortoiseBots::RogueShankInputs in;
+    in.toggleOn = true;
+    in.inCombat = sServerFacade.IsInCombat(bot);
+    in.stealthed = ai->HasAura("stealth", bot);
+    in.hasLiveTarget = true;
+    in.offHandWeapon = offHandProto && offHandProto->GetClass() == ITEM_CLASS_WEAPON;
+    in.energy = AI_VALUE2(uint8, "energy", "self target");
+    in.flashOfSteel = bot->HasSpell(1329284);
+    in.knowsSpell = spellId != 0;
+    in.spellReady = in.knowsSpell && sServerFacade.IsSpellReady(bot, spellId);
+    in.targetInSpellRange = bot->IsWithinMeleeRange(target);
+
+    if (!TortoiseBots::ShouldRogueShank(in))
+        return false;
+
+    // Catch the remaining cast blockers (cooldown, power, CC denial).
+    return SpellCanBeCastedTrigger::IsActive();
+}
+
 bool AlmostDeadFinisherTrigger::IsActive()
 {
     // Any banked combo point qualifies (donor: no CP gate); the target must
@@ -119,7 +176,7 @@ bool MainHandWeaponNoEnchantTrigger::IsActive()
     if (!OrderedPoisonWord(ai, true).empty())
         return false;
     Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
-    if (!weapon || weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT))
+    if (!weapon || weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT))
         return false;
 
     static const uint32 mhPoisons[] = { 6947, 6949, 6950, 8926, 8927, 8928, 21927, 2892, 2893, 8984, 8985, 20844, 22053, 22054, 10918, 10920, 10921, 10922, 22055, 3775, 3776, 5237, 6951, 9186 };
@@ -131,7 +188,7 @@ bool OffHandWeaponNoEnchantTrigger::IsActive()
     if (!OrderedPoisonWord(ai, false).empty())
         return false;
     Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
-    if (!weapon || weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT))
+    if (!weapon || weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT))
         return false;
 
     static const uint32 ohPoisons[] = { 2892, 2893, 8984, 8985, 20844, 22053, 22054, 6947, 6949, 6950, 8926, 8927, 8928, 21927, 10918, 10920, 10921, 10922, 22055, 3775, 3776, 5237, 6951, 9186 };
@@ -149,7 +206,7 @@ bool ChoicePoisonTrigger::IsActive()
     // Without the item (and without the item cheat) the current poison stays.
     if (!HasUsablePoisonItem(ai, bot, ChoicePoisonItemIds(word)))
         return false;
-    uint32 const current = weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT);
+    uint32 const current = weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT);
     if (!current)
         return true;
     std::vector<uint32> const wanted = ChoicePoisonEnchantIds(word);

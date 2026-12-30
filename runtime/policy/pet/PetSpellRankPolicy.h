@@ -293,6 +293,17 @@ inline std::vector<HunterPetBuildEntry> const& HunterPetManagedLadders()
     return ladders;
 }
 
+// Every spell id in the hunter pet ladders above, one entry per id (the boot id check resolves them through
+// the spell store).
+inline std::vector<uint32_t> HunterPetRankSpellIds()
+{
+    std::vector<uint32_t> ids;
+    for (HunterPetBuildEntry const& entry : HunterPetManagedLadders())
+        for (std::pair<uint32_t, uint32_t> const& rank : *entry.ladder)
+            ids.push_back(rank.second);
+    return ids;
+}
+
 // The managed ladder holding this spell id, with its rank index; nullptr
 // for spells the module does not train (Avoidance, family passives the
 // core teaches itself, ...).
@@ -454,7 +465,7 @@ inline PetRankLadder const* WarlockPetLadder(uint32_t petEntry, char const* line
     switch (petEntry)
     {
         case 416: // imp
-            if (line[0] == 'b')
+            if (line[0] == 'b' && line[1] == 'l')
                 return &impBloodPact;
             if (line[0] == 's' && line[1] == 'h')
                 return &impFireShield;
@@ -532,6 +543,23 @@ inline void ForEachWarlockWantedSpell(uint32_t petEntry, uint32_t petLevel, Sink
     for (auto const& single : WarlockPetSingleSpells(petEntry))
         if (petLevel >= single.first)
             sink(PetWantedSpell{single.second, false});
+}
+
+// Every spell id in the warlock demon ladders and single-rank rows, one entry per id (the boot id check
+// resolves them through the spell store).
+inline std::vector<uint32_t> WarlockPetRankSpellIds()
+{
+    std::vector<uint32_t> ids;
+    for (uint32_t petEntry : { 416u, 417u, 1860u, 1863u })
+    {
+        for (auto const& ladder : WarlockPetLadders(petEntry))
+            if (ladder.second)
+                for (std::pair<uint32_t, uint32_t> const& rank : *ladder.second)
+                    ids.push_back(rank.second);
+        for (std::pair<uint32_t, uint32_t> const& single : WarlockPetSingleSpells(petEntry))
+            ids.push_back(single.second);
+    }
+    return ids;
 }
 
 // Teach-time autocast default. Mirrors the runtime sweep

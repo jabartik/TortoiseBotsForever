@@ -1,5 +1,6 @@
 // Compiled behavioral check of forever/src/host/TbHostGuildOrderQueues.cpp
 // against forever/tools/guild_order_queues_fakes.
+#include "saved_char_key_fake.h"
 #include "GameObject.h"
 #include "Player.h"
 #include "host/TbHostGuild.h"
@@ -21,6 +22,7 @@ struct FakeOrderStore
     std::unordered_map<uint32_t, bool> pendingAuctionGold;
     std::unordered_map<uint32_t, uint32_t> refundDebt; // botGuidLow -> gold_owed (for same guild)
     std::unordered_map<uint32_t, uint32_t> refundGuild;
+    bool ready = true;
 };
 
 FakeOrderStore& Store()
@@ -35,9 +37,17 @@ namespace tbhost
 namespace guild_orders
 {
 
-std::optional<OrderRecord> FindOrder(uint32_t botGuidLow)
+bool OrderRefundStoreAvailable()
 {
-    auto const it = Store().orders.find(botGuidLow);
+    return Store().ready;
+}
+
+std::optional<OrderRecord> FindOrder(uint64_t guid)
+{
+    auto const key = TortoiseBots::charrows::SavedKey(guid);
+    if (!key || !*key)
+        return std::nullopt;
+    auto const it = Store().orders.find(*key);
     if (it == Store().orders.end())
         return std::nullopt;
     return it->second;
@@ -49,20 +59,26 @@ bool GiveOrder(OrderRecord record)
     return true;
 }
 
-bool CancelOrder(uint32_t botGuidLow, bool* outDeliveryKept)
+bool CancelOrder(uint64_t guid, bool* outDeliveryKept)
 {
     if (outDeliveryKept)
         *outDeliveryKept = false;
-    auto const it = Store().orders.find(botGuidLow);
+    auto const key = TortoiseBots::charrows::SavedKey(guid);
+    if (!key || !*key)
+        return false;
+    auto const it = Store().orders.find(*key);
     if (it == Store().orders.end())
         return false;
     Store().orders.erase(it);
     return true;
 }
 
-bool IsOrderWorking(uint32_t botGuidLow)
+bool IsOrderWorking(uint64_t guid)
 {
-    auto const it = Store().working.find(botGuidLow);
+    auto const key = TortoiseBots::charrows::SavedKey(guid);
+    if (!key || !*key)
+        return false;
+    auto const it = Store().working.find(*key);
     return it != Store().working.end() && it->second;
 }
 
@@ -124,6 +140,35 @@ int main()
 
     GameObject banker;
     banker.guid = ObjectGuid(9001);
+
+    {
+        Store() = FakeOrderStore{};
+        Store().ready = false;
+        Store().refundDebt[100] = 300;
+        Store().refundGuild[100] = 7;
+        BankState() = tbhost::guild::FakeBankState{};
+        BankState().banker = &banker;
+        Player bot;
+        bot.guid = ObjectGuid(100);
+        bot.guildId = 7;
+        bot.money = 500;
+        bot.canInteractBanker = true;
+
+        uint32_t copper = 0;
+        CHECK(RunGuildBankRefundAt(&bot, &banker, copper) == RefundRun::Nothing);
+        TickGuildOrderQueues(&bot);
+        CHECK(BankState().deposits.empty());
+        CHECK(bot.money == 500);
+        CHECK(Store().refundDebt[100] == 300);
+
+        Store().ready = true;
+        bot.guid = ObjectGuid((1ull << 32) + 100);
+        CHECK(RunGuildBankRefundAt(&bot, &banker, copper) == RefundRun::Nothing);
+        TickGuildOrderQueues(&bot);
+        CHECK(BankState().deposits.empty());
+        CHECK(bot.money == 500);
+        CHECK(Store().refundDebt[100] == 300);
+    }
 
     // 1. Finding 1a: Freshly withdrawn auction gold on an active working order
     //    must stay reserved while the auction purchase is pending, even when

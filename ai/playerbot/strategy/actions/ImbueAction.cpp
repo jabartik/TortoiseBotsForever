@@ -27,7 +27,7 @@ bool ImbueWithStoneAction::Execute(Event& event)
         return false;
 
     // remove stealth
-    if (bot->HasAura(SPELL_AURA_MOD_STEALTH))
+    if (bot->HasStealthAura())
         ((bot) ? (bot)->RemoveAurasByType(SPELL_AURA_MOD_STEALTH) : (void)0);
 
     // hp check
@@ -160,7 +160,7 @@ bool ImbueWithOilAction::Execute(Event& event)
         return false;
 
     // remove stealth
-    if (bot->HasAura(SPELL_AURA_MOD_STEALTH))
+    if (bot->HasStealthAura())
         ((bot) ? (bot)->RemoveAurasByType(SPELL_AURA_MOD_STEALTH) : (void)0);
 
     // hp check

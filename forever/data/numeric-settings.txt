@@ -1,0 +1,33 @@
+AiPlayerbot.AhMarketBuyMaxItemLevelAboveLevel
+AiPlayerbot.AhMarketMaxSpendPercent
+AiPlayerbot.CampCooldownMin
+AiPlayerbot.CampGreetCooldownSec
+AiPlayerbot.HealerWandManaPct
+AiPlayerbot.PoolStartingPurseCurve  # Starting gold by level.
+AiPlayerbot.PoolStartingPurseSpreadPercent
+AiPlayerbot.TankTakesFromPetBelowPct
+AiPlayerbot.TickBudgetMaxUs
+AiPlayerbot.TravelPathSliceUs
+AiPlayerbot.TravelPathWorkers
+TortoiseBots.LogLevel
+TortoiseBots.Player.DungeonTeleportCooldown
+TortoiseBots.Player.DungeonTeleportMinGroup
+TortoiseBots.Pool.ScatterMinLevel
+TortoiseBots.Run.DeepUnitYd
+TortoiseBots.Run.FollowShutDoorWaitSec
+TortoiseBots.Run.IdleStallSec
+TortoiseBots.Run.LightRestLines  # Health and mana thresholds for light rests.
+TortoiseBots.Run.PatrolLapSec
+TortoiseBots.Run.PatrolWaitCapSec
+TortoiseBots.Run.PatrolWaitSec
+TortoiseBots.Run.PullStallSec
+TortoiseBots.Run.RestCapSec
+TortoiseBots.Run.RestLines  # Health and mana thresholds for normal rests.
+TortoiseBots.Run.RestSettleMs
+TortoiseBots.Run.SelfAdjustMaxKills
+TortoiseBots.Run.SelfAdjustMaxPerRun
+TortoiseBots.Run.StandPullAdoptMaxYd
+TortoiseBots.Run.TorchBodyMarginYd
+TortoiseBots.Run.WadeDepthYd
+TortoiseBots.Run.WalkFloorHealthPct
+TortoiseBots.Run.WalkMovingCapSec

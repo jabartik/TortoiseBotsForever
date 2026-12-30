@@ -21,6 +21,14 @@ namespace ai
     BUFF_TRIGGER_A(DefensiveStanceTrigger, "defensive stance");
     BUFF_TRIGGER_A(BerserkerStanceTrigger, "berserker stance");
     BUFF_TRIGGER_A(ShieldBlockTrigger, "shield block");
+    // The same block, asked for before the threat builders (ShouldShieldBlockFirst).
+    class UrgentShieldBlockTrigger : public BuffTrigger
+    {
+    public:
+        UrgentShieldBlockTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "shield block") {}
+        std::string getName() override { return "urgent shield block"; }
+        bool IsActive() override;
+    };
     DEBUFF_TRIGGER(RendDebuffTrigger, "rend");
 
     class SunderArmorDebuffTrigger : public DebuffTrigger
@@ -75,27 +83,11 @@ namespace ai
     CAN_CAST_TRIGGER(RevengeAvailableTrigger, "revenge");
     CAN_CAST_TRIGGER(OverpowerAvailableTrigger, "overpower");
     BUFF_TRIGGER_A(BloodrageBuffTrigger, "bloodrage");
-    // Turtle Improved Shield Slam proc (51596/51597, +35%/+70% slam damage
-    // on melee-ability hit): same slot as the donor's Sword-and-Board row,
-    // but matched by spell id, not name — the permanent talent (51598/51599)
-    // shares the "Improved Shield Slam" name and would keep a name trigger
-    // active forever. Proc aura is 1 charge (procCharges=1), so firing slam
-    // immediately consumes the bonus before it expires.
     class PatchwerkShieldSlamTrigger : public Trigger
     {
     public:
         PatchwerkShieldSlamTrigger(PlayerbotAI* ai) : Trigger(ai, "patchwerk shield slam") {}
         bool IsActive() override;
-    };
-    class ImprovedShieldSlamProcTrigger : public Trigger
-    {
-    public:
-        ImprovedShieldSlamProcTrigger(PlayerbotAI* ai) : Trigger(ai, "improved shield slam proc") {}
-
-        bool IsActive() override
-        {
-            return ai->HasAura(51596, bot) || ai->HasAura(51597, bot);
-        }
     };
     SNARE_TRIGGER(ConcussionBlowTrigger, "concussion blow");
     SNARE_TRIGGER(HamstringTrigger, "hamstring");
@@ -132,12 +124,10 @@ namespace ai
             uint32 taunt = AI_VALUE2(uint32, "spell id", "taunt");
             uint32 mocking = AI_VALUE2(uint32, "spell id", "mocking blow");
             // The stance dance drains the bar: the core keeps only what
-            // Tactical Mastery allows (5 per rank), so gate on the rage the
+            // Tactical Mastery allows, so gate on the rage the
             // bot has AFTER the swap, not the pre-swap bar.
             uint32_t rage = AI_VALUE2(uint8, "rage", "self target");
-            unsigned tmRank = TacticalMasteryRank(bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_1),
-                bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_2), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_3),
-                bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_4), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_5));
+            unsigned tmRank = WarriorTacticalMasteryRank(ai, bot);
             return ShouldMockingBlow(ai->HasSpell("mocking blow"), LoseAggroTrigger::IsActive(),
                 taunt && sServerFacade.IsSpellReady(bot, taunt), mocking && sServerFacade.IsSpellReady(bot, mocking),
                 target && bot->IsWithinMeleeRange(target),
@@ -146,6 +136,14 @@ namespace ai
     };
     SNARE_TRIGGER(ThunderClapSnareTrigger, "thunder clap");
     DEBUFF_TRIGGER(ThunderClapTrigger, "thunder clap");
+    // Enough enemies inside the clap's radius for it to be cast whenever it is ready (ShouldThunderClapPack).
+    class ThunderClapOnPackTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        ThunderClapOnPackTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "thunder clap") {}
+        std::string getName() override { return "thunder clap on pack"; }
+        bool IsActive() override;
+    };
     SNARE_TRIGGER(TauntSnareTrigger, "taunt");
     // The gap closer DecideWarriorGapCloser picks this tick is `kind`.
     class WarriorGapCloserTrigger : public Trigger
@@ -161,7 +159,15 @@ namespace ai
     SNARE_TRIGGER(InterceptSnareTrigger, "intercept");
     CD_TRIGGER(InterceptCanCastTrigger, "intercept");
     BOOST_TRIGGER(DeathWishTrigger, "death wish");
-    BOOST_TRIGGER(RecklessnessTrigger, "recklessness");
+
+    class RecklessnessTrigger : public BoostTrigger
+    {
+    public:
+        RecklessnessTrigger(PlayerbotAI* ai) : BoostTrigger(ai, "recklessness") {}
+
+    protected:
+        bool IsBonusTarget(Unit* target) const override;
+    };
     INTERRUPT_HEALER_TRIGGER(ShieldBashInterruptEnemyHealerSpellTrigger, "shield bash");
     INTERRUPT_TRIGGER(ShieldBashInterruptSpellTrigger, "shield bash");
     INTERRUPT_HEALER_TRIGGER(PummelInterruptEnemyHealerSpellTrigger, "pummel");
@@ -178,7 +184,6 @@ namespace ai
         virtual Value<Unit*>* GetTargetValue() override { return context->GetValue<Unit*>("current target"); }
     };
     HAS_AURA_TRIGGER(SuddenDeathTrigger, "sudden death");
-    HAS_AURA_TRIGGER(SlamInstantTrigger, "slam!");
     HAS_AURA_TRIGGER(TasteForBloodTrigger, "taste for blood");
 
     class BattleShoutTrigger : public Trigger
@@ -302,6 +307,7 @@ namespace ai
     {
     public:
         SlamTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "slam") {}
+        bool IsActive() override;
     };
 
     class MasterStrikeTrigger : public SpellCanBeCastedTrigger
@@ -320,5 +326,23 @@ namespace ai
                 return false;
             return bot->GetWeaponForAttack(BASE_ATTACK, true) != nullptr;
         }
+    };
+
+    class FuryHeroicStrikeTrigger : public HeroicStrikeTrigger
+    {
+    public:
+        FuryHeroicStrikeTrigger(PlayerbotAI* ai) : HeroicStrikeTrigger(ai) {}
+        std::string getName() override { return "fury heroic strike"; }
+        bool IsActive() override;
+    };
+
+    class FuryDeathWishTrigger : public DeathWishTrigger
+    {
+    public:
+        FuryDeathWishTrigger(PlayerbotAI* ai) : DeathWishTrigger(ai) {}
+        std::string getName() override { return "fury death wish"; }
+
+    protected:
+        bool IsBonusTarget(Unit* target) const override;
     };
 }

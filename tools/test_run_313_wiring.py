@@ -69,7 +69,7 @@ class Run313WiringTest(unittest.TestCase):
         self.assertIn("TortoiseBots::DungeonRun::HealerBackPoint(leadX, leadY, target->GetPositionX(), target->GetPositionY(), back, px, py)", stand)
         self.assertIn("{TortoiseBots::DungeonRun::kHealerBackYd, TortoiseBots::DungeonRun::kHealerBackYd * 0.5f}", stand)
         # The pure rules and the knob.
-        self.assertIn("inline PullHoldSpot PullHoldHealer(", POLICY)
+        self.assertIn("TB_RUN_FN PullHoldSpot PullHoldHealer(", POLICY)
         self.assertIn("inline bool PullHoldHealerStillHeld(float ydToTank, bool sightToTank)", POLICY)
         self.assertIn('config.GetBoolDefault("AiPlayerbot.DungeonRunPullHoldHealer", true)', CONFIG)
 
@@ -82,17 +82,21 @@ class Run313WiringTest(unittest.TestCase):
         self.assertNotIn("HealerBackPoint(", chat)
 
     def test_a_dead_lead_is_off_the_map_only_away_from_the_plan_map(self):
-        counts = body(POLICY, "inline bool LeadCountsOffMap(", "\n}\n")
+        counts = body(POLICY, "TB_RUN_FN bool LeadCountsOffMap(", "\n}\n")
         self.assertIn("if (!alive)", counts)
         self.assertIn("return leadMap != planMap;", counts)
+        self.assertIn("return teleportMap != planMap;", counts)
         running = body(RUN, "    // ---- running ----", "std::string who, verb;")
         self.assertIn("DungeonRun::LeadCountsOffMap(", running)
         self.assertIn("PauseLeadOffMap(run, plan->map);", running)
-        # The silent wait for an unreadable dead lead only while it is on the plan's map; away from it the pause goes out.
-        self.assertIn("bool const leadDeadOnPlan = lead && !lead->IsAlive() && lead->GetMapId() == plan->map;", running)
+        # #1265: the silent wait covers a living lead mid-teleport / out of the world on its way to the plan's map too;
+        # away from it the pause goes out. The lead is read connected so its teleport destination is seen out of the world.
+        self.assertIn("bool const leadUnreadableOnPlan = leadConnected && (!leadConnected->IsInWorld() || leadConnected->IsBeingTeleported()) &&", running)
+        self.assertIn("LeadTravelMap(leadConnected) == plan->map;", running)
+        self.assertIn("Player* const leadConnected = ObjectAccessor::FindConnectedPlayer(rec.leader);", RUN)
         facts = body(RUN, "    DungeonRun::Facts facts;\n    if (!ReadFacts(", "DungeonRun::ApplyPlayerFacts(facts);")
-        self.assertIn("if (leadDeadOnPlan)", facts)
-        self.assertLess(facts.index("if (leadDeadOnPlan)"), facts.index("PauseLeadOffMap(run, plan->map);"))
+        self.assertIn("if (leadUnreadableOnPlan)", facts)
+        self.assertLess(facts.index("if (leadUnreadableOnPlan)"), facts.index("PauseLeadOffMap(run, plan->map);"))
         paused = body(RUN, "        if (run.leadOffMapPaused)", "        else if (run.ceilingPaused")
         self.assertIn("!DungeonRun::LeadCountsOffMap(", paused)
 
@@ -122,13 +126,15 @@ class Run313WiringTest(unittest.TestCase):
         self.assertIn("h4::TeleportBotNextTo(bot, lead, false, rec)", bring)
         self.assertIn("case od::Verb::Bring:", RUN_ORDERS)
         self.assertIn('if (verb == "bring")', ORDERS_PURE)
-        tick_at = POLICY.index("inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds)\n{")
+        tick_at = POLICY.rindex("inline std::string TickBody(")
         body_of_tick = POLICY[tick_at:]
         self.assertIn("if (RouteReturnTick(r, f, dt, order))", body_of_tick)
         self.assertLess(body_of_tick.index("if (RouteReturnTick(r, f, dt, order))"), body_of_tick.index("if (r.regroup && !runBackWait && (!f.anyInCombat || graveyardReturn))"))
         # ... and the regroup holds instead of gathering the walker in (a member the revive raised at the graveyard is the
         # revive bring's and holds it the same way, #898).
-        regroup = body(POLICY, "    if (r.regroup && !runBackWait && (!f.anyInCombat || graveyardReturn))\n    {\n        r.regroupMs += dt;", "r.fightMs = 0;")
+        regroup = body(POLICY, "    if (r.regroup && !runBackWait && (!f.anyInCombat || graveyardReturn))\n", "r.fightMs = 0;")
+        # a standing Spirit of Redemption holds the regroup before its clocks start
+        self.assertLess(regroup.index("if (SpiritStillUp(r, f))"), regroup.index("r.regroupMs += dt;"))
         self.assertIn("if (!r.routeReturn.empty() || !r.reviveBring.empty())", regroup)
         # #898: the run's own revive raises a member at the graveyard; it drinks there and is brought to the lead bot by
         # the same `bring`, before the route return could start a walk. The facts carry whether it is still seated, and
@@ -176,9 +182,8 @@ class Run313WiringTest(unittest.TestCase):
 
     def test_a_run_member_is_never_evicted_and_off_map_is_seen(self):
         # The lease answer: a live run's member or leader is a Dungeon crew, which the abandoned sweep exempts.
-        self.assertIn("bool LiveRunMember(ObjectGuid bot);", RUN_HEADER)
-        self.assertIn("bool LiveRunMember(ObjectGuid bot)", RUN_HEADER)
-        live = body(RUN, "bool LiveRunMember(ObjectGuid bot)", "\n}\n")
+        self.assertIn("bool LiveRunMember(ObjectGuid bot, bool entranceHeld = false);", RUN_HEADER)
+        live = body(RUN, "bool LiveRunMember(ObjectGuid bot, bool entranceHeld)", "\n}\n")
         self.assertIn("rec->leader == bot || rec->bound.count(bot)", live)
         self.assertIn("if (TortoiseBots::h3::CommanderGuid(guid).IsEmpty() && !TortoiseBots::run::LiveRunMember(guid))", OWNERSHIP)
         # The sighting the next live run needs: one event per member per time it is seen alive off the plan's map.

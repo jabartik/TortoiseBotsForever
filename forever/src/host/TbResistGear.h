@@ -33,9 +33,8 @@ uint32 ReleaseSeconds();   // s: how long after its reason was first seen gone t
 // survives a crash or a restart. Each row carries the hold's state (HELD, or RELEASING when a restore was in flight) and
 // the boss entry the set went on for, so a restart knows both what is meant to be on and which boss it belongs to.
 // LoadAtStartup asks once whether the table exists; with the feature off that is all it does (no CREATE, no read, no
-// warning) unless the table is there, in which case its rows are read once into a snapshot. A login takes its hold from
-// that snapshot (never a query) and restores it. Both are harmless when the store is absent: the hold is then memory-only
-// and one warning says so.
+// warning) unless the table is there. An unanswered scan blocks gear moves until a retry completes. Login reads that
+// bot's records when the table is available, and the world tick also restores stored holds for bots already online.
 void LoadAtStartup();
 void RecoverLogin(Player* bot);
 
@@ -124,7 +123,7 @@ bool Apply(Player* bot, int school, uint32 bossEntry);
 // piece, or that the core refuses is skipped or dropped from the hold and logged). Asking for a restore makes the hold
 // RELEASING, so the world tick retries the pieces left behind. `why` says who asked ("logout", the release action,
 // "login", "retry", "disable") and goes in the log line. A logout ends the in-memory hold after the try: the remaining
-// pieces stay in the characters store (and in the startup snapshot), so the next login restores them.
+// pieces stay in the characters store, so the next login can restore them.
 bool Restore(Player* bot, char const* why);
 
 // Whether the bot is wearing a resist set this module put on it. The auto-equip gate reads this: an upgrade pass must
@@ -144,6 +143,7 @@ int HeldSchool(Player* bot);
 uint32 HeldCount(Player* bot);
 
 #if defined(TB_RESIST_GEAR_TEST)
+void MakeStoredReadDueForTest();
 // The host check's between-scenario reset (forever/tools/resist_gear_host_check.cpp): forget every hold, the startup
 // snapshot and what was learned about the store. Never called by the module.
 void ResetForTest();

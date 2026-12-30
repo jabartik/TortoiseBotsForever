@@ -9,20 +9,10 @@ class SubtletyRogueStrategyActionNodeFactory : public NamedObjectFactory<ActionN
 public:
     SubtletyRogueStrategyActionNodeFactory()
     {
-        creators["hemorrhage back"] = &hemorrhage_back;
-        creators["hemorrhage front"] = &hemorrhage_front;
-        creators["hemorrhage"] = &hemorrhage;
-        creators["backstab"] = &backstab;
+        // The shared alternatives can spend points below the Eviscerate minimum or bleed a dying target.
+        creators["slice and dice"] = [](PlayerbotAI*) { return new ActionNode("slice and dice"); };
+        creators["eviscerate"] = [](PlayerbotAI*) { return new ActionNode("eviscerate"); };
     }
-
-private:
-    ACTION_NODE_A(hemorrhage_back, "backstab", "hemorrhage");
-
-    ACTION_NODE_A(hemorrhage_front, "hemorrhage", "sinister strike");
-
-    ACTION_NODE_A(hemorrhage, "hemorrhage", "sinister strike");
-
-    ACTION_NODE_A(backstab, "backstab", "sinister strike");
 };
 
 SubtletyRogueStrategy::SubtletyRogueStrategy(PlayerbotAI* ai) : RogueStrategy(ai)
@@ -36,46 +26,45 @@ void SubtletyRogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
     RogueStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "eviscerate",
-        NextAction::array(0, new NextAction("eviscerate", ACTION_HIGH + 2), NULL)));
+        "shank",
+        NextAction::array(0, new NextAction("shank", ACTION_HIGH + 3.5f), NULL)));
 
-    // Forever's delayed-detonation finisher, above Eviscerate while it is
-    // ready (the Tortoise delayed finisher below is gone on Forever).
+    triggers.push_back(new TriggerNode(
+        "subtlety slice and dice",
+        NextAction::array(0, new NextAction("slice and dice", ACTION_HIGH + 2.75f), NULL)));
+
     triggers.push_back(new TriggerNode(
         "death mark",
         NextAction::array(0, new NextAction("death mark", ACTION_HIGH + 2.5f), NULL)));
 
-    // Almost-dead finisher dump, same row and priority as CombatRogueStrategy:
-    // a target at 25% health or less eats banked combo points as Eviscerate.
     triggers.push_back(new TriggerNode(
         "target with combo points almost dead",
+        NextAction::array(0, new NextAction("eviscerate", ACTION_HIGH + 2.375f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "subtlety rupture",
+        NextAction::array(0, new NextAction("rupture", ACTION_HIGH + 2.25f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "subtlety eviscerate",
         NextAction::array(0, new NextAction("eviscerate", ACTION_HIGH + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "slice and dice",
-        NextAction::array(0, new NextAction("slice and dice", ACTION_HIGH + 1), NULL)));
-
-    // Turtle-only spell: no Forever class can learn it (no SkillLineAbility row on 70959).
-
-    // Turtle-only spell: no Forever class can learn it (no SkillLineAbility row on 70959).
-
-    triggers.push_back(new TriggerNode(
-        "3 combo",
-        NextAction::array(0, new NextAction("rupture", ACTION_HIGH), NULL)));
-
-    // Turtle-only spell: no Forever class can learn it (no SkillLineAbility row on 70959).
-
-    triggers.push_back(new TriggerNode(
-        "not behind target",
+        "ghostly strike",
         NextAction::array(0, new NextAction("ghostly strike", ACTION_NORMAL + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "behind target",
-        NextAction::array(0, new NextAction("hemorrhage back", ACTION_NORMAL + 1), NULL)));
+        "hemorrhage",
+        NextAction::array(0, new NextAction("hemorrhage", ACTION_NORMAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "not behind target",
-        NextAction::array(0, new NextAction("hemorrhage front", ACTION_NORMAL), NULL)));
+        "subtlety backstab",
+        NextAction::array(0, new NextAction("backstab", ACTION_NORMAL + 0.5f), NULL)));
+
+    // A rogue can stand at full energy when neither Hemorrhage nor Backstab can be cast.
+    triggers.push_back(new TriggerNode(
+        "subtlety sinister strike",
+        NextAction::array(0, new NextAction("sinister strike", ACTION_NORMAL), NULL)));
 }
 
 void SubtletyRogueStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

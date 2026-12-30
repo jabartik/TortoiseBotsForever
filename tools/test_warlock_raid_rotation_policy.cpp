@@ -143,6 +143,14 @@ static void TestDrainSoulBossGate()
     CHECK(!WarlockDrainSoulAllowed(true, false, 0, 15, false));
 }
 
+static void TestDrainSoulPackGate()
+{
+    CHECK(!WarlockDrainSoulAllowed(false, false, 0, 15, true, 5, true));
+    CHECK(WarlockDrainSoulAllowed(false, false, 0, 15, true, 5, false));
+    CHECK(!WarlockDrainSoulAllowed(true, false, 0, 15, true, 5, true));
+    CHECK(WarlockDrainSoulAllowed(true, false, 0, 15, true, 5, false));
+}
+
 // Life Tap: with the key on, combat taps only while two Shadow Bolts cannot be
 // paid for. An unknown/zero filler cost keeps the mana-line tap.
 static void TestCombatTapNeedsTwoFillers()
@@ -165,6 +173,7 @@ int main()
     TestManualCurseLiftsHealthOnly();
     TestRaidSpreadCap();
     TestDrainSoulBossGate();
+    TestDrainSoulPackGate();
     TestCombatTapNeedsTwoFillers();
 
     std::printf("warlock raid rotation policy: %d checks passed\n", checks);

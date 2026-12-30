@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Wiring pins for proof-1 Part A (forever/docs/PROOF-1-NOTES.md). The narrow GM-observer exemption for `.tb run start|pause|resume|stop`:
-one shared preflight (TbRun.cpp's `PreflightStart` / `PreflightRunControl`) asks CheckRunObserverAccess for the leader and every member,
-and no other file may use it. The Lua provider reaches the same preflight with no handler, so a script gets the console's rule.
+"""Check the GM observer rules for dungeon run commands.
+
+The console and Lua share preflight checks for starting and controlling runs.
+The read-only decisions command checks access to its results directly.
 
 Run: python3 -m unittest forever/tools/test_run_observer_wiring.py
 """
@@ -30,15 +31,7 @@ class RunObserverWiring(unittest.TestCase):
         self.assertIn("h3::CheckRunObserverAccess(handler, rec->leader, code, detail)", control)
         self.assertIn('"no-run"', control)
 
-    def test_the_commands_carry_no_copy_of_the_guard(self):
-        # The `.tb run` handler parses and replies; the checks live in the one preflight both callers use.
-        self.assertNotIn("CheckRunObserverAccess", text("forever/src/host/run/TbRunCommands.cpp"))
-        for path in (FOREVER / "src/host/cmd").rglob("*"):
-            if path.is_file() and path.suffix in (".cpp", ".h"):
-                self.assertNotIn("CheckRunObserverAccess", path.read_text(), msg=str(path.relative_to(ROOT)))
-    def test_the_commands_carry_no_copy_of_the_guard(self):
-        # The `.tb run` handler parses and replies; the checks live in the one preflight both callers use.
-        # The read-only `decisions` verb (#307) keeps its own check, so this pin allows exactly that one.
+    def test_run_commands_use_shared_preflight_except_for_decisions(self):
         cmds = text("forever/src/host/run/TbRunCommands.cpp")
         self.assertIn("PreflightStart(handler, leader, leaderName", cmds)
         self.assertIn("PreflightRunControl(handler, rec, leaderName, code, detail)", cmds)
@@ -57,7 +50,7 @@ class RunObserverWiring(unittest.TestCase):
         self.assertIn("ObserverMayControlRun(bool optionOn, bool senderIsGm, bool chainEndsAtPlayer)", pure)
         host = text("forever/src/host/TbH3.cpp")
         self.assertIn("CheckRunObserverAccess(ChatHandler* handler, Player const* bot", host)
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.GmObserver", true)', host)
+        self.assertIn('tbhost::livekeys::Get().gmObserver', host)
         self.assertIn("SEC_GAMEMASTER", host)
         off = text("forever/src/host/TbH3Off.cpp")
         self.assertIn("bool CheckRunObserverAccess(", off)

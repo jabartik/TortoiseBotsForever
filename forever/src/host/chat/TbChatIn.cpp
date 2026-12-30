@@ -7,6 +7,7 @@
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
 #include "host/cmd/TbCmdBinding.h"
+#include "runtime/policy/OrderGuardPolicy.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbH3.h"          // h3::Rec, for the `.tb state` block
 #include "host/TbHostGuildJoin.h"   // TBF #30: a player's whisper asking a bot-run guild for an invite
@@ -285,8 +286,14 @@ void DrainArrivals()
         while (batch.size() < IngressCapacity && Incoming().Pop(line))
             batch.push_back(std::move(line));
     }
+    // The words answered before a bot's inbox (mail, trade, bank, craft) run here, outside the engine's tick.
     for (Arrival const& line : batch)
-        Resolve(line);
+        orderguard::Run([&] { Resolve(line); }, [&](char const* what)
+        {
+            ObjectGuid sender;
+            sender.SetRawValue(line.senderHigh, line.senderLow);
+            engine::NoteDroppedOrder(ObjectAccessor::FindConnectedPlayer(sender), line.text, what);
+        });
 }
 
 bool Pop(std::uint32_t botKey, Envelope& out)

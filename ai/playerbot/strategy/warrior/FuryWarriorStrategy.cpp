@@ -71,16 +71,11 @@ void FuryWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("bloodthirst", ACTION_NORMAL + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "instant slam",
-        NextAction::array(0, new NextAction("slam", ACTION_HIGH + 2), NULL)));
-
-    // Turtle-only spell: no Forever class can learn it (no SkillLineAbility row on 70959).
-    triggers.push_back(new TriggerNode(
         "whirlwind",
         NextAction::array(0, new NextAction("whirlwind", ACTION_NORMAL + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "heroic strike",
+        "fury heroic strike",
         NextAction::array(0, new NextAction("heroic strike", ACTION_NORMAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
@@ -307,7 +302,7 @@ void FuryWarriorBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
     WarriorBoostStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "death wish",
+        "fury death wish",
         NextAction::array(0, new NextAction("death wish", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(

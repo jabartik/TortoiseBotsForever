@@ -157,7 +157,7 @@ loaded by `ObjectMgr::LoadCreatureTemplateModels`; `creature.modelid` is a per-s
 
 Decision: one `creature_template_model` row per template, `Idx=0`, `CreatureDisplayID = TB display_id1`
 (`display_id2..4` are 0), `DisplayScale=1`, `Probability=0` (the core ignores probability when a
-template has a single model, `Creature.cpp:120`). Spawns use `creature.modelid = 0` ("use template").
+template has a single model, `Creature.cpp:121`). Spawns use `creature.modelid = 0` ("use template").
 The 14 credit-only creatures get display **11686** (invisible), exactly like TDB's own credit rows
 (e.g. 19618 `Warpmaster Lyssendra Credit`). 82 model rows total.
 

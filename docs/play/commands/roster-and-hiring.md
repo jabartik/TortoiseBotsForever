@@ -20,22 +20,24 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 | :--- | :--- | :--- |
 | [`.bot who`](#roster) | player | Lists the bots you may order (aliases `roster`, `list`). |
 | [`.bot add`](#logging-in-and-out) | player | Logs one of your own characters in as a bot in your party. |
-| [`.bot logout`](#logging-in-and-out) | owner | Logs a bot out (alias `remove`); on a hire it dismisses and deletes the companion. |
+| [`.bot logout`](#logging-in-and-out) | owner, hirer or GM | Logs a bot out (alias `remove`); on a hire it dismisses and deletes the companion. |
 | [`.bot alts`](#alts-playing-on-their-own) | owner | What your alts did while they played on their own. |
-| [`.bot hire`](#hiring-a-companion) | player | Hires a temporary companion at a recruiter (anywhere only with `AiPlayerbot.HireAnywhere`). |
+| [`.bot hire`](#hiring-a-companion) | player | Hires a temporary companion by chat with `AiPlayerbot.HireAnywhere = 1`. Otherwise use the recruiter’s menu. |
 | [`.bot summon`](#summon) | owner, hirer, guild bot controller or GM; a party member for a world bot nobody owns | Brings a bot to your side. |
-| [`.bot invite`](#guild-bots) | owner, guild bot controller or GM | Your own bot, or a guild bot you control, joins your party. |
-| [`.bot revive`](#revive) | owner, hirer or GM | Raises a dead bot of yours, or all your dead ones; `here` also brings it over. |
+| [`.bot invite`](#guild-bots) | owner, hirer, guild bot controller or GM | Invites a bot you own, hired or control into your party. |
+| [`.bot uninvite`](#uninvite) | owner, guild bot controller or GM | Removes a bot from your party and keeps it online. |
+| [`.bot revive`](#revive) | owner, hirer, guild bot controller or GM | Raises a dead bot of yours, or all your dead ones; `here` also brings it over. |
 | [`.bot goto`](#go-to) | owner, a hire's recorded master, or GM | Takes you to one of your own bots (server switch, wait and fee). |
-| [`.bot maintenance`](#maintenance) | owner | Tops up reagents, potions, food and drink, bandages, ammo and thrown weapons, repairs and saves. |
+| [`.bot dungeon`](#dungeon) | any player with a full group; GM for the rest | Teleports you to a dungeon's meeting stone, then summons the party bots. |
+| [`.bot maintenance`](#maintenance) | owner or GM (pool bots refused) | Tops up reagents, potions, food and drink, bandages, ammo and thrown weapons, repairs and saves. |
 | [`.bot role`](#roles-and-specs) | owner, hirer, guild bot controller or self | Sets the combat role or a class spec; the kit and gear follow. |
 | [`.bot talents`](#roles-and-specs) | owner, hirer or guild bot controller | Spends free talent points, or resets and re-spends the build. |
-| [`.bot autogear`](#gearing) | owner | Equips better gear up to a quality or item-level cap. |
-| [`.bot regear`](#gearing) | owner or GM | Re-rolls a companion's gear within the same strength. |
-| [`.autogear`](#gearing-a-player) | GM, or self | Gears a real player for a spec. |
-| [`.tb login`](#game-master-roster-commands) | GM | Logs a character in, with a master or as a free bot. |
+| [`.bot autogear`](#gearing) | owner or GM (pool bots refused) | Equips better gear up to a quality or item-level cap. |
+| [`.bot regear`](#gearing) | hirer, owner or GM (pool bots refused) | Re-rolls a companion's gear within the same strength. |
+| [`.autogear`](#gearing) | GM, or self | Gears a real player for a spec. |
+| [`.tb login`](#gamemaster-roster-commands) | GM | Logs a character in, with a master or as a free bot. |
 | [`.tb gear`](#gearing) | GM | Runs an upgrade pass or a generated gear set on bots. |
-| [`.tb role`](#roles-and-specs) | GM | Sets `tank`, `healer`, `dps` or `none`. |
+| [`.tb role`](#roles-and-specs) | Owner, hirer, guild controller or GM. For unowned bots, also party leader, master or commander. | Sets `tank`, `healer`, `dps` or `none`. |
 | [`.tb spec`](#roles-and-specs) | GM | Chooses the talent spec the bot's kit is built from. |
 
 ## Roster
@@ -46,13 +48,14 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 .bot list
 ```
 
-Prints the count, then one line per online bot you may order: name, level, class, map id, movement (`follow`, `stay` or `free`) and brain (`engine` or `spike`). A GameMaster's `.bot who all` lists every bot in the world.
+`.bot who` and `.bot list` print the count and one line per online bot you may order, with the name, level, class, map id, movement (`follow`, `stay` or `free`) and brain (`engine` or `basic`). A GameMaster's `.bot who all` lists every bot in the world. `.bot roster` gives the same chat list until your character sends TBM during this server run, when it becomes a [chat fallback for the addon](addon.md#transport).
 
 `.bot status <bot>` reads one bot in more detail (lifecycle, AI, movement, focus mark and master), and `.bot lease [status]` shows the activity lease each online bot holds; both are on the [Bot Panel](bot-panel.md#bot-status) page.
 
-The addon's Roster window asks `roster` over the addon channel and gets the same visible bots as structured rows: location, class, grouped flag, the free bots, the crowd-control assignments, and each grouped bot's movement state. It also gets an empty claimed-guild list, because the Forever build has no claimed-bot store.
+The addon's Roster window asks `roster` over the addon channel and gets the same visible bots as structured rows: location, class, grouped flag, the free bots, the crowd-control assignments, and each grouped bot's movement state. It also gets the claimed-guild list: the guild bots you control, and your own alts in your guild that are playing on their own.
 
-The addon's `alts` request answers one away-summary line per alt of yours that is playing on its own, plus the `ALTBOTS` name list the Roster window reads.
+The addon's `roster` reply includes `TBM:ALTBOTS`, the list of names shown in the Roster window. The `alts` request
+sends one `TBM:ALTSUM` line per alt playing on its own, then `TBM:ALTSUM_END` with the count.
 
 ## Logging In and Out
 
@@ -62,10 +65,11 @@ The addon's `alts` request answers one away-summary line per alt of yours that i
 .bot remove <CharacterName>
 ```
 
-- `.bot add` logs one of your own characters (same Battle.net account; a GameMaster may add any character) in as a bot and joins it to your party. You must lead your group if you are grouped, the character must be offline and not already a bot, the group must have room, and `TortoiseBots.Player.MaxBots` (default 4) caps how many of your characters are in the world. A party holds five with you; with `TortoiseBots.Player.MaxBots` above 4 and `TortoiseBots.Raid.Enable = 1`, the bot that would be the sixth member turns the party into a raid, which fills up to 40 (you and 39 bots), as long as nobody in the party is inside a five-player instance (a raid group gets no credit for a five-player instance's quests). With raids off, or inside a five-player instance, that bot is refused (`login-refused`).
+- `.bot add` logs one of your own characters (same Battle.net account; a GameMaster may add any character) in as a bot and joins it to your party. You must lead your group if you are grouped, the character must be offline and not already a bot, the group must have room, and `TortoiseBots.Player.MaxBots` (default 4) caps how many of your characters are in the world. A party holds five with you; with `TortoiseBots.Player.MaxBots` above 4 and `TortoiseBots.Raid.Enable = 1`, the bot that would be the sixth member turns the party into a raid, which fills up to 40 (you and 39 bots), as long as nobody in the party is inside a five-player instance (a raid group gets no credit for a five-player instance's quests). With raids off, or inside a five-player instance, that bot is refused (`login-refused`). A character who is already a member of your saved party needs no free place: `.bot add` brings it back into its own saved place under the usual ownership check.
+- After a normal server stop inside a dungeon your party is gone and `.bot add` can bring a bot into its own copy of the same dungeon. `.bot summon <Name>` is refused (`already-on-map`) while it stands in another copy of the same map; the bot must leave that copy before `.bot summon <Name>` can bring it to you. After a crash the party is kept (see [Known Limitations & Quirks](../known-limitations.md#timers-and-behaviour-you-will-notice)).
 - Refusals: `not-found`, `already-online`, `not-leader`, `too-many`, `not-yours`, `login-refused`.
-- `.bot add` on an alt that is already playing on its own takes it back into your party without a relog (see below). A stranger's `.bot add` of it is refused with `takeback-refused`.
-- `.bot logout` and its alias `.bot remove` log an owned bot out; the character keeps all progress. `not-found` means no such online bot.
+- `.bot add` on an alt that is already playing on its own takes it back into your party without a relog (see below). A stranger's `.bot add` of it is refused with `takeback-refused`. If it is in another party, the answer says so: `.bot logout <name>` takes it out of that party, then `.bot add <name>` brings it to you. A bot who holds a place in the saved party of another player's group is never pulled out of it: the add is refused until it leaves that party. A hire is not told this: logging it out, or taking it out of a party, dismisses it and deletes its character. For the same reason `.bot invite` of a hire that is in another group is refused; join that group to have it with you.
+- `.bot logout` and its alias `.bot remove` log an owned bot out; the character keeps all progress. On a hire (also one that has not joined your group yet) they dismiss it and delete its character, and no fee is returned; if the server cannot record the dismissal the hire stays and you are told to try again. A hire the server has no record of is logged out like any bot, and its character is kept. `not-found` means no such online bot. `.bot remove` also works on an offline member of your party, taking it out of the saved party with the usual ownership check; `.bot uninvite` reaches an offline member of your party the same way.
 - To play the character yourself, log into it from the character screen; the bot session is disconnected and you get the alt's summary in the chat.
 
 ## Alts Playing on Their Own
@@ -78,7 +82,9 @@ With `AiPlayerbot.AltBots = 1`, one of your own characters that you brought in w
 
 The character stays yours. It keeps your gear and bags, spends gold only on trainer spells, repairs and flight paths, never buys mounts, bags or respecs, never spends talent points, never uses the auction house, mail or the guild bank, and does not touch its guild or PvP flag. It sells only grey items and white items it does not need (never soulbound, equipped or better-than-white, and never trade goods such as cloth, ore or crafted parts), and only stock it may sell counts when it decides to walk to a vendor. An upgrade it finds is equipped only when the piece it replaces fits in the bags (a full-bag warning appears when the session starts). It abandons only quests it took itself, keeping 10 free quest-log slots for you. Strangers may give it combat orders (follow, attack, tank, ...) but only you may change anything else.
 
-- `.bot alts` lists each of your alts that plays on its own with what it did since your last logout: level, gold, quests, deaths, newly equipped items, and where it is now.
+- `.bot alts` lists each of your alts that plays on its own with its changes in level, gold, quests, deaths and equipped items, plus its current location. Progress starts
+when the alt begins playing on its own. If the alt keeps playing after you log out, progress is measured from the
+snapshot taken when you logged out. Reading the report leaves that snapshot in place.
 - The session ends with a summary when you `.bot logout` it, when you `.bot add` it again, when a `.bot summon` into a dungeon brings it into your party (see [Summon](#summon)), or when you log in on the character yourself. `.bot alts` and the login message show the same progress.
 - `AiPlayerbot.AltBotsLogoutWithOwner = 1` logs your alts out when you log out; with the default `0` they keep playing. They do not come back after a server restart.
 - While an alt plays, it takes one slot of the random-bot pool (`TortoiseBots.Pool.TargetOnline`).
@@ -89,31 +95,48 @@ The character stays yours. It keeps your gear and bags, spends gold only on trai
 .bot hire <class> [race] [male/female] [tank/healer/dps|<spec>] [tier] [level=<n>]
 ```
 
-- Normal hiring is at a `<Mercenary Hire>` recruiter in an inn. The chat command is the fast path and works anywhere only when the server sets `AiPlayerbot.HireAnywhere = 1` (default 0); otherwise it answers `recruiter-required`.
-- Words are in any order: the class; an optional race and `male`/`female` (the hirer's faction's valid races, random when omitted); `tank`/`healer`/`dps` or a spec word such as `frost`, `prot` or `resto` (with a role word and no spec, a class that fills several roles spends its talents on a tree of that role, picked per character among that role's trees: `paladin tank` is Protection, `warrior dps` Arms or Fury, `priest healer` Holy or Discipline. This holds from its first talent point at level 10, however it was hired or levelled; after that its points keep it in that tree. The role word only picks the starting tree: a later role change still changes how the companion fights. Three role words are kept as a spec instead, the same as naming that spec: `druid tank` (the bear), `druid dps` (the cat) and `shaman tank`; a later role change does not move those, `.bot spec` does. With no role word the tree is varied as before. A role word and a spec word that disagree, such as `paladin tank ret` or `druid tank cat`, are refused `bad-choice`); a tier (`t1`..`t7`, or a name such as `mc`); and `level=<n>` (or a bare number 12 or higher as the last word). The companion arrives at your level unless you ask otherwise, never more than `AiPlayerbot.HireMaxLevelAboveHirer` above you (default 0).
+- Normal hiring is at a `<Mercenary Hire>` recruiter in an inn. Use the recruiter’s menu. The chat command needs `AiPlayerbot.HireAnywhere = 1` (default 0), even if you stand beside the recruiter. Otherwise it answers `recruiter-required`.
+- Words are in any order: the class; an optional race and `male`/`female` (the hirer's faction's valid Forever races — `human`, `orc`, `dwarf`, `nightelf`/`night`, `undead`/`scourge`, `tauren`, `gnome`, `troll`, `skyborne`, or race id 1-8/95/96; `skyborne` picks your faction's Skyborne — random when omitted; only the Forever race/class pairs are accepted); `tank`/`healer`/`dps` or a spec word such as `frost`, `prot` or `resto` (with a role word and no spec, a class that fills several roles spends its talents on a tree of that role, picked per character among that role's trees: `paladin tank` is Protection, `warrior dps` Arms or Fury, `priest healer` Holy or Discipline. This holds from its first talent point at level 10, however it was hired or levelled; after that its points keep it in that tree. The role word only picks the starting tree: a later role change still changes how the companion fights. Three role words are kept as a spec instead, the same as naming that spec: `druid tank` (the bear), `druid dps` (the cat) and `shaman tank`; a later spec order with `.bot role <bot> <spec>` can change those. With no role word the tree is varied as before. A role word and a spec word that disagree, such as `paladin tank ret` or `druid tank cat`, are refused `bad-choice`); a tier (`t0`..`t6`, or a name such as `mc`); and `level=<n>` (or a bare number 12 or higher as the last word, except 95 and 96 which are the Skyborne race ids). The companion arrives at your level unless you ask otherwise, never more than `AiPlayerbot.HireMaxLevelAboveHirer` above you (default 0).
 - Gear tiers are `t0` (Standard) to `t6` (Naxxramas). `t7` is read as tier 6 and the reply says so. Any other tier token (`t8`, `tier10`) is refused before the fee is taken: nothing is charged and the reply names the valid tiers.
-- The hire is a new character on a hire account, levelled and geared on the world tick, then logged in and invited to your party. It is temporary: `.bot logout` / `.bot remove` on it ends the hire and deletes the character with no fee returned; leaving your party or entering a battleground also ends it (`AiPlayerbot.HireAllowPvP = 1` lifts the PvP rule), and a server restart ends every hire the same way (a companion never survives one).
+- Once startup cleanup succeeds, gear-tier contracts read your saved boss kills before awarding more credit.
+- The hire is a new character on a hire account, levelled and geared on the world tick, then logged in and invited to your party. It is temporary: `.bot logout` / `.bot remove` on it ends the hire and deletes the character with no fee returned; leaving your party or entering a battleground also ends it (`AiPlayerbot.HireAllowPvP = 1` lifts the PvP rule), and a server restart ends every hire the same way (a companion never survives one). A hire that goes is a member leaving: with fewer than two of the others online the game disbands the party, also when the one offline is you and a friend is left (see [Hiring settings](../../server/settings/hiring.md)).
 - Once it joins your party, the companion introduces itself in party chat once: its spec, class and role with the talent split (for example, `My spec is frost mage (dps), talents 0/7/0.`), then up to ten key spells it actually knows.
-- `AiPlayerbot.HireMaxBotsPerPlayer` (default 4) caps your live companions. The fee is `AiPlayerbot.HireBaseCostCopper` escalated by the party multipliers and scaled by level; it is charged only once the character exists, and a hire that fails later is undone with the fee returned. `AiPlayerbot.HireFreeMinSecurity` waives it for staff accounts.
-- Refusals name a code: `disabled`, `no-permission`, `recruiter-required`, `bad-choice`, `cap`, `group-full`, `poor`, `tier-locked`, `failed`.
+- Hired rogues and warriors with an empty ranged slot equip the first thrown weapon they can use from their bags at
+  restock while alive and out of combat. If none is usable, they try a starter weapon even with full bags.
+  If casting or a stun blocks the starter weapon, they try again at the next restock. Other refusals are retried after a level or thrown skill change.
+- `AiPlayerbot.HireMaxBotsPerPlayer` (default 4) caps your live companions. The fee is `AiPlayerbot.HireBaseCostCopper` escalated by the party multipliers and scaled by level; it is charged only once the character exists, and a hire that fails later is undone with the fee returned. `AiPlayerbot.HireFreeMinSecurity` is `0` by default, so everyone pays the configured fee. A positive value waives it for accounts at or above that security level.
+- Only the party leader can hire a companion into a party. A companion that is still mustering holds its seat, so a party of four with one still mustering has no room for another companion.
+- Refusals name a code: `disabled`, `no-permission`, `recruiter-required`, `bad-choice`, `cap`, `not-leader`, `group-full`, `poor`, `tier-locked`, `failed`.
+- **Raid entry (ForeverCore 0.1.44).** The server asks for an attunement or a key item at Onyxia's Lair, Blackwing Lair and Naxxramas. A companion gets them when you have them yourself; you are never given anything. A raid preset for a raid you cannot enter, and a hire made from inside an instance whose entry you do not meet, is refused with the server's own sentence before anything is created or charged. A companion hired before you earned the attunement does not get it: hire it again. A hire by composition (`3t 12h 24d`) from outside names no raid, so it is not refused.
 - With `AiPlayerbot.VariedCompanionGear = 1`, companions of one class and spec get different but equally strong pieces: five rogues of one tier no longer wear five identical kits, and their average item levels stay within two item levels of each other. The two rings and the two trinkets always hold two different pieces.
 
 ### `.bot hire raid`
 
 ```text
 .bot hire raid <preset|composition> [tier] [level=<n>]
+.bot hire raid quote <preset|composition> [tier] [level=<n>]
+.bot hire raid stop
 ```
 
-Hires a whole raid in one command. It is a command, not a recruiter page: set `AiPlayerbot.HireAnywhere = 1` (default 0), because a recruiter has no raid page. It also needs `AiPlayerbot.HireMaxBotsPerPlayer` high enough for the companions you ask for (the cap is 39 for a player), and `TortoiseBots.Raid.Enable = 1` when the roster needs a raid.
+Hires a whole raid in one command. Use chat or the addon, with `AiPlayerbot.HireEnabled = 1` and `AiPlayerbot.HireAnywhere = 1`. Hiring away from a recruiter is off by default. It also needs `AiPlayerbot.HireMaxBotsPerPlayer` high enough for the companions you ask for (the cap is 39 for a player), and `TortoiseBots.Raid.Enable = 1` when the roster needs a raid.
 
+- **Addon page.** Available when hiring, hiring away from a recruiter, and raid groups are enabled. The page receives the
+  current companion limit, fee settings, unlocked tier, composition defaults, and class spread when it connects.
 - **Presets:** `zg` (Zul'Gurub), `aq20`, `onyxia` (`ony`), `mc` (Molten Core), `bwl` (Blackwing Lair), `aq40`, `naxx` (Naxxramas). The written-out names work too (`zul'gurub`, `molten core`, `blackwing lair`, `naxxramas`).
 - **Compositions:** counts by role (`3t 12h 24d`, or `3 tanks 12 healers 24 dps`), explicit slots (`3 warrior:tank 12 priest:healer 24 mage`), or a mix. Tanks fill first, then healers, then damage; within a role the configured spread (`AiPlayerbot.HireRaidSpread`) hands classes out round-robin. Each slot is hired as `.bot hire <class> <role>` would be: its talents go into a tree of its role, picked per character (a priest healer is Holy or Discipline, a warrior damage slot Arms or Fury), and a druid tank or damage slot is the bear or the cat and a shaman tank slot the experimental shaman tank, each kept as a spec. A tier word after the composition overrides the preset's own tier.
 - **Quote before creation:** the total fee for the whole planned roster is quoted up front. If you cannot pay it, the command refuses `poor` and nothing is created; the refusal names what you have and how many companions it would cover.
+- **Explicit choices.** Use entries such as `3 warrior:tank:protection:orc:male` to choose a spec, race, and gender for
+  those seats. Extra choices can be omitted.
+- **Quote only.** Use `.bot hire raid quote` followed by the roster and optional tier or level to check the same plan
+  without hiring, paying, or converting your party.
+- **Stop.** `.bot hire raid stop` ends the current job and reports the hires already started. Those companions keep
+  mustering. With no active job, the command tells you so.
 - **Rooms and limits:** a raid holds you and 39 companions, so a group with real players leaves fewer hire seats. The request is cut to the smaller of your remaining companion cap and the free seats; asking for more than 39 companions is refused `too-many`, and a raid with no free seat `raid-full`. When the roster outgrows a party the party is converted to a raid; its leader must run the command (`not-leader`) and nobody may be in a five-player instance (`party-in-instance`).
 - **Level and tier:** `level=<n>` applies to the whole roster with the same clamp as a single hire, and a tier follows the same rules: it counts only at level 60, only up to your unlocked tier (`tier-locked` otherwise), and is ignored below 60.
 - **Batches:** the companions are hired two at a time, about every 250 ms, tanks first, then healers, then damage. A loading screen pauses the sequence, and it stops if you leave the group or go offline. Stopping mid-way reports how many arrived; each hire keeps the usual single-hire rollback.
-- **Summary:** the closing line reports how many companions arrived, their role split, the tier and the fee, followed by the addon's `TBM:HIRE_RAID|<ok|partial>|...` line.
-- Refusals name a code: `disabled`, `no-permission`, `recruiter-required`, `bad-choice`, `cap`, `raid-full`, `too-many`, `poor`, `tier-locked`, `not-leader`, `raids-off`, `party-in-instance`, `busy`, `failed`.
+- **Progress and summary.** The addon shows each seat as it is attempted. Chat still reports the closing count, role
+  split, tier, and fee.
+- Refusals name a code: `disabled`, `no-permission`, `recruiter-required`, `bad-choice`, `cap`, `raid-full`, `too-many`, `poor`, `tier-locked`, `not-leader`, `raids-off`, `party-in-instance`, `attunement`, `busy`, `failed`.
 
 ## GameMaster Roster Commands
 
@@ -128,8 +151,8 @@ Hires a whole raid in one command. It is a command, not a recruiter page: set `A
 ```
 
 - `.tb login` logs any character in. Without a master it follows the typing GameMaster; `free` logs in a masterless bot that runs the free kit; from the console without a master it stands still.
-- `.tb group` puts a bot into the party of a bot or your own character and makes that character its master; `.tb ungroup` removes it and clears the master.
-- `.tb tele` is the test setup teleport, including into a character's instance; `revive` raises a dead source at the landing point. A character of a dungeon run held in combat only by units the party cannot attack (a scripted NPC) counts as out of combat for the teleport, and a bot refused `in-combat` is named together with the enemy it is fighting (entry and guid).
+- `.tb group` puts a bot into the party of a bot or your own character and makes that character its master; `.tb ungroup` removes it and clears the master; it refuses a hired companion, which would be dismissed by leaving.
+- `.tb tele` is the test setup teleport, including into a character's instance; `revive` raises a dead source at the landing point. A character of a dungeon run held in combat only by units the party cannot attack (a scripted NPC) counts as out of combat for the teleport, and a bot refused `in-combat` is named together with the enemy it is fighting (entry and guid). The coordinate form ends any active taxi flight (dismounting, clearing the flight path and resetting movement) before moving so the bot stands still at the target; the `<character> to <character>` form still refuses `in-flight`, shared with `.bot summon`.
 - `.tb free <bot> on|off` turns an ungrouped, masterless bot into a free bot; `off` takes the free kit away (without a master it then stands).
 
 ## Free Bots
@@ -146,28 +169,50 @@ Invite a wandering pool bot into your guild with the normal guild invite. When i
 
 Your own alts are never guild bots: they stay yours only.
 
+## Uninvite
+
+- Use `.bot uninvite <bot>` or the addon's **Kick from group** button to remove a bot you control and keep it online.
+- The bot stops following its former master.
+- A companion you added from your own account still logs out when you do. Inviting your own alt back restores this after another player takes it.
+- Alts [playing on their own](#alts-playing-on-their-own) follow the server's logout setting.
+- If another player takes the bot into their party, it stays online when you log out.
+- You can be a regular member of the party. A bot outside your party is refused with `not-in-your-party`.
+- A hired companion would be dismissed if removed. Use `.bot logout <bot>` to dismiss it on purpose.
+- If the bot is in a running dungeon run, use `.bot run stop` first.
+- You can remove a bot inside a dungeon. The reply warns you when the game will send the bot out in about a minute.
+
 ## Summon
 
 ```text
 .bot summon <CharacterName>
 ```
 
-- You must own the bot (a character on your Battle.net account), be the player who hired it, or control it as a guild bot; a GameMaster may summon any bot. A bot you own or hired need not be in your party or raid, and it needs no master binding. A world bot nobody owns (not an alt, not a hire, not a guild bot, and not one another player invited into the party) may also be summoned by any member of its party; in a raid, "its party" is your own subgroup, not the whole raid. Another player's alt, hire or invited bot is refused `not-yours`, in your party or not. The bot must be alive, out of combat, not on a taxi and not already teleporting; neither of you may be in a battleground.
+- You must own the bot (a character on your Battle.net account), be the player who hired it, or control it as a guild bot; a GameMaster may summon any bot. A bot you own or hired need not be in your party or raid, and it needs no master binding. A world bot nobody owns (not an alt, not a hire, not a guild bot, and not one another player invited into the party) may also be summoned by any member of its party; in a raid, "its party" is your own subgroup, not the whole raid. Another player's alt, hire or invited bot is refused `not-yours`, in your party or not. The bot must be out of combat (a dead bot is handled below), not on a taxi and not already teleporting; neither of you may be in a battleground.
 - Into a dungeon: a bot in no party joins yours and its master becomes you, as `.bot invite` does (an alt playing on its own is taken back; a GameMaster's summon binds the bot to the GameMaster), and a copy you entered alone is claimed for your party, so the bot is not sent back out. Every check is made first, on the party as the join would leave it: the copy's entry rules for the bot (level and entry conditions, a full copy, an instance lock, a raid map that takes only a raid group) and the join itself. A full party (5, or a raid of 40) is refused `party-full`: a summon never turns your party into a raid. A bot in another party is never pulled out of it: the summon is refused `in-other-group`. A copy another party owns is refused `not-in-group`, and so is a bot that cannot join your party (with the reason). After those checks the join is the last change before the teleport and is never taken back: if the core still refuses the teleport itself (`teleport-refused`), the bot stays in your party, as `.bot invite` would have left it.
 - The bot lands a few yards beside you on the ground the core finds, in your line of sight, not on your exact spot; when no such spot is safe it lands where you stand. A live pet comes along: it is handed to the core's temporary pet cache and resummoned beside the bot when the teleport lands, and given back if the teleport is refused.
 - On arrival the bot follows its master: you, when it has none or joined your party at the summon. A `stay`, `guard` or `hold` you give **after** the summon is the later order: the bot keeps holding where it landed.
-- A dead bot is refused `bot-dead` unless the server sets `AiPlayerbot.OwnedBotSummonAllowBotDead = 1` (raised at once with `OwnedBotSummonRevive = 1`); a fight is refused `in-combat` unless `OwnedBotSummonAllowInCombat = 1`, and `OwnedBotSummonRepair = 1` repairs the bot after it arrives. These are the same six switches that govern a summon on a party invite; all are off by default. They open only for a caller who may also `.bot revive` the bot (owner, hirer, guild bot controller, GameMaster): a party member summoning a world bot is refused `bot-dead` and `in-combat` and gets no repair.
+- A dead bot is told in one plain sentence what helps: a party member can raise him, or type `.bot revive <name>` (with `here` to bring him) when you may use it on this server. A released ghost farther than 60 yd (or a map) from you, with no enemy within 60 yd of you and not in a dungeon or raid, is brought to you and raised there by the same rules and wait as `.bot revive`. The server's `AiPlayerbot.OwnedBotSummonAllowBotDead = 1` with `OwnedBotSummonRevive = 1` still raises a dead bot at once for a caller who may revive it; a fight is refused `in-combat` unless `OwnedBotSummonAllowInCombat = 1`, and `OwnedBotSummonRepair = 1` repairs the bot after it arrives. These are the same five condition switches that govern a summon on a party invite; all are off by default. A refused summon leaves the ghost, its corpse and the revive wait untouched: every destination refusal is answered before the raise. They open only for a caller who may also `.bot revive` the bot (owner, hirer, guild bot controller, GameMaster): a party member summoning a world bot is refused `dead` and `in-combat` and gets no repair.
+- One fight does not keep a bot away for good: a bot of yours that fights alone, more than 60 yd or a map from you, while you and every other member of the group are out of combat, comes when a minute has passed since the first ask of this fight (the minute belongs to that fight and survives its foes changing; leaving combat ends it at once, a new fight starts a new minute, only a summon that starts uses it up, and it ends after 3 minutes without an ask). Never out of a fight with a boss, a player or a duel, never in a dungeon or raid, and only for the owner, hirer, guild bot controller or GameMaster; its foes stay behind and it leaves combat before landing.
 - The wait is `AiPlayerbot.OwnedBotSummonCooldown` (default 300 s, `0` = no wait, capped at 3600). The wait is yours: it counts your own summons of that bot (all characters of your Battle.net account together), so another player's summon never makes you wait. Only a summon whose teleport started counts against it; a GameMaster is not held by it. The same key bounds `.bot revive`, with its own per-bot stamp.
-- Refusals name a code: `not-found`, `not-a-bot`, `not-yours`, `in-battleground`, `teleporting`, `in-flight`, `in-combat`, `bot-dead`, `bot-not-revived`, `master-dead`, `busy`, `bot-unavailable`, `master-unavailable`, `already-on-map`, `in-other-group`, `not-in-group`, `party-full`, `level`, `full`, `locked`, `difficulty`, `other`, `map-cap`, `no-spot`, `master-aboard`, `dest-aboard`, `teleport-refused`, `on-cooldown`.
+- Refusals name a code: `not-found`, `not-a-bot`, `not-yours`, `in-battleground`, `teleporting`, `in-flight`, `in-combat`, `dead`, `bot-dead`, `bot-not-revived`, `master-dead`, `busy`, `bot-unavailable`, `master-unavailable`, `already-on-map`, `in-other-group`, `not-in-group`, `party-full`, `level`, `full`, `locked`, `difficulty`, `other`, `map-cap`, `no-spot`, `master-aboard`, `dest-aboard`, `teleport-refused`, `on-cooldown`.
 
 ## Being invited and summoned by the game
 
 A bot takes part in a group the way a player does:
 
-- **A party invite from your client.** Invite the bot as you would invite a player. It answers at the next world tick: it accepts when the invite is allowed (its owner, a guild bot's officers, the party it is already in, or a GameMaster; see `TortoiseBots.World.GroupQuests` for how free bots form their own quest parties) and declines otherwise. On joining it takes the inviter as its master and follows.
+- **A party invite from your client.** Invite the bot as you would invite a player. It answers at the next world tick: a world bot nobody owns accepts from anybody it may group with; an owned bot, a hire or a claimed guild bot accepts only from its owner, its hirer, a player who controls the guild bot, or a GameMaster, and declines otherwise. An alt set to play on its own is the exception: it may join another player's party and takes combat orders there, never its owner's orders (see `TortoiseBots.World.GroupQuests` for how free bots form their own quest parties). When a friend leads your party, your bot joins only while you lead: invite it first, or take the lead for a moment. On joining it takes the inviter as its master and follows.
+  A player who leads the party sees the bot's reason for refusing. An invite can go unanswered if the leader leaves the
+  world before the bot answers or the bot has no active AI.
+- **A map change.** A bot keeps its master while the owner changes maps, even when the party has another player; it follows the owner again after the new map loads.
 - **Summon on the invite.** With `AiPlayerbot.OwnedBotSummonWhenGroup = 1`, a bot of your own (or a hire) that is on your map and farther than `AiPlayerbot.SightDistance` is summoned to you on the accept. The five condition switches above apply, plus `AiPlayerbot.OwnedBotSummonCooldown` as its own per-bot wait. Off by default.
 - **A summon request.** A warlock's Ritual of Summoning, or any spell that sends a summon request, brings the bot to the summon point: it accepts like a client would, and its live pet comes with it. A bot that is dead or in combat declines.
-- **A meeting stone or a summoning ritual you use.** Using a summoning object with a bot of yours selected (or, with nothing selected, a bot of your party) lets that bot answer: it comes to you; a meeting stone beside you also lets it come; a meeting stone beside the bot brings **you** to the bot (`Welcome!`). Both meeting-stone routes need the stone within `AiPlayerbot.SightDistance`. With `AiPlayerbot.SummonAtInnkeepersEnabled = 1` (default) an innkeeper beside one of you does the same, and the character that moves spends its hearthstone cooldown (`You have no hearthstone`, `My hearthstone is not ready`). `AiPlayerbot.NonGmFreeSummon = 1` gives a non-GameMaster the instant summon without a stone. When nothing applies the bot says `Not enough place to summon`.
+- **A meeting stone you use.** Use the stone with a bot of yours selected, or with nothing selected to ask your own party bots.
+  A meeting stone beside you lets the bot come to you. A meeting stone beside the bot brings you to the bot (`Welcome!`).
+  Both routes need the stone within `AiPlayerbot.SightDistance`. With `AiPlayerbot.SummonAtInnkeepersEnabled = 1` (default),
+  an innkeeper beside one of you does the same and the character that moves spends its hearthstone cooldown. The bot says
+  `You have no hearthstone` or `My hearthstone is not ready` if it needs a hearthstone it cannot use. `AiPlayerbot.NonGmFreeSummon = 1`
+  gives a non-GameMaster the instant summon. If no route applies, the bot says `Not enough place to summon`.
+  Altars and ritual portals give no meeting-stone reply. They can use the [automatic fill](whispers.md#filling-an-object-you-use).
 
 ## Revive
 
@@ -177,14 +222,16 @@ A bot takes part in a group the way a player does:
 .bot revive <CharacterName|all> here
 ```
 
-- You may raise your own bot (a character on your Battle.net account), a hired companion you hired, or any bot as a GameMaster. It need not be in your party or raid, and it needs no master binding; where it stands is no rule either.
+- You may raise your own bot (a character on your Battle.net account), a companion you hired, a guild bot you control, or any bot as a GameMaster. It need not be in your party or raid, and it needs no master binding; where it stands is no rule either.
 - The bot is raised where its body lies or where its ghost stands, at once: full health, full mana, energy and focus, rage emptied, no resurrection sickness and no corpse. A body inside an instance is raised inside that instance.
 - Rules, each with its code: `revive-off` (the switch is off and you are not a GameMaster), `not-dead` (nothing to raise), `hardcore` (death is permanent on a hardcore realm, for everybody), `in-battleground` (the bot stands in a battleground, for GameMasters too; `here` refuses when either of you does), `teleporting`, `requester-dead` (you must be alive), `in-combat` (both of you must be out of combat), `on-cooldown` with the seconds left, `other` (the core left the bot dead), and `in-run` (a bot in a running dungeon run; pause the run).
 - The wait is `AiPlayerbot.OwnedBotSummonCooldown` (default 300 s, `0` = no wait, capped at 3600), with its own per-bot stamp: a raise does not spend that bot's summon wait and a summon does not spend its raise wait. A GameMaster is not held by it.
-- `all` raises every dead bot you may raise: your own bots and your hires (at most 40; a GameMaster's `all` is the bots bound to it). The first line is `ok <n> raised, <m> refused`, then one `TortoiseBots: revive-row <Name>: ...` line per bot; a refusal is counted, never fatal. With nothing dead it answers `no-dead-bots`; with nothing it could raise, `none-raised`.
-- `here` raises the bot and then brings it over through the [summon](#summon) path, after the summon rules (you must own it or have hired it, be alive, out of a battleground, not on a taxi or being teleported, and the summon wait must have run out). If that path refuses after the raise, the bot stays raised and the line says `raised with full health and mana; not brought: <code>: <text>`.
+- `all` raises every dead bot you may raise: your own bots, your hires and the guild bots you control (at most 40; a GameMaster's `all` is the bots bound to it). The first line is `ok <n> raised, <m> refused` when at least one raise succeeds, or `none-raised` when all attempts fail. Both answers include one `TortoiseBots: revive-row <Name>: ...` line per bot. With nothing dead it answers `no-dead-bots`.
+- `here` checks the destination before raising the bot. You must be alive, neither of you can be in a battleground, and you must be off any taxi, done teleporting, and past the summon wait. A refusal at this stage leaves the bot dead. If the teleport itself fails after the raise, the bot stays alive and the reply includes `not brought: <code>: <text>`.
+- When ghosts offer `.bot revive all here` in party chat, they include the longest summon wait still active for an eligible
+  dead party member, in seconds.
 - A raised bot is marked `practice` in `.tb state` until its next combat ends (the same mark `.tb revive` sets), so test scoring knows the raise.
-- Test servers may set `TortoiseBots.Player.ReviveTestMode = 1`: a non-GameMaster caller may then raise while dead, in combat and without the per-bot wait. Ownership, the run, hardcore and battleground rules still apply. `TortoiseBots.Player.Revive = 0` leaves revive to GameMasters.
+- Test mode is off by default and for test servers only. With `TortoiseBots.Player.ReviveTestMode = 1`, a non-GameMaster caller may raise while dead, in combat and without the revive wait. Ownership, the run, hardcore and battleground rules still apply. `here` still checks whether the caller is alive and whether the summon wait has ended. `TortoiseBots.Player.Revive = 0` leaves revive to GameMasters.
 - This is not `.bot cmd revive` (release and run back to the corpse) and not the whisper `revive` (the spirit healer, with resurrection sickness): it is the instant raise.
 
 ## Go to
@@ -219,6 +266,45 @@ raid needs the bot to be in your group and the instance's own entry rule to pass
   failed to land answers `arrival-refused`.
 - The addon's "Go to" menu entry is not part of this build yet: type the command in chat.
 
+## Dungeon
+
+```text
+.bot dungeon list
+.bot dungeon <dungeon>
+```
+
+`.bot dungeon` teleports you to the dungeon's meeting stone. Once you land, the bots of your group follow you there.
+Eligible bots left behind are summoned through the `.bot summon` path. Other players travel on their own.
+
+- `list` (or no word) prints one row per dungeon and raid: `TortoiseBots: dungeon list: <key> <min> <max> <dungeon|raid> <stone|entrance> <Name>`.
+- `<dungeon>` matches a key, an alias, the display name with punctuation and spaces folded (`Zul'Farrak` or `zul farrak`), the
+  map id, or a unique prefix. An unknown or ambiguous name answers `unknown-dungeon` and points at the list.
+- You land a few yards in front of the meeting stone, facing it. A dungeon with no usable stone lands outside its entrance (the
+  exit outside the map, or a fixed outside point when it has neither).
+- The bots of your group follow you. Once you have landed, the ones still more than 40 yards away that `.bot summon` would bring
+  are summoned to you; the automatic catch-up's wait of 30 seconds does not stop this. A bot that is being teleported or still
+  loading is waited for, up to 30 seconds. The summary counts summons started and names up to ten bots the order could not
+  summon. A bot already in a battleground or arena is reported as being in a battleground. If you move to another map while
+  the order is waiting, the summary says you left the dungeon entrance. Bots may still follow on their own. A bot is left alone and omitted
+  from the report if it leaves the group or a later dungeon order names it and that caller may summon it.
+  Walking or Blinking between the landing point and the portal
+  keeps the order active. On the arrival map, you leave the area when you are farther from both points than the distance
+  between them plus 40 yards. If the portal is unknown, the area is within 40 yards of the landing point. Late bots stay put
+  when you leave the area or go to another map, and the report says why. Entering the requested dungeon gives them the rest
+  of the wait to follow through its portal. While you are dead, a ghost, or on a flight path in the arrival area, the bots
+  wait to be summoned within the same deadline. A release to a distant graveyard or a taxi that flies out of the area ends
+  the order. A trip that has not landed after 60 seconds is dropped, and logging out drops yours.
+- Rules, each with its code in this order: `disabled` (the switch is off and you are not a GameMaster), `in-combat`, `dead`,
+  `in-flight` (you ride a taxi), `teleporting` (you are being teleported or a dungeon trip of yours has not landed), `in-battleground`
+  (you stand in a battleground or arena), `group-too-small` (fewer than `TortoiseBots.Player.DungeonTeleportMinGroup` online group
+  members, default 5; a player with no party counts as one), `group-roles` (with `TortoiseBots.Player.DungeonTeleportRequireRoles = 1`,
+  default 1: at least 1 tank, 1 healer and 3 damage dealers; a player counts as the role ticked in the Group Finder or the party, else as his talents say), `on-cooldown` (`TortoiseBots.Player.DungeonTeleportCooldown`, default
+  60 s, 0 to 3600, per character). A GameMaster skips the switch, the group rules and the wait, never the state rules (combat, dead,
+  taxi, teleporting, battleground).
+- Travel is for game masters by default. Set `TortoiseBots.Player.DungeonTeleport = 1` to allow eligible groups. Other refusals are
+  `no-destination` when the world data has no stone or entrance for the dungeon, and `teleport-refused` when the server refuses the
+  teleport. The addon advertises the `dungeon-teleport` capability only when the switch is on.
+
 ## Maintenance
 
 ```text
@@ -237,7 +323,7 @@ It tops up the class reagent table, a healing potion (a mana potion and dark run
 .bot autogear <CharacterName> [quality|ilvl]
 ```
 
-Dresses one of your own bots (or any bot, for a GameMaster) in better gear. Set `AiPlayerbot.OwnedBotAutogearEnabled = 1` first; off by default, and the answer says so. Pool bots, dead bots and bots inside a running dungeon run are refused. The option is a quality word (`poor`/`gray`, `white`, `green`, `blue`, `purple`, `legendary` and their synonyms) or an item-level number; the caps default to `AiPlayerbot.OwnedBotAutogearQualityCap` and `AiPlayerbot.OwnedBotAutogearIlvlCap`. Ranged weapons follow the ammo in the bot's bags; autogear hands out no ammo. A piece the bot already wears is kept unless a candidate scores strictly higher, and anything still worn above the item-level cap goes to the bags, or to the bot's own mailbox when the bags are full (the mail keeps 30 days); nothing it wore is destroyed. Repeating the same command on the same bot changes nothing. On a hired companion the slots its contract kit covers are left to the kit, so autogear never files a kit piece in the bags and equips a duplicate. The run remembers the tier and cap, so a later spec change can refit the same mode.
+Dresses one of your own bots (or any bot, for a GameMaster) in better gear. Set `AiPlayerbot.OwnedBotAutogearEnabled = 1` first; off by default, and the answer says so. Pool bots, dead bots and bots inside a running dungeon run are refused. The option is a quality word (`poor`/`gray`, `white`, `green`, `blue`, `purple`, `legendary` and their synonyms) or an item-level number; the caps default to `AiPlayerbot.OwnedBotAutogearQualityCap` and `AiPlayerbot.OwnedBotAutogearIlvlCap`. Ranged weapons follow the ammo in the bot's bags (another kind of weapon needs a supply of its own ammo, about 100 rounds, unless the worn one cannot shoot); autogear hands out no ammo. A piece the bot already wears is kept unless a candidate scores strictly higher, and anything still worn above the item-level cap goes to the bags, or to the bot's own mailbox when the bags are full (the mail keeps 30 days); nothing it wore is destroyed. Repeating the same command on the same bot changes nothing. On a hired companion the slots its contract kit covers are left to the kit, so autogear never files a kit piece in the bags and equips a duplicate. The run remembers the tier and cap, so a later spec change can refit the same mode.
 
 ### `.bot regear`
 
@@ -282,11 +368,13 @@ The default ceiling is what a spawned bot of that level gets (rare at most); `il
 .tb gear <bot|party [leader]> upgrade
 .tb gear <bot|party [leader]> set [<spec>] [level=<n>] [quality=<word>]
 .tb gear audit [level]
+.tb gear audit online
 ```
 
 - `upgrade` runs the bot's own equip-upgrades pass and reports the slots it changed. It needs a logged-in host bot with a running engine and no combat. When it equips nothing it says why: no bag item scores as an upgrade for the bot's current spec, or the slot, the bags, the gear cap or the source rule held a candidate back.
 - `set` builds a fresh gear set for the level and quality (default: the bot's level and the level's quality cap). The spec word is optional; without one the bot's current spec is used. It also accepts your own character as the target. A worn piece the set replaces goes to the bot's bags, or to its own mailbox when the bags are full (the mail keeps 30 days); a displaced off hand is kept the same way, and only a masterless pool bot's piece is cleared. The pass remembers that the bot was last geared from the pool, and repeating the same command leaves the worn pieces, shirts and tabards alone.
 - `audit` reports the generated gear index for the level (defaults: 10, 30 and 60).
+- `audit online` (aliases `bots`, `pool`) is read-only: one record per level band (1-9, 10-19, ..., 50-59, 60) for online free pool bots, with `count`, average equipped item level (`avg_ilvl`), the same average leaving PvP items out (`avg_ilvl_nopvp`) and the average empty gear slots (`empty_slots`). PvP uses the gear index's own classification (`TbGearSourceTier`).
 
 Every gear pass (`.tb gear set`, `.bot autogear`, a hire's provisioning) remembers the mode it used: a contracted hire kit at its tier, or the pool under an item-level cap. An explicit `.tb spec`, `.tb talents`, `.bot role <spec>` or `.bot talents` change refits that mode, so a hire respeced away from protection and back comes back in the protection kit with its unique rings and shield, not in a fresh pool draw. A bot with no such record keeps the old behaviour: a random-pool bot re-scores its gear, and every other bot keeps what it wears.
 
@@ -300,15 +388,15 @@ Every gear pass (`.tb gear set`, `.bot autogear`, a hire's provisioning) remembe
 .tb talents <bot>
 ```
 
-`.bot role` sets a bot's combat role or a class spec. `self` (or your own character's name) sets your character's choice instead: your character has no bot kit, so it only stores the role and spec for the sessions that will play it. `tank`, `healer` (alias `heal`), `dps` and `clear` (aliases `none`, `reset`) set the role. A role word drops the talent tab an earlier spec word set, so the role's own tree applies again; `clear` also returns the role to automatic inference. A class-spec word sets both the role and the talent tab the combat kit and gear scoring are built from, so a retribution paladin moved to `holy` equips intellect upgrades at once without a respec. The words are `arms`, `fury`, `protection`, `holy`, `retribution`, `discipline`, `shadow`, `hybrid`, `restoration`, `balance`, `boomkin`, `cat`, `bear`, `feral`, `bm`, `mm`, `survival`, `assassination`/`assa`, `combat`, `subtlety`, `ele`, `enh`, `frost`, `fire`, `arcane`, `affliction`, `demonology` and `destruction`. A shared word takes the bot's class (`holy` is a healer paladin or priest, `protection` a tank warrior or paladin), and a word the class does not have is refused `no-spec`. `bear` is the tank feral kit; `cat` and `feral` are its damage kit.
+`.bot role` sets a bot's combat role or a class spec. `self` (or your own character's name) sets your character's choice instead: your character has no bot kit, so it only stores the role and spec for the sessions that will play it. `tank`, `healer` (alias `heal`), `dps` and `clear` (aliases `none`, `reset`) set the role. A role word drops the talent tab an earlier spec word set, so the role's own tree applies again; `clear` also returns the role to automatic inference, clearing the forced spec tab too and dropping the tank stance (Defensive Stance, or a warrior's shield read below level 10) the ordered tank kit left behind. A class-spec word sets both the role and the talent tab the combat kit and gear scoring are built from, so a retribution paladin moved to `holy` equips intellect upgrades at once without a respec. The words are `arms`, `fury`, `protection`, `holy`, `retribution`, `discipline`, `shadow`, `hybrid`, `restoration`, `balance`, `boomkin`, `cat`, `bear`, `feral`, `bm`, `mm`, `survival`, `assassination`/`assa`, `combat`, `subtlety`, `ele`, `enh`, `frost`, `fire`, `arcane`, `affliction`, `demonology` and `destruction`. A shared word takes the bot's class (`holy` is a healer paladin or priest, `protection` a tank warrior or paladin), and a word the class does not have is refused `no-spec`. `bear` is the tank feral kit; `cat` and `feral` are its damage kit.
 
-The change rebuilds the combat kit at once, so the [`.bot behavior`](bot-panel.md#bot-behavior) switches return to their defaults; [`.bot choice`](bot-panel.md#bot-choice) orders, the focus mark, the formation and crowd-control marks are kept. Item scoring and autogear follow the new role or spec. `tank` needs a class that has a tank kit: a warrior, a bear druid, or a protection paladin; a shaman, priest, mage or rogue is refused `no-tank-kit`. A bot without a running engine keeps the stored role and spec for its first engine tick. A running dungeon run refuses the order, as it does every bot verb.
+The change rebuilds the combat kit at once, so the [`.bot behavior`](bot-panel.md#behaviours) switches return to their defaults; [`.bot choice`](bot-panel.md#choices) orders, the focus mark, the formation and crowd-control marks are kept. Item scoring and autogear follow the new role or spec. `tank` needs a class that has a tank kit: a warrior, a bear druid, or a protection paladin; a shaman, priest, mage or rogue is refused `no-tank-kit`. A bot without a running engine keeps the stored role and spec for its first engine tick. A running dungeon run refuses the order, as it does every bot verb.
 
 The role `.bot role` (or `.tb role`) sets is the bot's own role, the one its talents follow. A role a dungeon run, the dungeon finder or a group fill gives for a while changes how the bot fights, never its talents, and its end puts the bot's own role back.
 
-`.bot talents` spends the bot's free talent points along the build of the spec it plays. `reset` (alias `respec`) wipes the points spent in the active combat configuration and re-spends the whole build: in the tree a spec word set, else in the bot's own role's tree (a tank warrior or paladin Protection, a tank druid Feral with the bear build, a healer its healing tree), else in the spec it played, so a companion moved to a new role or spec can be realigned; the old build is kept when a reset could not spend a point. The automatic spend on login and level-up (`TortoiseBots.AutoTalentsOnLevel`) is unaffected, and the command works with it off.
+`.bot talents` spends the bot's free talent points along the build of the spec it plays. `reset` (alias `respec`) wipes the points spent in the active combat configuration and re-spends the whole build: in the tree a spec word set, else in the bot's own role's tree (a tank warrior or paladin Protection, a tank druid Feral with the bear build, a healer its healing tree), else in the spec it played, so a companion moved to a new role or spec can be realigned; the old build is kept when a reset could not spend a point. A bot that already spent all its points keeps that build when a preset build changes, so `.bot talents <bot> reset` is how it picks up the new one. The automatic spend on login and level-up (`TortoiseBots.AutoTalentsOnLevel`) is unaffected, and the command works with it off.
 
-The GameMaster commands do the same from `.tb`: `.tb role` sets the forced role and rebuilds the kit (`none` restores automatic role inference), and `.tb spec` chooses the talent spec the kit is built from (`none` = automatic) and takes precedence over the role's tree. The two settle each other, so the one written last wins: a protection-tab spec also sets the tank role (a paladin's protection, a warrior's protection), a `dps` or `healer` role order drops a protection tab stored earlier, and a spec order onto another tree (`holy`, `retribution`, `arms`, `fury`) gives the bot that tree's role (healing for holy, damage for the rest), so it stops counting as the party's tank while it plays that kit (a role a dungeon run, the dungeon finder or a group fill holds for a while stays active until that feature ends it, and a spec order or a spec clear on a bot in a dungeon run or held by a group fill or the dungeon finder is refused until it ends). A spec word also re-spends the bot's talents into that tree, as `.bot talents reset` does, when the spec changes or a spent point sits outside it, so a Fury warrior told `protection` is re-spent as a protection build; a bare role word never does. The role decides which spec the bot's gear is scored against; on a class with one tree for that role, the role alone names it (holy paladin, restoration druid or shaman, holy priest from shadow points, retribution or shadow for damage). An explicit `.tb spec` or `.tb talents` change refits the gear mode the bot was last geared in (see [`.tb gear`](#tb-gear)); `.tb talents <bot>` shows and applies the talent build (the spec's preset, built from the level-60 picks of Forever players); see [Configuration](../../server/configuration.md).
+The owner, hirer, guild controller or a GameMaster can set a bot’s role with `.tb role`. For unowned bots, the party leader, master or commander can also set the role. The command sets the forced role and rebuilds the kit (`none` restores automatic role inference), and `.tb spec` chooses the talent spec the kit is built from (`none` = automatic) and takes precedence over the role's tree. A `none` role order is a full release: it clears the forced role and a spec tab an earlier order pinned, and drops the tank stance the ordered tank kit left (Defensive Stance; a warrior's shield alone counts as tank gear only below level 10), so the bot returns to the spec and talents it had before the order. The two settle each other, so the one written last wins: a protection-tab spec also sets the tank role (a paladin's protection, a warrior's protection), a `dps` or `healer` role order drops a protection tab stored earlier, and a spec order onto another tree (`holy`, `retribution`, `arms`, `fury`) gives the bot that tree's role (healing for holy, damage for the rest), so it stops counting as the party's tank while it plays that kit (a role a dungeon run, the dungeon finder or a group fill holds for a while stays active until that feature ends it, and a spec order or a spec clear on a bot in a dungeon run or held by a group fill or the dungeon finder is refused until it ends). A spec word also re-spends the bot's talents into that tree, as `.bot talents reset` does, when the spec changes or a spent point sits outside it, so a Fury warrior told `protection` is re-spent as a protection build; a bare role word never does. The role decides which spec the bot's gear is scored against; on a class with one tree for that role, the role alone names it (holy paladin, restoration druid or shaman, holy priest from shadow points, retribution or shadow for damage). An explicit `.tb spec` or `.tb talents` change refits the gear mode the bot was last geared in (see [`.tb gear`](#tb-gear)); `.tb talents <bot>` shows and applies the talent build (the spec's preset, built from the level-60 picks of Forever players); see [Configuration](../../server/configuration.md).
 
 ## Guild Orders
 
@@ -316,11 +404,11 @@ Guild orders are not a `.bot` chat command on Forever. Use `.tb guildorder creat
 
 ## Other Character Actions
 
-- Release a dead bot: `.bot release [bot]` acts on the named bot or the current scope (`.tb order <bot> release` still answers `no-entrance` inside an instance without an entrance point), and `.tb cmd revive party` raises bound bots.
+- Release a dead bot: `.bot release [bot]` acts on the named bot or the current scope (`.tb order <bot> release` still answers `no-entrance` inside an instance without an entrance point), and `.tb cmd revive party` releases the spirits of dead bound bots.
 - Corpse run: `.bot corpse run [bot]` (or `.bot corpserun [bot]`), `.tb cmd corpserun [bot]`.
 - Train at a trainer: `.bot learn [bot]`, or `.tb order <bot> train`.
 - Trade: `.bot trade [bot]` or the addon's `trade` verb.
 
 ## Not on ForeverCore Yet
 
-Recruiter menus, capital world-buff services, mercenary contracts, `.bot uninvite`, `.bot gear` tier and preset names and role spec ids are not in this build. Their settings stay in `aiplayerbot.conf.dist`, but no gameplay code reads them.
+`.bot gear` tier and preset names and role spec ids are not in this build.

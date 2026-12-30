@@ -5,6 +5,7 @@
 // (runtime/policy/ah/AhBotItemPoolPolicy.h, AhBotPricingPolicy.h) choose what it lists and for how much. See
 // TbHostAhBot.h for the rules, TbHostAhBotPure.h for the coexistence caps and TbHostAhBotBuyerPure.h for what
 // the buyer may take.
+#include "host/TbLiveKeys.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbHostAhBot.h"
 
@@ -15,8 +16,13 @@
 #include "host/TbHostAhBotPool.h"
 #include "host/TbHostAhBotPricing.h"
 #include "host/TbHostAhBotPure.h"
+#include "host/TbHostAhBotPurchase.h"
 #include "host/TbHostAhBotSeller.h"
-#include "host/TbHostGuild.h"
+#include "host/TbHostAhBotSellerPolicy.h"
+#include "host/TbHostAhBotSlice.h"
+#include "host/TbPoolAuth.h"
+#include "host/pool/TbPoolRegistry.h"
+#include "playerbot/policy/world/PoolRegistryPolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/policy/ah/AhBotServicePolicy.h"
 
@@ -30,6 +36,9 @@
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "QueryCallback.h"
+#include "QueryResult.h"
+#include "ScriptMgr.h"
 #include "StringFormat.h"
 
 #include <algorithm>
@@ -61,32 +70,8 @@ namespace
 constexpr std::uint32_t kExpireSweepIntervalMs = 15000;
 constexpr std::int64_t kEarlyExpireBufferSec = 60;
 constexpr std::uint32_t kMailPurgeBatchSize = 50;
-// A settlement waits for its commit answer before the queue grows past this, so a buyout's extracted node stays
-// valid and memory cannot pile up while the database worker is slow.
-constexpr std::size_t kMaxPendingSettlements = 64;
-// New owner classifications per tick: each one can make one synchronous login-database lookup, so a slow login
-// database sees a few a tick instead of one per listing.
-constexpr std::uint32_t kOwnerLookupsPerTick = 4;
-// A common login-database query fails repeatedly while the database is down; the account is not asked again for
-// this long, so a scan cannot turn one failure into a query per listing per cycle.
 constexpr std::uint64_t kOwnerLookupRetryMs = 60000;
-// A settlement whose read-back did not answer is retried this often, for as long as it takes: it is never given
-// up, because its listing is out of the live house until the database answers. Its log line repeats this rarely.
-constexpr std::uint64_t kSettlementRetryMs = 30000;
-constexpr std::uint32_t kSettlementLogEveryFailures = 20;
-// Read-backs are synchronous round trips on the world thread: a burst of resolved commits is checked a few a
-// tick, and the rest wait for the next one.
-constexpr std::uint32_t kSettlementChecksPerTick = 4;
-// Journal rows a startup recovery finishes in one update: each is a few synchronous statements, and the rest wait
-// for the next tick (the rows stay in the table until they are done).
-constexpr std::uint32_t kJournalRecoveryPerTick = 8;
-// A payout mail that had to be sent again is checked after this long, not on the next world tick: the read is a
-// query, and a payout that cannot be written must not become one per tick.
-constexpr std::uint64_t kPayoutRetryMs = 1000;
-// A recovery pass that needs another tick (a mail to land, a row to read again) waits this long, so a settlement
-// that cannot be finished does not become a query per world tick.
-constexpr std::uint64_t kJournalRecoveryRetryMs = 5000;
-
+constexpr std::uint64_t kSellerReadRetryMs = 60000;
 struct ItemState
 {
     std::uint32_t seller = 0;
@@ -111,49 +96,170 @@ struct PendingBuy
     std::uint32_t houseId = 0;
     std::uint32_t remaining = 0;
     std::vector<std::uint32_t> candidateIds;
+    bool picked = false;
 };
 
-// One house listing between its settlement transaction and its answer from the database: a buyout removed it, a
-// bid left it in place. A buyout keeps the extracted node so a rejected settlement can put the listing (and its
-// bid state) back exactly as it was; a bid is put back from the journal row. The future only says every statement
-// ran: the core's transaction API does not report the COMMIT itself (MySQLConnection::ExecuteTransaction ignores
-// its result), so a committed settlement is confirmed by reading the database back before anything is counted.
-struct PendingSettlement
+AuctionHouseObject* HouseById(std::uint32_t houseId);
+
+// The check's read of one listing, on its way through the database worker.
+struct CoreRead
 {
-    enum class Phase
-    {
-        Waiting,    // the transaction is with the database worker
-        Verifying   // the statements ran; the row is read back to see whether the COMMIT reached the database
-    };
-
-    std::future<bool> commit;
-    Phase phase = Phase::Waiting;
-    std::uint32_t readFailures = 0;
-    std::uint32_t payoutAttempts = 0;  // mails sent again; logged on the first attempt and every 20th
-    std::uint64_t retryAtMs = 0;
-    TbCharStore::BuyoutRecord record;  // the journal row this settlement finishes
-    std::map<std::uint32_t, AuctionPosting>::node_type node;
+    std::shared_ptr<QueryResult> answer;  // filled by the callback; null when the database did not answer
+    QueryCallback query;
 };
 
-// A house's listing ids, read once per sweep and walked a bounded step at a time. The core exposes no ordered
-// seek into its house map, so the index is the cheapest way to bound a cycle without walking from the map's
-// beginning. The index itself is built a chunk per tick and resumed from the position it stopped at, so neither
-// the copy nor the seek walks the house again.
+// The core's side of one purchase (TbHostAhBotPurchase.h).
+struct CoreBuy
+{
+    using House = AuctionHouseObject;
+    using Posting = AuctionPosting;
+    using Guid = ObjectGuid;
+    using Trans = CharacterDatabaseTransaction;
+    using Node = std::map<std::uint32_t, AuctionPosting>::node_type;
+    using Read = CoreRead;
+
+    Trans Begin() { return CharacterDatabase.BeginTransaction(); }
+
+    std::future<bool> Commit(Trans& trans)
+    {
+        TransactionCallback commit = CharacterDatabase.AsyncCommitTransaction(trans);
+        return std::move(commit.m_future);
+    }
+
+    bool IsSeller(Guid const& guid) { return Seller::Instance().IsSeller(guid); }
+    House* HouseById(std::uint32_t houseId) { return tbhost::ahbot::HouseById(houseId); }
+
+    // Queued on the one database worker, so it runs after every transaction a player's action queued before it.
+    // Core tables. It starts from a row of its own, so an answer without the listing is told apart from none.
+    Read StartRead(std::uint32_t auctionId)
+    {
+        std::shared_ptr<QueryResult> answer = std::make_shared<QueryResult>();
+        QueryCallback query = TbCharStore::QueryAsync("SELECT a.`id`, a.`auctionHouseId`, a.`owner`, a.`bidder`, "
+            "a.`bidAmount`, a.`minBid`, a.`buyoutOrUnitPrice`, a.`deposit`, a.`endTime`, a.`serverFlags`, "
+            "ai.`itemGuid`, ii.`itemEntry`, ii.`count`, ii.`owner_guid` FROM (SELECT 1) AS `answered` "
+            "LEFT JOIN `auctionhouse` a ON a.`id` = " + std::to_string(auctionId) +
+            " LEFT JOIN `auction_items` ai ON ai.`auctionId` = a.`id` "
+            "LEFT JOIN `item_instance` ii ON ii.`guid` = ai.`itemGuid`");
+        query.WithCallback([answer](QueryResult result) { *answer = std::move(result); });
+        return Read{ answer, std::move(query) };
+    }
+
+    ReadAnswer TakeRead(Read& read, ListingFacts& stored)
+    {
+        if (!read.query.InvokeIfReady())
+            return ReadAnswer::Waiting;
+        QueryResult const result = *read.answer;
+        if (!result)
+            return ReadAnswer::Failed;
+        Field* fields = result->Fetch();
+        if (fields[0].IsNull())
+            return ReadAnswer::NoRow;
+        stored.house = fields[1].GetUInt32();
+        stored.owner = fields[2].GetUInt64();
+        stored.bidder = fields[3].GetUInt64();
+        stored.bidAmount = fields[4].GetUInt64();
+        stored.minBid = fields[5].GetUInt64();
+        stored.buyoutOrUnitPrice = fields[6].GetUInt64();
+        stored.deposit = fields[7].GetUInt64();
+        stored.endTime = fields[8].GetInt64();
+        stored.serverFlags = fields[9].GetUInt8();
+        do
+        {
+            fields = result->Fetch();
+            if (!fields[10].IsNull())  // an item link; an item without a row reads as entry 0
+                stored.items.push_back(ItemFacts{ fields[10].GetUInt64(), fields[11].GetUInt32(),
+                    fields[12].GetUInt32(), fields[13].GetUInt64() });
+        } while (result->NextRow());
+        return ReadAnswer::Found;
+    }
+
+    // Both can be paid and mailed: the core hands a connected player his mail before the commit, so whoever is mailed
+    // is offline (a bid mails the seller nothing), and nobody without a character can be mailed at all.
+    bool PartiesReady(Posting const& posting, bool bid)
+    {
+        if (!posting.Bidder.IsEmpty() && (ObjectAccessor::FindConnectedPlayer(posting.Bidder) ||
+                !sCharacterCache->HasCharacterCacheEntry(posting.Bidder)))
+            return false;
+        return sCharacterCache->HasCharacterCacheEntry(posting.Owner) &&
+            (bid || !ObjectAccessor::FindConnectedPlayer(posting.Owner));
+    }
+
+    // The clock the core expires listings by.
+    std::int64_t Now()
+    {
+        return static_cast<std::int64_t>(std::chrono::system_clock::to_time_t(GameTime::GetSystemTime()));
+    }
+
+    void AppendGuard(Trans& trans, std::uint32_t auctionId, ListingFacts const& checked)
+    {
+        trans->Append(GuardSql(auctionId, checked).c_str());
+    }
+
+    bool Registered(Item const* item) { return sAuctionMgr->GetAItem(item->GetGUID()) != nullptr; }
+
+    // An object the auction manager does not know belongs to the listing held here and to nothing else.
+    void FreeItem(Item* item)
+    {
+        if (sAuctionMgr->GetAItem(item->GetGUID()) != item)
+            delete item;
+    }
+
+    // ITEM_REMOVED: SaveToDB appends the item's row deletes and destroys the object.
+    void DeleteItem(Item* item, Trans& trans)
+    {
+        item->FSetState(ITEM_REMOVED);
+        item->SaveToDB(trans);
+    }
+
+    // The rows a bid writes: the columns of the core's CHAR_UPD_AUCTION_BID and the bidder row, spelled out because
+    // the module prepares no statement outside its guards. Both are core tables. INSERT IGNORE: the bidder may have
+    // a row already.
+    void AppendBid(Posting& posting, Trans& trans)
+    {
+        posting.ServerFlags &= ~AuctionPostingServerFlag::GmLogBuyer;  // AuctionBotBuyer::PlaceBidToEntry
+        std::string const id = std::to_string(posting.Id);
+        std::string const bidder = std::to_string(posting.Bidder.GetCounter());
+        trans->Append(("UPDATE `auctionhouse` SET `bidder` = " + bidder + ", `bidAmount` = " +
+            std::to_string(posting.BidAmount) + ", `serverFlags` = " +
+            std::to_string(static_cast<std::uint32_t>(posting.ServerFlags.AsUnderlyingType())) +
+            " WHERE `id` = " + id).c_str());
+        trans->Append(("INSERT IGNORE INTO `auction_bidders` (`auctionId`, `playerGuid`) VALUES (" + id + ", " +
+            bidder + ")").c_str());
+    }
+
+    // The core's own place-bid handler tells a connected owner the same way.
+    void NotifyOwner(Posting const& posting)
+    {
+        if (Player* owner = ObjectAccessor::FindConnectedPlayer(posting.Owner))
+            owner->GetSession()->SendAuctionOwnerBidNotification(&posting);
+    }
+};
+
 struct BuyScan
 {
-    std::vector<std::uint32_t> ids;
-    tbhost::ahbot::BuyScanCursor cursor;
+    std::deque<std::uint32_t> ids;
+    BuyScanCursor cursor;
     std::vector<std::uint32_t> candidates;
-    // Where a build that spans ticks resumes. The iterator is only read after the node it points at was found in
-    // the house again (an erased node invalidates it, and auction ids are never reused), so a resumed chunk starts
-    // at that node instead of walking the house from the beginning.
-    std::map<std::uint32_t, AuctionPosting>::iterator indexIt;
-    std::uint32_t indexNextKey = 0;  // the key indexIt points at
-    bool indexResume = false;        // indexIt holds the resume position
-    bool indexAtEnd = false;         // the build reached the end of the house's map
+    std::uint32_t indexAfter = 0;
+    std::uint32_t indexLast = 0;
     bool indexing = false;           // ids is being built across ticks
     bool indexed = false;            // ids holds the house's listings, the sweep is unfinished
     bool doneThisCycle = false;      // this house's part of the current cycle is over
+};
+
+struct SellerListingWrite
+{
+    ~SellerListingWrite()
+    {
+        if (!node.empty())
+            for (Item* item : node.mapped().Items)
+                delete item;
+    }
+
+    std::uint32_t houseId = 0;
+    SellerListingChange change = SellerListingChange::Added;
+    SellerWriteEvidence evidence = SellerWriteEvidence::Unknown;
+    CoreBuy::Node node;
 };
 
 struct State
@@ -167,13 +273,35 @@ struct State
     std::uint32_t buyIntervalMs = 60000;
     std::uint32_t expireElapsedMs = 0;
 
-    std::deque<std::uint32_t> expireIds;
+    AuctionIndex auctionIds;
+    bool indexSeeded = false;
+    AuctionWalk sellWalk;
+    AuctionWalk maintenanceWalk;
+    bool sellScanning = false;
+    bool clearingSellSnapshot = false;
+    bool maintenanceScanning = false;
+    SystemTimePoint expireBefore{};
+    bool resumingSales = false;
+    bool checkpointReady = false;
+    bool checkpointSchemaReady = false;
+    char const* sellerStopped = nullptr;
+    std::uint64_t sellerReadAfterMs = 0;
+    std::optional<QueryCallback> sellerRead;
+    QueryResult sellerRows;
+    bool sellWritePending = false;
+    bool sellerSettling = false;
+    std::future<bool> sliceCommit;
+    std::map<std::uint32_t, SellerListingWrite> sellerListings;
+    std::vector<CoreBuy::Node> reloadedSellerListings;
+    bool mailDue = false;
+    std::optional<QueryCallback> mailRead;
+    QueryResult mailRows;
+    std::unordered_set<std::uint32_t> retired;
+    std::deque<std::pair<std::uint32_t, std::uint32_t>> expireIds;
     std::deque<PendingSell> pendingSell;
     std::deque<PendingBuy> pendingBuy;
-    std::deque<PendingSettlement> settlements;
-    // Payout mails sent again outside their settlement (a repair, a startup recovery): their commits run on the
-    // asynchronous connection, so no evidence read may start until every one has answered.
-    std::vector<std::future<bool>> payoutCommits;
+    CoreBuy core;
+    PurchaseSlot<CoreBuy> purchase;  // one at a time; stopped for good by a commit that did not answer yes
     std::unordered_map<std::uint32_t, BuyScan> buyScan;
     std::unordered_map<std::uint32_t, HouseState> houses;
 
@@ -188,19 +316,11 @@ struct State
     // again. No per-listing account lookup and none per cycle.
     std::unordered_map<std::uint32_t, tbhost::ahbot::OwnerKind> scanKind;
     std::unordered_map<std::uint32_t, std::uint64_t> ownerRetryMs;
-    std::uint32_t ownerLookups = 0;   // this tick
-    // A settlement the database did not answer for: the buyer starts no new buyout until it is resolved.
-    bool buyBlocked = false;
-    // The buyout journal: a settlement is only started when its row is durable. The table is created like the
-    // seller registry; a database that cannot create or read it keeps the buyer off rather than risk a payout no
-    // row can finish after a split or a restart.
-    bool journalReady = false;
-    bool journalCreateTried = false;
-    bool journalWarned = false;
-    tbhost::ahbot::JournalProbeGate journalGate;  // with the buyer off the table is not looked for at all
-    bool buyoutsRecovered = false;  // the rows a previous run left unfinished were finished (or retried)
-    std::uint64_t recoveryRetryAtMs = 0;
-    std::uint32_t recoveryCursor = 0;  // the journal row the last recovery pass ended on; the next starts after it
+    std::optional<QueryCallback> ownerRead;
+    // Why this server may not buy at all, read once: the database workers are fixed at startup.
+    bool refusalRead = false;
+    bool refusalSaid = false;
+    char const* refusal = nullptr;
 
     std::uint64_t lastSliceUs = 0;
     std::uint64_t maxSliceUs = 0;
@@ -234,20 +354,6 @@ bool SliceSpent(std::chrono::steady_clock::time_point const& started, std::uint6
     return elapsed >= budgetUs;
 }
 
-// True while a re-sent payout's queued commit has not answered. The evidence read that decides whether a payout
-// landed is a synchronous query, while the mail insert is queued on the asynchronous connection: without this gate
-// a mail still on its way looks missing and the same payout is sent twice.
-bool PayoutsInFlight(State& state)
-{
-    auto const pending = std::remove_if(state.payoutCommits.begin(), state.payoutCommits.end(),
-        [](std::future<bool> const& commit)
-        {
-            return !commit.valid() || commit.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
-        });
-    state.payoutCommits.erase(pending, state.payoutCommits.end());
-    return !state.payoutCommits.empty();
-}
-
 std::vector<std::uint32_t> EnabledHouseIds()
 {
     return EnabledHouses(sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_AUCTION));
@@ -279,31 +385,21 @@ std::uint32_t RollIntervalMs(std::string const& raw)
     return minutes * 60000;
 }
 
-void RebuildHouseState(State& state, std::uint32_t houseId, AuctionHouseObject* house)
+void CountListing(HouseState& fresh, AuctionPosting const& posting)
 {
-    HouseState fresh;
-    if (house)
+    ++fresh.count;
+    if (posting.Items.empty())
+        return;
+    ItemState& item = fresh.items[posting.Items[0]->GetEntry()];
+    if (Seller::Instance().IsSeller(posting.Owner))
     {
-        for (auto it = house->GetAuctionsBegin(); it != house->GetAuctionsEnd(); ++it)
-        {
-            AuctionPosting const& posting = it->second;
-            ++fresh.count;
-            if (posting.Items.empty())
-                continue;
-            std::uint32_t const itemId = posting.Items[0]->GetEntry();
-            ItemState& item = fresh.items[itemId];
-            if (Seller::Instance().IsSeller(posting.Owner))
-            {
-                ++item.seller;
-                continue;
-            }
-            ++item.foreign;
-            if (posting.BuyoutOrUnitPrice != 0 &&
-                (item.cheapestForeignUnit == 0 || posting.BuyoutOrUnitPrice < item.cheapestForeignUnit))
-                item.cheapestForeignUnit = posting.BuyoutOrUnitPrice;
-        }
+        ++item.seller;
+        return;
     }
-    state.houses[houseId] = std::move(fresh);
+    ++item.foreign;
+    if (posting.BuyoutOrUnitPrice != 0 &&
+        (item.cheapestForeignUnit == 0 || posting.BuyoutOrUnitPrice < item.cheapestForeignUnit))
+        item.cheapestForeignUnit = posting.BuyoutOrUnitPrice;
 }
 
 void DropFromSnapshot(State& state, std::uint32_t houseId, std::uint32_t itemId, bool sellerOwned)
@@ -333,52 +429,44 @@ ObjectGuid SellerAccountGuid()
     return ObjectGuid::Create<HighGuid::WowAccount>(Seller::Instance().AccountId());
 }
 
-tbhost::ahbot::OwnerKind CandidateKind(ObjectGuid const& owner)
+std::optional<OwnerKind> OwnerKindFor(State& state, ObjectGuid const& owner)
 {
-    switch (tbhost::guild::ClassifyPoolOwnership(owner))
-    {
-        case tbhost::guild::PoolOwnership::Player:
-            return tbhost::ahbot::OwnerKind::Player;
-        case tbhost::guild::PoolOwnership::Pool:
-            return tbhost::ahbot::OwnerKind::Pool;
-        default:
-            return tbhost::ahbot::OwnerKind::Unknown;
-    }
-}
-
-// The owner's kind without a listing-by-listing login lookup: one verdict per account per scan cycle, at most
-// kOwnerLookupsPerTick new lookups a tick, and an account whose lookup failed is not asked again for
-// kOwnerLookupRetryMs (a failed lookup is not a verdict, but repeating it for every listing of the account while
-// the login database is down is how one failure becomes a stall).
-tbhost::ahbot::OwnerKind OwnerKindFor(State& state, ObjectGuid const& owner)
-{
-    if (owner.IsEmpty())
-        return tbhost::ahbot::OwnerKind::Unknown;
     std::uint32_t const accountId = sCharacterCache->GetCharacterAccountIdByGuid(owner);
-    if (accountId == 0)
-        return tbhost::ahbot::OwnerKind::Unknown;
-
-    auto const known = state.scanKind.find(accountId);
-    if (known != state.scanKind.end())
-        return known->second;
+    if (!accountId)
+        return OwnerKind::Unknown;
+    if (auto const cached = state.scanKind.find(accountId); cached != state.scanKind.end())
+        return cached->second;
 
     std::uint64_t const nowMs = NowMs();
-    auto const retry = state.ownerRetryMs.find(accountId);
-    if (retry != state.ownerRetryMs.end() && nowMs < retry->second)
-        return tbhost::ahbot::OwnerKind::Unknown;
-    if (state.ownerLookups >= kOwnerLookupsPerTick)
-        return tbhost::ahbot::OwnerKind::Unknown;
+    if (auto retry = state.ownerRetryMs.find(accountId); retry != state.ownerRetryMs.end())
+    {
+        if (retry->second > nowMs)
+            return OwnerKind::Unknown;
+        state.ownerRetryMs.erase(retry);
+    }
+    if (TortoiseBots::pool::AccountRegistered(accountId))
+        return state.scanKind[accountId] = OwnerKind::Pool;
 
-    ++state.ownerLookups;
-    tbhost::ahbot::OwnerKind const kind = CandidateKind(owner);
-    if (kind == tbhost::ahbot::OwnerKind::Unknown)
-        state.ownerRetryMs[accountId] = nowMs + kOwnerLookupRetryMs;
-    else
-        state.scanKind[accountId] = kind;
-    return kind;
+    if (state.ownerRead)
+        return std::nullopt;
+
+    state.ownerRead.emplace(TortoiseBots::pool::ReadAccountNameAsync(accountId));
+    state.ownerRead->WithCallback([&state, accountId](QueryResult rows)
+    {
+        if (rows)
+            state.scanKind[accountId] = TortoiseBots::world::IsPoolAccountName(rows->Fetch()[0].GetString())
+                ? OwnerKind::Pool : OwnerKind::Player;
+        else
+        {
+            if (state.ownerRetryMs.size() >= kBuyerScanCap)
+                state.ownerRetryMs.erase(state.ownerRetryMs.begin());
+            state.ownerRetryMs[accountId] = NowMs() + kOwnerLookupRetryMs;
+        }
+    });
+    return std::nullopt;
 }
 
-BuyCandidateFacts CandidateFactsFor(State& state, AuctionPosting const& posting, SystemTimePoint now,
+std::optional<BuyCandidateFacts> CandidateFactsFor(State& state, AuctionPosting const& posting, SystemTimePoint now,
     bool bidAgainstPlayers)
 {
     BuyCandidateFacts facts;
@@ -396,7 +484,12 @@ BuyCandidateFacts CandidateFactsFor(State& state, AuctionPosting const& posting,
     // online owner stays Unknown and is rejected without a lookup, exactly as before.
     if (!facts.ownerEmpty && !facts.ownerIsSeller && !facts.ownerIsSellerAccount && !facts.bidderIsSeller &&
         !facts.bidderConnected && !facts.expired && (bidAgainstPlayers || !facts.ownerConnected))
-        facts.ownerKind = OwnerKindFor(state, posting.Owner);
+    {
+        auto const owner = OwnerKindFor(state, posting.Owner);
+        if (!owner)
+            return std::nullopt;
+        facts.ownerKind = *owner;
+    }
     return facts;
 }
 
@@ -464,14 +557,19 @@ bool ListOne(std::uint32_t houseId, AuctionHouseObject* house, ItemTemplate cons
     posting.EndTime = posting.StartTime + Seconds(etime);
     posting.Deposit = AuctionHouseMgr::GetCommodityAuctionDeposit(proto, Minutes(minutes), count, entry->DepositRate);
 
+    std::uint32_t const auctionId = posting.Id;
     item->SaveToDB(trans);
     house->AddAuction(trans, std::move(posting));
 
     State& state = Get();
+    // A player must only be able to buy a listing once its creation is durable.
+    auto discard = CharacterDatabase.BeginTransaction();
+    auto& write = state.sellerListings[auctionId];
+    write.houseId = houseId;
+    write.node = house->RemoveAuction(discard, house->GetAuction(auctionId));
     HouseState& houseState = state.houses[houseId];
     ++houseState.count;
     ++houseState.items[proto->GetId()].seller;
-    ++state.listed;
     return true;
 }
 
@@ -520,425 +618,106 @@ bool StepSellOne(State& state, CharacterDatabaseTransaction trans)
     return false;
 }
 
-// The buyout journal. A settlement is only started when its row is in the characters database: the row is what
-// lets a split transaction (the core retries one statement on a new autocommit connection, so the delete can
-// commit while the payouts roll back) and a restart finish the payout from evidence. The table is created by the
-// module like the seller registry; a database that cannot create or read it keeps the buyer off.
-bool EnsureBuyoutJournal(State& state)
+// Why this server may not buy, or nullptr. Asked every time the buyer would act; read once.
+char const* BuyerRefusal(State& state)
 {
-    if (state.journalReady)
-        return true;
-    if (!state.journalGate.Due(sPlayerbotAIConfig.ahBotBuyerEnabled, NowMs()))
-        return false;  // buyer off, or the database did not answer recently: ask again when the retry window ends
+    if (!state.refusalRead)
+    {
+        state.refusalRead = true;
+#if defined(TB_CORE_WHOLE_TRANSACTIONS)
+        bool const wholeTransactions = true;
+#else
+        bool const wholeTransactions = false;
+#endif
+        state.refusal = tbhost::ahbot::BuyerStartRefusal(wholeTransactions,
+            sConfigMgr->GetIntDefault("CharacterDatabase.WorkerThreads", 1, true));
+    }
+    if (state.refusal && sPlayerbotAIConfig.ahBotBuyerEnabled && !state.refusalSaid)
+    {
+        state.refusalSaid = true;
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: the offline auction-house buyer does not start: {}", state.refusal);
+    }
+    return state.refusal;
+}
 
-    bool answered = false;
-    bool const present = TbCharStore::HasBuyoutJournal(&answered);
-    if (present)
+bool BuyerMayRun(State& state)
+{
+    return !BuyerRefusal(state) && !state.purchase.Stopped();
+}
+
+// The next step of the purchase in flight, asked once a world tick: the check's answer, then the commit's.
+void FinishPurchase(State& state)
+{
+    PurchaseSlot<CoreBuy>::Terms terms;
+    char const* why = nullptr;
+    PurchaseAnswer const answer = state.purchase.Poll(state.core, terms, why);
+    if (answer == PurchaseAnswer::Done)
     {
-        state.journalReady = true;
-        state.journalGate.Reset();
-        return true;
-    }
-    if (!answered)
-    {
-        state.journalGate.Missed(NowMs());
-        return false;
-    }
-    // A table from before bids: its rows are buyouts, and the kind column is added where it is, so an existing
-    // journal is kept rather than abandoned.
-    if (TbCharStore::HasColumns(TbCharStore::kBuyoutTable, {}) && !TbCharStore::HasBuyoutJournalKind())
-    {
-        TbCharStore::AddBuyoutJournalKind();
-        state.journalReady = TbCharStore::HasBuyoutJournal();
-        if (state.journalReady)
+        if (terms.bid)
+            ++state.bids;
+        else
         {
-            state.journalGate.Reset();
-            return true;
+            ++state.bought;
+            state.copperSpent += terms.amount;
         }
     }
-    if (!state.journalCreateTried)
+    if (answer == PurchaseAnswer::Failed)
     {
-        state.journalCreateTried = true;
-        TbCharStore::CreateBuyoutJournal();
-        state.journalReady = TbCharStore::HasBuyoutJournal();
-    }
-    if (!state.journalReady && !state.journalWarned)
-    {
-        state.journalWarned = true;
+        state.pendingBuy.clear();
+        state.buyCyclePending = false;
+        state.buyCycleActive = false;
         TC_LOG_ERROR("tortoisebots",
-            "TortoiseBots: the buyout journal table tortoise_bots_ahbot_buyout is missing or not writable; "
-            "the offline buyer takes no listing until it exists");
+            "TortoiseBots: AhBot {} of auction {} in house {}: {} (seller {}, buyer {}, bidder before {} with {} copper, "
+            "amount {} copper). It may or may not have been applied: the listing is back after the next server start, "
+            "and the buyer is stopped until then.",
+            terms.bid ? "bid" : "buyout", terms.auctionId, terms.houseId, why, terms.seller.GetCounter(),
+            terms.buyer.GetCounter(), terms.previousBidder.GetCounter(), terms.previousAmount, terms.amount);
     }
-    if (!state.journalReady)
-        state.journalGate.Missed(NowMs());
-    return state.journalReady;
-}
-
-// Recovery reads the journal of an earlier run. With the buyer off the table is not even looked for: nothing writes a
-// row while it is off, and a characters database that does not answer would otherwise be asked on every world tick.
-// Rows left by a run with the buyer on are finished the next time the buyer is on (or as soon as it is enabled).
-bool JournalReady(State& state, std::uint64_t nowMs)
-{
-    if (state.journalReady)
-        return true;
-    if (!state.journalGate.Due(sPlayerbotAIConfig.ahBotBuyerEnabled, nowMs))
-        return false;
-    return EnsureBuyoutJournal(state);
-}
-
-// What the journal stores about one buyout: every field a payout mail needs, so a mail a split rolled back can be
-// rebuilt exactly from it. A refund is only recorded when one is owed and its receiver exists: a bidder without a
-// character cache entry can never be paid, and waiting for that mail would never finish. (The core AHBot's own
-// character list cannot apply here: this module refuses to run beside the core AHBot.)
-TbCharStore::BuyoutRecord MakeBuyoutRecord(std::uint32_t houseId, std::uint32_t auctionId,
-    AuctionPosting const& posting, ObjectGuid const& buyer, std::uint64_t total)
-{
-    TbCharStore::BuyoutRecord record;
-    record.auctionId = auctionId;
-    record.houseId = houseId;
-    record.kind = TbCharStore::JournalKind::Buyout;
-    record.sellerGuid = posting.Owner.GetCounter();
-    record.buyerGuid = buyer.GetCounter();
-    record.total = total;
-    record.buyoutPrice = posting.BuyoutOrUnitPrice;
-    record.deposit = posting.Deposit;
-    if (!posting.Items.empty())
-    {
-        Item* item = posting.Items[0];
-        record.itemEntry = item->GetEntry();
-        record.petSpecies = static_cast<std::uint32_t>(item->GetModifier(ITEM_MODIFIER_BATTLE_PET_SPECIES_ID));
-        record.context = static_cast<std::uint8_t>(item->GetContext());
-        for (std::int32_t id : item->GetBonusListIDs())
-            record.bonusIds.push_back(id);
-    }
-    record.itemCount = posting.GetTotalItemCount();
-    for (Item* item : posting.Items)
-        record.itemGuids.push_back(item->GetGUID().GetCounter());
-    if (!posting.Bidder.IsEmpty() && !Seller::Instance().IsSeller(posting.Bidder) &&
-        sCharacterCache->HasCharacterCacheEntry(posting.Bidder))
-    {
-        record.bidderGuid = posting.Bidder.GetCounter();
-        record.refund = posting.BidAmount;
-    }
-    return record;
-}
-
-// What the journal stores about one bid: the item data the refund mail's subject is built from, the outbid bidder
-// and his money, and the new bidder and amount. The item guids stay empty: a bid removes nothing, so the recovery
-// never disposes items for it. The outbid bidder is recorded even without a character cache entry; the caller only
-// starts a bid whose outbid bidder can be paid.
-TbCharStore::BuyoutRecord MakeBidRecord(std::uint32_t houseId, std::uint32_t auctionId,
-    AuctionPosting const& posting, ObjectGuid const& buyer, std::uint32_t amount)
-{
-    TbCharStore::BuyoutRecord record = MakeBuyoutRecord(houseId, auctionId, posting, buyer, amount);
-    record.kind = TbCharStore::JournalKind::Bid;
-    record.total = amount;
-    record.buyoutPrice = 0;
-    record.deposit = 0;
-    record.bidderGuid = posting.Bidder.GetCounter();
-    record.refund = posting.BidAmount;
-    record.itemGuids.clear();
-    return record;
-}
-
-std::string SoldMailSubject(TbCharStore::BuyoutRecord const& record)
-{
-    return AuctionHouseMgr::BuildAuctionMailSubject(record.itemEntry, AuctionMailType::Sold, record.auctionId,
-        record.itemCount, record.petSpecies, static_cast<ItemContext>(record.context), record.bonusIds);
-}
-
-std::string RefundMailSubject(TbCharStore::BuyoutRecord const& record)
-{
-    return AuctionHouseMgr::BuildAuctionMailSubject(record.itemEntry, AuctionMailType::Outbid, record.auctionId,
-        record.itemCount, record.petSpecies, static_cast<ItemContext>(record.context), record.bonusIds);
-}
-
-// One payout mail, written from its journal row. This is the mail the settlement transaction writes, with the
-// core's own subject and body builders; sending it again repairs a split that committed the auction delete alone.
-// The mail statements are prepared for the asynchronous connection only, so the commit is queued there; the returned
-// future keeps every evidence read off the database until it has answered (PayoutsInFlight), so a read-back cannot
-// miss a mail that is still on its way and send the same payout twice. The receiver is offline (the buyout rule), so
-// nothing reaches a live mailbox before the commit.
-std::future<bool> SendSoldMail(TbCharStore::BuyoutRecord const& record)
-{
-    AuctionHouseObject* house = HouseById(record.houseId);
-    if (!house || record.sellerGuid == 0)
-        return {};
-    if (!sCharacterCache->HasCharacterCacheEntry(ObjectGuid::Create<HighGuid::Player>(record.sellerGuid)))
-        return {};
-    std::uint64_t const cut = house->CalculateAuctionHouseCut(record.total);
-    std::uint64_t const profit = record.total + record.deposit - cut;
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-    MailDraft(SoldMailSubject(record), AuctionHouseMgr::BuildAuctionSoldMailBody(
-            ObjectGuid::Create<HighGuid::Player>(record.buyerGuid), record.total, record.buyoutPrice,
-            record.deposit, cut))
-        .AddMoney(profit)
-        .SendMailTo(trans, MailReceiver(nullptr, record.sellerGuid), MailSender(house),
-            MAIL_CHECK_MASK_COPIED | MAIL_CHECK_MASK_AUCTION, sWorld->getIntConfig(CONFIG_MAIL_DELIVERY_DELAY));
-    TransactionCallback commit = CharacterDatabase.AsyncCommitTransaction(trans);
-    return std::move(commit.m_future);
-}
-
-// The outbid bidder's refund, written into a transaction with the sold mail's delivery delay: a mail the receiver
-// can claim at once could be gone by the time the settlement reads its proof back, and a read that finds no mail
-// would send the refund a second time. The core's own outbid mail has no delay, so the settlement writes this one.
-void QueueRefundMail(AuctionHouseObject* house, TbCharStore::BuyoutRecord const& record,
-    CharacterDatabaseTransaction trans)
-{
-    MailDraft(RefundMailSubject(record), "")
-        .AddMoney(record.refund)
-        .SendMailTo(trans, MailReceiver(nullptr, record.bidderGuid), MailSender(house),
-            MAIL_CHECK_MASK_COPIED | MAIL_CHECK_MASK_AUCTION, sWorld->getIntConfig(CONFIG_MAIL_DELIVERY_DELAY));
-}
-
-std::future<bool> SendRefundMail(TbCharStore::BuyoutRecord const& record)
-{
-    AuctionHouseObject* house = HouseById(record.houseId);
-    if (!house || !record.RefundDue())
-        return {};
-    if (!sCharacterCache->HasCharacterCacheEntry(ObjectGuid::Create<HighGuid::Player>(record.bidderGuid)))
-        return {};
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-    QueueRefundMail(house, record, trans);
-    TransactionCallback commit = CharacterDatabase.AsyncCommitTransaction(trans);
-    return std::move(commit.m_future);
-}
-
-// The live posting a refused bid touched, put back as it was. Only a posting that still names the bot is touched:
-// a newer bid owns it then, and its own handler has already written the state this settlement must not undo.
-void RestoreBid(TbCharStore::BuyoutRecord const& record, char const* reason)
-{
-    ObjectGuid const buyer = ObjectGuid::Create<HighGuid::Player>(record.buyerGuid);
-    AuctionHouseObject* house = HouseById(record.houseId);
-    AuctionPosting* posting = house ? house->GetAuction(record.auctionId) : nullptr;
-    bool const restored = posting && posting->Bidder == buyer;
-    if (restored)
-    {
-        posting->Bidder = record.bidderGuid
-            ? ObjectGuid::Create<HighGuid::Player>(record.bidderGuid)
-            : ObjectGuid::Empty;
-        posting->BidAmount = record.refund;
-        posting->BidderHistory.erase(buyer);
-    }
-    TbCharStore::DropBuyout(record.auctionId);
-    TC_LOG_ERROR("tortoisebots",
-        "TortoiseBots: AhBot bid on auction {} in house {} was not committed ({}); {}",
-        record.auctionId, record.houseId, reason,
-        restored ? "the listing keeps its previous bidder and nothing was paid"
-                 : posting ? "another bid owns the listing and it was left as it is"
-                           : "the listing is gone from the live house");
-}
-
-// The auctionhouse row a bid the refund already paid for still lacks: writing it (and the bidder-history row)
-// finishes the split without paying the refund twice. A loaded posting still naming the previous bidder is moved
-// to the bot first, so the live house and the row agree.
-void PersistBid(State& state, TbCharStore::BuyoutRecord const& record)
-{
-    ObjectGuid const buyer = ObjectGuid::Create<HighGuid::Player>(record.buyerGuid);
-    ObjectGuid const previous = record.bidderGuid
-        ? ObjectGuid::Create<HighGuid::Player>(record.bidderGuid)
-        : ObjectGuid::Empty;
-    AuctionHouseObject* house = HouseById(record.houseId);
-    AuctionPosting* posting = house ? house->GetAuction(record.auctionId) : nullptr;
-    if (!posting)
-        return;
-    if (posting->Bidder == previous || posting->Bidder == buyer)
-    {
-        posting->Bidder = buyer;
-        posting->BidAmount = record.total;
-        posting->BidderHistory.insert(buyer);
-    }
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-    TbCharStore::AppendBidRow(trans, record, posting->ServerFlags.AsUnderlyingType());
-    state.payoutCommits.push_back(std::move(CharacterDatabase.AsyncCommitTransaction(trans).m_future));
-}
-
-// One read answers the whole bid: the auctionhouse row's bidder and amount and the outbid bidder's refund mail.
-std::optional<TbCharStore::BidEvidence> EvidenceForBid(TbCharStore::BuyoutRecord const& record)
-{
-    bool const refundDue = record.RefundDue();
-    return TbCharStore::BidEvidenceFor(record.auctionId, refundDue ? record.bidderGuid : 0,
-        refundDue ? record.refund : 0, refundDue ? RefundMailSubject(record) : std::string());
-}
-
-// The bid evidence read plus whether the outbid bidder still exists. A deleted bidder can never be paid, so the
-// bid is finished without its refund instead of waiting forever.
-tbhost::ahbot::BidSettlementFacts BidFacts(TbCharStore::BuyoutRecord const& record,
-    TbCharStore::BidEvidence const& evidence)
-{
-    tbhost::ahbot::BidSettlementFacts facts;
-    facts.auctionListed = evidence.auctionListed;
-    facts.rowBidderIsBuyer = evidence.rowBidder == record.buyerGuid;
-    facts.rowAmountIsBid = evidence.rowAmount == record.total;
-    facts.rowBidderIsPrevious = evidence.rowBidder == record.bidderGuid;
-    facts.refundDue = record.RefundDue();
-    facts.refundMail = evidence.refundMail;
-    facts.refundPayable = record.bidderGuid != 0 &&
-        sCharacterCache->HasCharacterCacheEntry(ObjectGuid::Create<HighGuid::Player>(record.bidderGuid));
-    return facts;
-}
-
-// The outbid bidder's mail sent again outside the settlement's first transaction. The attempts are counted so a
-// database that keeps refusing the write logs rather than floods.
-void SendBidRefundAgain(State& state, PendingSettlement& settlement, std::uint64_t nowMs)
-{
-    ++settlement.payoutAttempts;
-    if (settlement.payoutAttempts == 1 || settlement.payoutAttempts % kSettlementLogEveryFailures == 0)
-        TC_LOG_INFO("tortoisebots",
-            "TortoiseBots: AhBot bid on auction {} in house {}: the outbid bidder's {} copper refund is missing and is sent again (attempt {})",
-            settlement.record.auctionId, settlement.record.houseId, settlement.record.refund,
-            settlement.payoutAttempts);
-    state.payoutCommits.push_back(SendRefundMail(settlement.record));
-    settlement.retryAtMs = nowMs + kPayoutRetryMs;
-}
-
-// One read answers the whole settlement: the auction row and both payout mails. The mails carry the auction id in
-// the subject the core builds, so a match belongs to this sale and to no other.
-std::optional<TbCharStore::BuyoutEvidence> EvidenceFor(TbCharStore::BuyoutRecord const& record)
-{
-    bool const refundDue = record.RefundDue();
-    return TbCharStore::BuyoutEvidenceFor(record.auctionId, record.sellerGuid, SoldMailSubject(record),
-        refundDue ? record.bidderGuid : 0, refundDue ? RefundMailSubject(record) : std::string());
-}
-
-// The evidence read plus whether each receiver still exists. A mail to a deleted character can never be written,
-// so the sale is finished without it instead of waiting forever: that under-pays a character that no longer
-// exists, never pays a live one twice.
-tbhost::ahbot::SettlementFacts PayoutFacts(TbCharStore::BuyoutRecord const& record,
-    TbCharStore::BuyoutEvidence const& evidence)
-{
-    tbhost::ahbot::SettlementFacts facts;
-    facts.auctionListed = evidence.auctionListed;
-    facts.soldMail = evidence.soldMail;
-    facts.refundDue = record.RefundDue();
-    facts.refundMail = evidence.refundMail;
-    facts.soldPayable = record.sellerGuid != 0 &&
-        sCharacterCache->HasCharacterCacheEntry(ObjectGuid::Create<HighGuid::Player>(record.sellerGuid));
-    facts.refundPayable = record.bidderGuid != 0 &&
-        sCharacterCache->HasCharacterCacheEntry(ObjectGuid::Create<HighGuid::Player>(record.bidderGuid));
-    return facts;
-}
-
-// The payouts a finished sale leaves unpaid because the receiver no longer exists. Said once, when the sale is
-// finished, so the operator can see the gold nobody could receive.
-void LogUnpayablePayouts(TbCharStore::BuyoutRecord const& record, tbhost::ahbot::SettlementFacts const& facts)
-{
-    if (!facts.soldMail && !facts.soldPayable)
-        TC_LOG_ERROR("tortoisebots",
-            "TortoiseBots: AhBot buyout of auction {} in house {}: the seller character {} no longer exists, so its sold mail cannot be paid; the sale is finished without it",
-            record.auctionId, record.houseId, record.sellerGuid);
-    if (facts.refundDue && !facts.refundMail && !facts.refundPayable)
-        TC_LOG_ERROR("tortoisebots",
-            "TortoiseBots: AhBot buyout of auction {} in house {}: the outbid bidder character {} no longer exists, so its {} copper refund cannot be paid; the sale is finished without it",
-            record.auctionId, record.houseId, record.bidderGuid, record.refund);
-}
-
-// The item rows of a sale whose in-memory settlement a restart lost: the guids come from the journal, and the
-// core's own delete removes each item's rows. Safe to repeat (a second delete finds nothing). The item statements
-// exist on the asynchronous connection only (CONNECTION_ASYNC), so the commit is queued there; a direct commit
-// would run them on the synchronous connection and abort the world. `dropJournal` appends the journal row's own
-// delete to the same transaction, so the row leaves the journal together with its items.
-void DisposeJournalItems(TbCharStore::BuyoutRecord const& record, bool dropJournal)
-{
-    if (record.itemGuids.empty() && !dropJournal)
-        return;
-    CharacterDatabaseTransaction cleanup = CharacterDatabase.BeginTransaction();
-    for (std::uint64_t guid : record.itemGuids)
-        Item::DeleteFromDB(cleanup, guid);
-    if (dropJournal)
-    {
-        std::string const sql = "DELETE FROM `tortoise_bots_ahbot_buyout` WHERE `auction_id` = " + std::to_string(record.auctionId);
-        cleanup->Append(sql.c_str());
-    }
-    CharacterDatabase.CommitTransaction(cleanup);
-}
-
-// One bid the rule asked for: journal it, then write the outbid bidder's refund and the auctionhouse row in one
-// transaction. The outbid bidder and the poster are offline (IsMarketListing), so nothing reaches a live mailbox
-// before the commit. The refund is written in the settlement (not by the core's own outbid call) so it carries the
-// delivery delay and its mail row can be read back as proof. The posting is updated in memory only after the
-// transaction is queued; the evidence read decides, on a split, whether it goes back or the row is written.
-bool StartBid(State& state, AuctionHouseObject* house, std::uint32_t houseId, std::uint32_t auctionId,
-    AuctionPosting* posting, ObjectGuid const& buyer, std::uint32_t amount)
-{
-    if (!tbhost::ahbot::BidStateBiddable(posting->BidAmount, posting->MinBid, !posting->Bidder.IsEmpty()))
-        return true;
-    // A bidder without a character cache entry can never be paid: the listing waits instead of losing a refund.
-    if (!posting->Bidder.IsEmpty() && !sCharacterCache->HasCharacterCacheEntry(posting->Bidder))
-        return true;
-    if (posting->Bidder == buyer)
-        return true;
-
-    TbCharStore::BuyoutRecord const record = MakeBidRecord(houseId, auctionId, *posting, buyer, amount);
-    if (!TbCharStore::RecordBuyout(record))
-    {
-        TC_LOG_ERROR("tortoisebots",
-            "TortoiseBots: AhBot bid on auction {} in house {} was not started: its journal row could not be written",
-            auctionId, houseId);
-        return false;
-    }
-
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-    if (record.RefundDue())
-        QueueRefundMail(house, record, trans);
-    TbCharStore::AppendBidRow(trans, record, posting->ServerFlags.AsUnderlyingType());
-
-    posting->Bidder = buyer;
-    posting->BidAmount = amount;
-    posting->BidderHistory.insert(buyer);
-    // The core's own place-bid handler tells a connected owner at once; the bid writes him no mail, so this is safe
-    // before the commit.
-    if (Player* owner = ObjectAccessor::FindConnectedPlayer(posting->Owner))
-        owner->GetSession()->SendAuctionOwnerBidNotification(posting);
-
-    PendingSettlement settlement;
-    settlement.record = record;
-    settlement.commit = CharacterDatabase.AsyncCommitTransaction(trans).m_future;
-    state.settlements.push_back(std::move(settlement));
-    return true;
+    else if (why)  // nothing more is written, and the listing is not shown until the database is read again
+        TC_LOG_WARN("tortoisebots",
+            "TortoiseBots: AhBot keeps auction {} in house {} out of the auction house ({}); it is back after the next "
+            "server start", terms.auctionId, terms.houseId, why);
 }
 
 // One candidate from the current house's queue: re-check it on the live posting, price it with the TB rule and act
-// on the verdict - buy out (remove the listing) or, with bidding on, place a bid. The buyout transaction is the
-// whole settlement - the outbid bidder's refund, the poster's sold mail and, last, the auction delete - and its
-// poster and bidder are offline, so nothing it writes can be claimed before the database has it. A bid writes only
-// the outbid bidder's refund, so only he must be offline; an online poster is notified and may stay online.
+// on the verdict - buy out or, with bidding on, place a bid, each in one transaction (TbHostAhBotPurchase.h). Both
+// parties of a buyout are offline, because the core hands a connected player his mail before the commit. A bid writes
+// only the outbid bidder's refund, so only he must be offline; an online poster is notified and may stay online.
 bool StepBuyOne(State& state)
 {
-    if (!state.buyoutsRecovered)
-        return false;  // a journal row may still describe a buyout of this run: nothing new starts until it is finished
-    if (state.buyBlocked)
-        return false;  // a settlement the database has not answered for: buy nothing until it is resolved
+    if (!state.purchase.MayStart() || BuyerRefusal(state))
+        return false;  // one purchase at a time, and none on a server that may not buy
     while (!state.pendingBuy.empty() &&
            (state.pendingBuy.front().remaining == 0 || state.pendingBuy.front().candidateIds.empty()))
         state.pendingBuy.pop_front();
     if (state.pendingBuy.empty())
         return false;
-    if (state.settlements.size() >= kMaxPendingSettlements)
-        return false;  // let the database worker answer before queueing more removals
-
     PendingBuy& job = state.pendingBuy.front();
     std::uint32_t const houseId = job.houseId;
-    std::uint32_t const pick = urand(0, static_cast<std::uint32_t>(job.candidateIds.size() - 1));
-    std::uint32_t const auctionId = job.candidateIds[pick];
-    job.candidateIds[pick] = job.candidateIds.back();
+    if (!job.picked)
+    {
+        std::uint32_t const pick = urand(0, static_cast<std::uint32_t>(job.candidateIds.size() - 1));
+        std::swap(job.candidateIds[pick], job.candidateIds.back());
+        job.picked = true;
+    }
+    std::uint32_t const auctionId = job.candidateIds.back();
+    AuctionHouseObject* house = HouseById(houseId);
+    AuctionPosting* posting = house ? house->GetAuction(auctionId) : nullptr;
+    bool const bidAgainstPlayers = sPlayerbotAIConfig.ahBotBuyerBidAgainstPlayers;
+    auto const candidate = posting && !posting->Items.empty()
+        ? CandidateFactsFor(state, *posting, GameTime::GetSystemTime(), bidAgainstPlayers)
+        : std::optional<BuyCandidateFacts>(BuyCandidateFacts{});
+    if (!candidate)
+        return false;
+    BuyCandidateFacts const& facts = *candidate;
+
+    job.picked = false;
     job.candidateIds.pop_back();
     --job.remaining;
     if (job.remaining == 0 || job.candidateIds.empty())
         state.pendingBuy.pop_front();
 
-    AuctionHouseObject* house = HouseById(houseId);
-    if (!house)
-        return true;
-
-    AuctionPosting* posting = house->GetAuction(auctionId);
-    if (!posting || posting->Items.empty())
-        return true;
-
-    bool const bidAgainstPlayers = sPlayerbotAIConfig.ahBotBuyerBidAgainstPlayers;
-    SystemTimePoint const now = GameTime::GetSystemTime();
-    BuyCandidateFacts const facts = CandidateFactsFor(state, *posting, now, bidAgainstPlayers);
-    if (!IsBuyerCandidate(facts, sPlayerbotAIConfig.ahBotBuyerIncludeBotListings,
+    if (!posting || posting->Items.empty() || !IsBuyerCandidate(facts, sPlayerbotAIConfig.ahBotBuyerIncludeBotListings,
             sPlayerbotAIConfig.ahBotBuyerMinListingAgeSeconds, bidAgainstPlayers))
         return true;
 
@@ -984,510 +763,160 @@ bool StepBuyOne(State& state)
     ObjectGuid const buyer = Seller::Instance().PickGuid(houseId);
     if (buyer.IsEmpty() || buyer == posting->Owner)
         return true;
-    // No mailbox to pay the seller: the sale could never be finished, so the listing is left alone.
-    if (!sCharacterCache->HasCharacterCacheEntry(posting->Owner))
-        return true;
-    if (!EnsureBuyoutJournal(state))
-        return false;  // no durable settlement possible: nothing is bought or bid on until the journal is usable
 
     if (act == tbhost::ahbot::BuyerAct::Bid)
-        return StartBid(state, house, houseId, auctionId, posting, buyer, eval.amount);
-
-    TbCharStore::BuyoutRecord const record = MakeBuyoutRecord(houseId, auctionId, *posting, buyer, total);
-    if (!TbCharStore::RecordBuyout(record))
     {
-        TC_LOG_ERROR("tortoisebots",
-            "TortoiseBots: AhBot buyout of auction {} in house {} was not started: its journal row could not be written",
-            auctionId, houseId);
-        return false;
+        if (!tbhost::ahbot::ListingTakesBids(posting->IsCommodity(), posting->MinBid))
+        {
+            ++state.skippedBid;  // the buyer bids where a player may
+            return true;
+        }
+        if (!tbhost::ahbot::BidStateBiddable(posting->BidAmount, posting->MinBid, !posting->Bidder.IsEmpty()))
+            return true;
+        if (posting->Bidder == buyer)
+            return true;
+        state.purchase.Bid(state.core, houseId, *house, *posting, buyer, eval.amount);
+        return true;
     }
 
-    // The buyout is written the way the core's own is (AuctionBotBuyer::BuyEntry, HandleAuctionPlaceBid): the
-    // outbid bidder's refund, the poster's sold mail and the removal in ONE transaction, so the characters database
-    // has the whole sale or none of it (the refund mail is the buyer's own, to carry the delivery delay). The
-    // removal is appended LAST: the pinned core retries a statement on a new autocommit connection after a lost
-    // connection, so one statement can commit alone while the ones around it roll back or fail. A mail can
-    // therefore land while the delete does not; the evidence read finishes that sale instead of undoing it (a
-    // restore would pay the same sale twice). The journal row plus the payout mails decide the other way round: a
-    // gone row with a missing mail is repaired, not counted. The bought items are deleted only after the sale is
-    // confirmed: Item::SaveToDB with ITEM_REMOVED destroys the Item (delete this), so it cannot run while the
-    // listing might still be put back.
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-
-    // The refund reads the listing's own bidder and bid; the sold mail names the buyer and the price it paid. The
-    // posting itself is not changed, so the extracted node keeps the listing exactly as it was for a restore. The
-    // refund mail is written here rather than by the core's own outbid call so it carries the delivery delay: its
-    // mail row is the proof the refund landed, and a mail claimable at once could be gone before that proof is read.
-    if (record.RefundDue())
-        QueueRefundMail(house, record, trans);
-    AuctionPosting settled = *posting;
-    settled.Bidder = buyer;
-    settled.BidAmount = total;
-    house->SendAuctionSold(&settled, nullptr, trans);
-
-    // Last statement of the transaction: the auction delete. Nothing may be appended to trans after it.
-    std::map<std::uint32_t, AuctionPosting>::node_type removedNode = house->RemoveAuction(trans, posting);
-
-    PendingSettlement settlement;
-    settlement.record = record;
-    settlement.node = std::move(removedNode);
-    settlement.commit = CharacterDatabase.AsyncCommitTransaction(trans).m_future;
-    state.settlements.push_back(std::move(settlement));
+    state.purchase.Buyout(state.core, houseId, *house, *posting, buyer, total);
     return true;
 }
 
-// A settlement that will never be restored gives up its Item objects. RemoveAuction already untracked them and
-// nothing else owns them, while their rows stay as the database has them (the settlement may or may not have
-// landed): deleting the rows could leave a live auction row with no items, so only the objects go.
-void DropSettlementObjects(PendingSettlement& settlement)
+bool IsRetiredListing(State const& state, AuctionPosting const& posting)
 {
-    for (Item* item : settlement.node.mapped().Items)
-        delete item;
-    settlement.node.mapped().Items.clear();
+    if (posting.Owner.IsEmpty() || !state.retired.count(std::uint32_t(posting.Owner.GetCounter())) ||
+        Seller::Instance().IsSeller(posting.Owner))
+        return false;
+
+    // The core may reuse the character's GUID. The new owner's auctions do not belong to the retired seller.
+    if (posting.OwnerAccount.GetCounter() != 0)
+        return posting.OwnerAccount == SellerAccountGuid();
+    return !sCharacterCache->HasCharacterCacheEntry(posting.Owner);
 }
 
-// A settlement the database rejected puts its listing back untouched: its auction row never went, its items were
-// never deleted (they are deleted only after a confirmed sale), and the extracted node returns to the house with a
-// null transaction. Nobody was paid: both parties were offline, so the mails only existed inside the transaction
-// that rolled back.
-void RestoreSettlement(PendingSettlement& settlement, char const* reason)
+bool RemoveSellerListing(State& state, AuctionHouseObject* house, AuctionPosting* auction,
+    CharacterDatabaseTransaction trans, SellerListingChange change)
 {
-    AuctionHouseObject* house = HouseById(settlement.record.houseId);
-    if (!house)
-    {
-        TC_LOG_ERROR("tortoisebots",
-            "TortoiseBots: AhBot buyout of auction {} was not committed ({}); its house {} is gone, so it stays out of the world",
-            settlement.record.auctionId, reason, settlement.record.houseId);
-        DropSettlementObjects(settlement);
-        TbCharStore::DropBuyout(settlement.record.auctionId);
-        return;
-    }
-    house->AddAuction(CharacterDatabaseTransaction(), std::move(settlement.node.mapped()));
-    TbCharStore::DropBuyout(settlement.record.auctionId);
-    TC_LOG_ERROR("tortoisebots",
-        "TortoiseBots: AhBot buyout of auction {} in house {} was not committed ({}); the listing was restored and nothing was paid",
-        settlement.record.auctionId, settlement.record.houseId, reason);
-}
+    bool const hasBidder = !auction->Bidder.IsEmpty();
+    // The core gives mail directly to a connected bidder before the transaction commits.
+    bool const canRefund = hasBidder && !ObjectAccessor::FindConnectedPlayer(auction->Bidder) &&
+        sCharacterCache->GetCharacterAccountIdByGuid(auction->Bidder) && !auction->Items.empty();
+    auto const removal = PlanSellerRemoval(hasBidder, canRefund);
+    if (removal == SellerRemoval::Keep)
+        return false;
+    if (removal == SellerRemoval::RefundAndRemove)
+        house->SendAuctionCancelledToBidder(auction, trans);
 
-// The bought items leave the world through the core's item lifecycle, and only once the sale is durable: SaveToDB
-// with ITEM_REMOVED deletes the Item object itself, so it cannot run while the listing may still come back. The row
-// deletes are one transaction of their own; a cleanup that fails leaves item rows no auction names (the auction row
-// is already gone), never a second payout.
-void DisposeBoughtItems(PendingSettlement& settlement)
-{
-    std::vector<Item*> const items = settlement.node.mapped().Items;  // the objects die in SaveToDB
-    if (items.empty())
-        return;
-    CharacterDatabaseTransaction cleanup = CharacterDatabase.BeginTransaction();
-    for (Item* item : items)
-    {
-        item->FSetState(ITEM_REMOVED);
-        item->SaveToDB(cleanup);  // ITEM_REMOVED: SaveToDB deletes the item itself
-    }
-    CharacterDatabase.CommitTransaction(cleanup);
-}
-
-// A settlement whose read-back failed. One still waiting for its first check does not stop the buyer: the next
-// tick checks it.
-bool AnyUnconfirmedSettlement(State const& state)
-{
-    for (PendingSettlement const& settlement : state.settlements)
-        if (settlement.phase == PendingSettlement::Phase::Verifying && settlement.readFailures > 0)
-            return true;
-    return false;
-}
-
-// A read that did not answer: the settlement keeps its place and is asked again, and the buyer takes no new
-// listing until it is resolved (AnyUnconfirmedSettlement). Logged on the first failure and every 20th.
-void HoldUnreadSettlement(PendingSettlement& settlement, std::uint64_t nowMs)
-{
-    ++settlement.readFailures;
-    settlement.retryAtMs = nowMs + kSettlementRetryMs;
-    if (settlement.readFailures == 1 || settlement.readFailures % kSettlementLogEveryFailures == 0)
-        TC_LOG_ERROR("tortoisebots",
-            "TortoiseBots: AhBot {} of auction {} in house {} could not be checked in the characters database ({} attempt(s)); the settlement is held, no further listing starts, and it is checked again until the database answers",
-            settlement.record.kind == TbCharStore::JournalKind::Bid ? "bid" : "buyout",
-            settlement.record.auctionId, settlement.record.houseId, settlement.readFailures);
-}
-
-// One payout the evidence read says is missing, written again in its own committed statement; the next evidence
-// read decides whether it landed, and does not start until the queued mail commit has answered (PayoutsInFlight).
-// The attempts are counted so a database that keeps refusing the write logs rather than floods.
-void SendMissingPayout(State& state, PendingSettlement& settlement, tbhost::ahbot::PayoutAction payout, std::uint64_t nowMs)
-{
-    ++settlement.payoutAttempts;
-    if (settlement.payoutAttempts == 1 || settlement.payoutAttempts % kSettlementLogEveryFailures == 0)
-        TC_LOG_INFO("tortoisebots",
-            "TortoiseBots: AhBot buyout of auction {} in house {}: the {} is missing and is sent again (attempt {})",
-            settlement.record.auctionId, settlement.record.houseId,
-            payout == tbhost::ahbot::PayoutAction::SendSold ? "seller's sold mail" : "outbid bidder's refund",
-            settlement.payoutAttempts);
-    if (payout == tbhost::ahbot::PayoutAction::SendSold)
-        state.payoutCommits.push_back(SendSoldMail(settlement.record));
-    else
-        state.payoutCommits.push_back(SendRefundMail(settlement.record));
-    settlement.retryAtMs = nowMs + kPayoutRetryMs;
-}
-
-// The held settlements, one budgeted step each: the commit answer, then one evidence read (the auction row and
-// both payout mails) and what that read says to do. Restore only when the row is there and no payout mail is:
-// the delete is the transaction's last statement, so then nothing was paid. Otherwise the sale is finished - the
-// row is deleted, the missing payout sent - and a sale is counted, its items deleted and its journal row dropped
-// only when the auction row is gone and every payout it owes is durable.
-//
-// A true future only says every statement ran - the core's transaction API does not report its COMMIT - and a
-// split can commit the delete alone, so neither answer proves a payout; reading the mails does. The reads run in
-// the slice under its tick budget, so a slow characters database cannot hold the world thread past it; a
-// settlement that cannot be checked this tick keeps its place for the next one.
-void ProcessSettlements(State& state, std::chrono::steady_clock::time_point const& started, std::uint64_t budgetUs)
-{
-    // A payout mail sent again is still queued on the asynchronous connection: an evidence read now could miss it
-    // and send it a second time. Everything waits for the commit answer, which arrives on the next tick.
-    if (PayoutsInFlight(state))
-        return;
-
-    std::uint64_t const nowMs = NowMs();
-
-    std::vector<tbhost::ahbot::SettlementSlot> slots;
-    slots.reserve(state.settlements.size());
-    for (PendingSettlement const& settlement : state.settlements)
-    {
-        bool const commitReady = settlement.phase == PendingSettlement::Phase::Verifying ||
-            settlement.commit.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
-        slots.push_back({ commitReady, nowMs >= settlement.retryAtMs });
-    }
-    std::vector<bool> const readPlan = tbhost::ahbot::SettlementReadPlan(slots, kSettlementChecksPerTick);
-
-    std::deque<PendingSettlement> held;
-    std::uint32_t reads = 0;
-    for (std::size_t i = 0; i < state.settlements.size(); ++i)
-    {
-        PendingSettlement settlement = std::move(state.settlements[i]);
-        bool resolved = false;
-        if (settlement.phase == PendingSettlement::Phase::Waiting)
-        {
-            if (!slots[i].commitReady)
-            {
-                held.push_back(std::move(settlement));
-                continue;  // its answer is still with the database worker; the queue behind it does not wait
-            }
-            // The answer is not trusted in either direction: false normally means the transaction rolled back,
-            // but a split followed by a hard error can leave part of its tail committed, so the evidence decides.
-            if (!settlement.commit.get())
-                TC_LOG_ERROR("tortoisebots",
-                    "TortoiseBots: AhBot {} of auction {} in house {} was answered as failed; the characters database decides what landed",
-                    settlement.record.kind == TbCharStore::JournalKind::Bid ? "bid" : "buyout",
-                    settlement.record.auctionId, settlement.record.houseId);
-            settlement.phase = PendingSettlement::Phase::Verifying;
-        }
-
-        if (!resolved)
-        {
-            if (!readPlan[i] || reads >= kSettlementChecksPerTick || SliceSpent(started, budgetUs))
-            {
-                held.push_back(std::move(settlement));  // keep the place and ask on the next tick
-                continue;
-            }
-            ++reads;
-
-            if (settlement.record.kind == TbCharStore::JournalKind::Bid)
-            {
-                std::optional<TbCharStore::BidEvidence> const evidence = EvidenceForBid(settlement.record);
-                if (!evidence)
-                {
-                    HoldUnreadSettlement(settlement, nowMs);
-                    held.push_back(std::move(settlement));
-                    continue;
-                }
-
-                tbhost::ahbot::BidSettlementFacts const facts = BidFacts(settlement.record, *evidence);
-                tbhost::ahbot::BidSettlementStep const step = tbhost::ahbot::PlanBidSettlement(facts);
-                if (step.restore)
-                {
-                    // The row still names the previous bidder and no refund mail is there: nothing was paid, so
-                    // the posting goes back untouched.
-                    RestoreBid(settlement.record, "the commit did not reach the database");
-                    resolved = true;
-                }
-                else if (step.applyBid)
-                {
-                    // The refund committed and the row did not: finish the split by writing the bid, never by
-                    // paying the refund a second time.
-                    PersistBid(state, settlement.record);
-                    settlement.retryAtMs = nowMs + kPayoutRetryMs;
-                }
-                else if (step.sendRefund)
-                {
-                    SendBidRefundAgain(state, settlement, nowMs);
-                }
-                else if (step.finish)
-                {
-                    if (facts.refundDue && !facts.refundMail && !facts.refundPayable)
-                        TC_LOG_ERROR("tortoisebots",
-                            "TortoiseBots: AhBot bid on auction {} in house {}: the outbid bidder character {} no longer exists, so its {} copper refund cannot be paid; the bid is finished without it",
-                            settlement.record.auctionId, settlement.record.houseId, settlement.record.bidderGuid,
-                            settlement.record.refund);
-                    TbCharStore::DropBuyout(settlement.record.auctionId);
-                    ++state.bids;
-                    resolved = true;
-                }
-
-                if (!resolved)
-                    held.push_back(std::move(settlement));
-                continue;
-            }
-
-            std::optional<TbCharStore::BuyoutEvidence> const evidence = EvidenceFor(settlement.record);
-            if (!evidence)
-            {
-                HoldUnreadSettlement(settlement, nowMs);
-                held.push_back(std::move(settlement));
-                continue;
-            }
-
-            tbhost::ahbot::SettlementFacts const facts = PayoutFacts(settlement.record, *evidence);
-            tbhost::ahbot::SettlementStep const step = tbhost::ahbot::PlanSettlement(facts);
-            if (step.restore)
-            {
-                // The row is there and no payout mail is: the delete is the transaction's last statement, so
-                // nothing was paid and the listing goes back untouched.
-                RestoreSettlement(settlement, "the commit did not reach the database");
-                resolved = true;
-            }
-            else if (step.deleteRow)
-            {
-                // A split committed a payout but not the delete. Undoing that sale would pay the same sale twice,
-                // so it is finished instead: the row goes and the missing payout is sent; the next read proves it.
-                TbCharStore::DeleteAuctionRow(settlement.record.auctionId);
-                if (step.payout != tbhost::ahbot::PayoutAction::Done)
-                    SendMissingPayout(state, settlement, step.payout, nowMs);
-                settlement.retryAtMs = nowMs + kPayoutRetryMs;
-            }
-            else if (step.payout != tbhost::ahbot::PayoutAction::Done)
-            {
-                SendMissingPayout(state, settlement, step.payout, nowMs);
-            }
-            else if (step.finish)
-            {
-                LogUnpayablePayouts(settlement.record, facts);
-                DisposeBoughtItems(settlement);
-                TbCharStore::DropBuyout(settlement.record.auctionId);
-                ++state.bought;
-                state.copperSpent += settlement.record.total;
-                resolved = true;
-            }
-        }
-
-        if (!resolved)
-            held.push_back(std::move(settlement));
-    }
-    state.settlements = std::move(held);
-    state.buyBlocked = AnyUnconfirmedSettlement(state);
-}
-
-// The loaded listing of a journal row whose sale already paid something: a split committed a payout and left the
-// delete behind. Undoing that sale would pay the same sale twice, so it is finished instead - the listing leaves
-// the house through the core's own removal and item lifecycle, and the missing payout is sent by the caller.
-void FinishListedJournalSale(TbCharStore::BuyoutRecord const& record)
-{
-    AuctionHouseObject* house = HouseById(record.houseId);
-    AuctionPosting* auction = house ? house->GetAuction(record.auctionId) : nullptr;
-    if (auction)
-    {
-        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-        std::map<std::uint32_t, AuctionPosting>::node_type removed = house->RemoveAuction(trans, auction);
-        for (Item* item : removed.mapped().Items)
-        {
-            item->FSetState(ITEM_REMOVED);
-            item->SaveToDB(trans);  // ITEM_REMOVED: SaveToDB deletes the item itself
-        }
-        CharacterDatabase.CommitTransaction(trans);
-        return;
-    }
-    // The house does not hold the listing: its rows go by id, and a repeated delete finds nothing. The journal row
-    // stays until the missing payout is durable.
-    TbCharStore::DeleteAuctionRow(record.auctionId);
-    DisposeJournalItems(record, false);
-}
-
-// The journal rows a previous run left behind, finished from the database - buyouts and bids alike. The pass reads
-// one window of the ordered rows starting after the row the previous pass ended on, so a row that must wait for a
-// payout or a database answer cannot keep the rows behind it from ever being read. A listed buyout row with no
-// payout mail was never bought (the delete is the transaction's last statement), so it is dropped and the loaded
-// listing stays for sale; once a mail is there the sale is finished instead (see PlanSettlement). A bid row
-// follows PlanBidSettlement the same way, writing the row a paid refund already bought instead of paying it again.
-// A payout whose receiver no longer exists is left unpaid and the settlement finished, so the pass can always end.
-void RecoverBuyouts(State& state)
-{
-    // A payout this pass re-sent is still queued: its mail would read as missing and be sent again. The pass
-    // resumes on the next tick, after the commit has answered.
-    if (PayoutsInFlight(state))
-        return;
-
-    std::optional<std::vector<TbCharStore::BuyoutRecord>> const rows = TbCharStore::LoadBuyouts();
-    if (!rows)
-        return;  // the database did not answer: ask again on the next update
-    if (rows->empty())
-    {
-        // The journal is empty, so every row an earlier run left is finished. Reading it again before the buy
-        // cycle starts matters: a delete the database refused silently leaves its row, and the next pass must
-        // find it rather than declare the recovery over.
-        state.buyoutsRecovered = true;
-        return;
-    }
-
-    std::vector<std::uint32_t> ids;
-    ids.reserve(rows->size());
-    for (TbCharStore::BuyoutRecord const& record : *rows)
-        ids.push_back(record.auctionId);
-    std::vector<std::size_t> const order =
-        tbhost::ahbot::RecoveryPass(ids, state.recoveryCursor, kJournalRecoveryPerTick);
-
-    for (std::size_t index : order)
-    {
-        TbCharStore::BuyoutRecord const& record = (*rows)[index];
-        state.recoveryCursor = record.auctionId;
-        if (record.kind == TbCharStore::JournalKind::Bid)
-        {
-            std::optional<TbCharStore::BidEvidence> const evidence = EvidenceForBid(record);
-            if (!evidence)
-                continue;  // the next pass asks again
-            tbhost::ahbot::BidSettlementFacts const facts = BidFacts(record, *evidence);
-            tbhost::ahbot::BidSettlementStep const step = tbhost::ahbot::PlanBidSettlement(facts);
-            if (step.restore)
-            {
-                // Nothing was paid: the loaded posting already carries the row's previous bidder.
-                TbCharStore::DropBuyout(record.auctionId);
-            }
-            else if (step.applyBid)
-            {
-                // The refund committed and the row did not: finish the split by writing the bid to the database and
-                // the loaded posting, never by paying the refund again. The queued commit gates the next read.
-                PersistBid(state, record);
-            }
-            else if (step.sendRefund)
-            {
-                state.payoutCommits.push_back(SendRefundMail(record));
-            }
-            else if (step.finish)
-            {
-                if (facts.refundDue && !facts.refundMail && !facts.refundPayable)
-                    TC_LOG_ERROR("tortoisebots",
-                        "TortoiseBots: AhBot bid on auction {} in house {}: the outbid bidder character {} no longer exists, so its {} copper refund cannot be paid; the bid is finished without it",
-                        record.auctionId, record.houseId, record.bidderGuid, record.refund);
-                TbCharStore::DropBuyout(record.auctionId);
-                ++state.bids;
-                TC_LOG_INFO("tortoisebots",
-                    "TortoiseBots: AhBot bid on auction {} in house {} was finished at startup: {} copper bid by {}",
-                    record.auctionId, record.houseId, record.total, record.buyerGuid);
-            }
-            continue;
-        }
-
-        std::optional<TbCharStore::BuyoutEvidence> const evidence = EvidenceFor(record);
-        if (!evidence)
-            continue;  // the next pass asks again
-        tbhost::ahbot::SettlementFacts const facts = PayoutFacts(record, *evidence);
-        tbhost::ahbot::SettlementStep const step = tbhost::ahbot::PlanSettlement(facts);
-        if (step.restore)
-        {
-            TbCharStore::DropBuyout(record.auctionId);  // nothing was paid: the loaded listing stays for sale
-            continue;
-        }
-        if (step.deleteRow)
-            FinishListedJournalSale(record);
-        if (step.payout != tbhost::ahbot::PayoutAction::Done)
-        {
-            if (step.payout == tbhost::ahbot::PayoutAction::SendSold)
-                state.payoutCommits.push_back(SendSoldMail(record));
-            else
-                state.payoutCommits.push_back(SendRefundMail(record));
-            continue;  // the next pass checks the mail landed, once the commit has answered
-        }
-        if (step.deleteRow)
-            continue;  // the sale was just completed: the next pass proves the row is gone
-        LogUnpayablePayouts(record, facts);
-        DisposeJournalItems(record, true);
-        TC_LOG_INFO("tortoisebots",
-            "TortoiseBots: AhBot buyout of auction {} in house {} was finished at startup: {} copper paid, its items removed",
-            record.auctionId, record.houseId, record.total);
-    }
-    state.recoveryRetryAtMs = NowMs() + kJournalRecoveryRetryMs;  // the next pass proves it, or reads the empty table
+    auto& write = state.sellerListings[auction->Id];
+    write.houseId = house->GetAuctionHouseId();
+    write.change = change;
+    write.node = house->RemoveAuction(trans, auction);
+    for (Item* item : write.node.mapped().Items)
+        Item::DeleteFromDB(trans, item->GetGUID().GetCounter());
+    return true;
 }
 
 bool StepExpireRemoval(State& state, CharacterDatabaseTransaction trans)
 {
-    if (state.expireIds.empty())
-        return false;
-
-    std::uint32_t const auctionId = state.expireIds.front();
+    auto const [houseId, auctionId] = state.expireIds.front();
     state.expireIds.pop_front();
 
-    SystemTimePoint const now = GameTime::GetSystemTime();
-    for (std::uint32_t houseId : EnabledHouseIds())
-    {
-        AuctionHouseObject* house = HouseById(houseId);
-        if (!house)
-            continue;
-        AuctionPosting* auction = house->GetAuction(auctionId);
-        if (!auction)
-            continue;
-        if (!Seller::Instance().IsSeller(auction->Owner) || !auction->Bidder.IsEmpty())
-            return true;
-        if (auction->EndTime > now + Seconds(kEarlyExpireBufferSec))
-            return true;
-
-        std::uint32_t const itemId = auction->Items.empty() ? 0 : auction->Items[0]->GetEntry();
-        std::map<std::uint32_t, AuctionPosting>::node_type removed = house->RemoveAuction(trans, auction);
-        for (Item* item : removed.mapped().Items)
-        {
-            item->FSetState(ITEM_REMOVED);
-            item->SaveToDB(trans);  // ITEM_REMOVED: SaveToDB deletes the item itself
-        }
-        DropFromSnapshot(state, houseId, itemId, true);
-        ++state.expired;
+    AuctionHouseObject* house = HouseById(houseId);
+    AuctionPosting* auction = house ? house->GetAuction(auctionId) : nullptr;
+    if (!auction)
         return true;
-    }
+
+    Seller const& seller = Seller::Instance();
+    bool const retired = IsRetiredListing(state, *auction);
+    SystemTimePoint const now = GameTime::GetSystemTime();
+    if (!retired && (!seller.IsSeller(auction->Owner) || !auction->Bidder.IsEmpty() ||
+            auction->EndTime > now + Seconds(kEarlyExpireBufferSec)))
+        return true;
+
+    std::uint32_t const itemId = auction->Items.empty() ? 0 : auction->Items[0]->GetEntry();
+    auto const change = retired ? SellerListingChange::Retired : SellerListingChange::Expired;
+    if (RemoveSellerListing(state, house, auction, trans, change))
+        DropFromSnapshot(state, houseId, itemId, !retired);
     return true;
 }
 
-void EnqueueExpiringListings(State& state)
+void BeginMaintenanceScan(State& state)
 {
-    SystemTimePoint const now = GameTime::GetSystemTime();
-    for (std::uint32_t houseId : EnabledHouseIds())
-    {
-        AuctionHouseObject* house = HouseById(houseId);
-        if (!house)
-            continue;
-        for (auto it = house->GetAuctionsBegin(); it != house->GetAuctionsEnd(); ++it)
-        {
-            AuctionPosting const& posting = it->second;
-            if (!Seller::Instance().IsSeller(posting.Owner) || !posting.Bidder.IsEmpty())
-                continue;
-            if (posting.EndTime <= now + Seconds(kEarlyExpireBufferSec))
-                state.expireIds.push_back(posting.Id);
-        }
-    }
+    if (state.maintenanceScanning || !state.expireIds.empty() || !state.retired.empty())
+        return;
+    state.retired = Seller::Instance().TakeRetired();
+    state.expireBefore = GameTime::GetSystemTime() + Seconds(kEarlyExpireBufferSec);
+    state.maintenanceWalk.Begin(state.auctionIds, EnabledHouseIds());
+    state.maintenanceScanning = true;
 }
 
-void EnqueueSellCycle(State& state)
+bool StepMaintenanceScan(State& state)
 {
-    if (!state.pendingSell.empty())
-        return;
-    if (!ItemPool::Instance().IsLoaded())
+    auto const key = state.maintenanceWalk.Next(state.auctionIds);
+    if (!key)
     {
-        ItemPool::Instance().Load();
-        if (!ItemPool::Instance().IsLoaded())
-            return;
+        state.maintenanceScanning = false;
+        return false;
     }
 
+    AuctionHouseObject* house = HouseById(key->first);
+    AuctionPosting const* posting = house ? house->GetAuction(key->second) : nullptr;
+    if (!posting)
+    {
+        state.auctionIds[key->first].erase(key->second);
+        return true;
+    }
+    if (IsRetiredListing(state, *posting) ||
+        (Seller::Instance().IsSeller(posting->Owner) && posting->Bidder.IsEmpty() &&
+         posting->EndTime <= state.expireBefore))
+        state.expireIds.push_back(*key);
+    return true;
+}
+
+void BeginSellScan(State& state)
+{
+    state.clearingSellSnapshot = true;
+    state.sellWalk.Begin(state.auctionIds, EnabledHouseIds());
+    state.sellScanning = true;
+}
+
+bool StepSellScan(State& state)
+{
+    if (state.clearingSellSnapshot)
+    {
+        auto const old = state.houses.begin();
+        if (old != state.houses.end())
+        {
+            if (old->second.items.empty())
+                state.houses.erase(old);
+            else
+                old->second.items.erase(old->second.items.begin());
+            return true;
+        }
+        state.clearingSellSnapshot = false;
+    }
+
+    if (auto const key = state.sellWalk.Next(state.auctionIds))
+    {
+        AuctionHouseObject* house = HouseById(key->first);
+        if (AuctionPosting const* posting = house ? house->GetAuction(key->second) : nullptr)
+            CountListing(state.houses[key->first], *posting);
+        else
+            state.auctionIds[key->first].erase(key->second);
+        return true;
+    }
+
+    state.sellScanning = false;
+    if (state.resumingSales)
+    {
+        state.resumingSales = false;
+        return false;
+    }
     for (std::uint32_t houseId : EnabledHouseIds())
     {
-        AuctionHouseObject* house = HouseById(houseId);
-        if (!house)
+        if (!HouseById(houseId))
             continue;
-        RebuildHouseState(state, houseId, house);
-
         std::uint32_t minItems = 0;
         std::uint32_t maxItems = 0;
         HouseTargets(houseId, minItems, maxItems);
@@ -1496,6 +925,87 @@ void EnqueueSellCycle(State& state)
         if (toAdd > 0)
             state.pendingSell.push_back(PendingSell{ houseId, toAdd });
     }
+    return false;
+}
+
+void SaveSellRound(State const& state, CharacterDatabaseTransaction const& trans)
+{
+    trans->Append("DELETE FROM `tortoise_bots_ahbot_sell_round`");
+    if (state.pendingSell.empty())
+        return;
+    std::string sql = "INSERT INTO `tortoise_bots_ahbot_sell_round` (`house_id`, `remaining`) VALUES ";
+    for (PendingSell const& job : state.pendingSell)
+        sql += "(" + std::to_string(job.houseId) + ", " + std::to_string(job.remaining) + "),";
+    sql.pop_back();
+    trans->Append(sql.c_str());
+}
+
+std::string SellRoundReadSql(State const& state)
+{
+    std::string sql =
+        "SELECT `house_id`, `remaining`, NULL AS `id` FROM (SELECT 1) AS `ready` "
+        "LEFT JOIN `tortoise_bots_ahbot_sell_round` ON 1 = 1";
+    if (!state.sellerListings.empty())
+    {
+        sql += " UNION ALL SELECT NULL, NULL, `id` FROM `auctionhouse` WHERE `id` IN (";
+        for (auto const& [id, write] : state.sellerListings)
+            sql += std::to_string(id) + ",";
+        sql.back() = ')';
+    }
+    return "SELECT * FROM (" + sql + ") AS `round_state` ORDER BY FIELD(`house_id`, 2, 6, 1)";
+}
+
+void RetrySellerRead(State& state, char const* reason)
+{
+    if (state.sellerStopped != reason)
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: AhBot seller paused: {}", reason);
+    state.sellerStopped = reason;
+    state.sellerReadAfterMs = NowMs() + kSellerReadRetryMs;
+}
+
+void LoadSellRound(State& state)
+{
+    if (state.checkpointReady || NowMs() < state.sellerReadAfterMs)
+        return;
+    if (!state.sellerRead)
+    {
+        state.sellerRead.emplace(TbCharStore::QueryAsync(state.checkpointSchemaReady ? SellRoundReadSql(state) :
+            "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+            "AND TABLE_NAME = 'tortoise_bots_ahbot_sell_round' AND COLUMN_NAME IN ('house_id', 'remaining')"));
+        state.sellerRead->WithCallback([&state](QueryResult rows) { state.sellerRows = std::move(rows); });
+        return;
+    }
+    if (!state.sellerRead->InvokeIfReady())
+        return;
+    state.sellerRead.reset();
+    auto const rows = std::move(state.sellerRows);
+    if (!rows)
+    {
+        RetrySellerRead(state, "could not read seller data, retrying in 60 seconds");
+        return;
+    }
+    if (!state.checkpointSchemaReady)
+    {
+        state.checkpointSchemaReady = rows->Fetch()[0].GetUInt64() == 2;
+        if (!state.checkpointSchemaReady)
+            RetrySellerRead(state, "sell round table missing, apply the characters migrations");
+        return;
+    }
+
+    state.checkpointReady = true;
+    state.sellerSettling = true;
+    state.pendingSell.clear();
+    for (auto& [id, write] : state.sellerListings)
+        write.evidence = SellerWriteEvidence::RowGone;
+    do
+    {
+        Field const* fields = rows->Fetch();
+        if (!fields[2].IsNull())
+            state.sellerListings.at(fields[2].GetUInt32()).evidence = SellerWriteEvidence::RowPresent;
+        else if (!fields[0].IsNull() && fields[1].GetUInt32() > 0)
+            state.pendingSell.push_back({ fields[0].GetUInt32(), fields[1].GetUInt32() });
+    } while (rows->NextRow());
+    state.resumingSales = !state.pendingSell.empty();
 }
 
 // Candidate ids only. The scan is a bounded step through the enabled houses' listing indexes: the tick budget is
@@ -1514,19 +1024,12 @@ void EnqueueBuyCycle(State& state, std::chrono::steady_clock::time_point const& 
     {
         if (!state.buyCyclePending)
             return;
-        if (!sPlayerbotAIConfig.ahBotBuyerEnabled)
+        if (!sPlayerbotAIConfig.ahBotBuyerEnabled || !BuyerMayRun(state))
         {
             state.buyCyclePending = false;
             return;
         }
-        // A journal row of an earlier run may still be unfinished; its listing must be settled before a scan can
-        // take another one, or the recovery would read a row of this run's in-flight buyout. The cycle stays
-        // pending and starts on the first tick after recovery finished.
-        if (!state.buyoutsRecovered)
-            return;
         state.buyCyclePending = false;
-        if (!EnsureBuyoutJournal(state))
-            return;  // no durable settlement possible: nothing is scanned or bought
 
         ai::AhBotCycleRange const range = ai::ParseAhBotRange(
             sPlayerbotAIConfig.ahBotBuyerBuyCandidatesPerBuyCycle, 1, 1, 1000);
@@ -1536,11 +1039,7 @@ void EnqueueBuyCycle(State& state, std::chrono::steady_clock::time_point const& 
 
         // The vendor overpay guard reads the seller's pool; an unloaded pool would silently drop that guard.
         if (!ItemPool::Instance().IsLoaded())
-        {
-            ItemPool::Instance().Load();
-            if (!ItemPool::Instance().IsLoaded())
-                return;
-        }
+            return;
 
         state.buyTarget = target;
         state.buyHouses = EnabledHouseIds();
@@ -1558,8 +1057,6 @@ void EnqueueBuyCycle(State& state, std::chrono::steady_clock::time_point const& 
             {
                 scan.indexing = false;
                 scan.indexed = false;
-                scan.indexResume = false;
-                scan.indexAtEnd = false;
                 scan.ids.clear();
             }
         }
@@ -1608,61 +1105,27 @@ void EnqueueBuyCycle(State& state, std::chrono::steady_clock::time_point const& 
 
         if (action == BuyScanAction::Index)
         {
-            // One budgeted chunk of the house's ids, resumed at the node the last chunk stopped on; the loop's
-            // budget check above stops the build at a tick boundary, so a house of any size is indexed over several
-            // ticks and no tick walks a prefix it already copied.
+            auto const& ids = state.auctionIds[houseId];
             if (!scan.indexing)
             {
                 scan.ids.clear();
-                scan.indexResume = false;
-                scan.indexAtEnd = false;
+                scan.indexAfter = 0;
+                scan.indexLast = ids.empty() ? 0 : *ids.rbegin();
                 scan.indexing = true;
             }
 
-            auto const end = house->GetAuctionsEnd();
-            auto it = end;
-            bool resumed = false;
-            if (scan.indexResume)
-            {
-                if (scan.indexAtEnd)
-                {
-                    it = end;
-                    resumed = true;
-                }
-                else if (house->GetAuction(scan.indexNextKey))
-                {
-                    it = scan.indexIt;  // the node is still in the house, so the stored iterator is still valid
-                    resumed = true;
-                }
-            }
-            if (!resumed)
-            {
-                // A fresh build, or the node to resume at was removed (an invalidated iterator cannot be checked):
-                // start over. Each tick still copies one bounded chunk.
-                scan.ids.clear();
-                it = house->GetAuctionsBegin();
-            }
-
+            auto it = ids.upper_bound(scan.indexAfter);
             std::uint32_t copied = 0;
-            while (it != end)
+            while (it != ids.end() && *it <= scan.indexLast && copied < kBuyerIndexChunk)
             {
-                scan.ids.push_back(it->first);
-                ++it;
-                if (++copied >= kBuyerIndexChunk)
-                    break;
+                scan.indexAfter = *it++;
+                scan.ids.push_back(scan.indexAfter);
+                ++copied;
             }
-
-            scan.indexResume = true;
-            scan.indexAtEnd = it == end;
-            if (!scan.indexAtEnd)
-            {
-                scan.indexNextKey = it->first;
-                scan.indexIt = it;
-                continue;  // more ids to copy: the next iteration checks the budget and resumes here
-            }
+            if (it != ids.end() && *it <= scan.indexLast)
+                continue;
 
             scan.indexing = false;
-            scan.indexResume = false;
             scan.cursor.Begin(scan.ids.size(),
                 scan.ids.empty() ? 0 : urand(0, static_cast<std::uint32_t>(scan.ids.size() - 1)));
             BuyIndexRead const indexRead = AfterIndexRead(scan.cursor);
@@ -1685,23 +1148,25 @@ void EnqueueBuyCycle(State& state, std::chrono::steady_clock::time_point const& 
             continue;
         }
 
-        // A listing whose owner this tick could no longer classify would read as Unknown and be passed over for the
-        // whole cycle: the scan waits on it for the next tick instead.
-        if (state.ownerLookups >= kOwnerLookupsPerTick)
-            return;
-
         std::uint32_t const auctionId = scan.ids[scan.cursor.Index()];
+        AuctionPosting const* posting = house->GetAuction(auctionId);
+        auto const candidate = posting ? CandidateFactsFor(state, *posting, now, bidAgainstPlayers)
+                                       : std::optional<BuyCandidateFacts>(BuyCandidateFacts{});
+        if (!candidate)
+            return;
         scan.cursor.Step();
         if (scan.cursor.Complete())
         {
-            scan.indexed = false;  // the sweep is over: the next cycle reads the house again, from a new position
+            scan.indexed = false;
             scan.doneThisCycle = true;
         }
 
-        AuctionPosting* posting = house->GetAuction(auctionId);
         if (!posting)
-            continue;  // removed since the index was read
-        BuyCandidateFacts const facts = CandidateFactsFor(state, *posting, now, bidAgainstPlayers);
+        {
+            state.auctionIds[houseId].erase(auctionId);
+            continue;
+        }
+        BuyCandidateFacts const& facts = *candidate;
         if (IsBuyerCandidate(facts, includeBotListings, minAge, bidAgainstPlayers))
             scan.candidates.push_back(auctionId);
         else if (char const* refusal = MarketListingRefusal(facts, includeBotListings, minAge, bidAgainstPlayers))
@@ -1711,92 +1176,222 @@ void EnqueueBuyCycle(State& state, std::chrono::steady_clock::time_point const& 
     }
 }
 
-bool RemoveRetiredListings(State& state, CharacterDatabaseTransaction trans)
+bool FinishRetirementOne(State& state, CharacterDatabaseTransaction const& trans)
 {
-    std::vector<std::uint32_t> const retired = Seller::Instance().TakeRetired();
-    if (retired.empty())
-        return false;
-
-    bool removedAny = false;
-    std::unordered_set<std::uint32_t> const wanted(retired.begin(), retired.end());
-    for (std::uint32_t houseId : EnabledHouseIds())
-    {
-        AuctionHouseObject* house = HouseById(houseId);
-        if (!house)
-            continue;
-        std::vector<AuctionPosting*> doomed;
-        for (auto it = house->GetAuctionsBegin(); it != house->GetAuctionsEnd(); ++it)
-        {
-            AuctionPosting* auction = &it->second;
-            if (!auction->Owner.IsEmpty() && wanted.count(std::uint32_t(auction->Owner.GetCounter())))
-                doomed.push_back(auction);
-        }
-        for (AuctionPosting* auction : doomed)
-        {
-            std::uint32_t const itemId = auction->Items.empty() ? 0 : auction->Items[0]->GetEntry();
-            std::map<std::uint32_t, AuctionPosting>::node_type removed = house->RemoveAuction(trans, auction);
-            for (Item* item : removed.mapped().Items)
-            {
-                item->FSetState(ITEM_REMOVED);
-                item->SaveToDB(trans);  // ITEM_REMOVED: SaveToDB deletes the item itself
-            }
-            DropFromSnapshot(state, houseId, itemId, true);
-            ++state.retiredRemoved;
-            removedAny = true;
-        }
-    }
-    TC_LOG_INFO("tortoisebots", "TortoiseBots: AhBot removed the listings of {} deleted seller character(s)", retired.size());
-    return removedAny;
+    auto const retired = state.retired.begin();
+    std::string const sql = "DELETE FROM `tortoise_bots_ahbot_seller` WHERE `guid` = " + std::to_string(*retired) +
+        " AND NOT EXISTS (SELECT 1 FROM `auctionhouse` "
+        "WHERE `owner` = `tortoise_bots_ahbot_seller`.`guid`) "
+        "AND NOT EXISTS (SELECT 1 FROM `characters` "
+        "WHERE `guid` = `tortoise_bots_ahbot_seller`.`guid` "
+        "AND `account` = `tortoise_bots_ahbot_seller`.`account_id` AND `deleteDate` IS NULL)";
+    trans->Append(sql.c_str());
+    state.retired.erase(retired);
+    return true;
 }
 
-void RunBudgetedSlice(State& state)
+void StepMailPurge(State& state, CharacterDatabaseTransaction const& trans)
 {
-    auto const started = std::chrono::steady_clock::now();
+    if (!state.mailRead)
+    {
+        if (!state.mailDue)
+            return;
+        state.mailDue = false;
+        std::string receivers;
+        for (std::uint32_t guid : Seller::Instance().Guids())
+            receivers += std::to_string(guid) + ",";
+        if (receivers.empty())
+            return;
+        receivers.pop_back();
+        state.mailRead.emplace(TbCharStore::QueryAsync(
+            "SELECT `id` FROM `mail` WHERE `receiver` IN (" + receivers +
+            ") LIMIT " + std::to_string(kMailPurgeBatchSize)));
+        state.mailRead->WithCallback([&state](QueryResult rows) { state.mailRows = std::move(rows); });
+        return;
+    }
+    if (!state.mailRead->InvokeIfReady())
+        return;
+    state.mailRead.reset();
+    QueryResult const rows = std::move(state.mailRows);
+    if (!rows)
+        return;
+
+    std::string ids;
+    do
+    {
+        ids += std::to_string(rows->Fetch()[0].GetUInt32()) + ",";
+        ++state.mailsPurged;
+    } while (rows->NextRow());
+    ids.pop_back();
+    std::string const mailItems = " FROM `mail_items` WHERE `mail_id` IN (" + ids + ")";
+    trans->Append(("DELETE FROM `item_instance` WHERE `guid` IN (SELECT `item_guid`" + mailItems + ")").c_str());
+    trans->Append(("DELETE" + mailItems).c_str());
+    trans->Append(("DELETE FROM `mail` WHERE `id` IN (" + ids + ")").c_str());
+}
+
+bool SellerWritesReady(State& state, std::chrono::steady_clock::time_point started, std::uint64_t budgetUs)
+{
+    if (state.sliceCommit.valid())
+    {
+        if (state.sliceCommit.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            return false;
+        // A false answer can also mean the database lost the connection during commit.
+        auto const evidence = state.sliceCommit.get() ? SellerWriteEvidence::Confirmed : SellerWriteEvidence::Unknown;
+        for (auto& [id, write] : state.sellerListings)
+            write.evidence = evidence;
+        if (SellerWriteNeedsRead(evidence))
+        {
+            state.checkpointReady = false;
+            state.sellWalk = {};
+            state.sellScanning = false;
+            state.resumingSales = false;
+            RetrySellerRead(state, "a write was not confirmed, checking listings in 60 seconds");
+        }
+        else
+            state.sellerSettling = true;
+    }
+    if (!state.checkpointReady)
+    {
+        LoadSellRound(state);
+        if (!state.checkpointReady)
+            return false;
+    }
+
+    if (state.sellerSettling)
+    {
+        while (!state.sellerListings.empty())
+        {
+            if (SliceSpent(started, budgetUs))
+                return false;
+            auto const next = state.sellerListings.begin();
+            auto const settlement = SettleSellerListing(next->second.change, next->second.evidence);
+            if (settlement.listing == SellerListingAction::Hold)
+                return false;
+            auto entry = state.sellerListings.extract(next);
+            SellerListingWrite& write = entry.mapped();
+            if (settlement.listing == SellerListingAction::Restore)
+            {
+                if (AuctionHouseObject* house = HouseById(write.houseId); house && !house->GetAuction(entry.key()))
+                {
+                    house->AddAuction(nullptr, std::move(write.node.mapped()));
+                    write.node.mapped().Items.clear();
+                }
+            }
+            if (settlement.counter == SellerCounter::Listed)
+                ++state.listed;
+            else if (settlement.counter == SellerCounter::RetiredRemoved)
+                ++state.retiredRemoved;
+            else if (settlement.counter == SellerCounter::Expired)
+                ++state.expired;
+        }
+        state.sellWritePending = false;
+        state.sellerSettling = false;
+        state.sellerStopped = nullptr;
+    }
+    // The scan captures the highest ID in each house, which may belong to a listing just restored.
+    if (state.resumingSales && !state.sellScanning)
+        BeginSellScan(state);
+    return true;
+}
+
+void RunBudgetedSlice(State& state, std::chrono::steady_clock::time_point started)
+{
     std::uint64_t const budgetUs = sPlayerbotAIConfig.ahBotTickBudgetUs;
     std::uint32_t const maxOps = sPlayerbotAIConfig.ahBotMaxListingsPerTick;
     std::uint32_t ops = 0;
 
-    state.ownerLookups = 0;  // this tick's new owner classifications
-
+    if (SliceSpent(started, budgetUs))
+        return;
+    if (state.ownerRead && state.ownerRead->InvokeIfReady())
+        state.ownerRead.reset();
+    bool const canWrite = SellerWritesReady(state, started, budgetUs);
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-    bool dirty = RemoveRetiredListings(state, trans);
+    bool saveRound = false;
 
-    // Held settlements are world-thread reads and mail writes: they run under the same budget as the slice.
-    ProcessSettlements(state, started, budgetUs);
+    auto const spent = [&] { return SliceSpent(started, budgetUs); };
+    if (canWrite)
+    {
+        bool const planning = state.sellScanning && !state.resumingSales;
+        RunAuctionWalk(spent, [&] { return state.sellScanning && StepSellScan(state); });
+        saveRound = planning && !state.sellScanning && !state.pendingSell.empty();
+        RunAuctionWalk(spent, [&] { return state.maintenanceScanning && StepMaintenanceScan(state); });
+        if (!spent())
+            StepMailPurge(state, trans);
+    }
 
-    // The buy scan is a bounded step of this slice, and it checks the budget before every unit of its own work.
-    if (state.buyCyclePending || state.buyCycleActive)
+    if (!spent() && (state.buyCyclePending || state.buyCycleActive))
         EnqueueBuyCycle(state, started);
 
     while (ops < maxOps)
     {
-        // Checked before the work, never after: the slice cannot end over budget and call that its measurement.
         if (SliceSpent(started, budgetUs))
             break;
 
         bool didWork = false;
-        if (!state.expireIds.empty())
+        if (canWrite && (state.sellScanning || state.maintenanceScanning))
+            break;
+        if (canWrite && !state.expireIds.empty())
             didWork = StepExpireRemoval(state, trans);
-        else if (!state.pendingSell.empty())
+        else if (canWrite && !state.retired.empty())
+            didWork = FinishRetirementOne(state, trans);
+        else if (canWrite && !state.pendingSell.empty())
+        {
             didWork = StepSellOne(state, trans);
+            saveRound = true;
+        }
         else if (!state.pendingBuy.empty())
             didWork = StepBuyOne(state);
 
         if (!didWork)
             break;
         ++ops;
-        dirty = true;
     }
 
-    // A slice that only bought leaves the shared transaction empty (each buyout has its own).
-    if (dirty && trans->GetSize() > 0)
-        CharacterDatabase.CommitTransaction(trans);
+    if (saveRound)
+        SaveSellRound(state, trans);
+    if (trans->GetSize() > 0)
+    {
+        state.sellWritePending = saveRound;
+        state.sliceCommit = state.core.Commit(trans);
+    }
 
     auto const total = std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::steady_clock::now() - started).count();
     state.lastSliceUs = std::uint64_t(total);
     state.maxSliceUs = std::max(state.maxSliceUs, state.lastSliceUs);
 }
+
+// Every listing added to a house, the ones `.reload auctions` loads included: one that is held, or held out until the
+// next start, goes straight out again.
+class BuyerAuctionScript : public AuctionHouseScript
+{
+public:
+    BuyerAuctionScript() : AuctionHouseScript("tortoisebots_ahbot_buyer") { }
+
+    void OnAuctionAdd(AuctionHouseObject* house, AuctionPosting* auction) override
+    {
+        State& state = Get();
+        if (state.indexSeeded)
+            state.auctionIds[house->GetAuctionHouseId()].insert(auction->Id);
+        if (state.sellerListings.count(auction->Id))
+        {
+            auto discard = CharacterDatabase.BeginTransaction();
+            auto& copy = state.reloadedSellerListings.emplace_back(house->RemoveAuction(discard, auction));
+            for (Item* item : copy.mapped().Items)
+                state.core.FreeItem(item);
+            copy.mapped().Items.clear();
+            return;
+        }
+        state.purchase.Reloaded(state.core, *house, *auction);
+    }
+
+    void OnAuctionRemove(AuctionHouseObject* house, AuctionPosting* auction) override
+    {
+        State& state = Get();
+        if (state.indexSeeded)
+            state.auctionIds[house->GetAuctionHouseId()].erase(auction->Id);
+    }
+};
 
 std::uint32_t CountHouseListings(std::uint32_t houseId)
 {
@@ -1809,7 +1404,18 @@ std::uint32_t CountHouseListings(std::uint32_t houseId)
     return count;
 }
 
+SellerFacts ReadSellerFacts(State const& state)
+{
+    return {Enabled(), CoreAhBotConfigured(), state.sellerStopped, Seller::Instance().Ready(),
+        state.sliceCommit.valid(), state.checkpointReady, state.sellerSettling};
+}
+
 } // namespace
+
+void RegisterScripts()
+{
+    new BuyerAuctionScript();
+}
 
 bool Enabled()
 {
@@ -1822,31 +1428,56 @@ bool Enabled()
 
 bool CoreAhBotConfigured()
 {
-    return sConfigMgr->GetBoolDefault("AuctionHouseBot.Seller.Enabled", false) ||
-           sConfigMgr->GetBoolDefault("AuctionHouseBot.Buyer.Enabled", false);
+    return tbhost::livekeys::Get().coreAhBot;
+}
+
+void LoadAtStartup()
+{
+    if (!Enabled() || CoreAhBotConfigured())
+        return;
+
+    State& state = Get();
+    if (!state.indexSeeded)
+    {
+        for (std::uint32_t houseId : EnabledHouses(false))
+            if (AuctionHouseObject* house = HouseById(houseId))
+                for (auto it = house->GetAuctionsBegin(); it != house->GetAuctionsEnd(); ++it)
+                    state.auctionIds[houseId].insert(it->first);
+        state.indexSeeded = true;
+    }
+    if (!ItemPool::Instance().IsLoaded())
+    {
+        ItemPool::Instance().Load();
+        Pricing::Instance().Reload();
+    }
+    LoadSellRound(state);
+    Seller::Instance().Prepare();
 }
 
 void Update(std::uint32_t diff)
 {
+    auto const started = std::chrono::steady_clock::now();
     State& state = Get();
-    // The journal rows of a previous run are finished whether the rest of the service is on or not, but only while
-    // the buyer is on: with it off the journal table is not looked for at all (the rows wait for the next time the
-    // buyer is enabled, and a database that does not answer costs no per-tick probe).
-    std::uint64_t const nowMs = NowMs();
-    if (!state.buyoutsRecovered && nowMs >= state.recoveryRetryAtMs && JournalReady(state, nowMs))
-        RecoverBuyouts(state);
+    BuyerRefusal(state);
+    FinishPurchase(state);
+    state.reloadedSellerListings.clear();
 
     if (!Enabled())
+    {
+        if (state.sliceCommit.valid() || state.sellerSettling || !state.sellerListings.empty())
+            SellerWritesReady(state, started, sPlayerbotAIConfig.ahBotTickBudgetUs);
         return;
+    }
 
     if (CoreAhBotConfigured())
     {
+        if (state.sliceCommit.valid() || state.sellerSettling || !state.sellerListings.empty())
+            SellerWritesReady(state, started, sPlayerbotAIConfig.ahBotTickBudgetUs);
         if (!state.coreAhBotWarned)
         {
             state.coreAhBotWarned = true;
             TC_LOG_ERROR("tortoisebots",
-                "TortoiseBots: the core AuctionHouseBot is enabled (AuctionHouseBot.Seller.Enabled/AuctionHouseBot.Buyer.Enabled); "
-                "the TortoiseBots auction-house seller stays off so the two never stock the same houses");
+                "TortoiseBots: the core AuctionHouseBot is enabled; the TortoiseBots auction-house seller stays off");
         }
         return;
     }
@@ -1854,16 +1485,17 @@ void Update(std::uint32_t diff)
 
     Seller::Instance().Update(diff);
     if (!Seller::Instance().Ready())
+    {
+        SellerWritesReady(state, started, sPlayerbotAIConfig.ahBotTickBudgetUs);
         return;
-
-    if (state.sellIntervalMs == 0)
-        state.sellIntervalMs = RollIntervalMs(sPlayerbotAIConfig.ahBotMinutesBetweenSellCycle);
+    }
 
     state.expireElapsedMs += diff;
-    if (state.expireElapsedMs >= kExpireSweepIntervalMs && state.expireIds.empty())
+    if (state.checkpointReady &&
+        (state.expireElapsedMs >= kExpireSweepIntervalMs || Seller::Instance().HasRetired()))
     {
         state.expireElapsedMs = 0;
-        EnqueueExpiringListings(state);
+        BeginMaintenanceScan(state);
     }
 
     state.sellElapsedMs += diff;
@@ -1871,25 +1503,30 @@ void Update(std::uint32_t diff)
     {
         state.sellElapsedMs = 0;
         state.sellIntervalMs = RollIntervalMs(sPlayerbotAIConfig.ahBotMinutesBetweenSellCycle);
-        EnqueueSellCycle(state);
-        state.mailsPurged += Seller::Instance().PurgeMail(kMailPurgeBatchSize);
+        if (state.checkpointReady && !state.sellScanning &&
+            state.pendingSell.empty() && !state.sellWritePending)
+        {
+            BeginSellScan(state);
+            state.mailDue = true;
+        }
     }
-
-    if (state.buyIntervalMs == 0)
-        state.buyIntervalMs = RollIntervalMs(sPlayerbotAIConfig.ahBotMinutesBetweenBuyCycle);
 
     state.buyElapsedMs += diff;
     if (state.buyElapsedMs >= state.buyIntervalMs)
     {
         state.buyElapsedMs = 0;
         state.buyIntervalMs = RollIntervalMs(sPlayerbotAIConfig.ahBotMinutesBetweenBuyCycle);
-        state.buyCyclePending = true;  // scanned inside the slice, where its cost is measured
+        if (!state.buyCycleActive && state.pendingBuy.empty() && !state.purchase.InFlight())
+            state.buyCyclePending = true;
     }
 
-    if (!state.expireIds.empty() || !state.pendingSell.empty() || !state.pendingBuy.empty() ||
-        !state.settlements.empty() || state.buyCyclePending || state.buyCycleActive ||
-        Seller::Instance().HasRetired())
-        RunBudgetedSlice(state);
+    bool const sellerWork = state.sellerSettling ||
+        (!state.checkpointReady && NowMs() >= state.sellerReadAfterMs) ||
+        (state.checkpointReady && (state.sellScanning || state.maintenanceScanning || !state.expireIds.empty() ||
+        !state.retired.empty() || !state.pendingSell.empty() || state.mailDue || state.mailRead));
+    if (sellerWork || state.sliceCommit.valid() || state.buyCyclePending || state.buyCycleActive ||
+        !state.pendingBuy.empty())
+        RunBudgetedSlice(state, started);
 }
 
 std::string Reload()
@@ -1903,40 +1540,42 @@ std::string Reload()
         return "the engine configuration could not be read again";
 
     ItemPool::Instance().MarkStale();
-    Pricing::Instance().Reload();
     Seller::Instance().MarkStale();
 
     State& state = Get();
-    state.pendingSell.clear();
+    state.sellWalk = {};
+    state.sellScanning = false;
+    state.resumingSales = !state.pendingSell.empty();
     state.pendingBuy.clear();
     state.buyScan.clear();
     state.buyCyclePending = false;
     state.buyCycleActive = false;
     state.buyHouses.clear();
     state.buyHouseIndex = 0;
-    state.journalGate.Reset();        // a reload asks the characters database again, now
-    state.journalCreateTried = false;
     state.scanKind.clear();
     state.ownerRetryMs.clear();
-    state.expireIds.clear();
+    state.ownerRead.reset();
     state.sellElapsedMs = 0;
     state.buyElapsedMs = 0;
     state.expireElapsedMs = 0;
     state.sellIntervalMs = RollIntervalMs(sPlayerbotAIConfig.ahBotMinutesBetweenSellCycle);
     state.buyIntervalMs = RollIntervalMs(sPlayerbotAIConfig.ahBotMinutesBetweenBuyCycle);
-    state.houses.clear();
-
-    if (Enabled())
-    {
-        ItemPool::Instance().Load();
-        return {};
-    }
+    LoadAtStartup();
     return {};
 }
 
-std::uint32_t Empty()
+EmptyResult Empty()
 {
     State& state = Get();
+    if (!SellerWritesReady(state, std::chrono::steady_clock::now(), sPlayerbotAIConfig.ahBotTickBudgetUs))
+    {
+        SellerStatus const seller = ClassifySeller(ReadSellerFacts(state));
+        if (seller.state == SellerState::Busy)
+            return {0, std::string("AH bot is still saving earlier listings (") + seller.reason +
+                "); nothing was removed, try again in a minute."};
+        return {0, std::string("AH bot did not remove anything: ") + seller.reason + "."};
+    }
+
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
     std::uint32_t removed = 0;
 
@@ -1945,44 +1584,40 @@ std::uint32_t Empty()
         AuctionHouseObject* house = HouseById(houseId);
         if (!house)
             continue;
-        std::vector<AuctionPosting*> doomed;
-        for (auto it = house->GetAuctionsBegin(); it != house->GetAuctionsEnd(); ++it)
+        for (auto it = house->GetAuctionsBegin(); it != house->GetAuctionsEnd();)
         {
-            AuctionPosting* auction = &it->second;
-            if (!Seller::Instance().IsSeller(auction->Owner))
-                continue;
-            if (!auction->Bidder.IsEmpty())
-                house->SendAuctionCancelledToBidder(auction, trans);
-            doomed.push_back(auction);
-        }
-        for (AuctionPosting* auction : doomed)
-        {
-            std::map<std::uint32_t, AuctionPosting>::node_type removedNode = house->RemoveAuction(trans, auction);
-            for (Item* item : removedNode.mapped().Items)
-            {
-                item->FSetState(ITEM_REMOVED);
-                item->SaveToDB(trans);  // ITEM_REMOVED: SaveToDB deletes the item itself
-            }
-            ++removed;
+            std::uint32_t const id = (it++)->first;
+            AuctionPosting* auction = house->GetAuction(id);
+            if (auction && Seller::Instance().IsSeller(auction->Owner) &&
+                RemoveSellerListing(state, house, auction, trans, SellerListingChange::Emptied))
+                ++removed;
         }
     }
-    if (removed > 0)
-        CharacterDatabase.CommitTransaction(trans);
-
     state.pendingSell.clear();
+    state.sellWalk = {};
+    state.sellScanning = false;
+    state.resumingSales = false;
+    if (state.checkpointReady)
+        SaveSellRound(state, trans);
+    if (trans->GetSize() > 0)
+    {
+        state.sellWritePending = state.checkpointReady;
+        state.sliceCommit = state.core.Commit(trans);
+    }
     state.pendingBuy.clear();
     state.buyScan.clear();
     state.buyCyclePending = false;
     state.buyCycleActive = false;
-    state.expireIds.clear();
     state.houses.clear();
-    TC_LOG_INFO("tortoisebots", "TortoiseBots: AhBot removed {} seller listing(s) across the houses", removed);
-    return removed;
+    if (removed > 0)
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: AhBot removed {} seller listing(s) across the houses", removed);
+    return {removed};
 }
 
 void ForceUpdate()
 {
-    if (!Enabled())
+    auto const started = std::chrono::steady_clock::now();
+    if (!Enabled() || CoreAhBotConfigured())
         return;
     Seller::Instance().Update(0);
     if (!Seller::Instance().Ready())
@@ -1992,18 +1627,37 @@ void ForceUpdate()
     state.sellElapsedMs = 0;
     state.buyElapsedMs = 0;
     state.expireElapsedMs = 0;
-    EnqueueExpiringListings(state);
-    EnqueueSellCycle(state);
-    state.buyCyclePending = true;
-    state.mailsPurged += Seller::Instance().PurgeMail(kMailPurgeBatchSize);
-    RunBudgetedSlice(state);
+    if (state.checkpointReady)
+        BeginMaintenanceScan(state);
+    if (state.checkpointReady && !state.sellScanning && state.pendingSell.empty() && !state.sellWritePending)
+    {
+        BeginSellScan(state);
+        state.mailDue = true;
+    }
+    if (!state.buyCycleActive && state.pendingBuy.empty() && !state.purchase.InFlight())
+        state.buyCyclePending = true;
+    RunBudgetedSlice(state, started);
 }
 
 std::string Status()
 {
     State& state = Get();
+    char const* buyerStopped = BuyerRefusal(state);
+    if (state.purchase.Stopped())
+        buyerStopped = "a purchase was not confirmed by the database, restart the server";
+    SellerStatus const seller = ClassifySeller(ReadSellerFacts(state));
+    bool const sellerBusy = seller.state == SellerState::Busy;
     std::ostringstream out;
-    out << "seller=" << (Enabled() ? "on" : "off")
+    out << "seller=";
+    switch (seller.state)
+    {
+        case SellerState::Off: out << "off"; break;
+        case SellerState::Stopped: out << "stopped"; break;
+        case SellerState::Busy: out << "busy"; break;
+        case SellerState::On: out << "on"; break;
+    }
+    out << " seller-stopped=[" << (seller.reason && !sellerBusy ? seller.reason : "no") << "]"
+        << " seller-busy=[" << (sellerBusy ? seller.reason : "no") << "]"
         << " core-ahbot=" << (CoreAhBotConfigured() ? "on (TortoiseBots seller refused)" : "off")
         << " account=[" << Seller::Instance().Status() << "]"
         << " item-pool=[" << ItemPool::Instance().Status() << "]";
@@ -2035,8 +1689,9 @@ std::string Status()
         << " Spent=" << state.copperSpent
         << " last-slice-us=" << state.lastSliceUs
         << " max-slice-us=" << state.maxSliceUs
-        << " buy-cycle=[recovered=" << state.buyoutsRecovered << " journal=" << state.journalReady
-        << " pending=" << state.buyCyclePending << " active=" << state.buyCycleActive;
+        << " buyer-stopped=[" << (buyerStopped ? buyerStopped : "no") << "]"
+        << " in-flight=" << state.purchase.InFlight()
+        << " buy-cycle=[pending=" << state.buyCyclePending << " active=" << state.buyCycleActive;
     for (auto const& [houseId, scan] : state.buyScan)
         out << " house" << houseId << ":ids=" << scan.ids.size() << ",examined=" << scan.cursor.examined
             << ",candidates=" << scan.candidates.size();
@@ -2087,8 +1742,11 @@ bool HandleCommand(ChatHandler* handler, Trinity::ChatCommands::Tail args)
 
     if (action == "empty")
     {
-        std::uint32_t const removed = Empty();
-        handler->PSendSysMessage("TortoiseBots: AH bot removed %u seller listing(s).", removed);
+        EmptyResult const result = Empty();
+        if (!result.refusal.empty())
+            handler->PSendSysMessage("TortoiseBots: %s", result.refusal.c_str());
+        else
+            handler->PSendSysMessage("TortoiseBots: AH bot removed %u seller listing(s).", result.removed);
         return true;
     }
 

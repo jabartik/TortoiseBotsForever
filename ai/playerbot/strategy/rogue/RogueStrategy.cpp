@@ -1,5 +1,7 @@
 
 #include "playerbot/playerbot.h"
+#include "host/run/TbRunPlan.h"  // RunRoleOf
+#include "Map.h"
 #include "RogueMultipliers.h"
 #include "RogueStrategy.h"
 
@@ -461,20 +463,13 @@ void RogueStealthStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("check stealth", ACTION_EMERGENCY), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "behind target",
-        NextAction::array(0, new NextAction("ambush", ACTION_NORMAL + 3), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "not behind target",
-        NextAction::array(0, new NextAction("cheap shot", ACTION_NORMAL + 2), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "kick",
-        NextAction::array(0, new NextAction("cheap shot", ACTION_NORMAL + 1), NULL)));
-
-    triggers.push_back(new TriggerNode(
         "unstealth",
         NextAction::array(0, new NextAction("unstealth", ACTION_NORMAL), NULL)));
+
+    // Above the openers: they had their window.
+    triggers.push_back(new TriggerNode(
+        "stealth party fight",
+        NextAction::array(0, new NextAction("unstealth", ACTION_HIGH), NULL)));
 }
 
 void RogueStealthStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -488,6 +483,11 @@ void RogueStealthStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigge
     triggers.push_back(new TriggerNode(
         "unstealth",
         NextAction::array(0, new NextAction("unstealth", ACTION_NORMAL), NULL)));
+
+    // Above the openers: they had their window.
+    triggers.push_back(new TriggerNode(
+        "stealth party fight",
+        NextAction::array(0, new NextAction("unstealth", ACTION_HIGH), NULL)));
 }
 
 void RogueStealthPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -599,6 +599,9 @@ public:
     float GetValue(Action* action) override
     {
         // Only allow stealth actions
+        // "reach leader", "return to pull position" and the boss tactic walks stay refused: a bot-led run orders none of
+        // them to a stealthed member. Its orders walk a member by "come"/"walk", "return to pull position" runs only under
+        // "pull back" (the run orders pulls to its tank alone), and the other two are the bot's own walks, not orders.
         const std::string& actionName = action->GetName();
         if ((actionName == "unstealth") ||
             (actionName == "check stealth") ||
@@ -616,6 +619,15 @@ public:
             (actionName == "dps assist") ||
             (actionName == "select new target") ||
             (actionName == "follow") ||
+            // A run's `come` and `walk` (its moves, gathers, walk-outs and recalls) are walked by this action; a walk casts nothing
+            // and takes nobody out of stealth.
+            (actionName == "return to stay position") ||
+            // The follow's walk to a formation slot: "follow" steps aside for it, so a veto leaves the bot standing.
+            // Outside a bot-led run (a player leads his own bots) the slot is read against sleeping packs too, so the
+            // bot walks to its place stealthed. A bot-led run keeps its dungeon-only check.
+            ((actionName == "formation station") &&
+                (TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed ||
+                    (bot->GetMap()->IsDungeon() && !bot->GetMap()->IsRaid()))) ||
             (actionName == "release pull hold") ||
             (actionName == "reach melee") ||
             (actionName == "reach sap") ||
@@ -645,6 +657,8 @@ public:
             (actionName == "attack enemy flag carrier") ||
             (actionName == "attack enemy player") || // stealthed approach: the order walks to the player
             (actionName == "travel") ||
+            // A stealthed rogue drowned under water in Blackfathom Deeps (bfd-full-1500): the breath watch's order must land.
+            (actionName == "surface for breath") ||
             (actionName == "move to suppression device") ||
             (actionName == "disarm suppression device"))
         {
@@ -654,6 +668,36 @@ public:
         return 0.0f;
     }
 };
+
+// The openers live here, not in the always-on "stealth" strategy: out of stealth Ambush and Cheap Shot cannot be cast,
+// and their fallbacks (Backstab, Sinister Strike) kept the openers' relevance, so every rogue in combat built combo
+// points with them above its own spec builder.
+void RogueStealthedStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
+{
+    triggers.push_back(new TriggerNode(
+        "behind target",
+        NextAction::array(0, new NextAction("ambush", ACTION_NORMAL + 3), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "not behind target",
+        NextAction::array(0, new NextAction("cheap shot", ACTION_NORMAL + 2), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "kick",
+        NextAction::array(0, new NextAction("cheap shot", ACTION_NORMAL + 1), NULL)));
+
+    // A player order can enable "stealthed" without the "stealth" strategy that normally checks the aura.
+    triggers.push_back(new TriggerNode(
+        "no stealth",
+        NextAction::array(0, new NextAction("check stealth", ACTION_EMERGENCY), NULL)));
+}
+
+void RogueStealthedStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
+{
+    triggers.push_back(new TriggerNode(
+        "no stealth",
+        NextAction::array(0, new NextAction("check stealth", ACTION_HIGH), NULL)));
+}
 
 void RogueStealthedStrategy::InitCombatMultipliers(std::list<Multiplier*>& multipliers)
 {

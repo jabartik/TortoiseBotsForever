@@ -11,19 +11,19 @@ namespace ai
     public:
         Hazard();
         Hazard(const WorldPosition& position, uint64 expiration, float radius);
-        Hazard(const ObjectGuid& guid, uint64 expiration, float radius);
+        Hazard(const ObjectGuid& guid, uint64 expiration, float radius, bool creatureAura = false);
         bool operator==(const Hazard& other) const;
         bool operator<(const Hazard& other) const;
 
         bool GetPosition(PlayerbotAI* ai, WorldPosition& outPosition);
         float GetRadius() const { return radius; }
+        bool IsCreatureAura() const { return creatureAura; }
 
         bool IsValid(PlayerbotAI* ai) const;
         bool IsExpired() const;
 
         // Opt-in: re-adding a refreshable hazard (same guid) extends its
-        // expiry instead of being ignored. Only the creature aura keep-out
-        // uses it; every other hazard keeps the first-add-wins behaviour.
+        // expiry instead of being ignored.
         void SetRefreshOnReAdd() { refreshOnReAdd = true; }
         bool RefreshesOnReAdd() const { return refreshOnReAdd; }
         void ExtendExpiry(const Hazard& other) { if (other.expirationTime > expirationTime) expirationTime = other.expirationTime; }
@@ -43,10 +43,10 @@ namespace ai
         uint32 hazardNavmeshArea;
         uint32 previousNavmeshArea;
         bool refreshOnReAdd = false;
+        bool creatureAura = false;
     };
 
-    // Hazard position, Hazard radius
-    typedef std::pair<WorldPosition, float> HazardPosition;
+    struct HazardPosition { WorldPosition first; float second; bool creatureAura = false; };
 
     // DO NOT USE. Value to store hazards which the bot must avoid when moving around
     class StoredHazardsValue : public ManualSetValue<std::list<Hazard>>

@@ -3,8 +3,10 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/HealerManaPolicy.h"
+#include "playerbot/policy/combat/AreaPackPolicy.h"
 #include "playerbot/policy/heal/HealDownrankPolicy.h"
 #include "playerbot/strategy/values/CcMarkHoldPolicy.h"
+#include "playerbot/strategy/values/PartyMemberWithoutAuraValue.h"
 #include "host/TbUnitFacts.h"
 
 namespace ai
@@ -16,8 +18,10 @@ namespace ai
     // tick and the cast behind it never ran (2026-12-03: a priest stood on three attackers for 39 minutes, full mana).
     // range is the spell's max range (PlayerbotAI::GetSpellRange: the caster's combat reach for the combat index).
     inline bool SpellInCastReach(PlayerbotAI* ai, Player* bot, Unit* target, std::string const& spellName, float range,
-        SpellInfo const* info)
+        SpellInfo const* info, bool* belowMinRange = nullptr)
     {
+        if (belowMinRange)
+            *belowMinRange = false;
         if (!ai || !bot || !target || target == bot)
             return true;
         if (range == ATTACK_DISTANCE)
@@ -34,7 +38,11 @@ namespace ai
         {
             float maxRange, minRange;
             if (ai->GetSpellRange(spellName, &maxRange, &minRange))
+            {
                 canReach = distance < maxRange && distance >= minRange;
+                if (belowMinRange)
+                    *belowMinRange = distance < minRange;
+            }
         }
         return canReach;
     }
@@ -71,6 +79,15 @@ namespace ai
         virtual bool Execute(Event& event) override;
         virtual bool isPossible() override;
 		virtual bool isUseful() override;
+        // An own harmful spell waits while the bot's area channel runs over enough enemies (AreaChannelKeepPolicy.h).
+        bool HoldsForOwnAreaChannel(bool ordered) override;
+        // A spell aimed at an enemy that only sheds threat: it cuts an own channel like any escape. Self-cast escapes
+        // (Feign Death, Fade, Ice Block) are no harmful spells and pass without it.
+        virtual bool DropsThreat() const { return false; }
+        // Read while a player's opening holds the tank (Engine.cpp): a taunt that the spell's own effects do not show,
+        // and whether this action is an interrupt that stops the cast `target` has under way now.
+        virtual bool IsTaunt() const { return false; }
+        virtual bool StopsCastOf(Unit* /*target*/) const { return false; }
 
         // Used when this action is executed as a reaction
         bool ShouldReactionInterruptCast() const override { return true; }
@@ -81,8 +98,11 @@ namespace ai
         // is keyed by spell name).
         const std::string& GetSpellName() const { return spellName; }
         const uint32& GetSpellID() const { return spellId; }
+        bool HasTankAreaPoint() const { return tankAreaPack.refusal == AreaPackRefusal::None; }
+        uint8 TankAreaThreat() const { return tankAreaPack.threat; }
 
     protected:
+        bool RefuseArea(char const* reason) const;
         void SetSpellName(const std::string& name, std::string spellIDContextName = "spell id", bool force = false);
         // Downrank swap: point this action at an already-chosen rank id
         // (same spell line) and refresh the cached range. The id is an
@@ -123,6 +143,7 @@ namespace ai
         // its own slot casts: the picked fallback while that can be cast now, the kit's own spell otherwise, no cast while its
         // school is immune and nothing can replace it. Every other cast action is answered "keep" without asking.
         bool RefreshSchoolSwitch();
+        AreaPackPlan tankAreaPack;
 
         bool schoolFiller = false;         // set by AsSchoolFiller on the kit's default row only
         std::string schoolMainNuke;        // the spec's main nuke name the filler asks the switch with
@@ -144,6 +165,8 @@ namespace ai
         CastPetSpellAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, spell) {}
 
         virtual bool isPossible() override;
+        // The pet casts: the owner's channel runs on.
+        bool HoldsForOwnAreaChannel(bool /*ordered*/) override { return false; }
 
     protected:
         virtual std::string GetTargetName() override { return "current target"; }
@@ -190,12 +213,18 @@ namespace ai
         // A successful cast of a listed cast is the rotation's kick: the run's
         // event is written here, once per cast, not on the value's recalcs.
         bool Execute(Event& event) override;
+        // An assigned kick may cut the bot's own channel.
+        bool HoldsForOwnAreaChannel(bool /*ordered*/) override { return false; }
 
         // Whether this interrupt skips the damage threat back-off with AiPlayerbot.InterruptIgnoresThreat on
         // (ThreatMultiplier, ThreatCapInterruptExempt): a pure interrupt (Kick, Pummel, Shield Bash, Bash, Counterspell,
         // Silence) adds little threat and stopping the cast is the point. A row that is also a real nuke (Earth Shock,
         // Death Coil) overrides this to false and keeps the gate.
         virtual bool IgnoresThreatCap() const { return true; }
+        bool StopsCastOf(Unit* target) const override
+        {
+            return ai->IsInterruptableSpellCasting(target, GetSpellName(), true);
+        }
 
     protected:
         virtual std::string GetTargetName() override { return "interrupt target"; }
@@ -456,10 +485,26 @@ namespace ai
         virtual bool isUseful() override;
     };
 
+    // Self-target direct heals sharing the party downrank and start-gate logic.
+    class CastSelfHealAction : public HealPartyMemberAction
+    {
+    public:
+        CastSelfHealAction(PlayerbotAI* ai, std::string const& spell, uint8 estAmount, HealManaEfficiency efficiency)
+            : HealPartyMemberAction(ai, spell, estAmount, efficiency), selfSpell(spell) {}
+        std::string getName() override { return selfSpell; }
+        std::string GetTargetName() override { return "self target"; }
+
+    private:
+        std::string selfSpell;
+    };
+
 	class ResurrectPartyMemberAction : public CastSpellAction
 	{
 	public:
 		ResurrectPartyMemberAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, spell) {}
+        bool isUseful() override;
+        bool isPossible() override;
+        bool Execute(Event& event) override;
 
     protected:
         virtual std::string GetTargetName() override { return "party member to resurrect"; }
@@ -480,6 +525,10 @@ namespace ai
         virtual std::string getName() override { return PartyMemberActionNameSupport::getName(); }
         virtual std::string GetTargetName() override { return "party member to dispel"; }
         virtual std::string GetTargetQualifier() override { return std::to_string(dispelType); }
+        NextAction** getPrerequisites() override;
+        // #1296: a tank in a fight leaves the others' cleanses to the healer while one lives (Aku'mai: the paladin
+        // tank spent 11 turns on Purify Poison and lost the boss to the leader for 4 s). Itself and a healer still get it.
+        virtual bool isUseful() override;
 
     protected:
         uint32 dispelType;
@@ -532,7 +581,7 @@ namespace ai
         virtual void ClaimBuffCast(Unit* target) override;
         // Must match GreaterBuffOnPartyTrigger::GetTargetValue(): the member has
         // to lack the lower single-target buff as well (issue #378).
-        virtual std::string GetTargetQualifier() override { return GetSpellName() + (lowerSpell.empty() ? "" : "," + lowerSpell) + "-" + (ignoreTanks ? "1" : "0"); }
+        virtual std::string GetTargetQualifier() override { return PartyMemberAuraQualifier(GetSpellName() + (lowerSpell.empty() ? "" : "," + lowerSpell), ignoreTanks, true); }
 
     private:
         bool ignoreTanks;
@@ -565,7 +614,7 @@ namespace ai
     class CastShootAction : public CastSpellAction
     {
     public:
-        CastShootAction(PlayerbotAI* ai) : CastSpellAction(ai, "shoot"), rangedWeapon(nullptr), weaponDelay(0), needsAmmo(false) {}
+        CastShootAction(PlayerbotAI* ai) : CastSpellAction(ai, "shoot") {}
         ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
         bool Execute(Event& event) override;
         bool isPossible() override;
@@ -575,12 +624,12 @@ namespace ai
         virtual std::string GetReachActionName() override { return "reach spell"; }
 
     private:
-        void UpdateWeaponInfo();
+        Item const* UpdateWeaponInfo();
 
-    private:
-        const Item* rangedWeapon;
-        uint32 weaponDelay;
-        bool needsAmmo;
+        ObjectGuid rangedWeaponGuid;
+        uint32 rangedWeaponEntry = 0;
+        uint32 weaponDelay = 0;
+        bool needsAmmo = false;
     };
     // The airborne-boss wand row (OnyxiaFightStrategy): "shoot", unless AirborneWandYields.
     class CastAirborneShootAction : public CastShootAction
@@ -672,6 +721,10 @@ namespace ai
     {
     public:
         CastSpellOnEnemyHealerAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, spell) {}
+        bool StopsCastOf(Unit* target) const override
+        {
+            return ai->IsInterruptableSpellCasting(target, GetSpellName(), true);
+        }
 
     protected:
         virtual std::string GetReachActionName() override { return "reach spell"; }

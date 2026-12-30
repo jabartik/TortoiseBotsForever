@@ -62,6 +62,12 @@ void EnhancementShamanStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "flame shock upkeep",
         NextAction::array(0, new NextAction("flame shock", ACTION_NORMAL + 1), NULL)));
 
+    // Five Maelstrom charges: an instant, free Lightning Bolt, before the
+    // shock that costs mana.
+    triggers.push_back(new TriggerNode(
+        "maelstrom ready",
+        NextAction::array(0, new NextAction("lightning bolt", ACTION_NORMAL + 0.5f), NULL)));
+
     triggers.push_back(new TriggerNode(
         "shock",
         NextAction::array(0, new NextAction("earth shock", ACTION_NORMAL), NULL)));
@@ -317,14 +323,10 @@ void EnhancementShamanTotemsStrategy::InitCombatTriggers(std::list<TriggerNode*>
         NextAction::array(0, new NextAction("grounding totem", ACTION_HIGH + 2), NULL)));
 
     // Air by subgroup: windfury stays top for the usual melee group; a
-    // caster subgroup falls through to tranquil/grace air instead.
+    // caster subgroup falls through to grace of air instead.
     triggers.push_back(new TriggerNode(
         "air totem",
         NextAction::array(0, new NextAction("windfury totem", ACTION_HIGH + 1), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "air totem",
-        NextAction::array(0, new NextAction("tranquil air totem", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
         "air totem",
@@ -333,6 +335,10 @@ void EnhancementShamanTotemsStrategy::InitCombatTriggers(std::list<TriggerNode*>
     triggers.push_back(new TriggerNode(
         "water totem",
         NextAction::array(0, new NextAction("mana spring totem", ACTION_HIGH), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "water totem",
+        NextAction::array(0, new NextAction("healing stream totem", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
         "poison cleansing totem reactive",
@@ -377,15 +383,15 @@ void EnhancementShamanTotemsStrategy::InitNonCombatTriggers(std::list<TriggerNod
 
     triggers.push_back(new TriggerNode(
         "air totem",
-        NextAction::array(0, new NextAction("tranquil air totem", ACTION_HIGH - 1), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "air totem",
         NextAction::array(0, new NextAction("grace of air totem", ACTION_HIGH - 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "water totem",
         NextAction::array(0, new NextAction("mana spring totem", ACTION_HIGH - 1), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "water totem",
+        NextAction::array(0, new NextAction("healing stream totem", ACTION_HIGH - 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "earth totem",
@@ -496,11 +502,10 @@ void EnhancementShamanBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>&
 {
     ShamanBoostStrategy::InitCombatTriggers(triggers);
 
-    // Tortoise 45509: self attack/cast-speed frenzy; party melee crits spread
-    // the haste via core. BoostTrigger gates combat + missing aura.
+    // Faster attacks for 25 s, 3 min cooldown: bosses and strong fights.
     triggers.push_back(new TriggerNode(
-        "bloodlust",
-        NextAction::array(0, new NextAction("bloodlust", ACTION_HIGH), NULL)));
+        "rage of the farseer",
+        NextAction::array(0, new NextAction("rage of the farseer", ACTION_HIGH + 1), NULL)));
 }
 
 void EnhancementShamanBoostStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

@@ -30,6 +30,11 @@ constexpr uint32_t kFamilyGeneric = 0;         // Database/DBCEnums.h:162 SPELLF
 constexpr uint32_t kFamilyPotion = 13;         // :175 SPELLFAMILY_POTION
 constexpr uint32_t kElixirFlaskMask = 0x03;    // Spells/SpellMgr.h:104 ELIXIR_FLASK_MASK
 constexpr uint32_t kElixirWellFed = 0x10;      // :105 ELIXIR_WELL_FED
+// Forever's own stacking groups, since the core has no elixir-mask table: one flask
+// (spell group 1400922, sql/custom/world/2026_11_28_20_world_forever_consumable_stacking.sql) and Well Fed
+// (spell group 1001, sql/custom/world/2026_11_13_81_world_forever_well_fed_exclusive.sql).
+constexpr uint32_t kForeverFlaskGroup = 1400922;
+constexpr uint32_t kForeverWellFedGroup = 1001;
 
 // The wire bits (section 5.1 of the spec).
 constexpr uint32_t kBuffStamina = 1;
@@ -49,6 +54,13 @@ constexpr uint32_t kReadyRefreshMs = 10000;    // the auras and the cooldown sta
 constexpr uint32_t kKeySpellsRefreshMs = 60000; // which spells are known
 constexpr size_t kMaxKeySpells = 8;
 
+// The elixir mask an aura is graded with, from the two Forever groups: a flask fills both elixir bits, Well Fed the
+// well-fed bit. A plain elixir belongs to neither group and stays on the potion family (ConsumableBits).
+inline uint32_t ElixirMaskOf(bool flask, bool wellFed)
+{
+    return (flask ? kElixirFlaskMask : 0u) | (wellFed ? kElixirWellFed : 0u);
+}
+
 // One effect of one aura holder, as the commands layer reads it: the holder's
 // spell prototype and state, per effect index.
 struct AuraFact
@@ -56,7 +68,7 @@ struct AuraFact
     uint32_t auraType = 0;     // EffectApplyAuraName[i]
     int32_t misc = 0;          // EffectMiscValue[i]: the stat index or the power type
     uint32_t family = 0;       // SpellFamilyName
-    uint32_t elixirMask = 0;   // sSpellMgr.GetSpellElixirMask(id)
+    uint32_t elixirMask = 0;   // ElixirMaskOf(flask, well fed) off the holder's two Forever groups
     bool positive = false;     // holder->IsPositive()
     bool fromPlayer = false;   // holder->GetCasterGuid().IsPlayer()
 };

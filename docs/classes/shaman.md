@@ -20,40 +20,47 @@ Shamans provide unmatched group utility through versatile totem sets, elemental 
 | **Enhancement** | Melee DPS | Front-line melee damage, Windfury burst, Stormstrike, and totem utility. |
 | **Elemental** | Ranged DPS | High-damage Lightning Bolt and Chain Lightning spells with instant crits. |
 
-The shaman tank spec is Not on ForeverCore yet.
+ForeverCore has no dedicated shaman tank specialization.
 
 ---
 
 ## What the bot does in combat
 
 ### Restoration (Healer)
-- Casts *Chain Heal* when several nearby allies are injured.
-- Opens the low and medium wound bands with an instant *Riptide* (heal plus HoT) before the *Healing Wave* cast, and keeps *Riptide* on a wounded ally so its *Chain Heal* gets the bonus.
+- Casts *Chain Heal* when at least two hurt allies stand within the chain's 12.5-yard jump reach of the primary target; cast on a party member it only jumps to that party.
+- Opens the low and medium wound bands (20–50% and 50–70%, party and self) with an instant *Riptide* (heal plus HoT), then chooses the direct cast by damage pace: *Lesser Healing Wave* when incoming melee damage would drop the target out of its band before *Healing Wave* lands (while healer mana is comfortable, or when predicted to hit critical health), and downranked *Healing Wave* otherwise. Keeps *Riptide* on a wounded ally so its *Chain Heal* gets the bonus.
+- On a critically wounded ally, pops *Nature's Swiftness* and follows with an instant *Healing Wave*; when it is spent or on cooldown the fast *Lesser Healing Wave* lands before the slow *Healing Wave*.
+- Drops *Mana Tide Totem* when its own mana or a healer's is below the low-mana line. In a five-player dungeon or the open world it also drops it earlier in a fight that will last (a boss, or two or more enemies), when the healers within the totem's reach average under 60% mana (not in raids or battlegrounds). Manual totem mode, a manual water strategy or a `.bot totem water` order keeps this early drop off.
+- Out of combat, heals the party's low (20–50%) and medium (50–70%) bands with *Healing Wave* and nearly full members with *Lesser Healing Wave*; a low-mana shaman finishes its drink to the stop line before medium/almost-full top-ups (see [healer resting order](overview.md#healer-resting-order)).
 - Deals off-spec damage (*Flame Shock*, *Lightning Bolt*, *Chain Lightning* into packs) per [healer off-DPS rules](overview.md#shared-bot-behaviors) (the `offdps` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
 
 ### Enhancement (Melee DPS)
 - Fights in melee, keeping weapon imbues active.
 - Casts *Stormstrike* on cooldown to amplify nature burst.
-- Cycles *Flame Shock* for periodic damage and *Earth Shock* for burst damage.
+- With five *Maelstrom Weapon* charges, casts the instant *Lightning Bolt* before *Earth Shock*.
+- Saves *Rage of the Farseer* (talent) for bosses, enemy players and strong fights.
+- Cycles *Flame Shock* for periodic damage and *Earth Shock* for burst damage; *Earth Shock* is cast only while the mana left after it still pays one *Flame Shock* (interrupts are exempt), while *Flame Shock* and *Stormstrike* keep running.
 - Off-heals allies at 20–50% health with *Healing Wave* per [off-healing rules](overview.md#shared-bot-behaviors) (the `offheal` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
 
 ### Elemental (Ranged DPS)
-- Attacks from range with *Lightning Bolt* and casts *Chain Lightning* against enemy packs.
+- Attacks from range with *Lightning Bolt* and casts *Chain Lightning* against enemy packs, and against a single enemy while above 50% mana.
 - Keeps *Water Shield* active for mana regeneration (falling back to *Lightning Shield* before training it).
 - Saves *Earth Shock* as a finishing execute below 25% health and below 1500 absolute HP while reserving interrupts for casting targets.
-- Respects [party threat back-off](overview.md#shared-bot-behaviors) on *Chain Lightning* when holding 50% or more of tank threat.
+- Respects [party threat back-off](overview.md#shared-bot-behaviors) on *Chain Lightning* into packs when holding 50% or more of tank threat.
 - Off-heals allies at 20–50% health with *Healing Wave* per [off-healing rules](overview.md#shared-bot-behaviors) (the `offheal` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
 
 <details>
 <summary>Totem orchestration details</summary>
 
 Shamans maintain 4-element totem sets tailored to group composition:
-- **Earth Totem:** Drops *Strength of Earth Totem* if melee allies are present and the spell is known; otherwise the slot stays empty.
+- **Earth Totem:** Drops *Strength of Earth Totem* if a melee fighter is in the party or the shaman fights in melee (enhancement, tank) and the spell is known; otherwise the slot stays empty.
 - Reacts to fears with *Tremor Totem* and to runners with *Earthbind Totem*.
 - **Fire Totem:** Drops *Searing Totem* on single targets and *Magma Totem* on packs.
 - **Fire Nova:** a burst around whichever fire totem is standing (10 yd, 10 s cooldown), fired on packs. It leaves the totem up, so a tank can drop *Magma Totem* and burst from it.
 - **Water Totem:** Drops *Mana Spring Totem* if mana users are present; *Healing Stream Totem* otherwise. Reacts to poison and disease with cleansing totems.
-- **Air Totem:** Drops *Windfury Totem* for melee groups; drops *Grace of Air Totem* for casters. Reacts to incoming enemy spells with *Grounding Totem*.
+- **Air Totem:** Drops *Windfury Totem* for melee groups (an enhancement or tank shaman counts himself); drops *Grace of Air Totem* for casters. Reacts to incoming enemy spells with *Grounding Totem*.
+- A shaman with no groupmate within 100 yd counts as its own party, so it drops the totems its own spec can use (*Searing*, and for enhancement *Windfury*, *Strength of Earth* and *Mana Spring*) instead of standing every slot down. Only fire totems wait beside a sleeping hostile pack (within 20 yd; neutral creatures do not count); a `.bot totem` order and the addon's `drop` pass that guard and the fire mana floor.
+- **Totem items:** A shaman bot gets the totem item of each element as its level reaches it (4, 10, 20 and 30), at login and on a level change, so a freshly hired shaman can place totems at once.
 - **Out of Combat:** Totems drop in combat and in the pre-pull window (ready check / rebuff) only — never otherwise out of combat, so a following bot leaves no totems behind in town.
 - After the fight *Totemic Recall* refunds the standing set, and nothing re-drops it out of combat, so the refund sticks until the next fight.
 - `.bot totem` `mode manual` quiets the automatic rows.
@@ -70,13 +77,12 @@ Shamans maintain 4-element totem sets tailored to group composition:
 - **Riptide:** instant heal plus a HoT on a 12 s cooldown; the restoration ladder opens the low and medium bands with it.
 - **Fire Nova:** bursts fire damage around the active fire totem (10 yd, 10 s cooldown). It needs a totem standing; no totem, no burst.
 - **Totemic Recall:** refunds the standing totem set after a fight. The class line teaches it on Forever, so the row runs there.
-- **Earth Shield:** Not on ForeverCore yet; no class line teaches it there (the client's 379 has no skill-line row), so no bot can learn it and there is no row.
+- **Earth Shield:** The bot has an action for it but no automatic rotation row.
 - **Earthquake:** Not on ForeverCore yet; no class can learn it there, so the kit has no row.
 - **Lightning Strike:** Not on ForeverCore yet; no class can learn it there, so the Enhancement and tank kits have no row.
 - **Elemental Mastery:** Not on ForeverCore yet; no shaman ability carries the name, so the kit has no row.
 - **Totemic Slam:** Not on ForeverCore yet; the name is absent, so there is no row or action node.
-- **Spirit Link:** Not on ForeverCore yet.
-- **Ancestral Swiftness:** Not on ForeverCore yet; the name is absent, so the Restoration kit has no row.
+- **Nature's Swiftness:** a Restoration talent: the next nature spell with a cast time under 10 s is instant. The kit pops it on a critically wounded ally and spends the aura on an instant *Healing Wave*. TBC's *Ancestral Swiftness* is not on ForeverCore and has no row.
 - **Bloodlust:** Not on ForeverCore yet.
 - **Earthshaker Slam:** Not on ForeverCore yet; the shaman tank kit has no taunt, so its lost-aggro answer is *Earth Shock*.
 
@@ -88,8 +94,8 @@ Shamans maintain 4-element totem sets tailored to group composition:
 - **Weapon Imbues:** Enhancement prioritizes *Windfury Weapon*, others *Flametongue Weapon*; first-known fallback is *Frostbrand Weapon*, then *Rockbiter Weapon*.
 - **Dispels:** Strips enemy buffs with *Purge* and cleanses allies using *Cure Poison* and *Cure Disease*.
 - **Resurrection:** Revives dead allies out of combat with *Ancestral Spirit*.
-- **Ghost Wolf:** Shifts to *Ghost Wolf* when carrying a flag in PvP.
-- **Player Totem Controls:** Players can customize totem sets via [`.bot totem`](../play/commands/bot-panel.md#bot-totem) (`set`, per-element slot, `mode <auto|prepull|manual>`, and `status`); the addon's totem action can also `drop` the set.
+- **Ghost Wolf:** Shifts to *Ghost Wolf* when carrying a flag in PvP; bots also use it as a travel form, leave it when a fight starts, and do not enter it again for 10 s.
+- **Player Totem Controls:** Players can customize totem sets via [`.bot totem`](../play/commands/bot-panel.md#totems) (`set`, per-element slot, `mode <auto|prepull|manual>`, and `status`); the addon's totem action can also `drop` the set.
 
 ---
 
@@ -97,7 +103,7 @@ Shamans maintain 4-element totem sets tailored to group composition:
 
 Bots spend one talent point per level from 10 to 60 along a preset build. The server checks each point against the class trait tree before it is spent.
 
-The presets follow the level-60 picks of Forever shaman on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out, because a bot cannot respec. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
+The presets follow the level-60 picks of Forever shaman on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out. Automatic levelling keeps the points already spent. Use `.bot talents <bot> reset` to re-spend a build. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
 
 | Spec Name | Role | 60 Points (Elemental / Enhancement / Restoration) | Key Talents |
 | :--- | :--- | :--- | :--- |
@@ -109,4 +115,4 @@ The presets follow the level-60 picks of Forever shaman on aotc.gg (read 2026-11
 
 ## Class settings
 
-The shaman tank spec is Not on ForeverCore yet; there is no tank talent build on this server. An Enhancement shaman can still be put in the tank role, where it uses its melee kit, but it has no taunt.
+The bot role commands refuse tank orders for shamans. An Enhancement shaman uses its melee kit and has no taunt.

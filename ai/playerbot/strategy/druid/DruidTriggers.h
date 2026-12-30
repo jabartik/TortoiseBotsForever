@@ -4,6 +4,7 @@
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/strategy/druid/DruidInnervateHelper.h"
 #include "playerbot/policy/class/CatStealthOpenerPolicy.h"
+#include "playerbot/policy/combat/StealthOpenerPolicy.h"
 
 namespace ai
 {
@@ -30,7 +31,7 @@ namespace ai
     {
         ProwlFacts facts;
         facts.hasAura = ai->HasAura("prowl", bot);
-        facts.inCombat = sServerFacade.IsInCombat(bot);
+        facts.inCombat = StealthOpenerInCombat(sServerFacade.IsInCombat(bot), ai->IsGroupMemberNearInCombat());
         facts.spellReady = sServerFacade.IsSpellReady(bot, 5215);
         facts.hasFightTarget = target != nullptr;
         facts.distance = target ? sServerFacade.GetDistance2d(bot, target) : 0.0f;
@@ -44,7 +45,15 @@ namespace ai
     {
     public:
         MarkOfTheWildOnPartyTrigger(PlayerbotAI* ai) : BuffOnPartyTrigger(ai, "mark of the wild", 4) {}
-        virtual bool IsActive() override { return BuffOnPartyTrigger::IsActive() && !ai->HasAura("gift of the wild", GetTarget()); }
+        virtual bool IsActive() override
+        {
+            // TortoiseBots #1725: the cast shifts out of a combat form, and the form row
+            // shifts straight back, so in combat a shifted druid casts none.
+            if (bot->IsInCombat() &&
+                ai->HasAnyAuraOf(bot, "bear form", "dire bear form", "cat form", "moonkin form", "tree of life form", NULL))
+                return false;
+            return BuffOnPartyTrigger::IsActive() && !ai->HasAura("gift of the wild", GetTarget());
+        }
     };
 
     class MarkOfTheWildTrigger : public BuffTrigger
@@ -177,6 +186,15 @@ namespace ai
         bool IsActive() override;
     };
 
+    // One elite or boss without the roar: the case the bear's three-mob pack row does not reach.
+    class DemoralizingRoarOnEliteTrigger : public DebuffTrigger
+    {
+    public:
+        DemoralizingRoarOnEliteTrigger(PlayerbotAI* ai) : DebuffTrigger(ai, "demoralizing roar") {}
+        std::string getName() override { return "demoralizing roar on elite"; }
+        bool IsActive() override;
+    };
+
     class FaerieFireFeralTrigger : public DebuffTrigger
     {
     public:
@@ -187,6 +205,21 @@ namespace ai
     {
     public:
         BashInterruptSpellTrigger(PlayerbotAI* ai) : InterruptSpellTrigger(ai, "bash") {}
+
+        // The pick is the whole answer (BearStunTargetValue): the generic interrupt probe does not count a stun with
+        // AiPlayerbot.InterruptAllowStun off, and Bash is nothing else. The row's action reads the same value.
+        virtual Value<Unit*>* GetTargetValue() override { return context->GetValue<Unit*>("bear stun target"); }
+        bool IsActive() override { return GetTarget(); }
+    };
+
+    // The casting enemy Bash should stop now (CastStunPick).
+    class BearStunTargetValue : public UnitCalculatedValue
+    {
+    public:
+        BearStunTargetValue(PlayerbotAI* ai) : UnitCalculatedValue(ai, "bear stun target") {}
+
+    protected:
+        Unit* Calculate() override;
     };
 
     class TigersFuryTrigger : public BoostTrigger
@@ -199,6 +232,9 @@ namespace ai
     {
     public:
         NaturesGraspTrigger(PlayerbotAI* ai) : BoostTrigger(ai, "nature's grasp") {}
+
+    protected:
+        bool IsBonusTarget(Unit*) const override { return false; }
     };
 
     class EntanglingRootsTrigger : public HasCcTargetTrigger
@@ -252,7 +288,6 @@ namespace ai
     {
     public:
         TreeFormTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "tree of life form") {}
-        virtual bool IsActive() override { return !ai->HasAura("tree of life form", bot); }
     };
 
     class MoonkinFormTrigger : public BuffTrigger
@@ -280,46 +315,19 @@ namespace ai
         bool IsActive() override;
     };
 
-    // Tortoise Balance redesign: Eclipse capstone (talent 320, spell 51444).
-    // Wrath crit → "Arcane Eclipse" buff (spell 51443) → boosts Arcane damage
-    //   → bot pivots to spam Starfire during the ~10 sec window.
-    // Starfire crit → "Nature Eclipse" buff (spell 51442) → boosts Nature damage
-    //   → bot pivots to spam Wrath during the ~10 sec window.
-    // Each Eclipse has a 30-sec internal cooldown; only one active at a time.
-    // Spell names in spell_template:
-    //   51442 "Nature Eclipse"  (school 3 Nature, durationIndex 8 ~30 sec)
-    //   51443 "Arcane Eclipse"  (school 6 Arcane, durationIndex 8 ~30 sec)
-    class HasArcaneEclipseTrigger : public HasAuraTrigger
+    // Forever's Eclipse: Wrath stores charges (408255), each makes one Starfire faster. By id: the talent passive
+    // carries the same name.
+    class EclipseChargesTrigger : public Trigger
     {
     public:
-        HasArcaneEclipseTrigger(PlayerbotAI* ai) : HasAuraTrigger(ai, "arcane eclipse") {}
-    };
-
-    class HasNatureEclipseTrigger : public HasAuraTrigger
-    {
-    public:
-        HasNatureEclipseTrigger(PlayerbotAI* ai) : HasAuraTrigger(ai, "nature eclipse") {}
+        EclipseChargesTrigger(PlayerbotAI* ai) : Trigger(ai, "eclipse charges") {}
+        bool IsActive() override { return bot->HasAura(408255); }
     };
 
     class BashInterruptEnemyHealerSpellTrigger : public InterruptEnemyHealerTrigger
     {
     public:
         BashInterruptEnemyHealerSpellTrigger(PlayerbotAI* ai) : InterruptEnemyHealerTrigger(ai, "bash") {}
-    };
-
-    class NaturesSwiftnessTrigger : public BuffTrigger
-    {
-    public:
-        NaturesSwiftnessTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "nature's swiftness") {}
-    };
-
-    // mod-playerbots parity (DRU-2): true while the Nature's Swiftness buff
-    // sits on the bot, so the emergency instant-Healing-Touch row can spend
-    // it immediately. Mirrors shaman AncestralSwiftnessAuraTrigger.
-    class NaturesSwiftnessActiveTrigger : public HasAuraTrigger
-    {
-    public:
-        NaturesSwiftnessActiveTrigger(PlayerbotAI* ai) : HasAuraTrigger(ai, "nature's swiftness") {}
     };
 
     class EnrageTrigger : public BuffTrigger
@@ -457,11 +465,11 @@ namespace ai
         bool IsActive() override;
     };
 
-    // mod-playerbots parity (DRU-5): Ferocious Bite timing window — at 5
-    // combo points bite only when Rip is absent or healthy (>10 s left),
-    // so bite never clips a Rip refresh. Port of donor
-    // FerociousBiteTimeTrigger minus the savage-roar clause (no such spell
-    // in 1.18.1). Defined in DruidTriggers.cpp.
+    // mod-playerbots parity (DRU-5): Ferocious Bite at 5 combo points only
+    // when Rip is absent (bleed-immune): a 12 s Rip leaves no window for five
+    // points with 4 s or more left, and Rip outranks the bite when castable.
+    // Port of donor FerociousBiteTimeTrigger minus the savage-roar clause (no
+    // such spell in 1.18.1). Defined in DruidTriggers.cpp.
     class FerociousBiteTimeTrigger : public Trigger
     {
     public:
@@ -508,7 +516,14 @@ namespace ai
         bool IsActive() override;
     };
 
-    BOOST_TRIGGER(BerserkTrigger, "berserk");
+    class BerserkTrigger : public BoostTrigger
+    {
+    public:
+        BerserkTrigger(PlayerbotAI* ai) : BoostTrigger(ai, "berserk") {}
+
+    protected:
+        bool IsBonusTarget(Unit* target) const override;
+    };
 
     class RebirthTrigger : public SpellTargetTrigger
     {
@@ -579,7 +594,7 @@ namespace ai
 
     // Hurricane is a channel: a unit under the party's crowd control inside its
     // area breaks the hold on the next tick, so the channel is cancelled at once
-    // (CcGuard::CcInRunningArea; the cast-start guard only saw the area before
+    // (CcGuard::AreaChannelStop; the cast-start guard only saw the area before
     // the sheep landed). Defined in DruidTriggers.cpp.
     class HurricaneChannelCheckTrigger : public Trigger
     {

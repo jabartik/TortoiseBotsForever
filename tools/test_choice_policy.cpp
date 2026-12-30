@@ -70,6 +70,7 @@ int main()
     CHECK(ai::ChoiceSpell(1, "retribution").empty());
     CHECK(ai::ChoiceSpell(2, "agony") == "curse of agony");
     CHECK(ai::ChoiceSpell(2, "elements") == "curse of the elements");
+    CHECK(ai::ChoiceSpell(2, "shadow") == "curse of the elements");
     CHECK(ai::ChoiceSpell(2, "doom") == "curse of doom");
     CHECK(ai::ChoiceSpell(2, "exhaustion") == "curse of exhaustion");
     CHECK(ai::ChoiceSpell(2, "hawk").empty());
@@ -141,8 +142,11 @@ int main()
     CHECK(DecideChoicePet("imp", true, false, false, false, false) == ChoicePetDecision::Summon);
 
     CHECK(ai::ShouldNoCurseTriggerFire(""));
-    CHECK(!ai::ShouldNoCurseTriggerFire("curse of the elements"));
+    // Only a Bane-slot order stands the automatic Bane of Agony down.
+    CHECK(ai::ShouldNoCurseTriggerFire("curse of the elements"));
+    CHECK(ai::ShouldNoCurseTriggerFire("curse of weakness"));
     CHECK(!ai::ShouldNoCurseTriggerFire("curse of agony"));
+    CHECK(!ai::ShouldNoCurseTriggerFire("curse of doom"));
 
     std::printf("All choice policy checks PASSED!\n");
     return 0;

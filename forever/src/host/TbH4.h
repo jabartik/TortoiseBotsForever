@@ -45,7 +45,8 @@ struct TeleportResult
 // party, a copy another party owns, a full party and every entry refusal are refused before anything changes.
 TeleportResult TeleportBotNextTo(Player* source, Player* dest, bool revive, h3::Rec& rec,
     WorldLocation const* landing = nullptr, bool allowCombat = false, bool allowDeadDestination = false, bool movePet = false,
-    bool joinDestParty = false);
+    bool joinDestParty = false, bool markPractice = true);
+// `markPractice` false (the run's far-ghost rescue, #1045): a revive at the teleport is no test-practice revive, so the bot is not marked as one.
 // #842: the live facts of PlanSummonParty for `bot` summoned next to `caller` (reads only). HandleSummon asks the rule with them before
 // the summon service; TeleportBotNextTo asks it again at the commit point.
 SummonPartyFacts SummonPartyFactsOf(Player* bot, Player* caller);
@@ -86,6 +87,14 @@ struct AtShapeAnswer
 };
 AtShapeAnswer ServerAtShape(Player* bot, uint32 spawnId);
 
+// Whether the point lies in a server-side area trigger of `mapId` whose teleport leads to another map: the core takes any
+// player standing in one, a bot too, so no follow or formation spot may lie there. `reach` as the core's own test.
+bool InExitTrigger(uint32 mapId, float x, float y, float z, float reach);
+
+// Whether such a trigger of `mapId` reaches into the disc a core follow of `reach` round (x, y) can put a bot of combat
+// reach `unitReach` in.
+bool ExitTriggerWithin(uint32 mapId, float x, float y, float reach, float unitReach);
+
 // The entrance the destination index resolves for `map` right now: the spawn and the world_safe_locs row its teleport action
 // names. False = no spawn leads into that map any more. An entry job reads this again before it walks in, because an
 // areatrigger reload can drop or retarget the action a queued entry was started with.
@@ -93,6 +102,8 @@ bool ResolveServerAtEntry(uint32 mapId, uint32& spawnId, uint32& safeLocId);
 bool HandleInstance(ChatHandler* handler, Trinity::ChatCommands::Tail args);   // .tb instance <leader> info [map <id>] | reset | leave [#token]
 // .tb tele <character> to <character> [revive]   |   .tb tele <bot|party [leader]> <map> <x> <y> <z> [o] [revive]   [#token]
 bool HandleTele(ChatHandler* handler, Trinity::ChatCommands::Tail args);
+// .tb travel <bot|party [leader]> <map> <x> <y> <z> [#token]   |   .tb travel <bot|party [leader]> stop [#token]
+bool HandleTravel(ChatHandler* handler, Trinity::ChatCommands::Tail args);
 bool HandleRevive(ChatHandler* handler, Trinity::ChatCommands::Tail args);     // .tb revive <bot|party [leader]> [#token]   (PRACTICE)
 bool HandleKill(ChatHandler* handler, Trinity::ChatCommands::Tail args);       // .tb kill <bot|party [leader]> [#token]
 bool HandleGm(ChatHandler* handler, Trinity::ChatCommands::Tail args);         // .tb gm <character> on|off [#token]

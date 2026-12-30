@@ -1,7 +1,9 @@
 #pragma once
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 // Pure policy for a ranged reach inside a dungeon.
@@ -56,10 +58,251 @@ namespace ai
     }
 
     // A mob that is already running at someone in the bot's group comes into
-    // range by itself; walking to meet it ends next to the tank.
+    // range by itself; walking to meet it ends next to the tank. Only while
+    // already in line of sight: waiting behind a wall or corner leaves the
+    // ranged bot unable to act.
     inline bool RangedReachWaitsForTarget(bool targetMoving, bool targetOnOurGroup)
     {
         return targetMoving && targetOnOurGroup;
+    }
+
+    inline bool RangedReachWaitsForTarget(bool targetMoving, bool targetOnOurGroup, bool inLos)
+    {
+        return inLos && RangedReachWaitsForTarget(targetMoving, targetOnOurGroup);
+    }
+
+    // Minimum-range check for a firing point (for example a hunter's Auto Shot
+    // dead zone): 0 means no minimum-range floor.
+    inline bool RangedApproachPointOutsideMinRange(ApproachPoint const& point, ApproachPoint const& target, float minRange)
+    {
+        if (minRange <= 0.0f)
+            return true;
+        return ApproachDistanceSq(point, target) >= minRange * minRange;
+    }
+
+    // Out-of-LOS spot search (corners, pillars, doorways) when the single
+    // path-based approach cannot land a clear firing spot in range.
+    // Rate-limited per target (preserved across target switching) so failed
+    // searches never probe the navmesh every tick; hunters close to melee
+    // after consecutive failed tries (or on the first failed try when the
+    // target is already inside minimum shooting range).
+    inline constexpr std::uint32_t kRangedLosSearchCooldownMs = 1000;
+    inline constexpr std::uint8_t kRangedLosMaxFailedTries = 3;
+    inline constexpr std::size_t kRangedLosTrackedTargets = 8;
+    inline constexpr std::size_t kRangedLosMaxCandidates = 18;
+    inline constexpr std::size_t kRangedLosMaxPathChecks = 6;
+    inline constexpr std::array<float, 3> kRangedLosRadiiYd = { 4.0f, 8.0f, 12.0f };
+
+    struct RangedLosTargetEntry
+    {
+        std::uint64_t targetGuid = 0;
+        std::uint32_t lastSearchMs = 0;
+        std::uint32_t lastPathSearchMs = 0;
+        std::uint32_t lastTouchedSeq = 0;
+        std::uint8_t failedTries = 0;
+    };
+
+    struct RangedLosSearchState
+    {
+        std::uint64_t targetGuid = 0;
+        std::uint32_t lastSearchMs = 0;
+        std::uint32_t lastPathSearchMs = 0;
+        std::uint8_t failedTries = 0;
+        std::uint32_t touchSeq = 0;
+        std::array<RangedLosTargetEntry, kRangedLosTrackedTargets> targets{};
+    };
+
+    enum class RangedLosStep : std::uint8_t
+    {
+        None = 0,
+        HoldMoving,
+        HoldCooldown,
+        Search,
+        FallbackMelee,
+    };
+
+    inline RangedLosTargetEntry& FindOrCreateRangedLosTarget(RangedLosSearchState& state,
+        std::uint64_t targetGuid)
+    {
+        std::size_t replaceIdx = 0;
+        bool foundEmpty = false;
+        for (std::size_t i = 0; i < state.targets.size(); ++i)
+        {
+            if (state.targets[i].targetGuid == targetGuid)
+            {
+                state.targets[i].lastTouchedSeq = ++state.touchSeq;
+                return state.targets[i];
+            }
+            if (!foundEmpty && state.targets[i].targetGuid == 0)
+            {
+                replaceIdx = i;
+                foundEmpty = true;
+            }
+            else if (!foundEmpty &&
+                     state.targets[i].lastTouchedSeq < state.targets[replaceIdx].lastTouchedSeq)
+            {
+                replaceIdx = i;
+            }
+        }
+        RangedLosTargetEntry& slot = state.targets[replaceIdx];
+        slot = RangedLosTargetEntry{};
+        slot.targetGuid = targetGuid;
+        slot.lastTouchedSeq = ++state.touchSeq;
+        return slot;
+    }
+
+    inline void SyncActiveRangedLosFields(RangedLosSearchState& state,
+        RangedLosTargetEntry const& entry)
+    {
+        state.targetGuid = entry.targetGuid;
+        state.lastSearchMs = entry.lastSearchMs;
+        state.lastPathSearchMs = entry.lastPathSearchMs;
+        state.failedTries = entry.failedTries;
+    }
+
+    inline void ResetRangedLosTargetTries(RangedLosSearchState& state, std::uint64_t targetGuid)
+    {
+        if (targetGuid == 0)
+            return;
+        for (RangedLosTargetEntry& entry : state.targets)
+        {
+            if (entry.targetGuid == targetGuid)
+            {
+                entry.failedTries = 0;
+                break;
+            }
+        }
+        if (state.targetGuid == targetGuid)
+            state.failedTries = 0;
+    }
+
+    inline void ResetRangedLosSearch(RangedLosSearchState& state)
+    {
+        if (state.targetGuid != 0)
+        {
+            for (RangedLosTargetEntry& entry : state.targets)
+            {
+                if (entry.targetGuid == state.targetGuid)
+                {
+                    entry.failedTries = 0;
+                    break;
+                }
+            }
+        }
+        state.targetGuid = 0;
+        state.failedTries = 0;
+    }
+
+    inline RangedLosStep DecideRangedLosStep(RangedLosSearchState& state, std::uint64_t targetGuid,
+        std::uint32_t nowMs, bool inLos, bool moving, bool canFallbackMelee, bool targetClose)
+    {
+        if (targetGuid == 0)
+        {
+            ResetRangedLosSearch(state);
+            return RangedLosStep::None;
+        }
+        RangedLosTargetEntry& entry = FindOrCreateRangedLosTarget(state, targetGuid);
+        if (inLos)
+        {
+            entry.failedTries = 0;
+            state.targetGuid = 0;
+            state.lastSearchMs = entry.lastSearchMs;
+            state.lastPathSearchMs = entry.lastPathSearchMs;
+            state.failedTries = 0;
+            return RangedLosStep::None;
+        }
+        SyncActiveRangedLosFields(state, entry);
+        if (moving)
+            return RangedLosStep::HoldMoving;
+        std::uint8_t const maxTries = (canFallbackMelee && targetClose) ? 1 : kRangedLosMaxFailedTries;
+        if (canFallbackMelee && entry.failedTries >= maxTries)
+            return RangedLosStep::FallbackMelee;
+        if (entry.lastSearchMs != 0 && (nowMs - entry.lastSearchMs) < kRangedLosSearchCooldownMs)
+            return RangedLosStep::HoldCooldown;
+        return RangedLosStep::Search;
+    }
+
+    inline void NoteRangedLosSearchResult(RangedLosSearchState& state, std::uint64_t targetGuid,
+        std::uint32_t nowMs, bool moved)
+    {
+        if (targetGuid == 0)
+            return;
+        std::uint32_t const stamp = nowMs ? nowMs : 1;
+        RangedLosTargetEntry& entry = FindOrCreateRangedLosTarget(state, targetGuid);
+        entry.lastSearchMs = stamp;
+        if (moved)
+            entry.failedTries = 0;
+        else if (entry.failedTries < 255)
+            ++entry.failedTries;
+        SyncActiveRangedLosFields(state, entry);
+    }
+
+    inline bool RangedPathApproachFailCooldownActive(RangedLosSearchState& state,
+        std::uint64_t targetGuid, std::uint32_t nowMs)
+    {
+        if (targetGuid == 0)
+            return false;
+        RangedLosTargetEntry& entry = FindOrCreateRangedLosTarget(state, targetGuid);
+        SyncActiveRangedLosFields(state, entry);
+        return entry.lastPathSearchMs != 0 &&
+            (nowMs - entry.lastPathSearchMs) < kRangedLosSearchCooldownMs;
+    }
+
+    inline bool RangedPathApproachOnCooldown(RangedLosSearchState& state, std::uint64_t targetGuid,
+        std::uint32_t nowMs, bool inLos)
+    {
+        if (targetGuid == 0)
+            return false;
+        RangedLosTargetEntry& entry = FindOrCreateRangedLosTarget(state, targetGuid);
+        SyncActiveRangedLosFields(state, entry);
+        if (entry.lastPathSearchMs != 0 &&
+            (nowMs - entry.lastPathSearchMs) < kRangedLosSearchCooldownMs)
+            return true;
+        if (!inLos && entry.lastSearchMs != 0 &&
+            (nowMs - entry.lastSearchMs) < kRangedLosSearchCooldownMs)
+            return true;
+        return false;
+    }
+
+    inline void NoteRangedPathApproachResult(RangedLosSearchState& state, std::uint64_t targetGuid,
+        std::uint32_t nowMs, bool moved)
+    {
+        if (targetGuid == 0)
+            return;
+        std::uint32_t const stamp = nowMs ? nowMs : 1;
+        RangedLosTargetEntry& entry = FindOrCreateRangedLosTarget(state, targetGuid);
+        entry.lastPathSearchMs = moved ? 0 : stamp;
+        SyncActiveRangedLosFields(state, entry);
+    }
+
+    inline bool RangedLosCandidateInRange(float edgeDist, float minRange, float maxRange)
+    {
+        if (maxRange <= 0.0f || edgeDist > maxRange)
+            return false;
+        return minRange <= 0.0f || edgeDist >= minRange;
+    }
+
+    // Lateral-first offsets around the bot->target line so stepping around a
+    // pillar, corner or doorframe is tried before stepping straight back.
+    inline std::array<std::pair<float, float>, 12> BuildRangedLosRingOffsets(float angleToTarget, float radius)
+    {
+        constexpr float kPi = 3.14159265358979323846f;
+        static constexpr std::array<float, 12> kOffsets = {
+            kPi * 0.5f, -kPi * 0.5f,
+            kPi / 3.0f, -kPi / 3.0f,
+            2.0f * kPi / 3.0f, -2.0f * kPi / 3.0f,
+            kPi * 0.25f, -kPi * 0.25f,
+            0.0f,
+            3.0f * kPi * 0.25f, -3.0f * kPi * 0.25f,
+            kPi
+        };
+        std::array<std::pair<float, float>, 12> out{};
+        for (std::size_t i = 0; i < kOffsets.size(); ++i)
+        {
+            float const a = angleToTarget + kOffsets[i];
+            out[i] = { std::cos(a) * radius, std::sin(a) * radius };
+        }
+        return out;
     }
 
     // Whether the bot already stands where the reach wants it: inside the
@@ -70,6 +313,14 @@ namespace ai
         if (!inLos)
             return false;
         return distToTarget <= RangedApproachStopDistance(distance);
+    }
+
+    // Whether a ranged reach's walk under way ends here (RangedReachWalkSupervise): in sight and in the stop band, not
+    // inside minRange (a hunter's Auto Shot dead zone, 0 for the others: his walk goes on to the spot beyond it), and
+    // never for a run's member (the dungeon runs were proven with the full walk). distToTarget is the edge distance.
+    inline bool RangedReachWalkStops(float distToTarget, float distance, float minRange, bool inLos, bool inRun)
+    {
+        return !inRun && distToTarget >= minRange && RangedApproachInPosition(distToTarget, distance, inLos);
     }
 
     // An unpulled hostile the reach walk must respect: centre and aggro
@@ -379,4 +630,67 @@ namespace ai
         }
         return "not_hover";
     }
+
+    // TortoiseBots.Run.ChaseSlotFloor: the core's chase takes the floor of its slot beside the target from only 0.5 yd above
+    // the target's height. Where the ground at the slot is a little higher than that, it finds the next floor far below and
+    // the chaser sinks to it (a street over terrain). The slot, and eight bearings round the target at the same radius (a
+    // running chase takes a new slot when the target moves or turns, and nothing reads that one), are read as the core reads
+    // them; if one lies more than `maxDrop` under the target, the chase is not started and the bot walks at the target's
+    // height. A read that finds no floor keeps the target's height: nothing to sink to.
+    constexpr std::size_t kChaseRingBearings = 8;
+
+    struct ChaseSlotFacts
+    {
+        bool keyOn = false;
+        bool dungeon = false;       // dungeon or raid map
+        bool floorExempt = false;   // the bot or the target flies, swims or rides a transport
+        bool liveRun = false;       // the bot is in a run that has not ended
+        bool playerOrdered = false; // a player ordered this attack
+        bool realPlayer = false;    // a player's own character
+        float distance = 0.0f;      // the chase distance; a melee chase (0) paths to the target itself
+    };
+
+    inline bool ChaseSlotRuleApplies(ChaseSlotFacts const& f)
+    {
+        return f.keyOn && f.dungeon && !f.floorExempt && f.liveRun && !f.playerOrdered && !f.realPlayer && f.distance > 0.0f;
+    }
+
+    // `ringZ(bearing)` is the height the core reads at that absolute bearing round the target.
+    template <class RingZ>
+    inline bool ChaseSlotSinks(float targetZ, float slotZ, float maxDrop, RingZ&& ringZ)
+    {
+        if (targetZ - slotZ > maxDrop)
+            return true;
+        for (std::size_t i = 0; i < kChaseRingBearings; ++i)
+            if (targetZ - ringZ(static_cast<float>(i) * (6.2831853f / kChaseRingBearings)) > maxDrop)
+                return true;
+        return false;
+    }
+
+    // The walk that replaces the chase: the slot on the floor at the target's height; with no floor there (an edge, a pier),
+    // the target's own place.
+    inline ApproachPoint ChaseSlotWalkGoal(ApproachPoint const& slot, bool levelFound, float levelZ, ApproachPoint const& target)
+    {
+        if (!levelFound)
+            return target;
+        return ApproachPoint{slot.x, slot.y, levelZ};
+    }
+
+    // The walk under way (ending at `end`) is kept while it still ends within `reachYd` (chase distance and both combat
+    // reaches, plus 1 yd) of the target, on its level. A new call would take the side from where the bot stands now.
+    inline bool ChaseSlotKeepWalk(ApproachPoint const& end, ApproachPoint const& target, float reachYd, float maxDrop)
+    {
+        float const dx = end.x - target.x;
+        float const dy = end.y - target.y;
+        float const limit = reachYd + 1.0f;
+        return std::fabs(end.z - target.z) <= maxDrop && dx * dx + dy * dy <= limit * limit;
+    }
+
+    // The `chase-floor` run event, once per bot and target and fight: a firing this long after the last one is a new fight.
+    constexpr std::uint32_t kChaseSlotEventQuietMs = 60000;
+    inline bool ChaseSlotEventDue(bool seen, std::uint32_t lastMs, std::uint32_t nowMs)
+    {
+        return !seen || nowMs - lastMs >= kChaseSlotEventQuietMs;
+    }
+
 }

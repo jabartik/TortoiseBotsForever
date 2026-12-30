@@ -1,3 +1,4 @@
+#include "host/TbSavedCharKey.h"
 #include "host/TbHostGuildOrderFarm.h"
 #include "host/TbHostGuildOrderFarmPure.h"
 
@@ -51,6 +52,8 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+
+using TortoiseBots::charrows::SavedKey;
 
 // The prelude's sLog is its printf proxy, which TC_LOG_*'s `Log* logInstance = sLog;` cannot take; put the core's
 // logger back for this file's own lines (as TbHostTravelPurposes.cpp).
@@ -724,9 +727,9 @@ std::mutex& FarmRouteProbeMutex()
     return mutex;
 }
 
-std::unordered_map<uint32_t, std::vector<TortoiseBots::GuildOrders::FarmRouteProbe>>& FarmRouteProbes()
+std::unordered_map<uint64_t, std::vector<TortoiseBots::GuildOrders::FarmRouteProbe>>& FarmRouteProbes()
 {
-    static std::unordered_map<uint32_t, std::vector<TortoiseBots::GuildOrders::FarmRouteProbe>> probes;
+    static std::unordered_map<uint64_t, std::vector<TortoiseBots::GuildOrders::FarmRouteProbe>> probes;
     return probes;
 }
 
@@ -1463,8 +1466,9 @@ TortoiseBots::GuildOrders::SourcePlan PlanGuildOrderSources(Player* bot, uint32_
     uint32_t const nowMs = GameTime::GetGameTimeMS();
     std::vector<uint8_t> unreachable;
     unreachable.reserve(plan.zones.size());
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
     for (FarmZone const& zone : plan.zones)
-        unreachable.push_back(FarmZoneSkipped(FarmZoneFailures(bot->GetGUID().GetCounter(), zone.zoneId), nowMs) ? 1 : 0);
+        unreachable.push_back(key && FarmZoneSkipped(FarmZoneFailures(*key, zone.zoneId), nowMs));
     DropUnreachableFarmZones(plan.zones, unreachable);
 
     // The travel pick only offers a zone the leg can actually enter now: the
@@ -1925,7 +1929,7 @@ bool SetTarget(Player* bot, Trip& trip, bool& routeRefused)
         return false;
     ai::Value<ai::TravelTarget*>* value = context->GetValue<ai::TravelTarget*>("travel target");
     ai::TravelTarget* target = value ? value->Get() : nullptr;
-    if (!target)
+    if (!target || target->IsTbPinned())
         return false;
     // A dead bot cannot walk or board; arm the trip after the revive so the
     // route and flight verdict is made on live ground, not from the corpse.
@@ -1937,7 +1941,10 @@ bool SetTarget(Player* bot, Trip& trip, bool& routeRefused)
     // above the bot's level is a flight case (or a refused point), never a
     // walk. The destination itself is already held to zone level <= bot level
     // by FarmZoneSafe; this is the corridor between the bot and that zone.
-    uint32_t const botGuidLow = uint32_t(bot->GetGUID().GetCounter());
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return false;
+    uint32_t const botGuidLow = *key;
     uint32_t const nowMs = uint32_t(GameTime::GetGameTimeMS());
     bool const approachReroute = trip.itemId && trip.zoneId &&
         ApproachRerouteActive(botGuidLow, trip.itemId, trip.zoneId, nowMs);
@@ -2124,7 +2131,8 @@ bool LendTripMovementLocked(Player* bot, PlayerbotAI* ai)
     if (ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT))
     {
         ai->ChangeStrategy("-follow", BotState::BOT_STATE_NON_COMBAT);
-        LiftedFollow().insert(bot->GetGUID().GetCounter());
+        if (auto const key = SavedKey(bot->GetGUID().GetCounter()))
+            LiftedFollow().insert(*key);
     }
     return lent;
 }
@@ -2191,7 +2199,10 @@ bool OrderPreyHuntActive(Player* bot)
     if (!bot || !bot->IsAlive() || !bot->IsInWorld())
         return false;
     std::lock_guard<std::mutex> lock(TripMutex());
-    auto const it = Trips().find(uint32_t(bot->GetGUID().GetCounter()));
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return false;
+    auto const it = Trips().find(*key);
     if (it == Trips().end() || !it->second)
         return false;
     Trip const& trip = *it->second;
@@ -2300,7 +2311,10 @@ bool HasFarmPlan(Player* bot, uint32_t itemId)
     SourcePlan const plan = ai::PlanGuildOrderSources(bot, itemId, OrderType::Farm, false);
     std::vector<FarmZone> zones = plan.zones;
     DropCrossSeaFarmZones(zones);
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return false;
+    uint32_t const botGuidLow = *key;
     uint32_t const nowMs = uint32_t(GameTime::GetGameTimeMS());
     if (!zones.empty() && zones.front().onBotMap)
     {
@@ -2982,7 +2996,10 @@ void ClearTrip(Player* bot)
 {
     if (!bot)
         return;
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return;
+    uint32_t const botGuidLow = *key;
     std::lock_guard<std::mutex> lock(TripMutex());
     GainBaselines().erase(botGuidLow);
     auto it = Trips().find(botGuidLow);
@@ -3197,7 +3214,10 @@ void RestoreLiftedFollow(Player* bot)
 {
     if (!bot)
         return;
-    uint32_t const botGuidLow = bot->GetGUID().GetCounter();
+    auto const key = SavedKey(bot->GetGUID().GetCounter());
+    if (!key)
+        return;
+    uint32_t const botGuidLow = *key;
     {
         std::lock_guard<std::mutex> lock(TripMutex());
         auto const it = LiftedFollow().find(botGuidLow);

@@ -10,6 +10,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/PoolFleePolicy.h"
 #include "playerbot/policy/move/FleeLandingPolicy.h"
+#include "playerbot/policy/move/FloorLevelPolicy.h"
 
 using namespace ai;
 
@@ -130,7 +131,11 @@ void FleeManager::calculatePossibleDestinations(std::list<FleePoint*> &points)
                 WorldPosition const landing(bot->GetMapId(), x, y, z);
                 bool const navMesh = landing.isMmapLoaded(bot->GetInstanceId());
                 WorldPosition onMesh = landing;
-                bool const floorFound = navMesh && onMesh.ClosestCorrectPoint(3.0f, 5.0f, bot->GetInstanceId());
+                bool floorFound = navMesh && onMesh.ClosestCorrectPoint(3.0f, 5.0f, bot->GetInstanceId());
+                float const horizontalDist = std::hypot(x - botPosX, y - botPosY);
+                float const allowedStep = ai::FloorMaxStepForDistance(horizontalDist);
+                if (navMesh && !floorFound && allowedStep > 5.0f && (!bot->GetMap() || !bot->GetMap()->IsDungeon()))
+                    floorFound = onMesh.ClosestCorrectPoint(3.0f, allowedStep, bot->GetInstanceId());
                 if (!ai::FleeLandingWalkable(navMesh, floorFound))
                     continue;
                 if (navMesh)
@@ -140,8 +145,12 @@ void FleeManager::calculatePossibleDestinations(std::list<FleePoint*> &points)
                     z = onMesh.getZ();
                 }
 
+                float const finalDist = std::hypot(x - botPosX, y - botPosY);
+                if (!ai::FloorHeightOnSameLevel(botPosZ, z, ai::FloorMaxStepForDistance(finalDist)))
+                    continue;
+
                 const TerrainInfo* terrain = startPosition.getTerrain();
-                if (TerrainIsInWaterCompat(terrain, x, y, z))
+                if (!terrain || TerrainIsInWaterCompat(terrain, x, y, z))
                     continue;
 
                 if (/*!bot->IsWithinLOS(x, y, z + bot->GetCollisionHeight(), true) || */(target && !IsWithinLOSCompat(target, x, y, z + bot->GetCollisionHeight(), true)))
@@ -200,12 +209,14 @@ bool FleeManager::isBetterThan(FleePoint* point, FleePoint* other)
 }
 
 FleePoint* FleeManager::selectOptimalDestination(std::list<FleePoint*> &points,
-    FleeFailureMemory const* failures, uint32 nowMs)
+    FleeFailureMemory const* failures, uint32 nowMs, DestinationVeto const& skip)
 {
     FleePoint* best = nullptr;
     FleePoint* fallback = nullptr;
     for (FleePoint* point : points)
     {
+        if (skip && skip(point->x, point->y, point->z))
+            continue;
         if (!fallback || isBetterThan(point, fallback))
             fallback = point;
         float const heading = startPosition.GetAngleTo(
@@ -220,12 +231,42 @@ FleePoint* FleeManager::selectOptimalDestination(std::list<FleePoint*> &points,
 }
 
 bool FleeManager::CalculateDestination(float* rx, float* ry, float* rz,
-    FleeFailureMemory const* failures, uint32 nowMs)
+    FleeFailureMemory const* failures, uint32 nowMs, DestinationVeto const& veto)
 {
     std::list<FleePoint*> points;
     calculatePossibleDestinations(points);
 
+    constexpr unsigned maxVetoChecks = 3;
+    float refusedHeadings[maxVetoChecks - 1];
+    unsigned refusedCount = 0;
+    auto headingTo = [this](float x, float y, float z)
+    {
+        return startPosition.GetAngleTo(WorldPosition(startPosition.GetMapId(), x, y, z));
+    };
+    auto nearRefusedHeading = [&](float x, float y, float z)
+    {
+        float const heading = headingTo(x, y, z);
+        for (unsigned i = 0; i < refusedCount; ++i)
+            if (FleeHeadingDistance(heading, refusedHeadings[i]) < M_PI_F / 3.0f)
+                return true;
+        return false;
+    };
+
     FleePoint* point = selectOptimalDestination(points, failures, nowMs);
+    while (point && veto && veto(point->x, point->y, point->z))
+    {
+        if (refusedCount == maxVetoChecks - 1)
+        {
+            point = nullptr;
+            break;
+        }
+        refusedHeadings[refusedCount++] = headingTo(point->x, point->y, point->z);
+        points.remove(point);
+        delete point;
+        point = selectOptimalDestination(points, failures, nowMs, nearRefusedHeading);
+        if (!point)
+            point = selectOptimalDestination(points, failures, nowMs);
+    }
     if (!point)
     {
         cleanup(points);

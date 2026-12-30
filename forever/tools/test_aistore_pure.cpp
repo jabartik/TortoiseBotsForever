@@ -11,10 +11,11 @@
 namespace
 {
 
-using ai::slice::aistore::BuildDeleteAllValuesSql;
+using ai::slice::aistore::BuildDeleteDefaultValuesSql;
 using ai::slice::aistore::SkipPoolStrategies;
 using ai::slice::aistore::BuildInvalidateStrategySnapshotsSql;
 using ai::slice::aistore::BuildLoadPlan;
+using ai::slice::aistore::ForeignSpecStrategy;
 using ai::slice::aistore::BuildResetSql;
 using ai::slice::aistore::BuildSaveAllStatements;
 using ai::slice::aistore::BuildSaveStatements;
@@ -49,6 +50,18 @@ void NoEscape(std::string&) {}
 
 int main()
 {
+    // Rows naming another class's specialization are refused (a number handed out again); hand-set strategies never are.
+    {
+        std::vector<std::pair<std::string, std::string>> const warlock = {
+            { "value", "manual saved string::k>v" }, { "co", "+dps assist,+destruction pve,+aoe destruction pve" }, { "react", "+destruction pve" } };
+        assert(ForeignSpecStrategy(7, warlock) == "destruction pve");   // shaman
+        assert(ForeignSpecStrategy(1, warlock) == "destruction pve");   // warrior
+        assert(ForeignSpecStrategy(9, warlock).empty());                // warlock
+        assert(ForeignSpecStrategy(1, { { "co", "arms pve,protection raid,tank assist,pull back" } }).empty());
+        assert(ForeignSpecStrategy(2, { { "nc", "holy pve,offheal pvp,stay" } }).empty());
+        assert(ForeignSpecStrategy(1, { { "co", "+custom::my fire pve" } }).empty());
+        assert(ForeignSpecStrategy(7, { { "value", "destruction pve" }, { "co", "" } }).empty());
+    }
     // Row shape is TB's: "name>data".
     assert(EncodeRow("manual saved string::totem order earth", "strength of earth totem") ==
         "manual saved string::totem order earth>strength of earth totem");
@@ -63,6 +76,10 @@ int main()
     // TB's Load drops a row whose data holds '>' (it splits on '>' and skips >2 parts).
     assert(!ParseRow("manual saved string::k>a>b", name, saved));
 
+    // The positions row is split at its first '>' only: a '>' in one place's name must not cost the other places.
+    assert(ParseRow("position>a>b=1,2,3,0^home=4,5,6,0", name, saved));
+    assert(name == "position" && saved == "a>b=1,2,3,0^home=4,5,6,0");
+
     // A row without '>' is a name with an empty value, never a skip.
     assert(ParseRow("manual saved string::k", name, saved));
     assert(name == "manual saved string::k" && saved.empty());
@@ -72,7 +89,8 @@ int main()
 
     // SELECT names only ai_playerbot_db_store, numeric guid unquoted, preset escaped and quoted.
     std::string select = SelectValuesSql(1234, "a'b\\c", FakeEscape);
-    assert(select == "SELECT `key`,`value` FROM `ai_playerbot_db_store` WHERE `guid` = 1234 AND `preset` = 'a\\'b\\\\c'");
+    assert(select == "SELECT '' AS `key`, '' AS `value` UNION ALL SELECT `key`,`value` FROM `ai_playerbot_db_store`"
+        " WHERE `guid` = 1234 AND `preset` = 'a\\'b\\\\c'");
 
     // SAVE clears exactly this bot+preset's value rows: strategy rows (co/nc/dead/react) are left alone for #135.
     std::vector<std::string> rows = { "manual saved string::totem order earth>strength of earth totem",
@@ -184,11 +202,11 @@ int main()
     assert(BuildResetSql(42, "a'b", FakeEscape) ==
         "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = 42 AND `preset` = 'a\\'b'");
     assert(BuildInvalidateStrategySnapshotsSql(42) ==
-        "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = 42 AND `key` IN ('co','nc','dead','react')");
+        "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = 42 AND `key` IN ('co','nc','dead','react','combat_potions')");
     assert(BuildSelectValueOnlySql(42, "p'1", FakeEscape) ==
         "SELECT `value` FROM `ai_playerbot_db_store` WHERE `guid` = 42 AND `preset` = 'p\\'1' AND `key` = 'value'");
-    assert(BuildDeleteAllValuesSql(42) ==
-        "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = 42 AND `key` = 'value'");
+    assert(BuildDeleteDefaultValuesSql(42) ==
+        "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = 42 AND `preset` = '' AND `key` = 'value'");
     assert(BuildSelectDistinctPresetsSql(42) ==
         "SELECT DISTINCT `preset` FROM `ai_playerbot_db_store` WHERE `guid` = 42");
 

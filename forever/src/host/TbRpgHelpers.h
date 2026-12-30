@@ -8,6 +8,7 @@
 #include "playerbot/GuidPosition.h"
 #include "GossipDef.h"
 #include "Player.h"
+#include "host/TbPlayerGiven.h"
 #include "TradeData.h"
 #include "TradePackets.h"
 #include "NPCPackets.h"
@@ -91,6 +92,7 @@ inline void AcceptTrade(Player* bot)
         return;
     WorldPackets::Trade::AcceptTrade packet{ WorldPacket(CMSG_ACCEPT_TRADE) };
     packet.StateIndex = hisTrade->GetServerStateIndex();
+    tbhost::playergiven::NoteTradeOffer(bot);    // what a player put in the window stays the player's gift (rest clean-up)
     bot->GetSession()->HandleAcceptTradeOpcode(packet);
 }
 

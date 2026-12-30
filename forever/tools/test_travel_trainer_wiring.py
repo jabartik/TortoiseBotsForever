@@ -150,14 +150,18 @@ class TravelTrainerWiring(unittest.TestCase):
         self.assertIn("inline constexpr char kTrainerRouteCold[]", PLAN)
         self.assertIn("std::floor(float(listPrice) * discount)", PLAN)
         pick = CHOOSER[CHOOSER.index("ai::TravelPickOutcome ChooseTravelTargetAction::SetBestTargetSliced("):]
-        self.assertIn("tbhost::travel::ClassTrainerPointRejection(ai, bot, destination, position)", pick)
+        self.assertIn("tbhost::travel::ClassTrainerPointRejection(ai, bot, destination, position,\n"
+                      "                        false, slicing ? &routeDeferred : nullptr);", pick)
+        # A sliced pick hands an uncached route to the path workers and yields instead of searching inline.
+        self.assertIn("if (routeDeferred)\n                    {\n                        yielded = true;", pick)
         self.assertIn("destination->GetPurpose() == TravelDestinationPurpose::Trainer", pick)
         gate = CHOOSER[CHOOSER.index("char const* tbhost::travel::ClassTrainerPointRejection("):]
         gate = gate[:gate.index("\n}\n")]
-        cache_only = gate[gate.index("if (routeCacheOnly)"):gate.index("else if (!SharedRouteIsSurvivable(")]
+        cache_only = gate[gate.index("if (routeCacheOnly)"):gate.index("else if (routeDeferred)")]
         self.assertIn("ai::SharedRouteVerdictCached(bot, position, blocker)", cache_only)
         self.assertIn("return kTrainerRouteCold;", cache_only)
         self.assertNotIn("SharedRouteIsSurvivable", cache_only)
+        self.assertIn("SharedRouteIsSurvivableDeferred(bot, position, blocker, *routeDeferred)", gate)
         peek = CHOOSER[CHOOSER.index("int ai::SharedRouteVerdictCached("):]
         peek = peek[:peek.index("\n}\n")]
         self.assertNotIn("RouteIsSurvivableUncached", peek)  # a peek never searches
@@ -205,10 +209,11 @@ class TravelTrainerWiring(unittest.TestCase):
             search)
         branch = CHOOSER[CHOOSER.index('else if (travelName.find("trainer") == 0)'):]
         branch = branch[:branch.index('else if (travelName == "mount")')]
-        self.assertIn("return tbhost::travel::ClassTrainerSearch(center, travelInfo, entries, trainerMaxDistance);", branch)
-        # The mount/trade/pet entries go through the same GetPartitions call for the Trainer purpose.
-        self.assertIn("return sTravelMgr.GetPartitions(center, travelPartitions, travelInfo,", branch)
-        self.assertIn("(uint32)TravelDestinationPurpose::Trainer, entries, false, trainerMaxDistance);", branch)
+        # Class and the mount/trade/pet trainers both search the same purpose and window;
+        # the chooser runs that search in the sliced TravelPartitionTask on the world thread.
+        self.assertIn("TravelSearchJob const job{ (uint32)TravelDestinationPurpose::Trainer, trainerEntries, false, trainerMaxDistance, 0, 0 };", branch)
+        self.assertIn("SetResumable(", branch)
+        self.assertNotIn("std::async", branch)
         # The chooser's center for a free bot (no event owner, no master) is the bot itself, as in the probe.
         execute = CHOOSER[CHOOSER.index("bool RequestNamedTravelTargetAction::Execute(Event& event)"):]
         self.assertIn("WorldPosition center = event.GetOwner() ? event.GetOwner() : (GetMaster() ? GetMaster() : bot);",

@@ -10,16 +10,287 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <map>
+#include <numeric>
 #include <optional>
+#include <set>
+#include <tuple>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace ai
 {
+    using TravelGenSkippedMaps = std::map<std::uint32_t, std::uint32_t>;
+
+    inline bool TravelGenPruneProgressDue(std::uint32_t now, std::uint32_t lastLogMs)
+    {
+        return now - lastLogMs >= 15000;
+    }
+
+    inline bool TravelGenAcceptMap(std::uint32_t mapId, bool hasMapEntry, TravelGenSkippedMaps* skipped)
+    {
+        if (hasMapEntry)
+            return true;
+        if (skipped)
+            ++(*skipped)[mapId];
+        return false;
+    }
+
     // First-boot density limits: each node links to at most 8 nearest neighbours within 400 yd, and skips a Detour query
     // when an existing graph route is already within 1.5x of the direct distance.
     constexpr std::uint32_t kTravelGenMaxLinksPerNode = 8;
     constexpr float kTravelGenLinkRadius = 400.0f;
     constexpr float kTravelGenExistingRouteMaxRatio = 1.5f;
+
+    // The outdoor walk repair: per group and pass 8 pairs to the main part, then 4 to other groups.
+    constexpr std::size_t kTravelGenBridgePairs = 8;
+    constexpr std::size_t kTravelGenBridgeOtherPairs = 4;
+    constexpr std::size_t kTravelGenBridgePasses = 5;
+    constexpr float kTravelGenBridgeRadius = 1000.0f;
+
+    template <typename DistanceSq, typename IsCapital, typename CanTry, typename Link, typename OverBudget,
+        typename Report>
+    void TravelGenRepairWalkGroups(std::size_t count, std::vector<std::pair<std::size_t, std::size_t>> const& walks,
+        DistanceSq distanceSq, IsCapital isCapital, CanTry canTry, Link link, OverBudget overBudget, Report report,
+        std::vector<bool> const& priority = {}, bool priorityOnly = false)
+    {
+        if (!count)
+            return;
+
+        std::vector<std::size_t> parent(count);
+        std::iota(parent.begin(), parent.end(), std::size_t{0});
+        auto const root = [&parent](std::size_t node)
+        {
+            while (node != parent[node])
+            {
+                parent[node] = parent[parent[node]];
+                node = parent[node];
+            }
+            return node;
+        };
+        for (auto const& [from, to] : walks)
+            parent[root(to)] = root(from);
+
+        auto const collectGroups = [&]
+        {
+            std::vector<std::vector<std::size_t>> groups(count);
+            for (std::size_t node = 0; node < count; ++node)
+                groups[root(node)].push_back(node);
+            return groups;
+        };
+        // A node of the main part: the largest group with a capital city, or the largest group where there is none.
+        auto const mainNode = [&isCapital](std::vector<std::vector<std::size_t>> const& groups)
+        {
+            std::pair<bool, std::size_t> best{false, 0};
+            std::size_t node = 0;
+            for (auto const& group : groups)
+            {
+                std::pair<bool, std::size_t> const rank{std::any_of(group.begin(), group.end(), isCapital),
+                    group.size()};
+                if (rank > best)
+                {
+                    best = rank;
+                    node = group.front();
+                }
+            }
+            return node;
+        };
+
+        using Candidate = std::tuple<float, std::size_t, std::size_t>;
+        std::set<std::pair<std::size_t, std::size_t>> tried;
+        bool joinedAny = true;
+        for (std::size_t pass = 0; pass < kTravelGenBridgePasses && joinedAny && !overBudget(); ++pass)
+        {
+            joinedAny = false;
+            auto groups = collectGroups();
+            std::size_t const mainPart = mainNode(groups);
+            std::vector<bool> priorityGroup(count);
+            if (!priority.empty())
+                for (auto const& group : groups)
+                    if (!group.empty())
+                        priorityGroup[group.front()] = std::any_of(group.begin(), group.end(),
+                            [&](std::size_t node) { return priority[node]; });
+            auto const important = [&](auto const& group)
+            {
+                return !group.empty() && priorityGroup[group.front()];
+            };
+            std::stable_sort(groups.begin(), groups.end(), [&](auto const& a, auto const& b)
+                { return std::make_pair(important(a), a.size()) > std::make_pair(important(b), b.size()); });
+
+            for (auto const& group : groups)
+            {
+                if (overBudget())
+                    break;
+                if (group.empty() || (priorityOnly && !important(group)) || root(group.front()) == root(mainPart))
+                    continue;
+
+                // Nearest first, at most one pair for each node outside the group. True when a pair joined it.
+                auto const tryPairs = [&](bool toMain, std::size_t limit)
+                {
+                    std::vector<Candidate> nearest;
+                    for (std::size_t to = 0; to < count && !overBudget(); ++to)
+                    {
+                        if (root(to) == root(group.front()) || (root(to) == root(mainPart)) != toMain)
+                            continue;
+                        std::optional<Candidate> best;
+                        for (std::size_t from : group)
+                        {
+                            float const sq = distanceSq(from, to);
+                            Candidate const candidate{sq, from, to};
+                            if (sq > kTravelGenBridgeRadius * kTravelGenBridgeRadius ||
+                                (best && candidate >= *best) ||
+                                tried.count(std::minmax(from, to)) || !canTry(from, to))
+                                continue;
+                            best = candidate;
+                        }
+                        if (best)
+                            nearest.push_back(*best);
+                    }
+                    std::sort(nearest.begin(), nearest.end());
+                    if (nearest.size() > limit)
+                        nearest.resize(limit);
+
+                    for (auto const& [sq, from, to] : nearest)
+                    {
+                        if (overBudget())
+                            break;
+                        tried.emplace(std::minmax(from, to));
+                        if (link(from, to))
+                        {
+                            parent[root(from)] = root(to);
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                if (tryPairs(true, kTravelGenBridgePairs) || tryPairs(false, kTravelGenBridgeOtherPairs))
+                    joinedAny = true;
+            }
+        }
+
+        if constexpr (!std::is_same_v<Report, std::nullptr_t>)
+        {
+            auto const finalGroups = collectGroups();
+            std::size_t const mainPart = mainNode(finalGroups);
+            std::vector<std::size_t> memberships(count);
+            for (std::size_t node = 0; node < count; ++node)
+                memberships[node] = root(node);
+            for (auto const& group : finalGroups)
+            {
+                if (group.empty() || memberships[group.front()] == memberships[mainPart])
+                    continue;
+                float nearestSq = std::numeric_limits<float>::infinity();
+                for (std::size_t from : group)
+                    for (std::size_t to = 0; to < count; ++to)
+                        if (memberships[from] != memberships[to])
+                            nearestSq = std::min(nearestSq, distanceSq(from, to));
+                report(group, nearestSq);
+            }
+        }
+    }
+
+    // The nodes the seeds reach along the walks, or with `backwards` the nodes that can walk to a seed.
+    inline std::vector<bool> TravelGenWalkReach(std::size_t count,
+        std::vector<std::pair<std::size_t, std::size_t>> const& walks, std::vector<std::size_t> pending, bool backwards)
+    {
+        std::vector<std::vector<std::size_t>> next(count);
+        for (auto const& [from, to] : walks)
+            next[backwards ? to : from].push_back(backwards ? from : to);
+        std::vector<bool> reached(count);
+        for (std::size_t node : pending)
+            reached[node] = true;
+        while (!pending.empty())
+        {
+            std::size_t const node = pending.back();
+            pending.pop_back();
+            for (std::size_t other : next[node])
+            {
+                if (reached[other])
+                    continue;
+                reached[other] = true;
+                pending.push_back(other);
+            }
+        }
+        return reached;
+    }
+
+    // The nodes with a walk to a capital that `isCapital(start, node)` accepts. Empty when the map has no such capital.
+    template <typename IsCapital>
+    std::vector<bool> TravelGenStartExits(std::size_t count,
+        std::vector<std::pair<std::size_t, std::size_t>> const& walks, std::size_t start, IsCapital isCapital)
+    {
+        std::vector<std::size_t> capitals;
+        for (std::size_t node = 0; node < count; ++node)
+            if (isCapital(start, node))
+                capitals.push_back(node);
+        if (capitals.empty())
+            return {};
+        return TravelGenWalkReach(count, walks, std::move(capitals), true);
+    }
+
+    // Walks are one way, and the group repair above counts either direction: a race start can then be entered and never
+    // left. Each start with no walk to its capital gets a bridge from a node it reaches to a node that has such a walk.
+    // `starts` holds node numbers. `link` walks both ways and adds both to `walks` when it succeeds.
+    template <typename DistanceSq, typename IsCapital, typename CanTry, typename Link, typename OverBudget>
+    void TravelGenRepairStartExits(std::size_t count, std::vector<std::pair<std::size_t, std::size_t>> const& walks,
+        std::vector<std::size_t> const& starts, DistanceSq distanceSq, IsCapital isCapital, CanTry canTry, Link link,
+        OverBudget overBudget)
+    {
+        using Candidate = std::tuple<float, std::size_t, std::size_t>;
+        for (std::size_t start = 0; start < starts.size() && !overBudget(); ++start)
+        {
+            std::vector<bool> const exits = TravelGenStartExits(count, walks, start, isCapital);
+            if (exits.empty() || exits[starts[start]])
+                continue;
+            std::vector<bool> const behind = TravelGenWalkReach(count, walks, {starts[start]}, false);
+
+            // Nearest first, at most one pair for each node with a way out.
+            std::vector<Candidate> nearest;
+            for (std::size_t to = 0; to < count && !overBudget(); ++to)
+            {
+                if (!exits[to])
+                    continue;
+                std::optional<Candidate> best;
+                for (std::size_t from = 0; from < count; ++from)
+                {
+                    if (!behind[from])
+                        continue;
+                    float const sq = distanceSq(from, to);
+                    Candidate const candidate{sq, from, to};
+                    if (sq > kTravelGenBridgeRadius * kTravelGenBridgeRadius || (best && candidate >= *best) ||
+                        !canTry(from, to))
+                        continue;
+                    best = candidate;
+                }
+                if (best)
+                    nearest.push_back(*best);
+            }
+            std::sort(nearest.begin(), nearest.end());
+            if (nearest.size() > kTravelGenBridgePairs)
+                nearest.resize(kTravelGenBridgePairs);
+            for (auto const& [sq, from, to] : nearest)
+                if (overBudget() || link(from, to))
+                    break;
+        }
+    }
+
+    // The positions in `starts` of the starts that still have no walk to their capital.
+    template <typename IsCapital>
+    std::vector<std::size_t> TravelGenStuckStarts(std::size_t count,
+        std::vector<std::pair<std::size_t, std::size_t>> const& walks, std::vector<std::size_t> const& starts,
+        IsCapital isCapital)
+    {
+        std::vector<std::size_t> stuck;
+        for (std::size_t start = 0; start < starts.size(); ++start)
+        {
+            std::vector<bool> const exits = TravelGenStartExits(count, walks, start, isCapital);
+            if (!exits.empty() && !exits[starts[start]])
+                stuck.push_back(start);
+        }
+        return stuck;
+    }
 
     // Detour nearest-poly snap ceiling: reject a snap more than 3 yd above the query point (a bridge or roof overhead).
     constexpr float kTravelGenMaxPolySnapAboveYd = 3.0f;
@@ -40,6 +311,45 @@ namespace ai
     inline bool TravelGenIsTwoPointJump(std::size_t pathPoints, float startEndDistance)
     {
         return pathPoints == 2 && startEndDistance > 5.0f;
+    }
+
+    template <typename Path>
+    inline bool TravelGenCanJoinWalkPaths(Path const& forward, Path const& back)
+    {
+        return forward.size() > 1 && back.size() > 1 &&
+            forward.back().GetMapId() == back.back().GetMapId() && forward.back().distance(back.back()) < 5.0f;
+    }
+
+    template <typename Path>
+    inline bool TravelGenIsSinglePointPath(Path const& path)
+    {
+        return !path.empty() && std::all_of(path.begin(), path.end(),
+            [&path](auto const& point) { return point == path.front(); });
+    }
+
+    constexpr float kTravelGenMaxWalkEndpointGapYd = 20.0f;
+
+    enum class TravelGenWalkPathIssue
+    {
+        None,
+        SinglePoint,
+        EndpointGap
+    };
+
+    template <typename Path, typename Point>
+    inline TravelGenWalkPathIssue TravelGenCheckWalkPath(Path const& path, Point const& start, Point const& end)
+    {
+        if (path.empty())
+            return TravelGenWalkPathIssue::None;
+        if (TravelGenIsSinglePointPath(path))
+            return TravelGenWalkPathIssue::SinglePoint;
+
+        constexpr float maxGapSq = kTravelGenMaxWalkEndpointGapYd * kTravelGenMaxWalkEndpointGapYd;
+        if (path.front().GetMapId() != start.GetMapId() || path.back().GetMapId() != end.GetMapId() ||
+            path.front().sqDistance(start) > maxGapSq || path.back().sqDistance(end) > maxGapSq)
+            return TravelGenWalkPathIssue::EndpointGap;
+
+        return TravelGenWalkPathIssue::None;
     }
 
     // True when the first or last leg of a multi-point walk path climbs or drops more than 10 yd vertically at a
@@ -153,6 +463,59 @@ namespace ai
         for (NodePtr const& reached : component)
             if (std::find(remNodes.begin(), remNodes.end(), reached) == remNodes.end())
                 remNodes.push_back(reached);
+    }
+
+    // The pruning bound in removeLowNodes: a node whose important, usable-link component holds fewer than this many
+    // nodes is outside the walk network.
+    constexpr std::size_t kTravelGenPruneComponentSize = 5;
+
+    // The members a below-bound component may lose. A race start keeps its node even in a cluster this small: without a
+    // node at the spawn the bot has nowhere to start a route search, and TravelNodeMap::ensureStartNodes joins that node
+    // to a component that survives.
+    template <typename NodePtr, typename IsStartNode>
+    inline std::vector<NodePtr> TravelGenPrunableComponentMembers(std::vector<NodePtr> const& component,
+        IsStartNode isStartNode)
+    {
+        std::vector<NodePtr> out;
+        if (component.size() >= kTravelGenPruneComponentSize)
+            return out;
+
+        for (NodePtr const& node : component)
+            if (!isStartNode(node))
+                out.push_back(node);
+        return out;
+    }
+
+    // A start node joins through a candidate only when the candidate's own component survives pruning; linking into
+    // another below-bound cluster would leave the spawn as unreachable as before.
+    inline bool TravelGenStartJoinCandidateUsable(std::size_t candidateComponentSize)
+    {
+        return candidateComponentSize >= kTravelGenPruneComponentSize;
+    }
+
+    // Join attempts per start node: the nearest survivor can sit behind a wall or across water, so a handful are tried in
+    // distance order; a start with none of them walkable keeps its node and is retried on the next boot.
+    constexpr std::uint32_t kTravelGenStartJoinCandidates = 16;
+
+    // The start node name of a race; nullptr when the race has no entry here (the generator then falls back to its id).
+    // The two Skyborne races share a name, as Dwarf and Gnome and Orc and Troll do. Kept here so the test notices a
+    // playable race losing its entry.
+    inline char const* TravelGenRaceStartName(std::uint32_t race)
+    {
+        switch (race)
+        {
+            case 1: return "Human";
+            case 2: return "Orc and Troll";
+            case 3: return "Dwarf and Gnome";
+            case 4: return "Night Elf";
+            case 5: return "Undead";
+            case 6: return "Tauren";
+            case 7: return "Dwarf and Gnome";
+            case 8: return "Orc and Troll";
+            case 95: return "Skyborne";
+            case 96: return "Skyborne";
+            default: return nullptr;
+        }
     }
 
     // --- The first-boot build's memory and pace ----------------------------------------------------------------

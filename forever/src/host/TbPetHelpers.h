@@ -1,7 +1,7 @@
 // Pet answers the engine's pet commands need on ForeverCore: the typed action/abandon packets, autocast toggling, a
 // dismiss through the abandon command, the stable's stored pets, and the guardians of a bot.
 //
-// Threading: world thread only (the engine tick and the command handlers).
+// Threading: world thread for engine and command helpers. CancelPetLoadBeforeDeath runs on the dying bot's update thread.
 #pragma once
 
 #include <cstdint>
@@ -13,6 +13,7 @@
 #include "Creature.h"
 #include "DB2Stores.h"
 #include "GameTime.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
 #include "PetDefines.h"
@@ -35,6 +36,39 @@ inline void HandlePetAction(WorldSession* session, ObjectGuid const& petGuid, ui
     packet.Action = action;
     packet.TargetGUID = targetGuid;
     session->HandlePetAction(packet);
+}
+
+// Dispatch a player pet order through HandlePetAction only when the core will accept it, and confirm the resulting pet state.
+inline bool HandlePetOrder(Player* bot, Pet* pet, uint32 action, ObjectGuid const& targetGuid)
+{
+    if (!bot || !pet || !bot->GetSession() || bot->IsMounted() || !pet->IsAlive() || pet != bot->GetFirstControlled() || !pet->GetCharmInfo())
+        return false;
+    uint8 const flag = UNIT_ACTION_BUTTON_TYPE(action);
+    uint32 const spellId = UNIT_ACTION_BUTTON_ACTION(action);
+    if (flag == ACT_COMMAND && spellId == COMMAND_ATTACK)
+    {
+        Unit* targetUnit = ObjectAccessor::GetUnit(*bot, targetGuid);
+        Unit const* owner = pet->GetOwner();
+        if (!targetUnit || (owner && !owner->IsValidAttackTarget(targetUnit)))
+            return false;
+    }
+    HandlePetAction(bot->GetSession(), pet->GetGUID(), action, targetGuid);
+    CharmInfo* const charm = pet->GetCharmInfo();
+    if (!charm)
+        return false;
+    if (flag == ACT_REACTION)
+        return pet->GetReactState() == ReactStates(spellId);
+    if (flag == ACT_COMMAND)
+    {
+        switch (spellId)
+        {
+            case COMMAND_FOLLOW: return charm->HasCommandState(COMMAND_FOLLOW) && charm->IsCommandFollow();
+            case COMMAND_STAY:   return charm->HasCommandState(COMMAND_STAY) && charm->IsAtStay();
+            case COMMAND_ATTACK: return charm->IsCommandAttack();
+            default:             break;
+        }
+    }
+    return true;
 }
 
 inline void AbandonPet(WorldSession* session, ObjectGuid const& petGuid)
@@ -129,6 +163,31 @@ inline void SetNameTimestamp(Pet* pet, uint32 timestamp)
 inline bool PetLoadPending(Player const* bot)
 {
     return bot && !bot->GetPetGUID().IsEmpty() && !bot->GetPet();
+}
+
+// OnUnitDeath runs before Player::setDeathState clears the stable's current index.
+// The pending pet is linked to the bot but is invisible to GetPet until its query completes.
+inline void CancelPetLoadBeforeDeath(Player* bot)
+{
+    if (!PetLoadPending(bot))
+        return;
+
+    ObjectGuid const petGuid = bot->GetPetGUID();
+    for (Unit* unit : bot->m_Controlled)
+    {
+        Pet* pet = unit->ToPet();
+        if (!pet || pet->GetGUID() != petGuid || !pet->IsLoading())
+            continue;
+
+        PetStable const* stable = bot->GetPetStable();
+        PetStable::PetInfo const* current = stable ? stable->GetCurrentPet() : nullptr;
+        if (CharmInfo const* charm = pet->GetCharmInfo(); current && charm && current->PetNumber == charm->GetPetNumber())
+            bot->RemovePet(pet, PET_SAVE_NOT_IN_SLOT);
+        else
+            // The load callback sees the cleared GUID and disposes of the pet.
+            bot->SetMinion(pet, false);
+        return;
+    }
 }
 
 // The core brings the pet remembered at login back 4 s after the player enters the world (Player::Update reads

@@ -26,6 +26,11 @@ int main()
         ok(ParseMoney("500", copper) && copper == 500);
         ok(ParseMoney("5s", copper) && copper == 500);
         ok(ParseMoney("7c", copper) && copper == 7);
+        ok(ParseMoney("1G2C", copper) && copper == 10002);
+        for (auto const amount : { "1g2", "1g2s3", "1g2G", "2c1s", "2s1g" })
+            ok(!ParseMoney(amount, copper) && copper == 0);
+        ok(ParseMoney("2147483647", copper) && copper == kMaxCopper);
+        ok(!ParseMoney("2147483648", copper));
         ok(!ParseMoney("10x", copper));
         ok(!ParseMoney("g", copper));
         ok(!ParseMoney("0g", copper));
@@ -47,6 +52,8 @@ int main()
 
         SendMailArgs const junk = ParseSendMailArgs("Aelindra nonsense");
         ok(!junk.valid);
+        ok(!ParseSendMailArgs("recipient 1g2").valid);
+        ok(!ParseSendMailArgs("recipient 1g2g").valid);
         ok(!ParseSendMailArgs("   ").valid);
     }
 

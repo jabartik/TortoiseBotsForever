@@ -14,7 +14,11 @@
 #include "AttackersValue.h"
 #include "EnemyPlayerValue.h"
 #include "playerbot/policy/combat/IgnoreMobPolicy.h"
+#include "playerbot/policy/combat/ImmuneTargetPolicy.h"
+#include "playerbot/SideRoomGlue.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "host/TbIgnore.h"
+#include "runtime/BossPlanQuery.h"
 
 using namespace ai;
 using namespace MaNGOS;
@@ -54,59 +58,56 @@ std::list<ObjectGuid> PossibleAttackTargetsValue::Calculate()
 
 void PossibleAttackTargetsValue::RemoveNonThreating(std::list<ObjectGuid>& targets, bool getOne)
 {
-    std::list<ObjectGuid> breakableCC;
-    std::list<ObjectGuid> unBreakableCC;
-
-    for(std::list<ObjectGuid>::iterator tIter = targets.begin(); tIter != targets.end();)
+    // The strip itself is pure and tested: ImmuneTargetPolicy.h.
+    StripTargets(targets, getOne, [this](ObjectGuid guid)
     {
-        Unit* target = ai->GetUnit(*tIter);
+        Unit* target = ai->GetUnit(guid);
         if (!IsValid(target, bot, sPlayerbotAIConfig.sightDistance, true, false))
-        {
-            std::list<ObjectGuid>::iterator tIter2 = tIter;
-            ++tIter;
-            targets.erase(tIter2);
-        }
-        else if (!HasIgnoreCCRti(target, bot) && HasBreakableCC(target, bot))
-        {
-            breakableCC.push_back(*tIter);
-            std::list<ObjectGuid>::iterator tIter2 = tIter;
-            ++tIter;
-            targets.erase(tIter2);
-        }
-        else if (!HasIgnoreCCRti(target, bot) && HasUnBreakableCC(target, bot))
-        {
-            unBreakableCC.push_back(*tIter);
-            std::list<ObjectGuid>::iterator tIter2 = tIter;
-            ++tIter;
-            targets.erase(tIter2);
-        }
-        else
-        {
-            if (getOne)
-            {
-                // If the target is valid return it straight away
-                std::list<ObjectGuid> result = { *tIter };
-                targets = result;
-                break;
-            }
-            else
-            {
-                ++tIter;
-            }
-        }
-    }
+            return StripKind::Refused;
+        if (!HasIgnoreCCRti(target, bot) && HasBreakableCC(target, bot))
+            return StripKind::Breakable;
+        if (!HasIgnoreCCRti(target, bot) && HasUnBreakableCC(target, bot))
+            return sServerFacade.IsFeared(target) ? StripKind::Feared : StripKind::Rooted;
+        return target->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) ? StripKind::ImmuneToAll : StripKind::Free;
+    });
+}
 
-    if (targets.empty())
+std::list<ObjectGuid> PossibleAttackTargetsValue::WithImmune(PlayerbotAI* ai)
+{
+    AiObjectContext* context = ai->GetAiObjectContext();
+    std::list<ObjectGuid> list = context->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+    for (ObjectGuid const& guid : context->GetValue<std::list<ObjectGuid>>("attackers")->Get())
     {
-        if (!unBreakableCC.empty())
-        {
-            targets = unBreakableCC;
-        }
-        else if(!breakableCC.empty())
-        {
-            targets = breakableCC;
-        }
+        Unit* unit = ai->GetUnit(guid);
+        if (unit && unit->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) &&
+            std::find(list.begin(), list.end(), guid) == list.end() &&
+            IsValid(unit, ai->GetBot(), sPlayerbotAIConfig.sightDistance, true, false))
+            list.push_back(guid);
     }
+    return list;
+}
+
+bool PossibleAttackTargetsValue::LeftAsImmune(Unit* target, Player* player)
+{
+    PlayerbotAI* ai = target && player ? PlayerbotAIStorage::Instance().GetAI(player) : nullptr;
+    if (!ai || !target->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL))
+        return false;
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    ObjectGuid const guid = target->GetGUID();
+    ImmuneTargetFacts facts;
+    facts.immuneToAll = true;
+    facts.tankOnHim = PlayerbotAI::IsTank(player) && target->GetVictim() == player;
+    facts.runOrder = context->GetValue<ObjectGuid>("automated attack target")->Get() == guid;
+    // A player's order: an attack order the run did not give, or a raid mark the run did not set.
+    facts.playerOrder = context->GetValue<ObjectGuid>("explicit attack target")->Get() == guid &&
+        context->GetValue<ObjectGuid>("automated attack target")->Get() != guid;
+    Group* group = player->GetGroup();
+    for (uint8 icon = 0; group && icon < 8; ++icon)
+        facts.playerOrder |= group->GetTargetIcon(icon) == guid && !TortoiseBots::bossplan::IsRunMark(group, guid);
+    std::list<ObjectGuid> const possible = context->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+    facts.otherTarget = !possible.empty() && std::find(possible.begin(), possible.end(), guid) == possible.end();
+    return LeaveImmuneTarget(facts);
 }
 
 bool PossibleAttackTargetsValue::HasIgnoreCCRti(Unit* target, Player* player)
@@ -146,29 +147,13 @@ bool PossibleAttackTargetsValue::HasBreakableCC(Unit* target, Player* player)
     PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(player);
     if (ai)
     {
-        if (ai->HasAura("sap", target))
-        {
-            return true;
-        }
-
-        if (ai->HasAura("gouge", target))
-        {
-            return true;
-        }
-
-        if (ai->HasAura("shackle undead", target))
-        {
-            return true;
-        }
-
-        // Succubus Seduction is a breakable charm: DPS filtering, pet
-        // attacks and the CC-over-CC guard all consult this list, so a
-        // seduced mark must read as held here (not just in the AoE
-        // interlock) or our own side breaks it.
-        if (ai->HasAura("seduction", target))
-        {
-            return true;
-        }
+        // The same auras the AoE/DoT guards treat as a hold: sleep, trap and
+        // repentance are as breakable by a hit as sheep, sap and shackle.
+        static char const* const breakableCc[] = { "sap", "gouge", "shackle undead", "hibernate",
+            "freezing trap effect", "seduction", "repentance", "wyvern sting" };
+        for (char const* spell : breakableCc)
+            if (ai->HasAura(spell, target))
+                return true;
     }
 
     return false;
@@ -355,6 +340,10 @@ bool PossibleAttackTargetsValue::IsValid(Unit* target, Player* player, float ran
     if (target && player && AttackersValue::CharmedAllyOffLimits(target, player))
         return false;
 
+    // A player's dungeon group: an enemy whose way goes through a shut door is no pick until the bot can get at it.
+    if (target && viewerAi && ai::PlayerDungeonEnemyBehindDoor(viewerAi, player, target, true))
+        return false;
+
     // `.tb ignore`: a mob the bot's commander listed is no pick of any target tournament (dps, tank, assist, pull,
     // defence) - unless it is attacking the bot or any party member (it attacks -> the bots defend). An explicit
     // order on it takes it off the list before it runs, so this never refuses one.
@@ -378,6 +367,15 @@ bool PossibleAttackTargetsValue::IsValid(Unit* target, Player* player, float ran
     {
         PlayerbotAI* const botAi = PlayerbotAIStorage::Instance().GetAI(player);
         if (botAi && TankIgnoresTarget(botAi, player, target))
+            return false;
+    }
+
+    // SideRoomGates: a member cut off by a shut gate, and any member for the room's add, may only pick what it sees
+    // (a unit hitting the bot or its pet always).
+    if (target && player)
+    {
+        PlayerbotAI* const botAi = PlayerbotAIStorage::Instance().GetAI(player);
+        if (botAi && SideRoomRefusesTarget(botAi, player, target))
             return false;
     }
 
@@ -405,7 +403,7 @@ bool PossibleAttackTargetsValue::IsValid(Unit* target, Player* player, float ran
     if (!IsPossibleTarget(target, player, range, ignoreCC))
         return false;
 
-    if (target->GetThreatManager().GetLastVictim())
+    if (SideRoomPlayerGuardian(viewerAi, player, target) || target->GetThreatManager().GetLastVictim())
         return true;
 
     if (!target->GetTarget().IsEmpty())
@@ -433,6 +431,9 @@ bool PossibleAttackTargetsValue::IsPossibleTarget(Unit* target, Player* player, 
 
     if(target)
     {
+        if (PlayerbotAI* viewer = PlayerbotAIStorage::Instance().GetAI(player); viewer && viewer->AvoidsHeldTarget(target))
+            return false;
+
         // Defer to the same attackability check the real spell-cast validation uses
         // (Spell::CheckCast -> WorldObject::IsValidAttackTarget). This rejects targets
         // that have turned friendly (PvP flag drop, charm/MC ended, etc.) as well as

@@ -2,6 +2,8 @@
 #include "host/TbItemTemplateHelpers.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "../generic/ClassChoicePolicy.h"
+#include "../../../runtime/policy/class/RogueStealthPolicy.h"
+#include "runtime/policy/class/RogueBuilderPolicy.h"
 
 namespace ai
 {
@@ -49,15 +51,43 @@ namespace ai
     };
 
     CAN_CAST_TRIGGER_A(RiposteCastTrigger, "riposte");
-    CAN_CAST_TRIGGER_A(SurpriseAttackTrigger, "surprise attack");
     CAN_CAST_TRIGGER(BackstabTrigger, "backstab");
     CAN_CAST_TRIGGER(MutilateTrigger, "mutilate");
-    CAN_CAST_TRIGGER(NoxiousAssaultTrigger, "noxious assault");
 
     class DeathMarkTrigger : public SpellCanBeCastedTrigger
     {
     public:
         DeathMarkTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "death mark") {}
+        bool IsActive() override;
+    };
+
+    // An Assassination rogue can stand at full energy when its weapons or position prevent both dagger strikes.
+    class NoDaggerMainHandTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        NoDaggerMainHandTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "sinister strike") {}
+        bool IsActive() override
+        {
+            auto const dagger = [this](uint8 slot)
+            {
+                Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+                ItemTemplate const* proto = weapon ? weapon->GetTemplate() : nullptr;
+                return proto && proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_DAGGER;
+            };
+            if (!RoguePlainBuilderNeeded(AI_VALUE2(uint32, "spell id", "mutilate") != 0, dagger(EQUIPMENT_SLOT_MAINHAND),
+                    dagger(EQUIPMENT_SLOT_OFFHAND), AI_VALUE2(bool, "behind", "current target")))
+                return false;
+            return SpellCanBeCastedTrigger::IsActive();
+        }
+    };
+
+    // TortoiseBots.Run.RogueShank (on by default): Forever's off-hand energy strike,
+    // used in combat out of stealth at 5-80 energy with an off-hand weapon
+    // (runtime/policy/class/RogueShankPolicy.h).
+    class RogueShankTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        RogueShankTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "shank") {}
         bool IsActive() override;
     };
 
@@ -87,6 +117,13 @@ namespace ai
         SliceAndDiceTrigger(PlayerbotAI* ai, uint8 comboPoints = 3) : NoBuffAndComboPointsAvailableTrigger(ai, "slice and dice", comboPoints) {}
     };
 
+    class SubtletySliceAndDiceTrigger : public SliceAndDiceTrigger
+    {
+    public:
+        SubtletySliceAndDiceTrigger(PlayerbotAI* ai) : SliceAndDiceTrigger(ai, 1) {}
+        bool IsActive() override;
+    };
+
     class RogueBoostBuffTrigger : public BoostTrigger
     {
     public:
@@ -100,10 +137,38 @@ namespace ai
         RuptureTrigger(PlayerbotAI* ai, uint8 comboPoints = 4) : NoDebuffAndComboPointsAvailableTrigger(ai, "rupture", comboPoints) {}
     };
 
+    class SubtletyRuptureTrigger : public RuptureTrigger
+    {
+    public:
+        SubtletyRuptureTrigger(PlayerbotAI* ai) : RuptureTrigger(ai) {}
+        bool IsActive() override;
+    };
+
     class EviscerateTrigger : public ComboPointsAvailableTrigger
     {
     public:
         EviscerateTrigger(PlayerbotAI* ai, uint8 comboPoints = 4) : ComboPointsAvailableTrigger(ai, comboPoints) {}
+    };
+
+    class SubtletyEviscerateTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        SubtletyEviscerateTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "eviscerate") {}
+        bool IsActive() override;
+    };
+
+    class SubtletyBackstabTrigger : public BackstabTrigger
+    {
+    public:
+        SubtletyBackstabTrigger(PlayerbotAI* ai) : BackstabTrigger(ai) {}
+        bool IsActive() override;
+    };
+
+    class SubtletySinisterStrikeTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        SubtletySinisterStrikeTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "sinister strike") {}
+        bool IsActive() override;
     };
 
     // Almost-dead finisher dump (mod-playerbots DpsRogueStrategy "target with
@@ -178,6 +243,38 @@ namespace ai
         }
     };
 
+    // An own-accord Stealth (CastStealthAction marks it) that has sat through a party fight past the openers' window.
+    class StealthPartyFightTrigger : public Trigger
+    {
+    public:
+        StealthPartyFightTrigger(PlayerbotAI* ai) : Trigger(ai, "stealth party fight") {}
+
+        bool IsActive() override
+        {
+            if (!ai->HasAura("stealth", bot))
+            {
+                context->GetValue<int32>("manual int", "rogue own stealth")->Set(0);
+                fightingSinceMs = 0;
+                return false;
+            }
+
+            if (!ai->IsGroupMemberNearInCombat())
+            {
+                fightingSinceMs = 0;
+                return false;
+            }
+
+            uint32 const now = WorldTimer::getMSTime();
+            if (!fightingSinceMs)
+                fightingSinceMs = now;
+            return TortoiseBots::LeaveStealthForPartyFight(AI_VALUE2(int32, "manual int", "rogue own stealth") != 0, true,
+                WorldTimer::getMSTimeDiff(fightingSinceMs, now));
+        }
+
+    private:
+        uint32 fightingSinceMs = 0;
+    };
+
     class StealthTrigger : public Trigger
     {
     public:
@@ -185,7 +282,11 @@ namespace ai
 
         virtual bool IsActive() override
         {
-            if (ai->HasAura("stealth", bot) || sServerFacade.IsInCombat(bot) || !sServerFacade.IsSpellReady(bot, 1784))
+            // Not while the party fights either: the rogue's own combat flag drops between two mobs of one fight.
+            if (ai->HasAura("stealth", bot) ||
+                (bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING) && ai->IsOrderedRogueTarget(bot->GetVictim())) ||
+                !TortoiseBots::AutoStealthAllowed(sServerFacade.IsInCombat(bot), ai->IsGroupMemberNearInCombat()) ||
+                !sServerFacade.IsSpellReady(bot, 1784))
             {
                 return false;
             }
@@ -365,7 +466,7 @@ namespace ai
             Item* weapon = mainHand ? bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND) : bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
             if (weapon)
             {
-                const uint32 currentEnchantId = weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT);
+                const uint32 currentEnchantId = weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT);
                 if(currentEnchantId != 0)
                 {
                     // Check if the current poison is the poison we need

@@ -1,5 +1,6 @@
 // Slice 3, host package H3: helpers shared by the order, state and test-kit commands (see TbH3.h). Core headers only: this file is
 // built with and without TORTOISEBOTS_SLICE1.
+#include "host/TbLiveKeys.h"
 #include "host/TbH3.h"
 #include "host/TbGuardPure.h"
 #include "TbBotMgr.h"
@@ -12,6 +13,7 @@
 #include "host/TbPet.h"
 #include "host/cmd/TbTestTargetPure.h"
 #include "host/run/TbRunHooks.h"
+#include "runtime/DecisionCaptureRows.h"
 
 #include "CharacterCache.h"
 #include "Chat.h"
@@ -187,17 +189,15 @@ uint32 LineTooLongCount() { return g_lineTooLong; }
 // Free text, cut to its stated cap BEFORE encoding (N6): the record carries `trunc=yes` (an `error` line, which has only code/cmd/msg, ends its text with "...").
 Rec& Rec::T(std::string_view key, std::string_view text, size_t cap)
 {
-    if (text.size() <= cap)
-        return S(key, text);
-    size_t keep = cap;
-    while (keep > 0 && (static_cast<unsigned char>(text[keep]) & 0xC0) == 0x80)    // not in the middle of a UTF-8 sequence
-        --keep;
-    std::string cut(text.substr(0, keep));
-    if (_kind == "error")
-        cut += "...";
-    else
-        _truncated = true;
-    return S(key, cut);
+    auto value = DecisionCapture::CutWithStatus(text, cap, {});
+    if (value.truncated)
+    {
+        if (_kind == "error")
+            value.text += "...";
+        else
+            _truncated = true;
+    }
+    return S(key, value.text);
 }
 
 void Reply::Send(std::string line)
@@ -583,7 +583,7 @@ bool CheckRunObserverAccess(ChatHandler* handler, ObjectGuid botGuid, std::strin
     bool const chainEndsAtPlayer = CommanderChainEndsAtPlayer(botGuid);
     WorldSession* session = handler ? handler->GetSession() : nullptr;
     bool const senderIsGm = session && session->GetSecurity() >= SEC_GAMEMASTER;
-    bool const optionOn = sConfigMgr->GetBoolDefault("TortoiseBots.Run.GmObserver", true);
+    bool const optionOn = tbhost::livekeys::Get().gmObserver;
     if (!guard::ObserverMayControlRun(optionOn, senderIsGm, chainEndsAtPlayer))
         return false;
 
@@ -634,7 +634,7 @@ bool CheckFinishedRunAccess(ChatHandler* handler, DecisionCapture::AccessScope c
 
     WorldSession* session = handler ? handler->GetSession() : nullptr;
     bool const senderIsGm = session && session->GetSecurity() >= SEC_GAMEMASTER;
-    bool const optionOn = sConfigMgr->GetBoolDefault("TortoiseBots.Run.GmObserver", true);
+    bool const optionOn = tbhost::livekeys::Get().gmObserver;
     guard::Verdict const verdict = guard::CheckFrozenAccess(scope, Identity(sender->GetGUID()), senderIsGm, optionOn);
     if (verdict == guard::Verdict::Allowed)
     {

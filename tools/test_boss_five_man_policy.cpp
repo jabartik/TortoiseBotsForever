@@ -15,6 +15,15 @@ int main()
     assert(!FiveManKind(BossTacticKind::SwapOnAura));
     assert(!FiveManKind(BossTacticKind::TankPost));
     assert(!FiveManKind(BossTacticKind::None));
+    // Aura tactics (on by default since 1.0): five-man maps need the one key, a raid map (and any other) the raid key too.
+    assert(AuraTacticsOnMap(48,true,false) && AuraTacticsOnMap(429,true,false));
+    for (uint32_t map : {249u,309u,409u,469u,509u,531u,533u,1u,0u})
+    {
+        assert(!AuraTacticsOnMap(map,true,false));
+        assert(AuraTacticsOnMap(map,true,true));
+        assert(!AuraTacticsOnMap(map,false,true));   // the raid key alone turns nothing on
+    }
+    assert(!AuraTacticsOnMap(48,false,true));
     assert(FiveManSafetyAction("boss tactics stand"));
     assert(FiveManSafetyAction("boss tactics step behind"));
     assert(FiveManSafetyAction("boss tactics avoid cast"));
@@ -62,6 +71,49 @@ int main()
     assert(!IsInterruptListed(rows,11519,20800));
     assert(!IsInterruptListed(rows,11518,18267));
     assert(!IsInterruptListed(rows,11518,0));
+
+    {
+        KillFirstSummonFacts ward;
+        ward.listed = true;
+        ward.botInCombat = true;
+        ward.damageDealer = true;
+        ward.attackable = true;
+        ward.inSight = true;
+        ward.distanceYd = 40.0f;
+        ward.ownerAlive = true;
+        ward.ownerEngaged = true;
+        assert(KillFirstSummon(ward));
+
+        ward.inSight = false;
+        assert(!KillFirstSummon(ward));
+        ward.inSight = true;
+        ward.damageDealer = false;
+        assert(!KillFirstSummon(ward));
+        ward.damageDealer = true;
+
+        ward.ownerEngaged = false;
+        ward.partyInCombat = true;
+        assert(!KillFirstSummon(ward)); // The living owner is in a sleeping pack.
+        ward.ownerAlive = false;
+        assert(KillFirstSummon(ward));
+        ward.partyInCombat = false;
+        assert(!KillFirstSummon(ward));
+        ward.partyInCombat = true;
+        ward.botInCombat = false;
+        assert(!KillFirstSummon(ward));
+        ward.botInCombat = true;
+        ward.listed = false;
+        assert(!KillFirstSummon(ward));
+        ward.listed = true;
+        ward.attackable = false;
+        assert(!KillFirstSummon(ward));
+        ward.attackable = true;
+        ward.distanceYd = 41.0f;
+        assert(!KillFirstSummon(ward));
+        ward.distanceYd = 40.0f;
+        ward.liveRun = true;
+        assert(!KillFirstSummon(ward));
+    }
 
     // Kill-first selection: nobody beyond 40 yd, then the lowest priority, then a healer victim, then the nearer add.
     {

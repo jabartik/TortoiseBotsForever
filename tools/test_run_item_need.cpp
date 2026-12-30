@@ -66,11 +66,12 @@ static ai::DungeonPlan MakePlan()
     return plan;
 }
 
-static Member Bot(std::string name, std::vector<std::uint32_t> carries)
+static Member Bot(std::string name, std::vector<std::uint32_t> carries, std::uint32_t lockpick = 0)
 {
     Member m;
     m.name = std::move(name);
     m.bot = true;
+    m.lockpick = lockpick;
     m.carries = std::move(carries);
     return m;
 }
@@ -82,6 +83,13 @@ static Member Player(std::string name, std::vector<std::uint32_t> carries, std::
     m.bot = false;
     m.carries = std::move(carries);
     m.lockpick = lockpick;
+    return m;
+}
+
+static Member DeadBot(std::string name, std::vector<std::uint32_t> carries)
+{
+    Member m = Bot(std::move(name), std::move(carries));
+    m.alive = false;
     return m;
 }
 
@@ -103,30 +111,44 @@ static void TestNeedsFrom()
         CHECK(n.item != 5397);
     std::vector<std::uint32_t> const items = PlanNeedItems(plan, 0);
     CHECK(items == (std::vector<std::uint32_t>{5397, 5533, 7001}));
+    // Several Door rows of one leg and key are one need (no doubled warning, give or item).
+    ai::DungeonPlan two = plan;
+    ai::PlanLegNeed second = two.needs.front();
+    second.object = 75297;
+    two.needs.push_back(second);
+    CHECK(NeedsFrom(two, 0).size() == 3);
+    CHECK(PlanNeedItems(two, 0) == (std::vector<std::uint32_t>{5397, 5533, 7001}));
+    StartVerdict const gave = CheckStart(two, 0, { Bot("tank", {}), Bot("healer", {}) }, true);
+    CHECK(gave.give.size() == 6);
 }
 
 static void TestBotOnlyRefusal()
 {
     ai::DungeonPlan const plan = MakePlan();
-    // GiveItems off, a blocking need nobody carries: refused, naming the item and where it is needed.
+    // GiveItems off, a blocking need nobody carries: refused, naming the item and where it is needed. The door key
+    // (first need) is no start refusal, so the altar stone is the one named.
     std::vector<Member> const party = { Bot("tank", {}), Bot("healer", {}) };
     StartVerdict const v = CheckStart(plan, 0, party, false);
     CHECK(v.refuse);
-    CHECK(v.text.find("Gate Key") != std::string::npos);   // the first need (leg gate), named with its item
-    CHECK(v.text.find("5397") != std::string::npos);
-    CHECK(v.text.find("leg gate") != std::string::npos);
+    CHECK(v.text.find("Altar Stone") != std::string::npos);
+    CHECK(v.text.find("5533") != std::string::npos);
+    CHECK(v.text.find("leg altar") != std::string::npos);
     // Carrying the key but not the altar stone: the blocking need is what refuses then.
     StartVerdict const noAltar = CheckStart(plan, 0, { Bot("tank", {5397}) }, false);
     CHECK(noAltar.refuse);
     CHECK(noAltar.text.find("Altar Stone") != std::string::npos);
     CHECK(noAltar.text.find("5533") != std::string::npos);
     CHECK(noAltar.text.find("leg altar") != std::string::npos);
-    // A missing DOOR key is refused too: no bot picks a lock (the key has to be carried); the message names it.
+    // A missing DOOR key never refuses the start: a capable rogue bot can pick it, and without key or rogue the run
+    // starts too (the door reports itself later).
     StartVerdict const noKey = CheckStart(plan, 0, { Bot("tank", {5533, 7001}) }, false);
-    CHECK(noKey.refuse);
-    CHECK(noKey.text.find("Gate Key") != std::string::npos);
-    CHECK(noKey.text.find("5397") != std::string::npos);
-    CHECK(noKey.text.find("pick the lock") != std::string::npos);
+    CHECK(!noKey.refuse);
+    StartVerdict const rogue = CheckStart(plan, 0, { Bot("tank", {5533, 7001}), Bot("rogue", {}, 100) }, false);
+    CHECK(!rogue.refuse);
+    // A missing blocking item still refuses even when the door's rogue is there.
+    StartVerdict const noAltarRogue = CheckStart(plan, 0, { Bot("tank", {5397}), Bot("rogue", {}, 100) }, false);
+    CHECK(noAltarRogue.refuse);
+    CHECK(noAltarRogue.text.find("Altar Stone") != std::string::npos);
     // Every need carried: not refused.
     StartVerdict const carried = CheckStart(plan, 0, { Bot("tank", {5533, 7001, 5397}) }, false);
     CHECK(!carried.refuse);
@@ -161,14 +183,17 @@ static void TestPlayerWarn()
     CHECK(v.warn.find("Gate Key") != std::string::npos);
     CHECK(v.warn.find("locked") != std::string::npos);
     CHECK(v.warn.find("Altar Stone") != std::string::npos);
-    // The player's own key: no door warning; the altar stone is still uncarried.
-    StartVerdict const keyed = CheckStart(plan, 0, { Bot("tank", {}), Player("lead", {5397}) }, false);
+    // The player has the key; the altar stone is still uncarried.
+    StartVerdict const keyed = CheckStart(plan, 0, { Bot("tank", {}), Player("lead", {5397}) }, false, false,
+        [](std::uint32_t entry) { return entry == 75296 ? "Gate Door" : ""; });
     CHECK(!keyed.refuse);
-    CHECK(keyed.warn.find("Gate Key") == std::string::npos);
+    CHECK(keyed.warn.find("Gate Key") != std::string::npos);
+    CHECK(keyed.warn.find("lead carries the key") != std::string::npos);
+    CHECK(keyed.warn.find("Gate Door needs Gate Key") != std::string::npos);
     CHECK(keyed.warn.find("Altar Stone") != std::string::npos);
     // A rogue's Lockpicking >= the row's pick opens it instead, never a bot's.
     StartVerdict const rogue = CheckStart(plan, 0, { Bot("tank", {5533}), Player("lead", {}, 100) }, false);
-    CHECK(rogue.warn.find("Gate Key") == std::string::npos);
+    CHECK(rogue.warn.find("lead can pick the lock") != std::string::npos);
     // Rule 5 (DungeonRunBotKeysForPlayers = 1): the bot-only branch runs for a party with a player, so giveOn hands items out
     // and nothing warns.
     StartVerdict const rule5 = CheckStart(plan, 0, { Bot("tank", {}), Player("lead", {}) }, true, true);
@@ -232,6 +257,67 @@ static void TestLegFacts()
     CHECK(f.doorNeedCarrier == "tank");
     std::vector<std::uint32_t> const items = LegNeedItems(run);
     CHECK(items == (std::vector<std::uint32_t>{5397}));
+    // Two Door rows on the leg for one key: one holder entry and the current door's carrier.
+    ai::DungeonPlan two = plan;
+    ai::PlanLegNeed second = two.needs.front();
+    second.object = 75297;
+    two.needs.push_back(second);
+    Run runTwo = DungeonRun::Start(&two, 1);
+    Facts f2;
+    FillLegNeedFacts(runTwo, party, f2);
+    CHECK(f2.legNeedHolders.size() == 1 && f2.legNeedHolders[0].second == "tank");
+    CHECK(f2.doorNeedCarrier == "tank");
+    // A dead bot carrying the key is never the carrier; a living one after it is chosen.
+    Facts f3;
+    FillLegNeedFacts(run, { DeadBot("deadkey", {5397}), Bot("tank", {5397}) }, f3);
+    CHECK(f3.doorNeedCarrier == "tank");
+    Facts f4;
+    FillLegNeedFacts(run, { DeadBot("deadkey", {5397}) }, f4);
+    CHECK(f4.doorNeedCarrier.empty());
+}
+
+// A hand door (item 0, pick 0) needs nothing: it is never listed, given, asked for or refused at the start.
+static void TestHandDoorNeedsNothing()
+{
+    ai::DungeonPlan plan;
+    plan.name = "hand_plan";
+    plan.map = 2994;
+    ai::PlanStep move;
+    move.leg = 2;
+    move.kind = ai::PlanStepKind::Move;
+    plan.steps.push_back(move);
+    ai::PlanLegNeed hand;
+    hand.leg = 2;
+    hand.mode = ai::LegNeedMode::Door;
+    hand.object = 652329;
+    plan.needs.push_back(hand);
+    ai::PlanLegNeed key = hand;
+    key.item = 263992;
+    key.pick = 250;
+    key.object = 649547;
+    plan.needs.push_back(key);
+
+    CHECK(PlanNeedItems(plan, 0) == (std::vector<std::uint32_t>{263992}));
+    Run const run = DungeonRun::Start(&plan, 0);
+    CHECK(LegNeedItems(run) == (std::vector<std::uint32_t>{263992}));
+
+    StartVerdict const give = CheckStart(plan, 0, { Bot("tank", {}) }, true);
+    CHECK(!give.refuse && give.give.size() == 1 && give.give[0].item == 263992);
+    StartVerdict const warn = CheckStart(plan, 0, { Bot("tank", {}), Player("lead", {}) }, false);
+    CHECK(!warn.refuse && warn.warn.find("263992") != std::string::npos);
+    CHECK(warn.warn.find("item 0 ") == std::string::npos && warn.warn.find("item 0)") == std::string::npos);
+
+    // Only hand doors: nothing is read from the bags and no carrier comes from them.
+    ai::DungeonPlan only = plan;
+    only.needs.pop_back();
+    CHECK(PlanNeedItems(only, 0).empty());
+    Run const onlyRun = DungeonRun::Start(&only, 0);
+    CHECK(LegNeedItems(onlyRun).empty());
+    CHECK(CheckStart(only, 0, { Bot("tank", {}), Player("lead", {}) }, false).warn.empty());
+    CHECK(CheckStart(only, 0, { Bot("tank", {}) }, true).give.empty());
+    Facts f;
+    FillLegNeedFacts(onlyRun, { Bot("tank", {}) }, f);
+    CHECK(f.legNeedRead && f.legNeedHolders.empty() && f.doorNeedCarrier.empty());
 }
 
 int main()
@@ -242,6 +328,7 @@ int main()
     TestPlayerWarn();
     TestGiveTick();
     TestLegFacts();
+    TestHandDoorNeedsNothing();
     std::printf("test_run_item_need: %d checks OK\n", checks);
     return 0;
 }

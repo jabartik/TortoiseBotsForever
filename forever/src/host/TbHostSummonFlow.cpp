@@ -4,6 +4,8 @@
 #include "host/TbHostSummonFlow.h"
 #include "host/TbH3.h"
 #include "host/TbH4.h"
+#include "host/player/TbPlayerCmd.h"
+#include "host/player/TbPlayerGmContext.h"
 #include "TbBotMgr.h"
 #include "TbBotSession.h"
 
@@ -18,6 +20,7 @@
 #include "runtime/PlayerbotAIStorage.h"
 
 #include "CellImpl.h"
+#include "Chat.h"
 #include "GameObject.h"
 #include "GridNotifiers.h"
 #include "Group.h"
@@ -92,6 +95,28 @@ void Tell(Player* bot, Player* player, std::string const& text)
 
 // ---- a party invite aimed at a bot ----
 
+void TellInviteRefusal(Player* inviter, Player* bot, char const* reason)
+{
+    if (WorldSession* session = inviter->GetSession(); session && !session->IsBot())
+        ChatHandler(session).SendSysMessage("TortoiseBots: " + bot->GetName() +
+            " could not join your party because " + reason + ".");
+}
+
+char const* InviteSecurityReason(DenyReason reason)
+{
+    switch (reason)
+    {
+        case DenyReason::PLAYERBOT_DENY_OPPOSING: return "you and the bot are on opposing factions";
+        case DenyReason::PLAYERBOT_DENY_LOW_LEVEL: return "your level is too low";
+        case DenyReason::PLAYERBOT_DENY_GEARSCORE: return "your gear score is too low";
+        case DenyReason::PLAYERBOT_DENY_BG: return "the bot is queued for a battleground";
+        case DenyReason::PLAYERBOT_DENY_LFG: return "the bot is queued for a dungeon";
+        case DenyReason::PLAYERBOT_DENY_FULL_GROUP: return "the bot's party is full";
+        case DenyReason::PLAYERBOT_DENY_NOT_LEADER: return "the bot is already in another party";
+        default: return "the bot is unavailable";
+    }
+}
+
 // The core's own answer to CMSG_PARTY_INVITE_RESPONSE: accept (Group::AddMember and the party packets) or decline
 // (Player::UninviteFromGroup plus SMSG_GROUP_DECLINE to the leader). The bot's invite is the live state the core set when the
 // inviter's client invited it (HandlePartyInviteOpcode), so nothing is parsed out of the packet: the two fields the handler reads
@@ -144,11 +169,22 @@ void TakeInvite(Player* bot)
         return;
     }
 
+    // Somebody's bot goes only with whom `.bot invite` would let; then the engine's own rules (level, faction, queues).
+    if (!TortoiseBots::player::InviteAllowed(inviter, bot))
+    {
+        TC_LOG_DEBUG("tortoisebots", "bot {} declines the party invite of {} (not its owner)", bot->GetName(), inviter->GetName());
+        TellInviteRefusal(inviter, bot, "you do not control this bot");
+        AnswerInvite(bot, false, invite);
+        return;
+    }
+
     // The engine's own rule for who may command this bot (whisper commands use the same level): an owner, a guild bot's officers, a
     // GameMaster, or another player once the group is open to them.
-    if (!ai->GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_INVITE, true, inviter))
+    DenyReason reason = DenyReason::PLAYERBOT_DENY_NONE;
+    if (ai->GetSecurity()->LevelFor(inviter, &reason) < PlayerbotSecurityLevel::PLAYERBOT_SECURITY_INVITE)
     {
         TC_LOG_DEBUG("tortoisebots", "bot {} declines the party invite of {}", bot->GetName(), inviter->GetName());
+        TellInviteRefusal(inviter, bot, InviteSecurityReason(reason));
         AnswerInvite(bot, false, invite);
         return;
     }
@@ -164,7 +200,10 @@ void TakeInvite(Player* bot)
 
     // The core adds the member in the handler; a refusal (a full group, a race with a disband) leaves no membership.
     if (!bot->GetGroup() || !bot->GetGroup()->IsMember(inviter->GetGUID()))
+    {
+        TellInviteRefusal(inviter, bot, "the game could not add the bot to the group");
         return;
+    }
 
     // The inviter is the bot's master from here on, as `.tb group`/`.bot invite` make one. A free bot's host bind already takes
     // the engine through the full adoption (BotMgr::BindMaster); any other bot keeps its old engine master through a host re-bind,
@@ -186,7 +225,7 @@ void TakeInvite(Player* bot)
 
 void TakeSummonRequest(Player* bot, ObjectGuid summoner)
 {
-    // The client handler's own gate (WorldSession::HandleSummonResponseOpcode, MovementHandler.cpp:786): a dead or fighting player
+    // The client handler's own gate (WorldSession::HandleSummonResponseOpcode, MovementHandler.cpp:846): a dead or fighting player
     // does not answer. A bot that cannot come declines at once instead of leaving the caster's portal waiting for the timeout.
     if (!bot->HasSummonPending())
         return;
@@ -289,7 +328,7 @@ void SummonRoute(Player* player, Player* bot)
         return;
     }
 
-    bool const gameMaster = player->GetSession() && player->GetSession()->GetSecurity() > SEC_PLAYER;
+    bool const gameMaster = TortoiseBots::player::CallerIsGameMaster(player);
     if (gameMaster || sPlayerbotAIConfig.nonGmFreeSummon)
     {
         if (BringBotTo(bot, player))
@@ -374,8 +413,7 @@ void ApplyClick(Click const& click)
     GameObject* go = map->GetGameObject(click.go);
     if (!go || !go->GetGOInfo())
         return;
-    GameobjectTypes const type = go->GetGoType();
-    if (type != GAMEOBJECT_TYPE_RITUAL && type != GAMEOBJECT_TYPE_MEETINGSTONE)
+    if (go->GetGoType() != GAMEOBJECT_TYPE_MEETINGSTONE)
         return;
 
     // The donor's addressee rule: the selected character, or (nothing selected) the bots of the player's own party.

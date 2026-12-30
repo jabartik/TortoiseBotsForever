@@ -324,6 +324,7 @@ ai/playerbot/strategy/actions/TravelAction.cpp
 ai/playerbot/strategy/values/MaintenanceValues.cpp
 runtime/BotNameService.cpp
 ai/playerbot/strategy/actions/ResetAiAction.cpp
+ai/playerbot/strategy/hunter/HunterCloseIn.cpp
 
 # Guard and collision files the W1 list no longer carries (the slice still builds them).
 ai/playerbot/strategy/generic/GuardStrategy.cpp
@@ -397,9 +398,11 @@ ai/playerbot/strategy/actions/UnstuckAction.cpp
 # (free-bot rpg, package A): the rpg brain - pick an NPC/object, walk to it, and run the rpg verbs (accept,
 # turn in, sell, buy, repair, train through the host town seam). The Turtle-only parts (trainer tables, taxi packet
 # fields, duel/social members, gossip menu probes) go through the new TbCompat_Life pair; unported services answer
-# "not there" through forever/src/slice/SliceLinkStubs.cpp (fishing order, downtime window, petitions) and the host
-# camp stub (no camp spots).
+# "not there" through forever/src/slice/SliceLinkStubs.cpp (fishing order, downtime window, petitions). The camp rows
+# are real (CampMgr.cpp, RpgCampAction.cpp): WoW Forever campfires lit from a consumed item, and the core's rest.
 ai/playerbot/strategy/actions/RpgAction.cpp
+ai/playerbot/strategy/actions/RpgCampAction.cpp
+ai/playerbot/CampMgr.cpp
 ai/playerbot/strategy/actions/RpgSubActions.cpp
 ai/playerbot/strategy/actions/ChooseRpgTargetAction.cpp
 ai/playerbot/strategy/actions/MoveToRpgTargetAction.cpp
@@ -574,3 +577,4 @@ ai/playerbot/strategy/actions/TradeAction.cpp
 ai/playerbot/strategy/actions/PoolMoneyTopUpAction.cpp
 # Dungeon area triggers: a bot fires the script it walks into. Appended so the W1 prefix stays verbatim.
 ai/playerbot/BotAreaTriggers.cpp
+ai/playerbot/strategy/hunter/HunterCloseIn.cpp

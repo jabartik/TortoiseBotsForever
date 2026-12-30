@@ -14,6 +14,17 @@ namespace ai
         virtual void InitNonCombatTriggers(std::list<TriggerNode*>& triggers) override;
         virtual void InitReactionTriggers(std::list<TriggerNode *>& triggers) override;
         virtual void InitDeadTriggers(std::list<TriggerNode *>& triggers) override;
+        virtual void InitCombatMultipliers(std::list<Multiplier*>& multipliers) override;
+    };
+
+    // Grouped dungeon healers keep mana for big pulls. Wand casters also yield
+    // mana-costing damage spells below the wand threshold or to finish a solo enemy.
+    class WandManaMultiplier : public Multiplier
+    {
+    public:
+        WandManaMultiplier(PlayerbotAI* ai) : Multiplier(ai, "wand mana") {}
+
+        virtual float GetValue(Action* action) override;
     };
 
     class ClassPvpStrategy

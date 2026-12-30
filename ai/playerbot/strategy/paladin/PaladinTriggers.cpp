@@ -6,46 +6,18 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/DungeonPlanMgr.h"
+#include "playerbot/policy/combat/InterruptTargetPolicy.h"
+#include "playerbot/strategy/actions/GenericSpellActions.h"
+#include "playerbot/strategy/values/AttackersValue.h"
+#include "playerbot/strategy/values/CcMarkHoldPolicy.h"
+#include "playerbot/strategy/values/InterruptTargetValue.h"
+#include "playerbot/strategy/values/TargetValue.h"
 #include "runtime/policy/class/JudgementUpkeepPolicy.h"
 #include "runtime/policy/class/ProtStrikePolicy.h"
 #include "runtime/policy/class/HolyMeleeWeavePolicy.h"
+#include "runtime/policy/class/PaladinStunPolicy.h"
 
 using namespace ai;
-
-// Tortoise Holy Paladin: Daybreak target finder predicate.
-// Match a party member who has the Daybreak buff (spell 51322 specifically;
-// other "Daybreak" entries 50931 / 51323 are different mechanics — talent
-// passive and old vanilla effect respectively) AND HP < 95% (so the heal
-// has somewhere to land).
-class PlayerWithDaybreakPredicate : public FindPlayerPredicate, public PlayerbotAIAware
-{
-public:
-    PlayerWithDaybreakPredicate(PlayerbotAI* ai)
-        : PlayerbotAIAware(ai), FindPlayerPredicate() {}
-
-    virtual bool Check(Unit* unit) override
-    {
-        if (!unit || !sServerFacade.IsAlive(unit))
-            return false;
-        // 51322 is the Daybreak buff applied on crit-heals (boost healing
-        // taken + max HP). Distinct from 50931 (old) and 51323 (talent).
-        if (!ai->HasAura(51322, unit))
-            return false;
-        // Only return targets that actually need healing — top off allies
-        // already at full HP would waste the buff window.
-        uint32 hp = unit->GetHealth();
-        uint32 maxHp = unit->GetMaxHealth();
-        if (maxHp == 0)
-            return false;
-        return (hp * 100 / maxHp) < 95;
-    }
-};
-
-Unit* PartyMemberWithDaybreakValue::Calculate()
-{
-    PlayerWithDaybreakPredicate predicate(ai);
-    return FindPartyMember(predicate);
-}
 
 bool SealTrigger::IsActive()
 {
@@ -75,7 +47,7 @@ bool ProtPaladinSealTrigger::IsActive()
     Unit* const target = AI_VALUE(Unit*, "current target");
     Creature* const creature = target && target->IsCreature() ? static_cast<Creature*>(target) : nullptr;
     bool const targetIsBoss = creature &&
-        (creature->isWorldBoss() || ai::GetDungeonPlans().IsBossEntry(creature->GetMapId(), creature->GetEntry()));
+        (creature->isWorldBoss() || ai::DungeonPlanSnapshot()->IsBossEntry(creature->GetMapId(), creature->GetEntry()));
     bool const inFiveMan = bot->IsInWorld() && bot->GetMap() && bot->GetMap()->IsDungeon() && !bot->GetMap()->IsRaid();
     bool const lowMana = AI_VALUE2(uint8, "mana", "self target") < sPlayerbotAIConfig.mediumMana;
     bool const knowsWisdom = ai->HasSpell("seal of wisdom");
@@ -157,6 +129,7 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
     JudgementPaladin paladins[kMaxJudgementPaladins];
     std::size_t paladinCount = 0;
     bool tankTarget = false;
+    uint8 lowestCasterMana = 100;
     for (Player* member : LiveGroupMembers(group))
     {
         if (!member || !sServerFacade.IsAlive(member))
@@ -174,12 +147,18 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
                 tankTarget = member->GetTarget() == target->GetGUID();
         }
 
+        bool const inReach = member == bot || (member->GetMapId() == bot->GetMapId() && bot->GetDistance(member) <= 100.0f);
+        if (member != bot && inReach && member->GetMaxPower(POWER_MANA) > 0)
+            lowestCasterMana = LowestCasterManaPct(lowestCasterMana,
+                static_cast<uint8>(uint64(member->GetPower(POWER_MANA)) * 100 / member->GetMaxPower(POWER_MANA)),
+                PlayerbotAI::IsHeal(member) || (member->GetClass() != CLASS_HUNTER && ai->IsRanged(member)));
+
         if (member->GetClass() != CLASS_PALADIN || paladinCount >= kMaxJudgementPaladins)
             continue;
         PlayerbotAI* paladinAi = member == bot ? ai : PlayerbotAIStorage::Instance().GetAI(member);
         if (!paladinAi)
             continue; // a player paladin: not ours to assign
-        if (member != bot && (member->GetMapId() != bot->GetMapId() || bot->GetDistance(member) > 100.0f))
+        if (!inReach)
             continue;
         JudgementPaladin& entry = paladins[paladinCount++];
         entry.id = GuidKeyCompat(member->GetGUID());
@@ -192,8 +171,14 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
     if (!IsJudgementUpkeepTarget(true, eliteOrBoss, tankTarget && inInstance, (uint8)target->GetHealthPct()))
         return state;
 
+    // Remembered per bot, so the two mana lines do not swap the Seal to and fro.
+    Value<bool>* const wanted = context->GetValue<bool>("manual bool", "wisdom wanted");
+    wanted->Set(WisdomWanted(wanted->Get(), lowestCasterMana));
+
     bool const tankMayOwnWisdom = sPlayerbotAIConfig.protPaladinDungeonWisdom && inFiveMan;
-    state.kind = JudgementKindFor(GuidKeyCompat(bot->GetGUID()), paladins, paladinCount, tankMayOwnWisdom);
+    state.kind = JudgementWorthKeeping(
+        JudgementKindFor(GuidKeyCompat(bot->GetGUID()), paladins, paladinCount, tankMayOwnWisdom),
+        healer, ai->IsTank(bot), wanted->Get());
     if (state.kind == JudgementKind::None)
         return state;
 
@@ -218,17 +203,32 @@ bool JudgementUpkeepTrigger::IsActive()
     if (step == Step::Judge)
         return ShouldCastUpkeepJudgement(state.kind, state.wantedSealUp, state.needsRefresh);
 
-    // A Seal step fires only for the owner of its own debuff. A tank does not
-    // refill an empty slot with Wisdom (it would lose Righteousness threat on
-    // a boss long before the judgement is due); it swaps only for a refresh.
-    bool const refillEmptySlot = !ai->IsTank(bot);
+    // A Seal step fires only for the owner of its own debuff. A tank and a
+    // damage paladin do not refill an empty slot with it (their own Seal goes
+    // there); they swap only for a refresh.
+    bool const refillEmptySlot = JudgementRefillsEmptySlot(ai->IsHeal(bot), ai->IsTank(bot));
     JudgementKind const mine = step == Step::SealWisdom ? JudgementKind::Wisdom : JudgementKind::Light;
     return state.kind == mine &&
         ShouldCastUpkeepSeal(state.kind, state.anySealUp, state.wantedSealUp, state.needsRefresh, state.judgementReady, refillEmptySlot);
 }
 
+bool DamageSealBackTrigger::IsActive()
+{
+    using namespace TortoiseBots;
+    JudgementKind const up = ai->HasAura("seal of wisdom", bot) ? JudgementKind::Wisdom
+        : ai->HasAura("seal of light", bot) ? JudgementKind::Light : JudgementKind::None;
+    if (up == JudgementKind::None || PlayerSealHeld(ai, bot) || !AI_VALUE2(bool, "combat", "self target"))
+        return false;
+
+    JudgementUpkeepState const state = ReadJudgementUpkeep(ai, bot, up == JudgementKind::Wisdom, up == JudgementKind::Light);
+    return ShouldRestoreDamageSeal(ai->IsHeal(bot), ai->IsTank(bot), up, AI_VALUE2(uint8, "mana", "self target"),
+        static_cast<uint8>(sPlayerbotAIConfig.mediumMana), state.kind, state.needsRefresh);
+}
+
 bool BlessingTrigger::IsActive()
 {
+    if (ai::BuffTriggerMountGated(bot, ai))
+        return false;
     Unit* target = GetTarget();
     if (target)
     {
@@ -277,6 +277,8 @@ bool BlessingTrigger::IsActive()
 
 bool GreaterBlessingTrigger::IsActive()
 {
+    if (ai::BuffTriggerMountGated(bot, ai))
+        return false;
     Unit* target = GetTarget();
     if (target)
     {
@@ -408,50 +410,21 @@ Unit* FindBlessingCandidate(PlayerbotAI* ai, Player* bot, bool greaterOnly)
         }
     }
 
-    // Pets after every player, single blessings only (same as the action).
-    if (greaterOnly)
-        return nullptr;
-    auto CouldBlessPet = [&](Pet* pet)
-    {
-        for (char const* blessing : kBlessings)
-        {
-            std::string const base(blessing);
-            if (ai->HasMyAura(base, pet) || ai->HasMyAura("greater " + base, pet))
-                return false;
-        }
-        for (char const* blessing : { "blessing of might", "blessing of kings" })
-        {
-            std::string const base(blessing);
-            if (ai->GetAiObjectContext()->GetValue<uint32>("spell id", base)->Get() &&
-                !ai->HasAura(base, pet) && !ai->HasAura("greater " + base, pet))
-                return true;
-        }
-        return false;
-    };
-    for (std::list<Player*>* bucket : { &healers, &tanks, &others })
-    {
-        for (Player* member : *bucket)
-        {
-            Pet* pet = member->GetPet();
-            if (!pet || !pet->IsInWorld() || !pet->IsAlive())
-                continue;
-            if (sServerFacade.GetDistance2d(pet, bot) > 30.0f)
-                continue;
-            if (CouldBlessPet(pet) && sServerFacade.IsWithinLOSInMap(bot, pet))
-                return pet;
-        }
-    }
-
+    // No pets, as in the action (CastBlessingOnPartyAction::GetTarget).
     return nullptr;
 }
 
 bool BlessingOnPartyTrigger::IsActive()
 {
+    if (ai::BuffTriggerMountGated(bot, ai))
+        return false;
     return FindBlessingCandidate(ai, bot, false) != nullptr;
 }
 
 bool GreaterBlessingOnPartyTrigger::IsActive()
 {
+    if (ai::BuffTriggerMountGated(bot, ai))
+        return false;
     if (!bot->GetMap()->IsDungeon() && !bot->GetMap()->IsBattleground())
         return false;
 
@@ -523,8 +496,44 @@ bool ChoiceAuraTrigger::IsActive()
     return target && !ai->HasMyAura(ordered, bot);
 }
 
+namespace
+{
+// A protection paladin with a mana user among the enemies keeps the stun for a
+// cast: its 60 s cooldown is otherwise gone before the first one.
+bool StunKeptForCast(PlayerbotAI* ai)
+{
+    if (!ai->HasStrategy("protection", BotState::BOT_STATE_COMBAT))
+        return false;
+    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
+    {
+        Unit* unit = ai->GetUnit(guid);
+        if (unit && unit->IsAlive() && unit->IsCreature() && unit->GetPowerType() == POWER_MANA &&
+            unit->GetMaxPower(POWER_MANA) > 0)
+            return true;
+    }
+    return false;
+}
+}
+
+Unit* PaladinStunTargetValue::Calculate()
+{
+    return CastStunPick(ai, "hammer of justice");
+}
+
+bool HammerOfJusticeSnareTrigger::IsActive()
+{
+    return !StunKeptForCast(ai) && SnareTargetTrigger::IsActive();
+}
+
 bool HammerOfJusticeOnEnemyTrigger::IsActive()
 {
+    // Kept for a cast, which the "hammer of justice interrupt" row answers. The
+    // emergency stun at low health is not held back.
+    if (StunKeptForCast(ai))
+        return TortoiseBots::PaladinEmergencyStun(
+            AI_VALUE2(uint8, "health", "self target"), AI_VALUE2(uint8, "mana", "self target"),
+            sPlayerbotAIConfig.lowHealth);
+
     Unit* target = GetTarget();
     if (!target)
         return false;
@@ -647,6 +656,8 @@ bool SwiftJudgementTrigger::IsActive()
     if (!SpellCanBeCastedTrigger::IsActive())
         return false;
 
+    // This is the damage row. Seal of Fury is left out on purpose: its judgement is the taunt, so with that Seal Swift
+    // Judgement waits for a lost enemy ("fury swift judgement" on the "lose aggro" and "party member attacked" rows).
     if (!ai->HasAnyAuraOf(bot, "seal of justice", "seal of command", "seal of righteousness", "seal of light", "seal of wisdom", NULL))
         return false;
 

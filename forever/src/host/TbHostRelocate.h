@@ -17,6 +17,11 @@ namespace relocate
 // World thread only. True when the bot was moved (and its death count, town-death count and, for a town loop, its
 // travel target were cleared).
 bool PostRevive(Player* bot);
+
+// Caches each race and class start's zone and area once at startup, so the isolated-start rescue filter can judge a
+// racial start without loading its world grid on the world thread.
+void LoadStartZones();
+
 #else
 inline bool PostRevive(Player* /*bot*/)
 {

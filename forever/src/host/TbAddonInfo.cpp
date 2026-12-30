@@ -11,12 +11,15 @@
 #include "host/TbCc.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/TbHostAltBots.h"
+#include "host/TbHostCamp.h"
 #include "host/hire/TbHireProvision.h"
 #include "host/run/TbRun.h"
 #include "runtime/DungeonRunPolicy.h"
 
+#include "Chat.h"
 #include "Config.h"
 #include "Group.h"
+#include "Log.h"
 #include "Player.h"
 #include <algorithm>
 #include <iterator>
@@ -53,8 +56,9 @@ Feature const kFeatures[] = {
     { "quest-group-offer", "TortoiseBots.World.QuestGroupOffer", true, 0, "Quest group offers" },
     { "texts-localize", "TortoiseBots.Texts.Localize", true, 0, "Bot whispers in your language" },
     { "bot-texts", "TortoiseBots.BotTexts.Enable", true, 0, "Bot reply lines" },
+    { "party-chat", "TortoiseBots.PartyChat.Enable", true, 0, "Party chat lines" },
     { "max-bots", "TortoiseBots.Player.MaxBots", false, 4, "Bots per player" },
-    { "ritual-fill", "TortoiseBots.RitualFill.Enable", true, 0, "Bots fill multi-user objects" },
+    { "ritual-fill", "TortoiseBots.RitualFill.Enable", true, 1, "Bots fill multi-user objects" },
     { "ritual-fill-range", "TortoiseBots.RitualFill.Range", false, 30, "Fill range (yd)" },
     { "ritual-fill-hold", "TortoiseBots.RitualFill.HoldSeconds", false, 120, "Fill hold (s)" },
     { "object-use", "TortoiseBots.ObjectUse.Commands", true, 0, "use/ritual/soulstone" },
@@ -80,6 +84,8 @@ Feature const kFeatures[] = {
     { "world-pickpocket", "TortoiseBots.World.Pickpocket", true, 1, "Rogue pickpocket" },
     { "world-lockboxes", "TortoiseBots.World.Lockboxes", true, 1, "Rogue lockbox opening" },
     { "world-lockbox-mail", "TortoiseBots.World.LockboxMail", true, 1, "Lockbox by guild mail" },
+    { "dungeon-teleport", "TortoiseBots.Player.DungeonTeleport", true, 0, "Dungeon teleport" },
+    { "boss-plans", "TortoiseBots.Player.BossPlans", true, 0, "Boss plans" },
     { "rest-health", "TortoiseBots.Slice.RestHealthPct", false, 90, "Rest at health %" },
     { "rest-mana", "TortoiseBots.Slice.RestManaPct", false, 80, "Rest at mana %" },
 };
@@ -119,6 +125,7 @@ void HandleFeatures(Player* requester, std::string_view args)
         // Same file: the two alt-bot switches.
         for (std::string const& line : tbhost::altbots::FeatureLines())
             addon::Send(requester, line);
+        addon::Send(requester, tbhost::camp::FeatureLine());
 #endif
         return;
     }
@@ -185,8 +192,7 @@ void HandleRunStatus(Player* requester)
         return;
     }
     addon::Send(requester, TortoiseBots::DungeonRun::StatusLine(rec->run));
-    // TBF keeps no raid bind and no roles: the count comes from the run's
-    // party (the bound members plus the lead), every role field reads "-".
+    // The released addon drops the bot count when the tank field is empty.
     addon::Send(requester, RaidLayoutLine(std::to_string(rec->bound.size() + 1), "-", "-", "-", "-"));
     TortoiseBots::DungeonRun::StatusFields const fields = TortoiseBots::DungeonRun::StatusParts(rec->run);
     addon::Ack(requester, "run status", "party", std::uint32_t(fields.step), fields.plan);
@@ -245,8 +251,19 @@ void HandleRunList(Player* requester)
         }
     }
 #endif
-    addon::Send(requester, RunListLine(plans));
-    addon::Ack(requester, "run list", "plans", std::uint32_t(plans.size()), "");
+    RunListReply const reply = BuildRunList(plans);
+    static bool omissionLogged = false;
+    if (reply.count < plans.size() && !omissionLogged)
+    {
+        omissionLogged = true;
+        TC_LOG_WARN("tortoisebots", "Dungeon plan list sent {} of {} plans within {} bytes",
+            reply.count, plans.size(), kRunListMaxBytes);
+    }
+    if (reply.useSystemChat)
+        ChatHandler(requester->GetSession()).SendSysMessage(reply.text);
+    else
+        addon::Send(requester, reply.text);
+    addon::Ack(requester, "run list", "plans", std::uint32_t(reply.count), "");
 }
 
 // The mutations are the player commander's run surface, so the addon and chat answer one way: the handler's human lines and its

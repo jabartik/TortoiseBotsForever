@@ -3,6 +3,9 @@
 // implementations are not compiled and both calls are compiled out at the call sites.
 #pragma once
 
+#include <cstdint>
+#include <string>
+
 class ObjectGuid;
 
 namespace TortoiseBots
@@ -19,5 +22,17 @@ void SetEnabled(bool enabled);
 void Shutdown();
 // A level or talent change: the bot's cached role/spec words are recomputed on the next snapshot (host/TbLuaBots.cpp).
 void Invalidate(ObjectGuid const& bot);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
+void AdvanceWorldTick(std::uint32_t diff);
+// Whether the enabled provider has registered with a hook-capable engine that has asked for events recently.
+bool RunHooksAvailable();
+// Takes any delivery or script error for the active `lua` row so the run ends the row with a clear note.
+bool TakeRunHookError(ObjectGuid const& leader, std::string const& plan, std::uint32_t step, std::uint8_t leg,
+    std::string const& hook, std::string& errorOut);
+#else
+inline bool RunHooksAvailable() { return false; }
+inline bool TakeRunHookError(ObjectGuid const&, std::string const&, std::uint32_t, std::uint8_t, std::string const&,
+    std::string&) { return false; }
+#endif
 }  // namespace luabots
 }  // namespace TortoiseBots

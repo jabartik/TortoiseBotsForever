@@ -16,8 +16,12 @@ Run:
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import run_give_world  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SEAM_H = (ROOT / "runtime/ReplacedGear.h").read_text()
@@ -50,7 +54,7 @@ def check_seam(hdr, src):
         "BotMgr::Instance().IsPoolBot(botGuid)",
         "HasLiveRealPlayerMaster(botGuid)",
         "HireLifecycle::Instance().IsHired(botGuid)",
-        "ClaimLifecycle::Instance().IsClaimed(",
+        "ClaimLifecycle::Instance().MayBeClaimed(",
         "GroupHasRealPlayer(bot)",
         "bot->CanStoreItem(NULL_BAG, NULL_SLOT, dest, item, false)",
         "MailDraft(\"Replaced equipment\"",
@@ -101,6 +105,19 @@ class ReplacedGearWiring(unittest.TestCase):
 
     def test_every_gear_path_uses_the_seam(self):
         check_gear_paths(TIERS, GEARGEN, AUTOGEAR, PROVISION, POOL_SPAWN)
+
+    def test_replaced_temporary_items_cannot_be_mailed(self):
+        fallback = body(SEAM_CPP, "return ReplacedGearOutcome::Stored;", "MailToOwner(bot, item);")
+        self.assertIn("if (RunGivenItems::Has(guid))", fallback)
+        self.assertIn("RunGivenItems::Remove(guid);", fallback)
+        self.assertIn("bot->DestroyItem(bag, slot, true);", fallback)
+
+    @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
+    def test_replaced_weapons_with_and_without_bag_space(self):
+        pieces = {"store_or_mail.inc": body(SEAM_CPP, "ReplacedGearOutcome StoreOrMail(", "\n\n} // namespace")}
+        code, output = run_give_world.run_scenarios(
+            "replaced_weapon_scenarios.cpp", ["TbRunGiveItems.cpp"], generated=pieces)
+        self.assertEqual(code, 0, output)
 
     @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
     def test_pure_policy_compiles_and_passes(self):

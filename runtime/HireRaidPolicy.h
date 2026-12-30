@@ -11,7 +11,7 @@
 // Grammar (tokens are lower case, in any order):
 //   <N>t | <N>h | <N>d                role counts (also tank/healer/dps words,
 //                                     "3 tanks", "12 heal", "24 dps")
-//   <N> <class>[:<role>]              explicit class, e.g. "3 warrior:tank"
+//   <N> <class>[:<role>[:<spec>[:<race>[:<gender>]]]]  explicit class and optional choices
 //   t<N> | tier<N> | mc | naxx ...    gear tier (ParseHireTierWord), last wins
 //   level=<n> | level <n> | lvl=<n>   hire level (ParseHireLevelWord), as `.bot hire`
 //   <preset>                          first token only, expands to a config
@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -343,6 +344,7 @@ struct HireRaidEntry
     uint32_t count = 0;
     uint8_t classId = 0;
     uint8_t role = 0;
+    std::vector<std::string> choices;
 };
 
 struct HireRaidRequest
@@ -356,6 +358,9 @@ struct HireRaidSlot
 {
     uint8_t classId = 0;
     uint8_t role = 0;
+    int specIndex = -1;
+    uint8_t race = 0;
+    std::optional<uint8_t> gender;
 };
 
 // Class/role truths that need the core (ClassCanRole, DefaultRoleForClass),
@@ -364,6 +369,7 @@ struct HireRaidClassRules
 {
     bool (*canRole)(uint8_t classId, uint8_t role) = nullptr;
     uint8_t (*defaultRole)(uint8_t classId) = nullptr;
+    bool (*applyChoices)(HireRaidEntry const& entry, HireRaidSlot& slot, std::string& error) = nullptr;
 };
 
 struct HireRaidSpread
@@ -564,22 +570,27 @@ inline bool ParseHireRaidSpec(std::vector<std::string> const& tokens, HireRaidRe
                 entry.role = roleOnly;
             else
             {
-                size_t colon = next.find(':');
-                std::string classWord = colon == std::string::npos ? next : next.substr(0, colon);
-                entry.classId = HireRaidClassFromWord(classWord);
+                auto const fields = HireRaidSplit(next, ':');
+                entry.classId = HireRaidClassFromWord(fields.front());
                 if (!entry.classId)
                 {
-                    error = "'" + classWord + "' is not a class I can hire.";
+                    error = "'" + fields.front() + "' is not a class I can hire.";
                     return false;
                 }
-                if (colon != std::string::npos)
+                if (fields.size() > 5)
                 {
-                    entry.role = HireRaidRoleFromWord(next.substr(colon + 1));
-                    if (!entry.role)
+                    error = "Use class:role:spec:race:gender for a raid entry.";
+                    return false;
+                }
+                if (fields.size() > 1)
+                {
+                    entry.role = HireRaidRoleFromWord(fields[1]);
+                    if (!entry.role && !fields[1].empty())
                     {
-                        error = "'" + next.substr(colon + 1) + "' is not a role. Use tank, healer or dps.";
+                        error = "'" + fields[1] + "' is not a role. Use tank, healer or dps.";
                         return false;
                     }
+                    entry.choices.assign(fields.begin() + 2, fields.end());
                 }
             }
             out.entries.push_back(entry);
@@ -765,7 +776,8 @@ inline bool BuildHireRaidRoster(HireRaidRequest const& request, HireRaidSpread c
     for (HireRaidEntry const& entry : request.entries)
     {
         uint8_t classId = entry.classId;
-        uint8_t role = entry.role;
+        HireRaidSlot slot;
+        slot.role = entry.role;
         if (classId)
         {
             if (!(availableClassMask & (1u << classId)))
@@ -773,22 +785,23 @@ inline bool BuildHireRaidRoster(HireRaidRequest const& request, HireRaidSpread c
                 error = std::string("Your faction cannot field a ") + HireRaidClassName(classId) + ".";
                 return false;
             }
-            if (!role)
-                role = rules.defaultRole(classId);
-            if (!rules.canRole(classId, role))
+            slot.classId = classId;
+            if (!entry.choices.empty() && (!rules.applyChoices || !rules.applyChoices(entry, slot, error)))
+                return false;
+            if (!slot.role)
+                slot.role = rules.defaultRole(classId);
+            if (!rules.canRole(classId, slot.role))
             {
-                error = std::string("A ") + HireRaidClassName(classId) + " cannot be a " + HireRaidRoleName(role) + ".";
+                error = std::string("A ") + HireRaidClassName(classId) + " cannot be a " +
+                    HireRaidRoleName(slot.role) + ".";
                 return false;
             }
         }
+        uint8_t const role = slot.role;
         int ri = role == kHireRoleTank ? 0 : role == kHireRoleHealer ? 1 : 2;
         for (uint32_t n = 0; n < entry.count; ++n)
         {
-            HireRaidSlot slot;
-            slot.role = role;
-            if (classId)
-                slot.classId = classId;
-            else
+            if (!classId)
             {
                 if (usable[ri].empty())
                 {

@@ -86,7 +86,8 @@ class RaidFollowFormationWiringTest(unittest.TestCase):
 
     def test_far_follower_walks_the_trail(self):
         self.assertIn("bool FollowAction::WalkLeadTrail(", FOLLOW)
-        self.assertIn("WalkLeadTrail(followTarget, moved)", body(FOLLOW, "bool FollowAction::Execute(Event& event)", "\n}\n"))
+        self.assertIn("WalkLeadTrail(followTarget, moved)",
+                      body(FOLLOW, "bool FollowAction::ExecuteFollow(Unit* followTarget)", "\n}\n"))
         walk = body(FOLLOW, "bool FollowAction::WalkLeadTrail(", "\n}\n")
         self.assertIn("ai->GetLeadTrail()", walk)
         self.assertIn("ai::FollowTrailWaypoint(", walk)

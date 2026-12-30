@@ -13,7 +13,8 @@ relates_to:
 
 These settings configure health and mana trigger percentages, engagement ranges, casting delays, when a pool melee bot breaks off a fight, tank pull mechanics, and the open-world PvP behaviour of the bot pool. Settings go in `aiplayerbot.conf`; see [How configuration works](../configuration.md).
 
-The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A change to any setting on this page needs a server restart.
+The bot engine reads `aiplayerbot.conf` at server startup. A change to a setting on this page needs a server restart,
+unless its entry says `.reload config` is enough.
 
 > **Which bots these settings apply to.** They shape the bot engine. Every bot the pool logs in, and every character a player adds with `.bot add`, runs the engine. A bot a GameMaster logs in with `.tb login <character> <master>` runs it only with `TortoiseBots.Slice.EngineByDefault = 1` in `tortoisebots.conf`, or after `.tb engine <character> on`.
 
@@ -25,21 +26,30 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A chan
 | [`AiPlayerbot.CriticalHealth`](#aiplayerbotcriticalhealth) | `20` | Health percentage treated as an emergency, triggering survival abilities. |
 | [`AiPlayerbot.LowHealth`](#aiplayerbotlowhealth) | `50` | Health percentage that triggers the healer's heavy heals. |
 | [`AiPlayerbot.MediumHealth`](#aiplayerbotmediumhealth) | `70` | Health percentage that triggers upkeep heals. |
-| [`AiPlayerbot.LowMana`](#aiplayerbotlowmana) | `15` | Mana percentage where casters recover mana instead of spending it. |
+| [`AiPlayerbot.LowMana`](#aiplayerbotlowmana) | `15` | Mana percentage where casters recover mana instead of spending it; wand casters also switch to the wand below it. |
+| [`AiPlayerbot.HealerWandManaPct`](#aiplayerbothealerwandmanapct) | `15` | Healer reserve below which a healer carries the wand instead of spending mana on damage. |
 | [`AiPlayerbot.MediumMana`](#aiplayerbotmediummana) | `40` | Mana percentage where bots get careful with expensive abilities. |
 | [`AiPlayerbot.PoolMeleeHoldGround`](#aiplayerbotpoolmeleeholdground) | `0` | Pool warriors and rogues break off a losing fight; `1` makes them hold. |
 | [`AiPlayerbot.FollowDistance`](#aiplayerbotfollowdistance) | `1.5` | Following distance in yards, on foot, in the open world. |
 | [`AiPlayerbot.RaidFollowDistance`](#aiplayerbotraidfollowdistance) | `4.0` | Following distance in yards inside dungeons and raids. |
 | [`AiPlayerbot.SightDistance`](#aiplayerbotsightdistance) | `60.0` | How far a bot looks for enemies, and the leash of a `guard` bot. |
-| [`AiPlayerbot.SpellDistance`](#aiplayerbotspelldistance) | `26.0` | Maximum range in yards for starting a ranged spell attack. |
+| [`AiPlayerbot.SpellDistance`](#aiplayerbotspelldistance) | `26.0` | Default range in yards for ranged spell attacks. |
+| [`AiPlayerbot.HealerSightWalk`](#aiplayerbothealersightwalk) | `1` | On a dungeon run, a healer out of sight of a hurt friend walks until he sees him. |
+| [`AiPlayerbot.RangedChaseOwnSide`](#aiplayerbotrangedchaseownside) | `0` | A ranged bot or healer in range and sight stays put when its target turns. |
+| [`AiPlayerbot.ChaseKeepsSide`](#aiplayerbotchasekeepsside) | `0` | A ranged chase starts toward the bot's current side. |
 | [`AiPlayerbot.ReactDistance`](#aiplayerbotreactdistance) | `150.0` | Distance in yards within which a bot answers the leader and combat calls. |
 | [`AiPlayerbot.LootDistance`](#aiplayerbotlootdistance) | `25.0` | How far from the master a corpse may be before bots skip it. |
 | [`AiPlayerbot.AoeRadius`](#aiplayerbotaoeradius) | `5.0` | Default yard radius for area damage and cluster checks. |
 | [`AiPlayerbot.ShareTargets`](#aiplayerbotsharetargets) | `1` | Lets nearby friendly bots share their list of attackers. |
 | [`AiPlayerbot.GlobalCooldown`](#aiplayerbotglobalcooldown) | `1500` | Milliseconds between rapid spell casts. |
 | [`AiPlayerbot.InterruptIgnoresThreat`](#aiplayerbotinterruptignoresthreat) | `0` | Lets pure interrupts ignore the threat back-off. |
+| [`AiPlayerbot.InterruptKeepForListed`](#aiplayerbotinterruptkeepforlisted) | `0` | Keeps one kick back for a dangerous cast that is listed. |
+| [`AiPlayerbot.AoeIgnoresLooseTrash`](#aiplayerbotaoeignoresloosetrash) | `0` | Lets area spells go ahead despite loose non-elite trash when enabled. |
+| [`AiPlayerbot.DungeonRunLooseTrash`](#aiplayerbotdungeonrunloosetrash) | `0` | Damage dealers in bot-only dungeon runs can attack loose normal enemies without the usual threat limit. |
 | [`AiPlayerbot.InterruptAllowStun`](#aiplayerbotinterruptallowstun) | `0` | Counts a stun as an interrupt. |
 | [`AiPlayerbot.SpellFacingPrecheck`](#aiplayerbotspellfacingprecheck) | `0` | Refuses impossible-facing casts (Gouge, Backstab) before asking the core. |
+| [`AiPlayerbot.TankTakesRaidElitesFromPet`](#aiplayerbottanktakesraidelitesfrompet) | `1` | Tanks take elite enemies off pets in raid instances. |
+| [`AiPlayerbot.TankTakesFromPetBelowPct`](#aiplayerbottanktakesfrompetbelowpct) | `35` | Pet health percentage below which a tank takes a mob back from the party's pet. |
 | [`AiPlayerbot.RangedPull`](#aiplayerbotrangedpull) | `1` | Lets a tank open a commanded pull from range. |
 | [`AiPlayerbot.RangedPullMeleeApproach`](#aiplayerbotrangedpullmeleeapproach) | `20.0` | Distance in yards beyond which a commanded pull opens from range. |
 | [`AiPlayerbot.PullDpsJoinDelay`](#aiplayerbotpulldpsjoindelay) | `10` | Seconds party DPS wait after an ordinary commanded pull lands. |
@@ -108,7 +118,18 @@ Mana percentage where casters stop spending and recover instead.
 <details>
 <summary>How it works in detail</summary>
 
-Below this line the "low mana" trigger fires: mages use *Evocation* and warlocks use *Life Tap*.
+Below this line the "low mana" trigger fires: mages use *Evocation* and warlocks use *Life Tap*. For wand casters (mage, priest, warlock) it is also the DPS wand threshold: below it the wand is the main damage, mana is kept for heals, shields, *Fear* and *Polymorph*, and mana-costing damage spells yield to the wand. In a group the healer priest uses `AiPlayerbot.HealerWandManaPct` instead.
+
+</details>
+
+### `AiPlayerbot.HealerWandManaPct`
+Healer reserve below which a healer carries the wand instead of spending mana on damage.
+**Default:** `15` · **Values:** `0` to `100` percent · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+The healer variant of the wand-mana threshold. A heal-spec priest wands while nobody needs a heal, and below this reserve the wand is also allowed when a party member needs healing (the healer has no mana left to spend). Heals, shields and other emergency spells still outrank the wand, and off-spec damage spells do not spend mana below the line. `0` disables the healer wand threshold.
 
 </details>
 
@@ -119,7 +140,9 @@ Mana percentage where bots start pacing their expensive abilities.
 <details>
 <summary>How it works in detail</summary>
 
-Below this line the "medium mana" trigger fires. A mana potion (or a warlock's *Dark Rune*) may be used here rather than at low mana, and a healer whose own mana is under this line stops using its inefficient heals and saves the mana for the ones that matter. A mana-restore trinket arms below this line too. A trinket's on-use effect must be instant to be used automatically; a use effect with a cast time is never fired, since it would block the global cooldown and the cast bar.
+The "medium mana" trigger fires below this line. It enables
+[combat mana recovery](../../classes/overview.md#combat-mana-recovery) and mana-restoring trinkets. A healer below this
+line saves mana by using its more efficient heals. The bot only uses instant trinket effects and casts the one it checked.
 
 </details>
 
@@ -174,15 +197,54 @@ Sets the perception distance for hostile creatures, and the leash of a bot holdi
 </details>
 
 ### `AiPlayerbot.SpellDistance`
-Maximum range in yards at which a ranged bot starts a spell attack.
+Default range in yards at which a ranged bot starts a spell attack.
 **Default:** `26.0` · **Values:** positive float · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
 
-The default engagement range for ranged casters and several reach checks (dispels, totems, snare and healer targets). Bots walk closer until the target is inside this range.
+The default engagement range for ranged casters and several reach checks (dispels, totems, snare and healer targets).
+When an action uses a specific spell's range, the bot walks into that spell's range.
 
 </details>
+
+### `AiPlayerbot.HealerSightWalk`
+On a dungeon run, a healer whose hurt or dead party member is in spell range but out of sight walks towards him until there is line of sight, then stops and casts.
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
+
+<details>
+<summary>How it works in detail</summary>
+
+It acts only during a dungeon run; everywhere else healers move as before. The healer follows the walking path, at most 40 yards of it, and stops at the first spot that sees the member, a step further on. A member counts as hurt below `AiPlayerbot.AlmostFullHealth`. The walk ends early when the healer's pick moves to somebody else or the member no longer needs him.
+
+The walk and its end never come within the waking range of enemies nobody has pulled; a shorter or later spot with sight is tried instead. When a closed door, a ledge, a damaging ground effect or such enemies are in the way, or no spot within the 40 yards sees the member, the healer holds where he is and keeps casting what he can from there. While a stand pull or a sight pull is still on its way he also does not step down off a ledge towards a party member; afterwards he does, but never past such enemies.
+
+He stays put while a stand pull's enemies are still on their way and while a sight pull holds the party out of the shooters' view. Once the enemies are at the stand, the walk may leave the stand's edge, and neither the stand nor the fight tether walks him back out of sight of the member who needs him.
+
+A tank out of sight below 40% health also goes before party members in view who are all above 60%. Damage dealers are not affected.
+
+</details>
+
+### `AiPlayerbot.RangedChaseOwnSide`
+A ranged bot or healer stays put when the target turns, as long as it has casting range and line of sight.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
+
+<details>
+<summary>How it works in detail</summary>
+
+- At `0`, a chase can keep an angle to the target's facing and take the bot around the target when it turns.
+- At `1`, the bot walks to a fixed point on its own side and aims a little inside casting range, usually 3 yards. Inside minimum range, the bot uses its usual close-range tactics if it can see the target. If the target is hidden, the bot uses the normal approach to regain sight.
+- The bot can step around a ground hazard at the chosen spot. The dungeon floor checks and outdoor lava waits also apply. A turn or step by the target cannot redirect the approved walk.
+- Melee movement, the `behind` strategy, follow orders and dungeon positioning rules still apply.
+
+</details>
+
+### `AiPlayerbot.ChaseKeepsSide`
+
+At `1`, a ranged chase starts toward a point on the line from the target to the bot, regardless of the target's facing.
+At `0` (default), the chase uses its previous angle. Melee chases and the `behind` strategy keep their usual movement.
+[`RangedChaseOwnSide`](#aiplayerbotrangedchaseownside) lets a ranged bot or healer already in range and sight
+stay put when its target turns. Apply changes with `.reload config`.
 
 ### `AiPlayerbot.ReactDistance`
 How far in yards a bot stays responsive to its leader and to combat calls.
@@ -191,7 +253,9 @@ How far in yards a bot stays responsive to its leader and to combat calls.
 <details>
 <summary>How it works in detail</summary>
 
-Several follow and movement checks use this radius to decide that a bot is far behind: past it, a follower can mount up to catch up (see [`AiPlayerbot.BoostFollow`](party.md#aiplayerbotboostfollow)), and a long walk's path is shortened where it safely can be.
+Several follow and movement checks use this radius to decide that a bot is far behind: past it, a follower can mount up to catch up (see [`AiPlayerbot.BoostFollow`](party.md#aiplayerbotboostfollow)), and a long walk's path is shortened where it safely can.
+
+When the bot's master, group leader or party tank is in combat on the same map and instance, that member's attackers count for the bot out to this radius instead of `AiPlayerbot.SightDistance`, and a healer's heal-target pick reaches the tank out to this radius so the healer can walk into heal range. A stay, hold or passive order still takes precedence: the bot does not join the distant fight.
 
 </details>
 
@@ -243,7 +307,7 @@ Paces consecutive casts and several item, potion and aura uses so a bot does not
 
 ### `AiPlayerbot.InterruptIgnoresThreat`
 Lets pure interrupts ignore the threat back-off, the way heals already do.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -252,9 +316,43 @@ A bot with the `threat` strategy in a group normally stops single-target spell c
 
 </details>
 
+### `AiPlayerbot.AoeIgnoresLooseTrash`
+Lets area damage go on while a loose non-elite enemy attacks somebody else.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+A bot with the `threat` strategy holds Blizzard, Flamestrike, Volley and other area spells back while its threat on any enemy it could hit is 50 % of the tank's or more. An enemy the tank never touched counts as 100 %, so one loose add stops every area spell. With this on, a non-elite creature that is attacking somebody who is not a tank of the group no longer counts. Elites and bosses, enemies the tank holds, enemies under crowd control, enemies attacking nobody and enemies attacking a bot that is below medium health (`AiPlayerbot.MediumHealth`) count for that bot as before, and the separate checks that keep an area spell away from sleeping enemies and unpulled packs are unchanged. The line for the bot's current target (80 %) also stays.
+
+</details>
+
+### `AiPlayerbot.DungeonRunLooseTrash`
+
+Lets damage dealers attack loose normal enemies in a bot-led dungeon run with no real player in the party.
+**Default** `0` · **Values** `0` off, `1` on · Changes apply with `.reload config`.
+
+- A normal enemy attacking a living party member who is not a tank stops counting toward the single-target threat limit, even if that enemy is attacking the caster below medium health.
+- The same enemy stops counting toward the area threat limit unless it is attacking the caster and the caster is below `AiPlayerbot.MediumHealth`.
+- Blizzard, Flamestrike, Volley and Rain of Fire aimed at a tank's pack may land on such an enemy and count it toward the three targets they need. The checks for crowd control, sleeping enemies and linked deaths are unchanged.
+- Elites, bosses, enemies under crowd control, enemies without a victim, and enemies the tank is holding keep their usual threat limits. The setting applies only to damage dealers in five-player dungeons.
+
+### `AiPlayerbot.InterruptKeepForListed`
+Keeps one kick back for the casts that matter.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
+
+<details>
+<summary>How it works in detail</summary>
+
+Some enemies have a listed cast that takes a member out of the fight (a Polymorph on the healer), listed by a hand `ai_boss_tactic` `interrupt` row. Without this key a bot spends its interrupt on the first cast it sees, often a damage spell of the same enemy, and has none left for the listed one. With it on, while such an enemy is alive in the fight, the party's best kicker that is ready and reaches it (nearest first) does not spend its interrupt on a cast nobody lists. With several listed casters the first one (by id) that has such a kicker counts. A caster that cannot be interrupted, or that no ready kicker reaches, holds nobody back (line of sight is not checked). The other kickers kick as before, and so does everybody once no listed caster is left. A heal or a crowd-control cast is never held, nor is a player's ordered interrupt. Only hand rows make a listed caster (a plan's `interrupt_spells` list does not), the key works with `AiPlayerbot.DungeonRunInterruptOrder` on or off, stuns do not count while `AiPlayerbot.InterruptAllowStun` is off, and a sheeped, sapped or confused caster is passed over (a short stun on it changes nothing). Shaman damage shocks share Earth Shock's cooldown and are not held back.
+
+Known limit: a listed caster behind a pillar still counts as in reach.
+
+</details>
+
 ### `AiPlayerbot.InterruptAllowStun`
 Counts a stun as an interrupt.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -263,16 +361,39 @@ With this on, stun spells carrying a `MOD_STUN` aura effect (Bash, Hammer of Jus
 
 A stun is never picked for a stun-immune target, and a boss counts as unstunnable. Recommended on.
 
+A paladin's *Hammer of Justice* and a bear's *Bash* stop casts whatever this key says, on their own rules ([Paladin](../../classes/paladin.md#utility--interrupts), [Druid](../../classes/druid.md#utility--interrupts)).
+
 </details>
 
 ### `AiPlayerbot.SpellFacingPrecheck`
 Refuses a cast the target's facing makes impossible, before asking the core.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
 
 Two casts fail because of where the target looks: a from-behind-only spell such as Backstab while the target faces the bot, and Gouge while it does not. The old cast check found this out by asking the core on every attempt, which sent a spell failure to nearby clients each time, and it read the Gouge answer as castable. With this on the precheck runs before the core's other cast checks. It can only refuse a cast that the core always refuses on facing. Recommended on.
+
+</details>
+
+### `AiPlayerbot.TankTakesRaidElitesFromPet`
+Tanks take elite and rare elite enemies off pets in raid instances, even at full pet health. A raid elite can kill a pet before the tank sees its health drop.
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
+
+Turning this off lets the usual pet health rule apply. Bosses still require a tank. An active `tank_ignore` instruction takes priority in either case. A raid group outside a raid instance gets the usual rules.
+
+### `AiPlayerbot.TankTakesFromPetBelowPct`
+Pet health percentage below which a tank takes a mob back from the party's pet.
+**Default:** `35` · **Values:** `0` to `100` percent (`0` never on health) · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+A hunter pet or a warlock demon of the tank, its master or a group member, bot or player, is the party's off-tank: a tank does not taunt a mob off it, neither from the "lose aggro" rule nor when a queued taunt is about to go out. Below this health the pet is dying, so the tank takes the mob back before it turns on a healer.
+
+After a pet drops below the threshold, the tank waits until it sees that pet at least five percentage points above the threshold (capped at 100%) before leaving mobs to it again. At the default, a pet can keep a mob at 35%, but once below 35% it must recover to 40%. Each tank tracks pets separately for that fight. Setting the threshold to zero disables health-based rescues. The raid elite and boss rules still apply.
+
+A boss is never left to a pet: a world boss or a dungeon plan's boss on a pet is taken back at any pet health, unless a `tank_ignore` row of the [boss tactics](../../play/boss-tactics.md) has the tanks leave that creature while its boss fights. A guardian never counts as the party's pet: a mage's water elemental, an Infernal or a trinket summon has no taunt and does not stay, so the tank takes whatever it holds.
 
 </details>
 
@@ -350,7 +471,7 @@ Lowest bot level that accepts a duel.
 <details>
 <summary>How it works in detail</summary>
 
-A bot accepts a duel when it is alive, out of combat and at least this level. A challenger other than the bot's own real player master must also leave the bot at 90 % health or more; the master is accepted at any health. A bot that belongs to a player's setup — grouped with or commanded by a real player, or driven by a `.tb run` — neither challenges nor accepts another bot's duel, so a test party being geared or lined up is not pulled into one; a real player may still challenge it. Two bots of one group never duel each other, even a party with no real player in it, and a duel already running between members of a party ends when `.tb party` forms it or `.tb tele party` moves it. A free world bot with none of these keeps the duel flavour.
+A bot accepts a duel when it is alive, out of combat and at least this level. A challenger other than the bot's own real player master must also leave the bot at 90 % health or more; the master is accepted at any health. A bot that belongs to a player's setup — grouped with or commanded by a real player, or driven by a `.tb run` — neither challenges nor accepts another bot's duel, so a test party being geared or lined up is not pulled into one; a real player may still challenge it. Who may duel a bot: anybody may duel a free server bot, while any other bot accepts a player's challenge only from its master, its owner (any game account of the same Battle.net account), a member of its group, a guild bot's claimer or officer, or a GameMaster, and tells everybody else no. No bot accepts while a `.tb run` drives it. Two bots of one group never duel each other, even a party with no real player in it, and a duel already running between members of a party ends when `.tb party` forms it or `.tb tele party` moves it. A free world bot with none of these keeps the duel flavour. Bot-vs-bot duels anywhere dueling is allowed are limited to the global share set by `TortoiseBots.World.DuelPercent` (default 25, both challenger and target must be selected, independent of `TortoiseBots.World.CapitalErrands`); a challenge from a real player is not limited by that share.
 
 The bot attacks its opponent with its normal kit. A duel never kills: the core leaves the loser at 1 health. The level comes from `aiplayerbot.conf`, the file the bot engine reads (not `worldserver.conf`).
 

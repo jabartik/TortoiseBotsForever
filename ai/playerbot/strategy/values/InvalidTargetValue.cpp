@@ -29,6 +29,11 @@ bool InvalidTargetValue::Calculate()
     if (AttackersValue::CharmedAllyOffLimits(target, bot))
         return true;
 
+    // A neutral or friendly quest giver is dropped only while the one rule blocks him: his victim is no group
+    // member or pet, the player or a tank is not fighting him, and no order names him.
+    if (AttackersValue::FriendlyQuestGiverBlocked(target, bot))
+        return true;
+
     Unit* duelTarget = AI_VALUE(Unit*, "duel target");
     if (duelTarget && duelTarget == target)
     {
@@ -46,11 +51,9 @@ bool InvalidTargetValue::Calculate()
         return true;
     }
 
-    // Same for the window before the walk home: the core flags a creature it cannot
-    // path to after 3 s (IsEvadeBecauseTargetNotReachable), a full 21 s before the
-    // evade reset. A held order in that window only ever misses, so drop it now and
-    // let the reach give-up blacklist the guid instead of holding a ghost.
-    if (creature && creature->CanNotReachTarget())
+    // The creature's path failure describes its own victim. An ordered rogue already in reach can still try it.
+    if (creature && creature->CanNotReachTarget() &&
+        (qualifier != "current target" || !ai->OrderedRogueTargetInReach(target)))
     {
         return true;
     }
@@ -72,6 +75,11 @@ bool InvalidTargetValue::Calculate()
     // (Codex final review). Only that add, only while the encounter runs (PassiveKillFirstTarget).
     if (target->GetEntry() == 15667 && PassiveKillFirstTarget(ai, bot, target)) return false;
 
+    // Immune to all damage (ImmuneTargetPolicy.h): dropped, also the tank's (its assist keeps a mob it does not
+    // hold). A player's order keeps it.
+    if (qualifier == "current target" && PossibleAttackTargetsValue::LeftAsImmune(target, bot))
+        return true;
+
     // A player command deliberately selects a hostile target before either side
     // has threat.  The ordinary validity path requires active combat, which made
     // ranged bots immediately discard that target before their first spell (a
@@ -81,16 +89,16 @@ bool InvalidTargetValue::Calculate()
     const bool explicitAttackTarget = qualifier == "current target" &&
         AI_VALUE(ObjectGuid, "attack target") == target->GetGUID();
 
-    // A held CC mark (crowd-controlled, under a CC cast bar or in its hold
-    // window, while other enemies still fight the group) is nobody's
-    // current target: a bot that took it before the mark (or picked it up
-    // as a loose mob) otherwise keeps hitting, taunting and DoTing it and
-    // breaks every sheep (in-game retest: sheep broke 0.07-2.4 s after landing).
-    // A free mark (CC missed or broke) is a normal enemy and stays valid.
-    // Exempt: the player's own attack/pull order, and a bot casting crowd
-    // control at it (the cc order selects the mark; dropping it would
-    // interrupt that very Polymorph). "rti cc" defaults to Moon on every
-    // bot, so it cannot tell the CC owner apart.
+    // A crowd-controlled target is nobody's current target while another
+    // uncontrolled enemy remains: a bot that took it before the CC landed (or
+    // picked it up as a loose add) otherwise keeps swinging and breaks the
+    // hold. The direct check avoids the cached target list's delay. A held CC
+    // mark (under a CC cast bar or in its hold window) is dropped by the same
+    // rule; a free mark (CC missed or broke) is a normal enemy and stays
+    // valid. Exempt: the player's own attack/pull order, and a bot casting
+    // crowd control at it (the cc order selects the mark; dropping it would
+    // interrupt that very Polymorph). "rti cc" defaults to Moon on every bot,
+    // so it cannot tell the CC owner apart.
     if (qualifier == "current target" && !explicitAttackTarget &&
         AI_VALUE(ObjectGuid, "explicit attack target") != target->GetGUID() &&
         !FindNonCcTargetStrategy::IsCastingCcAt(bot, target))
@@ -98,7 +106,13 @@ bool InvalidTargetValue::Calculate()
         CcGuard ccGuard(ai);
         if (ccGuard.IsHeldCcMark(target))
             return true;
+        if (FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target))
+            return true;
     }
+    // A hit can put a ward in combat without giving it the threat or victim the normal check expects.
+    if (qualifier == "current target" && KillFirstSummonTarget(ai, bot, target))
+        return false;
+
     // An explicit order carries the walk to the target: keep the same wider ceiling
     // here or the order is accepted and then discarded as invalid on the next tick.
     const bool validTarget = PossibleAttackTargetsValue::IsValid(target, bot,

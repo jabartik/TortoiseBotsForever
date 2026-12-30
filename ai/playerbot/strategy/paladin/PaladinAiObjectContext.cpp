@@ -1,6 +1,7 @@
 #include "playerbot/playerbot.h"
 #include "PaladinActions.h"
 #include "PaladinTriggers.h"
+#include "playerbot/strategy/triggers/HealthTriggers.h"
 #include "PaladinAiObjectContext.h"
 #include "playerbot/strategy/NamedObjectContext.h"
 #include "PaladinBuffStrategies.h"
@@ -250,6 +251,7 @@ namespace ai
                 creators["judgement upkeep seal of wisdom"] = [](PlayerbotAI* ai) { return new JudgementUpkeepTrigger(ai, "judgement upkeep seal of wisdom", JudgementUpkeepTrigger::Step::SealWisdom); };
                 creators["judgement upkeep seal of light"] = [](PlayerbotAI* ai) { return new JudgementUpkeepTrigger(ai, "judgement upkeep seal of light", JudgementUpkeepTrigger::Step::SealLight); };
                 creators["judgement upkeep"] = [](PlayerbotAI* ai) { return new JudgementUpkeepTrigger(ai, "judgement upkeep", JudgementUpkeepTrigger::Step::Judge); };
+                creators["damage seal back"] = [](PlayerbotAI* ai) { return new DamageSealBackTrigger(ai); };
                 creators["art of war"] = [](PlayerbotAI* ai) { return new ArtOfWarTrigger(ai); };
                 creators["blessing"] = [](PlayerbotAI* ai) { return new BlessingTrigger(ai); };
                 creators["greater blessing"] = [](PlayerbotAI* ai) { return new GreaterBlessingTrigger(ai); };
@@ -321,8 +323,10 @@ namespace ai
                 creators["swift judgement"] = [](PlayerbotAI* ai) { return new SwiftJudgementTrigger(ai); };
                 creators["light's vigil on tank"] = [](PlayerbotAI* ai) { return new LightsVigilTrigger(ai); };
                 creators["oath of light on tank"] = [](PlayerbotAI* ai) { return new OathOfLightTrigger(ai); };
-                // Tortoise Holy Paladin Daybreak target-prioritization:
-                creators["party member has daybreak"] = [](PlayerbotAI* ai) { return new PartyMemberHasDaybreakTrigger(ai); };
+                creators["medium fast damage"] = [](PlayerbotAI* ai) { return new FastDamageHealTrigger(ai, "medium fast damage", "self target", sPlayerbotAIConfig.mediumHealth, sPlayerbotAIConfig.lowHealth, 2.5f); };
+                creators["party member medium fast damage"] = [](PlayerbotAI* ai) { return new FastDamageHealTrigger(ai, "party member medium fast damage", "party member to heal", sPlayerbotAIConfig.mediumHealth, sPlayerbotAIConfig.lowHealth, 2.5f); };
+                creators["almost full fast damage"] = [](PlayerbotAI* ai) { return new FastDamageHealTrigger(ai, "almost full fast damage", "self target", sPlayerbotAIConfig.almostFullHealth, sPlayerbotAIConfig.mediumHealth, 2.5f); };
+                creators["party member almost full fast damage"] = [](PlayerbotAI* ai) { return new FastDamageHealTrigger(ai, "party member almost full fast damage", "party member to heal", sPlayerbotAIConfig.almostFullHealth, sPlayerbotAIConfig.mediumHealth, 2.5f, true); };
             }
         };
 
@@ -331,8 +335,7 @@ namespace ai
         public:
             ValueFactoryInternal()
             {
-                // Tortoise Holy Paladin Daybreak target-prioritization:
-                creators["party member with daybreak"] = [](PlayerbotAI* ai) { return new PartyMemberWithDaybreakValue(ai); };
+                creators["paladin stun target"] = [](PlayerbotAI* ai) { return new PaladinStunTargetValue(ai); };
             }
         };
 
@@ -418,6 +421,8 @@ namespace ai
                 creators["seal of fury"] = [](PlayerbotAI* ai) { return new CastSealOfFuryAction(ai); };
                 creators["fury judgement"] = [](PlayerbotAI* ai) { return new CastFuryJudgementAction(ai); };
                 creators["fury judgement on attacker"] = [](PlayerbotAI* ai) { return new CastFuryJudgementOnAttackerAction(ai); };
+                creators["fury swift judgement"] = [](PlayerbotAI* ai) { return new CastFurySwiftJudgementAction(ai); };
+                creators["fury swift judgement on attacker"] = [](PlayerbotAI* ai) { return new CastFurySwiftJudgementOnAttackerAction(ai); };
                 creators["flash of light"] = [](PlayerbotAI* ai) { return new CastFlashOfLightAction(ai); };
                 creators["exorcism"] = [](PlayerbotAI* ai) { return new CastExorcismAction(ai); };
                 creators["judgement"] = [](PlayerbotAI* ai) { return new CastJudgementAction(ai); };
@@ -438,6 +443,7 @@ namespace ai
                 creators["righteous fury"] = [](PlayerbotAI* ai) { return new CastRighteousFuryAction(ai); };
                 creators["hammer of justice on enemy healer"] = [](PlayerbotAI* ai) { return new CastHammerOfJusticeOnEnemyHealerAction(ai); };
                 creators["hammer of justice on snare target"] = [](PlayerbotAI* ai) { return new CastHammerOfJusticeSnareAction(ai); };
+                creators["hammer of justice on casting enemy"] = [](PlayerbotAI* ai) { return new CastHammerOfJusticeOnCastingEnemyAction(ai); };
                 creators["divine favor"] = [](PlayerbotAI* ai) { return new CastDivineFavorAction(ai); };
                 creators["turn undead"] = [](PlayerbotAI* ai) { return new CastTurnUndeadAction(ai); };
                 creators["blessing of protection on party"] = [](PlayerbotAI* ai) { return new CastBlessingOfProtectionOnPartyAction(ai); };
@@ -449,6 +455,7 @@ namespace ai
                 creators["repentance on cc"] = [](PlayerbotAI* ai) { return new CastRepentanceOnCcAction(ai); };
                 creators["holy shock"] = [](PlayerbotAI* ai) { return new CastHolyShockAction(ai); };
                 creators["holy shock on party"] = [](PlayerbotAI* ai) { return new CastHolyShockOnPartyAction(ai); };
+                creators["holy shock on self"] = [](PlayerbotAI* ai) { return new CastHolyShockOnSelfAction(ai); };
                 creators["blessing of freedom"] = [](PlayerbotAI* ai) { return new CastBlessingOfFreedomAction(ai); };
                 creators["blessing of sacrifice"] = [](PlayerbotAI* ai) { return new CastBlessingOfSacrificeAction(ai); };
                 creators["hand of reckoning"] = [](PlayerbotAI* ai) { return new CastHandOfReckoningAction(ai); };

@@ -70,7 +70,7 @@ def run_auth_unit(auth_text, dials_text):
         (pathlib.Path(tmp) / "host" / "player" / "TbPlayerAuthPure.h").write_text(auth_text)
         (pathlib.Path(tmp) / "behavior" / "SummonConditionPolicy.h").write_text(dials_text)
         exe = pathlib.Path(tmp) / "test_summon_authority"
-        built = subprocess.run(["g++", "-std=c++17", "-O0", "-Wall", "-Wextra", "-I", tmp, str(AUTH_TEST), "-o", str(exe)],
+        built = subprocess.run(["g++", "-std=c++17", "-O0", "-Wall", "-Wextra", "-pthread", "-I", tmp, str(AUTH_TEST), "-o", str(exe)],
                                capture_output=True, text=True)
         if built.returncode != 0:
             return False, built.stderr
@@ -150,7 +150,7 @@ class SummonAuthorityRule(unittest.TestCase):
 
 
 class SummonPartyWiring(unittest.TestCase):
-    TELEPORT = r"TeleportResult TeleportBotNextTo\(Player\* source, Player\* dest, bool revive, Rec& rec,[^)]*bool joinDestParty\)\s*\{"
+    TELEPORT = r"TeleportResult TeleportBotNextTo\(Player\* source, Player\* dest, bool revive, Rec& rec,[^)]*bool joinDestParty, bool markPractice\)\s*\{"
     SUMMON = r"bool HandleSummon\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{"
 
     def test_handler_asks_the_rule_first_and_moves_no_party(self):
@@ -230,8 +230,9 @@ class SummonPartyWiring(unittest.TestCase):
         entry = function_body(mgr, r"BotMgr::CopyEntryFacts BotMgr::ReadCopyEntry\(Player\* who, Map\* copy\)\s*\{")
         for gone in ("PlayerCannotEnter", "CannotEnter(", "AddMember", "RemoveFromGroup", "GroupWith", "BindMaster", "SetFree"):
             self.assertNotIn(gone, entry)                                   # no abort path, no state change
-        for read_ in ("Satisfy(", "CanJoinInstanceLock(", "GetPlayersCountExceptGMs()", "FreeMapCapFor(", "CONFIG_INSTANCE_IGNORE_RAID"):
+        for read_ in ("Satisfy(", "CanJoinInstanceLock(", "GetPlayersCountExceptGMs()", "GetPlayerCapacity()", "FreeMapCapFor(", "CONFIG_INSTANCE_IGNORE_RAID"):
             self.assertIn(read_, entry)
+        self.assertNotIn("GetMaxPlayers()", entry)                        # the configured cap is the core's admission rule
         for gone in ("JoinPartyStaged", "UndoStagedJoin", "CommitStagedJoin", "StagedJoin"):
             self.assertNotIn(gone, mgr)
             self.assertNotIn(gone, read(SRC / "TbBotMgr.h"))

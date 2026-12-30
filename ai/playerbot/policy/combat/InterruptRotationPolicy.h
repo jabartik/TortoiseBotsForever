@@ -84,6 +84,9 @@ namespace ai
     // it: the picker's cast attempt runs right after the pick, and one refused
     // attempt must not leave the cast unkicked for its whole duration.
     constexpr std::uint32_t kInterruptClaimHoldMs = 1000;
+    // The same for a picker who has to swap stance first: the swap and its
+    // global cooldown come before his kick.
+    constexpr std::uint32_t kInterruptSwapHoldMs = 2500;
     // One event per kick: a real kick cannot come faster than the GCD, so a
     // second note inside this window is a duplicate or a miscount.
     constexpr std::uint32_t kInterruptNoteMinGapMs = 1000;
@@ -110,16 +113,19 @@ namespace ai
         bool ready = false;
         bool inRange = false;
         float distance = 0.0f;
+        bool needsSwap = false; // ready only after a stance swap (a warrior's Pummel)
     };
 
     // The party's kickers, best first: ready and in range, then ready, then the
     // rest; within each group the nearest caster, then the lowest guid, so the
-    // order never depends on the order the group slots were read.
+    // order never depends on the order the group slots were read. One who has
+    // to swap stance first ranks as not ready.
     inline std::vector<std::uint64_t> RankInterruptKickers(std::vector<InterruptKicker> kickers)
     {
         auto const classOf = [](InterruptKicker const& k)
         {
-            return k.ready && k.inRange ? 0 : (k.ready ? 1 : 2);
+            bool const now = k.ready && !k.needsSwap;
+            return now && k.inRange ? 0 : (now ? 1 : 2);
         };
         std::sort(kickers.begin(), kickers.end(), [&](InterruptKicker const& a, InterruptKicker const& b)
         {
@@ -145,14 +151,52 @@ namespace ai
     // latched order who is alive (present in `live`), off cooldown and in
     // reach of that cast. A member who stepped out of range passes the cast to
     // the next one that can still land it. 0 when no one can: the next tick
-    // after a cooldown ends or a member walks back in finds the next one.
+    // after a cooldown ends or a member walks back in finds the next one. A
+    // member who has to swap stance first is taken only when nobody else can.
     inline std::uint64_t InterruptRotationPick(std::vector<std::uint64_t> const& order,
         std::vector<InterruptKicker> const& live)
     {
-        for (std::uint64_t guid : order)
-            for (InterruptKicker const& k : live)
-                if (k.guid == guid && k.ready && k.inRange)
-                    return guid;
+        for (bool const swap : { false, true })
+            for (std::uint64_t guid : order)
+                for (InterruptKicker const& k : live)
+                    if (k.guid == guid && k.ready && k.inRange && k.needsSwap == swap)
+                        return guid;
+        return 0;
+    }
+
+    // AiPlayerbot.InterruptKeepForListed. The kicker that keeps its interrupt for one listed caster: the best one that
+    // is ready and reaches him, in the rotation's rank; 0 when nobody does (he is immune, or out of everybody's reach).
+    inline std::uint64_t InterruptReserveKicker(std::vector<InterruptKicker> const& kickers)
+    {
+        return InterruptRotationPick(RankInterruptKickers(kickers), kickers);
+    }
+
+    // Whether `self` keeps its interrupt instead of spending it on a cast nobody lists: only the reserve does. With
+    // nobody ready against the listed caster (he is immune) nobody holds.
+    inline bool InterruptKeptForListed(bool castListed, bool listedCasterAlive, std::uint64_t self,
+        std::uint64_t reserve)
+    {
+        return !castListed && listedCasterAlive && reserve == self;
+    }
+
+    // A listed caster of the fight; `controlled`: held by crowd control, so he casts nothing now.
+    struct ListedCaster
+    {
+        std::uint64_t guid = 0;
+        bool controlled = false;
+    };
+
+    // The fight's reserve: of the free listed casters, by guid so that every bot walks them alike, the first that has
+    // one (`reserveOf(guid)` is InterruptReserveKicker for that caster). 0 when none has.
+    template <class ReserveOf>
+    std::uint64_t FightReserve(std::vector<ListedCaster> casters, ReserveOf reserveOf)
+    {
+        std::sort(casters.begin(), casters.end(),
+            [](ListedCaster const& a, ListedCaster const& b) { return a.guid < b.guid; });
+        for (ListedCaster const& caster : casters)
+            if (!caster.controlled)
+                if (std::uint64_t const reserve = reserveOf(caster.guid))
+                    return reserve;
         return 0;
     }
 
@@ -196,7 +240,7 @@ namespace ai
             // cast, or it would keep being picked and the cast would stay
             // unkicked while a later ready kicker waits.
             if (cast && cast->kicker && !cast->kickedMs && !cast->notedMs && nowMs >= cast->claimMs &&
-                nowMs - cast->claimMs >= kInterruptClaimHoldMs)
+                nowMs - cast->claimMs >= cast->holdMs)
                 cast->passedOver.insert(cast->kicker);
             std::vector<std::uint64_t> eligible;
             eligible.reserve(fight.order.size());
@@ -263,9 +307,10 @@ namespace ai
         // False when no such listed cast is live, when somebody already kicked
         // it, or while another member's pick is still within
         // kInterruptClaimHoldMs (a refused attempt frees the cast for the next
-        // ready kicker).
+        // ready kicker). `needsSwap`: the member swaps stance first, so he holds
+        // it for kInterruptSwapHoldMs, and one who needs no swap takes it anyway.
         static bool ClaimKick(std::uint64_t group, std::uint64_t caster, std::uint32_t spellId,
-            std::uint64_t member, std::uint32_t nowMs)
+            std::uint64_t member, std::uint32_t nowMs, bool needsSwap = false)
         {
             if (!group || !caster || !spellId || !member)
                 return false;
@@ -280,11 +325,14 @@ namespace ai
                 // second kicker: let it keep the cast.
                 if (cast->kicker == member)
                     return true;
-                if (nowMs >= cast->claimMs && nowMs - cast->claimMs < kInterruptClaimHoldMs)
+                bool const givesWay = cast->swapping && !needsSwap;
+                if (!givesWay && nowMs >= cast->claimMs && nowMs - cast->claimMs < cast->holdMs)
                     return false;
             }
             cast->kicker = member;
             cast->claimMs = nowMs;
+            cast->swapping = needsSwap;
+            cast->holdMs = needsSwap ? kInterruptSwapHoldMs : kInterruptClaimHoldMs;
             return true;
         }
 
@@ -349,6 +397,8 @@ namespace ai
             std::uint32_t firstSeenMs = 0;
             std::uint64_t kicker = 0;                // the member whose pick holds it
             std::uint32_t claimMs = 0;
+            std::uint32_t holdMs = kInterruptClaimHoldMs;
+            bool swapping = false;                   // the pick was one who had to swap stance
             std::uint32_t kickedMs = 0;              // a cast the core accepted: no second kicker
             std::uint32_t notedMs = 0;               // set when the landing was recorded
             std::set<std::uint64_t> passedOver;      // claimants whose hold ran out without a kick

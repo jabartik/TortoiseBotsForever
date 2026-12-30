@@ -73,8 +73,8 @@ class InterruptAllowStun(unittest.TestCase):
 
     def test_the_glue_passes_the_key_and_resolves_a_triggered_stun(self):
         glue = brace_body(SPELLS, "bool PlayerbotAI::IsInterruptableSpellCasting(Unit* target, std::string spell, "
-                                  "uint8 effectMask)")
-        self.assertIn("bool const allowStun = sPlayerbotAIConfig.interruptAllowStun;", glue)
+                                  "uint8 effectMask, bool stunCounts)")
+        self.assertIn("bool const allowStun = sPlayerbotAIConfig.interruptAllowStun || stunCounts;", glue)
         self.assertIn("return ai::ShouldInterruptTargetCasting(genericSlot, channeledSlot, interrupt, allowStun);",
                       glue)
         # Intercept 20252 effect 2 (TRIGGER_SPELL); it triggers 20253, the MOD_STUN aura.
@@ -92,7 +92,7 @@ class InterruptAllowStun(unittest.TestCase):
     def test_the_glue_refuses_a_target_that_cannot_be_stunned(self):
         """Any one of the five immunity answers blocks the stun; bosses need no immunity bit."""
         glue = brace_body(SPELLS, "bool PlayerbotAI::IsInterruptableSpellCasting(Unit* target, std::string spell, "
-                                  "uint8 effectMask)")
+                                  "uint8 effectMask, bool stunCounts)")
         immunity = brace_body(glue, "if (allowStun)\n    {")
         # 1. The spell-level check reads the spell's Mechanic (Bash/HoJ stun is there, not on the effect).
         self.assertIn("stunImmunity.spellImmune = SpellImmune(target, spellInfo, false, bot);", immunity)
@@ -102,7 +102,7 @@ class InterruptAllowStun(unittest.TestCase):
         self.assertIn("ai::StunMechanicImmune(mechanicMask)", immunity)
         # 4. A boss counts as unstunnable without the bit: world boss or plan boss.
         self.assertIn("creature->isWorldBoss()", immunity)
-        self.assertIn("ai::GetDungeonPlans().IsBossEntry(creature->GetMapId(), creature->GetEntry())", immunity)
+        self.assertIn("ai::DungeonPlanSnapshot()->IsBossEntry(creature->GetMapId(), creature->GetEntry())", immunity)
         # 5. An existing stun aura or stun diminishing return at immune.
         self.assertIn("!target->GetAuraEffectsByType(SPELL_AURA_MOD_STUN).empty()", immunity)
         self.assertIn("stunDiminished = StunDiminished(target, spellInfo, false);", immunity)

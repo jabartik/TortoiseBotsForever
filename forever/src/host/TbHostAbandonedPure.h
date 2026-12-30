@@ -4,6 +4,8 @@
 // exercises it standalone; the live sweep and the map-change hook are host/TbHostAbandoned.cpp.
 #pragma once
 
+#include "../../../ai/playerbot/policy/group/ExplicitPartyPolicy.h"
+
 #include <cstdint>
 
 namespace tbhost
@@ -65,6 +67,7 @@ struct GroupFacts
     bool pinned = false;
     bool dungeonCrew = false;
     bool commandedGroup = false;
+    bool explicitParty = false;
     bool inGroup = false;
     bool groupHasRealPlayer = false;
     // Never read: a dead bot is judged like a living one.
@@ -81,7 +84,17 @@ inline bool IsOrphanedInBotGroup(GroupFacts const& f)
         return false;
     if (!f.inGroup || f.groupHasRealPlayer)
         return false;
+    if (ai::ShouldKeepExplicitParty(f.explicitParty))
+        return false;
     return true;
+}
+
+// How long a left-behind bot stays before a sweep takes it (both sweeps); 0 = the sweep is off. A player who only logged out is still in the
+// party (`playerMember`), so the bot waits for him as long as for a master (`playerWaitSec`) and is freed after that.
+// A player who is online keeps it for good (GroupFacts::groupHasRealPlayer).
+inline std::uint32_t OrphanGraceSec(bool playerMember, std::uint32_t graceSec, std::uint32_t playerWaitSec)
+{
+    return graceSec && playerMember && playerWaitSec > graceSec ? playerWaitSec : graceSec;
 }
 
 struct MapChangeFacts

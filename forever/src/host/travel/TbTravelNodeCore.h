@@ -4,6 +4,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 #if defined(__linux__)
 #include <sched.h>
@@ -85,9 +87,7 @@ inline bool NodeStoreWritable()
         WorldSchemaHasCompat("ai_playerbot_travelnode_path", { "node_id", "to_node_id", "nr", "map_id", "x", "y", "z" });
 }
 
-// The saver's one transaction. The save writes a whole graph (hundreds of thousands of path rows): as autocommit statements that
-// is an hour-class stall on the world thread, and a crash between the DELETEs and the last INSERT leaves empty tables. So the
-// DELETEs and every INSERT are appended to one transaction that commits on the calling thread when the saver is done.
+// One transaction keeps node, link and point changes together and avoids a commit per row on the first build.
 inline WorldDatabaseTransaction& NodeTransaction()
 {
     static WorldDatabaseTransaction transaction;
@@ -107,6 +107,12 @@ inline void DbCommit()
 
     WorldDatabase.DirectCommitTransaction(transaction);
     transaction.reset();
+}
+
+inline std::string EscapeNodeName(std::string name)
+{
+    WorldDatabase.EscapeString(name);
+    return name;
 }
 
 // One write of the saver (after NodeStoreWritable): printf formats sent as text, because ForeverCore's PExecute takes `{}`
@@ -181,10 +187,7 @@ inline bool TaxiFly(PlayerbotAI* ai, uint32 pathId, bool* handled)
     return tbhost::taxi::Fly(bot, npc, taxiPath->ToTaxiNode, &fail);
 }
 
-// Arms a graph transport leg through the W5 host seam: the engine tick boards the stopped transport where it stands, rides it
-// and leaves at the destination dock. Always returns false: the bot waits at the dock while TickRide works, so no call site
-// may read this as boarded. A refused StartRide is the host's own [W5] ride-refused line; the bot keeps waiting.
-inline bool RideBoard(PlayerbotAI* ai, uint32 entry, bool* handled)
+inline bool RideBoard(PlayerbotAI* ai, uint32 entry, bool* handled, WorldLocation const* destinationDock = nullptr)
 {
     if (handled)
         *handled = true;
@@ -192,8 +195,8 @@ inline bool RideBoard(PlayerbotAI* ai, uint32 entry, bool* handled)
     if (!bot || !entry || tbhost::ride::IsOnBoard(bot))
         return false;
     std::string fail;
-    tbhost::ride::StartRide(bot, entry, &fail);
-    return false;
+    bool const started = tbhost::ride::StartRide(bot, entry, &fail, 0, destinationDock);
+    return destinationDock && started;
 }
 
 // One map's navmesh for a caller's own Detour queries (the travel generator's link probes, the movement layer's navmesh-island
@@ -259,13 +262,6 @@ inline bool NavMeshTileLoaded(uint32 mapId, uint32 instanceId, int gridX, int gr
 // entry ever refers to them and the collector would never free them at all. Without the helpers below the pass ends up
 // holding every tile of every map it touched, on the world thread, for the whole build.
 
-// The tile keys the build loaded itself, oldest first (ai::TravelGenTileCache). Active only inside GenTileScope.
-inline bool& GenTileTracking()
-{
-    static bool active = false;
-    return active;
-}
-
 inline ai::TravelGenTileCache& GenTileCache()
 {
     static ai::TravelGenTileCache cache;
@@ -291,11 +287,43 @@ inline void GenTileUnload(std::uint64_t key)
         mmap->unloadMap(tile.mapId, tile.gridX, tile.gridY);
 }
 
+class GenTileScope
+{
+public:
+    GenTileScope() { Active() = this; }
+    ~GenTileScope()
+    {
+        Active() = nullptr;
+        for (std::uint64_t key : GenTileCache().TakeAll())
+            GenTileUnload(key);
+    }
+    GenTileScope(GenTileScope const&) = delete;
+    GenTileScope& operator=(GenTileScope const&) = delete;
+
+    static GenTileScope*& Active()
+    {
+        static GenTileScope* scope = nullptr;
+        return scope;
+    }
+
+    bool HoldTerrain(uint32 mapId)
+    {
+        // Terrain teardown unloads the whole mesh. Keep it alive until the direct tile loads are released.
+        auto [terrain, inserted] = _terrains.try_emplace(mapId);
+        if (inserted)
+            terrain->second = TerrainMgr::Instance().LoadTerrain(mapId);
+        return bool(terrain->second);
+    }
+
+private:
+    std::unordered_map<uint32, std::shared_ptr<TerrainInfo>> _terrains;
+};
+
 // The core loader answered Success: the build asked for this tile and now holds it. Over the cache limit the oldest tile
 // the build holds is unloaded, so a pass over a whole continent never keeps more than kTravelGenTileCacheLimit tiles.
 inline void GenTileOpened(uint32 mapId, int gridX, int gridY)
 {
-    if (!GenTileTracking())
+    if (!GenTileScope::Active())
         return;
     if (std::optional<std::uint64_t> evicted = GenTileCache().Insert(ai::TravelGenTileKey(mapId, gridX, gridY)))
         GenTileUnload(*evicted);
@@ -305,7 +333,7 @@ inline void GenTileOpened(uint32 mapId, int gridX, int gridY)
 // held is left alone (it is not ours to unload).
 inline void GenTileTouched(uint32 mapId, int gridX, int gridY)
 {
-    if (!GenTileTracking())
+    if (!GenTileScope::Active())
         return;
     GenTileCache().Touch(ai::TravelGenTileKey(mapId, gridX, gridY));
 }
@@ -324,21 +352,22 @@ inline void GenCollectTerrain()
     TerrainMgr::Instance().Update(60000);
 }
 
-// Bounds the held tiles for the length of the graph load and drops what is left when it ends. Only tiles whose load the
-// build itself performed are unloaded, and the build runs at startup, before any map grid is active and before bots log
-// in, on one thread, so no search can be running while a tile goes away.
-class GenTileScope
+// TerrainMgr only weak-caches TerrainInfo: a pass that resolves an area per node must hold the terrains it asks
+// (their shared_ptr), or each lookup after the first reloads the terrain and its grid from disk.
+class TerrainHoldScope
 {
 public:
-    GenTileScope() { GenTileTracking() = true; }
-    ~GenTileScope()
+    explicit TerrainHoldScope(std::vector<uint32> const& mapIds)
     {
-        GenTileTracking() = false;
-        for (std::uint64_t key : GenTileCache().TakeAll())
-            GenTileUnload(key);
+        for (uint32 mapId : mapIds)
+            if (std::shared_ptr<TerrainInfo> terrain = TerrainMgr::Instance().LoadTerrain(mapId))
+                _held.push_back(terrain);
     }
-    GenTileScope(GenTileScope const&) = delete;
-    GenTileScope& operator=(GenTileScope const&) = delete;
+    TerrainHoldScope(TerrainHoldScope const&) = delete;
+    TerrainHoldScope& operator=(TerrainHoldScope const&) = delete;
+
+private:
+    std::vector<std::shared_ptr<TerrainInfo>> _held;
 };
 
 // The build yields the CPU and the disks to everything else on the box while it runs: the world thread is put in the idle

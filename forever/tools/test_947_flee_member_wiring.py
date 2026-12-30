@@ -36,14 +36,14 @@ class Flee947WiringTest(unittest.TestCase):
         self.assertIn("tank->IsWithinMeleeRange(attacker)", supervise)
         self.assertNotIn("IsInCombat()", supervise)
         self.assertNotIn("PullHoldHealerStillHeld(", supervise)
-        keep = body(POLICY, "inline bool PullHoldHealerKeep(", "\n}\n")
+        keep = body(POLICY, "TB_RUN_FN bool PullHoldHealerKeep(", "\n}\n")
         self.assertIn("!pullLanded ||", keep)
 
     def test_flee_to_a_member_refuses_a_way_or_spot_that_wakes_a_pack(self):
-        flee = body(MOVEMENT, "bool MovementAction::Flee(Unit *target)", "// Back off the way the group came")
+        flee = body(MOVEMENT, "bool MovementAction::Flee(Unit *target,", "// Back off the way the group came")
         walk = flee.index("ai::PoolFleePathWakes(")
         self.assertIn("getPathStepFrom(WorldPosition(bot), bot)", flee[:walk])
-        near = flee.index("succeeded = MoveNear(fleeTarget, sPlayerbotAIConfig.contactDistance, memberVeto);")
+        near = flee.index("succeeded = MoveNear(fleeTarget, sPlayerbotAIConfig.contactDistance, memberVeto,")
         self.assertLess(walk, near)
         self.assertIn("fleeTarget = nullptr;", flee[walk:near])
         self.assertIn("instanceMap->IsDungeon()", flee[:near])
@@ -58,9 +58,9 @@ class Flee947WiringTest(unittest.TestCase):
         flee_mgr = (ROOT / "ai/playerbot/FleeManager.cpp").read_text()
         self.assertIn("truncated = PoolFleeKeepNearest(relevant,", flee_mgr)   # the 16 nearest are kept; Saturated() only when a relevant one was cut
         self.assertLess(flee_mgr.index("PoolFleeMobInReach(toBot, radius, stepLength)"), flee_mgr.index("PoolFleeKeepNearest(relevant,"))
-        move_near = body(MOVEMENT, "bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto const* veto)", "\n}\n")
+        move_near = body(MOVEMENT, "bool MovementAction::MoveNear(WorldObject* target,", "\n}\n")
         self.assertIn("veto && veto->Wakes(x, y)", move_near)
-        self.assertLess(move_near.index("veto->Wakes(x, y)"), move_near.index("MoveTo(target->GetMapId(), x, y, z)"))
+        self.assertLess(move_near.index("veto->Wakes(x, y)"), move_near.index("MoveTo(target->GetMapId(), x, y, z, false, false, false, false, nullptr, supportWalkRouteGuard)"))
 
     def test_rest_refusal_in_combat_is_named(self):
         # mara-9: a rest refused for a bot still in combat is named, so the policy sends it again shortly (kRestCombatRetryMs).

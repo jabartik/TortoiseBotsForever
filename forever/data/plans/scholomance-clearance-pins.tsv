@@ -1,0 +1,18 @@
+# Scholomance clearance pins (TBF #1265, leg 3 west-hall packs and their unchanged neighbors):
+# every finding here is accepted with a floor (a closer distance is an error again) and a reason.
+# leg	seq	kind	id	floor_yd	class	reason
+3	35	join	20049003	12.8	backup	The backup 10489 patroller 20048846 is pulled in leg 2 and skipped here; the static leg 6 10499 20049003 stands 12.9 yd from its spawn.
+3	37	pack	20048843	9.8	backup	The seq 37 14861 backup pull point 216.4 2.1 stands 7.9-9.9 yd from group 3; 14861 is killed in leg 2 seq 57 and the NoWalk row pauses rather than walking.
+3	37	pack	20049002	8.2	backup	The seq 37 14861 backup pull point 216.4 2.1 stands 7.9-9.9 yd from group 3; 14861 is killed in leg 2 seq 57 and the NoWalk row pauses rather than walking.
+3	37	pack	20091381	7.7	backup	The seq 37 14861 backup pull point 216.4 2.1 stands 7.9-9.9 yd from group 3; 14861 is killed in leg 2 seq 57 and the NoWalk row pauses rather than walking.
+3	39	pack	20048843	9.8	backup	The walk to the group 3 stand repeats the seq 37 14861 point 7.9-9.9 yd from group 3; that backup is dead in the full run (leg 2 seq 57).
+3	39	pack	20049002	8.2	backup	The walk to the group 3 stand repeats the seq 37 14861 point 7.9-9.9 yd from group 3; that backup is dead in the full run (leg 2 seq 57).
+3	39	pack	20091381	7.7	backup	The walk to the group 3 stand repeats the seq 37 14861 point 7.9-9.9 yd from group 3; that backup is dead in the full run (leg 2 seq 57).
+3	40	join	20091341	15.1	pack	Group 2 (10499 20091350, 10471 20091341) stands 13.8-15.2 yd from group 3; the packs are pulled one at a time from NoWalk stands and fight at F 251.7 41.3.
+3	40	join	20091350	13.7	pack	Group 2 (10499 20091350, 10471 20091341) stands 13.8-15.2 yd from group 3; the packs are pulled one at a time from NoWalk stands and fight at F 251.7 41.3.
+3	43	join	20048842	10.2	pack	Group 4a stands 10.3-10.4 yd from group 4b (one four-unit formation) and 12.6-14.8 yd from group 1; each pack is pulled one at a time from NoWalk stands and fights at F 251.7 41.3.
+3	43	join	20091343	10.2	pack	Group 4a stands 10.3-10.4 yd from group 4b (one four-unit formation) and 12.6-14.8 yd from group 1; each pack is pulled one at a time from NoWalk stands and fights at F 251.7 41.3.
+3	43	join	20091345	12.5	pack	Group 4a stands 10.3-10.4 yd from group 4b (one four-unit formation) and 12.6-14.8 yd from group 1; each pack is pulled one at a time from NoWalk stands and fights at F 251.7 41.3.
+3	43	join	20091346	14.7	pack	Group 4a stands 10.3-10.4 yd from group 4b (one four-unit formation) and 12.6-14.8 yd from group 1; each pack is pulled one at a time from NoWalk stands and fights at F 251.7 41.3.
+3	98	join	20048858	13.6	pack	Leg 3 lower-room 10491 groups 12 and 13 overlap the 16.5 yd joiner bound (5.8-13.7 yd); these rows are unchanged by this migration and pulled in plan order.
+3	98	join	20048861	5.7	pack	Leg 3 lower-room 10491 groups 12 and 13 overlap the 16.5 yd joiner bound (5.8-13.7 yd); these rows are unchanged by this migration and pulled in plan order.

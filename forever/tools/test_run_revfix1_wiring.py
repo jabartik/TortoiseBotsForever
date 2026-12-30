@@ -44,8 +44,9 @@ class RevFix1(unittest.TestCase):
         self.assertNotIn("liquid::PathRefused", body)
 
     def test_2_cancel_run_work_forgets_the_pending_orders(self):
-        body = function_body(text("run/TbRun.cpp"), r"void CancelRunWork\(RunRec const& rec, bool endPulls\)\s*\{")
-        self.assertIn("ForgetRunOrders(rec.leader)", body)
+        body = function_body(text("run/TbRun.cpp"), r"void CancelRunWork\(RunRec& rec, bool endPulls\)\s*\{")
+        self.assertIn("\n    ForgetRunOrders(rec.leader);", body)
+        self.assertLess(body.index("ForgetRunOrders(rec.leader)"), body.index("h3::CancelRunOrders(guid)"))
 
     def test_2_pause_paths_reach_cancel_run_work(self):
         run = text("run/TbRun.cpp")
@@ -56,7 +57,7 @@ class RevFix1(unittest.TestCase):
 
     def test_4_move_direct_checks_the_map(self):
         orders = text("TbOrders.cpp")
-        start = orders.index('o.verb == "move-direct"')
+        start = orders.index('if (o.verb == "move-direct")')
         end = orders.index('o.verb == "pullback"')
         body = orders[start:end]
         self.assertNotIn("bot->GetMap()", body)
@@ -66,7 +67,7 @@ class RevFix1(unittest.TestCase):
         self.assertIn('"fail:wrong-map"', body)
         # the check comes before the liquid read and before the walk
         self.assertLess(body.index('"fail:wrong-map"'), body.index("SegmentPrefixRefusedOnMap"))
-        self.assertLess(body.index('"fail:wrong-map"'), body.index("MovePoint("))
+        self.assertLess(body.index('"fail:wrong-map"'), body.index("ai::RunDoorPoint("))
 
     def test_5_rez_roster_compares_map_objects(self):
         body = function_body(text("run/TbRunFacts.cpp"), r"void ReadRezRoster\(Ctx& c, Facts& f\)\s*\{")
@@ -77,7 +78,7 @@ class RevFix1(unittest.TestCase):
         self.assertIn("FindMap()", helper)
 
     def test_6_too_far_before_path_and_liquid(self):
-        body = function_body(text("run/TbRunOrders.cpp"), r"MoveCheck CheckLeadMove\(Player\* mover, MovePoint point, bool fromRun, bool gather, bool wade, bool swim,\s*bool keepWay = false\)\s*\{")
+        body = function_body(text("run/TbRunOrders.cpp"), r"MoveCheck CheckLeadMove\(Player\* mover, MovePoint point, bool fromRun, bool gather, bool wade, bool swim,\s*bool keepWay = false, bool exitOrder = false\)\s*\{")
         far = body.index("MoveVerdict::TooFar")
         self.assertLess(far, body.index("PathGenerator path(mover)"))
         self.assertLess(far, body.index("PathPrefixRefused"))

@@ -59,17 +59,12 @@ std::string Lower(std::string_view text)
 }
 
 // The weapon skill the core's own miss roll reads for one attack (Unit::
-// GetClassicWeaponSkill): the worn weapon's skill, unarmed without one, and
-// the level maximum for ranged with no ranged weapon.
+// GetClassicWeaponSkill): ask the core itself, so a pin that adds feral
+// form's Feral Combat skill matches without a second copy here. No victim:
+// the level fallback is the bot's own.
 double WeaponSkill(Player* bot, WeaponAttackType attackType)
 {
-    std::uint32_t skillId = SKILL_UNARMED;
-    if (Item* weapon = bot->GetWeaponForAttack(attackType, true))
-        skillId = weapon->GetTemplate()->GetSkill();
-    else if (attackType != BASE_ATTACK)
-        return double(bot->GetMaxSkillValueForLevel());
-    std::int32_t const value = bot->GetSkillValue(skillId);
-    return value ? double(value) : double(bot->GetMaxSkillValueForLevel());
+    return double(bot->GetClassicWeaponSkill(attackType, nullptr));
 }
 
 std::uint32_t DefenseSkill(Player* bot)

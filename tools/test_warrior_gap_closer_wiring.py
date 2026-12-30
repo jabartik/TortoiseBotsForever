@@ -39,12 +39,12 @@ LEVELS = {"ACTION_IDLE": 1, "ACTION_NORMAL": 10, "ACTION_HIGH": 20, "ACTION_MOVE
 
 def relevance(expr):
     expr = expr.strip()
-    m = re.fullmatch(r"(ACTION_\w+)(?:\s*([+-])\s*(\d+))?", expr)
+    m = re.fullmatch(r"(ACTION_\w+)(?:\s*([+-])\s*([\d.]+)f?)?", expr)
     if not m:
         raise AssertionError("unparsed relevance %r" % expr)
     value = LEVELS[m.group(1)]
     if m.group(2):
-        value += int(m.group(3)) * (1 if m.group(2) == "+" else -1)
+        value += float(m.group(3)) * (1 if m.group(2) == "+" else -1)
     return value
 
 
@@ -112,11 +112,12 @@ class WarriorGapCloserWiringTest(unittest.TestCase):
 
     def test_a_creature_with_only_tactic_rows_is_no_boss(self):
         # TBF #955: trash creatures carry ai_boss_tactic interrupt/dispel rows, so a table row alone is no boss signal.
-        text = (WARRIOR / "WarriorGapCloser.cpp").read_text(encoding="utf-8")
-        body = text[text.index("bool IsBossUnit(Unit* unit)"):text.index("bool TankHoldsBoss")]
+        text = (WARRIOR.parents[1] / "DungeonPlanMgr.cpp").read_text(encoding="utf-8")
+        start = text.index("bool ai::IsBossUnit(Unit* unit)")
+        body = text[start:text.index("\n}", start)]
         self.assertNotIn("GetBossTactics()", body)
-        self.assertIn("GetDungeonPlans().IsBossEntry(creature->GetMapId(), creature->GetEntry())", body)
-        self.assertIn("WarriorGapCloserBossUnit(creature->isWorldBoss()", body)
+        self.assertIn("DungeonPlanSnapshot()->IsBossEntry(creature->GetMapId(), creature->GetEntry())", body)
+        self.assertIn("creature && (creature->isWorldBoss() ||", body)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "SnareTargetValue.h"
 #include "TargetValue.h"
+#include "DpsTargetValue.h"
 #include "CcMarkHoldPolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/policy/combat/RaidSnarePolicy.h"
@@ -29,6 +30,7 @@ ObjectGuid MainTankGuid(Group const* group)
 Unit* SnareTargetValue::Calculate()
 {
     std::string spell = qualifier;
+    bool const tauntQualifier = spell == "taunt";
 
     Unit* enemy = AI_VALUE(Unit*, "enemy player target");
     if (enemy)
@@ -108,17 +110,25 @@ Unit* SnareTargetValue::Calculate()
             }
         }
 
+        // TortoiseBots.Run.RunnerGuard: no charge after a runner into an idle pack.
+        if (spell == "intercept" && ai::RunnerGuardStopsWalk(ai, bot, unit))
+            continue;
+
         Unit* chaseTarget;
         switch (unit->GetMotionMaster()->GetCurrentMovementGeneratorType())
         {
         case FLEEING_MOTION_TYPE:
         case TIMED_FLEEING_MOTION_TYPE:
+            if (!SnareRunnerPickAllowed(tauntQualifier))
+                continue;
             return unit;
         case ASSISTANCE_MOTION_TYPE:
             // A called add runs at the group, not away from it: in a raid it
             // is picked up, not snared, while it runs to a tank. Outside a
             // raid group the old unconditional pick stands.
             if (inRaidGroup)
+                continue;
+            if (!SnareRunnerPickAllowed(tauntQualifier))
                 continue;
             return unit;
         case CHASE_MOTION_TYPE:

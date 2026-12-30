@@ -254,11 +254,10 @@ bool HandleQuest(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         bool dropped = false;
         if (target == "all")
         {
-            for (uint32 id : ai->GetAllCurrentQuestIds())
-            {
-                ai->DropQuest(id);
-                dropped = true;
-            }
+            std::set<uint32> const ids = ai->GetAllCurrentQuestIds();
+            dropped = !ids.empty();
+            for (uint32 id : ids)
+                dropped = ai->DropQuest(id) && dropped;
         }
         else
         {

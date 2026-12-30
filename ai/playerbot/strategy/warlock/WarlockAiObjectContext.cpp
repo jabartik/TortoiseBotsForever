@@ -120,6 +120,18 @@ namespace ai
             }
         };
 
+        class SoulstoneChoiceStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        {
+        public:
+            SoulstoneChoiceStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            {
+                creators["ss self"] = [](PlayerbotAI* ai) { return new WarlockSoulstoneChoiceStrategy(ai, "ss self"); };
+                creators["ss master"] = [](PlayerbotAI* ai) { return new WarlockSoulstoneChoiceStrategy(ai, "ss master"); };
+                creators["ss tank"] = [](PlayerbotAI* ai) { return new WarlockSoulstoneChoiceStrategy(ai, "ss tank"); };
+                creators["ss healer"] = [](PlayerbotAI* ai) { return new WarlockSoulstoneChoiceStrategy(ai, "ss healer"); };
+            }
+        };
+
         class PetSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
         {
         public:
@@ -149,7 +161,7 @@ namespace ai
                 creators["curse recklessness"] = [](PlayerbotAI* ai) { return new WarlockManualCurseStrategy(ai, "curse recklessness", "curse of recklessness", "curse of recklessness"); };
                 creators["curse weakness"] = [](PlayerbotAI* ai) { return new WarlockManualCurseStrategy(ai, "curse weakness", "curse of weakness", "curse of weakness"); };
                 creators["curse tongues"] = [](PlayerbotAI* ai) { return new WarlockManualCurseStrategy(ai, "curse tongues", "curse of tongues", "curse of tongues"); };
-                creators["curse shadow"] = [](PlayerbotAI* ai) { return new WarlockManualCurseStrategy(ai, "curse shadow", "curse of shadow", "curse of shadow"); };
+                creators["curse shadow"] = [](PlayerbotAI* ai) { return new WarlockManualCurseStrategy(ai, "curse shadow", "curse of the elements", "curse of the elements"); };
                 creators["curse exhaustion"] = [](PlayerbotAI* ai) { return new WarlockCurseOfExhaustionStrategy(ai); };
             }
         };
@@ -195,13 +207,14 @@ namespace ai
             {
                 creators["shadow trance"] = [](PlayerbotAI* ai) { return new ShadowTranceTrigger(ai); };
                 creators["wand blocks nuke"] = [](PlayerbotAI* ai) { return new WarlockWandBlocksNukeTrigger(ai); };
-                // Seduction is the succubus's cast, so the warlock's wand GCD never holds it.
+                // Seduction is the succubus's cast, so the wand rows never hold it.
                 creators["wand blocks cc"] = [](PlayerbotAI* ai) { return new WandBlocksCcTrigger(ai, {"banish", "fear"}); };
                 creators["demon armor"] = [](PlayerbotAI* ai) { return new DemonArmorTrigger(ai); };
                 creators["unending breath"] = [](PlayerbotAI* ai) { return new UnendingBreathTrigger(ai); };
                 creators["unending breath on party"] = [](PlayerbotAI* ai) { return new UnendingBreathOnPartyTrigger(ai); };
                 creators["no healthstone"] = [](PlayerbotAI* ai) { return new HasHealthstoneTrigger(ai); };
                 creators["no soulstone"] = [](PlayerbotAI* ai) { return new HasSoulstoneTrigger(ai); };
+                creators["give healthstone"] = [](PlayerbotAI* ai) { return new GiveHealthstoneTrigger(ai); };
                 creators["no firestone"] = [](PlayerbotAI* ai) { return new HasFirestoneTrigger(ai); };
                 creators["no spellstone"] = [](PlayerbotAI* ai) { return new HasSpellstoneTrigger(ai); };
                 creators["corruption"] = [](PlayerbotAI* ai) { return new CorruptionTrigger(ai); };
@@ -215,13 +228,11 @@ namespace ai
                 creators["curse of recklessness"] = [](PlayerbotAI* ai) { return new CurseOfRecklessnessTrigger(ai); };
                 creators["curse of recklessness on attacker"] = [](PlayerbotAI* ai) { return new CurseOfRecklessnessOnAttackerTrigger(ai); };
                 creators["curse of recklessness raid"] = [](PlayerbotAI* ai) { return new CurseOfRecklessnessRaidTrigger(ai); };
+                creators["curse of the elements for casters"] = [](PlayerbotAI* ai) { return new CurseOfTheElementsForCastersTrigger(ai); };
                 creators["curse of weakness"] = [](PlayerbotAI* ai) { return new CurseOfWeaknessTrigger(ai); };
                 creators["curse of weakness on attacker"] = [](PlayerbotAI* ai) { return new CurseOfWeaknessOnAttackerTrigger(ai); };
                 creators["curse of tongues"] = [](PlayerbotAI* ai) { return new CurseOfTonguesTrigger(ai); };
                 creators["curse of tongues on attacker"] = [](PlayerbotAI* ai) { return new CurseOfTonguesOnAttackerTrigger(ai); };
-                creators["curse of shadow"] = [](PlayerbotAI* ai) { return new CurseOfShadowTrigger(ai); };
-                creators["curse of shadow raid"] = [](PlayerbotAI* ai) { return new CurseOfShadowRaidTrigger(ai); };
-                creators["curse of shadow on attacker"] = [](PlayerbotAI* ai) { return new CurseOfShadowOnAttackerTrigger(ai); };
                 creators["banish"] = [](PlayerbotAI* ai) { return new BanishTrigger(ai); };
                 creators["seduction"] = [](PlayerbotAI* ai) { return new SeductionTrigger(ai); };
                 creators["spellstone"] = [](PlayerbotAI* ai) { return new SpellstoneTrigger(ai); };
@@ -242,18 +253,20 @@ namespace ai
                 creators["choice curse curse of the elements"] = [](PlayerbotAI* ai) { return new ChoiceCurseTrigger(ai, "curse of the elements"); };
                 creators["choice curse curse of weakness"] = [](PlayerbotAI* ai) { return new ChoiceCurseTrigger(ai, "curse of weakness"); };
                 creators["choice curse curse of tongues"] = [](PlayerbotAI* ai) { return new ChoiceCurseTrigger(ai, "curse of tongues"); };
-                creators["choice curse curse of shadow"] = [](PlayerbotAI* ai) { return new ChoiceCurseTrigger(ai, "curse of shadow"); };
                 creators["choice curse curse of recklessness"] = [](PlayerbotAI* ai) { return new ChoiceCurseTrigger(ai, "curse of recklessness"); };
                 creators["choice curse curse of doom"] = [](PlayerbotAI* ai) { return new ChoiceCurseTrigger(ai, "curse of doom"); };
                 creators["choice curse curse of exhaustion"] = [](PlayerbotAI* ai) { return new ChoiceCurseTrigger(ai, "curse of exhaustion"); };
                 creators["inferno"] = [](PlayerbotAI* ai) { return new InfernoTrigger(ai); };
                 creators["life tap"] = [](PlayerbotAI* ai) { return new LifeTapTrigger(ai); };
+                creators["affliction medium health"] = [](PlayerbotAI* ai) { return new AfflictionMediumHealthTrigger(ai); };
+                creators["drain life for tap"] = [](PlayerbotAI* ai) { return new DrainLifeForTapTrigger(ai); };
                 creators["life tap top-up"] = [](PlayerbotAI* ai) { return new LifeTapTopUpTrigger(ai); };
                 creators["drain soul"] = [](PlayerbotAI* ai) { return new DrainSoulTrigger(ai); };
                 creators["health funnel"] = [](PlayerbotAI* ai) { return new HealthFunnelTrigger(ai); };
                 creators["no soul shard"] = [](PlayerbotAI* ai) { return new NoSoulShardTrigger(ai); };
                 creators["too many soul shards"] = [](PlayerbotAI* ai) { return new TooManySoulShardsTrigger(ai); };
                 creators["no curse"] = [](PlayerbotAI* ai) { return new NoCurseTrigger(ai); };
+                creators["destruction agony"] = [](PlayerbotAI* ai) { return new DestructionAgonyTrigger(ai); };
                 creators["no curse on attacker"] = [](PlayerbotAI* ai) { return new NoCurseOnAttackerTrigger(ai); };
                 creators["conflagrate"] = [](PlayerbotAI* ai) { return new ConflagrateTrigger(ai); };
                 creators["bane of havoc"] = [](PlayerbotAI* ai) { return new BaneOfHavocTrigger(ai); };
@@ -299,6 +312,7 @@ namespace ai
                 creators["unending breath on party"] = [](PlayerbotAI* ai) { return new CastUnendingBreathOnPartyAction(ai); };
                 creators["demon skin"] = [](PlayerbotAI* ai) { return new CastDemonSkinAction(ai); };
                 creators["create healthstone"] = [](PlayerbotAI* ai) { return new CastCreateHealthstoneAction(ai); };
+                creators["give healthstone"] = [](PlayerbotAI* ai) { return new GiveHealthstoneAction(ai); };
                 creators["create soulstone"] = [](PlayerbotAI* ai) { return new CastCreateSoulstoneAction(ai); };
                 creators["create firestone"] = [](PlayerbotAI* ai) { return new CastCreateFirestoneAction(ai); };
                 creators["create spellstone"] = [](PlayerbotAI* ai) { return new CastCreateSpellstoneAction(ai); };
@@ -329,7 +343,6 @@ namespace ai
                 creators["curse of weakness on attacker"] = [](PlayerbotAI* ai) { return new CastCurseOfWeaknessOnAttackerAction(ai); };
                 creators["curse of tongues"] = [](PlayerbotAI* ai) { return new CastCurseOfTonguesAction(ai); };
                 creators["curse of tongues on attacker"] = [](PlayerbotAI* ai) { return new CastCurseOfTonguesOnAttackerAction(ai); };
-                creators["curse of shadow"] = [](PlayerbotAI* ai) { return new CastCurseOfShadowAction(ai); };
                 creators["drain soul"] = [](PlayerbotAI* ai) { return new CastDrainSoulAction(ai); };
                 creators["create soul shard"] = [](PlayerbotAI* ai) { return new CastCreateSoulShardAction(ai); };
                 creators["destroy soul shard"] = [](PlayerbotAI* ai) { return new DestroySoulShardAction(ai); };
@@ -381,6 +394,7 @@ namespace ai
                 creators["devour magic cleanse"] = [](PlayerbotAI* ai) { return new CastDevourMagicCleanseAction(ai); };
                 creators["blood pact"] = [](PlayerbotAI* ai) { return new CastBloodPactAction(ai); };
                 creators["firebolt"] = [](PlayerbotAI* ai) { return new CastFireboltAction(ai); };
+                creators["fire shield"] = [](PlayerbotAI* ai) { return new CastFireShieldAction(ai); };
             }
         };
 
@@ -391,6 +405,7 @@ namespace ai
             {
                 // Spec pet: the group tank read shared by the four SpecPetTrigger rows.
                 creators["spec pet tank"] = [](PlayerbotAI* ai) { return new SpecPetTankValue(ai); };
+                creators["party member without healthstone"] = [](PlayerbotAI* ai) { return new PartyMemberWithoutHealthstoneValue(ai); };
             }
         };
     };
@@ -405,6 +420,7 @@ WarlockAiObjectContext::WarlockAiObjectContext(PlayerbotAI* ai) : AiObjectContex
     strategyContexts.Add(new ai::warlock::BuffSituationStrategyFactoryInternal());
     strategyContexts.Add(new ai::warlock::BoostSituationStrategyFactoryInternal());
     strategyContexts.Add(new ai::warlock::PetManualStrategyFactoryInternal());
+    strategyContexts.Add(new ai::warlock::SoulstoneChoiceStrategyFactoryInternal());
     strategyContexts.Add(new ai::warlock::PetSituationStrategyFactoryInternal());
     strategyContexts.Add(new ai::warlock::CurseSituationStrategyFactoryInternal());
     strategyContexts.Add(new ai::warlock::CurseManualStrategyFactoryInternal());

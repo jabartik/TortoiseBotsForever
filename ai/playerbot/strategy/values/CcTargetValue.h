@@ -14,5 +14,8 @@ namespace ai
 
     public:
         Unit* Calculate() override;
+
+    private:
+        std::uint32_t OwnAuraLeftMs(Unit* unit);
     };
 }

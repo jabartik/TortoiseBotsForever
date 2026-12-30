@@ -32,6 +32,24 @@ def block(source, marker, end_marker):
 
 
 class AutoCcGlue(unittest.TestCase):
+    def test_no_config_line_is_off_in_a_five_man_run_only(self):
+        config = (ROOT / "ai" / "playerbot" / "PlayerbotAIConfig.cpp").read_text()
+        self.assertIn('config.GetBoolDefault("AiPlayerbot.DungeonRunAutoCc", true)', config)
+        self.assertIn('dungeonRunAutoCcSet = !config.GetStringDefault("AiPlayerbot.DungeonRunAutoCc", "").empty();', config)
+        facts = text("host/run/TbRunFacts.cpp")
+        self.assertIn("f.autoCc = ai::autocc::AutoCcKeyOn(f.autoCc, sPlayerbotAIConfig.dungeonRunAutoCcSet, true, rec.raid);", facts)
+        self.assertLess(facts.index("fx::ApplyConfig(f, cfg);"), facts.index("f.autoCc = ai::autocc::AutoCcKeyOn("))
+        gate = block(text("slice/SliceAiFactory.cpp"), "bool KeyOn(Player* bot)", "void ApplyAutoCcDefault(")
+        self.assertIn("group && group->isRaidGroup()", gate)
+        self.assertIn("IsInRunningDungeonRun(bot), raid);", gate)
+        # Every bot-side read goes through it.
+        for path in ("strategy/actions/GenericSpellActions.cpp", "strategy/values/AttackerWithoutAuraTargetValue.cpp",
+                     "strategy/values/CcTargetValue.cpp", "strategy/warlock/WarlockSpreadTargeting.h"):
+            source = (ROOT / "ai" / "playerbot" / path).read_text()
+            self.assertIn("TortoiseBots::autocc::KeyOn(", source, path)
+            self.assertNotIn("sPlayerbotAIConfig.dungeonRunAutoCc ", source, path)
+            self.assertNotIn("sPlayerbotAIConfig.dungeonRunAutoCc &&", source, path)
+
     def test_the_reader_copies_the_three_keys(self):
         facts = text("host/run/TbRunFacts.cpp")
         config = block(facts, "fx::Config ReadConfig()", "// ---- crowd control")
@@ -47,7 +65,7 @@ class AutoCcGlue(unittest.TestCase):
         self.assertIn("f.autoCcRisky = c.autoCc && c.autoCcRisky;", apply)
         self.assertNotIn("f.autoCc = false;", apply)
 
-    def test_a_member_carries_the_families_its_class_knows_only_with_the_key(self):
+    def test_a_member_carries_the_automatic_families_with_the_key(self):
         facts = text("host/run/TbRunFacts.cpp")
         member = block(facts, "MemberFact& m = e.fact;", "m.offPlanMap =")
         self.assertIn("m.polymorph = cls == CLASS_MAGE && KnowsPolymorph(bot);", member)
@@ -57,8 +75,22 @@ class AutoCcGlue(unittest.TestCase):
         self.assertIn("memberAi->HasRealPlayerMaster()", member)
         self.assertIn('!memberAi->HasStrategy("no sap", BotState::BOT_STATE_NON_COMBAT)', member)
         self.assertIn("petTemplate->family == CREATURE_FAMILY_SUCCUBUS", member)
-        # The key off leaves the member facts as they were before the port.
         self.assertNotIn("m.cc = 0;\n        m.canSap = false;", member)
+
+    def test_plan_sap_can_use_a_bot_led_rogue_with_auto_cc_off(self):
+        facts = text("host/run/TbRunFacts.cpp")
+        party = block(facts, "void ReadParty(", "MemberFact& m = e.fact;")
+        self.assertIn("!f.autoCc && DungeonRun::PlanFightBackCc(", party)
+        self.assertIn("order.size(), c.rec->raid || (group && group->isRaidGroup())", party)
+        member = block(facts, "MemberFact& m = e.fact;", "m.offPlanMap =")
+        planned = block(member, "else if (planSap && cls == CLASS_ROGUE)", "m.canSap =")
+        self.assertIn("m.cc = KnownRunCc(bot, c);", planned)
+        self.assertIn("planSap || memberAi->HasRealPlayerMaster()", member)
+
+    def test_planned_fight_back_control_requires_the_authored_kill_order(self):
+        policy = (ROOT / "runtime" / "DungeonRunPolicy.h").read_text()
+        scoped = block(policy, "TB_RUN_FN bool PlanFightBackCc(", "inline CcPick PickCcOrderPlan(")
+        self.assertIn("s->flags & ai::kPlanFlagKillOrder", scoped)
 
     def test_the_lead_selection_and_the_tactics_entries_reach_the_facts(self):
         facts = text("host/run/TbRunFacts.cpp")
@@ -70,8 +102,9 @@ class AutoCcGlue(unittest.TestCase):
 
     def test_every_family_is_read_only_with_the_key_on(self):
         facts = text("host/run/TbRunFacts.cpp")
-        held = block(facts, "bool RunCcHeld(Unit const* unit, bool autoCc)", "template <std::size_t N>\nvoid SoonestAuraMs")
-        self.assertIn("if (!autoCc)", held)
+        # Codex lowkill3: the held read covers every family whatever the key (a player's Shackle is a focus veto), so no key gate here.
+        held = block(facts, "bool RunCcHeld(Unit const* unit)", "template <std::size_t N>\nvoid SoonestAuraMs")
+        self.assertNotIn("if (!autoCc)", held)
         for family in ("kShackleUndeadSpells", "kBanishSpells", "kSapSpells", "kHibernateSpells",
                        "kFreezingTrapAuras", "kSeductionSpells", "kRepentanceSpells", "kFearSpells",
                        "kScareBeastSpells"):
@@ -81,10 +114,10 @@ class AutoCcGlue(unittest.TestCase):
         immune = block(facts, "uint32 RunCcImmune(", "// What a Polymorph order needs")
         self.assertIn("if (!autoCc && entry.family != DungeonRun::CcFamily::Polymorph)", immune)
         self.assertIn("unit->GetMechanicImmunityMask()", immune)
-        # Every observation carries the key's state into the three reads.
-        for call in ("o.polymorphed = RunCcHeld(creature, c.autoCc);",
-                     "e.polymorphed = RunCcHeld(other, c.autoCc);",
-                     "u.polymorphed = RunCcHeld(attacker, c.autoCc);"):
+        # The three held reads take no key; the key still reaches the remaining-time and immunity reads.
+        for call in ("o.polymorphed = RunCcHeld(creature);",
+                     "e.polymorphed = RunCcHeld(other);",
+                     "u.polymorphed = RunCcHeld(attacker);"):
             self.assertIn(call, facts)
 
     def test_the_spell_book_is_read_once_per_five_seconds(self):
@@ -147,7 +180,9 @@ class AutoCcGlue(unittest.TestCase):
         self.assertIn('config.GetIntDefault("AiPlayerbot.DungeonRunAutoCcAbove", 2)', config)
         conf = (ROOT / "forever" / "conf" / "aiplayerbot.conf.dist").read_text()
         self.assertIn("AiPlayerbot.DungeonRunAutoCcAbove = 2", conf)
-        self.assertIn("AiPlayerbot.DungeonRunAutoCc = 0", conf)
+        # No line in the template: a copied one must not switch raids and parties (AutoCcKeyOn).
+        self.assertNotRegex(conf, r"(?m)^AiPlayerbot\.DungeonRunAutoCc =")
+        self.assertIn("# AiPlayerbot.DungeonRunAutoCc =", conf)
         policy = (ROOT / "runtime" / "DungeonRunPolicy.h").read_text()
         self.assertIn("std::uint32_t autoCcAbove = 2;", policy)
 

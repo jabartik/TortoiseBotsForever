@@ -227,6 +227,8 @@ namespace ai
                 creators["hunter multiple attackers"] = [](PlayerbotAI* ai) { return new HunterMultipleAttackersTrigger(ai); };
                 creators["disengage on attacker"] = [](PlayerbotAI* ai) { return new HunterDisengageTrigger(ai); };
                 creators["hunter dead zone step out"] = [](PlayerbotAI* ai) { return new HunterDeadZoneStepOutTrigger(ai); };
+                creators["hunter stuck melee"] = [](PlayerbotAI* ai) { return new HunterStuckMeleeTrigger(ai); };
+                creators["hunter close in"] = [](PlayerbotAI* ai) { return new HunterCloseInTrigger(ai); };
                 creators["feign death"] = [](PlayerbotAI* ai) { return new FeignDeathTrigger(ai); };
                 creators["scatter shot on snare target"] = [](PlayerbotAI* ai) { return new ScatterShotSnareTrigger(ai); };
                 creators["scatter shot interrupt"] = [](PlayerbotAI* ai) { return new ScatterShotInterruptTrigger(ai); };
@@ -247,7 +249,8 @@ namespace ai
                 creators["bestial wrath"] = [](PlayerbotAI* ai) { return new BestialWrathBoostTrigger(ai); };
                 creators["kill command"] = [](PlayerbotAI* ai) { return new KillCommandTrigger(ai); };
                 creators["carve"] = [](PlayerbotAI* ai) { return new CarveTrigger(ai); };
-                creators["no pet"] = [](PlayerbotAI* ai) { return new HunterNoPet(ai); };
+                creators["hunter no pet"] = [](PlayerbotAI* ai) { return new HunterNoPet(ai); };
+                creators["lone wolf pet out"] = [](PlayerbotAI* ai) { return new HunterLoneWolfPetOutTrigger(ai); };
                 creators["stealthed nearby"] = [](PlayerbotAI* ai) { return new StealthedNearbyTrigger(ai); };
             }
         };
@@ -301,7 +304,10 @@ namespace ai
                 creators["wing clip on attacker"] = [](PlayerbotAI* ai) { return new CastWingClipOnAttackerAction(ai); };
                 creators["raptor strike"] = [](PlayerbotAI* ai) { return new CastRaptorStrikeAction(ai); };
                 creators["hunter step out"] = [](PlayerbotAI* ai) { return new HunterStepOutAction(ai); };
-                creators["hunter kite step out"] = [](PlayerbotAI* ai) { return new HunterStepOutAction(ai, "hunter kite step out", "closest attacker targeting me"); };
+                creators["freeze trap step"] = [](PlayerbotAI* ai) { return new HunterFreezeTrapStepAction(ai); };
+                creators["hunter stuck melee"] = [](PlayerbotAI* ai) { return new HunterStuckMeleeAction(ai); };
+                creators["hunter close in"] = [](PlayerbotAI* ai) { return new HunterCloseInAction(ai); };
+                creators["hunter kite step out"] = [](PlayerbotAI* ai) { return new HunterStepOutAction(ai, "hunter kite step out", "closest attacker targeting me", false); };
                 creators["disengage"] = [](PlayerbotAI* ai) { return new CastDisengageAction(ai); };
                 creators["feed pet"] = [](PlayerbotAI* ai) { return new FeedPetAction(ai); };
                 creators["bestial wrath"] = [](PlayerbotAI* ai) { return new CastBestialWrathAction(ai); };
@@ -357,6 +363,8 @@ namespace ai
             {
                 // Kit-switch dwell and dead-zone step-out bookkeeping (HunterSwitchPolicy.h).
                 creators["hunter kit state"] = [](PlayerbotAI* ai) { return new HunterKitStateValue(ai); };
+                // Last seen spots of the tracked attackers, for Flare (HunterFlarePolicy.h).
+                creators["hunter flare state"] = [](PlayerbotAI* ai) { return new HunterFlareStateValue(ai); };
             }
         };
     };

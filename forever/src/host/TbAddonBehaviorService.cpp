@@ -16,6 +16,8 @@
 #include "host/TbAddonChannel.h"
 #include "host/TbAddonRoster.h"
 #include "host/TbAddonRosterPure.h"
+#include "host/TbBackpackSlots.h"
+#include "host/TbBotGiftPure.h"
 #include "host/TbTactics.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/player/TbPlayerAuthPure.h"
@@ -24,12 +26,16 @@
 
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotDbStore.h"
+#include "playerbot/RandomItemMgr.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "PlayerbotAIStorage.h"
 
+#include "Bag.h"
 #include "BattlenetAccountMgr.h"
 #include "CharacterCache.h"
 #include "Group.h"
+#include "Item.h"
+#include "ItemTemplate.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "RBAC.h"
@@ -81,14 +87,19 @@ player::BotFacts FactsFor(Player* requester, Player* bot, std::uint32_t bnet)
         facts.leaderIsBot = BotMgr::Instance().IsBot(leader);
     }
     facts.inRun = run::BotInRunningRun(bot);
-    facts.guildControl = ClaimLifecycle::Instance().MayControl(std::uint32_t(bot->GetGUID().GetCounter()), requester);
     return facts;
+}
+
+player::Verdict OwnerVerdict(Player* requester, Player* bot, player::Caller const& caller, player::BotFacts facts)
+{
+    facts.guildControl = ClaimLifecycle::Instance().MayControl(std::uint32_t(bot->GetGUID().GetCounter()), requester);
+    return player::Decide(caller, facts, player::Tier::Owner);
 }
 
 bool OwnerAllowed(player::Caller const& caller, std::uint32_t bnet, Player* requester, Player* bot)
 {
     return bot && bot != requester && bot->IsInWorld() &&
-        player::Decide(caller, FactsFor(requester, bot, bnet), player::Tier::Owner) ==
+        OwnerVerdict(requester, bot, caller, FactsFor(requester, bot, bnet)) ==
             player::Verdict::Allowed;
 }
 
@@ -113,7 +124,7 @@ Player* FindOwnedBotByName(Player* requester, player::Caller const& caller, std:
             continue;
         if (Lower(bot->GetName()) != wanted)
             continue;
-        player::Verdict const v = player::Decide(caller, FactsFor(requester, bot, bnet), player::Tier::Owner);
+        player::Verdict const v = OwnerVerdict(requester, bot, caller, FactsFor(requester, bot, bnet));
         if (v == player::Verdict::Allowed)
             return bot;
         outErrCode = player::CodeOf(v);
@@ -192,6 +203,7 @@ bool TacticsToggleVerb(std::string_view key, std::string& verb)
 // when the tactics table refused; the caller re-reads the state either way.
 bool WriteBehavior(Player* bot, PlayerbotAI* ai, BehaviorToggle const& toggle, bool enable, std::string& code, std::string& detail)
 {
+    ai->ClearGroupStrategyChanges();
     std::string verb;
     if (!TacticsToggleVerb(toggle.key, verb))
     {
@@ -202,50 +214,80 @@ bool WriteBehavior(Player* bot, PlayerbotAI* ai, BehaviorToggle const& toggle, b
     return tactics::ApplyToggle(bot, verb, enable ? tactics::ToggleOp::On : tactics::ToggleOp::Off, state, code, detail);
 }
 
-std::string BuildBotStateFields(Player* bot, PlayerbotAI* ai)
+// The best tradeable upgrade for the master in the bot's bags (stat weight of the master's spec), for the
+// panel instead of a chat line. Nothing for a masterless bot or a bot whose master is another bot.
+TortoiseBots::gift::Offer BestGiftFor(Player* bot, Player* master, ObjectGuid& itemGuid)
 {
-    std::string fields = "move=" + roster::MovementWord(bot, ai);
-    std::size_t toggleCount = 0;
-    BehaviorToggle const* toggles = BehaviorToggles(toggleCount);
-    for (std::size_t i = 0; i < toggleCount; ++i)
-    {
-        if (ClassAllowsToggle(bot->GetClass(), toggles[i]))
-        {
-            fields += std::string(",") + toggles[i].key + "=" +
-                (IsBehaviorOn(ai, toggles[i]) ? "on" : "off");
-        }
-    }
-    fields += std::string(",sap=") +
-        (ai->HasStrategy("no sap", BotState::BOT_STATE_NON_COMBAT) ? "off" : "on");
+    TortoiseBots::gift::Offer best;
+    if (!bot || !master || master == bot || !master->GetSession() || BotMgr::Instance().IsBot(master->GetGUID()))
+        return best;
+    uint8 const masterClass = master->GetClass();
+    uint32 specId = sRandomItemMgr.GetPlayerSpecId(master);
+    if (!specId)
+        specId = sRandomItemMgr.GetFallbackSpecId(masterClass);
+    if (!specId)
+        return best;
 
-    std::size_t specCount = 0;
-    char const* const* specsList = SpecStrategies(specCount);
-    std::string specs;
-    for (std::size_t i = 0; i < specCount; ++i)
+    auto weightOf = [&](ItemTemplate const* tpl) -> uint32
     {
-        if (ai->HasStrategy(specsList[i], BotState::BOT_STATE_COMBAT))
+        ItemSpecType itSpec;
+        return sRandomItemMgr.CalculateStatWeight(masterClass, static_cast<uint8>(specId), tpl, itSpec);
+    };
+    auto consider = [&](uint32 bag, uint32 slot, Item* item)
+    {
+        if (!item)
+            return;
+        ItemTemplate const* tpl = item->GetTemplate();
+        if (!tpl || (tpl->GetClass() != ITEM_CLASS_WEAPON && tpl->GetClass() != ITEM_CLASS_ARMOR))
+            return;
+        switch (tpl->GetInventoryType())
         {
-            if (!specs.empty())
-                specs += "+";
-            specs += specsList[i];
+            case INVTYPE_NON_EQUIP: case INVTYPE_BODY: case INVTYPE_TABARD: case INVTYPE_BAG:
+            case INVTYPE_QUIVER: case INVTYPE_AMMO:
+                return;
+            default:
+                break;
         }
+        if (!item->CanBeTraded(false, true) || item->IsBindedNotWith(master))
+            return;
+        if (master->CanUseItem(tpl) != EQUIP_ERR_OK)
+            return;
+        uint8 const equipSlot = master->FindEquipSlot(item, NULL_SLOT, true);
+        if (equipSlot == NULL_SLOT)
+            return;
+        uint32 worn = 0;
+        if (Item* wornItem = master->GetItemByPos(INVENTORY_SLOT_BAG_0, equipSlot))
+            if (ItemTemplate const* wornTpl = wornItem->GetTemplate())
+                worn = weightOf(wornTpl);
+        if (TortoiseBots::gift::Consider(best, item->GetEntry(), bag, slot, weightOf(tpl), worn))
+            itemGuid = item->GetGUID();
+    };
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
+        consider(INVENTORY_SLOT_BAG_0, slot, bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+    for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+    {
+        Item* bagItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot);
+        Bag* bag = bagItem ? bagItem->ToBag() : nullptr;
+        if (!bag)
+            continue;
+        for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
+            consider(bagSlot, slot, bag->GetItemByPos(static_cast<uint8>(slot)));
     }
-    if (!specs.empty())
-        fields += ",specs=" + specs;
-
-    std::string focus;
-    if (AiObjectContext* ctx = ai->GetAiObjectContext())
-        if (ai::Value<std::string>* rti = ctx->GetValue<std::string>("rti"))
-            focus = rti->Get();
-    fields += ",focus=" + addon::Safe(focus);
-    return fields;
+    return best;
 }
+
+std::string BotStateLine(Player* requester, Player* bot, PlayerbotAI* ai);
 
 void SendBotState(Player* requester, Player* bot, PlayerbotAI* ai)
 {
-    if (!requester || !bot || !ai)
-        return;
-    addon::Send(requester, FormatBotStateLine(bot->GetName(), BuildBotStateFields(bot, ai)));
+    auto& bags = ai->GetAddonBagState();
+    bags = {};
+    bags.checked = true;
+    Player* master = ai->GetMaster();
+    bags.offer = BestGiftFor(bot, master, bags.item);
+    if (bags.offer.itemId)
+        bags.recipient = master->GetGUID();
+    addon::Send(requester, BotStateLine(requester, bot, ai));
 }
 
 void HandleBehavior(Player* requester, std::string_view args)
@@ -298,10 +340,12 @@ void HandleBehavior(Player* requester, std::string_view args)
             addon::Err(requester, "behavior", "no-bot", "Unknown or uncontrollable bot name.");
             return;
         }
-        addon::Send(requester, roster::BotStateBegin(live.size()));
+        if (parsed.isPartyScope)
+            addon::Send(requester, roster::BotStateBegin(live.size()));
         for (auto const& [bot, ai] : live)
             SendBotState(requester, bot, ai);
-        addon::Send(requester, "TBM:BOTSTATE_END");
+        if (parsed.isPartyScope)
+            addon::Send(requester, "TBM:BOTSTATE_END");
         addon::Ack(requester, "behavior", parsed.isPartyScope ? "party" : ("bot:" + live.front().first->GetName()),
             static_cast<std::uint32_t>(live.size()), "status");
         return;
@@ -496,7 +540,69 @@ void HandleService(Player* requester, std::string_view args)
         HandleServicePortal(requester, bot, ai, parsed.spellId);
 }
 
+std::string BotStateLine(Player* requester, Player* bot, PlayerbotAI* ai)
+{
+    std::string fields = "move=" + roster::MovementWord(bot, ai);
+    if (!ai)
+        return roster::BotStateText(bot->GetName(), fields);
+    std::size_t toggleCount = 0;
+    BehaviorToggle const* toggles = BehaviorToggles(toggleCount);
+    for (std::size_t i = 0; i < toggleCount; ++i)
+    {
+        if (ClassAllowsToggle(bot->GetClass(), toggles[i]))
+        {
+            fields += std::string(",") + toggles[i].key + "=" +
+                (IsBehaviorOn(ai, toggles[i]) ? "on" : "off");
+        }
+    }
+    fields += std::string(",sap=") +
+        (ai->HasStrategy("no sap", BotState::BOT_STATE_NON_COMBAT) ? "off" : "on");
+    std::string focus;
+    if (AiObjectContext* ctx = ai->GetAiObjectContext())
+        if (ai::Value<std::string>* rti = ctx->GetValue<std::string>("rti"))
+            focus = rti->Get();
+    std::replace(focus.begin(), focus.end(), ',', ' ');
+    fields += ",focus=" + addon::Safe(focus);
+
+    // Polling reuses the explicit Behaviour result. A moved item must not offer its old slot.
+    auto const& bags = ai->GetAddonBagState();
+    if (bags.checked)
+    {
+        TortoiseBots::gift::Offer offer;
+        if (bags.offer.itemId && bags.recipient == requester->GetGUID())
+            if (Item* item = bot->GetItemByPos(static_cast<uint8>(bags.offer.bag), static_cast<uint8>(bags.offer.slot)))
+                if (item->GetGUID() == bags.item && item->CanBeTraded(false, true) && !item->IsBindedNotWith(requester))
+                    offer = bags.offer;
+        fields += TortoiseBots::gift::FormatFields(bot->GetFreeInventorySlotCount(), offer);
+    }
+
+    std::size_t specCount = 0;
+    char const* const* specsList = SpecStrategies(specCount);
+    std::string specs;
+    for (std::size_t i = 0; i < specCount; ++i)
+    {
+        if (ai->HasStrategy(specsList[i], BotState::BOT_STATE_COMBAT))
+        {
+            if (!specs.empty())
+                specs += "+";
+            specs += specsList[i];
+        }
+    }
+    if (!specs.empty())
+        fields += ",specs=" + specs;
+
+    return roster::BotStateText(bot->GetName(), fields);
+}
+
 } // namespace
+
+std::string RosterBotStateLine(Player* requester, Player* bot, PlayerbotAI* ai, player::Caller const& caller,
+    player::BotFacts const& facts)
+{
+    if (ai && OwnerVerdict(requester, bot, caller, facts) == player::Verdict::Allowed)
+        return BotStateLine(requester, bot, ai);
+    return roster::BotStateText(bot->GetName(), "move=" + roster::MovementWord(bot, ai));
+}
 
 void RegisterAddonVerbsBehaviorService()
 {

@@ -3,6 +3,7 @@
 import contextlib
 import io
 import os
+import subprocess
 import sys
 import unittest
 import warnings
@@ -64,6 +65,30 @@ class PlanClearance(unittest.TestCase):
         up = {k: dict(v, z=50.0) for k, v in steps.items()}
         errs = run(up, units)
         self.assertFalse(any('living 101 1 ' in e for e in errs), errs)
+
+    def test_shadowfang_keep_critter_is_ignored(self):
+        steps = {(0, 0): row('move', -10.0, 0.0), (0, 1): row('move', 10.0, 0.0)}
+        rat = dict(guid=1, entry=2110, x=0.0, y=0.0, z=0.0, move=0, path=0)
+        self.assertEqual(PC.clearance_errors(steps, [], 33, spawn_data=([rat], {})), [])
+
+    def test_plan_dz_override(self):
+        self.assertEqual(PC.plan_dz('scholomance'), 10.0)
+        self.assertEqual(PC.plan_dz('gnomeregan'), 22.0)
+        self.assertEqual(PC.plan_dz('ragefire_chasm'), 8.0)
+
+    def test_scholomance_lane_below_stand_is_flagged(self):
+        # Scholomance first room: the stand at 216.9 48.0 124.9 sits 9-10 yd above patrol lane 803008390 (z 115.7),
+        # so the patroller crossed the party on its floor; the default 8 yd band misses it, the plan's band flags it.
+        lane = {803008390: [(186.955, 29.591, 115.708), (216.189, 29.626, 115.709),
+                            (229.519, 30.126, 115.719), (238.317, 30.183, 115.717)]}
+        spawns = [dict(guid=1, entry=10470, x=230.0, y=50.0, z=124.9, move=0, path=0),
+                  dict(guid=3, entry=10471, x=238.317, y=30.183, z=115.717, move=2, path=803008390)]
+        steps = {(0, 0): row('move', 216.9, 48.0, z=124.9), (0, 1): row('pull', 230.0, 50.0, 8192)}
+        units = [unit(1, 0, 10470, 230.0, 50.0, z=124.9)]
+        kw = dict(spawn_data=(spawns, lane), unpulled_lanes=True)
+        self.assertFalse(any('lane 803008390' in e for e in PC.clearance_errors(steps, units, 289, **kw)), kw)
+        errs = PC.clearance_errors(steps, units, 289, dz=PC.plan_dz('scholomance'), **kw)
+        self.assertTrue(any('seq 0 stand' in e and 'lane 803008390' in e for e in errs), errs)
 
     def test_walk_into_plain_pull(self):
         # the party walks from (60, 0) straight to a plain pull of pack 2 at (100, 0); pack 1 is far, the lane 7 at x=50 is crossed
@@ -314,6 +339,18 @@ class Approach(unittest.TestCase):
         self.assertTrue(any('seq 1 walk' in e and '8.0 yd' in e for e in errs), errs)
 
 
+
+def call_main(*argv, root=None):
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    import test_plan_rows_forever as T
+
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), patch.object(T, 'ROOT', root or T.ROOT):
+        code = PC.main(argv)
+    return SimpleNamespace(returncode=code, stdout=out.getvalue(), stderr=err.getvalue())
+
+
 class ChangedRows(unittest.TestCase):
     def test_editing_one_move_checks_the_walk_out_of_it(self):
         # three moves; only the middle one is in scope: the walk out of it crosses a living spawn at the unchanged third row
@@ -331,11 +368,39 @@ class ChangedRows(unittest.TestCase):
         self.assertTrue(any('seq 1 walk into pull' in e for e in errs), errs)
 
     def test_cli_exit_status(self):
-        import subprocess
         cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'plan_clearance.py')
-        run_cli = lambda *a: subprocess.run([sys.executable, cli, *a], capture_output=True, text=True).returncode
-        self.assertEqual(run_cli('ragefire_chasm', '--scope', '0:0-1'), 1)   # unwaived errors
-        self.assertEqual(run_cli('ragefire_chasm', '--scope', '0:2-3'), 0)   # warnings only / clean
+        result = subprocess.run([sys.executable, cli, 'ragefire_chasm', '--scope', '0:0-1'],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(call_main('ragefire_chasm', '--scope', '0:2-3').returncode, 0)   # warnings only / clean
+
+    def test_cli_applies_custom_map_spawn_policy(self):
+        # Map 3001's live spawns all carry high guids: the CLI must keep them and apply its neutral entries exactly as
+        # the plan test does, instead of dropping all 445 spawns and approving the route unchecked.
+        self.assertIn(3001, PC.MAP_OPTIONS)
+        self.assertTrue(PC.MAP_OPTIONS[3001].get('pool_twins_only'))
+        self.assertTrue(PC.MAP_OPTIONS[3001].get('neutral'))
+        res = call_main('the_shapers_terrace', '--scope', '3:0-1')
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertNotIn(': 0 errors, 0 warnings', res.stdout)
+
+    def test_cli_reports_an_unterminated_transaction(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            wdir = os.path.join(tmp, 'sql', 'world')
+            os.makedirs(wdir)
+            with open(os.path.join(wdir, '2026_11_20_02_tortoisebots_plan_temp_open.sql'), 'w', encoding='utf-8') as f:
+                f.write(
+                    "INSERT INTO `ai_dungeon_plan` (`plan`, `map`, `cc_priority`, `cc_always`, `kill_first`, `source`, `comment`) VALUES\n"
+                    "('temp_open', 389, '', '', '', 'test', '');\n"
+                    "START TRANSACTION;\n"
+                    "INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`) VALUES\n"
+                    "('temp_open', 0, 0, 'move', 0, 0.0, 0.0, 0.0);\n"
+                )
+            res = call_main('temp_open', root=tmp)
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn('unterminated transaction', res.stdout + res.stderr)
+        self.assertNotIn('Traceback', res.stderr)
 
 
 class Scope(unittest.TestCase):
@@ -371,6 +436,19 @@ class Scope(unittest.TestCase):
             f.write('0\t1\tpack\t1\t4.0\tdeferred\t\n')
         self.assertRaises(ValueError, PC.load_pins, f.name)
         os.unlink(f.name)
+
+    def test_real_high_guid_spawns_are_kept_and_pool_twins_are_left_out(self):
+        # A custom map's live spawns all carry high guids and have no low-guid twin: they must stay in the check.
+        steps = {(0, 0): row('move', -50.0, 5.0), (0, 1): row('move', 50.0, 5.0)}
+        real = [dict(guid=48141001, entry=101, x=0.0, y=0.0, z=0.0, move=0, path=0)]
+        errs, _ = PC.clearance(steps, [], 0, spawn_data=(real, {}), walk_yd=10.0, pool_twins_only=True)
+        self.assertTrue(any('living 101 48141001' in e for e in errs), errs)
+        # A high-guid pool alternate beside its low-guid twin at the same point is the only one left out.
+        twin = [dict(guid=1, entry=102, x=0.0, y=0.0, z=0.0, move=0, path=0),
+                dict(guid=25000001, entry=101, x=0.0, y=0.0, z=0.0, move=0, path=0)]
+        errs, _ = PC.clearance(steps, [], 0, spawn_data=(twin, {}), walk_yd=10.0, pool_twins_only=True)
+        self.assertTrue(any('living 102 1 ' in e for e in errs), errs)
+        self.assertFalse(any('25000001' in e for e in errs), errs)
 
     def test_joiner_pin(self):
         spawns = [dict(guid=1, entry=101, x=100.0, y=0.0, z=0.0, move=0, path=0), dict(guid=2, entry=102, x=100.0, y=14.0, z=0.0, move=0, path=0)]
@@ -678,6 +756,23 @@ class Tbf1061(unittest.TestCase):
                 T.ROOT = saved
         self.assertEqual(rows[(0, 1)]['x'], 99.0)   # the base file's own UPDATE is replayed, not only its INSERTs
 
+    def test_overlay_deletes_a_seq_range_with_between(self):
+        import test_plan_rows_forever as T
+        row0 = dict(plan='p', leg=0, kind='move', entry=0, x=0.0, y=0.0, z=0.0, radius=0, item=0, param=0,
+                    flags=0, timeout_s=0, entries='', comment='')
+        rows = {(0, s): dict(row0, seq=s) for s in (27, 28, 30, 42, 43)}
+        units = [dict(plan='p', leg=0, seq=s, idx=0, entry=1, x=0.0, y=0.0, z=0.0, role='pack', comment='')
+                 for s in (27, 28, 30, 42, 43)]
+        text = ("DELETE FROM `ai_dungeon_step_unit` WHERE `plan` = 'p' AND `leg` = 0 AND `seq` BETWEEN 28 AND 42;\n"
+                "DELETE FROM `ai_dungeon_step` WHERE `plan` = 'p' AND `leg` = 0 AND `seq` BETWEEN 28 AND 42;\n")
+        got, kept = T.apply_migration(rows, units, text, 'p')
+        self.assertEqual(sorted(k[1] for k in got), [27, 43])   # both ends included, the rows outside the range stay
+        self.assertEqual(sorted(u['seq'] for u in kept), [27, 43])
+        # BETWEEN is two words the clause splitter also takes for a separator; a plan another name keeps its rows
+        other = T.apply_migration(rows, units, text, 'q')
+        self.assertEqual(len(other[0]), 5)
+        self.assertEqual(len(other[1]), 5)
+
     def test_overlay_reverts_a_rolled_back_transaction(self):
         import test_plan_rows_forever as T
         row0 = dict(plan='p', leg=0, seq=1, kind='pull', entry=110, x=1.0, y=2.0, z=3.0, radius=20.0, item=0, param=0,
@@ -717,10 +812,9 @@ class Tbf1061(unittest.TestCase):
 
     def test_main_help_prints_usage_and_exits_zero(self):
         for flag in ('--help', '-h'):
-            out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                self.assertEqual(PC.main([flag]), 0)
-            self.assertIn('usage: plan_clearance.py', out.getvalue())
+            res = call_main(flag)
+            self.assertEqual(res.returncode, 0)
+            self.assertIn('usage: plan_clearance.py', res.stdout)
         # the usage names the real options, so a help reader is not told about a flag main() does not read
         self.assertIn('--pins', PC.USAGE)
         self.assertIn('--scope', PC.USAGE)
@@ -779,9 +873,7 @@ class Tbf1061(unittest.TestCase):
         self.assertFalse(any('seq 3 walk' in e and 'living 101 1' in e for e in errs), errs)
 
     def test_cli_applies_later_migration(self):
-        import subprocess
         import tempfile
-        cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'plan_clearance.py')
         for pred in ("WHERE `plan` = 'temp_cli'", "WHERE plan = 'temp_cli'"):   # quoted and bare plan predicates both apply
             with self.subTest(pred=pred), tempfile.TemporaryDirectory() as tmp:
                 wdir = os.path.join(tmp, 'sql', 'world')
@@ -799,8 +891,7 @@ class Tbf1061(unittest.TestCase):
                         "UPDATE `ai_dungeon_step` SET `x` = -45.030, `y` = -27.765, `z` = -21.292 "
                         f"{pred} AND `leg` = 0 AND `seq` = 1 AND `kind` = 'move';\n"
                     )
-                env = dict(os.environ, TORTOISEBOTS_ROOT=tmp)
-                res = subprocess.run([sys.executable, cli, 'temp_cli'], capture_output=True, text=True, env=env)
+                res = call_main('temp_cli', root=tmp)
                 self.assertEqual(res.returncode, 1, pred + '\n' + res.stdout + res.stderr)
                 self.assertIn('20038041', res.stdout, pred)
 
@@ -809,7 +900,8 @@ class Tbf1061(unittest.TestCase):
         for name in sorted(T.shipped()):
             rows, units = T.final_plan(name)
             self.assertTrue(rows, name)
-        zf_rows, zf_units = T.final_plan('zulfarrak')
+        # zf_final_plan stops before the #1265 rows that move later steps down, so the generic reader is compared up to there.
+        zf_rows, zf_units = T.final_plan('zulfarrak', upto=T.BEFORE_1265_ROW_SHIFTS)
         old_rows, old_units = T.zf_final_plan()
         self.assertEqual(zf_rows, old_rows)
         self.assertEqual(zf_units, old_units)
@@ -851,6 +943,107 @@ class Tbf1061(unittest.TestCase):
         self.assertEqual(len(dep), 1, caught)
         self.assertIn('ahead', str(dep[0].message))
         self.assertIn('mate_yd', str(dep[0].message))
+
+    def test_map_2970_spawns_keep_their_guids(self):
+        import plan_rows_forever as P
+        spawns, paths = P.read_spawns(2970)
+        sp = next(s for s in spawns if s['entry'] == 258792)     # Risen Sentry: a hostile that stands, on a high guid
+        self.assertGreaterEqual(sp['guid'], PC.POOL_GUID)
+        steps = {(0, 0): row('move', sp['x'] - 30.0, sp['y'], z=sp['z']),
+                 (0, 1): row('move', sp['x'], sp['y'], z=sp['z'])}
+        errs = PC.clearance_errors(steps, [], 2970, spawn_data=(spawns, paths), **PC.MAP_OPTIONS.get(2970, {}))
+        self.assertTrue(any(f'living 258792 {sp["guid"]}' in e for e in errs), errs)
+
+    def test_map_2970_drowned_spirits_are_summoned_not_standing(self):
+        # ForeverCore 0.1.44: Drowned Spirit (263229) rises from dying trash, it has no standing spawn any more. The check
+        # reads standing spawns only, so it can neither warn about one nor count one as a pull's pack.
+        import plan_rows_forever as P
+        spawns, _paths = P.read_spawns(2970)
+        self.assertEqual([s['guid'] for s in spawns if s['entry'] == 263229], [])
+
+    def test_map_230_patrols_on_high_guids_are_kept_and_the_travellers_are_not_hostile(self):
+        # ForeverCore 0.1.44 adds four standing Anvilrage Patrols (222525) and two friendly travellers to Blackrock Depths,
+        # all on guids above the pool range, with no low-guid twin: they are real spawns.
+        import plan_rows_forever as P
+        spawns, paths = P.read_spawns(230)
+        added = [s for s in spawns if s['guid'] >= PC.POOL_GUID]
+        self.assertEqual(sorted(s['entry'] for s in added), [222525] * 4 + [222530, 222531])
+        for spawn in added:
+            steps = {(0, 0): row('move', spawn['x'] - 1.0, spawn['y'], z=spawn['z']),
+                     (0, 1): row('move', spawn['x'] + 1.0, spawn['y'], z=spawn['z'])}
+            errs = PC.clearance_errors(steps, [], 230, spawn_data=(spawns, paths))     # no options passed
+            named = any(f'living {spawn["entry"]} {spawn["guid"]}' in e for e in errs)
+            self.assertEqual(named, spawn['entry'] == 222525, (spawn['guid'], errs))
+
+    def test_drowned_city_final_plan_pulls_no_summoned_spirit(self):
+        import test_plan_rows_forever as T
+        steps, units = T.final_plan('the_drowned_city')
+        named = sorted({(int(u['leg']), int(u['seq'])) for u in units if int(u['entry']) == 263229})
+        only = sorted(key for key, step in steps.items() if step['kind'] == 'pull' and
+                      {e.strip() for e in str(step.get('entries') or '').split(',') if e.strip()} == {'263229'})
+        self.assertEqual((named, only), ([], []))
+
+    def test_drowned_city_group_seven_pulls_from_below_the_climb(self):
+        import math
+        import test_plan_rows_forever as T
+
+        steps, units = T.final_plan('the_drowned_city')
+        route = sorted(steps.items())
+        pull_key, pull = next((key, step) for key, step in route
+                              if key[0] == 2 and step['comment'] == 'pull group 7')
+        self.assertEqual(int(pull['flags']) & 16785408, 16785408)
+        stand_key, stand = route[route.index((pull_key, pull)) - 1]
+        self.assertEqual((stand_key, stand['kind']), ((2, 37), 'move'))
+        point = tuple(float(stand[axis]) for axis in 'xyz')
+        self.assertEqual(point, (-13078.93, 2666.67, -29.42))
+
+        hops = T._drowned_city_hops()
+        stand_status, _, _, stand_path = hops[stand_key]
+        pull_status, _, _, pull_path = hops[pull_key]
+        self.assertEqual(stand_status, 'complete')
+        self.assertEqual(stand_path[-1], point)
+        self.assertEqual(pull_status, 'partial')
+        self.assertEqual(pull_path[0], point)
+        party = (-13063.18, 2669.06, -30.98)
+        climbing = (-13077.41, 2666.93, -19.05)
+        stranded = (-13065.30, 2666.94, 0.32)
+        self.assertEqual(pull_path[-1], stranded)
+        self.assertLess(abs(point[2] - party[2]), 2.0)
+        self.assertLess(float(pull['step_off_yd']), climbing[2] - point[2])
+        pack = [u for u in units if (int(u['leg']), int(u['seq'])) == pull_key]
+        self.assertEqual([u['entry'] for u in pack], [259987])
+        spawn = tuple(float(pack[0][axis]) for axis in 'xyz')
+        self.assertEqual(spawn, (-13065.30, 2666.94, -7.07))
+        self.assertLess(math.dist(point, spawn), 30.0)
+
+    def test_drowned_city_lower_stand_migration_preserves_the_pack_rows(self):
+        import test_plan_rows_forever as T
+
+        migration = '2026_12_28_01_tortoisebots_plan_the_drowned_city_lower_stand.sql'
+        before, old_units = T.final_plan('the_drowned_city', skip=migration)
+        after, units = T.final_plan('the_drowned_city')
+        self.assertEqual(len(after), len(before) + 1)
+        for (leg, seq), row in before.items():
+            new_seq = seq + 1 if leg == 2 and seq >= 37 else seq
+            expected = dict(row, seq=new_seq)
+            if (leg, seq) == (2, 37):
+                expected.update(flags=16785408, step_off_yd=4.0)
+            self.assertEqual(after[leg, new_seq], expected)
+        expected_units = [dict(u, seq=u['seq'] + 1) if u['leg'] == 2 and u['seq'] >= 37 else u for u in old_units]
+        self.assertCountEqual([repr(sorted(u.items())) for u in units],
+                              [repr(sorted(u.items())) for u in expected_units])
+
+        path = os.path.join(T.ROOT, 'sql', 'world', migration)
+        text = T._sql_text(path)
+        self.assertEqual(T.apply_migration(after, units, text, 'the_drowned_city'), (after, units))
+        before[2, 37]['step_off_yd'] = 3.0
+        self.assertEqual(T.apply_migration(before, old_units, text, 'the_drowned_city'), (before, old_units))
+
+    def test_blackrock_depths_final_plan_clears_the_new_patrols(self):
+        import test_plan_rows_forever as T
+        steps, units = T.final_plan('blackrock_depths')
+        pins = PC.load_pins(os.path.join(T.ROOT, 'data', 'plans', 'blackrock-depths-clearance-pins.tsv'))
+        self.assertEqual([e for e in PC.clearance_errors(steps, units, 230, waive=pins) if ' 222525 ' in e], [])
 
     def test_clearance_findings_api(self):
         lane = {7: [(50.0, -30.0, 0.0), (50.0, 30.0, 0.0)]}
@@ -898,4 +1091,6 @@ class RealCatches(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    unittest.main()
+    from test_plan_rows_forever import run_counted_tests
+
+    sys.exit(run_counted_tests())

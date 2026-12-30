@@ -4,6 +4,7 @@
 
 #include "forever/src/host/TbHostCatchUpPure.h"
 
+#include <cmath>
 #include <cstdio>
 
 using namespace tbhost::catchup;
@@ -29,6 +30,47 @@ int main()
 
     // An open guild order owns the walk on the bot's own map: the catch-up must not undo the trip.
     CHECK(!CatchUpMayPullBot(true, true));
+
+    // A bot in an arena fight stays there: its player on another map (pulled at once otherwise) or far off on the same one.
+    CHECK(!CatchUpMayPullBot(false, false, true));
+    CHECK(!CatchUpMayPullBot(true, false, true));
+    // Outside a fight nothing changes.
+    CHECK(CatchUpMayPullBot(false, false, false));
+    CHECK(!CatchUpMayPullBot(true, true, false));
+
+    auto const battleground = PlanCatchUpMovement(false, true, false);
+    CHECK(!battleground.cancelPortal && !battleground.allowCatchUp);
+    auto const testArena = PlanCatchUpMovement(false, false, true);
+    CHECK(!testArena.cancelPortal && !testArena.allowCatchUp);
+    auto const portaledToBattleground = PlanCatchUpMovement(true, true, false);
+    CHECK(portaledToBattleground.cancelPortal && !portaledToBattleground.allowCatchUp);
+    auto const portaledToTestArena = PlanCatchUpMovement(true, false, true);
+    CHECK(portaledToTestArena.cancelPortal && !portaledToTestArena.allowCatchUp);
+    auto const outsideFight = PlanCatchUpMovement(true, false, false);
+    CHECK(!outsideFight.cancelPortal && outsideFight.allowCatchUp);
+
+    // The landing candidates: the master's own spot first, then a ring beside it.
+    {
+        float dx = 1.0f, dy = 1.0f;
+        CHECK(CatchUpLandingCandidateCount() == 9);
+        CHECK(CatchUpLandingOffsetAt(0, dx, dy) && dx == 0.0f && dy == 0.0f);
+        CHECK(CatchUpLandingOffsetAt(CatchUpLandingCandidateCount() - 1, dx, dy));
+        CHECK(!CatchUpLandingOffsetAt(-1, dx, dy));
+        CHECK(!CatchUpLandingOffsetAt(CatchUpLandingCandidateCount(), dx, dy));
+    }
+    // The floor must be known and within a walkable step of the master's feet.
+    CHECK(CatchUpLandingFloorOk(true, 100.5f, 100.0f));
+    CHECK(CatchUpLandingFloorOk(true, 96.0f, 100.0f));
+    CHECK(!CatchUpLandingFloorOk(true, 95.9f, 100.0f));
+    CHECK(!CatchUpLandingFloorOk(false, 100.0f, 100.0f));
+    CHECK(!CatchUpLandingFloorOk(true, std::nanf(""), 100.0f));
+    CHECK(!CatchUpLandingFloorOk(true, -200000.0f, 100.0f));
+    // A wall between the master and a nearby candidate refuses it; the
+    // master's own spot needs no sight test.
+    CHECK(CatchUpLandingOk(true, 100.0f, 100.0f, false, true));
+    CHECK(CatchUpLandingOk(true, 100.0f, 100.0f, true, false));
+    CHECK(!CatchUpLandingOk(true, 100.0f, 100.0f, false, false));
+    CHECK(!CatchUpLandingOk(true, 90.0f, 100.0f, true, false));
 
     if (g_failures == 0)
         printf("PASS: test_host_catch_up\n");

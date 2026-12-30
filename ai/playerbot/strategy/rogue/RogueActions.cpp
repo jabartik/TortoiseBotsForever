@@ -6,6 +6,7 @@
 #include "RogueActions.h"
 #include "RogueTriggers.h"
 #include "PathGenerator.h"
+#include "host/TbPerfGuard.h"
 
 using namespace ai;
 
@@ -31,7 +32,7 @@ bool ReachSapAction::ApproachAroundPack(Unit* target, float standDist)
 
     // Never walk in visible: the trigger's Stealth runs first; with Stealth on
     // cooldown the rogue waits for it.
-    if (!bot->HasAuraType(SPELL_AURA_MOD_STEALTH))
+    if (!bot->HasStealthAura())
         return false;
 
     Map* map = bot->GetMap();
@@ -74,7 +75,9 @@ bool ReachSapAction::ApproachAroundPack(Unit* target, float standDist)
         PathGenerator path(bot);
         WorldPosition::ExcludeSteepSlopes(path);
         G3D::Vector3 const to3(to.x, to.y, SapGroundZ(map, to.x, to.y, targetZ));
+        TortoiseBots::perfguard::PathSearchClock const searchClock;
         path.CalculatePath(from.x, from.y, fromZ, to3.x, to3.y, to3.z, false);
+        searchClock.Done(path, bot->GetMapId());
         if (path.GetPathType() & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE))
             return false;
         for (G3D::Vector3 const& p : path.GetPath())
@@ -93,13 +96,22 @@ bool ReachSapAction::ApproachAroundPack(Unit* target, float standDist)
         if (replanned)
             sLog.outBasic("TortoiseBots: %s skips Sap on %s (entry %u): no approach stays clear of its %u pack-mates",
                 bot->GetName().c_str(), target->GetName().c_str(), target->GetEntry(), static_cast<uint32>(mates.size()));
-        context->GetValue<int32>("manual int", kSapSkipTargetKey)->Set(static_cast<int32>(target->GetGUID().GetCounter()));
-        context->GetValue<int32>("manual int", kSapSkipUntilKey)->Set(static_cast<int32>(now + kSapSkipMs));
-        return false;
+        return SkipApproach(target, now);
     }
 
     SapPoint const dest = plan.viaWaypoint ? plan.waypoint : plan.stand;
-    return MoveTo(bot->GetMapId(), dest.x, dest.y, SapGroundZ(map, dest.x, dest.y, target->GetPositionZ()));
+    float const z = SapGroundZ(map, dest.x, dest.y, target->GetPositionZ());
+    if (ai::OwnStepShutDoorPathVetoed(ai, bot, dest.x, dest.y, z, "sap"))
+        return SkipApproach(target, now);
+    return MoveTo(bot->GetMapId(), dest.x, dest.y, z);
+}
+
+bool ReachSapAction::SkipApproach(Unit* target, uint32 now)
+{
+    using namespace TortoiseBots;
+    context->GetValue<int32>("manual int", kSapSkipTargetKey)->Set(static_cast<int32>(target->GetGUID().GetCounter()));
+    context->GetValue<int32>("manual int", kSapSkipUntilKey)->Set(static_cast<int32>(now + kSapSkipMs));
+    return false;
 }
 
 bool ChoicePoisonAction::LoadOrder()

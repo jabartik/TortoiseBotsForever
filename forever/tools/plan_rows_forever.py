@@ -32,6 +32,8 @@ usage: python3 forever/tools/plan_rows_forever.py --sql <exported plan_<plan>.sq
            --source <the plan row's source> --out <file.sql> [--boss-names <tsv>]
 """
 import argparse
+import hashlib
+import json
 import math
 import os
 import re
@@ -75,7 +77,10 @@ def split_vals(s):
                 j += 1
             t = s[i:j].strip()
             i = j
-            vals.append(float(t) if '.' in t else int(t))
+            if t.upper() == 'NULL':
+                vals.append(None)
+            else:
+                vals.append(float(t) if '.' in t else int(t))
     return vals
 
 
@@ -93,9 +98,16 @@ def parse_sql(text):
     return out
 
 
-def read_spawns(mp):
+def spawn_list_path(mp, source=False):
+    """The map's spawn list. source=True: the list a plan was first generated from, kept as a fixture when the core moved spawns
+    later (map 2970 on core 0.1.43): the generator rebuilds the shipped file from it, everything else reads today's list."""
+    kept = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'testdata', f'spawns-map{mp}-source.tsv')
+    return kept if source and os.path.exists(kept) else os.path.join(DATA, f'spawns-map{mp}.tsv')
+
+
+def read_spawns(mp, source=False):
     spawns, paths = [], defaultdict(list)
-    with open(os.path.join(DATA, f'spawns-map{mp}.tsv')) as f:
+    with open(spawn_list_path(mp, source)) as f:
         for line in f:
             if line.startswith('#') or not line.strip():
                 continue
@@ -722,6 +734,77 @@ def fix_gnomeregan(steps, units, log):
                    f"own pack {gap:.1f} yd out) so a left-behind 6232 dies before the next stand")
 
 
+# The pull groups whose stand the run computes itself: on map 3039's mesh that stand lands off the floor (under a
+# stair, inside the rock, or under the storey above), so the run's walk cannot complete to it and stops. Each row
+# below gives the group an approach point on the floor where the walk from the party's spot completes: the nearest
+# one the walk reaches, clear of the packs not cleared yet.
+KROLDOK_APPROACHES = (
+    (0, 4, (-7526.7056, -3746.284, 143.957),
+     "pull group 4 approach (the run's derived stand -7532.1 -3747.0 142.0 stands 2.6 yd under the floor "
+     "with no walk to it; this floor point 5.5 yd out is the nearest the party's walk completes)"),
+    (0, 12, (-7488.0000, -3851.2000, 137.6703),
+     "pull group 12 approach (the run's derived stand -7487.1 -3854.8 130.9 stands 3.4 yd under the floor "
+     "with no walk to it; this floor point 7.8 yd out is the nearest the party's walk completes)"),
+    (2, 4, (-7312.2866, -3995.0090, 264.4987),
+     "pull group 4 approach (the run's derived stand -7312.3 -3997.0 249.6 stands 14.9 yd under the upper "
+     "floor; this floor point above it is the nearest the party's walk completes)"),
+    (2, 11, (-7309.4712, -4232.6313, 250.0395),
+     "pull group 11 approach (the run's derived stand -7306.9 -4230.1 239.8 cannot be walked to; this floor "
+     "point 10.8 yd out is the nearest the party's walk completes)"),
+    (3, 3, (-7364.0801, -4408.8315, 167.8212),
+     "pull group 3 approach (the run's derived stand -7365.1 -4409.2 168.0 stands 0.2 yd off the floor and "
+     "the walk cannot complete to it; this floor point 1.1 yd out is the nearest the walk completes)"),
+    (4, 1, (-7145.6885, -4437.4478, 183.7317),
+     "pull group 1 approach (the run's derived stand -7144.7 -4439.4 202.3 stands 18.7 yd above the floor; "
+     "this floor point is the nearest the party's walk completes outside the pack, 12.2 yd from its nearest member)"),
+    (4, 3, (-7200.2437, -4395.4048, 242.1005),
+     "pull group 3 approach (the run's derived stand -7202.7 -4390.8 226.8 cannot be walked to; this floor "
+     "point 16.9 yd out is the nearest the party's walk completes)"),
+    (4, 7, (-7227.7583, -4301.4053, 188.9617),
+     "pull group 7 approach (the run's derived stand -7225.7 -4301.4 199.9 stands 11.2 yd above the floor; "
+     "this floor point is the nearest the party's walk completes)"),
+    (4, 8, (-7102.9189, -4269.1616, 207.9686),
+     "pull group 8 approach (the run's derived stand -7121.5 -4258.9 205.9 cannot be walked to; this floor "
+     "point 21.4 yd out is the nearest the party's walk completes)"),
+)
+
+
+def fix_kroldok_stronghold(steps, units, log):
+    """The pull groups whose run-computed stand lands off the map's mesh (every one the plan check reports).
+
+    A pull group the plan gives no approach point is fought from a stand the player-led run computes on the line
+    from the party to the pack. On map 3039's mesh several of those stands land under the floor or the storey
+    above (leg 0 pull groups 4 and 12, leg 2's 4 and 11, leg 3's 3, leg 4's 1, 3, 7 and 8): the run's walk
+    answers partial and stops before the pack. Each gets a move row at a floor point the walk from the party's
+    spot completes, 12-30 yd from its own pack and at least 25 yd from every pack not cleared yet, so the run
+    walks the row and pulls from the floor instead of deriving a stand under the mesh.
+
+    The points are checked on map 3039's ForeverCore tiles with the run's own route (forever-agent plan-check
+    --forever): 67 walk hops planned, 0 the walk cannot complete."""
+    for leg, n, stand, comment in KROLDOK_APPROACHES:
+        pull = next(s for s in steps if s['leg'] == leg and s['kind'] == 'pull'
+                    and re.match(r'pull group %d(;|$)' % n, str(s['comment'])))
+        own = [u for u in units if (u['leg'], u['seq']) == (leg, pull['seq'])]
+        assert own, (leg, n, 'units')
+        near = min(math.dist(stand, (u['x'], u['y'], u['z'])) for u in own)
+        assert 12.0 <= near <= 30.0, (leg, n, near)
+        later = [(u['x'], u['y'], u['z']) for u in units if (u['leg'], u['seq']) > (leg, pull['seq'])]
+        assert later and min(math.dist(stand, q) for q in later) >= 25.0, (leg, n)
+        have = next((s for s in steps if s['leg'] == leg and s['kind'] == 'move'
+                     and s['seq'] == pull['seq'] - 1), None)
+        if have is None:
+            insert_step(steps, units, leg, pull['seq'],
+                        dict(kind='move', x=stand[0], y=stand[1], z=stand[2], comment=comment))
+            log.append(f"  fix: leg {leg} pull group {n}: an approach move at {stand[0]:.1f} {stand[1]:.1f} "
+                       f"{stand[2]:.1f} before the pull, {near:.1f} yd from its pack and "
+                       f"{min(math.dist(stand, q) for q in later):.1f} yd from the nearest pack not cleared yet")
+        else:
+            have['x'], have['y'], have['z'] = stand
+            have['comment'] = comment
+            log.append(f"  fix: leg {leg} pull group {n}: the approach move before the pull is the checked point "
+                       f"{stand[0]:.1f} {stand[1]:.1f} {stand[2]:.1f}")
+
+
 def fix_blackfathom_deeps(steps, units, log):
     """The instance entrance to the first pool: the route the world's own mesh walks.
 
@@ -802,6 +885,394 @@ def fix_blackfathom_deeps(steps, units, log):
                    f"{point['x']:.1f} {point['y']:.1f}, {yd:.1f} yd from its pack, with its {len(moved)} unit rows")
 
 
+    # The Drowned City (map 2970) round 1 route, rebuilt from the world spawns in the route order below: the source export at
+    # forever-agent 912f87fe9 still carries the original 325-step route, so the interleaved packs, the boss-step approaches
+    # outside aggro, leg 2 group 11's repositioned centre and the flooded-quarter swim row are applied here.
+DROWNED_CITY_ROUTE = {
+    0: [
+        ('move', (-13282.27, 2243.87, -51.02)), ('move', (-13268.44, 2256.44, -51.02)),
+        ('move', (-13260.4, 2274.0, -50.43)), ('move', (-13249.96, 2292.89, -46.04)),
+        ('pull', (-13233.9, 2298.9, -41.9)), ('move', (-13227.2, 2325.87, -36.17)),
+        ('pull', (-13202.2, 2322.8, -32.3)), ('pull', (-13197.1, 2356.8, -28.1)),
+        ('pull', (-13219.8, 2356.3, -28.6)), ('pull', (-13205.5, 2381.6, -27.5)),
+        ('move', (-13218.29, 2374.45, -26.69)), ('pull', (-13224.3, 2399.5, -21.7)),
+        ('move', (-13220.53, 2393.47, -23.77)), ('pull', (-13237.7, 2419.1, -17.4)),
+        ('move', (-13246.27, 2422.8, -15.4)), ('move', (-13259.56, 2436.98, -11.02)),
+        ('pull', (-13287.5, 2433.1, -3.6)), ('move', (-13262.27, 2455.73, -5.96)),
+        ('move', (-13282.03, 2464.53, -3.2)), ('pull', (-13290.5, 2472.7, -1.5)),
+        ('boss', 'zul_alai'),
+    ],
+    1: [
+        ('move', (-13322.58, 2479.2, 2.76)), ('move', (-13328.71, 2494.22, 11.2)),
+        ('move', (-13336.69, 2520.16, 9.17)), ('move', (-13340.16, 2542.93, 0.61)),
+        ('move', (-13358.76, 2540.89, -7.06)), ('pull', (-13373.4, 2538.9, -7.7)),
+        ('move', (-13375.64, 2552.0, -7.68)), ('move', (-13385.17, 2566.99, -13.43)),
+        ('move', (-13399.2, 2585.6, -14.97)), ('pull', (-13415.9, 2590.3, -14.9)),
+        ('move', (-13413.87, 2617.24, -24.48)), ('move', (-13408.48, 2634.29, -31.29)),
+        ('pull', (-13409.6, 2634.6, -31.4)), ('pull', (-13430.2, 2658.7, -31.5)),
+        ('pull', (-13438.6, 2698.5, -32.3)), ('pull', (-13431.5, 2733.7, -32.6)),
+        ('pull', (-13434.6, 2756.1, -30.8)), ('pull', (-13412.6, 2825.5, -31.6)),
+        ('pull', (-13436.4, 2853.7, -32.2)), ('pull', (-13415.9, 2893.7, -32.2)),
+        ('pull', (-13301.3, 2784.0, -45.0)), ('pull', (-13496.9, 2720.5, -32.3)),
+        ('pull', (-13535.2, 2715.4, -32.2)), ('pull', (-13570.9, 2723.0, -43.2)),
+        ('pull', (-13590.0, 2752.6, -46.4)), ('pull', (-13627.5, 2750.5, -46.3)),
+        ('pull', (-13618.5, 2785.9, -37.0)), ('pull', (-13618.5, 2811.5, -33.6)),
+        ('pull', (-13614.5, 2694.6, -48.6)), ('pull', (-13671.3, 2694.0, -50.8)),
+        ('pull', (-13639.8, 2648.4, -62.6)), ('pull', (-13513.0, 2682.3, -57.4)),
+        ('pull', (-13601.8, 2623.9, 6.2)), ('pull', (-13583.7, 2649.0, 7.9)),
+        ('pull', (-13546.8, 2625.2, 0.1)), ('pull', (-13523.7, 2671.7, 0.2)),
+        ('pull', (-13500.0, 2636.3, 0.4)), ('pull', (-13478.9, 2602.0, 1.9)),
+        ('pull', (-13487.2, 2756.0, -11.0)), ('pull', (-13528.5, 2752.9, -10.7)),
+        ('pull', (-13551.3, 2792.4, -13.1)), ('pull', (-13523.9, 2824.3, -10.7)),
+        ('pull', (-13482.5, 2824.0, -10.5)), ('boss', 'var_taka'),
+    ],
+    2: [
+        ('move', (-13535.63, 2786.13, -12.04)), ('move', (-13556.47, 2785.8, -13.42)),
+        ('move', (-13574.84, 2789.96, -14.31)), ('move', (-13592.21, 2788.05, -28.99)),
+        ('move', (-13623.25, 2786.03, -36.9)), ('move', (-13620.76, 2762.09, -43.24)),
+        ('move', (-13605.64, 2748.49, -48.88)), ('move', (-13577.81, 2740.0, -45.5)),
+        ('move', (-13562.4, 2725.51, -41.24)), ('move', (-13549.28, 2715.73, -32.69)),
+        ('move', (-13530.33, 2718.67, -32.37)), ('move', (-13511.87, 2716.4, -32.34)),
+        ('move', (-13493.33, 2719.93, -32.22)), ('move', (-13473.07, 2716.59, -32.62)),
+        ('move', (-13452.2, 2718.87, -32.62)), ('move', (-13441.33, 2703.82, -32.62)),
+        ('move', (-13425.73, 2687.27, -30.66)), ('move', (-13409.78, 2674.93, -32.44)),
+        ('move', (-13408.09, 2656.31, -30.89)), ('move', (-13385.07, 2647.68, -31.38)),
+        ('move', (-13367.41, 2651.31, -32.48)), ('move', (-13342.83, 2636.37, -32.68)),
+        ('move', (-13324.18, 2639.73, -33.71)), ('move', (-13308.8, 2650.93, -32.09)),
+        ('move', (-13289.2, 2652.53, -33.91)), ('move', (-13263.15, 2656.64, -33.05)),
+        ('move', (-13245.73, 2661.07, -31.71)), ('move', (-13217.38, 2655.64, -33.44)),
+        ('move', (-13198.98, 2662.36, -34.3)), ('move', (-13177.39, 2669.07, -34.14)),
+        ('pull', (-13157.2, 2665.4, -33.7)), ('pull', (-13138.1, 2687.3, -33.3)),
+        ('pull', (-13144.2, 2709.5, -35.0)), ('pull', (-13126.7, 2653.4, -31.8)),
+        ('pull', (-13109.7, 2682.0, -33.1)), ('pull', (-13080.7, 2662.7, -30.2)),
+        ('pull', (-13086.7, 2640.4, -31.5)), ('pull', (-13065.3, 2666.9, -7.1)),
+        ('pull', (-13076.0, 2695.1, -30.9)), ('pull', (-13070.4, 2739.6, -30.2)),
+        ('pull', (-13071.4, 2768.1, -30.6)), ('pull', (-13121.0, 2758.8, -32.6)),
+        ('pull', (-13167.7, 2762.7, -33.5)), ('boss', 'dreadrise'),
+    ],
+    3: [
+        ('move', (-13109.76, 2748.96, -33.09)), ('move', (-13130.67, 2752.71, -33.15)),
+        ('move', (-13152.21, 2758.4, -33.56)), ('move', (-13170.93, 2770.19, -33.36)),
+        ('move', (-13171.52, 2805.76, -32.89)), ('pull', (-13173.1, 2814.0, -32.8)),
+        ('move', (-13173.33, 2826.67, -32.08)), ('move', (-13185.8, 2840.13, -33.14)),
+        ('move', (-13203.67, 2853.8, -33.42)), ('move', (-13217.64, 2867.91, -33.05)),
+        ('pull', (-13216.4, 2888.6, -33.3)), ('pull', (-13186.1, 2895.3, -33.1)),
+        ('pull', (-13210.6, 2919.3, -32.6)), ('pull', (-13197.5, 2947.8, -32.0)),
+        ('pull', (-13246.3, 2933.9, -29.7)), ('pull', (-13264.4, 2916.9, -32.4)),
+        ('pull', (-13284.4, 2939.0, -30.9)), ('pull', (-13302.5, 2914.8, -32.6)),
+        ('pull', (-13322.1, 2936.4, -29.9)), ('pull', (-13333.5, 2900.1, -31.9)),
+        ('pull', (-13318.3, 2874.8, -34.5)), ('pull', (-13374.0, 2910.7, -31.0)),
+        ('pull', (-13331.2, 2898.4, -6.9)), ('move', (-13323.51, 2961.16, -13.33)),
+        ('move', (-13320.32, 2979.25, -7.26)), ('move', (-13320.8, 3018.67, -7.68)),
+        ('move', (-13320.55, 3030.0, -7.68)), ('boss', 'marrow'),
+    ],
+    4: [
+        ('move', (-13316.5, 3079.0, -7.8)), ('move', (-13322.33, 3101.8, -6.7)),
+        ('move', (-13318.0, 3118.67, 0.45)), ('move', (-13325.12, 3142.13, 1.41)),
+        ('move', (-13321.6, 3160.13, 3.05)), ('move', (-13323.47, 3179.87, 1.78)),
+        ('move', (-13322.49, 3199.02, 3.56)), ('move', (-13323.6, 3230.67, 3.16)),
+        ('move', (-13327.4, 3258.2, 1.84)), ('move', (-13344.67, 3267.51, 3.3)),
+        ('move', (-13366.93, 3268.75, 2.7)), ('move', (-13385.93, 3273.93, 0.38)),
+        ('move', (-13396.18, 3258.67, 2.32)), ('move', (-13410.47, 3234.33, 0.18)),
+        ('move', (-13401.0, 3252.47, 0.18)), ('move', (-13392.58, 3275.33, 2.22)),
+        ('move', (-13382.93, 3290.4, 0.18)), ('move', (-13377.49, 3308.85, 0.27)),
+        ('move', (-13365.33, 3338.67, 0.18)), ('boss', 'minloth'),
+    ],
+}
+DROWNED_CITY_BOSSES = {
+    'zul_alai': (258905, -13321.6, 2460.82, 0.59, ''),
+    'var_taka': (258924, -13506.6, 2787.71, -10.75, '260096'),
+    'dreadrise': (260042, -13094.0, 2739.33, -32.88, '259987,260353'),
+    'marrow': (260202, -13323.0, 3073.15, -6.07, '268476,268477,268478'),
+    'minloth': (260243, -13322.7, 3335.87, 0.18, ''),
+}
+DROWNED_CITY_BOSS_UNITS = {
+    258905: [(258905, 'boss')],
+    258924: [(258924, 'boss'), (260096, 'first')],
+    260042: [(260042, 'boss'), (259987, 'first'), (260353, 'first')],
+    260202: [(260202, 'boss'), (268476, 'first'), (268477, 'first'), (268478, 'first')],
+    260243: [(260243, 'boss')],
+}
+# Critter entries, the optional Primeval Elemental and the three Offerings its aggro reaches are not pulled.
+DROWNED_CITY_SKIP_ENTRIES = {263055, 263061, 263064, 263886}
+DROWNED_CITY_SKIP_GUIDS = {48100076, 48100078, 48100081}
+# Leg 2 group 11's component spans 13 spawns (including 259979 spawn 48100224); its centroid radius 34.1 would cover
+# both 259987 spawns of the next pack (group 12) and the boss's first add 259987 48100247, because the runtime pull
+# selection asks `fromPoint <= radius` before authored ownership. Its centre moves 4.5 yd north to the minimum enclosing
+# circle and its radius tightens to 32.9 yd (all 13 own spawns within 32.32 yd, the nearest other spawn of these entries
+# 33.74 yd away).
+DROWNED_CITY_PULL_OVERRIDE = {48100224: ((-13116.8, 2751.918, -32.5), 32.9)}
+# Deep-water pull: its three 250187/258799 members stand at z 0.18, 32 yd above the local floor in the pinned world SQL.
+DROWNED_CITY_SWIM_FLAG = 524288
+DROWNED_CITY_SWIM_GUIDS = {48100065, 48100067, 48100068}
+DROWNED_CITY_SOURCE_SHA256 = 'c501b01a5331749af562cc135511aecb32564695159089f9264eecb16cee3ea5'
+DROWNED_CITY_STEP_COLS = ('leg', 'seq', 'kind', 'entry', 'x', 'y', 'z', 'radius', 'item', 'param', 'flags',
+                          'timeout_s', 'entries', 'comment')
+DROWNED_CITY_UNIT_COLS = ('leg', 'seq', 'idx', 'entry', 'x', 'y', 'z', 'role', 'comment')
+
+
+def _drowned_city_source_digest(steps, units):
+    def digest(rows, cols):
+        canonical = sorted(tuple(str(r.get(c, '')) for c in cols) for r in rows)
+        return hashlib.sha256(json.dumps(canonical, separators=(',', ':')).encode()).hexdigest()
+    return hashlib.sha256((digest(steps, DROWNED_CITY_STEP_COLS) + ':' +
+                           digest(units, DROWNED_CITY_UNIT_COLS)).encode()).hexdigest()
+
+
+def fix_the_drowned_city(steps, units, log):
+    if _drowned_city_source_digest(steps, units) != DROWNED_CITY_SOURCE_SHA256:
+        raise SystemExit('the_drowned_city export does not match the pinned 912f87fe9 export: refuse to replace an '
+                         'edited source route; update the pinned source and the fix together')
+    spawns, paths = read_spawns(2970, source=True)
+    items = [s for s in spawns if s['entry'] not in DROWNED_CITY_SKIP_ENTRIES
+             and s['guid'] not in DROWNED_CITY_SKIP_GUIDS]
+    n = len(items)
+    parent = list(range(n))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    def union(a, b):
+        a, b = find(a), find(b)
+        if a != b:
+            parent[b] = a
+
+    for i in range(n):
+        for j in range(i + 1, n):
+            if math.dist((items[i]['x'], items[i]['y'], items[i]['z']),
+                         (items[j]['x'], items[j]['y'], items[j]['z'])) < 16.5:
+                union(i, j)
+    comps = []
+    index = {}
+    for i, s in enumerate(items):
+        root = find(i)
+        if root not in index:
+            index[root] = len(comps)
+            comps.append([])
+        comps[index[root]].append(s)
+
+    def comp_at(x, y, z, tol=25.0):
+        best = None
+        for i, cs in enumerate(comps):
+            cx = sum(s['x'] for s in cs) / len(cs)
+            cy = sum(s['y'] for s in cs) / len(cs)
+            cz = sum(s['z'] for s in cs) / len(cs)
+            d = math.dist((x, y, z), (cx, cy, cz))
+            if best is None or d < best[0]:
+                best = (d, i)
+        if best[0] > tol:
+            raise SystemExit(f'no component near {x} {y} {z}; nearest {best}')
+        return best[1]
+
+    def make_move(leg, seq, x, y, z):
+        return dict(plan='the_drowned_city', leg=leg, seq=seq, kind='move', entry=0, x=round(x, 3), y=round(y, 3),
+                    z=round(z, 3), radius=0.0, item=0, param=0, flags=0, timeout_s=0, entries='', comment='via')
+
+    def make_pull(leg, seq, ci, comment):
+        cs = comps[ci]
+        cx = sum(s['x'] for s in cs) / len(cs)
+        cy = sum(s['y'] for s in cs) / len(cs)
+        cz = sum(s['z'] for s in cs) / len(cs)
+        maxd = max(math.dist((cx, cy, cz), (s['x'], s['y'], s['z'])) for s in cs)
+        radius = max(10.0, math.ceil((maxd + 0.5) * 10) / 10)
+        for s in cs:
+            if s['guid'] in DROWNED_CITY_PULL_OVERRIDE:
+                (cx, cy, cz), radius = DROWNED_CITY_PULL_OVERRIDE[s['guid']]
+                break
+        entries = ','.join(str(e) for e in dict.fromkeys(s['entry'] for s in cs))
+        flags = DROWNED_CITY_SWIM_FLAG if any(s['guid'] in DROWNED_CITY_SWIM_GUIDS for s in cs) else 0
+        step = dict(plan='the_drowned_city', leg=leg, seq=seq, kind='pull', entry=0, x=round(cx, 3), y=round(cy, 3),
+                    z=round(cz, 3), radius=radius, item=0, param=0, flags=flags, timeout_s=0, entries=entries,
+                    comment=comment)
+        us = [dict(plan='the_drowned_city', leg=leg, seq=seq, idx=i, entry=s['entry'], x=s['x'], y=s['y'], z=s['z'],
+                   role='pack', comment='')
+              for i, s in enumerate(sorted(cs, key=lambda s: (s['y'], s['x'], s['guid'])))]
+        return step, us
+
+    def make_boss(leg, seq, name):
+        entry, x, y, z, ents = DROWNED_CITY_BOSSES[name]
+        step = dict(plan='the_drowned_city', leg=leg, seq=seq, kind='boss', entry=entry, x=x, y=y, z=z, radius=0.0,
+                    item=0, param=0, flags=0, timeout_s=0, entries=ents, comment='boss')
+        us, used = [], set()
+        for e, role in DROWNED_CITY_BOSS_UNITS[entry]:
+            cands = [s for s in spawns if s['entry'] == e and s['guid'] not in used]
+            if not cands:
+                raise SystemExit(f'no spawn for boss unit {entry} {e}')
+            if e == 260096 and not any(u['entry'] == e for u in us):
+                chosen = cands
+            else:
+                chosen = [min(cands, key=lambda s: math.dist((x, y, z), (s['x'], s['y'], s['z'])))]
+            for s in chosen:
+                used.add(s['guid'])
+                us.append(dict(plan='the_drowned_city', leg=leg, seq=seq, idx=len(us), entry=e, x=s['x'], y=s['y'],
+                               z=s['z'], role=role, comment=''))
+        return step, us
+
+    new_steps, new_units = [], []
+    for leg, events in sorted(DROWNED_CITY_ROUTE.items()):
+        seq = 0
+        for kind, payload in events:
+            if kind == 'move':
+                x, y, z = payload
+                new_steps.append(make_move(leg, seq, x, y, z))
+            elif kind == 'pull':
+                x, y, z = payload
+                st, us = make_pull(leg, seq, comp_at(x, y, z), f'pull group {seq}')
+                new_steps.append(st)
+                new_units.extend(us)
+            else:
+                st, us = make_boss(leg, seq, payload)
+                new_steps.append(st)
+                new_units.extend(us)
+            seq += 1
+    counts = defaultdict(int)
+    for s in new_steps:
+        if s['kind'] == 'pull':
+            s['comment'] = f"pull group {counts[s['leg']]}"
+            counts[s['leg']] += 1
+    steps[:] = new_steps
+    units[:] = new_units
+    log.append(f"  fix: the_drowned_city: rebuilt the interleaved route ({len(new_steps)} steps, "
+               f"{sum(1 for s in new_steps if s['kind'] == 'pull')} pull groups, {len(new_units)} unit rows), "
+               "with the flood-quarter swim flag")
+
+
+# The Shaper's Terrace (map 3001, TBF #1265): the review fixes after the 0cecc2524 export. Every point below is a
+# checked position on the map's own mesh/terrain and the plan's clearance rules, so the export procedure reproduces the
+# shipped rows instead of undoing them.
+SHAPERS_APPROACHES = {
+    0: (-5837.515, -1043.370, 12.990),
+    1: (-5670.428, -1092.918, 10.800),
+    2: (-5868.880, -1254.800, -6.200),
+    3: (-6005.333, -1440.000, 4.908),   # on 3001_43_34's floor; 28.7 yd from the first live pack and reachable from the boss
+    4: (-5934.740, -1728.810, 9.260),
+    5: (-5847.170, -1763.147, 20.500),
+}
+SHAPERS_SLIME_STAND = (-5812.250, -1255.000, -6.300)
+SHAPERS_TAR_WAY = ((-5720.530, -1266.130, -0.070), (-5729.320, -1262.930, -5.400))  # dry hops over the ridge north of the tar pit
+SHAPERS_TAR_STAND = (-5734.000, -1284.000, -6.740)  # west shore: 18.8-25.6 yd from pull group 8, 22.7+ yd from pull group 12
+SHAPERS_SWIM_FLAG = 524288         # kPlanFlagSwimOk: the pool below the drop is deep water
+SHAPERS_STAND_FLAGS = 8192 | 16777216   # kPlanFlagStandPull | kPlanFlagStandPullNoWalk
+
+
+def fix_the_shapers_terrace(steps, units, log):
+    """The Shaper's Terrace review fixes (TBF #1265), applied to the 0cecc2524 export.
+
+    The pool below the drop is deep water: the landing row stays the export's original move, and the move after it
+    carries the swim flag, so map 3001 enters the swim mode without the key. The airborne Pterrordax 262000 has no floor
+    under it and leaves the walking plan. King Op's opening approach is a walkable mesh point on the boss floor. The pull
+    radii of groups 41, 49 and leg 3's group 0 stop covering the next pack of the same entry. The Seeping Slime is a
+    ranged no-walk stand pull from a stand clear of the exit trigger, after group 17 and before group 16; the two
+    Ravasaur juveniles beside Tor'Rel are the boss row's own units. Pull group 8 is a stand pull from the west shore
+    of the venomridge tar pit, reached over the ridge; pull group 9 stands in the tar and leaves the plan. Idempotent:
+    a second run changes nothing."""
+    def opening_move(leg):
+        moves = [s for s in steps if s['leg'] == leg and s['kind'] == 'move' and str(s['comment']) == 'to']
+        assert len(moves) == 1, (leg, [(s['seq'], s['comment']) for s in steps if s['leg'] == leg])
+        return moves[0]
+
+    # 1. every leg opens on the checked approach point; leg 0's move also lets the map swim out of the pool
+    for leg, point in sorted(SHAPERS_APPROACHES.items()):
+        row = opening_move(leg)
+        old = (row['x'], row['y'], row['z'])
+        row['x'], row['y'], row['z'] = point
+        if leg == 0:
+            row['flags'] = int(row['flags']) | SHAPERS_SWIM_FLAG
+        if old != point:
+            log.append(f"  fix: leg {leg} opening move: {old[0]:.3f} {old[1]:.3f} {old[2]:.3f} -> "
+                       f"{point[0]:.3f} {point[1]:.3f} {point[2]:.3f}")
+    # 2. the three radii that covered the next pull of the same entry
+    for leg, comment, radius in ((0, 'pull group 41', 12.0), (0, 'pull group 49', 12.0), (3, 'pull group 0', 10.0)):
+        row = next(s for s in steps if s['leg'] == leg and s['kind'] == 'pull' and str(s['comment']) == comment)
+        if float(row['radius']) != radius:
+            log.append(f"  fix: leg {leg} {comment}: radius {float(row['radius']):.1f} -> {radius:.1f} (keeps the next pack out)")
+            row['radius'] = radius
+    # 3. the Seeping Slime stand pull: group 17, the stand move, the stand-flagged group 15, then group 16
+    leg1 = sorted((s for s in steps if s['leg'] == 1), key=lambda s: s['seq'])
+    stand_comment = 'stand for pull group 15'
+    if not any(s['kind'] == 'move' and str(s['comment']) == stand_comment for s in leg1):
+        def leg1_pull(n):
+            return next(s for s in leg1 if s['kind'] == 'pull' and re.match(rf'pull group {n}(;|$)', str(s['comment'])))
+        s15, s16, s17 = leg1_pull(15), leg1_pull(16), leg1_pull(17)
+        i = leg1.index(s15)
+        assert leg1[i:i + 3] == [s15, s16, s17], [(s['seq'], s['comment']) for s in leg1[i:i + 3]]
+        std = {c: s15.get(c, 0) for c in s15}
+        std.update(kind='move', entry=0, x=SHAPERS_SLIME_STAND[0], y=SHAPERS_SLIME_STAND[1], z=SHAPERS_SLIME_STAND[2],
+                   radius=0.0, item=0, param=0, flags=0, timeout_s=0, entries='', comment=stand_comment)
+        s15['flags'] = SHAPERS_STAND_FLAGS
+        s15['comment'] = 'pull group 15; stand pull'
+        old_seq = {id(s): int(s['seq']) for s in leg1}
+        order = leg1[:i] + [s17, std, s15, s16] + leg1[i + 3:]
+        steps[:] = [s for s in steps if s['leg'] != 1] + order
+        for n, s in enumerate(order):
+            s['seq'] = n
+        seq_map = {old_seq[id(s)]: n for n, s in enumerate(order) if id(s) in old_seq}
+        for u in units:
+            if u['leg'] == 1:
+                u['seq'] = seq_map[int(u['seq'])]
+        log.append("  fix: leg 1: pull group 17, the Seeping Slime stand move, the stand pull (group 15), then group 16")
+    # 4. the airborne Pterrordax 262000 (no walkable floor under it)
+    for row in [s for s in steps if s['leg'] == 0 and s['kind'] == 'pull' and str(s['entries']) == '262000']:
+        seq = row['seq']
+        steps.remove(row)
+        units[:] = [u for u in units if not (u['leg'] == 0 and int(u['seq']) == int(seq))]
+        log.append(f"  fix: leg 0 {row['comment']}: dropped the airborne 262000 (no floor beneath it)")
+    # 5. the two Ravasaur juveniles beside Tor'Rel belong to his boss row
+    boss = next(s for s in steps if s['leg'] == 0 and s['kind'] == 'boss' and int(s['entry']) == 261811)
+    for comment in ('pull group 60', 'pull group 68'):
+        pull = next((s for s in steps if s['leg'] == 0 and s['kind'] == 'pull' and str(s['comment']) == comment), None)
+        if pull is None:
+            continue
+        moved = [dict(u, seq=boss['seq'], role='pack') for u in units
+                 if u['leg'] == 0 and int(u['seq']) == int(pull['seq'])]
+        assert moved and all(int(u['entry']) == 261898 for u in moved), (comment, moved)
+        units[:] = [u for u in units if not (u['leg'] == 0 and int(u['seq']) == int(pull['seq']))]
+        next_idx = max((int(u['idx']) for u in units if u['leg'] == 0 and int(u['seq']) == int(boss['seq'])), default=-1) + 1
+        for k, u in enumerate(moved):
+            u['idx'] = next_idx + k
+        units.extend(moved)
+        steps.remove(pull)
+        log.append(f"  fix: leg 0 {comment}: pulled 261898 moves into Tor'Rel's boss row")
+    ents = [e for e in str(boss['entries']).split(',') if e.strip()]
+    if '261898' not in ents:
+        boss['entries'] = ','.join(ents + ['261898'])
+    # 6. the venomridge tar pit (shaper-full1/full2 12-18): pull group 8 from the dry west shore, pull group 9 (in the tar) dropped
+    leg1 = sorted((s for s in steps if s['leg'] == 1), key=lambda s: s['seq'])
+    if not any(s['kind'] == 'move' and str(s['comment']) == 'stand for pull group 8' for s in leg1):
+        g8 = next(s for s in leg1 if s['kind'] == 'pull' and str(s['comment']) == 'pull group 8')
+        g9 = next(s for s in leg1 if s['kind'] == 'pull' and str(s['comment']) == 'pull group 9')
+        assert str(g8['entries']) == '262684' and str(g9['entries']) == '261779,261782', (g8['entries'], g9['entries'])
+        steps.remove(g9)
+        units[:] = [u for u in units if not (u['leg'] == 1 and int(u['seq']) == int(g9['seq']))]
+
+        def tar_move(point, comment):
+            return dict(kind='move', entry=0, x=point[0], y=point[1], z=point[2], radius=0.0, item=0, param=0,
+                        flags=0, timeout_s=0, entries='', comment=comment)
+        seq = int(g8['seq'])
+        for k, (point, comment) in enumerate(((SHAPERS_TAR_WAY[0], 'via: round the tar pit'),
+                                              (SHAPERS_TAR_WAY[1], 'via: round the tar pit'),
+                                              (SHAPERS_TAR_STAND, 'stand for pull group 8'))):
+            insert_step(steps, units, 1, seq + k, tar_move(point, comment))   # g8 (same dict) moves up each time
+        insert_step(steps, units, 1, int(g8['seq']) + 1, tar_move(SHAPERS_TAR_WAY[1], 'via: back round the tar pit'))
+        g8['flags'] = SHAPERS_STAND_FLAGS
+        g8['comment'] = 'pull group 8; stand pull'
+        log.append("  fix: leg 1: pull group 8 is a stand pull from the tar pit's west shore (two hops over the ridge, a hop "
+                   "back); pull group 9 (261779/261782 in the tar) dropped")
+    for leg in (0, 1):
+        renumber_leg(steps, units, leg)
+
+
+def fix_the_shapers_terrace_boss(P, log):
+    """Izha'Rel 253218 is the boss-row 'first' add: register it in the shared map 3001 boss table."""
+    cols, rows = P.get('ai_dungeon_boss', (['map', 'entry', 'name'], []))
+    if not any(int(r['map']) == 3001 and int(r['entry']) == 253218 for r in rows):
+        rows.append({c: (3001 if c == 'map' else 253218 if c == 'entry' else '') for c in cols})
+        log.append("  fix: ai_dungeon_boss: added map 3001 entry 253218 (Izha'Rel, Tor'Rel's first add)")
+
+
 # Fixes made after a plan's migration was applied. The exporter's run applies PLAN_FIXES then these; a re-anchor of the
 # applied file (--applied-input) applies only these, because PLAN_FIXES asserts the exporter's own input.
 LATER_FIXES = {}  # none yet: the leg 6 lane reorder (TBF #1078 rounds 2-3) was reverted and is tracked in its own issue
@@ -812,9 +1283,15 @@ APPLIED_INPUT_PLANS = {'shadowfang_keep'}
 PLAN_FIXES = {
     'razorfen_kraul': fix_razorfen_kraul,
     'gnomeregan': fix_gnomeregan,
+    'kroldok_stronghold': fix_kroldok_stronghold,
     'deadmines': fix_deadmines,
     'shadowfang_keep': fix_shadowfang_keep,
     'blackfathom_deeps': fix_blackfathom_deeps,
+    'the_drowned_city': fix_the_drowned_city,
+    'the_shapers_terrace': fix_the_shapers_terrace,
+}
+PLAN_BOSS_FIXES = {
+    'the_shapers_terrace': fix_the_shapers_terrace_boss,
 }
 
 # Scarlet Monastery Cathedral (#959): the packs leg 0's route walks past are cleared on the way in.
@@ -1157,6 +1634,8 @@ def renumber(steps, units):
 # ------------------------------------------------------------------------------------------------------------- writing
 
 def sql_val(v):
+    if v is None:
+        return 'NULL'
     if isinstance(v, str):
         return "'" + v.replace("'", "''") + "'"
     if isinstance(v, float):
@@ -1170,6 +1649,7 @@ WIDTHS = {
     ('ai_dungeon_plan', 'plan'): 32, ('ai_dungeon_plan', 'source'): 64, ('ai_dungeon_plan', 'comment'): 255,
     ('ai_dungeon_leg', 'name'): 32, ('ai_dungeon_leg', 'comment'): 255,
     ('ai_dungeon_step', 'kind'): 16, ('ai_dungeon_step', 'entries'): 255, ('ai_dungeon_step', 'comment'): 255,
+    ('ai_dungeon_step', 'hook'): 48,
     ('ai_dungeon_step_unit', 'role'): 8, ('ai_dungeon_step_unit', 'comment'): 255,
     ('ai_dungeon_leg_need', 'name'): 64, ('ai_dungeon_leg_need', 'how'): 255, ('ai_dungeon_leg_need', 'comment'): 255,
     ('ai_dungeon_boss', 'name'): 64,
@@ -1199,15 +1679,20 @@ def write(path, header, plan, P, steps, units):
             continue
         cols = list(P[t][0])
         # A gossip row's door is a column the older exports do not carry; the writer adds it when a plan sets one.
-        if t == 'ai_dungeon_step' and 'door' not in cols and any('door' in r for r in rows):
-            cols.append('door')
+        nullable = ('stand_leash_yd', 'step_off_yd', 'patrol_wait_s', 'patrol_clear_yd', 'pull_no_healer', 'rest_hp_pct',
+                    'rest_mana_pct', 'hook')
+        if t == 'ai_dungeon_step':
+            for extra in ('door',) + nullable:
+                if extra not in cols and any(extra in r for r in rows):
+                    cols.append(extra)
         for r in rows:
             for c in cols:
                 w = WIDTHS.get((t, c))
                 if c in r and w is not None and isinstance(r[c], str) and len(r[c]) > w:
                     r[c] = r[c][:w]
         L.append(f"INSERT INTO `{t}` (" + ', '.join(f'`{c}`' for c in cols) + ') VALUES')
-        L.append(',\n'.join('(' + ', '.join(sql_val(r[c]) if c in r else '0' for c in cols) + ')' for r in rows) + ';')
+        L.append(',\n'.join('(' + ', '.join(sql_val(r[c]) if c in r else ('NULL' if t == 'ai_dungeon_step' and c in nullable else '0')
+                                         for c in cols) + ')' for r in rows) + ';')
     if 'ai_dungeon_boss' in P:
         cols, rows = P['ai_dungeon_boss']
         # A plan whose every boss step went (a boss this world cannot fight) has no row of its own to write.
@@ -1253,7 +1738,7 @@ def main():
         plan['source'] = a.source[:64]
     steps = [dict(s) for s in P['ai_dungeon_step'][1]]
     units = [dict(u) for u in P['ai_dungeon_step_unit'][1]] if 'ai_dungeon_step_unit' in P else []
-    spawns, paths = read_spawns(plan['map'])
+    spawns, paths = read_spawns(plan['map'], source=True)
     log = [f"{plan['plan']} (map {plan['map']}): {len(steps)} steps, {len(units)} unit rows in; {len(spawns)} creature spawns on the map"]
 
     if a.from_steps:
@@ -1323,8 +1808,6 @@ def main():
     tbf_header = ['-- TBF #159: re-anchored to this world by forever/tools/plan_rows_forever.py from the export below: every unit row',
                   '-- stands on a spawn of the pinned world DB (forever/data/plans/spawns-map<N>.tsv); see the script for the rules.']
     header = [l for l in text.split('\n') if l.startswith('--') and not re.match(r'-- \w+: map ', l) and l not in tbf_header]
-    header = header[:header.index('-- Tables: ai_dungeon_plan, ai_dungeon_leg, ai_dungeon_step, ai_dungeon_step_unit, ai_dungeon_boss.') + 1] \
-        if '-- Tables: ai_dungeon_plan, ai_dungeon_leg, ai_dungeon_step, ai_dungeon_step_unit, ai_dungeon_boss.' in header else header
     header = tbf_header + header + ['']
     units, absent, used = reanchor(plan, steps, units, spawns, paths, log)
     for e, why in NEVER_KILLABLE.items():
@@ -1398,6 +1881,8 @@ def main():
     fixes = later if a.applied_input else ([fix] if fix else []) + later
     for f in fixes:
         f(steps, units, log)
+    if not a.applied_input and plan['plan'] in PLAN_BOSS_FIXES:
+        PLAN_BOSS_FIXES[plan['plan']](P, log)
     # idx again 0.. inside each step
     units.sort(key=lambda u: (u['leg'], u['seq'], u['idx']))
     n = defaultdict(int)

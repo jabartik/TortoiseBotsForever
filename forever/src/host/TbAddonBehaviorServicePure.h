@@ -280,26 +280,6 @@ inline ParsedService ParseServiceArgs(std::string_view args)
     return out;
 }
 
-inline std::string FormatBotStateLine(std::string_view botName, std::string_view fields)
-{
-    // The addon channel caps at 255 bytes and the state parser reads each
-    // comma field on its own, so a long tail drops whole trailing fields —
-    // focus first, then the spec list — never a cut mid-field. The move and
-    // toggle fields the panel needs always survive (bounded, up front).
-    std::string tail(fields);
-    for (char const* optional : { ",focus=", ",specs=" })
-    {
-        std::string line = "TBM:BOTSTATE|" + addon::pure::Safe(botName) + "|" + tail;
-        if (line.size() <= addon::pure::kMaxLineBytes)
-            return line;
-        std::size_t const cut = tail.rfind(optional);
-        if (cut == std::string::npos)
-            return line;
-        tail.erase(cut);
-    }
-    return "TBM:BOTSTATE|" + addon::pure::Safe(botName) + "|" + tail;
-}
-
 inline std::string FormatServiceLine(std::string_view botName, bool food, bool water, bool healthstone,
     std::string_view portals)
 {

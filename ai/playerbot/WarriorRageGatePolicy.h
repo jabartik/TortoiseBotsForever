@@ -19,13 +19,9 @@ namespace ai
     // being affordable (medium health parked the tank at a thin bar).
     constexpr uint32_t WARRIOR_BLOODRAGE_HEALTH_FLOOR = 50;
 
-    // Tactical Mastery (Arms talent 128, 5 ranks: 12295 / 12676 / 12677 /
-    // 12678 / 12679) keeps 5 rage per rank across a stance swap: 5 / 10 /
-    // 15 / 20 / 25. The core truncates to 50 / 100 / 150 / 200 / 250 rage
-    // units on entering Battle, Defensive or Berserker Stance (SpellAuras
-    // aura scripts 831-835; rage is stored in tenths), and the premade
-    // builds take it 5/5, so a dancing warrior keeps up to 25. Without it
-    // nothing survives the swap.
+    // Tactical Mastery: rage kept across a stance swap, counted in steps of 5
+    // (StanceSwapRank below says where the count comes from). The core
+    // truncates the bar on entering Battle, Defensive or Berserker Stance.
     constexpr uint32_t WARRIOR_TACTICAL_MASTERY_RANK_1 = 12295;
     constexpr uint32_t WARRIOR_TACTICAL_MASTERY_RANK_2 = 12676;
     constexpr uint32_t WARRIOR_TACTICAL_MASTERY_RANK_3 = 12677;
@@ -39,6 +35,23 @@ namespace ai
                                         bool hasRank4 = false, bool hasRank5 = false)
     {
         return hasRank5 ? 5 : hasRank4 ? 4 : hasRank3 ? 3 : hasRank2 ? 2 : hasRank1 ? 1 : 0;
+    }
+
+    // Forever's stance script keeps the amount of the baseline aura 1310185
+    // (trained at 14: 10 rage) plus the Improved Tactical Mastery talent aura
+    // 12295 (5 / 10 / 15). A trait talent is one spell id for every rank, so
+    // the rank spells above never show more than rank 1 and miss the baseline.
+    constexpr uint32_t WARRIOR_TACTICAL_MASTERY_BASELINE = 1310185;
+
+    // The rank the stance rows count with. bookRank: from the rank spells;
+    // keptRage: the two aura amounts added. A tank dancing more gives up rage
+    // and Defensive Stance, so it keeps bookRank unless the key is on.
+    inline unsigned StanceSwapRank(unsigned bookRank, int keptRage, bool isTank, bool tankCountsAuras)
+    {
+        if (isTank && !tankCountsAuras)
+            return bookRank;
+        return keptRage <= 0 ? 0u
+            : std::min(5u, static_cast<unsigned>(keptRage) / WARRIOR_TACTICAL_MASTERY_KEPT_PER_RANK);
     }
 
     // Rage the bot holds after the swap: already in the destination stance
@@ -73,6 +86,33 @@ namespace ai
         return rage >= WARRIOR_BATTLE_SHOUT_RAGE_COST;
     }
 
+    inline bool CanSpendRageWithShieldBash(bool canStopCast, uint32_t rage, uint32_t spenderCost, uint32_t bashCost)
+    {
+        return !canStopCast || (rage >= spenderCost && rage - spenderCost >= bashCost);
+    }
+
+    // Battle Shout as the Protection tank's threat shout: a self cast that adds flat threat on every enemy near the
+    // warrior, so it is held for a real pack (3+ enemies within 10 yd), a bar that still pays the builders (40+ rage),
+    // and not more often than every 10 s - the spell has no cooldown of its own, so without the gap the row would
+    // repeat on every free global cooldown. It sits below Shield Slam, Revenge, Thunder Clap and Taunt in the row order.
+    constexpr uint32_t WARRIOR_BATTLE_SHOUT_THREAT_ENEMIES = 3;
+    constexpr float WARRIOR_BATTLE_SHOUT_THREAT_RANGE_YD = 10.0f;
+    constexpr uint32_t WARRIOR_BATTLE_SHOUT_THREAT_RAGE = 40;
+    constexpr uint32_t WARRIOR_BATTLE_SHOUT_THREAT_GAP_MS = 10000;
+
+    // `lastCastMs` is the WorldTimer ms of the last threat cast, 0 for never; the difference is wrap-safe.
+    inline bool BattleShoutThreatGapElapsed(uint32_t lastCastMs, uint32_t nowMs)
+    {
+        return lastCastMs == 0 || uint32_t(nowMs - lastCastMs) >= WARRIOR_BATTLE_SHOUT_THREAT_GAP_MS;
+    }
+
+    inline bool ShouldBattleShoutForThreat(bool protection, bool inCombat, uint32_t enemiesNear, uint32_t rage,
+                                           bool gapElapsed)
+    {
+        return protection && inCombat && enemiesNear >= WARRIOR_BATTLE_SHOUT_THREAT_ENEMIES &&
+            rage >= WARRIOR_BATTLE_SHOUT_THREAT_RAGE && gapElapsed;
+    }
+
     constexpr uint32_t WARRIOR_REND_RAGE_COST = 10;
     constexpr uint32_t WARRIOR_MAIN_STRIKE_RAGE_COST = 30; // Mortal Strike / Bloodthirst
 
@@ -98,6 +138,14 @@ namespace ai
     inline bool ShouldHeroicStrike(uint8_t level, uint32_t rage)
     {
         return rage >= HeroicStrikeRageFloor(level);
+    }
+
+    constexpr uint32_t WARRIOR_FURY_HEROIC_STRIKE_FLOOR_HIGH = 50;
+
+    inline bool ShouldHeroicStrikeForFury(uint8_t level, uint32_t rage)
+    {
+        return level < 20 ? ShouldHeroicStrike(level, rage)
+            : rage > (level < 40 ? WARRIOR_HEROIC_STRIKE_FLOOR_MID : WARRIOR_FURY_HEROIC_STRIKE_FLOOR_HIGH);
     }
 
     // Rend (10 rage) re-applied on every new target kept the bar below the
@@ -131,4 +179,50 @@ namespace ai
     {
         return !isTank && isArms && grouped && !pvpOrBg;
     }
+    // The protection tank's Shield Wall and Last Stand. Low health spends Shield Wall only while Last Stand is not learned
+    // (else it is kept for critical health), and neither follows the other within a few seconds.
+    constexpr std::uint32_t WARRIOR_DEFENSIVE_GAP_MS = 5000;
+    inline bool TankDefensiveAllowed(bool lowRowShieldWall, bool knowsLastStand, bool otherRunning, std::uint32_t otherAgeMs)
+    {
+        if (lowRowShieldWall && knowsLastStand)
+            return false;
+        return !otherRunning || otherAgeMs >= WARRIOR_DEFENSIVE_GAP_MS;
+    }
+
+    // Arms Slam is a cast: only standing, at 20 % target health or more (below it Execute spends the rage), over (cast or
+    // global cooldown, `busyMs`) before Mortal Strike is ready again, and, once the strike is known, with its 30 rage left
+    // over Slam's 15.
+    constexpr std::uint8_t WARRIOR_SLAM_RAGE_WITH_MORTAL_STRIKE = 45;
+    inline bool ShouldSlam(bool moving, std::uint8_t targetHealth, bool knowsMortalStrike, std::uint32_t mortalStrikeLeftMs,
+                           std::uint32_t busyMs, std::uint8_t rage)
+    {
+        if (moving || targetHealth < 20)
+            return false;
+        return !knowsMortalStrike || (mortalStrikeLeftMs >= busyMs && rage >= WARRIOR_SLAM_RAGE_WITH_MORTAL_STRIKE);
+    }
+
+    // Protection's Thunder Clap on a pack: with 3 or more enemies inside its radius it is cast whenever it is ready and paid,
+    // also on a target that still has the debuff - it is the tank's threat on all of them, and the "lost the debuff" rule
+    // alone leaves it unused for as long as the debuff lasts. Below 3 that rule stays the only one. Five-man parties only:
+    // raids, battlegrounds and lone bots keep the old behaviour. Beside a second tank only the one who holds the pack
+    // (most of those enemies attack him) uses it.
+    constexpr float WARRIOR_THUNDER_CLAP_RADIUS_YD = 8.0f;
+    constexpr std::uint32_t WARRIOR_THUNDER_CLAP_PACK = 3;
+    inline bool ShouldThunderClapPack(std::uint32_t enemiesInRadius, std::uint32_t onThisTank, bool fiveManParty,
+        bool secondTank)
+    {
+        return fiveManParty && enemiesInRadius >= WARRIOR_THUNDER_CLAP_PACK &&
+            (!secondTank || onThisTank * 2 > enemiesInRadius);
+    }
+
+    // Protection's Shield Block goes before Sunder Armor and Shield Slam only while something hits him in melee and he is
+    // hurt (under 80 % health) or two or more do. Otherwise its row stays below them, so that threat does not fall.
+    // Five-man parties only, like the rule above.
+    constexpr std::uint8_t WARRIOR_URGENT_BLOCK_HEALTH_PCT = 80;
+    inline bool ShouldShieldBlockFirst(std::uint32_t meleeAttackers, std::uint8_t healthPct, bool fiveManParty)
+    {
+        return fiveManParty && meleeAttackers >= 1 &&
+            (healthPct < WARRIOR_URGENT_BLOCK_HEALTH_PCT || meleeAttackers >= 2);
+    }
+
 } // namespace ai

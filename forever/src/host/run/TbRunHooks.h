@@ -4,15 +4,21 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
+
+#include "runtime/RunDoorWatchPolicy.h"
 
 #include "ObjectGuid.h"
 
 class Player;
+class PlayerbotAI;
 class Group;
+class Unit;
+class GameObject;
 
-namespace ai { struct DungeonPlan; }
+namespace ai { struct DungeonPlan; struct ApproachPoint; struct RunFollowTrail; struct RunSwimFollowWatch; }
 
 namespace TortoiseBots
 {
@@ -42,7 +48,26 @@ void Update(uint32_t diffMs);
 // `bot` is any member of a run's party; the answers are those of the run of the party's leader, and "no run" (false / 0 / null) when there is none or it is
 // not running.
 bool BotInRunningRun(Player* bot);                              // BotCommands::IsInRunningDungeonRun
+float BotRunDoorOpeningYd(Player* lead, uint32_t door);          // how near the run opens this door
+// The game object an active `open` order of this bot targets (empty: none): the shut-door veto skips that gate for the opener.
+ObjectGuid BotRunOpenGateTarget(Player* bot);
+bool BotRunDoorApproachClear(Player* lead, GameObject* door, std::vector<ai::ApproachPoint> const& path);
+bool BotInLiveRun(Player* bot);                                 // a run that has not ended, paused included (the ranged swap judgement)
+bool AvoidHeldTarget(Player* bot, Unit const* target);
+bool WalkingPastHeldFight(Player* bot);
+bool ActiveRunPull(PlayerbotAI* ai);
+bool CloseRunPull(Player* bot, Unit const* target);
+bool ResetWaterDropBlocked(Player* bot);
+// The owner a bot had before a live run bound it to its tank: a run's binding is not a change of owner (the party ammo
+// rule's owner check). Without a live binding it is BotMgr::MasterOf(bot).
+ObjectGuid OwnerBeforeRun(ObjectGuid bot);
+// The run's active walk covers this member (a party move/follow or a walk/summon naming it): BotCommands::IsInRunWalk.
+bool BotInRunWalk(Player* bot);
+bool BotRunTankInInstance(Player* bot);                         // BotCommands::IsRunTankInInstance (the run's IsTankMember, on the plan's map, in the run's instance)
 bool BotRunKillFirst(Player* bot, uint32_t entry);              // BotCommands::IsRunKillFirst (the plan's kill_first list)
+bool BotRunNoDrink(Player* bot, uint32_t manaPct);              // DungeonRun::GatherNoDrink for the bot's run
+bool BotRunPullOut(Player* bot);
+bool BotRunPullShotStop(Player* bot);                           // the running run's current row is a `pull` with kPlanFlagPullShotStop
 std::vector<uint32_t> const* BotRunArmedTriggers(Player* bot);  // BotCommands::RunArmedAreaTriggers (null: none armed)
 void BotRunNoteTriggerFired(Player* bot, uint32_t id);          // BotCommands::NoteRunAreaTriggerFired (the run disarms it for good)
 uint32_t BotRunPlanMap(Player* bot);                            // BotCommands::BoundRunPlanMap (0: no bound run)
@@ -50,7 +75,27 @@ uint32_t BotRunPlanMap(Player* bot);                            // BotCommands::
 // party's tank takes its attackers off (BotCommands::RunEscortNpc; the tank's own taunt value reads it). Empty: no run,
 // no escort event, or a dead or gone NPC. World thread only.
 ObjectGuid BotRunEscortNpc(Player* bot);
+// The living kill-first boss of the bot's running run's row, in the fight (BotCommands::RunKillFirstBoss). Empty: none.
+ObjectGuid BotRunKillFirstBoss(Player* bot);
 ObjectGuid BotLedRunLead(Player* bot);                          // BotCommands::BotLedRunLead (empty: no bot-led run)
+ObjectGuid BotLedRunLeadOfParty(Player* bot);                   // BotCommands::BotLedRunLeadOfParty
+// BotCommands::RunNearShutDoors: the door watch's cached shut DOOR list near the run (null: none).
+std::vector<DoorWatch::NearDoor> const* BotRunNearShutDoors(Player* bot);
+// BotCommands::RunNearGates: the watch's list of loaded doors in the run's instance, open or shut (null: none).
+std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot, bool allowPaused = false);
+// BotCommands::RunLeadTrail: the run's recorded way of its lead bot (null: none).
+std::vector<ai::ApproachPoint> const* BotRunLeadTrail(Player* bot);
+ai::RunFollowTrail const* BotRunStalledFollowTrail(Player* bot);
+std::optional<uint32> BotRunFollowUnstickId(Player* bot, Unit* lead, bool& waiting, char const*& block);
+ai::RunFollowTrail const* BotRunStalledSwimTrail(Player* bot, Unit* lead, ai::RunSwimFollowWatch*& watch);
+bool BotRunSwimFollowDue(Player* bot, Unit* lead);
+// BotCommands::NoteDoorVeto: queues a rate-limited `door-veto` event for the member's run.
+void BotRunNoteDoorVeto(Player* member, std::uint32_t door, std::string const& action, float yd);
+// TortoiseBots.Run.ChaseSlotFloor fired: queues one `chase-floor` event for the member's run (once per member, target and fight).
+void BotRunNoteChaseFloor(Player* member, Unit const* target, float slotZ);
+// BotCommands::NoteRunBotMoved: the run event of a teleport the bot AI did (nothing for a bot of no live run).
+void BotRunNoteMoved(Player* bot, char const* kind, float fromX, float fromY, float fromZ, float toX, float toY, float toZ,
+    char const* why);
 
 // TBF-B1 review finding 7: a bot that leaves the world (BotMgr::OnPlayerLogout) takes its ENDED run record with it: the record otherwise
 // stays in the table until the same leader starts a new run, so a pool character's churn grew the table and the provider's cursors for

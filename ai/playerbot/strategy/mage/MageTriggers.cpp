@@ -1,7 +1,6 @@
 
 #include "playerbot/playerbot.h"
 #include "host/TbSpellHelpers.h"
-#include "playerbot/policy/class/ArcaneRupturePolicy.h"
 #include "playerbot/policy/class/FlamestrikeWindowPolicy.h"
 #include "playerbot/policy/class/MageAoeSafetyPolicy.h"
 #include "playerbot/strategy/values/LastSpellCastValue.h"
@@ -102,7 +101,7 @@ bool WandBlocksNukeTrigger::IsActive()
     if (keepWandForThreat)
         return false;
 
-    // Below 5% mana the "no mana" -> shoot row (MageStrategy) wands on purpose.
+    // Below the wand-mana threshold the "wand low mana" -> shoot row wands on purpose.
     bool const noManaRowActive = NoManaRowActive();
     if (noManaRowActive)
         return false;
@@ -240,9 +239,10 @@ bool HeatingUpTrigger::IsActive()
 
 bool NoImprovedScorchDebuffTrigger::IsActive()
 {
-    // Fire Vulnerability talent ranks (Turtle ids, same set as
-    // NoFireVulnerabilityTrigger).
-    if (!bot->HasSpell(11095) && !bot->HasSpell(12872) && !bot->HasSpell(12873) && !bot->HasSpell(12874) && !bot->HasSpell(12875))
+    // Improved Scorch ranks 1-3 (11095/12872/12873 on Forever); the Turtle
+    // ranks 4-5 have no Forever row, so a bot that knows only those would
+    // never fire here.
+    if (!bot->HasSpell(11095) && !bot->HasSpell(12872) && !bot->HasSpell(12873))
         return false;
 
     Unit* target = GetTarget();
@@ -337,25 +337,6 @@ bool EvocationChannelCheckTrigger::IsActive()
     return false;
 }
 
-bool ArcaneRuptureTrigger::IsActive()
-{
-    // Cheap gates first: known spell, then the self-buff aura check.
-    if (!ai->HasSpell("arcane rupture"))
-        return false;
-    // 15s category cooldown (category 1013) outlives the 8s self buff, so
-    // without a readiness gate the trigger would sit active-but-uncastable
-    // most of each cycle. ColdSnapTrigger in this file is the precedent.
-    uint32 ruptureId = AI_VALUE2(uint32, "spell id", "arcane rupture");
-    if (!ruptureId || !sServerFacade.IsSpellReady(bot, ruptureId))
-        return false;
-    // Rupture targets an enemy; refuse without a live one.
-    Unit* target = AI_VALUE(Unit*, "current target");
-    if (!target || !target->IsAlive())
-        return false;
-    ArcaneRuptureState state{false, true, false};
-    state.hasRuptureBuff = ai->HasAura(52502, bot) || ai->HasAura(52588, bot);
-    return ShouldCastArcaneRupture(state);
-}
 bool FlamestrikeWindowTrigger::IsActive()
 {
     // Cheap checks first: last cast must be our flamestrike, then the
@@ -371,20 +352,24 @@ bool FlamestrikeWindowTrigger::IsActive()
     if ((state.now - state.lastCastTime) > FLAMESTRIKE_WINDOW_SECONDS)
         return false;
 
-    Trigger* mediumAoe = ai->GetAiObjectContext()->GetTrigger("ranged medium aoe");
+    Trigger* mediumAoe = ai->GetAiObjectContext()->GetTrigger("ranged medium aoe::blizzard");
     state.packStillGrouped = mediumAoe && mediumAoe->IsActive();
     return ShouldBlizzardAfterFlamestrike(state);
 }
 
 bool ArcaneExplosionWindowTrigger::IsActive()
 {
+    // The row casts Arcane Explosion: enemies immune to it do not count.
+    Qualify("arcane explosion");
+
     // Density + breakable-CC interlock from the shared AoeTrigger family,
     // at Arcane Explosion's 10yd radius instead of the 40yd ranged scan.
     bool const aoeInterlockSafe = AoeTrigger::IsActive();
 
     // Same cluster the base just accepted; re-derived because AoeTrigger
     // keeps no state. Triggers on this interval run every 2s.
-    std::list<ObjectGuid> splash = AoeCountValue::FindMaxDensity(bot, 10.0f);
+    std::list<ObjectGuid> splash = AoeCountValue::FindMaxDensity(bot, 10.0f,
+        sSpellMgr->GetSpellInfo(AI_VALUE2(uint32, "spell id", "arcane explosion"), DIFFICULTY_NONE));
     bool safeSplash = true;
     for (std::list<ObjectGuid>::iterator i = splash.begin(); i != splash.end(); ++i)
     {
@@ -449,16 +434,20 @@ bool BlizzardChannelCheckTrigger::IsActive()
                 id == 10185 || id == 10186 || id == 10187)
             {
                 // A unit under our crowd control inside the blizzard breaks
-                // the hold on its next tick: stop the channel at once.
+                // the hold on its next tick, and a blizzard over no fighting
+                // enemy is wasted: both are looked at every 500 ms
+                // (CcGuard::AreaChannelStop), on the same reach the start
+                // check used.
                 CcGuard ccGuard(ai);
-                if (ccGuard.CcInRunningArea(spell))
+                if (ccGuard.AreaChannelStop(spell))
                     return true;
                 // Pack thinned below a blizzard's worth: stop channeling.
                 // NOTE: the donor reads singular "attacker count", which is
                 // NOT registered here (only "attackers count" plural is) —
                 // the singular name null-derefs in AI_VALUE. Do not "fix"
                 // this back to the donor spelling.
-                return AI_VALUE(uint8, "attackers count") < 2;
+                // Not at the start of a channel a player ordered: its damage has not pulled the pack yet.
+                return !ai->OrderedChannelSpared(spell) && AI_VALUE(uint8, "attackers count") < 2;
             }
         }
     }

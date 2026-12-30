@@ -95,6 +95,24 @@ relied on:
 * `Creature`: `home`, `rank` (classification; 3+ is treated as boss), `isBoss`, `owner`, `kill`, `spawnId`.
 * `GameObject`: `state`, `lootState`, `spawned`, `spawnId`.
 
+## Plan hook example
+
+A plan row with kind `lua` and hook `wake_brazier` raises Tortulua's bot event 11 (`RUN_HOOK` in Eluna mode,
+`bot.run_hook` in test mode) with the leader, plan, step, leg and hook name. This script reacts to the name and uses a
+game object; hook scripts must not move bots or the party:
+
+```lua
+-- A `lua` plan row names one hook; the row waits `param` seconds after the event fires.
+RegisterBotEvent(11, function(event, leader, plan, step, leg, name)
+    if name ~= "wake_brazier" then return end
+    local map = leader:GetMap()
+    local object = map:find("GameObject-0-0-0-0-175123") -- the map's brazier by guid
+    if object and object:IsSpawned() then
+        object:UseDoorOrButton(0)
+    end
+end)
+```
+
 ## Live check
 
 2026-11-20 on `forever-test2` (core `c0341987`, module before E0/E6), the old-engine build this branch was cut from:

@@ -22,6 +22,21 @@ public:
     }
 };
 
+// The player's `ss <who>` strategy, if any; the default order applies without one.
+static TortoiseBots::SoulstonePreference ChosenPreference(PlayerbotAI* ai)
+{
+    BotState const state = BotState::BOT_STATE_NON_COMBAT;
+    if (ai->HasStrategy("ss self", state))
+        return TortoiseBots::SoulstonePreference::Self;
+    if (ai->HasStrategy("ss master", state))
+        return TortoiseBots::SoulstonePreference::Master;
+    if (ai->HasStrategy("ss tank", state))
+        return TortoiseBots::SoulstonePreference::Tank;
+    if (ai->HasStrategy("ss healer", state))
+        return TortoiseBots::SoulstonePreference::Healer;
+    return TortoiseBots::SoulstonePreference::Auto;
+}
+
 static bool HasOtherWarlockInGroup(Player* bot, Group* group)
 {
     for (Player* member : LiveGroupMembers(group))
@@ -35,7 +50,7 @@ static bool HasOtherWarlockInGroup(Player* bot, Group* group)
 }
 
 // The group as the warlock sees it, for TortoiseBots::DecideSoulstoneTarget
-// (runtime/WarlockSoulstonePolicy.h: healer, else tank, else master/leader).
+// (runtime/policy/class/WarlockSoulstonePolicy.h: the player's `ss` choice, else healer, else tank, else master/leader).
 // Members on other maps and offline members are left out, so they never hold
 // a tier the warlock would wait on.
 Unit* PartyMemberToSoulstone::Calculate()
@@ -45,6 +60,7 @@ Unit* PartyMemberToSoulstone::Calculate()
         return nullptr;
 
     TortoiseBots::SoulstoneFacts facts;
+    facts.preference = ChosenPreference(ai);
     facts.botInCombat = bot->IsInCombat();
     if (facts.botInCombat)
         return nullptr;

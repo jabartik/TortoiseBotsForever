@@ -3,12 +3,34 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "DruidActions.h"
+#include "playerbot/policy/combat/InterruptTargetPolicy.h"
+#include "playerbot/strategy/actions/GenericSpellActions.h"
+#include "playerbot/DungeonPlanMgr.h"
+#include "playerbot/ServerFacade.h"
+#include "playerbot/strategy/values/LastMovementValue.h"   // #1317: the run's clock
 
 using namespace ai;
 
 bool CastCasterFormAction::Execute(Event& event)
 {
     ai->RemoveShapeshift();
+    return true;
+}
+
+bool CastSoloPackTravelFormAction::isUseful()
+{
+    LastMovement& lastMovement = AI_VALUE(LastMovement&, "last movement");
+    return SoloPackTravelFormAllowed(ai->HasSpell("travel form"), bot->IsOutdoors(), ai->HasAura("travel form", bot),
+               lastMovement.soloFlee.travelFormMs, WorldTimer::getMSTime()) &&
+           CastTravelFormAction::isUseful();
+}
+
+bool CastSoloPackTravelFormAction::Execute(Event& event)
+{
+    if (!CastTravelFormAction::Execute(event))
+        return false;
+    uint32 const nowMs = WorldTimer::getMSTime();
+    AI_VALUE(LastMovement&, "last movement").soloFlee.travelFormMs = nowMs ? nowMs : 1;
     return true;
 }
 
@@ -67,4 +89,39 @@ bool CastRejuvenationSpreadAction::isUseful()
     if (!HealTopUpAllowedFor(ai, bot, target))
         return false;
     return CastHealingSpellAction::isUseful();
+}
+
+uint32_t ai::BearKeptBashRage(PlayerbotAI* ai)
+{
+    Player* const bot = ai->GetBot();
+    AiObjectContext* const context = ai->GetAiObjectContext();
+    if (!ai->HasStrategy("cc", BotState::BOT_STATE_COMBAT))
+        return 0;
+    uint32 const spellId = context->GetValue<uint32>("spell id", "bash")->Get();
+    if (!spellId || !sServerFacade.IsSpellReady(bot, spellId))
+        return 0;
+    for (ObjectGuid const& guid : context->GetValue<std::list<ObjectGuid>>("attackers")->Get())
+    {
+        Unit* const unit = ai->GetUnit(guid);
+        Creature* const mob = unit ? unit->ToCreature() : nullptr;
+        if (mob && mob->IsAlive() && mob->GetPowerType() == POWER_MANA && mob->GetMaxPower(POWER_MANA) > 0 &&
+            !mob->isWorldBoss() && !ai::DungeonPlanSnapshot()->IsBossEntry(mob->GetMapId(), mob->GetEntry()))
+            return kBearBashRage;
+    }
+    return 0;
+}
+
+bool CastBashOnCastingEnemyAction::Execute(Event& event)
+{
+    // The cast ends the pick (Bash goes on cooldown), so the enemy is read first.
+    Unit* const target = GetTarget();
+    if (!target)
+        return false;
+    ObjectGuid const guid = target->GetGUID();
+    if (!CastSpellAction::Execute(event))
+        return false;
+    // One stopper a cast.
+    if (bot->GetGroup())
+        BuffClaimRegistry::Claim(bot->GetGUID(), guid, InterruptClaimKey());
+    return true;
 }

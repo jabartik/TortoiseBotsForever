@@ -3,11 +3,22 @@
 #include "HealthTriggers.h"
 
 #include <algorithm>
+#include "CombatManager.h"
 #include "ObjectAccessor.h"
+#include "playerbot/InstanceBoss.h"
+#include "playerbot/policy/combat/ManaRecoveryPolicy.h"
 #include "playerbot/policy/heal/HealingCastPolicy.h"
+#include "playerbot/policy/heal/HealPacePolicy.h"
 #include "playerbot/policy/heal/GroupHealPolicy.h"
+#include "playerbot/policy/heal/HealerRestPolicy.h"
+#include "playerbot/SurvivePolicy.h"
+#include "playerbot/policy/combat/MealGatePolicy.h"
 #include "playerbot/GroupMembers.h"
+#include "playerbot/strategy/values/AoeHealReach.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "../../../../runtime/CommandedGroupQuery.h"
+#include "../../../../runtime/DungeonRunTuning.h"
+#include "../../../../runtime/RunPotionPolicy.h"
 
 using namespace ai;
 
@@ -32,7 +43,147 @@ uint32 SpellManaCost(Spell const* spell)
             mana += static_cast<uint32>(cost.Amount);
     return mana;
 }
+
+// Any live party member (or the bot itself) in the danger band: a top-up
+// must never wait behind a drink while somebody is below the low-health line.
+bool PartyMemberBelowLowHealth(Player* bot)
+{
+    if (!bot)
+        return false;
+    if (bot->GetHealthPct() < sPlayerbotAIConfig.lowHealth)
+        return true;
+
+    Group* const group = bot->GetGroup();
+    if (!group)
+        return false;
+
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !member->IsInWorld() || !member->IsAlive() ||
+            member->GetMapId() != bot->GetMapId())
+            continue;
+        if (member->GetHealthPct() < sPlayerbotAIConfig.lowHealth)
+            return true;
+    }
+    return false;
+}
+
+// A real fight (combat flag with a victim or an attacker, the same test as
+// IsGroupMemberNearInCombat) on any same-map party member blocks the rest-first
+// deferral, so a distant pulled member is still healed by the far-row heals.
+bool PartyMemberInRealCombat(Player* bot)
+{
+    if (!bot || sServerFacade.IsInCombat(bot))
+        return true;
+
+    Group* const group = bot->GetGroup();
+    if (!group)
+        return false;
+
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !member->IsInWorld() || !member->IsAlive() ||
+            member->GetMapId() != bot->GetMapId())
+            continue;
+        if (sServerFacade.IsInCombat(member) && (member->GetVictim() || !member->getAttackers().empty()))
+            return true;
+    }
+    return false;
+}
+
+// #1296: a live attacker has a same-map party member (or that member's pet) as its victim. Unlike the combat flags
+// this ignores a mob that keeps the party in combat without fighting anybody (a water mob that cannot reach them).
+bool PartyUnderAttack(Player* bot)
+{
+    auto attacked = [](Unit* unit) -> bool
+    {
+        if (!unit || !unit->IsInWorld() || !unit->IsAlive())
+            return false;
+        for (Unit* attacker : unit->getAttackers())
+            if (attacker && attacker->IsAlive() && attacker->GetVictim() == unit)
+                return true;
+        return false;
+    };
+    if (!bot)
+        return false;
+    if (attacked(bot) || attacked(bot->GetPet()))
+        return true;
+    Group* const group = bot->GetGroup();
+    if (!group)
+        return false;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || member->GetMapId() != bot->GetMapId())
+            continue;
+        if (attacked(member) || attacked(member->GetPet()))
+            return true;
+    }
+    return false;
+}
+
+// Mirrors DrinkAction/EatAction's GroupIsFighting gate (MealGatePolicy.h):
+// has attackers, a near member in a real fight, or the run's fight mark.
+bool MealGateHolds(PlayerbotAI* ai)
+{
+    AiObjectContext* const context = ai->GetAiObjectContext();
+    return MealBlocked(
+        context->GetValue<bool>("has attackers")->Get(),
+        ai->IsGroupMemberNearInCombat(),
+        (uint32)context->GetValue<int32>("manual int", "run fight until ms")->Get(),
+        WorldTimer::getMSTime());
+}
 }  // namespace
+
+bool ai::HealerRestDefersTopUp(PlayerbotAI* ai)
+{
+    if (!ai || !ai->GetBot())
+        return false;
+
+    Player* const bot = ai->GetBot();
+    bool const healer = ai->ContainsStrategy(STRATEGY_TYPE_HEAL);
+    bool const usesMana = bot->GetMaxPower(POWER_MANA) > 0;
+    if (!healer || !usesMana)
+        return false;
+
+    AiObjectContext* const context = ai->GetAiObjectContext();
+    uint8 const manaNow = context->GetValue<uint8>("mana", "self target")->Get();
+    // #1296 safety net (HealerDryHold): nearly dry and nobody is being hit, so the top-ups wait for mana.
+    {
+        Value<bool>* const dry = context->GetValue<bool>("manual bool", "healer dry hold");
+        bool const was = dry->Get();
+        bool const hold = (manaNow < HealerDryResumePct || was) &&
+            HealerDryHold(PartyUnderAttack(bot), manaNow, was);
+        if (hold != was)
+            dry->Set(hold);
+        if (hold)
+            return true;
+    }
+
+    HealerRestState state{};
+    state.healer = healer;
+    state.usesMana = usesMana;
+    state.manaPct = context->GetValue<uint8>("mana", "self target")->Get();
+    state.drinkingNow = ai->HasSeatedMeal(true);
+    state.drinkUnfinished = context->GetValue<bool>("drink unfinished")->Get();
+    state.drinkStopPct = (uint8)(context->GetValue<bool>("rest to full")->Get() ? 100 :
+        DrinkStopManaPct(ai->HasCheat(BotCheatMask::item), sPlayerbotAIConfig.almostFullHealth));
+    state.drinkStartPct = HealerRestStartManaPct;
+    if (!HealerRestWanted(state.manaPct, state.drinkStartPct, state.drinkStopPct,
+            state.drinkingNow, state.drinkUnfinished))
+        return false;
+
+    bool const mealBlocked = MealGateHolds(ai);
+    state.anyoneInCombat = sServerFacade.IsInCombat(bot) || mealBlocked || PartyMemberInRealCombat(bot);
+    if (state.anyoneInCombat)
+        return false;
+    state.anyoneBelowLowHealth = PartyMemberBelowLowHealth(bot);
+    if (state.anyoneBelowLowHealth)
+        return false;
+    state.canDrinkNow = !mealBlocked && context->GetValue<bool>("should drink")->Get();
+    state.hasDrink = state.drinkingNow || ai->HasCheat(BotCheatMask::item) ||
+        !context->GetValue<std::list<Item*>>("inventory items", "drink")->Get().empty();
+    return HealerShouldRestBeforeTopUp(state);
+}
 
 float HealthInRangeTrigger::GetValue()
 {
@@ -77,6 +228,90 @@ bool HealthInRangeTrigger::IsActive()
         && (!isTankRequired || (GetTarget()->IsPlayer() && ai->IsTank((Player*)GetTarget(), false)));
 }
 
+bool RunTankPotionTrigger::IsActive()
+{
+    // The cheap read first: the run lookup and the tank read only matter below the line.
+    uint8 const health = AI_VALUE2(uint8, "health", "self target");
+    if (health >= TortoiseBots::RunPotions::kTankPotionHealthPct || AI_VALUE2(bool, "dead", "self target"))
+        return false;
+    return TortoiseBots::RunPotions::TankPotionDue(TortoiseBots::DungeonRun::Tuning().stockPotions,
+        TortoiseBots::BotCommands::IsInServerLedDungeonRun(bot), ai->IsTank(bot), health);
+}
+
+bool ai::ManaRecoveryUseful(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    bool const hasManaPool = bot->GetMaxPower(POWER_MANA) > 0;
+    if (!bot->IsAlive() || !hasManaPool)
+        return false;
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    bool const potionsOn = ai->HasStrategy("potions", BotState::BOT_STATE_REACTION);
+    if (!ManaRecoveryDue(potionsOn, AI_VALUE2(bool, "combat", "self target"), hasManaPool,
+            ai->GetManaPercent(), sPlayerbotAIConfig.mediumMana))
+        return false;
+
+    uint8 const health = ai->GetHealthPct();
+    uint32 const criticalHealth = sPlayerbotAIConfig.criticalHealth;
+    // Combat can run between reaction passes. Reserve the shared cooldown when healing is due.
+    bool const runTankPotionDue = health < TortoiseBots::RunPotions::kTankPotionHealthPct &&
+        RunTankPotionTrigger(ai).IsActive();
+    if (!ManaPotionMaySpendCooldown(health, criticalHealth, runTankPotionDue))
+        return false;
+
+    // A healer may have no attack target. Read the nearby party's combat references as well as its own.
+    Unit const* firstEnemy = nullptr;
+    auto const worthRefill = [&](Unit* member, auto const& refs)
+    {
+        for (auto const& [guid, ref] : refs)
+        {
+            Unit const* enemy = ref ? ref->GetOther(member) : nullptr;
+            if (!enemy || !enemy->IsAlive() || enemy == firstEnemy)
+                continue;
+            if (ManaRecoveryFightWorthwhile(firstEnemy ? 2 : 1, enemy->GetHealthPct(), criticalHealth) ||
+                IsInstanceBoss(enemy->ToCreature()))
+                return true;
+            firstEnemy = enemy;
+        }
+        return false;
+    };
+    auto const memberFight = [&](Player* member)
+    {
+        auto const& combat = member->GetCombatManager();
+        return worthRefill(member, combat.GetPvECombatRefs()) || worthRefill(member, combat.GetPvPCombatRefs());
+    };
+    if (memberFight(bot))
+        return true;
+    if (Group* group = bot->GetGroup())
+    {
+        float const range = ai->GetRange("guard");
+        for (Player* member : LiveGroupMembers(group))
+            if (member != bot && member->IsAlive() && member->IsInWorld() && member->FindMap() == bot->FindMap() &&
+                sServerFacade.GetDistance2d(bot, member) <= range && memberFight(member))
+                return true;
+    }
+    return false;
+}
+
+// The medium and almost-full bands are top-ups, not danger heals: out of
+// combat, while nobody is in combat and nobody is below the low-health line,
+// a low-mana healer drinks first (HealerRestPolicy.h). Critical and low
+// triggers stay untouched, so danger always heals immediately.
+bool MediumHealthTrigger::IsActive()
+{
+    return HealthInRangeTrigger::IsActive() && !HealerRestDefersTopUp(ai);
+}
+
+bool AlmostFullHealthTrigger::IsActive()
+{
+    return HealthInRangeTrigger::IsActive() && !HealerRestDefersTopUp(ai);
+}
+
+bool PartyMemberMediumHealthTrigger::IsActive()
+{
+    return PartyMemberLowHealthTrigger::IsActive() && !HealerRestDefersTopUp(ai);
+}
+
 // This is the top-up tier - a party member between mediumHealth and
 // almostFullHealth, so between 70 and 90 percent by default. It is the tier that
 // fires most often by a wide margin, and a heal cast at 85 percent costs the same
@@ -92,7 +327,37 @@ bool PartyMemberAlmostFullHealthTrigger::IsActive()
     if (!HealTopUpAllowedFor(ai, bot, target))
         return false;
 
-    return PartyMemberLowHealthTrigger::IsActive();
+    return PartyMemberLowHealthTrigger::IsActive() && !HealerRestDefersTopUp(ai);
+}
+
+bool FastDamageHealTrigger::IsActive()
+{
+    Unit* target = GetTarget();
+    if (!target || AI_VALUE2(bool, "dead", GetTargetName()))
+        return false;
+    if (checkTopUp && !HealTopUpAllowedFor(ai, bot, target))
+        return false;
+    float const healthPercent = GetValue();
+    if (healthPercent >= maxValue || healthPercent < minValue)
+        return false;
+    if (!target->GetMaxHealth())
+        return false;
+    uint32 const incDmg = AI_VALUE2(uint32, "incoming damage", GetTargetName());
+    HealPaceState const state{
+        healthPercent,
+        float(incDmg) / float(target->GetMaxHealth()) * 100.0f,
+        slowCastSeconds,
+        float(AI_VALUE2(uint8, "mana", "self target")),
+        float(sPlayerbotAIConfig.mediumMana),
+        float(sPlayerbotAIConfig.lowHealth),
+        float(sPlayerbotAIConfig.criticalHealth),
+        float(sPlayerbotAIConfig.mediumHealth)};
+    return PickPacedHeal(state) == HealPaceChoice::Flash;
+}
+
+bool PartyMemberDeadTrigger::needCheck()
+{
+    return ai->PartyRaiseLegDue() || Trigger::needCheck();
 }
 
 bool PartyMemberDeadTrigger::IsActive()
@@ -108,6 +373,14 @@ bool DeadTrigger::IsActive()
 bool AoeHealTrigger::IsActive()
 {
     return AI_VALUE2(uint8, "aoe heal", type) >= count;
+}
+
+bool AoeHealInReachTrigger::IsActive()
+{
+    Unit* centre = aroundSelf ? (Unit*)bot : AI_VALUE(Unit*, "party member to heal");
+    if (!centre)
+        return false;
+    return CountHurtGroupMembersInReach(ai, centre, radiusYd, maxHealthPct, sameSubGroupAsCentre) >= minHurt;
 }
 
 bool AoeInGroupTrigger::IsActive()

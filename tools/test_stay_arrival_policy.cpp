@@ -211,6 +211,42 @@ static void TestNewPointOrOrderResets()
     CHECK(StayWalkDue(b, false, kFar, false, false, false, now));
 }
 
+// The fight-back stand return (DungeonRun::WithStayRange) asks for a tighter arrival than the follow range, for its own stay point.
+// A tank 2.72 yd from a point is "reached" by the 4.0 yd follow range (no walk, nothing moves); with the order's 1.09 yd range the
+// walk is due. The range goes with the stay point: a new point, or a later explicit order without one, is the follow range again.
+static void TestOrderStayRangeMakesTheShortWalkDue()
+{
+    constexpr float kFollow = 4.0f;
+    float const dx = 0.0f, dy = 2.72f, dz = 0.0f;
+    StayWalkBackoff b;
+    StayWalkOrdered(b);
+    CHECK(StayPointReached(dx, dy, dz, StayRangeFor(b, kFollow)));          // no range asked: reached, the walk is not due
+    CHECK(!StayWalkDue(b, StayPointReached(dx, dy, dz, StayRangeFor(b, kFollow)), 2.72f, false, false, false, 1000));
+    StayWalkOrdered(b);
+    StayWalkSetRange(b, 10.0f, 20.0f, 30.0f, 33, 1.09f);
+    StayWalkTrack(b, 10.0f, 20.0f, 30.0f, 33);                              // the trigger's own track of the point keeps the range
+    CHECK(StayRangeFor(b, kFollow) == 1.09f);
+    CHECK(!StayPointReached(dx, dy, dz, StayRangeFor(b, kFollow)));
+    CHECK(StayWalkDue(b, StayPointReached(dx, dy, dz, StayRangeFor(b, kFollow)), 2.72f, false, false, false, 1000));
+    CHECK(StayPointReached(0.0f, 1.0f, 0.0f, StayRangeFor(b, kFollow)));    // inside the asked range: arrived
+    // A range wider than the follow range never loosens it; 0 or less asks nothing.
+    StayWalkOrdered(b);
+    StayWalkSetRange(b, 10.0f, 20.0f, 30.0f, 33, 6.0f);
+    CHECK(StayRangeFor(b, kFollow) == kFollow);
+    StayWalkOrdered(b);
+    StayWalkSetRange(b, 10.0f, 20.0f, 30.0f, 33, 0.0f);
+    CHECK(StayRangeFor(b, kFollow) == kFollow && !b.keyed);
+    // Another stay point (a new order, the hold's anchor) ends it, and so does an explicit order for the same point.
+    StayWalkOrdered(b);
+    StayWalkSetRange(b, 10.0f, 20.0f, 30.0f, 33, 1.09f);
+    StayWalkTrack(b, 10.0f, 25.0f, 30.0f, 33);
+    CHECK(StayRangeFor(b, kFollow) == kFollow);
+    StayWalkOrdered(b);
+    StayWalkSetRange(b, 10.0f, 20.0f, 30.0f, 33, 1.09f);
+    StayWalkOrdered(b);
+    CHECK(StayRangeFor(b, kFollow) == kFollow);
+}
+
 // Round 3: a passenger is not judged. Its world position moves with the transport past the
 // range; no attempt runs, no failure counts, no rest, and the walk is not due.
 static void TestPassengerAccruesNothing()
@@ -290,6 +326,27 @@ static void TestOpeningCastHoldsTheStayWalk()
     CHECK(c.fails == 2 && !StayWalkBackingOff(c, t + 1));
 }
 
+static void TestOnlyAWalkAfterArrivalIsAReturn()
+{
+    StayWalkBackoff walk;
+    StayWalkSetRange(walk, 10.0f, 20.0f, 30.0f, 33, 1.0f);
+    CHECK(StayWalkDue(walk, false, 8.0f, false, false, false, 1000));
+    StayWalkDispatched(walk, true, 8.0f, false, false, 1000);
+    CHECK(StayWalkDue(walk, false, 4.0f, true, false, false, 2000));
+    CHECK(!walk.reached);
+    CHECK(!StayWalkDue(walk, true, 1.0f, false, false, false, 3000));
+    CHECK(StayWalkDue(walk, false, 8.0f, false, false, false, 4000) && walk.reached);
+
+    walk.doorRound = true;
+    StayWalkOrdered(walk);
+    CHECK(!walk.doorRound);
+    StayWalkSetRange(walk, 10.0f, 20.0f, 30.0f, 33, 1.0f);
+    CHECK(StayWalkDue(walk, false, 8.0f, false, false, false, 5000) && !walk.reached);
+    CHECK(!StayWalkDue(walk, true, 1.0f, false, false, false, 6000) && walk.reached);
+    StayWalkTrack(walk, 12.0f, 20.0f, 30.0f, 33);
+    CHECK(!walk.reached);
+}
+
 int main()
 {
     // Crescent Grove r26 step 272: a tauren lead bot (radius about 0.97 yd) 5.67 yd
@@ -331,6 +388,8 @@ int main()
     TestProgressOrArrivalResets();
     TestCombatFailuresDoNotCount();
     TestNewPointOrOrderResets();
+    TestOnlyAWalkAfterArrivalIsAReturn();
+    TestOrderStayRangeMakesTheShortWalkDue();
     TestPassengerAccruesNothing();
     TestShortPauseIsNotAStop();
 
