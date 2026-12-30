@@ -458,7 +458,7 @@ namespace ai
 
     template <typename Point, typename At, typename Floor>
     int32_t FirstGroundDeparture(Point from, int32_t first, int32_t end, At at, Floor floor,
-        GroundWalkFailure<Point>* failure = nullptr, bool checkEveryStep = false)
+        GroundWalkFailure<Point>* failure = nullptr, bool checkEveryStep = false, float maxDrop = kGroundDepartureYd)
     {
         auto support = floor(from);
         if (checkEveryStep && !support && first < end)
@@ -481,7 +481,7 @@ namespace ai
                     float const t = float(j) / float(samples);
                     Point const point{from.x + dx * t, from.y + dy * t, from.z + dz * t};
                     auto const nextFloor = floor(point);
-                    if (nextFloor && (!support || (*support - *nextFloor <= kGroundDepartureYd &&
+                    if (nextFloor && (!support || (*support - *nextFloor <= maxDrop &&
                             (!checkEveryStep || *nextFloor - *support <= kGroundDepartureYd))))
                     {
                         support = nextFloor;

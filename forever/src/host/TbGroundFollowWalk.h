@@ -80,7 +80,7 @@ public:
         auto const* query = Query();
         float nearest[3];
         if (query && GroundMeshNearFloor(*query, point, nearest, kGroundMeshHorizontalYd, vertical) &&
-            GroundMeshFloorNear(point, TrailStep{nearest[2], nearest[0], nearest[1]}))
+            std::hypot(nearest[2] - point.x, nearest[0] - point.y) <= kGroundMeshHorizontalYd)
             return nearest[1];
         return std::nullopt;
     }
@@ -207,6 +207,8 @@ inline bool GroundFightHopTarget(Player* bot, Unit* target)
         GroundFollowFloor(mesh, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
 }
 
+inline std::optional<float> GroundMeshLine(GroundMeshProbe& mesh, TrailStep const& start, TrailStep const& end, int samples);
+
 template <typename At>
 int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int32 end, At at,
     TrailStep const* legStart = nullptr, std::vector<int32> const& links = {},
@@ -238,6 +240,29 @@ int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int
         if (FirstGroundDeparture(start, first, end, point,
                 [&](TrailStep const& p) { return GroundPathFloor(p, height, meshFloor, true); }, noNote, true) == end)
             return end;
+        if (GroundStopOnFoot(bot))
+        {
+            constexpr float stepDownYd = 3.0f;
+            std::optional<TrailStep> previous;
+            auto const stepFloor = [&](TrailStep const& p) -> std::optional<float>
+            {
+                float const floor = height(p, p.z);
+                if (floor <= INVALID_HEIGHT || floor > p.z + 0.1f || p.z - floor > stepDownYd)
+                    return std::nullopt;
+                auto const onMesh = mesh(p, stepDownYd);
+                if (!onMesh || std::fabs(*onMesh - floor) > 0.5f)
+                    return std::nullopt;
+                TrailStep const atFloor{p.x, p.y, floor};
+                // A nearby lower floor can belong to a different corridor below the route.
+                if (previous && std::max(previous->z - floor, p.z - floor) > kGroundDepartureYd &&
+                    !GroundMeshLine(mesh, *previous, atFloor, 1))
+                    return std::nullopt;
+                previous = atFloor;
+                return floor;
+            };
+            if (FirstGroundDeparture(start, first, end, point, stepFloor, noNote, true, stepDownYd) == end)
+                return end;
+        }
     }
     int32 const departure = FirstGroundDeparture(start, first, end, point,
         [&](TrailStep const& p) { return GroundFootFloor(mesh, p); }, failure);
