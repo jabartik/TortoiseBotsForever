@@ -112,8 +112,12 @@ class PolicyAndGlue(unittest.TestCase):
         self.assertIn("SideRoomRouteCrosses(", self.impl)
         self.assertIn("PathGenerator", self.impl)
         # Never the map's door grid method or the core's global PathGenerator flag in the new code.
+        # The follow walk keeps its own door read in this file; the side rooms do not call it.
+        follow_door = function_body(self.impl, "bool ai::FollowFindClosedDoorOnSegment(")
+        self.assertNotIn("SideRoom", follow_door)
+        side_rooms = self.impl.replace(follow_door, "")
         for bad in ("map->FindClosedDoorOnSegment", "SetClosedDoorCheck"):
-            self.assertNotIn(bad, self.impl)
+            self.assertNotIn(bad, side_rooms)
             self.assertNotIn(bad, self.glue)
             self.assertNotIn(bad, self.policy)
         movement = text("ai/playerbot/strategy/values/LastMovementValue.h")

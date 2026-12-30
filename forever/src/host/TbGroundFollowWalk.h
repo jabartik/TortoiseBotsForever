@@ -229,9 +229,9 @@ inline std::optional<float> CompleteGroundPathFloor(TrailStep const& point, Grou
     auto const height = [&](TrailStep const& p, float z) { return mesh.Height(p.x, p.y, z + 0.1f, 30.1f); };
     auto const meshFloor = [&](TrailStep const& p) -> std::optional<float>
     {
-        auto const near = mesh(p, 1.5f);
-        if (near || !start || p.z - height(p, p.z) <= 30.0f || start->z - height(*start, start->z) <= 30.0f)
-            return near;
+        auto const beside = mesh(p, 1.5f);
+        if (beside || !start || p.z - height(p, p.z) <= 30.0f || start->z - height(*start, start->z) <= 30.0f)
+            return beside;
         // A smoothed stair path can run below its polygon. Edge projections can bridge a real gap.
         auto const above = mesh(p, 2.5f, 0.01f);
         return above && *above >= p.z ? above : std::nullopt;

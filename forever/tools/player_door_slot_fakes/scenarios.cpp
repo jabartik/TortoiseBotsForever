@@ -162,7 +162,9 @@ struct Group
     ObjectGuid leader;
     bool isRaidGroup() const { return false; }
     ObjectGuid GetLeaderGUID() const { return leader; }
+    unsigned GetMembersCount() const { return 5; }
 };
+static constexpr unsigned MAX_GROUP_SIZE = 5;
 
 class PlayerbotAI;
 struct Player;
@@ -173,6 +175,7 @@ struct Unit
     float x = 0.0f, y = 0.0f, z = 0.0f;
     bool IsInWorld() const { return true; }
     Map* GetMap() const { return map; }
+    Map* FindMap() const { return map; }
     uint32 GetMapId() const { return map->GetId(); }
     virtual Player* ToPlayer() { return nullptr; }
 };
@@ -446,6 +449,9 @@ struct MoveOutOfCollisionAction
 };
 
 static uint32 urand(uint32 first, uint32) { return first; }
+// These scenes stand on dry land: the sight check of a swimming bot is never asked.
+namespace ai { static bool InSwimmableWater(Unit*, bool = false) { return false; } }
+static bool SwimStepSightClear(Player*, WorldPosition const&, WorldPosition const&) { std::abort(); }
 static bool SameLevelFloorHeight(Map*, float, float, float, float&) { return false; }
 
 #define AI_VALUE(type, name) ai->GetAiObjectContext()->GetValue<type>(name)->Get()
