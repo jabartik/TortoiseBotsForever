@@ -487,6 +487,10 @@ namespace ai
                 return false;
 
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
+            if (ai->PartyReturnWaitMarked() && followTarget && followTarget == ai->GetLiveMaster() &&
+                followTarget->FindMap() == bot->FindMap() && followTarget->IsAlive() &&
+                !bot->IsInCombat() && !followTarget->IsInCombat() && ai->PartyReturnMarkActive())
+                return true;
             if (PlayerMovedOn() || ai::GroundFollowTrailDue(ai, bot, followTarget) ||
                 ai::GroundFollowCatchUpNeeded(ai, bot, followTarget) ||
                 ai::GroundFollowRetryDue(ai, bot, followTarget))

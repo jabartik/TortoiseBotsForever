@@ -158,6 +158,77 @@ class ScholomanceFollowReplay(unittest.TestCase):
         self.assertIsNone(follow_stalled([(0, 40, False), (9999, 40, True), (10000, 40, True)]))
 
 
+class ReleasedFollowerReplay(unittest.TestCase):
+    @staticmethod
+    def leg_length():
+        policy = (ACTIONS.parents[1] / "policy/death/PartyRaisePolicy.h").read_text()
+        wake, minimum = (float(re.search(rf"{key} = ([\d.]+)f", policy)[1])
+                         for key in ("kMaxWakeYd", "kMinLegYd"))
+        return max(minimum, 60.0 - wake)
+
+    def test_700_yard_return_walks_partial_paths_even_after_a_follow_refusal(self):
+        execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        owner = body(FOLLOW, "bool FollowAction::FollowOwnerLegs(")
+        planner = body(REACH, "ai::RaiseWalkLeg ai::RaiseWalkLegFor(")
+        early_legs = "if (returning && FollowOwnerLegs(followTarget, moved))" in execute.split("if (retryHeld &&")[0]
+        accepts_partial = "!returning && ownerYd <= ai::kMaxTravelPathSearchYd" in owner
+        uses_partial_prefix = "bool partial = returning || !route.empty();" in planner
+        searches = []
+        x = 0.0
+        while x < 700.0 - 30.0:
+            # Replay a mesh that can return only 160 yards per query. The old follow refusal is still pending.
+            end = min(x + 160.0, 700.0)
+            if not early_legs or (700.0 - x <= 300.0 and end < 700.0 and not accepts_partial):
+                break
+            if end < 700.0 and not uses_partial_prefix:
+                break
+            searches.append(x)
+            x = min(x + self.leg_length(), end)
+        self.assertGreaterEqual(x, 670.0)
+        self.assertTrue(any(400.0 <= start < 540.0 for start in searches))
+        self.assertIn("move.directFollowerSplineId = bot->movespline->GetId();", owner)
+        self.assertIn("WalkPartyRaiseLeg(leg.route, nullptr, false)", owner)
+
+    def test_return_checks_the_next_leg_and_resumes_when_the_pack_is_gone(self):
+        way = body(REACH, "bool ai::PartyWayWakes(")
+        planner = body(REACH, "ai::RaiseWalkLeg ai::RaiseWalkLegFor(")
+        packs = body(REACH, "static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI* ai, Player* bot, "
+                           "std::vector<WorldPosition> const& route,\n"
+                           "    std::vector<ObjectGuid> const* known = nullptr")
+        radius = body(REACH, "static float StandPullIdlePackRadius(")
+        self.assertIn("IsAlive(unit)", radius)
+        self.assertIn("IsHostileTo(unit, bot)", radius)
+        self.assertIn("StandPullIdlePackFloorYd(bot, unit, true)", packs)
+        self.assertIn("isInLineOfSight", packs)
+        next_leg = "TrimRaisePath(route," in way.split("return !RaiseRoutePacks(")[0]
+        length = self.leg_length()
+
+        def wakes(start, enemy, *, live=True, same_floor=True, visible=True):
+            end = min(200.0, start + length) if next_leg else 200.0
+            x, y = enemy
+            nearest = min(end, max(start, x))
+            return live and same_floor and visible and math.hypot(x - nearest, y) < 12.0
+
+        self.assertFalse(wakes(0.0, (length, 57.0)))
+        self.assertTrue(wakes(0.0, (length, 10.0)))
+        self.assertFalse(wakes(0.0, (4 * length, 10.0)))
+        self.assertTrue(wakes(3 * length, (4 * length, 10.0)))
+        self.assertIn("TrimRaisePath(route,", planner.split("RaiseRoutePacks(ai, bot, prefix")[0])
+        for field in ("same_floor", "visible"):
+            self.assertFalse(wakes(0.0, (length, 10.0), **{field: False}))
+
+        trigger = body(STATION, "class UpdateFollowTrigger")
+        checks_every = int(re.search(r'"update follow", (\d+)\)', trigger)[1])
+        self.assertIn("PartyReturnWaitMarked()", trigger)
+        self.assertLessEqual(checks_every, 10)
+        hold = body(AI, "bool PlayerbotAI::PartyReturnHoldsMovement(")
+        self.assertLess(hold.index("PartyReturnWayWakes(master)"), hold.index("MessageDue("))
+        vanished_at = 17
+        resumed_at = next(t for t in range(0, 30, checks_every)
+                          if not wakes(3 * length, (4 * length, 10.0), live=t < vanished_at))
+        self.assertLessEqual(resumed_at - vanished_at, 10)
+
+
 class PlayerDungeonFollowReplay(unittest.TestCase):
     def setUp(self):
         execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")

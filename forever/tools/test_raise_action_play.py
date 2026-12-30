@@ -78,9 +78,9 @@ class RaiseActionPlay(unittest.TestCase):
         self.assertTrue(all(cast), "a resurrection cast method was not found")
         guard = re.search(r"if \(walks && !playerOrder[^;]*return false;", header)
         self.assertIsNotNone(guard, "the automatic buff walk guard not found")
-        walk_names = ("RaiseWayPoint", "RaiseWorldPath", "PartyWayPath", "HealSightWalkWakes", "PartyWayWakes",
-                      "RaiseSees", "RaiseStand", "ContinueRaisePart", "NoteRaiseSearchPending", "LogRaiseNoWay",
-                      "RaiseWalkLegFor")
+        walk_names = ("RaiseWayPoint", "RaiseWorldPath", "PartyWayPath", "HealSightWalkWakes", "TrimRaisePath",
+                      "PartyWayWakes", "RaiseSees", "RaiseStand", "ContinueRaisePart", "NoteRaiseSearchPending",
+                      "LogRaiseNoWay", "RaiseWalkLegFor")
         walk = [definition(cpp, name) for name in walk_names]
         for name, code in zip(walk_names, walk):
             self.assertTrue(code, f"walk function {name} not found")

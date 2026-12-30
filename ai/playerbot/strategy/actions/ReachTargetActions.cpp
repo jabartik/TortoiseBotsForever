@@ -2257,15 +2257,24 @@ bool ai::HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& s
 static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
     std::vector<ObjectGuid> const* known, bool wholeDrop);
 
+static void TrimRaisePath(std::vector<WorldPosition>& route, float length);
+
 // HealSightWalkWakes toward a party member on the kept path: the packs are read now, the path may be a second old.
 bool ai::PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal)
 {
+    bool const returning = goal->IsAlive() && goal == ai->GetLiveMaster() && ai->PartyReturnMarkActive();
     bool anyIdle = false, crosses = false;
-    StandLeashScanIdlePacks(ai, bot, nullptr, anyIdle, crosses);
-    if (!anyIdle)
+    if (!returning)
+        StandLeashScanIdlePacks(ai, bot, nullptr, anyIdle, crosses);
+    if (!returning && !anyIdle)
         return false;
     WorldPosition const spot(goal);
     std::vector<WorldPosition> route = PartyWayPath(ai, bot, goal->GetGUID().GetCounter(), spot);
+    if (returning && route.size() >= 2)
+    {
+        route.front() = WorldPosition(bot);
+        TrimRaisePath(route, TortoiseBots::partyraise::RaiseWalkLegYd(sPlayerbotAIConfig.sightDistance));
+    }
     if (goal->IsAlive() && ai->InPlayerLedDungeon())
         return !RaiseRoutePacks(ai, bot, route, nullptr, false).empty();
     if (route.empty())
@@ -2527,7 +2536,7 @@ static void LogRaiseNoWay(TortoiseBots::partyraise::RaiseWayRead& read, WorldPos
         stands.noFloor, stands.noSight, stands.noPath, stands.shortPath);
 }
 
-// Check the full available route before dispatching any leg of it.
+// A raise checks the full available route. A released follower checks only the leg it can walk next.
 ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs,
     std::size_t keepSearches, bool completeFollow)
 {
@@ -2545,6 +2554,7 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
     std::uint32_t const now = WorldTimer::getMSTime();
     bool const checkedWay = ai->UsesPartyRaiseRoute(target);
     bool const liveOwner = completeFollow || (target->IsPlayer() && target->IsAlive() && ai->InPlayerLedDungeon());
+    bool const returning = liveOwner && target == ai->GetLiveMaster() && ai->PartyReturnMarkActive();
     RaiseWayRead* read = nullptr;
     std::vector<WorldPosition> route;
     if (body != target || target == ai->PartyRaiseCompanyPlayer())
@@ -2563,7 +2573,15 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
             }
         }
     }
-    bool partial = !route.empty();
+    if (returning)
+    {
+        route = PartyWayPath(ai, bot, goal, to, &out.pending, keepSearches);
+        if (route.size() < 2)
+            return out;
+        route.front() = from;
+        TrimRaisePath(route, RaiseWalkLegYd(sPlayerbotAIConfig.sightDistance));
+    }
+    bool partial = returning || !route.empty();
     bool drop = false;
     if (!partial)
     {

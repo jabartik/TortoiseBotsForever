@@ -559,6 +559,7 @@ public:
     void PartyRaiseNoteUnreachable(Unit* target);
     void PartyRaiseClearUnreachable(Unit* target);
     bool PartyRaiseUnreachable(Unit* target);
+    bool PartyReturnMarkActive() { return false; }
     bool PartyReturnWayWakes(Unit* target);
     void NotePartyRaiseMemberState(Player*) {}
 };
