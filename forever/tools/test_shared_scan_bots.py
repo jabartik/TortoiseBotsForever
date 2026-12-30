@@ -140,6 +140,7 @@ struct PlayerbotAI
     std::optional<int> deferredFollow;
     std::optional<int> playerChasePackTick;
     ai::PlayerSwimTrail playerSwimTrail;
+    struct { struct { int ground = 0; } trail; } ownerSteps; // the teleport drops the remembered ground track
     ai::OwnerShoreTrail ownerShore;
     EnemyScanStore m_enemyScan;
     std::tuple<std::optional<uint32>, std::vector<ai::StandPullIdlePack>, std::map<ObjectGuid, bool>> openingRead;
@@ -303,7 +304,9 @@ static void TeleportThrowsTheScanAway()
     PossibleTargetsValue list(&bot);
     CHECK(Ids(list) == V{ 1 }, "before the teleport");
     a.x = 495.0f;
+    bot.ownerSteps.trail.ground = 7;
     bot.NoteTeleportAcked();
+    CHECK(bot.ownerSteps.trail.ground == 0, "the remembered ground track is gone");
     a.teleporting = true; // the next teleport is already on its way
     gNowMs += 100;
     ++bot.aiUpdateTick;
