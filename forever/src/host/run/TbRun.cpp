@@ -12,6 +12,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 
+#include "StringFormat.h"
 #include "ai/playerbot/BossTacticsMgr.h"
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "ai/playerbot/DungeonFollowHoldPolicy.h"
@@ -7102,10 +7103,19 @@ void LoadPlans()
 {
     ai::LoadDungeonPlans();
     ai::LoadDungeonStepUnits();
-    if (!WorldSchemaHasCompat("ai_route_upgrade_note", {"scope", "leg", "ready"}))
+    if (!WorldSchemaHasCompat("ai_route_upgrade_note", {"scope", "leg", "ready", "claimed_by"}))
         return;
-    auto notes = WorldDatabase.Query("SELECT `scope`, `leg` FROM `ai_route_upgrade_note` WHERE `ready` = 1 "
-        "ORDER BY `scope`, `leg`");
+    auto pending = WorldDatabase.Query("SELECT UUID() AS `claim` FROM DUAL WHERE EXISTS "
+        "(SELECT 1 FROM `ai_route_upgrade_note` WHERE `ready` = 1 AND `claimed_by` IS NULL)");
+    if (!pending)
+        return;
+    std::string const claim = pending->Fetch()[0].GetString();
+    WorldDatabase.DirectExecute(Trinity::StringFormat(
+        "UPDATE `ai_route_upgrade_note` SET `claimed_by` = '{}' WHERE `ready` = 1 AND `claimed_by` IS NULL",
+        claim).c_str());
+    auto notes = WorldDatabase.Query(Trinity::StringFormat(
+        "SELECT `scope`, `leg` FROM `ai_route_upgrade_note` WHERE `claimed_by` = '{}' ORDER BY `scope`, `leg`",
+        claim).c_str());
     if (!notes)
         return;
     do

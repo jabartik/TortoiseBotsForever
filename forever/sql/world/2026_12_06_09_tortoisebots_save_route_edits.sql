@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS `ai_route_upgrade_note` (
   `scope` varchar(64) NOT NULL,
   `leg` int NOT NULL,
   `ready` tinyint NOT NULL DEFAULT 0,
+  `claimed_by` varchar(36),
   PRIMARY KEY (`scope`, `leg`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS `ai_route_upgrade_restore` (
@@ -22,9 +23,13 @@ CREATE TABLE IF NOT EXISTS `ai_route_upgrade_restore` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 START TRANSACTION;
+-- Lock the last 0.4.1 update row so two updater clients cannot take the same backup.
+UPDATE `updates` SET `name` = `name` WHERE `name` = '2026_12_10_31_tortoisebots_plan_uldaman_corner_stand_lane_steward.sql';
 SET @route_upgrade := EXISTS (SELECT 1 FROM `updates` WHERE `name` =
   '2026_12_10_31_tortoisebots_plan_uldaman_corner_stand_lane_steward.sql')
-    AND NOT EXISTS (SELECT 1 FROM `updates` WHERE `name` = '2026_12_06_10_tortoisebots_plan_scholomance_leg0_pulls.sql');
+    AND NOT EXISTS (SELECT 1 FROM `updates` WHERE `name` = '2026_12_06_10_tortoisebots_plan_scholomance_leg0_pulls.sql')
+    AND NOT EXISTS (SELECT 1 FROM `ai_route_upgrade_note`)
+    AND NOT EXISTS (SELECT 1 FROM `ai_route_upgrade_restore`);
 CREATE TEMPORARY TABLE `ai_route_upgrade_boss_legs` (
   `map` int unsigned NOT NULL,
   `entry` int unsigned NOT NULL,

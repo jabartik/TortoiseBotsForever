@@ -52,7 +52,7 @@ saved radius from the Razorfen Kraul edit, the notices and the old guard skips:
 
 ```sql
 SELECT radius FROM ai_route_upgrade_ai_dungeon_step WHERE plan = 'razorfen_kraul' AND leg = 0 AND seq = 2;
-SELECT scope, leg, ready FROM ai_route_upgrade_note ORDER BY scope, leg;
+SELECT scope, leg, ready, claimed_by IS NOT NULL AS claimed FROM ai_route_upgrade_note ORDER BY scope, leg;
 SELECT file, map FROM ai_route_skip WHERE skipped = 1;
 ```
 

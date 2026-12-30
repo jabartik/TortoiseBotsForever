@@ -757,9 +757,9 @@ This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `a
   routes, the updater clears the skip notice. This includes Lower Blackrock Spire and Scholomance with their
   26 December route updates already applied.
 - **Updating directly from 0.4.1 with the database updater.** The update saves edited rows for the route parts it
-  replaces and installs the shipped rows. At startup, the log names each saved plan and leg. The copies are in the
-  world tables named `ai_route_upgrade_ai_*`, one backup table per original table. You can read the saved rows there
-  and compare them with the new route. Edits to route parts the update does not touch stay in use.
+  replaces and installs the shipped rows. The startup log names each saved plan and leg once per world database.
+  The copies are in the world tables named `ai_route_upgrade_ai_*`, one backup table per original table. You can read
+  the saved rows there and compare them with the new route. Edits to route parts the update does not touch stay in use.
 - **If you already updated to 1.0.0-pre.1**, rows that release replaced can only be recovered from your earlier
   backup. The new updater keeps edits made after that update. If you started the earlier update and it stopped,
   keep your earlier backup. Automatic route backup applies only before the first newer route file has run.
@@ -787,6 +787,13 @@ This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `a
   3. Start the server again. The update goes on and brings the new route.
 
   Delete the rows only after the update has stopped there. Deleting them before the update does not help.
+- **The update to 1.0.0-pre.1 can also stop at Uldaman or Zul'Farrak if you added route rows.** The log names the
+  row, for example `Duplicate entry 'uldaman-10-6'` for leg 10, step 6 of Uldaman. Save that row, delete it and start
+  the server again. Repeat for each added row the log names. For the example above, run:
+
+  ```sql
+  DELETE FROM ai_dungeon_step WHERE plan = 'uldaman' AND leg = 10 AND seq = 6;
+  ```
 
 **Going back to the shipped rows.** This removes your edits in **every** dungeon, so copy the rows you want to keep first. With the server stopped and the names of [Updating](#updating) set, empty the plan tables and run the SQL files that fill them again, in name order:
 

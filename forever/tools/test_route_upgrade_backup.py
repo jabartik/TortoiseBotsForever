@@ -3,9 +3,11 @@
 
 from contextlib import ExitStack, closing
 import math
+import re
 import unittest
 
 from gen_route_upgrade_backup import NOTES, REPORT, RESTORE, SAVE, generate
+from test_query_column_names import LITERAL, QUERY
 from test_route_update import G, MANIFEST, PRERELEASE_MANIFEST, WORLD, Replay, difference, released_files, rows
 
 
@@ -68,6 +70,11 @@ class RouteUpgradeBackup(unittest.TestCase):
         self.apply(case, [SAVE, *self.pending, REPORT])
         ready_notes = {(scope, leg, 1) for scope, leg, _ in notes}
         self.assertEqual(self.note_rows(case), ready_notes)
+        self.assertIn(('razorfen_downs', 1, 1), ready_notes)
+        self.assertTrue(case.db.execute(
+            "SELECT 1 FROM ai_route_upgrade_ai_dungeon_step WHERE plan = 'razorfen_downs' AND leg = 1 "
+            "AND comment = 'local edit'"
+        ).fetchone())
         self.assertFalse(case.db.execute(f'SELECT 1 FROM {RESTORE}').fetchone())
         self.assertFalse(case.db.execute('SELECT 1 FROM ai_route_skip WHERE skipped = 1').fetchone())
         self.apply(case, [SAVE, REPORT])
@@ -93,7 +100,30 @@ class RouteUpgradeBackup(unittest.TestCase):
         ):
             self.apply(case, names)
             self.assertEqual(self.note_rows(case), set())
+            backups = case.db.execute("SELECT name FROM sqlite_master WHERE name GLOB 'ai_route_upgrade_*'")
+            for table, in backups:
+                self.assertFalse(case.db.execute(f'SELECT 1 FROM `{table}`').fetchone(), table)
             self.assertEqual(difference(self.shipped.db, case.db), {})
+
+    def test_shared_world_delivers_each_ready_notice_once(self):
+        source = WORLD.parents[1] / 'src/host/run/TbRun.cpp'
+        startup = source.read_text(encoding='utf-8').split('void LoadPlans()', 1)[1].split('\n}', 1)[0]
+        statements = [''.join(part[1:-1] for part in re.findall(LITERAL, match.group()))
+                      for match in QUERY.finditer(startup)]
+        reads = [sql for sql in statements if sql.startswith('SELECT `scope`, `leg`')]
+        claims = [sql for sql in statements if sql.startswith(f'UPDATE `{NOTES}` ')]
+        self.assertEqual(len(reads), 1)
+        self.assertEqual(len(claims), 1)
+
+        case = self.replay([SAVE], source=self.old)
+        case.db.executemany(f'INSERT INTO `{NOTES}` (scope, leg, ready) VALUES (?, ?, ?)',
+                            [('razorfen_kraul', 0, 1), ('blackrock_depths', 3, 0)])
+        # Both servers can see pending work before either one claims it.
+        case.db.execute(claims[0].format('first'))
+        case.db.execute(claims[0].format('second'))
+        self.assertEqual(list(map(tuple, case.db.execute(reads[0].format('first')))), [('razorfen_kraul', 0)])
+        self.assertEqual(list(case.db.execute(reads[0].format('second'))), [])
+        self.assertEqual(self.note_rows(case), {('razorfen_kraul', 0, 1), ('blackrock_depths', 3, 0)})
 
     def test_prerelease_and_manual_database_keep_current_edits(self):
         for source in (self.shipped, self.old):

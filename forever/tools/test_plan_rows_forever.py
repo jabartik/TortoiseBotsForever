@@ -29286,10 +29286,11 @@ def test_dire_maul_north_kromcrush_boss_rest():
         for path in sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*.sql'))):
             if path == tactics_path:
                 continue
-            body = open(path, encoding='utf-8').read()
-            if 'ai_boss_tactic' not in body:
+            if 'ai_boss_tactic' not in _load_sql_file(path)[1]:
                 continue
-            if re.search(r"\(\s*429\s*,\s*14325\s*,", body):
+            if any(re.search(r"\(\s*429\s*,\s*14325\s*,", statement)
+                   for statement in _sql_file_statements(path)[1]
+                   if re.match(r"INSERT(?:\s+IGNORE)?\s+INTO\s+`?ai_boss_tactic`?\s*\(", statement, re.I)):
                 problems.append(f'{os.path.basename(path)} writes another ai_boss_tactic row for map 429 / 14325')
 
     # (5) the migration applied twice is the final plan

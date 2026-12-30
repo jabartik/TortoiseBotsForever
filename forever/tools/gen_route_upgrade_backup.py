@@ -310,6 +310,7 @@ CREATE TABLE IF NOT EXISTS `{NOTES}` (
   `scope` varchar(64) NOT NULL,
   `leg` int NOT NULL,
   `ready` tinyint NOT NULL DEFAULT 0,
+  `claimed_by` varchar(36),
   PRIMARY KEY (`scope`, `leg`)
 ) {COLLATION};
 CREATE TABLE IF NOT EXISTS `{RESTORE}` (
@@ -320,8 +321,12 @@ CREATE TABLE IF NOT EXISTS `{RESTORE}` (
 ) {COLLATION};
 
 START TRANSACTION;
+-- Lock the last 0.4.1 update row so two updater clients cannot take the same backup.
+UPDATE `updates` SET `name` = `name` WHERE `name` = {sql_value(max(release))};
 SET @route_upgrade := EXISTS (SELECT 1 FROM `updates` WHERE `name` = {sql_value(max(release))})
-    AND NOT EXISTS (SELECT 1 FROM `updates` WHERE `name` = {sql_value(pending[0])});
+    AND NOT EXISTS (SELECT 1 FROM `updates` WHERE `name` = {sql_value(pending[0])})
+    AND NOT EXISTS (SELECT 1 FROM `{NOTES}`)
+    AND NOT EXISTS (SELECT 1 FROM `{RESTORE}`);
 CREATE TEMPORARY TABLE `{PREFIX}boss_legs` (
   `map` int unsigned NOT NULL,
   `entry` int unsigned NOT NULL,
