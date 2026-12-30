@@ -32,6 +32,7 @@
 #include <utility>
 
 #include "host/run/TbPlanUnits.h"
+#include "host/TbWorldQueryHelpers.h"
 #include "host/run/TbRunSanity.h"
 #include "host/run/TbRunTuning.h"
 #include "host/run/TbRunHoldPure.h"
@@ -7101,6 +7102,22 @@ void LoadPlans()
 {
     ai::LoadDungeonPlans();
     ai::LoadDungeonStepUnits();
+    if (!WorldSchemaHasCompat("ai_route_upgrade_note", {"scope", "leg", "ready"}))
+        return;
+    auto notes = WorldDatabase.Query("SELECT `scope`, `leg` FROM `ai_route_upgrade_note` WHERE `ready` = 1 "
+        "ORDER BY `scope`, `leg`");
+    if (!notes)
+        return;
+    do
+    {
+        Field* fields = notes->Fetch();
+        std::string scope = fields[0].GetString();
+        int32 const leg = fields[1].GetInt32();
+        if (leg >= 0)
+            scope += ", leg " + std::to_string(leg);
+        sLog.outString("Dungeon route %s: the update installed the shipped rows. Your previous rows are saved "
+            "in the world database tables named ai_route_upgrade_ai_*.", scope.c_str());
+    } while (notes->NextRow());
 }
 
 void AnnotateStateEnd(h3::Rec& end, Player* member)

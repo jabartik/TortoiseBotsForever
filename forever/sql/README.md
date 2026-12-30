@@ -33,7 +33,8 @@ Give each migration a unique `YYYY_MM_DD_NN_<what>.sql` name and end it with a s
 The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was removed at integration batch 3: it taught Defensive Stance, Taunt and Sunder Armor as trainer rows, which is wrong in Classic (they come from the level-10 warrior quest chain, Path of Defense 8121), and the module teaches them with `.tb learn` / the class skill-line pass of `.tb train` instead (forever/docs/SLICE4-M-NOTES.md section 2, forever/docs/SLICE9-K9-NOTES.md).
 
 **New guarded route updates** check the contents of the committed dungeon plan rows before applying the new route.
-Older route files may replace edited rows. See [Dungeon routes you changed](../../docs/server/install.md#dungeon-routes-you-changed).
+Direct updates from 0.4.1 save edited route rows before older files can replace them.
+See [Dungeon routes you changed](../../docs/server/install.md#dungeon-routes-you-changed).
 The checksum pattern is in [`forever/tools/route_guard.py`](../tools/route_guard.py).
 
 1. One transaction: `START TRANSACTION;` first, `COMMIT;` last. The updater runs a stopped file again, and a half-applied one would then fail its own guard for good. What commits by itself cannot be rolled back (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`, `RENAME`, `PREPARE`), and neither can a change to a MyISAM table: a route file holds none of these.
@@ -43,8 +44,22 @@ The checksum pattern is in [`forever/tools/route_guard.py`](../tools/route_guard
 
 When the guard does not hold the file changes nothing, and later guarded files for that dungeon skip too. A file for one step may instead compare every column of the rows it changes (same rules: one transaction, one guard, guarded inserts and the `record_sql` line), and an `UPDATE` that compares the old value of every column it sets needs no guard. `forever/tools/test_route_guard.py` fails a new file that breaks the pattern or expects other rows than the earlier files leave; with `TB_SCRATCH_MYSQL` set it also runs the guard on a real MySQL 8 or MariaDB. The files merged before the rule are listed in `forever/tools/route_guard_exceptions.txt` and are never edited.
 
+To check the one-time route backup on MySQL 8 or MariaDB 10.6, start with a scratch world database that has the
+0.4.1 files recorded in `updates`. Use `python3 forever/tools/gen_route_upgrade_backup.py --list-files` for the
+pending file order. Run the same script with `--audit` to list writes without a recognized complete old-row check
+and their plan and leg scopes. Compare the result with a clean install by checking all route rows. These queries check the
+saved radius from the Razorfen Kraul edit, the notices and the old guard skips:
+
+```sql
+SELECT radius FROM ai_route_upgrade_ai_dungeon_step WHERE plan = 'razorfen_kraul' AND leg = 0 AND seq = 2;
+SELECT scope, leg, ready FROM ai_route_upgrade_note ORDER BY scope, leg;
+SELECT file, map FROM ai_route_skip WHERE skipped = 1;
+```
+
 | File | What | Rows |
 |---|---|---|
+| `world/2026_12_30_08_tortoisebots_report_route_edits.sql` | Makes saved route edits visible in the startup log after the pending route files finish. | One notice per saved route part |
+| `world/2026_12_06_09_tortoisebots_save_route_edits.sql` | Saves changed rows before a direct update from 0.4.1 and restores the affected parts to the 0.4.1 starting rows. | Backups for edited route parts only |
 | `world/2026_12_30_07_tortoisebots_plan_razorfen_kraul_standing_sages.sql` | Razorfen Kraul leg 3 gives the two standing Sages their own pull from a spot with a clear line of sight. Preserves edited routes. | 534 to 536 steps, 123 to 124 pulls, 196 unit rows |
 | `world/2026_12_30_06_tortoisebots_plan_stratholme_live_core_0145.sql` | Moves the first Stratholme Live step clear of the new exit portal in ForeverCore 0.1.45. Preserves edited rows. | 1 walk row updated |
 | `world/2026_12_30_05_tortoisebots_boss_tactics_core_0145.sql` | Removes the old Sleep interrupt for Balnazzar in ForeverCore 0.1.45. Preserves edited rows. | 1 tactic row removed |

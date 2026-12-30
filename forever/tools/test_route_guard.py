@@ -35,7 +35,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, 'forever', 'tools'))
 import route_guard as G  # noqa: E402
 from test_plan_rows_forever import _creature_state_for, _file_signature, _load_sql_file, _sql_file_statements
-from test_plan_rows_forever import REPLAY_COUNTS, _split_outside, _text_key, run_counted_tests  # noqa: E402
+from test_plan_rows_forever import REPLAY_COUNTS, ROUTE_BACKUP_MIGRATIONS, _split_outside, _text_key, run_counted_tests
 from test_plan_rows_forever import _split_sql_statements as _sql_statements  # noqa: E402
 
 SQL_DIR = os.path.join(ROOT, 'forever', 'sql', 'world')
@@ -309,7 +309,9 @@ def _f32(value):
     return None if value is None else struct.unpack('<f', struct.pack('<f', value))[0]
 
 
-ROUTE_TABLE = re.compile(r'\b(ai_dungeon_\w+|ai_boss_stand|ai_boss_tactic|ai_bot_lfg_plan|ai_route_skip)\b', re.I)
+ROUTE_TABLE = re.compile(
+    r'\b(ai_dungeon_\w+|ai_boss_stand|ai_boss_tactic|ai_bot_lfg_plan|ai_route_skip|ai_route_upgrade_\w+)\b', re.I
+)
 CREATE = re.compile(
     r'(CREATE\s+(?:TEMPORARY\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?)`?(\w+)`?\s*\((.*)\)'
     r'(?:\s+ENGINE=\w+(?:\s+DEFAULT\s+CHARSET=\w+)?(?:\s+COLLATE=\w+)?)?', re.I | re.S)
@@ -355,6 +357,7 @@ class Replay:
         self.db.create_function('f32', 1, _f32)
         self.db.create_function('IF', 3, lambda test, yes, no: yes if test else no)
         self.db.create_function('LEAST', -1, min)
+        self.db.create_function('CONCAT', -1, lambda *parts: ''.join(map(str, parts)) if None not in parts else None)
         # Keep all timestamp columns comparable across the two runs.
         self.timestamp = '2000-01-01 00:00:00'
         self.db.create_function('replay_timestamp', 0, lambda: self.timestamp)
@@ -372,6 +375,7 @@ class Replay:
         self.db.create_collation('mysql_text', compare)
         self.db.execute('CREATE TABLE DUAL (x)')
         self.db.execute('INSERT INTO DUAL VALUES (1)')
+        self.db.execute('CREATE TABLE updates (name TEXT PRIMARY KEY NOT NULL)')
         self.db.execute('CREATE TABLE creature (guid INTEGER PRIMARY KEY, id, map, position_x, position_y, position_z)')
         # The core height guards use the same committed Drowned City spawn data as the plan loader.
         self.db.executemany('INSERT INTO creature VALUES (?, ?, 2970, ?, ?, ?)',
@@ -400,6 +404,17 @@ class Replay:
                             f'BEGIN UPDATE `{table}` SET {floats} WHERE rowid = NEW.rowid; END')
 
     def _ddl(self, statement, temporary):
+        like = re.fullmatch(r'CREATE (TEMPORARY TABLE|TABLE IF NOT EXISTS) `(\w+)` LIKE `(\w+)`', statement, re.I)
+        if like:
+            kind, table, source = like.groups()
+            scratch = kind == 'TEMPORARY TABLE'
+            if not scratch and self.db.in_transaction:
+                self.db.commit()
+            definition = self.db.execute('SELECT sql FROM sqlite_master WHERE name = ?', (source,)).fetchone()[0]
+            self.db.execute(f'CREATE {kind} `{table}` ' + definition[definition.index('('):])
+            if scratch:
+                temporary.add(table)
+            return True
         create = CREATE.fullmatch(statement)
         if create:
             prefix, table, body = create.groups()
@@ -841,7 +856,8 @@ class Repository(unittest.TestCase):
         found = []
         for path in self.files:
             name = os.path.basename(path)
-            if name not in known:
+            # The generated upgrade is checked against release history by test_route_upgrade_backup.py.
+            if name not in known and name not in ROUTE_BACKUP_MIGRATIONS:
                 text = _load_sql_file(path)[1]
                 if 'ai_' in text and _TARGET.search(text):
                     _, statements = _sql_file_statements(path)

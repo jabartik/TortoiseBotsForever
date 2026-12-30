@@ -37,9 +37,8 @@ relates_to:
   ForeverCore 0.1.45 at the [required revision](../../forever/PINNED_CORE), and the core database files together.
 - With the server and database on one machine, allow at least 12 GB of RAM. The guide recommends 16 GB.
 - The database updater applies pending world, characters and hotfixes SQL automatically on first start when enabled.
-  For manual updates, follow the [SQL instructions](install.md#applying-a-file-by-hand). If you changed
-  dungeon routes yourself, save them first: some older route files replace your rows without a message. See
-  [Dungeon routes you changed](install.md#dungeon-routes-you-changed).
+  For direct updates from 0.4.1 it saves the route edits it replaces and names them at startup.
+  For manual updates or recovery after 1.0.0-pre.1, see [Dungeon routes you changed](install.md#dungeon-routes-you-changed).
 - Compare your settings with the new templates. Existing values stay in effect. Remove an old line to use the new
   default. See the [full list of changed defaults](install.md#defaults-that-changed-since-the-last-release).
 - `AiPlayerbot.DungeonRunMaxMinutes` rises from `180` to `720` (three to twelve hours).

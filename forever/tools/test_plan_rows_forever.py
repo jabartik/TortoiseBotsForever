@@ -52,6 +52,9 @@ import route_guard  # noqa: E402
 
 
 REPLAY_COUNTS = collections.Counter()
+ROUTE_BACKUP_MIGRATION = '2026_12_06_09_tortoisebots_save_route_edits.sql'
+ROUTE_BACKUP_REPORT = '2026_12_30_08_tortoisebots_report_route_edits.sql'
+ROUTE_BACKUP_MIGRATIONS = {ROUTE_BACKUP_MIGRATION, ROUTE_BACKUP_REPORT}
 
 
 def run_counted_tests():
@@ -271,6 +274,8 @@ def _sql_file_statements(path, with_lines=False, raw=False):
 
 def _file_writes_plan_steps(path, name):
     """`_writes_plan_steps` for a migration file, split once and remembered per file state."""
+    if os.path.basename(path) in ROUTE_BACKUP_MIGRATIONS:
+        return False
     entry = _load_sql_file(path)
     if entry[3] is None:
         # A file that names no step table writes no step rows: skip the splitter on the big data dumps.
@@ -297,6 +302,8 @@ def shipped():
     texts, statements = {}, {}
     defs_by_plan = {}
     for path in sorted(glob.glob(os.path.join(sql_dir, '*.sql'))):
+        if os.path.basename(path) in ROUTE_BACKUP_MIGRATIONS:
+            continue  # This overlay starts from the shipped plans without any owner edits.
         try:
             text = _load_sql_file(path)[1]
         except UnicodeDecodeError:

@@ -86,7 +86,7 @@ def first_different_line(old, new):
 
 def tables(db):
     return {name for name, in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-            if ROUTE_TABLE.fullmatch(name)}
+            if ROUTE_TABLE.fullmatch(name) and not name.startswith('ai_route_upgrade_')}
 
 
 def columns_of(db, table, schema='main'):
@@ -178,7 +178,10 @@ def replay_file(replay, migration, outside=None, retry=False):
     if retry:
         replay.timestamp = '2000-01-01 00:00:01'
     try:
-        return replay.apply(migration.name, '', migration.statements, outside)
+        wrong = replay.apply(migration.name, '', migration.statements, outside)
+        if not retry:
+            replay.db.execute('INSERT OR IGNORE INTO updates (name) VALUES (?)', (migration.name,))
+        return wrong
     finally:
         replay.timestamp = initial_time
 

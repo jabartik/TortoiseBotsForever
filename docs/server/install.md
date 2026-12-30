@@ -244,7 +244,7 @@ HOTFIXES_DB=hotfixes
 ```
 
 On a server without the include rows, apply every `.sql` file in each folder against its own database, in file-name
-order: 476 in `forever/sql/world/`, 34 in `forever/sql/characters/` and 2 in `forever/sql/hotfixes/`. The commands
+order: 478 in `forever/sql/world/`, 34 in `forever/sql/characters/` and 2 in `forever/sql/hotfixes/`. The commands
 read the MySQL user, password and host from your option file (`~/.my.cnf`, `[client]` section), as in
 [Updating](#updating); without that file, add `-u USER -p` to each `mysql` call, replacing `USER` with your MySQL user
 (the `-p` asks for the password). Each block stops at its first failing file.
@@ -756,8 +756,37 @@ This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `a
   compare the rows too. The server names those four updates when they skip. If the rows already match the shipped
   routes, the updater clears the skip notice. This includes Lower Blackrock Spire and Scholomance with their
   26 December route updates already applied.
-- **Some older route files can replace your rows without a message in the server log**, even if you kept the same row
-  count. Compare your routes after the update, and restore your edits from the backup in step 2.
+- **Updating directly from 0.4.1 with the database updater.** The update saves edited rows for the route parts it
+  replaces and installs the shipped rows. At startup, the log names each saved plan and leg. The copies are in the
+  world tables named `ai_route_upgrade_ai_*`, one backup table per original table. You can read the saved rows there
+  and compare them with the new route. Edits to route parts the update does not touch stay in use.
+- **If you already updated to 1.0.0-pre.1**, rows that release replaced can only be recovered from your earlier
+  backup. The new updater keeps edits made after that update. If you started the earlier update and it stopped,
+  keep your earlier backup. Automatic route backup applies only before the first newer route file has run.
+- **Manual updates without updater history** skip this backup step, so save your own route rows before applying SQL:
+
+  ```bash
+  mysqldump "${WORLD_DB:?}" ai_dungeon_plan ai_dungeon_leg ai_dungeon_leg_need ai_dungeon_step ai_dungeon_step_unit \
+    ai_dungeon_boss ai_boss_stand ai_boss_tactic > route-edits.sql
+  ```
+
+- **The update from 0.4.1 to 1.0.0-pre.1 can stop at Blackrock Depths.** Later releases fix this for direct updates
+  with the database updater. In 1.0.0-pre.1 a local route edit can cause `Duplicate entry 'blackrock_depths-...'`
+  for the file `2026_12_22_02`. The way out:
+
+  1. Stop the server and make sure you have the backup from step 2.
+  2. Run this in the world database. The first two lines keep a copy of your rows:
+
+     ```sql
+     CREATE TABLE my_blackrock_steps AS SELECT * FROM ai_dungeon_step WHERE plan = 'blackrock_depths';
+     CREATE TABLE my_blackrock_units AS SELECT * FROM ai_dungeon_step_unit WHERE plan = 'blackrock_depths';
+     DELETE FROM ai_dungeon_step_unit WHERE plan = 'blackrock_depths' AND leg IN (1, 2, 3, 4, 9);
+     DELETE FROM ai_dungeon_step WHERE plan = 'blackrock_depths' AND leg IN (1, 2, 3, 4, 9);
+     ```
+
+  3. Start the server again. The update goes on and brings the new route.
+
+  Delete the rows only after the update has stopped there. Deleting them before the update does not help.
 
 **Going back to the shipped rows.** This removes your edits in **every** dungeon, so copy the rows you want to keep first. With the server stopped and the names of [Updating](#updating) set, empty the plan tables and run the SQL files that fill them again, in name order:
 
