@@ -1582,8 +1582,8 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
   `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
   `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
   `comment`)
-  SELECT 'kroldok_stronghold', 4, 26, 'move', 0, -7140.78, -4462.35, 243.75, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'use the existing floor point before the next fight'
+  SELECT 'kroldok_stronghold', 4, 26, 'move', 0, -7185, -4416, 243.54, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'stand on the incoming side of Toof, out of his reach'
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
