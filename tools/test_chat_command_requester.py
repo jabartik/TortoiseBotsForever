@@ -35,6 +35,7 @@ STUBS = r'''
 #include <utility>
 #include <vector>
 #include "runtime/policy/OrderGuardPolicy.h"
+#include "runtime/RemoteCommanderTasks.h"
 using int32 = std::int32_t;
 using uint16 = std::uint16_t;
 using uint32 = std::uint32_t;
@@ -184,8 +185,8 @@ struct PlayerbotAI
     Security security;
     void DoSpecificAction(std::string const&, Event) {}
     void ClearPartyReclaimHold() {}
-    unsigned returnDeaths = 0;
-    void ClearHealerReturn() { returnDeaths = 0; }
+    unsigned healerReturn_ = 0;
+    void ClearHealerReturn() { healerReturn_ = 0; }
     void TellPlayer(Player*, char const*) {}
     void HandleCommands();
 };
@@ -283,24 +284,31 @@ int main()
     ai.bot = &bot;
     auto const party = [&](char const* line)
     {
-        ai.chatCommands.emplace(line, &leader, CHAT_MSG_PARTY);
+        auto const order = ResolveChatOrder(line, CHAT_MSG_PARTY);
+        assert(order);
+        ai.chatCommands.emplace(order->text, &leader, CHAT_MSG_PARTY);
         ai.HandleCommands();
+    };
+    std::pair<char const*, char const*> const commands[] = {
+        {"follow", "follow"}, {"attack", "attack"}, {"stay", "stay"}, {"  FoLLoW  ", "follow"},
+        {"  FoLLoW TaRGeT  ", "follow target"},
     };
     for (unsigned deaths : {1u, 2u})
     {
-        ai.returnDeaths = deaths;
-        for (char const* chatter : {"dead again", "no mana", "low mana here", "brb a minute", "questitem"})
+        ai.healerReturn_ = deaths;
+        for (char const* chatter : {"follow me now", "all dead again", "all good", "dead again", "no mana",
+                                    "low mana here", "brb a minute", "questitem"})
         {
             party(chatter);
-            assert(ai.returnDeaths == deaths);
+            assert(ai.healerReturn_ == deaths);
         }
-        for (char const* order : {"follow", "attack"})
+        for (auto const& [line, command] : commands)
         {
             ran.clear();
-            ai.returnDeaths = deaths;
-            party(order);
-            assert(ai.returnDeaths == 0);
-            assert(ran.size() == 1 && ran[0].first == order && ran[0].second == &leader);
+            ai.healerReturn_ = deaths;
+            party(line);
+            assert(ai.healerReturn_ == 0);
+            assert(ran.size() == 1 && ran[0].first == command && ran[0].second == &leader);
         }
     }
 }

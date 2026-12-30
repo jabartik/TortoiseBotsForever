@@ -13,7 +13,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - After releasing in a dungeon you lead, bots walk back in checked legs even when a path search reaches only partway.
 - Returning bots check whether the next leg would wake an enemy and check again within ten seconds while waiting.
 - A healer who dies twice on the same solo return waits at the entrance and tells you to use `.bot summon`.
-- Party chatter keeps the healer waiting. Commands such as `follow`, `attack`, `.bot place` and `.bot fallback` end it.
+- Chat releases a waiting healer only when the message is a command by itself, such as `follow` or `attack`.
 - Healers resume following you after ten seconds without getting two yards closer to the body or casting the resurrection.
 - Distant followers wait to walk for buffs that would take them farther from you.
 - Swimming followers keep their swim and wait in the water when a leg is blocked.

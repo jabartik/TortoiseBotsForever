@@ -4232,7 +4232,9 @@ void PlayerbotAI::HandleCommands()
                 ClearPartyReclaimHold();
             DoSpecificAction(command.substr(3), Event("do", "", owner));
         }
-        else if (bool chatCommand = false; helper.ParseChatCommand(command, owner, holder.IsLinked(), chatCommand))
+        else if (bool chatCommand = false; helper.ParseChatCommand(command, owner, holder.IsLinked(), chatCommand,
+            healerReturn_ && realSender && holder.IsPlayerOrder()
+                ? TortoiseBots::RemoteCommander::LowerAscii(command) : command))
         {
             if (realSender && (holder.GetType() != CHAT_MSG_RAID_WARNING || command != "warning"))
                 ClearPartyReclaimHold();

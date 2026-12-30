@@ -488,10 +488,10 @@ class HealerReturnWiring(unittest.TestCase):
             with self.subTest(command=start):
                 self.assertIn("ClearHealerReturn();", body(chat, start, end))
 
-    def test_parser_distinguishes_chat_commands_from_other_triggers(self):
+    def test_parser_reports_only_whole_chat_commands(self):
         helper = text("ai/playerbot/strategy/ExternalEventHelper.h")
         dispatch = helper[helper.index("bool HandleCommand("):]
-        self.assertIn("dynamic_cast<ChatCommandTrigger*>(trigger)", dispatch)
+        self.assertIn("*chatCommand = param.empty() && dynamic_cast<ChatCommandTrigger*>(trigger)", dispatch)
 
     def test_first_place_and_fallback_orders_clear_the_attempt_before_dispatch(self):
         place = text("forever/src/host/cmd/TbPlace.cpp")

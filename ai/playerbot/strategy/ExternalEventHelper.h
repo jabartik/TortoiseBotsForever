@@ -11,9 +11,10 @@ namespace ai
     public:
         ExternalEventHelper(AiObjectContext* aiObjectContext) : aiObjectContext(aiObjectContext) {}
 
-        bool ParseChatCommand(std::string const& command, Player* owner, bool forceCommand, bool& chatCommand)
+        bool ParseChatCommand(std::string const& command, Player* owner, bool forceCommand, bool& chatCommand,
+                              std::string const& exact)
         {
-            if (HandleCommand(command, "", owner, forceCommand, &chatCommand))
+            if (HandleCommand(exact, "", owner, forceCommand, &chatCommand))
                 return true;
 
             size_t i = std::string::npos;
@@ -79,7 +80,7 @@ namespace ai
                 return false;
 
             if (chatCommand)
-                *chatCommand = dynamic_cast<ChatCommandTrigger*>(trigger) != nullptr;
+                *chatCommand = param.empty() && dynamic_cast<ChatCommandTrigger*>(trigger) != nullptr;
             if(!forceCommand)
                 trigger->ExternalEvent(param, owner);
             else

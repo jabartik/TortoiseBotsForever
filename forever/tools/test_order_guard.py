@@ -51,6 +51,7 @@ STUBS = r'''
 #include <string_view>
 #include <vector>
 #include "runtime/policy/OrderGuardPolicy.h"
+#include "runtime/RemoteCommanderTasks.h"
 using uint32 = std::uint32_t;
 static const uint32 CHAT_MSG_WHISPER = 7;
 static const uint32 CHAT_MSG_RAID_WARNING = 0x29;
@@ -83,7 +84,7 @@ static std::vector<std::string> ran;
 struct ExternalEventHelper
 {
     ExternalEventHelper(int) {}
-    bool ParseChatCommand(std::string const& order, Player*, bool, bool&)
+    bool ParseChatCommand(std::string const& order, Player*, bool, bool&, std::string const&)
     {
         ran.push_back(order);
         if (order == "broken value")
@@ -121,6 +122,7 @@ struct PlayerbotAI
     bool CheckQueuedChatCommand(Player&, std::string const&, uint32) { return true; }
     void DoSpecificAction(std::string const&, Event) {}
     void ClearPartyReclaimHold() {}
+    bool healerReturn_ = false;
     void ClearHealerReturn() {}
     void TellPlayer(Player*, char const*) {}
     void HandleCommands();
