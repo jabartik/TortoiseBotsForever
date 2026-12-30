@@ -4901,9 +4901,12 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     auto* const trail = !reclaim && TortoiseBots::aoe::PlayerLedDungeon(bot) ?
         ai->GetPlayerSwimTrail(ai->GetAiObjectContext()->GetValue<Unit*>("follow target")->Get()) : nullptr;
     // A follower who waits beside the player, swims straight to him or fights has no recorded leg, but still needs the way back down.
-    bool const remember = trail && !trail->breathReturn;
-    bool const ownMove = trail && trail->swimSpline && trail->swimSpline != bot->movespline->GetId();
     FollowTrailPoint const takeoff{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+    bool const ownMove = trail && trail->swimSpline && trail->swimSpline != bot->movespline->GetId();
+    bool const onTrack = trail && trail->swimOnTrail && trail->swimSpline == bot->movespline->GetId();
+    // A dive back to the same place that led nowhere is not made again: the next way starts at the surface.
+    bool const remember = trail && !trail->breathReturn && (onTrack || !trail->breathReturned ||
+        SwimTrailDistanceSq(*trail->breathReturned, takeoff) > 3.0f * 3.0f);
     if (!ai::RunDoorPoint(ai, bot, 0, bot->GetPositionX(), bot->GetPositionY(), surfaceZ, false, "surface for breath"))
         return false;
     if (remember)

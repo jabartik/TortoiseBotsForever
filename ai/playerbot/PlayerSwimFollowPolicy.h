@@ -42,6 +42,7 @@ namespace ai
         std::optional<std::size_t> swimWaypoint;
         std::optional<std::size_t> swimJoin;
         std::optional<BreathReturn> breathReturn;
+        std::optional<FollowTrailPoint> breathReturned; // where the last dive after a breath ended, until he is beside the player
         std::optional<std::uint32_t> reached;
         std::optional<std::size_t> lastWet;
         bool swimOnTrail = false;
@@ -116,6 +117,7 @@ namespace ai
             end = 0;
             reached.reset();
             lastWet.reset();
+            breathReturned.reset();
             ResetProgress();
         }
 

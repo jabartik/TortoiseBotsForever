@@ -2090,6 +2090,21 @@ static void TestBreathBesideTheWaitingPlayer(bool playerSurfaces, bool fought = 
         return;
     }
     assert(follow.Execute(event) && follow.swimEnd.distance(WorldPosition(48, 3, 0, -71)) < 0.01f);
+    // The dive led nowhere: the next breath at the same place does not send him down again.
+    player.x = 40;
+    trail.Record({40, 0, -71}, WorldTimer::now);
+    map.rim = [](float x1, float, float x2, float) { return x1 == x2; };
+    bot.x = bot.spline.end.x;
+    bot.y = bot.spline.end.y;
+    bot.z = bot.spline.end.z;
+    bot.spline.finalized = true;
+    WorldTimer::now += 500;
+    follow.Execute(event);
+    assert(!trail.breathReturn && trail.breathReturned);
+    bot.spline.finalized = true;
+    bot.breathMs = 1000;
+    WorldTimer::now += 500;
+    assert(SurfaceForBreath(&brain, &bot) && !trail.breathReturn);
 }
 
 static void TestSwimRetryInWater()

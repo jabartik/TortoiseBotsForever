@@ -875,7 +875,10 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
             return true;
         }
         if (gap <= arrival)
+        {
             AI_VALUE(LastMovement&, "last movement").groundFollowStall.Reset();
+            trail.breathReturned = *trail.breathReturn;
+        }
         trail.breathReturn.reset();
         recorded = false;
     }
@@ -893,6 +896,7 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
         if (playerLedDungeon && TryPlayerSwimEntry(followTarget))
             return true;
         trail.ResetProgress();
+        trail.breathReturned.reset();
         return false;
     }
     bool const retryHeld = playerLedDungeon && ai::GroundFollowCatchUpNeeded(ai, bot, followTarget, true);
