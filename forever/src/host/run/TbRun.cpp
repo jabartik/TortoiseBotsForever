@@ -7103,6 +7103,8 @@ void LoadPlans()
 {
     ai::LoadDungeonPlans();
     ai::LoadDungeonStepUnits();
+    if (!Log::instance()->ShouldLog("server.loading", LOG_LEVEL_WARN))
+        return;
     if (!WorldSchemaHasCompat("ai_route_upgrade_note", {"plan", "map", "boss_entry", "shown"}))
         return;
     auto notes = WorldDatabase.Query("SELECT `plan`, `map`, `boss_entry` FROM `ai_route_upgrade_note` "

@@ -489,8 +489,7 @@ class Replay:
 
     def _write(self, statement, variables):
         implicit = re.match(r'(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\s+`?(\w+)`?\s+(?:VALUES|SELECT)\b', statement, re.I)
-        # Full snapshots are created with LIKE, so source and destination have the same column order.
-        if implicit and ROUTE_TABLE.fullmatch(implicit[1]) and not implicit[1].startswith('ai_route_upgrade_ai_'):
+        if implicit and ROUTE_TABLE.fullmatch(implicit[1]):
             raise ValueError('route INSERT needs explicit columns because ALTER places columns differently')
         if ('@' not in statement and '\\' not in statement and '<=>' not in statement
                 and 'update' not in statement.lower()):

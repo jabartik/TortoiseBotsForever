@@ -361,14 +361,37 @@ INSERT INTO `ai_route_upgrade_backup_complete` (`id`) SELECT 1 FROM DUAL WHERE @
 -- A committed marker prevents another copy even if the updater has not recorded this file yet.
 INSERT IGNORE INTO `ai_route_upgrade_snapshot` (`id`) SELECT 1 FROM DUAL WHERE @route_upgrade AND @route_upgrade_innodb;
 SET @route_upgrade := ROW_COUNT() > 0;
-INSERT INTO `ai_route_upgrade_ai_dungeon_leg` SELECT * FROM `ai_dungeon_leg` WHERE @route_upgrade;
-INSERT INTO `ai_route_upgrade_ai_dungeon_leg_need` SELECT * FROM `ai_dungeon_leg_need` WHERE @route_upgrade;
-INSERT INTO `ai_route_upgrade_ai_dungeon_step` SELECT * FROM `ai_dungeon_step` WHERE @route_upgrade;
-INSERT INTO `ai_route_upgrade_ai_dungeon_step_unit` SELECT * FROM `ai_dungeon_step_unit` WHERE @route_upgrade;
-INSERT INTO `ai_route_upgrade_ai_dungeon_plan` SELECT * FROM `ai_dungeon_plan` WHERE @route_upgrade;
-INSERT INTO `ai_route_upgrade_ai_dungeon_boss` SELECT * FROM `ai_dungeon_boss` WHERE @route_upgrade;
-INSERT INTO `ai_route_upgrade_ai_boss_stand` SELECT * FROM `ai_boss_stand` WHERE @route_upgrade;
-INSERT INTO `ai_route_upgrade_ai_boss_tactic` SELECT * FROM `ai_boss_tactic` WHERE @route_upgrade;
+INSERT INTO `ai_route_upgrade_ai_dungeon_leg` (`plan`, `leg`, `name`, `comment`)
+SELECT `plan`, `leg`, `name`, `comment` FROM `ai_dungeon_leg` WHERE @route_upgrade;
+INSERT INTO `ai_route_upgrade_ai_dungeon_leg_need` (`plan`, `leg`, `item`, `mode`, `pick`, `object`, `name`, `how`,
+  `comment`)
+SELECT `plan`, `leg`, `item`, `mode`, `pick`, `object`, `name`, `how`, `comment` FROM `ai_dungeon_leg_need` WHERE
+  @route_upgrade;
+INSERT INTO `ai_route_upgrade_ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`,
+  `param`, `flags`, `timeout_s`, `entries`, `comment`, `door`)
+SELECT `plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `flags`, `timeout_s`, `entries`,
+  `comment`, `door` FROM `ai_dungeon_step` WHERE @route_upgrade;
+INSERT INTO `ai_route_upgrade_ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
+SELECT `plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment` FROM `ai_dungeon_step_unit` WHERE
+  @route_upgrade;
+INSERT INTO `ai_route_upgrade_ai_dungeon_plan` (`plan`, `map`, `cc_priority`, `cc_always`, `kill_first`, `cc_never`,
+  `source`, `comment`, `interrupt_spells`)
+SELECT `plan`, `map`, `cc_priority`, `cc_always`, `kill_first`, `cc_never`, `source`, `comment`, `interrupt_spells` FROM
+  `ai_dungeon_plan` WHERE @route_upgrade;
+INSERT INTO `ai_route_upgrade_ai_dungeon_boss` (`map`, `entry`, `name`)
+SELECT `map`, `entry`, `name` FROM `ai_dungeon_boss` WHERE @route_upgrade;
+INSERT INTO `ai_route_upgrade_ai_boss_stand` (`map`, `boss_entry`, `anchor`, `anchor_x`, `anchor_y`, `anchor_r`, `role`,
+  `window_spell`, `aura`, `side`, `seq`, `x`, `y`, `z`, `dx`, `dy`, `slots`, `hold_ms`, `release_anchor`, `window_signal`,
+  `comment`)
+SELECT `map`, `boss_entry`, `anchor`, `anchor_x`, `anchor_y`, `anchor_r`, `role`, `window_spell`, `aura`, `side`, `seq`, `x`,
+  `y`, `z`, `dx`, `dy`, `slots`, `hold_ms`, `release_anchor`, `window_signal`, `comment` FROM `ai_boss_stand` WHERE
+  @route_upgrade;
+INSERT INTO `ai_route_upgrade_ai_boss_tactic` (`map`, `boss_entry`, `kind`, `target_entry`, `spell_id`, `priority`, `param`,
+  `burn_order`, `hp_min`, `hp_max`, `bot_aura`, `tactic_mode`, `window_s`, `cycle_spell`, `cycle_s`, `spot_x`, `spot_y`,
+  `spot_z`, `healers`, `comment`)
+SELECT `map`, `boss_entry`, `kind`, `target_entry`, `spell_id`, `priority`, `param`, `burn_order`, `hp_min`, `hp_max`,
+  `bot_aura`, `tactic_mode`, `window_s`, `cycle_spell`, `cycle_s`, `spot_x`, `spot_y`, `spot_z`, `healers`, `comment` FROM
+  `ai_boss_tactic` WHERE @route_upgrade;
 
 SET @route_copy_ok := @route_upgrade
     AND (SELECT COUNT(*) FROM `ai_route_upgrade_ai_dungeon_leg`) = (SELECT COUNT(*) FROM `ai_dungeon_leg`)

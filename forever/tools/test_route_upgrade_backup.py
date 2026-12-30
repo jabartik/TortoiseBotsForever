@@ -96,6 +96,43 @@ class RouteUpgradeBackup(unittest.TestCase):
                 self.assertEqual(saved, original if backup_expected else {}, table)
             self.assertEqual(difference(self.shipped.db, case.db), {})
 
+    def test_install_guide_restores_shipped_routes(self):
+        guide = (WORLD.parents[2] / 'docs/server/install.md').read_text(encoding='utf-8')
+        procedure = guide.split('**Going back to the shipped rows.**', 1)[1].split('```bash\n', 1)[1].split('```', 1)[0]
+        tables = re.search(r'for table in (.*); do', procedure)[1].split()
+        pattern = re.search(r"grep -lE '([^']+)'", procedure)[1]
+        world_files = sorted(WORLD.glob('*.sql'))
+        route_files = [path for path in world_files if re.search(pattern, path.read_text(encoding='utf-8'))]
+        for starting in ('fresh install', 'update'):
+            with self.subTest(starting=starting):
+                if starting == 'fresh install':
+                    case = self.replay(path.name for path in world_files)
+                else:
+                    case = self.replay((path.name for path in world_files if path.name not in self.release),
+                                       source=self.old)
+                installed = self.replay(source=case)
+                for table in tables:
+                    case.db.execute(f'DELETE FROM `{table}`')
+                for path in route_files:
+                    case.apply_path(path)
+                self.assertEqual(case.db.execute('SELECT COUNT(*) FROM ai_dungeon_plan').fetchone()[0], 41)
+                self.assertEqual(difference(installed.db, case.db), {})
+                self.assertEqual(difference(self.shipped.db, case.db), {})
+
+    def test_later_plan_and_boss_keys_are_reported_when_the_owner_used_them(self):
+        case = self.replay(source=self.old)
+        case.db.executescript("""
+            INSERT INTO ai_dungeon_plan (plan, map, comment) VALUES ('hall_of_thanes', 3065, 'local plan');
+            INSERT INTO ai_boss_tactic (map, boss_entry, kind, spell_id, comment) VALUES
+                (109, 5271, 'interrupt', 1, 'local tactic'),
+                (429, 11444, 'interrupt', 1, 'local tactic'),
+                (109, 999999, 'interrupt', 1, 'owner-only tactic');
+        """)
+        self.apply(case, [SAVE, *self.pending, REPORT])
+        self.assertEqual(self.note_rows(case), {('hall_of_thanes', 0, 0), ('', 109, 5271), ('', 429, 11444)})
+        self.assertEqual(case.db.execute('SELECT comment FROM ai_boss_tactic WHERE map = 109 AND boss_entry = 999999')
+                         .fetchone()[0], 'owner-only tactic')
+
     def test_notices_are_printed_before_being_marked_shown(self):
         source = WORLD.parents[1] / 'src/host/run/TbRun.cpp'
         startup = source.read_text(encoding='utf-8').split('void LoadPlans()', 1)[1].split('\n}', 1)[0]
@@ -105,7 +142,9 @@ class RouteUpgradeBackup(unittest.TestCase):
         marks = [sql for sql in statements if sql.startswith(f'UPDATE `{NOTES}` ')]
         self.assertEqual(len(reads), 1)
         self.assertEqual(len(marks), 1)
-        warning = startup.index('LOG_LEVEL_WARN')
+        warning = startup.index('OutMessage("server.loading", LOG_LEVEL_WARN')
+        self.assertRegex(startup[:startup.index(reads[0].split(' FROM ')[0])],
+                         r'if \(!Log::instance\(\)->ShouldLog\("server.loading", LOG_LEVEL_WARN\)\)\s+return;')
         self.assertLess(startup.index(reads[0].split(' FROM ')[0]), warning)
         self.assertLess(warning, startup.index(marks[0]))
         case = self.replay([SAVE, REPORT], source=self.old)

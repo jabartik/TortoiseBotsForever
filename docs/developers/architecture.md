@@ -307,7 +307,8 @@ Forever raid groups are module-only: the host converts and seats through the cor
 ## Dungeon run movement
 
 On a direct update from 0.4.1, the world migrations back up all eight route tables and reset shipped routes before
-applying the pending updates. The host warns about saved edits at startup and marks notices after logging them.
+applying the pending updates. Notices cover keys shipped in 0.4.1 or written by a pending file. The host leaves
+notices pending when the startup logger filters warnings.
 
 Failed melee, spell and healing walks share a per-target retry clock across actions in player-led dungeons and raids.
 Buff upkeep reads the run's active pull so it keeps the usual mana reserve while a shot or body pull is under way.

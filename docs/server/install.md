@@ -758,9 +758,11 @@ This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `a
   26 December route updates already applied.
 - **Updating directly from 0.4.1 with the database updater.** This one update saves all your changes to shipped
   routes and boss rules, then switches them off and installs the new routes. This includes edits to parts the new
-  routes would otherwise leave alone. The startup log warns about each changed plan or boss. Rounding from a restored
-  dump can also trigger a warning. Use the world tables named `ai_route_upgrade_ai_*` to find your saved rows and
-  reapply any changes you still need. Your own plans and bosses stay in use unless a later file uses the same keys.
+  routes would otherwise leave alone. The startup log names changed plans and bosses, including your own keys
+  that a later file uses. If the server filters warnings, the notices wait for a start with warnings enabled.
+  Rounding from a restored dump can also trigger a warning. Use the world tables named `ai_route_upgrade_ai_*`
+  to find your saved rows and reapply any changes you still need. Your own plans and bosses stay in use unless
+  a later file uses the same keys.
 - **If you already updated to 1.0.0-pre.1**, rows that release replaced can only be recovered from your earlier
   backup. The new updater keeps edits made after that update. If you started the earlier update and it stopped,
   keep your earlier backup. Automatic route backup applies only before any newer route file has run.
@@ -796,7 +798,9 @@ This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `a
   DELETE FROM ai_dungeon_step WHERE plan = 'uldaman' AND leg = 10 AND seq = 6;
   ```
 
-**Going back to the shipped rows.** This removes your edits in **every** dungeon, so copy the rows you want to keep first. With the server stopped and the names of [Updating](#updating) set, empty the plan tables and run the SQL files that fill them again, in name order:
+**Going back to the shipped rows.** Use these steps after a fresh install or an update. This removes your edits
+in **every** dungeon, so copy the rows you want to keep first. With the server stopped and the names of
+[Updating](#updating) set, empty the plan tables and run the SQL files that fill them again, in name order:
 
 ```bash
 ( set -eu

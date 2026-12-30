@@ -38,7 +38,7 @@ relates_to:
 - With the server and database on one machine, allow at least 12 GB of RAM. The guide recommends 16 GB.
 - The database updater applies pending world, characters and hotfixes SQL automatically on first start when enabled.
   For direct updates from 0.4.1, this one update saves and switches off all your edits to shipped routes and boss rules.
-  The startup log names the plans and bosses whose edits you can reapply from the saved copy.
+  The startup log also names custom plans and bosses whose keys a later file uses, so you can reapply saved edits.
   For manual updates or recovery after 1.0.0-pre.1, see [Dungeon routes you changed](install.md#dungeon-routes-you-changed).
 - Compare your settings with the new templates. Existing values stay in effect. Remove an old line to use the new
   default. See the [full list of changed defaults](install.md#defaults-that-changed-since-the-last-release).
