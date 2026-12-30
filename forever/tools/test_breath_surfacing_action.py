@@ -448,7 +448,7 @@ static void ReclaimWait()
     CHECK(escape.Owns(4, true) && !escape.Owns(4, false) && !escape.Owns(5, true), "only the live escape spline");
 }
 
-// A surfacing off the player's swim track remembers the takeoff place to walk back to; off the track it does not.
+// A bot that goes up for air from the player's swim track remembers the place, to dive back to it; off the track it does not.
 static void RemembersTheSwimTrackPlace()
 {
     for (bool onTrack : { true, false })
@@ -463,7 +463,7 @@ static void RemembersTheSwimTrackPlace()
         ai.playerSwimTrail.swimSpline = bot.motion.id;
         CHECK(ai::SurfaceForBreath(&ai, &bot), "low breath: surfacing");
         CHECK(ai.playerSwimTrail.breathReturn.has_value() == onTrack,
-            onTrack ? "on the track: the place is remembered" : "off the track: no place is remembered");
+            (onTrack ? "on the track: the place is remembered" : "off the track: no place is remembered"));
         if (onTrack)
             CHECK(ai.playerSwimTrail.breathReturn->x == 1.0f &&
                 ai.playerSwimTrail.breathReturn->y == 2.0f &&
