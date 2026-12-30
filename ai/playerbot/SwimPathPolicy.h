@@ -122,8 +122,9 @@ namespace ai
             return false;
         if ((status & (kLiquidAboveWater | kLiquidWaterWalk)) && !BotSwimPolicy::IsDeep(level, floor, bodyHeight))
             return false;
-        // A swimmer can start a leg at the breath watchdog's landing.
-        if ((status & kLiquidAboveWater) && z <= level + BotSwimPolicy::kSurfaceAbove + BotSwimPolicy::kRouteLowerSlack)
+        // A swim leg can start just above the surface on a recorded route.
+        constexpr float kAboveSurfaceStartYd = 1.0f;
+        if ((status & kLiquidAboveWater) && z <= level + kAboveSurfaceStartYd + BotSwimPolicy::kRouteLowerSlack)
             status = kLiquidWaterWalk;
         return SwimSampleInWater(status, flags, combinedStatus);
     }
@@ -261,7 +262,6 @@ namespace ai
     constexpr float kSwimHandoffMaxLineYd = 100.0f;
     constexpr float kSwimOutMaxGroundYd = 30.0f;
     constexpr float kSwimOutSurfaceBandYd = 3.0f;
-    constexpr float kSwimOutSurfaceDepthYd = 0.5f;
     // Round 1 (Codex + Opus review 2026-10-25): the hand-off ran before ClipPath, so it skipped
     // the pack hold and the enemy/hazard clipping; the 0x1 magma guard read the chord, not the
     // walked path. Now a follow that holds before packs never hands off; a 0x1 answer walks its
@@ -318,10 +318,9 @@ namespace ai
         return SwimHandoff::None;
     }
 
-    // Whether the swim-out rises first: the bot more than 1 yd below kSwimOutSurfaceDepthYd under the level.
-    inline bool SwimOutNeedsRise(float botZ, float waterLevel)
+    inline bool SwimOutNeedsRise(float botZ, float surfaceZ)
     {
-        return (waterLevel - kSwimOutSurfaceDepthYd) - botZ > 1.0f;
+        return surfaceZ - botZ > 1.0f;
     }
 
     // A member's swim hand-off whose core route the clip cut to nothing (MovementActions.cpp "core path: clipped"): swim the

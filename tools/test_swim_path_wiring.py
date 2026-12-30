@@ -26,11 +26,36 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 WORLDPOS = (ROOT / "ai/playerbot/WorldPosition.cpp").read_text()
 # Slice 1 R4C/R4M: the liquid query and the other core calls of WorldPosition.cpp went to compat helpers.
 MOVES = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
+FOLLOW = (ROOT / "ai/playerbot/strategy/actions/FollowActions.cpp").read_text()
+PROFESSION = (ROOT / "forever/src/host/TbHostProfession.cpp").read_text()
 
 
 def body(text, start, end):
     i = text.index(start)
     return text[i:text.index(end, i + len(start))]
+
+
+class SwimSurfaceWiringTest(unittest.TestCase):
+    def test_surface_moves_use_liquid_floor_and_body_height(self):
+        for source, signature, surface in (
+            (MOVES, "bool ai::SurfaceForBreath(", "level, groundZ, bot->GetCollisionHeight()"),
+            (PROFESSION, "void TickErrands(", "level, floorZ, bot->GetCollisionHeight()"),
+            (FOLLOW, "bool FollowAction::FollowOwnerShore(", "level, floor, bot->GetCollisionHeight()"),
+            (FOLLOW, "bool MovementAction::FollowClimbOut(", "level, floor, bot->GetCollisionHeight()"),
+            (MOVES, "bool MovementAction::LaunchTrackedShore(",
+             "water.level, water.depth_level, bot->GetCollisionHeight()"),
+            (MOVES, "bool MovementAction::TryPlayerSwimEntry(", "water.level, water.depth_level, height"),
+            (MOVES, "MovementAction::SwimHandoffResult MovementAction::SwimHandoff(",
+             "here.level, here.depth_level, bot->GetCollisionHeight()"),
+            (MOVES, "bool MovementAction::SwimStalledRunFollow(", "level, floor, bot->GetCollisionHeight()"),
+        ):
+            with self.subTest(signature=signature):
+                self.assertIn(f"SurfaceTargetZ({surface})", body(source, signature, "\n}\n"))
+
+    def test_surface_waypoint_does_not_replace_dry_shore(self):
+        climb = body(MOVES, "bool MovementAction::LaunchTrackedShore(", "\n}\n")
+        self.assertLess(climb.index("route.push_back(surface)"), climb.index("route.push_back(edge)"))
+        self.assertIn("MoveTo2(edge,", climb)
 
 
 class SwimPathWiringTest(unittest.TestCase):
@@ -321,8 +346,7 @@ class BreathWatchWiringTest(unittest.TestCase):
         self.assertIn("BotSwimPolicy::BreathWatchStep(true, breathLeft, nowMs,", surface)
         self.assertIn("underwaterSinceMs, surfaceSinceMs, retrySinceMs", surface)
         self.assertIn("getMSTime()", surface)
-        self.assertIn("BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ())", surface)
-        self.assertIn("BotLiquidRead(bot, lvl, floorZ, hazard)", surface)
+        self.assertIn("BotLiquidRead(bot, level, groundZ, hazard)", surface)
         self.assertIn('"TortoiseBots: surface for breath: %s breath %d s"', surface)
         self.assertIn("if (!bot || (!reclaim && !ai::DungeonRunSwimOn(bot->GetMapId())) || !bot->IsAlive()", surface)
         self.assertIn("surfaceSinceMs = 0;", surface)

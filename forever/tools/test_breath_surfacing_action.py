@@ -38,6 +38,7 @@ WORLD = r"""
 #include "ai/playerbot/policy/move/BotSwimPolicy.h"
 #include "ai/playerbot/policy/death/ReclaimMovementPolicy.h"
 
+#include <cmath>
 #include <cstdint>
 #include <iostream>
 #include <string>
@@ -50,13 +51,13 @@ static uint32 gNowMs = 100000;
 namespace WorldTimer { static uint32 getMSTime() { return gNowMs; } }
 
 enum { BREATH_TIMER = 1, SPELL_AURA_WATER_BREATHING = 82, LIQUID_MAP_NO_WATER = 0, LIQUID_MAP_ABOVE_WATER = 1,
-    LIQUID_MAP_UNDER_WATER = 8 };
+    LIQUID_MAP_IN_WATER = 4, LIQUID_MAP_UNDER_WATER = 8 };
 
 namespace G3D { struct Vector3 { float x = 0.0f, y = 0.0f, z = 0.0f; }; }
 
 enum { UNIT_FLAG_FLEEING = 1, UNIT_FLAG_CONFUSED = 2 };
 
-// The bot's motion master and spline in one, for one pool whose surface is at z 0. As on the server, MovePoint only
+// The bot's motion master and spline in one. As on the server, MovePoint only
 // queues the walk: its spline (a new id, its end) starts at the next movement update, Update().
 struct MotionMaster
 {
@@ -107,6 +108,9 @@ struct Player
     bool underWater = true;
     bool overPool = true;
     bool waterBreathing = false;
+    float waterLevel = 0.0f;
+    float poolFloor = -20.0f;
+    float positionZ = -9.0f;
     int32 breathMs = 60000;
     MotionMaster motion;
     MotionMaster* movespline = &motion;
@@ -122,12 +126,17 @@ struct Player
     bool HasAuraType(int) const { return waterBreathing; }
     int GetLiquidStatus() const
     {
-        return !overPool ? LIQUID_MAP_NO_WATER : underWater ? LIQUID_MAP_UNDER_WATER : LIQUID_MAP_ABOVE_WATER;
+        if (!overPool)
+            return LIQUID_MAP_NO_WATER;
+        if (underWater)
+            return LIQUID_MAP_UNDER_WATER;
+        return positionZ < waterLevel ? LIQUID_MAP_IN_WATER : LIQUID_MAP_ABOVE_WATER;
     }
     std::string GetName() const { return "Bot"; }
     float GetPositionX() const { return 1.0f; }
     float GetPositionY() const { return 2.0f; }
-    float GetPositionZ() const { return underWater ? -9.0f : -1.0f; }
+    float GetPositionZ() const { return positionZ; }
+    float GetCollisionHeight() const { return 2.0f; }
     MotionMaster* GetMotionMaster() { return &motion; }
 };
 
@@ -222,16 +231,16 @@ namespace ai
 {
     static bool DungeonRunSwimOn(uint32) { return gRunSwimOn; }
     static bool ExitLatchBlocks(PlayerbotAI*, Player*) { return gExitLatch; }
-    static bool DeepWaterUnder(Player*, float& level, float& groundZ)
+    static bool DeepWaterUnder(Player* bot, float& level, float& groundZ)
     {
-        level = 0.0f;
-        groundZ = -20.0f;
+        level = bot->waterLevel;
+        groundZ = bot->poolFloor;
         return gProbeSaysDeep;
     }
-    static bool BotLiquidRead(Player*, float& level, float& floorZ, bool& hazard)
+    static bool BotLiquidRead(Player* bot, float& level, float& floorZ, bool& hazard)
     {
-        level = 0.0f;
-        floorZ = -20.0f;
+        level = bot->waterLevel;
+        floorZ = bot->poolFloor;
         hazard = false;
         return gLiquidRead;
     }
@@ -250,18 +259,22 @@ CASES = r"""
 static int failed = 0;
 #define CHECK(x, what) do { if (!(x)) { std::cout << "FAIL line " << __LINE__ << ": " << what << "\n"; ++failed; } } while (0)
 
-// Low breath: up to a yard above the surface, held until the timer is full again; then the bot is free.
 static void SurfacesAndComesBack()
 {
     Player bot;
+    bot.positionZ = -65.0f;
+    bot.waterLevel = -56.0f;
+    bot.poolFloor = -66.0f;
     PlayerbotAI ai(&bot);
     bot.breathMs = 60000;
     CHECK(!ai::SurfaceForBreath(&ai, &bot) && !bot.motion.moves, "air enough: left alone");
     bot.breathMs = 5000;
     CHECK(ai::SurfaceForBreath(&ai, &bot), "low breath: the watchdog takes the move");
-    CHECK(bot.motion.moves == 1 && bot.motion.z == 1.0f, "ordered above the surface, z " << bot.motion.z);
+    CHECK(bot.motion.moves == 1 && std::fabs(bot.motion.z + 57.2f) < 0.001f, "swim height " << bot.motion.z);
     CHECK(ai::SurfacingForBreath(&ai), "its queued orders wait");
-    bot.underWater = false;
+    bot.positionZ = bot.motion.z;
+    bot.underWater = bot.waterLevel - bot.positionZ > bot.GetCollisionHeight();
+    CHECK(bot.GetLiquidStatus() == LIQUID_MAP_IN_WATER, "head out with feet still in the pool");
     bot.breathMs = 20000; // the head is out, the timer still fills
     gNowMs += 1000;
     CHECK(ai::SurfaceForBreath(&ai, &bot) && bot.motion.moves == 1, "held at the surface, no new move");
@@ -279,9 +292,7 @@ static void SurfacesAndComesBack()
     CHECK(!breather.motion.moves, "no move");
 }
 
-// The head is under water though the deep-water probe says no: the bot still comes up, by its own liquid read, and well
-// above itself when even that gives nothing.
-static void SurfacesWhereTheProbeSaysShallow()
+static void SurfacingNeedsAKnownLiquidLevel()
 {
     gProbeSaysDeep = false;
     for (bool read : { true, false })
@@ -290,8 +301,10 @@ static void SurfacesWhereTheProbeSaysShallow()
         Player bot;
         bot.breathMs = 5000;
         PlayerbotAI ai(&bot);
-        CHECK(ai::SurfaceForBreath(&ai, &bot), "under water with low breath");
-        CHECK(bot.motion.z == (read ? 1.0f : -1.0f), "target z " << bot.motion.z);
+        CHECK(ai::SurfaceForBreath(&ai, &bot) == read, "fallback liquid read " << read);
+        CHECK(bot.motion.moves == (read ? 1 : 0), "no blind move when the level is unknown");
+        if (read)
+            CHECK(std::fabs(bot.motion.z + 1.2f) < 0.001f, "target z " << bot.motion.z);
     }
     gProbeSaysDeep = true;
     gLiquidRead = true;
@@ -481,7 +494,7 @@ static void RemembersTheSwimTrackPlace()
 int main()
 {
     SurfacesAndComesBack();
-    SurfacesWhereTheProbeSaysShallow();
+    SurfacingNeedsAKnownLiquidLevel();
     StaleFlagIsDropped();
     SwimGoesOnAfterItsSplineStarts();
     ReclaimWait();

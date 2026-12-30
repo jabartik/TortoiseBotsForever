@@ -2372,7 +2372,7 @@ static void TestRecordedEntry()
     follow.followStallWatch.rescuing = true;
     bool moved = false;
     assert(follow.RescueStalledDungeonFollow(&player, moved) && moved && follow.walkEnd.z == player.z);
-    assert(follow.swimEnd.y >= 193.0f && follow.swimEnd.x < bot.x && follow.swimEnd.z == -55.8f);
+    assert(follow.swimEnd.y >= 193.0f && follow.swimEnd.x < bot.x && std::fabs(follow.swimEnd.z + 57.0f) < 0.01f);
 }
 
 static void TestW4WetFollow()

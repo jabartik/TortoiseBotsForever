@@ -421,7 +421,8 @@ static void TestPoolBedSwimsOutToTheApron()
     f.endSwimmable = false;
     f.endHasGround = true;             // the apron: floor under the end
     f.endGroundYd = 8.2f;
-    f.endFromSurfaceYd = 0.1f;
+    constexpr float waterLevel = 202.2f, bank = 203.3f;
+    f.endFromSurfaceYd = bank - waterLevel;
     f.surfaceLineClear = true;
     CHECK(ChooseSwimHandoff(f) == SwimHandoff::SwimOut);       // fails on the stub
     f.coreType = 0x08;                                          // no polygon at all: the same
@@ -572,9 +573,12 @@ static void TestFirstFailingSampleIsNamed()
 
 static void TestSwimOutRises()
 {
-    CHECK(SwimOutNeedsRise(191.9f, 202.2f));      // the bed: up first
-    CHECK(!SwimOutNeedsRise(201.5f, 202.2f));     // already at 0.7 yd under the surface
-    CHECK(!SwimOutNeedsRise(200.8f, 202.2f));     // 0.9 yd below the rise point: no rise
+    constexpr float level = 202.2f, floor = 191.9f;
+    float const rise = BotSwimPolicy::SurfaceTargetZ(level, floor, 2.0f);
+    CHECK(rise < level && rise > floor);
+    CHECK(SwimOutNeedsRise(floor, rise));
+    CHECK(!SwimOutNeedsRise(201.5f, rise));
+    CHECK(!SwimOutNeedsRise(rise - 0.9f, rise));
 }
 
 // D2 (#908 live hand-off): a member's core route clipped to nothing falls back to the lead's live line when the lead is

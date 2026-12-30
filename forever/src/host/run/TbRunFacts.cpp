@@ -3037,7 +3037,7 @@ fx::LeadGround ReadLeadGroundOf(Player* lead, Map* map, float leadZ)
         g.mmapLoaded = feet.isMmapLoaded(lead->GetInstanceId());
     }
     g.onTransport = lead->GetTransport() != nullptr;
-    // The breath hold can sit just above the liquid, with both core water flags clear.
+    // Keep the floor rescue from interrupting the breath hold when the current liquid sample misses.
     g.inWater = lead->IsInWater() || IsUnderwaterCompat(lead) ||
         ai::SurfacingForBreath(PlayerbotAIStorage::Instance().GetAI(lead));
     return g;

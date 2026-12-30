@@ -524,8 +524,7 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
         bool hazard = false;
         bool const haveLevel = DeepWaterUnder(bot, level, floor) ||
             (BotLiquidRead(bot, level, floor, hazard) && level > start.z);
-        float const z = haveLevel || bot->IsUnderWater() ?
-            std::max(start.z, BotSwimPolicy::SurfaceTargetZ(haveLevel, level, start.z)) : start.z;
+        float const z = haveLevel ? BotSwimPolicy::SurfaceTargetZ(level, floor, bot->GetCollisionHeight()) : start.z;
         route.emplace_back(start.GetMapId(), start.x, start.y, z);
     }
     else
@@ -653,7 +652,8 @@ bool MovementAction::FollowClimbOut(Unit* followTarget)
     ai::UnderwaterShortcutRecordAttempt(climb.watch, now, here.x, here.y, here.z,
         goalPos.x, goalPos.y, goalPos.z);
     Map* const map = bot->GetMap();
-    WorldPosition const rise(bot->GetMapId(), here.x, here.y, BotSwimPolicy::SurfaceTargetZ(true, level, here.z));
+    float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(level, floor, bot->GetCollisionHeight());
+    WorldPosition const rise(bot->GetMapId(), here.x, here.y, surfaceZ);
     auto const clear = [&](WorldPosition const& a, WorldPosition const& b)
     {
         return FollowLineOfSight(map, a.x, a.y, a.z + 0.5f, b.x, b.y, b.z + 0.5f) &&

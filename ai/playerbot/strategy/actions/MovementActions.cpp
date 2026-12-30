@@ -4847,8 +4847,7 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     }
     if (!submerged)
     {
-        // Surfaced: the head is out of the water. While the bot is still over the pool (ABOVE_WATER), hold it there until the
-        // breath is full or the minute is spent; over dry land the surfacing ends.
+        // With its head out, a bot can refill its breath while its feet are still in the pool.
         if (bot->GetLiquidStatus() == LIQUID_MAP_NO_WATER)
         {
             surfaceSinceMs = 0;
@@ -4881,21 +4880,15 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     }
     if (reclaim && ai::ExitLatchBlocks(ai, bot))
         return false;
-    // The surface to swim to: the deep-water read when it holds, else the bot's own liquid read (a lava or slime pool, or a pool
-    // the deep rule refuses), else a point well above the bot (the move ends at the surface).
     if (reclaim)
         haveLevel = DeepWaterUnder(bot, level, groundZ);
     if (!haveLevel)
     {
-        float lvl = 0.0f, floorZ = 0.0f;
         bool hazard = false;
-        if (BotLiquidRead(bot, lvl, floorZ, hazard) && lvl > bot->GetPositionZ())
-        {
-            level = lvl;
-            haveLevel = true;
-        }
+        if (!BotLiquidRead(bot, level, groundZ, hazard) || level <= bot->GetPositionZ())
+            return false;
     }
-    float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ());
+    float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(level, groundZ, bot->GetCollisionHeight());
     auto* const trail = !reclaim && TortoiseBots::aoe::PlayerLedDungeon(bot) ?
         ai->GetPlayerSwimTrail(ai->GetAiObjectContext()->GetValue<Unit*>("follow target")->Get()) : nullptr;
     // A follower who waits beside the player, swims straight to him or fights has no recorded leg, but still needs the way back down.
@@ -5057,7 +5050,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         f.endInWater = ai::SwimSampleInWater(endStatus, ClassicLiquidFlags(endData.type_flags));
     }
     f.endGroundYd = std::sqrt(startPos.sqDistance2d(endPos));
-    float const surfaceZ = here.level - ai::kSwimOutSurfaceDepthYd;
+    float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(here.level, here.depth_level, bot->GetCollisionHeight());
     f.endFromSurfaceYd = f.swimmableHere ? endPos.getZ() - here.level : 1000.0f;
     // Round 1: the swim-out end must have ground under it (a floor query within 1 yd below it).
     if (f.swimmableHere && !f.endSwimmable)
@@ -5216,7 +5209,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     }
     else
     {
-        if (ai::SwimOutNeedsRise(startPos.getZ(), here.level))
+        if (ai::SwimOutNeedsRise(startPos.getZ(), surfaceZ))
             linePoints.push_back(WorldPosition(bot->GetMapId(), startPos.getX(), startPos.getY(), surfaceZ));
         linePoints.push_back(endPos);
     }
@@ -7149,9 +7142,10 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
                     return false;
                 continue;
             }
-            end.z = !deep ? water.depth_level : wading && !joining ? std::min(start.z, water.level) :
-                std::clamp(exact ? aim.z : water.level,
-                    std::max(start.z - kPlayerSwimDryEntryDropYd, water.depth_level), water.level);
+            float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(water.level, water.depth_level, height);
+            float const entryZ = wading && !joining ? std::max(start.z, water.depth_level) :
+                std::max({exact ? aim.z : water.level, start.z - kPlayerSwimDryEntryDropYd, water.depth_level});
+            end.z = !deep || entryZ >= water.level ? surfaceZ : entryZ;
             if (deep)
             {
                 refusal = "swim-entry-refused: line";
@@ -7432,7 +7426,8 @@ bool MovementAction::LaunchTrackedShore(Player* guide, TrackedShoreExit const& t
     if (map->GetLiquidStatus(bot->GetPhaseShift(), edge.x, edge.y, edge.z, {}, &landing) != LIQUID_MAP_NO_WATER &&
         landing.level > edge.z)
         return false;
-    WorldPosition const surface(mapId, wet.x, wet.y, BotSwimPolicy::SurfaceTargetZ(true, water.level, start.z));
+    float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(water.level, water.depth_level, bot->GetCollisionHeight());
+    WorldPosition const surface(mapId, wet.x, wet.y, surfaceZ);
     std::vector<WorldPosition> route{start};
     if (wet.z >= start.z && start.distance(WorldPosition(mapId, wet.x, wet.y, wet.z)) > 0.05f)
         route.emplace_back(mapId, wet.x, wet.y, wet.z);
@@ -7700,9 +7695,12 @@ bool MovementAction::SwimStalledRunFollow(Unit* target, bool probeOnly)
     {
         float level = 0.0f, floor = 0.0f;
         bool hazard = false;
-        if (watch->surfaced || !ai::BotLiquidRead(bot, level, floor, hazard) || hazard || start.z >= level)
+        if (watch->surfaced || !ai::BotLiquidRead(bot, level, floor, hazard) || hazard)
             return false;
-        WorldPosition const rise(start.GetMapId(), start.x, start.y, level);
+        float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(level, floor, bot->GetCollisionHeight());
+        if (start.z >= surfaceZ)
+            return false;
+        WorldPosition const rise(start.GetMapId(), start.x, start.y, surfaceZ);
         if (!SwimLegClear(start, rise, true, true, false, true))
             return false;
         route.push_back(rise);
