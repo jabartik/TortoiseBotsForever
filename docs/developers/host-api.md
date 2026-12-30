@@ -222,6 +222,9 @@ own records when the table is available. See [resistance gear recovery](../play/
 
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
 
+The bot session refreshes the swim pose after teleport acknowledgments and on idle visits. The host checks the current
+water depth and uses the core's swim update when the pose changes.
+
 Player-led ground walks check for an unsupported drop of more than two yards before sending the checked spline.
 Walk and stop checks use one local mesh query for height misses. The fallback accepts ground, road or steep ground
 within half a yard horizontally and two yards vertically. Each missed sample makes one nearest-polygon read.

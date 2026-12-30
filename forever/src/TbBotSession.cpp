@@ -5,6 +5,7 @@
 #include "host/TbHostLfgRoles.h"
 #include "host/TbPerfGuard.h"
 #include "host/TbQuestShareOfferPure.h"
+#include "host/TbSwimState.h"
 #include "BattlenetAccountMgr.h"
 #include "ByteBuffer.h"
 #include "ClientBuildInfo.h"
@@ -981,7 +982,10 @@ bool BotSession::Tick(uint32 diff)
         }
     }
 
+    Player const* const beforeAck = GetPlayer();
+    bool const wasTeleporting = beforeAck && beforeAck->IsBeingTeleported();
     AcknowledgeTeleports();
+    swim::Update(GetPlayer(), wasTeleporting);
 
     if (_logoutRequested)
     {

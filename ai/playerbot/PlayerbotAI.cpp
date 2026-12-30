@@ -27,6 +27,7 @@
 #include "host/TbBackpackSlots.h"
 #include "host/TbOnyxiaGround.h"
 #include "host/TbPerfGuard.h"
+#include "host/TbSwimState.h"
 #include "host/TbSpellHelpers.h"
 #include "host/run/TbRunHooks.h"
 #include "TbBotMgr.h"
@@ -1114,8 +1115,8 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         // normal landing
         if (!fallAfterJump)
         {
-            bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_FALLING_FAR);
-            bot->m_movementInfo.SetMovementFlags(MOVEMENTFLAG_NONE);
+            auto const flags = bot->m_movementInfo.GetMovementFlags() & MOVEMENTFLAG_SWIMMING;
+            bot->m_movementInfo.SetMovementFlags(static_cast<MovementFlags>(flags));
             bot->m_movementInfo.jump = MovementInfo::JumpInfo();
             sLog.outDetail("%s: Jump: Landed, landTime: %u", bot->GetName().c_str(), curTime);
 
@@ -1131,6 +1132,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
             // A move the core resumed after a moving jump is running already: the bot runs on instead of stopping.
             if (bot->movespline->Finalized())
                 bot->StopMoving();
+            TortoiseBots::swim::Update(bot, true);
         }
         // falling after hitting something
         else
@@ -1167,6 +1169,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
             fallAfterJump = false;
             jumpDestination = WorldPosition(bot->GetMapId(), bot->m_movementInfo.pos.GetPositionX(), bot->m_movementInfo.pos.GetPositionY(), landingHeight);
             sLog.outDetail("%s: Jump: Falling simulated, height: %f, timeToLand %u", bot->GetName().c_str(), landingHeight, jumpTime);
+            TortoiseBots::swim::Update(bot, true);
         }
     }
 
