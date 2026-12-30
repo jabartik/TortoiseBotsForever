@@ -756,8 +756,8 @@ This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `a
   compare the rows too. The server names those four updates when they skip. If the rows already match the shipped
   routes, the updater clears the skip notice. This includes Lower Blackrock Spire and Scholomance with their
   26 December route updates already applied.
-- **Some older route files can replace your rows**, even if you kept the same row count. If an older file replaced your
-  rows, restore your edits from the backup in step 2.
+- **Some older route files can replace your rows without a message in the server log**, even if you kept the same row
+  count. Compare your routes after the update, and restore your edits from the backup in step 2.
 
 **Going back to the shipped rows.** This removes your edits in **every** dungeon, so copy the rows you want to keep first. With the server stopped and the names of [Updating](#updating) set, empty the plan tables and run the SQL files that fill them again, in name order:
 
