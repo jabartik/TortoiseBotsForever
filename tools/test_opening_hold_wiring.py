@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Action selection and damage wiring for the player-led opening hold."""
 
+import os
+import sys
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_player_caster_chase_wiring import body, read
 
 

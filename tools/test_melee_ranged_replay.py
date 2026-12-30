@@ -1,8 +1,11 @@
 """Replay the melee decisions from two player-led dungeon fights without a server."""
+import os
+import sys
 import math
 import re
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_player_caster_chase_wiring import POLICY, REACH, REACH_H, body, read
 
 MOVEMENT = "ai/playerbot/strategy/actions/MovementActions.cpp"

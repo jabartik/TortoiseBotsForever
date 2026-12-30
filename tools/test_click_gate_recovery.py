@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Build the real gate recovery and task functions with world and movement stand-ins."""
+import os
+import sys
 import re
 import subprocess
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_own_step_door_veto_wiring import function_body, read
 
 ROOT = Path(__file__).resolve().parent.parent

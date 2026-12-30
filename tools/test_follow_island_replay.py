@@ -1,4 +1,5 @@
 """Replay the checked follow decisions with a fake motion master and navmesh."""
+import sys
 import os
 from pathlib import Path
 import re
@@ -6,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_follow_island_wiring import FOLLOW, MOVE, REACH, ROOT, STATION, body
 
 

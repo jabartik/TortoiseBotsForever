@@ -1,4 +1,5 @@
 """Replay water-follow decisions with a stubbed map and movement dispatch."""
+import sys
 import math
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_player_dungeon_follow_replay import follow_stalled
 from test_water_reach_wiring import ACTIONS, FOLLOW, MOVE, ROOT, body
 
