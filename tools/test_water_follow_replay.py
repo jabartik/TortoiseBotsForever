@@ -2446,7 +2446,7 @@ class WaterFollowReplay(unittest.TestCase):
     def test_dry_mixed_track_refuses_deep_water_before_launching(self):
         entry = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
         track = body(entry, "auto const mixedTrack =")
-        self.assertRegex(track, r"if \(deep && !nearest->wet && !point->wet\)\s*\{\s*"
+        self.assertRegex(track, r"if \(deep && !point->wet\)\s*\{\s*"
                                 r'refusal = "follow-mixed-track refused: deep water beside the track";\s*return false;')
         self.assertLess(track.index("deep water beside the track"), track.index("!launch({start, end}"))
         self.assertRegex(entry, r"if \(!entered && entriesLeft\)[^}]+entered = tryEntry\(\);")
@@ -2458,7 +2458,7 @@ class WaterFollowReplay(unittest.TestCase):
         self.assertIn("offer(trail->At(i), trail->At(i).wet)", track)
         self.assertRegex(track, r"deep \|= .*BotSwimPolicy::IsDeep\(water.level, water.depth_level, height\)")
         self.assertIn("SegmentRefused(start.x, start.y, trackZ, end.x, end.y, end.z, unsafe)", track)
-        self.assertIn("bool const swim = deep && point->wet;", track)
+        self.assertIn("bool const swim = deep;", track)
         self.assertIn("!launch({start, end}, swim, !swim, true)", track)
 
     def test_dry_island_entry_advances_past_the_dry_waypoint(self):
