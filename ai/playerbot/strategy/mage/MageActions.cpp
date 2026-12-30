@@ -4,6 +4,7 @@
 #include "playerbot/playerbot.h"
 #include "Object.h"
 #include "MageActions.h"
+#include "host/TbAoeKeepLanding.h"
 #include "host/run/TbRunPlan.h"
 #include "playerbot/BotActionLog.h"
 #include "playerbot/GroupMembers.h"
@@ -175,10 +176,10 @@ bool CastBlinkBackAction::isUseful()
     // The landing rule has judged the heading (maybe a turned one): the straight-way question below is not asked on top.
     if (ai::BlinkLandingRuleOn(ai, bot))
         return true;
-    if (!ai::ClearOfIdleStepsOn(bot))
+    if (!ai::ClearOfIdleStepsOn(bot) && !TortoiseBots::aoe::PlayerLedDungeon(bot))
         return true;
 
-    // TortoiseBots.Run.HoldClearOfIdle: a kite Blink does not wake a sleeping pack on its straight way or landing.
+    // TortoiseBots.Run.HoldClearOfIdle and every dungeon a player leads: a kite Blink does not wake a sleeping pack on its straight way or landing.
     // Asked here, before Execute stops the walk or turns the mage, so a refused Blink leaves a running flee walk
     // alone. The full 20 yd landing point is the BlinkIdleGuard one; walls ignored, the whole straight line is
     // checked (the safe side). A refusal is remembered for 2 s.

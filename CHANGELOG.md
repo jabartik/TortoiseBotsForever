@@ -229,7 +229,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Repairs
 
 - In player-led dungeons, companions skip area taunts, shouts, and Thunder Clap near sleeping enemies.
-- Companions avoid waking sleeping enemies when flanking or charging in these dungeons.
+- Companions avoid waking sleeping enemies when flanking, charging or blinking away in these dungeons.
 - Companions choose their next target from the party's fight or from an enemy you attack or mark.
 
 - A stalled swimmer first checks a straight swim to you, then a reachable point past the blocked leg, then a water entry.

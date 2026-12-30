@@ -106,6 +106,12 @@ class ActionWiring(unittest.TestCase):
         header = text("ai/playerbot/strategy/mage/MageActions.h")
         self.assertIn("bool isUseful() override;", header)
 
+    def test_blink_back_asks_for_sleepers_in_a_dungeon_a_player_leads(self):
+        useful = function_body(text("ai/playerbot/strategy/mage/MageActions.cpp"), "bool CastBlinkBackAction::isUseful()")
+        free = useful.index("if (!ai::ClearOfIdleStepsOn(bot) && !TortoiseBots::aoe::PlayerLedDungeon(bot))")
+        self.assertLess(free, useful.index("ai::BlinkBackLineWakes("))
+        # Stratholme, a player leading: from (3630,-3330) the mage blinked away from his enemy to (3673,-3334), into the next pack.
+
     def test_guard_is_declared_for_the_action(self):
         header = text("ai/playerbot/strategy/actions/MovementActions.h")
         self.assertIn("bool BlinkIdleGuardHeld(PlayerbotAI* ai, Player* bot, float heading, float jumpYd);", header)
