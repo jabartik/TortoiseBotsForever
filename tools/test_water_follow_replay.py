@@ -1004,7 +1004,7 @@ static void TestDirectSwimProgress(std::string_view replay)
     trail.Record({0, 0, -57}, 1000, true, true);
     trail.Record({5, offset, -57}, 2000, true, true);
     trail.Record({10, offset, -57}, 3000, true, true);
-    trail.Record({11, 5, -57}, 4000, true, true);
+    trail.Record({11, 6, -57}, 4000, true, true); // more than one sample step (5 yd) away
     if (crosses)
         trail.Record({6, 0, -57}, 4500, true, true);
     trail.Record({20, 0, -57}, 5000, true, true);
@@ -1021,10 +1021,10 @@ static void TestDirectSwimProgress(std::string_view replay)
     trail.Record({30, 0, -49}, 7000, false, true);
     // The crossing track goes round a rock that hides the straight line to its last point.
     map.sight = [crosses](float from, float, float to, float y) {
-        return to < 30.0f && (crosses ? !(from <= 12.5f && from > 11.5f && to >= 20.0f) : y != 5.0f);
+        return to < 30.0f && (crosses ? !(from <= 12.5f && from > 11.5f && to >= 20.0f) : y != 6.0f);
     };
     WorldTimer::now = 8000;
-    assert(follow.Execute(event) && (crosses ? bot.spline.end.y == 5.0f : bot.spline.end.x > bot.x));
+    assert(follow.Execute(event) && (crosses ? bot.spline.end.y == 6.0f : bot.spline.end.x > bot.x));
     assert(trail.reached == (interrupted ? 2000u : 3000u));
 }
 
