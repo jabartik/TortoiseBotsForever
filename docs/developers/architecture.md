@@ -119,10 +119,8 @@ stopping one yard before the first failed sample.
 The next fallback joins the nearest reachable part of the recorded route at or after the last step the bot reached.
 Ten seconds at the same spot can hand control to the existing stall rescue.
 A trail join samples every yard or less and is limited to ten yards. Without floor or mesh, a sample can use a walked segment within one yard horizontally and 1.5 yards vertically, or the first yard from the follower's feet on a join within five yards horizontally and vertically. At most one sample in a row can miss all of those checks.
-The ten-second rescue can drop to the nearest safe recorded step after other attempts fail. It checks the player's height,
-the last step reached before the retry, and every idle enemy's waking range at the landing.
-Formation and spacing points more than one yard above the player need a straight walking mesh connection from the player's
-position. Formation walks check the actual endpoint.
+After other retries fail, the ten-second rescue can return the bot once to its last level position within eight yards, with a harmless drop and checks for shut doors, hazards and idle enemies.
+Formation and spacing points more than one yard above the player need a recorded walking step within five yards horizontally and one yard vertically, including the actual endpoint.
 Recorded walk segments use the player's heights and check for solid walls at three heights, ignoring thorns.
 The walk to the live player uses ordinary clearance when it is longer than one recording step.
 The jump projection only measures progress along the trail. Floor clearance applies to the walking join.

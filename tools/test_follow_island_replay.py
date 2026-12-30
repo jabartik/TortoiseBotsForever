@@ -13,6 +13,7 @@ FIXTURE = r"""
 #include "ai/playerbot/FormationStationPolicy.h"
 #include "ai/playerbot/MagmaHazardPolicy.h"
 #include "ai/playerbot/RouteReplayPolicy.h"
+#include "ai/playerbot/policy/move/OwnerTrailPolicy.h"
 #include "ai/playerbot/policy/dungeon/LedgeStepDownPolicy.h"
 #include <cassert>
 #include <functional>
@@ -100,7 +101,7 @@ struct Player
     int pathType = 1;
     int pathSearches = 0;
     bool bridge = false, stairs = false, botLed = false, stationRouteClear = false;
-    bool magma = false, unsupported = false, raid = false, riseConnected = true;
+    bool magma = false, unsupported = false, raid = false;
     std::optional<float> meshZ;
     std::optional<LedgePoint> landingArea;
     float landingRadius = 0.6f;
@@ -127,6 +128,7 @@ using WorldObject = Player;
 struct PlayerbotAI
 {
     LastMovement lastMove;
+    OwnerTrail trail;
     uint32 now = 1000;
     bool playerGateShut = false, pack = false;
     int packReads = 0;
@@ -217,7 +219,7 @@ namespace ai
 {
 bool DungeonFollowFloorReaches(PlayerbotAI*, Player*, Vector3 const&, Player*, bool = false, bool = true);
 bool GroundStopOnFoot(Player*) { return true; }
-bool FormationSpotRiseAllowed(Player* bot, Player*, float, float, float) { return bot->riseConnected; }
+OwnerTrail const* FollowWalkTrail(PlayerbotAI* ai, Player*, Player*) { return &ai->trail; }
 TRACK_PROOF
 bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player*, std::vector<WorldPosition> const& route, Player*)
 {
@@ -650,6 +652,7 @@ int main(int argc, char** argv)
         bot.feet = {0, 0, 5};
         leader.feet = {6, 0, 0};
         LedgePoint const landing{2, 0, 2};
+        brain.trail.steps.push_back({landing.x, landing.y, landing.z});
         assert(IslandDescent(&brain, &bot, &leader, landing, true));
         StationRecovery recovery;
         recovery.bot = &bot;
@@ -753,6 +756,7 @@ int main(int argc, char** argv)
     if (scenario == "landing-clears-slot" || scenario == "floor-change-clears-slot")
     {
         bot.feet = {2, 0, 2.5f};
+        brain.trail.steps.push_back({3, 0, 2.5f});
         WorldPosition const slot(47, 4, 0, 0);
         StationRecovery recovery;
         recovery.bot = &bot;
@@ -810,6 +814,7 @@ int main(int argc, char** argv)
     if (scenario == "station-recovery")
     {
         bot.feet = {2, 0, 2};
+        brain.trail.steps.push_back({1, 0, 2});
         bot.route = {bot.feet, {1.5f, 0, 2}, {1, 0, 2}};
         bot.pathType = 2;
         StationRecovery recovery;
@@ -947,13 +952,12 @@ int main(int argc, char** argv)
         assert(follow.Start(&leader, 2.0f, 0));
         assert(follow.sent.x == 5.75f && follow.attempted.size() == 3 && bot.pathSearches == 3);
     }
-    if (scenario == "adjusted-landing-and-rise-cache")
+    if (scenario == "adjusted-landing-and-recorded-rise")
     {
         bot.feet = {0, 1, 0};
         leader.feet = {0, 0, 0};
         WorldPosition const slot(47, 4, 0, 0);
         Vector3 const raised{4, 0, 1.25f};
-        bot.riseConnected = false;
         WorldPosition landing(47, raised.x, raised.y, raised.z);
         assert(PlayerDungeonFormationSpot(&brain, &bot, &leader, landing, true) == FormationSlotRead::Replaced);
         StationRecovery recovery;
@@ -961,18 +965,17 @@ int main(int argc, char** argv)
         assert(!recovery.Finish(&brain, &leader, slot, {bot.feet, raised}));
         assert(bot.pathSearches == 0);
 
-        LeaderFloorPoint const point{raised.x, raised.y, raised.z};
         auto const reaches = [&] {
-            return FormationStationTrackReaches(&brain, &bot, &leader, memory.floorChecks, point, point);
+            return FormationSpotRiseAllowed(&brain, &bot, &leader, raised.x, raised.y, raised.z);
         };
-        bot.riseConnected = true;
+        brain.trail.steps.push_back({raised.x, raised.y, raised.z});
         assert(reaches());
-        bot.riseConnected = false;
+        brain.trail.steps.back().jump = true;
         leader.feet.z = 0.3f;
         assert(reaches());
         leader.feet.z = 0;
         assert(!reaches());
-        bot.riseConnected = true;
+        brain.trail.steps.back().jump = false;
         leader.feet.x = 0.6f;
         assert(reaches());
     }
@@ -1018,7 +1021,8 @@ class FollowIslandReplay(unittest.TestCase):
             "STATION_STAY": STATION[STATION.index("if (resting && memory.settled"):
                                     STATION.index("if (!memory.wantWalk)")],
             "RETURN_PROOF": body(MOVE, "bool ai::DungeonFollowFloorReaches(") + "\n}",
-            "TRACK_PROOF": body(MOVE, "bool ai::FormationStationTrackReaches(").replace("bool ai::", "bool ", 1) + "\n}",
+            "TRACK_PROOF": body(MOVE, "static bool FollowStepNearHeight(") + "\n}\n" +
+                           body(MOVE, "bool ai::FormationSpotRiseAllowed(").replace("bool ai::", "bool ", 1) + "\n}",
             "FOLLOW_SPOT": body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFormationSpot(").replace(
                 'ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get()', "ai->lastMove"
             ).replace("WorldTimer::getMSTime()", "ai->now") + "\n}",
@@ -1060,7 +1064,8 @@ class FollowIslandReplay(unittest.TestCase):
                          "kraul-copied-path-start", "connected-stairs-two-checks",
                          "shelf", "nearby-feet-recovery",
                          "station-recovery", "unstalled-nopath-drop",
-                         "empty-station-route", "unmeshed-deck", "detour", "gate", "zero", "adjusted-landing-and-rise-cache")
+                         "empty-station-route", "unmeshed-deck", "detour", "gate", "zero",
+                         "adjusted-landing-and-recorded-rise")
             for scenario in scenarios:
                 with self.subTest(scenario=scenario):
                     subprocess.run([str(exe), scenario], check=True)

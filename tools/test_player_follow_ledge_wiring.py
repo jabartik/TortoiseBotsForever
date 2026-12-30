@@ -137,8 +137,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertIn("lineOfSight ? std::nullopt : GroundMeshLine(", drop)
         self.assertIn("!lineOfSight && !corridorFloor", drop)
         corridor = body(GROUND, "inline std::optional<float> GroundMeshLine("
-                                "GroundMeshProbe& mesh, TrailStep const& start, TrailStep const& end,\n"
-                                "    int samples, float vertical)\n{")
+                                "GroundMeshProbe& mesh, TrailStep const& start, TrailStep const& end, int samples)\n{")
         for check in ("GroundMeshNearFloor(", "raycast(", "getPolyHeight(", "endPoly"):
             self.assertIn(check, corridor)
 
@@ -612,7 +611,8 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         lower_floor = (16.0, -585.0, -17.7)
         self.assertGreater(feet[2] - lower_floor[2], 3.0)
         update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
-        recovery = update[:update.index("auto& fight = move.groundFight")]
+        recovery = update[update.index("if (dungeonLeader && GroundStopOnFoot(bot))"):
+                          update.index("if (followsPlayer &&")]
         self.assertIn("GroundFloorMissing(ai, bot)", recovery)
         self.assertIn("footing.anchor.last", recovery)
         self.assertIn("footing.instanceId != bot->GetInstanceId()", body(MOVE, "static bool GroundFloorMissing("))

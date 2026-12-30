@@ -1095,6 +1095,14 @@ static ai::OwnerTrail* FollowWalkTrail(PlayerbotAI* ai, Player* bot, Player* lea
         steps.instanceId == bot->GetInstanceId() ? &steps.trail : nullptr;
 }
 
+static bool FollowStepNearHeight(ai::OwnerTrail const* trail, float x, float y, float z, bool sameHeight)
+{
+    return trail && std::any_of(trail->steps.begin(), trail->steps.end(), [&](auto const& step) {
+        return !step.jump && z - step.z <= 1.0f && (!sameHeight || step.z - z <= 1.0f) &&
+            std::hypot(x - step.x, y - step.y) <= 5.0f;
+    });
+}
+
 static Player* GroundWalkLeader(PlayerbotAI* ai, Player* bot, bool requirePartyLeader = false)
 {
     auto* const map = bot->FindMap();
@@ -1841,6 +1849,11 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
     if (footing.trailEnd && GroundWalkDistance(*footing.anchor.last, GroundFollowPoint(bot)) > 1.0f)
         footing.trailEnd = false;
     Player* const dungeonLeader = PlayerDungeonGroundLeader(ai, bot);
+    bool const followsPlayer = dungeonLeader && GroundStopOnFoot(dungeonLeader) &&
+        AI_VALUE(Unit*, "follow target") == dungeonLeader;
+    if (auto& place = move.followLevelPlace; place && (!followsPlayer ||
+        !place->Matches(bot->GetMapId(), bot->GetInstanceId(), dungeonLeader->GetGUID(), ai->GetTransitionGeneration())))
+        place.reset();
     if (dungeonLeader && GroundStopOnFoot(bot))
     {
         if (footing.mapId != bot->GetMapId() || footing.instanceId != bot->GetInstanceId() ||
@@ -1885,6 +1898,16 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
         }
         if (move.followGroundTrailSpline == id && GroundFollowTrailDue(ai, bot, AI_VALUE(Unit*, "follow target")))
             return true;
+    }
+    if (followsPlayer && !bot->IsInCombat() && GroundStopOnFoot(bot) && (spline.Finalized() || move.gapDropSpline != id) &&
+        ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) && !ai->HasStrategy("stay", ai->GetState()) &&
+        !ai->HasStrategy("guard", ai->GetState()))
+    {
+        WorldPosition const feet(bot);
+        if (feet.z - dungeonLeader->GetPositionZ() <= 1.0f ||
+            FollowStepNearHeight(FollowWalkTrail(ai, bot, dungeonLeader), feet.x, feet.y, feet.z, false))
+            move.followLevelPlace = LastMovement::FollowLevelPlace{feet, dungeonLeader->GetGUID(), bot->GetInstanceId(),
+                ai->GetTransitionGeneration()};
     }
     auto& fight = move.groundFight;
     if (move.refusedFollowWalk.pending &&
@@ -8037,36 +8060,10 @@ bool ai::DungeonFollowFloorReaches(PlayerbotAI* ai, Player* bot, G3D::Vector3 co
         !RouteEntersMagma(bot, route.front(), walk, magmaAt);
 }
 
-bool ai::FormationSpotRiseAllowed(Player* bot, Player* leader, float x, float y, float z)
+bool ai::FormationSpotRiseAllowed(PlayerbotAI* ai, Player* bot, Player* leader, float x, float y, float z)
 {
-    if (!leader || z - leader->GetPositionZ() <= 1.0f || !GroundStopOnFoot(bot) || !GroundStopOnFoot(leader))
-        return true;
-    auto const start = GroundFollowPoint(leader);
-    TrailStep const end{x, y, z};
-    GroundMeshProbe mesh(bot);
-    return GroundMeshLine(mesh, start, end, int(std::ceil(GroundWalkDistance(start, end))), 0.5f).has_value();
-}
-
-bool ai::FormationStationTrackReaches(PlayerbotAI*, Player* bot, Player* leader, FormationStationFloorChecks& cache,
-    LeaderFloorPoint const& slot, LeaderFloorPoint const& end)
-{
-    LeaderFloorPoint const player{leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ()};
-    bool const needsMesh = end.z - player.z > 1.0f && GroundStopOnFoot(bot) && GroundStopOnFoot(leader);
-    auto& checks = cache.trackChecks;
-    checks.erase(std::remove_if(checks.begin(), checks.end(), [&](auto const& check) {
-        return LeaderFloorStraightYd(check.from, player) > 0.5f ||
-            (!needsMesh && LeaderFloorStraightYd(check.end, end) <= 0.1f);
-    }), checks.end());
-    if (!needsMesh)
-        return true;
-    for (auto const& check : checks)
-        if (LeaderFloorStraightYd(check.slot, slot) <= 0.1f && LeaderFloorStraightYd(check.end, end) <= 0.1f)
-            return check.reaches;
-    if (checks.size() == FormationStationFloorChecks::MaxChecks)
-        return false;
-    bool const reaches = FormationSpotRiseAllowed(bot, leader, end.x, end.y, end.z);
-    checks.push_back({slot, end, player, reaches});
-    return reaches;
+    return !leader || z - leader->GetPositionZ() <= 1.0f || !GroundStopOnFoot(bot) || !GroundStopOnFoot(leader) ||
+        FollowStepNearHeight(FollowWalkTrail(ai, bot, leader), x, y, z, true);
 }
 
 bool MovementAction::RefusedFollowWalkPending(Unit* target)
@@ -8253,52 +8250,37 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
 
 bool MovementAction::TryFollowRescueDrop(Unit* target)
 {
-    Player* const leader = target->ToPlayer();
+    auto& move = AI_VALUE(LastMovement&, "last movement");
+    Player* const leader = target ? target->ToPlayer() : nullptr;
+    auto const& place = move.followLevelPlace;
     if (!RefusedFollowWalkApplies(ai, bot, leader) || !bot->movespline->Finalized() || !ai->CanMove() ||
-        ai::ExitLatchBlocks(ai, bot) || bot->GetPositionZ() - leader->GetPositionZ() <= 1.0f)
+        ai::ExitLatchBlocks(ai, bot) || bot->GetPositionZ() - leader->GetPositionZ() <= 1.0f || !place ||
+        !place->Matches(bot->GetMapId(), bot->GetInstanceId(), leader->GetGUID(), ai->GetTransitionGeneration()))
         return false;
-    auto* const trail = FollowWalkTrail(ai, bot, leader);
-    if (!trail || trail->falling)
+    WorldPosition const from(bot), landing = place->spot;
+    float const drop = from.z - landing.z;
+    if (drop <= 0.0f || drop > ai::kGroundDropMaxHeightYd || from.distance(landing) > 8.0f)
         return false;
-    auto const feet = ai::GroundFollowPoint(bot);
-    G3D::Vector3 const start(feet.x, feet.y, feet.z);
-    ai::TrailStep const* landing = nullptr;
-    std::vector<ai::StandPullIdlePack> packs;
-    ai::CollisionIdlePacksRead(ai, bot, packs);
-    for (auto const& step : trail->steps)
-    {
-        if (step.jump || step.z < leader->GetPositionZ() - 1.0f || std::hypot(step.x - feet.x, step.y - feet.y) > 5.0f ||
-            trail->steps.back().ms - step.ms > trail->steps.back().ms - trail->ground.reached.value_or(step.ms) ||
-            !ai::GroundDropAllowed(feet, step, step, 0.0f, 0.0f, true, true, true) ||
-            (landing && ai::GroundWalkDistance(feet, step) >= ai::GroundWalkDistance(feet, *landing)) ||
-            std::any_of(packs.begin(), packs.end(), [&](auto const& pack) {
-                return ai::StandPullLeashDistance(step.x, step.y, step.z, pack.x, pack.y, pack.z) <= pack.radius;
-            }))
-            continue;
-        G3D::Vector3 const end(step.x, step.y, step.z);
-        if (ai::GroundCrossingLineClear(bot, start, end, [&](auto const& p)
-                { return IsHazardNearPosition(WorldPosition(bot->GetMapId(), p.x, p.y, p.z)); },
-                false, false, trail, nullptr, true, true) &&
-            FollowRouteClear(ai, bot, {start, end}, nullptr, {}, true) && !FollowWalkWakesIdlePack(bot, {start, end}, packs))
-            landing = &step;
-    }
-    if (!landing || ai::DropWakesPack(ai, bot, WorldPosition(bot), WorldPosition(bot->GetMapId(), landing->x, landing->y, landing->z)))
+    auto const start = from.getVector3(), end = landing.getVector3();
+    G3D::Vector3 door, lift(0.0f, 0.0f, 1.0f);
+    if (bot->GetMap()->FindClosedDoorOnSegment(bot->GetPhaseShift(), start + lift, end + lift, door) ||
+        ai::PlayerDungeonShutDoorOnWay(ai, bot, {from, landing}, leader) || IsHazardNearPosition(landing) ||
+        ai::DropWakesPack(ai, bot, from, landing))
         return false;
     ai->StopMoving(false);
     bot->GetMotionMaster()->Update(0);
     if ((WorldPosition(bot).getVector3() - start).squaredLength() > 0.0f)
         return false;
     Movement::MoveSplineInit init(bot);
-    init.MovebyPath(Movement::PointsArray{start, G3D::Vector3(landing->x, landing->y, landing->z)});
+    init.MovebyPath(Movement::PointsArray{start, end});
     init.SetWalk(false);
     if (init.Launch() <= 0)
         return false;
-    auto& move = AI_VALUE(LastMovement&, "last movement");
-    trail->ground.end = landing->ms;
-    move.followGroundTrailSpline = move.directFollowerSplineId = move.playerDungeonDoors.splineId = bot->movespline->GetId();
+    move.followLevelPlace.reset();
+    move.gapDropSpline = move.directFollowerSplineId = move.playerDungeonDoors.splineId = bot->movespline->GetId();
     move.ClearFollowRefusal();
     move.refusedFollowWalk = {};
-    ai::NoteFollowPlace(bot, leader, landing->x, landing->y, landing->z, "follow-rescue-drop");
+    ai::NoteFollowPlace(bot, leader, landing.x, landing.y, landing.z, "follow-rescue-drop");
     return true;
 }
 
@@ -8898,9 +8880,7 @@ std::optional<bool> MovementAction::RecoverPlayerFollow(Unit* target, WorldPosit
     }
     movement.BlockFollow(leader->GetGUID());
     movement.followRefusal.Probed(now, goal.x, goal.y, goal.z);
-    auto* const retryTrail = refusedWalkRescue ? FollowWalkTrail(ai, bot, leader) : nullptr;
-    auto const reached = retryTrail ? retryTrail->ground.reached : std::nullopt;
-    if (retryTrail)
+    if (auto* retryTrail = refusedWalkRescue ? FollowWalkTrail(ai, bot, leader) : nullptr)
         retryTrail->ground = {};
     if (std::optional<bool> floorReaches; TryFollowGroundTrail(leader, floorReaches))
         return true;
@@ -8977,9 +8957,6 @@ std::optional<bool> MovementAction::RecoverPlayerFollow(Unit* target, WorldPosit
         movement.formationStation.ResetFloorChecks();
         return true;
     }
-    // The drop after a failed retry still needs the last step reached before it.
-    if (retryTrail)
-        retryTrail->ground.reached = reached;
     if (movement.followRefusal.CanTell(now) && movement.gapWaitSaid != leader->GetGUID())
     {
         movement.gapWaitSaid = leader->GetGUID();
@@ -14776,7 +14753,7 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
         if ((standing && bot->GetExactDist(x, y, z) > stepRange) ||
             (leader && ai::DungeonFollowPointRefused(leader, spot, standing, idlePacks)) ||
             (resting ? ai::PlayerDungeonFormationSpot(ai, bot, leader, spot) != FormationSlotRead::Clear :
-                !ai::FormationSpotRiseAllowed(bot, floorLeader, x, y, z)))
+                !ai::FormationSpotRiseAllowed(ai, bot, floorLeader, x, y, z)))
             return true;
         if (!wakeGuard || idlePacks.empty())
             return false;
@@ -14801,6 +14778,18 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
             wakeRetryMs = nowMs;
         }
         return false;
+    };
+    auto const moveAside = [&](float x, float y, float z) {
+        if (floorLeader)
+            launchGuard = [&](Movement::PointsArray const& points) {
+                if (points.empty())
+                    return false;
+                auto const& end = points.back();
+                return ai::FormationSpotRiseAllowed(ai, bot, floorLeader, end.x, end.y, end.z);
+            };
+        bool const moved = MoveTo(bot->GetMapId(), x, y, z);
+        launchGuard = {};
+        return moved;
     };
 
     WorldPosition botPos(bot);
@@ -14830,7 +14819,7 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
                 continue;
             if (behindDoor(randomPoint.getX(), randomPoint.getY(), randomPoint.getZ()))
                 continue;
-            if (MoveTo(bot->GetMapId(), randomPoint.getX(), randomPoint.getY(), randomPoint.getZ()))
+            if (moveAside(randomPoint.getX(), randomPoint.getY(), randomPoint.getZ()))
             {
                 if (resting)
                     stand.placed = stand.steppedAside = true;
@@ -14857,7 +14846,7 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
         return noMove();
     if (behindDoor(oldX, oldY, oldZ))
         return noMove();
-    if (MoveTo(bot->GetMapId(), oldX, oldY, oldZ))
+    if (moveAside(oldX, oldY, oldZ))
     {
         if (resting)
             stand.placed = stand.steppedAside = true;

@@ -3684,6 +3684,11 @@ ai::FormationSlotRead ai::PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bo
     WorldPosition const player(leader);
     if (goal.distance(player) <= 0.1f)
         return FormationSlotRead::Clear;
+    if (!FormationSpotRiseAllowed(ai, bot, leader, goal.x, goal.y, goal.z))
+    {
+        goal = player;
+        return FormationSlotRead::Replaced;
+    }
 
     auto& movement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
     auto& read = atLanding ? movement.followLandingReturn : movement.followReturn;
@@ -3693,11 +3698,6 @@ ai::FormationSlotRead ai::PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bo
     LeaderFloorPoint const point{goal.x, goal.y, goal.z};
     read.Refresh({player.x, player.y, player.z, bot->GetMapId(), bot->GetInstanceId(), leader->GetGUID().GetCounter(),
         doorRevision, RunFormationStationShutDoors(bot), ai->GetTransitionGeneration()}, point);
-    if (!FormationStationTrackReaches(ai, bot, leader, read, point, point))
-    {
-        goal = player;
-        return FormationSlotRead::Replaced;
-    }
     auto const reaches = read.Reaches(point, point, now, [&] {
         return DungeonFollowFloorReaches(ai, bot, goal.getVector3(), leader, true);
     });

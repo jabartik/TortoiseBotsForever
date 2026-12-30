@@ -116,14 +116,13 @@ class RunWalkDoorWiring(unittest.TestCase):
     def test_the_rescue_step_down_asks_doors_before_its_launch(self):
         drop = function_body(read(MOVES), r"bool MovementAction::TryFollowRescueDrop\(")
         launch = drop.index("init.Launch()")
-        for check in ("ai::GroundCrossingLineClear(", "FollowRouteClear(ai, bot, {start, end}, nullptr, {}, true)",
-                      "ai::DropWakesPack(ai, bot, WorldPosition(bot),"):
+        for check in ("FindClosedDoorOnSegment(", "ai::PlayerDungeonShutDoorOnWay(", "ai::DropWakesPack("):
             self.assertLess(drop.index(check), launch)
 
     def test_inventory_of_direct_engine_launches(self):
         checked = {
             # The eleventh is the walk in the player's own steps: FollowRouteClear asks doors and exits before it (below).
-            # The twelfth is the step down from a ledge inside the ten second rescue: the same two checks (test below).
+            # The twelfth is the ten-second return to a saved place, with its own door checks.
             MOVES: {"Launch": 12, "LaunchMoveSpline": 1, "MovePoint": 1, "MoveFollow": 1,
                     "MoveJump": 1, "MoveChaseCompat": 1, "MoveChase": 1},
             # The second one is the walk to and through a gate that shuts by itself; it asks the door check first.
