@@ -235,8 +235,8 @@ An incomplete path can reach the landing if its end gap is under 1.5 yards.
 The basic follower checks for a nearby mesh before it starts native follow or chase and can walk checked legs over the floor.
 The complete-path check can accept a descent up to three yards when the sampled floor matches the mesh height and the mesh connects across the step.
 Trail joins with missing floor and mesh can use the line between consecutive walking steps or the first yard of a nearby join, with at most one unsupported sample in a row.
-A short step down onto a recorded trail needs height data or walkable mesh under every sample,
-at most one yard below the landing.
+A short drop uses the nearest safe recorded step and checks for ground at every sample within one yard below the landing.
+Follow, formation and spacing walks that climb above a normal step need a mesh connection to the nearby trail.
 Recorded floor above an ordinary liquid surface can support walking. Deep and hazardous liquid still stop the walk.
 The recorded trail spline skips ground-stop sampling and records the last timestamp reached on arrival.
 Clearing the trail, changing leader or map, teleporting, or taking the ten-second land retry resets that progress.
