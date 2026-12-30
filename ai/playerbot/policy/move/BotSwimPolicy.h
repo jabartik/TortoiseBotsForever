@@ -136,11 +136,6 @@ namespace ai::BotSwimPolicy
     // whenever the core's breath timer runs low, holds it at the surface until the timer is full again, and gives it back after
     // at most one minute so a bot that cannot reach air (a ceiling, a fight that pins it) returns to its normal behaviour.
     inline constexpr std::int32_t kBreathLowMs = 20000;
-    inline bool PlayerDungeonBreathLow(std::int32_t breathLeftMs, bool breathesWater)
-    {
-        return !breathesWater && breathLeftMs >= 0 && breathLeftMs < kBreathLowMs;
-    }
-
     // A bot whose core breath timer is disabled (-1: the timer has not started yet) is surfaced when it has been under water this
     // long, so an unknown timer cannot hide a drowning bot. A bot that cannot drown (water breathing) is never surfaced on this rule.
     inline constexpr std::uint32_t kBreathUnknownMs = 25000;

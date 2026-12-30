@@ -6,7 +6,6 @@
 #include <array>
 #include <cstdint>
 #include <functional>
-#include <limits>
 #include <optional>
 #include <utility>
 
@@ -24,64 +23,6 @@ namespace ai
         return dx * dx + dy * dy + dz * dz;
     }
 
-    struct BreathSearchRetry
-    {
-        FollowTrailPoint from;
-        std::uint32_t since;
-        std::uint32_t surfaceSince;
-
-        bool Ready(FollowTrailPoint const& here, std::uint32_t now) const
-        {
-            return now - since >= 2000 || SwimTrailDistanceSq(from, here) > 3.0f * 3.0f;
-        }
-    };
-
-    struct BreathRefuge
-    {
-        FollowTrailPoint surface;
-        std::optional<FollowTrailPoint> turn;
-        bool checked = true;
-    };
-
-    template<class AirAt, class ClearSwim>
-    std::optional<BreathRefuge> FindBreathRefuge(FollowTrailPoint const& from, AirAt airAt, ClearSwim clear)
-    {
-        if (auto const air = airAt(from); air && clear(from, *air))
-            return BreathRefuge{*air, {}};
-        constexpr float diagonal = 0.70710678f;
-        constexpr std::array<std::pair<float, float>, 8> directions{{
-            {1, 0}, {diagonal, diagonal}, {0, 1}, {-diagonal, diagonal},
-            {-1, 0}, {-diagonal, -diagonal}, {0, -1}, {diagonal, -diagonal}}};
-        std::optional<BreathRefuge> best;
-        float bestDistance = std::numeric_limits<float>::max();
-        for (float radius = 3.0f; radius <= 24.0f && radius < bestDistance; radius += 3.0f)
-        {
-            for (auto const& [dx, dy] : directions)
-            {
-                FollowTrailPoint const side{from.x + radius * dx, from.y + radius * dy, from.z};
-                auto const air = airAt(side);
-                if (!air)
-                    continue;
-                float const direct = std::sqrt(SwimTrailDistanceSq(from, *air));
-                if (direct >= bestDistance)
-                    continue;
-                if (clear(from, *air))
-                {
-                    best = BreathRefuge{*air, {}};
-                    bestDistance = direct;
-                    continue;
-                }
-                float const around = radius + std::abs(air->z - side.z);
-                if (around < bestDistance && clear(from, side) && clear(side, *air))
-                {
-                    best = BreathRefuge{*air, side};
-                    bestDistance = around;
-                }
-            }
-        }
-        return best;
-    }
-
     inline bool SwimTrailContains(float fromSq, float toSq, float lengthSq, float arrivalSq)
     {
         float const dot = (fromSq + lengthSq - toSq) * 0.5f;
@@ -92,25 +33,7 @@ namespace ai
     struct PlayerSwimTrail
     {
         struct Sample : FollowTrailPoint { std::uint32_t ms; bool wet; };
-        struct BreathReturn : FollowTrailPoint
-        {
-            std::optional<FollowTrailPoint> turn;
-            FollowProgress progress{};
-            unsigned dives = 0;
-            bool passedTurn = false;
-
-            FollowTrailPoint const& NextPoint() const { return turn && !passedTurn ? *turn : *this; }
-
-            void AdvanceTurn(FollowTrailPoint const& here, float arrival)
-            {
-                if (turn && !passedTurn && SwimTrailDistanceSq(here, *turn) <= arrival * arrival)
-                {
-                    passedTurn = true;
-                    progress = {};
-                    dives = 0;
-                }
-            }
-        };
+        struct BreathReturn : FollowTrailPoint { FollowProgress progress{}; unsigned dives = 0; };
         std::array<Sample, kPlayerSwimPoints> points;
         std::size_t end = 0;
         std::optional<std::uint32_t> failedSince;

@@ -1615,7 +1615,7 @@ void PlayerbotAI::UpdatePlayerSwimTrail()
     playerSwimTrail.Record({leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ()},
         WorldTimer::getMSTime(), !mixed || wet, mixed);
     if (auto const& p = playerSwimTrail.breathReturn;
-        p && bot->GetExactDist(p->NextPoint().x, p->NextPoint().y, p->NextPoint().z) > ai::kPlayerSwimBreathReturnYd)
+        p && bot->GetExactDist(p->x, p->y, p->z) > ai::kPlayerSwimBreathReturnYd)
         playerSwimTrail.breathReturn.reset();
     // A shore leg owns its spline before the bot reaches swimmable water.
     if (playerSwimTrail.failedSince &&
@@ -1832,7 +1832,7 @@ bool PlayerbotAI::KeepTrackedShore()
     LastMovement const& movement = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
     bool const reachedDiveEdge = finishedApproach && movement.plannedRouteEndFull;
     int32 const breath = bot->GetMirrorTimerLeft(BREATH_TIMER);
-    if (ai::DungeonRunSwimOn(bot->GetMapId()) && HasStrategy("dungeon", BOT_STATE_NON_COMBAT) &&
+    if (ai::BreathWatchEnabled(bot, movement.breathSurfaceSinceMs != 0) && HasStrategy("dungeon", BOT_STATE_NON_COMBAT) &&
         !(breath < 0 && bot->HasAuraType(SPELL_AURA_WATER_BREATHING)) &&
         BotSwimPolicy::BreathWatchDue(underwater, breath, now, movement.breathUnderwaterSinceMs,
             movement.breathSurfaceSinceMs, movement.breathRetrySinceMs))
@@ -4142,11 +4142,6 @@ void PlayerbotAI::OnResurrected()
     {
         deathHandled_ = false; // alive again: the next death is a new one
         partyPlayerComingToRaise_ = false;
-        if (aiObjectContext && TortoiseBots::aoe::PlayerLedDungeon(bot))
-        {
-            aiObjectContext->GetValue<LastMovement&>("last movement")->Get().ResetPlayerDungeonBreath();
-            playerSwimTrail.breathReturn.reset();
-        }
         // The corpse run is over whichever path revived the bot: a "corpse run" left set would make the next death skip the
         // wait-for-master gate via the manual override.
         if (aiObjectContext)
@@ -4421,8 +4416,6 @@ void PlayerbotAI::NoteTeleportAcked()
     playerChasePackTick.reset();
     openingRead = {};
     playerSwimTrail.Clear();
-    if (aiObjectContext && TortoiseBots::aoe::PlayerLedDungeon(bot))
-        aiObjectContext->GetValue<LastMovement&>("last movement")->Get().ResetPlayerDungeonBreath();
     ownerShore = {};
     // A stay a teleport breaks off is not counted: it is neither a walk out nor an ended effect; an exit already
     // ordered counts apart as a teleport.

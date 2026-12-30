@@ -42,7 +42,7 @@ constexpr float INVALID_HEIGHT = -100000.0f;
 WADE_SAMPLES
 struct Event {};
 enum { LINEOFSIGHT_ALL_CHECKS, FOLLOW_MOTION_TYPE, LIQUID_MAP_NO_WATER = kLiquidNoWater, BREATH_TIMER, MOVE_SWIM,
-    SPELL_AURA_WATER_BREATHING };
+    SPELL_AURA_WATER_BREATHING, FORM_AQUATIC_FORM };
 enum { LIQUID_MAP_IN_WATER = kLiquidInWater, LIQUID_MAP_UNDER_WATER = kLiquidUnderWater,
     LIQUID_MAP_WATER_WALK = kLiquidWaterWalk, MOVEMENTFLAG_SWIMMING = 1 };
 struct ObjectGuid
@@ -92,7 +92,6 @@ struct Map
     bool clear = true, dungeon = true, playerLed = true;
     bool unevenBottom = false, shutDoor = false, mixedWalk = false;
     bool hazardOnLine = false;
-    bool breathLiquidKnown = true;
     std::optional<FollowHoldPack> idlePack;
     int id = 1;
     std::optional<float> roofZ;
@@ -147,8 +146,6 @@ struct Unit
     Spline* movespline = &spline;
     Motion motion;
     int32 breathMs = -1;
-    bool breathesWater = false;
-    unsigned breathSearches = 0;
     int guid = 1;
     Motion* GetMotionMaster() { return &motion; }
     Map* GetMap() const { return map; }
@@ -171,7 +168,8 @@ struct Unit
     bool IsInFlight() const { return false; }
     bool IsFlying() const { return false; }
     bool IsFalling() const { return false; }
-    bool HasAuraType(int aura) const { return aura == SPELL_AURA_WATER_BREATHING && breathesWater; }
+    bool HasAuraType(int) const { return false; }
+    int GetShapeshiftForm() const { return 0; }
     Unit* ToPlayer() { return this; }
     uint32 GetLiquidStatus() const
     {
@@ -285,15 +283,6 @@ struct LastMovement
     uint32 directFollowerSplineId = 0;
     uint32 gapDropSpline = 0;
     uint32 breathUnderwaterSinceMs = 0, breathSurfaceSinceMs = 0, breathRetrySinceMs = 0;
-    std::optional<BreathSearchRetry> breathSearchRetry;
-    std::optional<uint32> breathSwimSpline;
-    bool breathNoAirReported = false;
-    void ClearBreathSearch()
-    {
-        breathSearchRetry.reset();
-        breathSwimSpline.reset();
-        breathNoAirReported = false;
-    }
 };
 struct ReclaimBreathWatch
 {
@@ -324,7 +313,6 @@ struct PlayerbotAI
     Player* raiseCompanyHealer = nullptr;
     bool combat = false;
     bool breathHold = false;
-    unsigned noBreathReports = 0;
     bool shoreReady = false;
     bool stay = false;
     bool mealHold = false;
@@ -409,31 +397,8 @@ namespace ai
         bot->spline.finalized = false;
         return true;
     }
+    bool BreathWatchEnabled(Player*, bool);
     bool SurfaceForBreath(PlayerbotAI*, Player*);
-    bool BreathesWater(Player const& bot) { return bot.breathesWater; }
-    std::optional<BreathRefuge> FindBreathRefuge(Player& bot, FollowTrailPoint const& from, bool keepRise)
-    {
-        ++bot.breathSearches;
-        auto const airAt = [&](FollowTrailPoint const& p) -> std::optional<FollowTrailPoint> {
-            return FollowTrailPoint{p.x, p.y, keepRise ? bot.map->terrain.surface + 1.0f :
-                BotSwimPolicy::SwimZ(bot.map->terrain.surface, bot.GetCollisionHeight())};
-        };
-        auto const clear = [&](FollowTrailPoint const& a, FollowTrailPoint const& b) {
-            return bot.map->isInLineOfSight(0, a.x, a.y, a.z, b.x, b.y, b.z, 0, VMAP::ModelIgnoreFlags::Nothing);
-        };
-        if (bot.map->breathLiquidKnown)
-            if (auto const refuge = FindBreathRefuge(from, airAt, clear))
-                return refuge;
-        float const z = BotSwimPolicy::SurfaceTargetZ(bot.map->breathLiquidKnown, bot.map->terrain.surface, from.z);
-        FollowTrailPoint const top{from.x, from.y, z};
-        return clear(from, top) ? std::optional{BreathRefuge{top, {}, false}} : std::nullopt;
-    }
-    bool LaunchBreathSwim(PlayerbotAI& brain, FollowTrailPoint const&, BreathRefuge const& refuge)
-    {
-        FollowTrailPoint const& end = refuge.surface;
-        return RunDoorPoint(&brain, brain.bot, 0, end.x, end.y, end.z, false, "surface for breath");
-    }
-    void ReportNoBreathRefuge(PlayerbotAI& brain) { ++brain.noBreathReports; }
     bool PathCrossesExit(Unit*, std::vector<WorldPosition> const&) { return false; }
     bool FollowShutDoorRoundHasPriority(PlayerbotAI*, Unit*) { return false; }
     bool StandLeashHoldsMember(PlayerbotAI*, Unit*) { return false; }
@@ -2255,148 +2220,25 @@ static void TestBreathBesideTheWaitingPlayer(bool playerSurfaces, bool fought = 
     assert(SurfaceForBreath(&brain, &bot) && !trail.breathReturn);
 }
 
-static void TestDungeonBreathWithoutFollow(std::string_view replay)
+static void TestBreathInOpenWater()
 {
     Map map;
     map.id = 349;
     map.terrain.surface = -190.0f;
     map.terrain.floor = [](float, float) { return -210.0f; };
-    Unit bot{&map, 14, -244, replay == "breath-after-fight-shallower" ? -200.0f : -207.0f};
-    PlayerbotAI brain;
-    brain.movingBot = &bot;
+    assert(!DungeonRunSwimOn(map.id));
     WorldTimer::now = 1000;
-    bot.breathMs = 1000;
-    if (replay == "breath-water-breathing")
-    {
-        bot.breathesWater = true;
-        assert(!SurfaceForBreath(&brain, &bot) && bot.spline.id == 0);
-        return;
-    }
-    if (replay == "breath-combat")
-    {
-        bot.fighting = true;
-        bot.breathMs = 20000;
-        assert(!SurfaceForBreath(&brain, &bot) && bot.spline.id == 0);
-        bot.breathMs = 1000;
-    }
-    if (replay == "breath-no-air" || replay == "breath-retry-time" || replay == "breath-retry-moved")
-    {
-        map.rim = [](float, float z1, float, float z2) { return z1 == z2; };
-        assert(!SurfaceForBreath(&brain, &bot) && brain.noBreathReports == 1);
-        if (replay != "breath-no-air")
-            map.rim = {};
-        WorldTimer::now += replay == "breath-retry-moved" ? 1 : 1999;
-        if (replay == "breath-retry-moved")
-            bot.x += 3.0f;
-        assert(!SurfaceForBreath(&brain, &bot) && bot.breathSearches == 1);
-        if (replay == "breath-retry-moved")
-            bot.x += 0.1f;
-        else
-            ++WorldTimer::now;
-        assert(SurfaceForBreath(&brain, &bot) == (replay != "breath-no-air"));
-        assert(brain.noBreathReports == 1 && bot.breathSearches == 2);
-        return;
-    }
-    if (replay == "breath-unknown-rise")
-    {
-        map.breathLiquidKnown = false;
-        assert(SurfaceForBreath(&brain, &bot) && bot.spline.end.z == bot.z + BotSwimPolicy::kSurfaceUnknownRise);
-        assert(bot.breathSearches == 1);
-        SurfaceForBreath(&brain, &bot);
-        assert(bot.breathSearches == 1);
-        return;
-    }
-    assert(SurfaceForBreath(&brain, &bot) && brain.noBreathReports == 0);
-    assert(bot.spline.end.x == 14);
-    uint32 const spline = bot.spline.id;
-    assert(SurfaceForBreath(&brain, &bot) && bot.spline.id == spline);
-    bot.x = bot.spline.end.x;
-    bot.z = bot.spline.end.z;
-    bot.spline.finalized = true;
-    assert(!bot.IsUnderWater() && SurfaceForBreath(&brain, &bot));
-    if (replay == "breath-interrupted-refill" || replay == "breath-blocked-refill" || replay == "breath-refill-before-retry")
-    {
-        bot.breathMs = 35000;
-        bot.z -= 5.0f;
-        ++WorldTimer::now;
-        if (replay != "breath-interrupted-refill")
+    for (float depth : {-207.0f, -200.0f})
+        for (bool fighting : {false, true})
         {
-            map.rim = [](float, float z1, float, float z2) { return z1 == z2; };
-            assert(!SurfaceForBreath(&brain, &bot) && !SurfacingForBreath(&brain));
-            map.rim = {};
-            if (replay == "breath-refill-before-retry")
-            {
-                bot.z = bot.spline.end.z;
-                bot.spline.finalized = false;
-                ++WorldTimer::now;
-                assert(!bot.IsUnderWater() && SurfaceForBreath(&brain, &bot) && bot.spline.finalized);
-                assert(brain.lastMove.breathSurfaceSinceMs == 1000 && !brain.lastMove.breathSearchRetry);
-                bot.breathMs = -1;
-                assert(!SurfaceForBreath(&brain, &bot) && !SurfacingForBreath(&brain));
-                return;
-            }
-            WorldTimer::now += 2000;
+            Unit bot{&map, 14, -244, depth};
+            PlayerbotAI brain;
+            brain.movingBot = &bot;
+            bot.fighting = fighting;
+            bot.breathMs = 1000;
+            assert(SurfaceForBreath(&brain, &bot));
+            assert(bot.spline.end.x == bot.x && bot.spline.end.y == bot.y && bot.spline.end.z == -189.0f);
         }
-        assert(bot.IsUnderWater() && SurfaceForBreath(&brain, &bot));
-        assert(bot.spline.id != spline && bot.spline.end.z > bot.z);
-        return;
-    }
-    bot.breathMs = -1;
-    assert(!SurfaceForBreath(&brain, &bot) && bot.spline.id == spline);
-}
-
-static void TestBreathReturnUnderCeiling(std::string_view replay)
-{
-    Map map;
-    map.id = 349;
-    map.terrain.surface = -190.0f;
-    map.terrain.floor = [](float, float) { return -210.0f; };
-    Unit bot{&map, 14, -244, -207}, player{&map, 13, -244, -207};
-    bool riseBlocked = false, acrossBlocked = false;
-    map.rim = [&](float x1, float z1, float x2, float z2) {
-        return (z1 == z2 && (!acrossBlocked || (x1 >= 20.0f) == (x2 >= 20.0f))) ||
-            (!riseBlocked && x1 >= 20.0f && x1 == x2);
-    };
-    PlayerbotAI brain;
-    brain.target = &player;
-    brain.movingBot = &bot;
-    brain.swimTrail.Record({player.x, player.y, player.z}, 1000);
-    FollowAction follow(&brain, &bot, &player);
-    follow.observeStall = false;
-    Event event;
-    auto const arrive = [&] {
-        bot.x = bot.spline.end.x;
-        bot.y = bot.spline.end.y;
-        bot.z = bot.spline.end.z;
-        bot.spline.finalized = true;
-        WorldTimer::now += 2000;
-    };
-    WorldTimer::now = 1000;
-    bot.breathMs = 1000;
-    assert(SurfaceForBreath(&brain, &bot) && bot.spline.end.x == 20);
-    arrive();
-    assert(!bot.IsUnderWater() && SurfaceForBreath(&brain, &bot));
-    assert(!follow.Execute(event));
-    bot.breathMs = -1;
-    assert(!SurfaceForBreath(&brain, &bot));
-    if (replay == "breath-ceiling-return-blocked-rise")
-    {
-        riseBlocked = true;
-        assert(!follow.FollowPlayerSwim(&player, brain.swimTrail, false, true));
-        return;
-    }
-    assert(follow.Execute(event) && follow.swimEnd.distance(WorldPosition(349, 20, -244, -207)) < 0.01f);
-    arrive();
-    if (replay == "breath-ceiling-return-blocked-crossing")
-    {
-        acrossBlocked = true;
-        assert(!follow.FollowPlayerSwim(&player, brain.swimTrail, false, true));
-        return;
-    }
-    assert(follow.Execute(event) && follow.swimEnd.distance(WorldPosition(349, 14, -244, -207)) < 0.01f);
-    arrive();
-    follow.Execute(event);
-    assert(bot.GetExactDist(&player) <= 3 && !brain.swimTrail.breathReturn);
 }
 
 static void TestSwimRetryInWater()
@@ -3149,10 +2991,6 @@ int main(int argc, char** argv)
             TestW1Swimmer(replay == "w1-rock", replay == "w1-half-height");
         else if (replay == "w1-ledge")
             TestW1WetLedge();
-        else if (replay.substr(0, 14) == "breath-ceiling")
-            TestBreathReturnUnderCeiling(replay);
-        else if (replay.substr(0, 7) == "breath-")
-            TestDungeonBreathWithoutFollow(replay);
         else if (replay.substr(0, 4) == "w4d-")
         {
             TestW4dBreathReturn(replay);
@@ -3161,6 +2999,8 @@ int main(int argc, char** argv)
             TestBreathBesideTheWaitingPlayer(false, true);
             TestBreathBesideTheWaitingPlayer(true, false, true);
         }
+        else if (replay == "open-water-breath")
+            TestBreathInOpenWater();
         else if (replay == "water-retry")
             TestSwimRetryInWater();
         else if (replay == "retry-direct")
@@ -3802,7 +3642,12 @@ class WaterFollowReplay(unittest.TestCase):
         breath = body(MOVE, "bool ai::SurfaceForBreath(").replace(
             'ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get()', "ai->lastMove"
         )
-        stubs = stubs.replace("SWIM_BREATH", "bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)\n" + breath)
+        liquid_host = (ROOT / "forever/src/host/run/TbRunLiquid.cpp").read_text()
+        gate = (
+            "bool ai::BreathWatchEnabled(Player* bot, bool surfacing)\n"
+            + body(liquid_host, "bool ai::BreathWatchEnabled(")
+        )
+        stubs = stubs.replace("SWIM_BREATH", gate + "\nbool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)\n" + breath)
         liquid_policy = (ROOT / "forever/src/host/run/TbRunLiquid.h").read_text()
         start = liquid_policy.index("template <class Refused>\ninline bool SegmentRefused(")
         end = liquid_policy.index("// ---- a MOVE", start)
@@ -3870,11 +3715,7 @@ class WaterFollowReplay(unittest.TestCase):
                            "w3-measured-stand", "w3-measured-past", "w3-measured-between", "w3-measured-water-walk",
                            "w3-measured-closed", "w3-measured-lava",
                            "w4d-recorded", "w4d-second-breath", "w4d-far", "w4d-closed", "w4d-cut",
-                           "breath-after-fight", "breath-after-fight-shallower", "breath-ceiling", "breath-no-air",
-                           "breath-ceiling-return-blocked-rise", "breath-ceiling-return-blocked-crossing",
-                           "breath-retry-time", "breath-retry-moved", "breath-unknown-rise", "breath-interrupted-refill",
-                           "breath-blocked-refill", "breath-refill-before-retry",
-                           "breath-water-breathing", "breath-combat",
+                           "open-water-breath",
                            "w3-ag15-back", "w3-ag15-entry", "w3-ag15-gap", "w3-ag15-leader", "mixed-retry-next",
                            "pending-swim-bound", "pool-bank-entry", "pool-bank-stand"):
                 with self.subTest(replay=replay):

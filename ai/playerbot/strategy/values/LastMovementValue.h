@@ -11,7 +11,6 @@
 #include "playerbot/MagmaHazardPolicy.h"
 #include "playerbot/RouteReplayPolicy.h"
 #include "playerbot/FormationStationPolicy.h"
-#include "playerbot/PlayerSwimFollowPolicy.h"
 #include "playerbot/DungeonFollowStallPolicy.h"
 #include "playerbot/MovementReasonLogPolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
@@ -223,9 +222,6 @@ namespace ai
             breathUnderwaterSinceMs = other.breathUnderwaterSinceMs;
             breathSurfaceSinceMs = other.breathSurfaceSinceMs;
             breathRetrySinceMs = other.breathRetrySinceMs;
-            breathSearchRetry = other.breathSearchRetry;
-            breathSwimSpline = other.breathSwimSpline;
-            breathNoAirReported = other.breathNoAirReported;
             breathDueCount = other.breathDueCount;
             breathDueLogMs = other.breathDueLogMs;
             breathSeenLogMs = other.breathSeenLogMs;
@@ -564,22 +560,6 @@ namespace ai
         uint32 breathUnderwaterSinceMs = 0;
         uint32 breathSurfaceSinceMs = 0;
         uint32 breathRetrySinceMs = 0;
-        std::optional<BreathSearchRetry> breathSearchRetry;
-        std::optional<uint32> breathSwimSpline;
-        bool breathNoAirReported = false;
-
-        void ClearBreathSearch()
-        {
-            breathSearchRetry.reset();
-            breathSwimSpline.reset();
-            breathNoAirReported = false;
-        }
-
-        void ResetPlayerDungeonBreath()
-        {
-            breathUnderwaterSinceMs = breathSurfaceSinceMs = breathRetrySinceMs = 0;
-            ClearBreathSearch();
-        }
         // The debug count of the breath watch: how many ticks the trigger found a surfacing due (0 = never), and the ms of the
         // last bot-event row that said so (one row per bot per 30 s). clear() leaves both alone, as it leaves the clock.
         uint32 breathDueCount = 0;

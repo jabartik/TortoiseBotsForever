@@ -858,17 +858,15 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     FollowTrailPoint const here{start.x, start.y, start.z};
     float const arrival = std::max(sPlayerbotAIConfig.targetPosRecalcDistance, 0.01f);
     uint32 const now = WorldTimer::getMSTime();
-    // The return under a ceiling needs its turn even when the player comes into sight before the bot has cleared the corner.
-    if (trail.breathReturn && (!trail.swimWaypoint || !trail.swimOnTrail) &&
-        ((!trail.breathReturn->turn && clear(goal)) ||
-            (start.distance(goal) <= ai->GetRange("follow") + bot->GetCombatReach() + followTarget->GetCombatReach() &&
+    // Before he has joined the recorded way he keeps the way back down until he is beside the player or can swim straight to him.
+    if (trail.breathReturn && (!trail.swimWaypoint || !trail.swimOnTrail) && (clear(goal) ||
+        (start.distance(goal) <= ai->GetRange("follow") + bot->GetCombatReach() + followTarget->GetCombatReach() &&
             bot->IsWithinLOSInMap(followTarget, LINEOFSIGHT_ALL_CHECKS))))
         trail.breathReturn.reset();
     if (trail.breathReturn)
     {
         recorded = true;
-        trail.breathReturn->AdvanceTurn(here, arrival);
-        WorldPosition const back = position(trail.breathReturn->NextPoint());
+        WorldPosition const back = position(*trail.breathReturn);
         float const gap = start.distance(back);
         if (gap > arrival && gap <= kPlayerSwimBreathReturnYd && trail.breathReturn->dives < 3 &&
             !trail.breathReturn->progress.Stalled(now, gap) && clear(back) && swim(back))

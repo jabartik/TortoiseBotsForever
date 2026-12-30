@@ -3,7 +3,6 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/BossPlanTarget.h"
-#include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/BossStandMgr.h"
 #include "playerbot/BossStandReaderPolicy.h"
 #include "playerbot/BossTacticsFiveManPolicy.h"
@@ -35,8 +34,6 @@
 #include "playerbot/policy/raid/BurnManaPolicy.h"
 #include "playerbot/policy/raid/TankSwapPolicy.h"
 #include "host/TbGameObjectUse.h"
-#include "host/TbAoeKeepLanding.h"
-#include "host/TbHostBreath.h"
 #include "host/TbGuidKey.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunPlan.h"   // StandLeashOfMember: a stand pull's leash takes the boss seat (#1265)
@@ -3162,23 +3159,17 @@ bool BreathWatchTrigger::IsActive()
     // feeding it even on a tick where the timer has not started yet.
     if (lastMove.breathSurfaceSinceMs)
         return true;
-    bool const playerLed = bot && (bot->IsUnderWater() || lastMove.breathSearchRetry) &&
-        TortoiseBots::aoe::PlayerLedDungeon(bot);
-    if (!bot || (!playerLed && !ai::DungeonRunSwimOn(bot->GetMapId())) || !bot->IsAlive() || bot->GetTransport() ||
-        bot->IsInFlight() || bot->IsFlying())
+    if (!bot || !bot->IsAlive() || bot->GetTransport() || bot->IsInFlight() || bot->IsFlying() ||
+        !ai::BreathWatchEnabled(bot, false))
     {
         lastMove.breathUnderwaterSinceMs = 0;
         lastMove.breathRetrySinceMs = 0;
-        lastMove.ClearBreathSearch();
         return false;
     }
     if (!bot->IsUnderWater())
     {
-        if (playerLed && lastMove.breathSearchRetry && bot->GetLiquidStatus() != LIQUID_MAP_NO_WATER)
-            return true;
         lastMove.breathUnderwaterSinceMs = 0;
         lastMove.breathRetrySinceMs = 0;
-        lastMove.ClearBreathSearch();
         return false;
     }
     float level = 0.0f, groundZ = 0.0f;
@@ -3211,29 +3202,14 @@ bool BreathWatchTrigger::IsActive()
     {
         lastMove.breathUnderwaterSinceMs = 0;
         lastMove.breathRetrySinceMs = 0;
-        lastMove.breathSearchRetry.reset();
         return false;
-    }
-    if (playerLed)
-    {
-        if (ai::BreathesWater(*bot))
-        {
-            lastMove.breathSearchRetry.reset();
-            return false;
-        }
-        if (!lastMove.breathSearchRetry && !ai::BotSwimPolicy::PlayerDungeonBreathLow(breathLeft, false))
-            return false;
-        if (lastMove.breathSearchRetry && !lastMove.breathSearchRetry->Ready(
-                {bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}, nowMs))
-            return false;
     }
     // The action reads the same clock (a disabled breath timer has no other countdown); starting it here means the first surfacing
     // is due after kBreathUnknownMs under water, not one more wait after the trigger first fired.
     if (!lastMove.breathUnderwaterSinceMs)
         lastMove.breathUnderwaterSinceMs = nowMs ? nowMs : 1;
-    bool const due = (playerLed && lastMove.breathSearchRetry) ||
-        ai::BotSwimPolicy::BreathWatchDue(true, breathLeft, nowMs, lastMove.breathUnderwaterSinceMs,
-            lastMove.breathSurfaceSinceMs, lastMove.breathRetrySinceMs);
+    bool const due = ai::BotSwimPolicy::BreathWatchDue(true, breathLeft, nowMs, lastMove.breathUnderwaterSinceMs,
+        lastMove.breathSurfaceSinceMs, lastMove.breathRetrySinceMs);
     if (due)
     {
         // The live round's one question -- was the watch ever needed? -- had no answer while the action's own line was detail-only

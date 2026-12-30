@@ -102,43 +102,6 @@ int main()
         BotSwimPolicy::BreathWatch::End);
     CHECK(dive.SwimLeg(ledge, 1.0f, pastRock));
 
-    CHECK(BotSwimPolicy::PlayerDungeonBreathLow(1000, false));
-    CHECK(!BotSwimPolicy::PlayerDungeonBreathLow(0, true));
-    CHECK(!BotSwimPolicy::PlayerDungeonBreathLow(-1, false));
-    CHECK(!BotSwimPolicy::PlayerDungeonBreathLow(20000, false));
-
-    FollowTrailPoint const poolFloor{14, -244, -207};
-    BreathSearchRetry const retrySearch{poolFloor, 1000, 1000};
-    CHECK(!retrySearch.Ready(poolFloor, 2999));
-    CHECK(retrySearch.Ready(poolFloor, 3000));
-    CHECK(!retrySearch.Ready({17, -244, -207}, 1001));
-    CHECK(retrySearch.Ready({14, -244, -203.9f}, 1001));
-
-    auto const airAt = [](FollowTrailPoint const& point) -> std::optional<FollowTrailPoint> {
-        return FollowTrailPoint{point.x, point.y, -194};
-    };
-    auto const openWater = [](FollowTrailPoint const&, FollowTrailPoint const&) { return true; };
-    auto const straightUp = FindBreathRefuge(poolFloor, airAt, openWater);
-    CHECK(straightUp && straightUp->surface.x == poolFloor.x && straightUp->surface.y == poolFloor.y && !straightUp->turn);
-    auto const underCeiling = [&](FollowTrailPoint const& from, FollowTrailPoint const& to) {
-        return from.z == to.z || (from.x >= 20 && from.x == to.x && from.y == to.y);
-    };
-    auto const aroundCeiling = FindBreathRefuge(poolFloor, airAt, underCeiling);
-    CHECK(aroundCeiling && aroundCeiling->turn && aroundCeiling->turn->z == poolFloor.z);
-    CHECK(aroundCeiling->surface.x == 20 && aroundCeiling->surface.y == poolFloor.y);
-    CHECK(!FindBreathRefuge(poolFloor, airAt, [](FollowTrailPoint const& a, FollowTrailPoint const& b) {
-        return a.z == b.z;
-    }));
-    auto const twoOpenings = [&](FollowTrailPoint const& from, FollowTrailPoint const& to) {
-        return underCeiling(from, to) || (from.x <= 5 && from.x == to.x && from.y == to.y);
-    };
-    auto const nearest = FindBreathRefuge(poolFloor, airAt, twoOpenings);
-    CHECK(nearest && nearest->surface.x == 20 && nearest->surface.y == poolFloor.y);
-    auto const diagonal = FindBreathRefuge(poolFloor, airAt, [&](FollowTrailPoint const&, FollowTrailPoint const& to) {
-        return to.x == 23 && to.y == poolFloor.y && to.z > -203.5f;
-    });
-    CHECK(diagonal && diagonal->surface.x == 23 && !diagonal->turn);
-
     dive.Record({-300.0f, 318.4f, -66.2f});
     CHECK(dive.end == 1 && !dive.SwimLeg(ledge, 1.0f, clear));
 }

@@ -314,7 +314,7 @@ class BreathWatchWiringTest(unittest.TestCase):
         surface = body(MOVES, "bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)", "\n}\n")
         # The core's under-water state starts the rule, not the deep-water probe (which only gives the surface level to swim to).
         self.assertIn("bool const submerged = bot->IsUnderWater();", surface)
-        self.assertIn("if (!reclaim && !haveLevel && !submerged && !surfaceSinceMs && !resumeRefill)", surface)
+        self.assertIn("if (!reclaim && !haveLevel && !submerged && !surfaceSinceMs)", surface)
         for clock in ("underwater", "surface", "retry"):
             field = clock + "SinceMs"
             self.assertIn(f"reclaim ? reclaim->{field} : lastMove.breath{field[0].upper() + field[1:]}", surface)
@@ -324,7 +324,7 @@ class BreathWatchWiringTest(unittest.TestCase):
         self.assertIn("BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ())", surface)
         self.assertIn("BotLiquidRead(bot, lvl, floorZ, hazard)", surface)
         self.assertIn('"TortoiseBots: surface for breath: %s breath %d s"', surface)
-        self.assertIn("(!reclaim && !playerLed && !ai::DungeonRunSwimOn(bot->GetMapId()))", surface)
+        self.assertIn("(!reclaim && !BreathWatchEnabled(bot, surfaceSinceMs != 0))", surface)
         self.assertIn("surfaceSinceMs = 0;", surface)
         # A water-breathing bot cannot drown: a disabled timer from the aura is not the unknown countdown.
         self.assertIn("breathLeft < 0 && bot->HasAuraType(SPELL_AURA_WATER_BREATHING)", surface)
