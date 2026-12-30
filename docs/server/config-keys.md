@@ -747,7 +747,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.WarriorTankKeptRage` | `0` | bool | yes | `ai/playerbot/strategy/values/InterruptTargetValue.cpp`, `ai/playerbot/strategy/warrior/WarriorGapCloser.cpp` |
 | `AiPlayerbot.HunterViperOnLowMana` | `1` | bool | yes | `ai/playerbot/strategy/hunter/HunterStrategy.cpp`, `ai/playerbot/strategy/hunter/HunterTriggers.cpp` |
 | `AiPlayerbot.HunterCarveInReachOnly` | `0` | bool | yes | `ai/playerbot/strategy/hunter/HunterTriggers.h` |
-| `AiPlayerbot.HunterSummonHawk` | `0` | bool | yes | `ai/playerbot/PlayerbotAISpells.cpp`, `ai/playerbot/strategy/actions/CastCustomSpellAction.cpp` |
+| `AiPlayerbot.HunterSummonHawk` | `1` | bool | yes | `ai/playerbot/PlayerbotAISpells.cpp`, `ai/playerbot/strategy/actions/CastCustomSpellAction.cpp` |
 | `AiPlayerbot.PaladinJudgementUpkeep` | `1` | bool | yes | `ai/playerbot/strategy/paladin/PaladinStrategy.cpp`, `ai/playerbot/strategy/paladin/PaladinTriggers.cpp` |
 | `AiPlayerbot.ProtPaladinDungeonWisdom` | `1` | bool | yes | `ai/playerbot/strategy/paladin/PaladinTriggers.cpp` |
 | `AiPlayerbot.HolyPaladinMeleeWeave` | `1` | bool | yes | `ai/playerbot/strategy/paladin/HolyPaladinStrategy.cpp`, `ai/playerbot/strategy/paladin/PaladinTriggers.cpp`, `ai/playerbot/strategy/triggers/RangeTriggers.h` |

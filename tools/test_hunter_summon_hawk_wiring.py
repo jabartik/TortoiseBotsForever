@@ -1,13 +1,10 @@
-"""Summon Hawk is held back (AiPlayerbot.HunterSummonHawk, default 0).
+"""Summon Hawk is enabled by default on ForeverCore 0.1.45 and newer.
 
-The server core's hawk script asks a combat enemy that may already have left the world whether it can be attacked,
-which stops the server. Until the core checks that, no bot casts the hawk: every cast gate of PlayerbotAI (the
-trigger, the action and every other automatic path go through them), the player's `cast` order and `.tb cast`.
+With AiPlayerbot.HunterSummonHawk set to 0, the rotation, player cast orders and GM casts still hold it back.
 
 Run: python3 -m unittest tools/test_hunter_summon_hawk_wiring.py
 """
 import pathlib
-import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -60,16 +57,17 @@ class SummonHawkHeldWiring(unittest.TestCase):
         self.assertIn("return ai::HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk);",
                       head(SPELLS, "bool ai::HunterHawkHeldByConfig(", 200))
 
-    def test_shipped_default_is_off_with_the_reason(self):
-        self.assertIn('config.GetBoolDefault("AiPlayerbot.HunterSummonHawk", false)',
+    def test_shipped_default_is_on_with_version_guidance(self):
+        self.assertIn('config.GetBoolDefault("AiPlayerbot.HunterSummonHawk", true)',
                       read("ai/playerbot/PlayerbotAIConfig.cpp"))
         conf = read("forever/conf/aiplayerbot.conf.dist")
-        self.assertIn("\nAiPlayerbot.HunterSummonHawk = 0\n", conf)
-        reason = "off until the core checks that the hawk's target is still in the world; it can stop the server"
-        self.assertIn(reason, conf)
+        self.assertIn("\nAiPlayerbot.HunterSummonHawk = 1\n", conf)
+        self.assertIn("ForeverCore 0.1.45 or newer", conf)
+        self.assertIn("because the server can stop", conf)
         docs = read("docs/server/settings/class-behaviour.md")
-        self.assertIn("### `AiPlayerbot.HunterSummonHawk`", docs)
-        self.assertTrue(re.search(r"can stop the server", docs))
+        hawk = head(docs, "### `AiPlayerbot.HunterSummonHawk`", 500)
+        self.assertIn("ForeverCore 0.1.45 or newer", hawk)
+        self.assertIn("**Default:** `1`", hawk)
 
 
 if __name__ == "__main__":
