@@ -147,6 +147,18 @@ namespace ai
         return drop >= kGroundDepartureYd && drop <= 30.0f ? std::nullopt : floor;
     }
 
+    // A smoothed stair path can run inside its step. The solid step just above the point carries the walk when the mesh knows it.
+    inline constexpr float kGroundTreadAboveYd = 1.0f;
+
+    template <typename Point, typename Height, typename Mesh>
+    std::optional<float> GroundTreadAbove(Point const& point, Height const& height, Mesh const& mesh)
+    {
+        float const tread = height(point, point.z + kGroundTreadAboveYd);
+        if (!(tread >= point.z && tread <= point.z + kGroundTreadAboveYd))
+            return std::nullopt;
+        return mesh(Point{point.x, point.y, tread}) ? std::optional<float>(tread) : std::nullopt;
+    }
+
     inline bool GroundDropPathReaches(uint32_t type, float endGap)
     {
         return (type & (kLandPathNormal | kLandPathIncomplete)) &&

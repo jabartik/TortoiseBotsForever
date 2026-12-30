@@ -429,6 +429,35 @@ static void TestCompleteGroundPathDeparture()
     CHECK(refuses({flat.x, flat.y, start.z - 6.0f}, missing, true, ledge));
 }
 
+static void TestCompletePathInsideStairTread()
+{
+    // Scholomance entrance on ForeverCore 0.1.45: height of the step and of the next floor below it, per path point.
+    struct Row { GroundPoint point; float tread, below; };
+    Row const rows[] = {
+        {{196.8f, 122.6f, 134.8f}, 134.91f, 121.36f}, {{197.0f, 121.9f, 134.6f}, 134.91f, 121.36f},
+        {{197.0f, 121.4f, 134.4f}, 134.91f, 121.31f}, {{197.1f, 120.5f, 134.2f}, 134.54f, 121.04f},
+        {{197.2f, 119.5f, 134.0f}, 133.99f, 120.74f}, {{197.5f, 116.4f, 132.3f}, 132.30f, 119.81f},
+    };
+    auto const none = [](GroundPoint const&) -> std::optional<float> { return std::nullopt; };
+    for (auto const& row : rows)
+    {
+        // The core answers with the highest surface at or below the height it is asked from.
+        auto const height = [&](GroundPoint const&, float z) { return z >= row.tread ? row.tread : row.below; };
+        auto const mesh = [](GroundPoint const& p) -> std::optional<float> { return p.z; };
+        auto const tread = GroundTreadAbove(row.point, height, mesh);
+        if (row.point.z <= row.tread)
+            CHECK(tread && *tread == row.tread);
+        CHECK(!GroundTreadAbove(row.point, height, none));
+        // A hole: nothing solid within a yard above the point.
+        CHECK(!GroundTreadAbove(row.point, [&](GroundPoint const&, float) { return row.below; }, mesh));
+        // A ledge higher than a step is not the ground of this walk.
+        CHECK(!GroundTreadAbove(row.point, [&](GroundPoint const& p, float z)
+            { return z >= p.z + 1.2f ? p.z + 1.2f : row.below; }, mesh));
+    }
+    CHECK(!GroundTreadAbove(rows[0].point, [](GroundPoint const&, float) { return std::numeric_limits<float>::quiet_NaN(); },
+        [](GroundPoint const& p) -> std::optional<float> { return p.z; }));
+}
+
 static void TestGroundMeshSupport()
 {
     GroundPoint const legs[][2] = {
@@ -716,6 +745,7 @@ int main()
 {
     TestRazorfenKraulFollowDetour();
     TestCompleteGroundPathDeparture();
+    TestCompletePathInsideStairTread();
     TestGroundMeshSupport();
     TestRazorfenKraulDrop();
     TestStratholmeRefusedFollow();

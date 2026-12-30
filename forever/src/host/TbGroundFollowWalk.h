@@ -244,7 +244,10 @@ inline std::optional<float> CompleteGroundPathFloor(TrailStep const& point, Grou
         auto const above = mesh(p, 2.5f, 0.01f);
         return above && *above >= p.z ? above : std::nullopt;
     };
-    return GroundPathFloor(point, height, meshFloor, true);
+    if (auto const floor = GroundPathFloor(point, height, meshFloor, true))
+        return floor;
+    return GroundTreadAbove(point, [&](TrailStep const& p, float z) { return mesh.Height(p.x, p.y, z, kGroundTreadAboveYd); },
+        [&](TrailStep const& p) { return mesh(p, 1.5f); });
 }
 
 template <typename At>
