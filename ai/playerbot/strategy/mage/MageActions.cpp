@@ -4,6 +4,8 @@
 #include "playerbot/playerbot.h"
 #include "Object.h"
 #include "MageActions.h"
+#include "host/TbAoeKeepLanding.h"
+#include "host/TbLiveKeys.h"
 #include "host/run/TbRunPlan.h"
 #include "playerbot/BotActionLog.h"
 #include "playerbot/GroupMembers.h"
@@ -175,13 +177,12 @@ bool CastBlinkBackAction::isUseful()
     // The landing rule has judged the heading (maybe a turned one): the straight-way question below is not asked on top.
     if (ai::BlinkLandingRuleOn(ai, bot))
         return true;
-    if (!ai::ClearOfIdleStepsOn(bot))
+    bool const playerLed = TortoiseBots::aoe::PlayerLedDungeon(bot);
+    if (playerLed ? !tbhost::livekeys::Get().playerKeepClearOfIdle : !ai::ClearOfIdleStepsOn(bot))
         return true;
 
-    // TortoiseBots.Run.HoldClearOfIdle: a kite Blink does not wake a sleeping pack on its straight way or landing.
     // Asked here, before Execute stops the walk or turns the mage, so a refused Blink leaves a running flee walk
-    // alone. The full 20 yd landing point is the BlinkIdleGuard one; walls ignored, the whole straight line is
-    // checked (the safe side). A refusal is remembered for 2 s.
+    // alone. A refusal is remembered for 2 s.
     uint32 const nowMs = WorldTimer::getMSTime();
     if (ai::FleeClearBackedOff(blinkIdleRefusedMs, nowMs))
         return false;
@@ -194,10 +195,21 @@ bool CastBlinkBackAction::isUseful()
         return true;
     float const heading = bot->GetAbsoluteAngle(threat) + M_PI_F;
     float x = 0.0f, y = 0.0f, z = 0.0f;
-    ai::BlinkIdleLandingPoint(bot->GetPositionX(), bot->GetPositionY(), heading, 20.0f,
-        bot->GetPositionZ(), x, y, z);
-    WorldPosition const landing(bot->GetMapId(), x, y, bot->GetPositionZ());
-    float const groundZ = landing.isValid() ? landing.GetHeight() : INVALID_HEIGHT;
+    float const groundZ = [&]() -> float {
+        if (playerLed)
+        {
+            Position land = bot->GetPosition();
+            if (!ReadBlinkDestination(bot, GetSpellID(), heading, land))
+                return INVALID_HEIGHT;
+            x = land.GetPositionX();
+            y = land.GetPositionY();
+            return land.GetPositionZ();
+        }
+        ai::BlinkIdleLandingPoint(bot->GetPositionX(), bot->GetPositionY(), heading, 20.0f,
+            bot->GetPositionZ(), x, y, z);
+        WorldPosition const landing(bot->GetMapId(), x, y, bot->GetPositionZ());
+        return landing.isValid() ? landing.GetHeight() : INVALID_HEIGHT;
+    }();
     if (groundZ <= INVALID_HEIGHT ||
         ai::BlinkBackLineWakes(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), x, y, groundZ,
             idlePacks.data(), idlePacks.size()))

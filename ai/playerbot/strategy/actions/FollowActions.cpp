@@ -227,7 +227,7 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         (lastMove.formationStand.placed || lastMove.gapFloorBlocked ||
             (lastMove.formationStation.formation == formation->GetSerial() &&
                 lastMove.formationStation.slotRead != FormationSlotRead::Clear)) &&
-        !ai::GroundFollowTrailDue(ai, bot, followTarget) && ai::HoldRefusedDungeonFormation(ai, bot, followTarget))
+        ai::HoldRefusedDungeonFormation(ai, bot, followTarget))
         return false;
     bool const checkedStation = ai::RunFormationStationApplies(bot, followTarget);
     // #1265: the NoSpot stop, read once for the stand-up and the follow step below.
@@ -315,7 +315,7 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
 
     if (retryHeld && ai::GroundFollowCatchUpNeeded(ai, bot, followTarget, true))
     {
-        if (RescueStalledDungeonFollow(followTarget, moved, true) && moved)
+        if ((RescueStalledDungeonFollow(followTarget, moved, true) && moved) || TryFollowRescueDrop(followTarget))
             return true;
         ai::NoteFollowPlace(bot, followTarget, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
             "follow-retry-refused");
@@ -2189,9 +2189,7 @@ bool FormationStationAction::Execute(Event& event)
         checkedLanding = end;
         ai::LeaderFloorPoint const point{end.x, end.y, end.z};
         floorReaches = memory.floorChecks.Reaches(atFeet ? point : memory.floorSlot, point, now, [&] {
-            return (atFeet || bot->IsInCombat() || floorLeader->IsInCombat() || ai::FormationWalkGuardOn(ai, bot) ||
-                ai::FormationStationTrackReaches(ai, bot, floorLeader, memory.floorChecks, memory.floorSlot, point)) &&
-                ai::DungeonFollowFloorReaches(ai, bot, end, floorLeader, true);
+            return ai::DungeonFollowFloorReaches(ai, bot, end, floorLeader, true);
         }, atFeet);
         return floorReaches.value_or(false);
     };

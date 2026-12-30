@@ -1,5 +1,4 @@
 #pragma once
-#include <array>
 #include <optional>
 
 #include "playerbot/PlayerbotAI.h"
@@ -174,7 +173,6 @@ namespace ai
             directFollowerSplineId = other.directFollowerSplineId;
             groundMeshSpline = other.groundMeshSpline;
             groundCheckedSpline = other.groundCheckedSpline;
-            followRiseProbeMs = other.followRiseProbeMs;
             followGroundTrailSpline = other.followGroundTrailSpline;
             followMapLinkSpline = other.followMapLinkSpline;
             followMapLinks = other.followMapLinks;
@@ -480,7 +478,6 @@ namespace ai
         std::optional<uint32> gapTrailSpline;
         std::optional<uint32> followGroundTrailSpline;
         std::optional<uint32> followStartProbeMs;
-        std::optional<uint32> followRiseProbeMs;
         LedgeStepDownClock followIslandStep;
         ObjectGuid gapBlocked;
         ObjectGuid gapBlockedFollow;
