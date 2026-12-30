@@ -473,7 +473,7 @@ namespace ai
             bool joining = false);
         std::optional<bool> TrySwimLeg(WorldPosition const& end, char const* site, bool allowAboveSurface = false,
             bool playerSwim = false, bool fromShore = false, bool recorded = false, bool joining = false);
-        bool TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint = 0);
+        bool TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint = 0, bool rescueWalk = false);
         std::optional<bool> PlayerSwimShortcut(Unit* target, WorldPosition const& start,
             std::vector<WorldPosition> const& path, char const* site, float stopYd = 0.0f);
         // Guarded walks check the path at launch, bypass spline reuse and break a cast only once launched.

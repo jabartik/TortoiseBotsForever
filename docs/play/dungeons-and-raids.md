@@ -115,7 +115,9 @@ With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), 
 - A bot in combat without a target tries a clear swim toward its fighting leader before asking for a ground route.
 - A bot standing in shallow water can use a checked entry into deeper water or take a step up or down to rejoin the group.
 - While you swim, swimming followers skip formation moves and wait in the water if the next leg is blocked.
-- A dry follower looks near the closest part of your recorded swim for an entry within six yards across and eight yards down.
+- A follower on the bank can join at a newer nearby point on your route with a safe walk, wade or short swim.
+- A rescue walk must end in sight of you or a point still ahead on your route.
+  If it cannot, the follower tries walking to the nearest reachable recorded point.
 - A follower under water whose dry party member is up to 60 yards away straight, while the path is more than twice as long, swims up to the surface and straight to the nearest walkable edge at most two yards above the water when the line is clear and the edge leads on foot to the party member's side; it looks toward the party first, tries a few edges at most, and tries again after 3 seconds once the bot or the party member moved more than 5 yards; then it follows as usual. A formation station, loot or a new follow order waits while a climb-out runs, for at most 10 seconds.
 - Out of combat, a swimming party bot on follow, stay or guard can use your clear exit within 60 yards, even if it started walking around the pool. Other movement waits during the climb and resumes if the route is blocked or you move away before the climb starts. A follow order given during the climb takes effect when it ends.
 - For five seconds after you enter deep water, dry followers within 20 yards head only to your last dry edge.

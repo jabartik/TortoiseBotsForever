@@ -1564,13 +1564,37 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved, b
     bool const doorHeld = doorRead == FormationSlotRead::Waiting || doorRead == FormationSlotRead::NoSpot;
     if (doorHeld || refused(destination))
         return !doorHeld;
+    bool const swimWalk = TortoiseBots::aoe::PlayerLedDungeon(bot) && ai->PlayerDungeonSwimFollow(followTarget) &&
+        followTarget->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) && PlayerSwimInLiquid(followTarget);
+    auto const* trail = swimWalk ? ai->GetPlayerSwimTrail(followTarget) : nullptr;
+    auto savedGuard = swimWalk ? std::move(launchGuard) : LaunchGuard{};
+    if (swimWalk)
+        launchGuard = [&](auto const& points) {
+            if (points.empty() || (savedGuard && !savedGuard(points)))
+                return false;
+            auto const& end = points.back();
+            auto const sees = [&](float x, float y, float z) {
+                return bot->GetMap()->isInLineOfSight(bot->GetPhaseShift(), end.x, end.y, end.z + 0.5f,
+                    x, y, z + 0.5f, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+            };
+            if (sees(followTarget->GetPositionX(), followTarget->GetPositionY(), followTarget->GetPositionZ()))
+                return true;
+            for (auto i = trail ? trail->end : 0; trail && i > trail->Begin() && trail->NotBehind(trail->At(i - 1).ms); --i)
+                if (auto const& p = trail->At(i - 1); trail->reached != p.ms && sees(p.x, p.y, p.z))
+                    return true;
+            return false;
+        };
     ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-rescue");
     moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow",
-        nullptr, false, false, followTarget);
+        nullptr, false, false, followTarget, swimWalk);
+    if (swimWalk)
+        launchGuard = std::move(savedGuard);
+    if (swimWalk && !moved && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+        ai->StopMoving();
     if (!moved && !inWater)
         moved = RetryRunFollowAfterMagma(followTarget, destination);
     if (!moved && !deepWater)
-        moved = TryPlayerSwimEntry(followTarget);
+        moved = TryPlayerSwimEntry(followTarget, 0, swimWalk);
     if (ground && moved)
         watch.groundSpline = bot->movespline->GetId();
     watch.Walked(nowMs, moved);
