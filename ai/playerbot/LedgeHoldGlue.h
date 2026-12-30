@@ -48,6 +48,7 @@ namespace ai
     bool PlayerChaseCandidate(Unit* target);
     bool OpeningHoldFor(PlayerbotAI* ai, Player* bot, Unit* target, bool playerOrder = false);
     bool PlayerChaseMarked(Player* bot, Unit* target);
+    Unit* BossBeforeRangedAdd(PlayerbotAI* ai, Player* bot, Unit* target);
     bool PlayerChaseHeld(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd = -1.0f,
         std::vector<WorldPosition> const* route = nullptr, bool checkPath = false);
     Unit* PlayerChaseStandIn(PlayerbotAI* ai, Player* bot, Unit* target, bool checkPath = false);
