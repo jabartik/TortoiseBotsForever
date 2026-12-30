@@ -682,6 +682,16 @@ class Repository(unittest.TestCase):
                         self.assertEqual(skip[0], 0)
                     checked.add(name)
             self.assertEqual(len(checked), 10)
+            # Every other guard has to take the rounded rows too: each plan ends with as many rows as on a database never restored.
+            fresh = Replay(schema_ready=False)
+            with closing(fresh.db):
+                for path in self.files:
+                    fresh.apply_path(path)
+                for table in ('ai_dungeon_step', 'ai_dungeon_step_unit', 'ai_dungeon_leg_need'):
+                    query = f'SELECT plan, COUNT(*) FROM `{table}` GROUP BY plan ORDER BY plan'
+                    counts = [[tuple(row) for row in db.execute(query)] for db in (replay.db, fresh.db)]
+                    self.assertTrue(counts[1], table)
+                    self.assertEqual(*counts, table)
 
     def test_early_route_updates_preserve_owner_edits(self):
         from test_plan_rows_forever import final_plan
