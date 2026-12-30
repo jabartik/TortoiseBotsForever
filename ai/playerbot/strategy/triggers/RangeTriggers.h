@@ -577,6 +577,7 @@ namespace ai
             LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
             FormationStationMemory& memory = lastMove.formationStation;
             // This tick's verdict only: a stale walk is never replayed.
+            memory.trackRefused = false;
             memory.slotFresh = false;
             memory.wantWalk = false;
             if (lastMove.directFollowerSplineId && !bot->movespline->Finalized() &&
@@ -787,20 +788,27 @@ namespace ai
                     return !floorLeader || !memory.floorChecks.Refused({px, py, pz});
                 };
                 bool const allowed = onFloor(x, y, z);
-                if (allowed && ai::FormationWalkGuardOn(ai, bot))
+                bool const fight = ai::FormationWalkGuardOn(ai, bot);
+                if (allowed && fight)
                     return FormationSlotRead::Clear;
-                if (!leaderStands)
-                    return allowed ? FormationStationMovingRead(x, y, z, idle.data(), idle.size(), sees)
-                                   : FormationSlotRead::NoSpot;
-                FormationSlotRead const read = FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ,
-                    idle.data(), idle.size(), taken.data(), taken.size(), memory.sight, nowMs, sees, onFloor);
-                if (read != FormationSlotRead::NoSpot || !playerLed)
+                auto const reachesTrack = [&](LeaderFloorPoint const& p) {
+                    return !floorLeader || fight || bot->IsInCombat() || floorLeader->IsInCombat() ||
+                        FormationStationTrackReaches(ai, bot, floorLeader, memory.floorChecks, p, p);
+                };
+                auto const read = leaderStands ? FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ,
+                    idle.data(), idle.size(), taken.data(), taken.size(), memory.sight, nowMs, sees, onFloor) :
+                    (allowed ? FormationStationMovingRead(x, y, z, idle.data(), idle.size(), sees) :
+                        FormationSlotRead::NoSpot);
+                memory.trackRefused = (read == FormationSlotRead::Clear || read == FormationSlotRead::Replaced ||
+                    !allowed) && !reachesTrack({x, y, z});
+                if (!memory.trackRefused && (!leaderStands || read != FormationSlotRead::NoSpot || !playerLed))
                     return read;
                 auto const pathClear = [&](float& px, float& py, float& pz) {
                     float fx = px, fy = py, fz = pz;
                     if (!FinalizeFollowSpot(bot, bot->GetMap(), leaderX, leaderY, leaderZ, fx, fy, fz))
                         return false;
-                    if (!onFloor(fx, fy, fz) || ExitRefusesSpot(bot, bot->GetMap(), fx, fy, fz))
+                    if (!onFloor(fx, fy, fz) || ExitRefusesSpot(bot, bot->GetMap(), fx, fy, fz) ||
+                        (memory.trackRefused && !reachesTrack({fx, fy, fz})))
                         return false;
                     if (HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), fx, fy, fz), nullptr, true))
                         return false;
@@ -812,7 +820,7 @@ namespace ai
                 if (FormationStationBackSpot(leaderX, leaderY, leaderZ, memory.stableLeaderFacing, idle.data(),
                         idle.size(), taken.data(), taken.size(), sees, pathClear, x, y, z))
                     return FormationSlotRead::Replaced;
-                return read;
+                return FormationSlotRead::NoSpot;
             };
             FormationStationTick(memory, formation->GetSerial(), botX, botY, leaderX, leaderY,
                 followTarget->GetOrientation(), loc.x, loc.y, loc.z, loc.mapId,
@@ -860,7 +868,11 @@ namespace ai
             bool const exitSlot = FormationStationDropExitSlot(memory, [&](float x, float y, float z) {
                 return ExitRefusesSpot(bot, bot->GetMap(), x, y, z); // the slot, and the walk to it
             });
-            if (exitSlot || FormationStationDropsSlot(before, memory.slotRead))
+            bool const noTrackSpot = memory.trackRefused && memory.slotRead == FormationSlotRead::NoSpot;
+            if (noTrackSpot)
+                memory.settled = false;
+            if (exitSlot || FormationStationDropsSlot(before, memory.slotRead) ||
+                (noTrackSpot && before == FormationSlotRead::Replaced))
                 FormationEndSlotMove(bot, followTarget, memory);
             if (resting && memory.settled && !memory.wantWalk && !sServerFacade.isMoving(bot) &&
                 (memory.slotRead == FormationSlotRead::Clear || memory.slotRead == FormationSlotRead::Replaced))

@@ -393,6 +393,70 @@ class RefusedFollowWalkReplay(unittest.TestCase):
         self.assertNotIn("RescueDue(", body(POLICY, "struct RefusedFollowWalk"))
 
 
+class StationReturnReplay(unittest.TestCase):
+    PLAYER = (794.7, 23.1, -87.3)
+    BANK = (792.5, 22.3, -84.4)
+    STEPS = ((784.7, 33.1, -87.3), (789.3, 29.1, -87.3), (793.3, 24.6, -87.3))
+    GAP = (792.2, 22.4, -84.0)
+
+    def setUp(self):
+        start = STATION.index("class FormationStationTrigger")
+        self.station = STATION[start:STATION.index("class ExitFollowTrigger", start)]
+        self.checked = "FormationStationTrackReaches(" in self.station
+        self.tries_back_spot = "FormationStationBackSpot(" in self.station
+        self.checks = {}
+        self.probes = []
+
+    def reaches_track(self, slot, player, steps, ground_clear):
+        if slot not in self.checks:
+            track = min(steps, key=lambda point: math.dist(slot, point), default=player)
+            self.probes.append((slot, track))
+            self.checks[slot] = ground_clear(slot, track)
+        return self.checks[slot]
+
+    def place(self, slot, player, steps, ground_clear, *, back=None, mesh_return=True):
+        if not mesh_return:
+            return None
+        if self.checked and not self.reaches_track(slot, player, steps, ground_clear):
+            if self.tries_back_spot and back and self.reaches_track(back, player, steps, ground_clear):
+                return back
+            return None
+        return slot
+
+    def test_maraudon_bank_uses_the_players_floor(self):
+        back = self.STEPS[-1]
+        for _ in range(80):
+            place = self.place(self.BANK, self.PLAYER, self.STEPS, lambda start, _: start != self.BANK, back=back)
+            stuck = self.GAP if place == self.BANK else place
+            self.assertEqual(stuck[2], -87.3)
+        self.assertEqual(self.probes, [(self.BANK, self.STEPS[-1]), (back, back)])
+        route = body(MOVE, "bool ai::FormationStationTrackReaches(")
+        self.assertIn("FollowWalkTrail(", route)
+        self.assertIn("GroundWalkBlockedAt(", route)
+        self.assertIn("cache.trackChecks", route)
+        self.assertIn("FormationStationTrackReaches(", body(FOLLOW, "bool FormationStationAction::Execute("))
+
+    def test_two_steps_above_the_player_keep_the_stair_place(self):
+        player = (0, 0, 0)
+        slot = (2, 0, 2)
+        steps = ((-2, 0, -2), (-1, 0, -1))
+        self.assertEqual(self.place(slot, player, steps, lambda start, end: start[0] - end[0] == start[2] - end[2]), slot)
+
+    def test_a_separate_floor_still_refuses_the_place(self):
+        player = (0, 0, 0)
+        slot = (1, 0, 12)
+        self.assertIsNone(self.place(slot, player, (), lambda *_: False, mesh_return=False))
+
+    def test_refused_back_spot_leaves_the_bot_to_follow(self):
+        back = (792.4, 24.0, -84.8)
+        for _ in range(80):
+            self.assertIsNone(self.place(self.BANK, self.PLAYER, self.STEPS, lambda *_: False, back=back))
+        self.assertEqual([slot for slot, _ in self.probes], [self.BANK, back])
+        self.assertIn("noTrackSpot = memory.trackRefused && memory.slotRead == FormationSlotRead::NoSpot", self.station)
+        self.assertIn("trackRefused", body(FOLLOW, "bool PlayerLedFormationStop("))
+        self.assertIn("trackRefused", body(REACH, "bool ai::HoldRefusedDungeonFormation("))
+
+
 class SmallFollowStepReplay(unittest.TestCase):
     START = (-708.4, -22.8, -31.1)
     GAP = (-708.5, -23.4, -31.8)

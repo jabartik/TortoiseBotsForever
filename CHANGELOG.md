@@ -71,6 +71,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Shortcuts beside you require a checked route back to you. Followers keep the original route if no shortcut passes.
 
 - In five-player dungeons you lead, bots take a formation place only when they can walk back to you from it.
+- Between fights, bots skip formation places they cannot walk down from. They try a spot behind you or resume following.
 - A bot whose route is blocked checks its next step before moving again.
 - Nearby bots take at most one formation place after you stop and can step aside once by up to two yards.
 - Between fights in five-player dungeons you lead, followers can walk a checked part of a route before a gap.

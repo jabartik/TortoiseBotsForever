@@ -208,6 +208,8 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - A step to make room follows the same destination limits and moves at most two yards while you stand.
 - An ordinary drop needs a path to the landing. A stalled follower recovering from isolated ground checks for a safe drop and a path onward to you that avoids entering lava.
 - A formation walk with no route spends one of three attempts and checks for a way back from where the follower stands.
+- Between fights in five-player dungeons you lead, followers check that raised formation places lead back to your track.
+  If the check fails, they try a spot behind you and resume following if that spot also fails.
 - A follower on isolated floor within a yard and a half of its formation spot can start recovery while its player leader waits.
 - A route back from a perch only counts if the walking map has floor at the follower's height.
 - Followers wait until a recovery step or hop finishes before checking their footing and formation spot again. A change of floor also clears earlier spot refusals.
