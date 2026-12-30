@@ -1824,8 +1824,11 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
             if (ai::DungeonFollowPointRefused(player, landing, standing && startGap <= 10.0f, packs))
                 return false;
             float const gap = landing.distance(destination);
-            if (gap > 0.1f && (startGap <= 10.0f || gap <= 2.0f) &&
-                (read = ai::PlayerDungeonFormationSpot(ai, bot, followTarget, landing, true)) != FormationSlotRead::Clear)
+            bool const checkFloor = gap > 0.1f && (startGap <= 10.0f || gap <= 2.0f);
+            if (checkFloor && (read = ai::PlayerDungeonFormationSpot(ai, bot, followTarget, landing, true)) !=
+                    FormationSlotRead::Clear)
+                return false;
+            if (!checkFloor && gap > 0.0f && !ai::FormationSpotRiseAllowed(bot, player, end.x, end.y, end.z))
                 return false;
             if (!standing || startGap <= 10.0f || packs.empty())
                 return true;
@@ -2188,6 +2191,11 @@ bool FormationStationAction::Execute(Event& event)
     auto const checkFloor = [&](G3D::Vector3 const& end, bool atFeet = false) {
         checkedLanding = end;
         ai::LeaderFloorPoint const point{end.x, end.y, end.z};
+        if (!atFeet && !ai::FormationStationTrackReaches(ai, bot, floorLeader, memory.floorChecks, point, point))
+        {
+            floorReaches = false;
+            return false;
+        }
         floorReaches = memory.floorChecks.Reaches(atFeet ? point : memory.floorSlot, point, now, [&] {
             return ai::DungeonFollowFloorReaches(ai, bot, end, floorLeader, true);
         }, atFeet);

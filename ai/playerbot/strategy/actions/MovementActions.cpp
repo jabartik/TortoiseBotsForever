@@ -8050,16 +8050,22 @@ bool ai::FormationSpotRiseAllowed(Player* bot, Player* leader, float x, float y,
 bool ai::FormationStationTrackReaches(PlayerbotAI*, Player* bot, Player* leader, FormationStationFloorChecks& cache,
     LeaderFloorPoint const& slot, LeaderFloorPoint const& end)
 {
-    if (end.z - leader->GetPositionZ() <= 1.0f || !GroundStopOnFoot(bot))
+    LeaderFloorPoint const player{leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ()};
+    bool const needsMesh = end.z - player.z > 1.0f && GroundStopOnFoot(bot) && GroundStopOnFoot(leader);
+    auto& checks = cache.trackChecks;
+    checks.erase(std::remove_if(checks.begin(), checks.end(), [&](auto const& check) {
+        return LeaderFloorStraightYd(check.from, player) > 0.5f ||
+            (!needsMesh && LeaderFloorStraightYd(check.end, end) <= 0.1f);
+    }), checks.end());
+    if (!needsMesh)
         return true;
-    for (auto check = cache.trackChecks.rbegin(); check != cache.trackChecks.rend(); ++check)
-        if (LeaderFloorStraightYd(check->slot, slot) <= 0.1f &&
-            (!check->reaches || LeaderFloorStraightYd(check->end, end) <= 0.1f))
-            return check->reaches;
-    if (cache.trackChecks.size() == FormationStationFloorChecks::MaxChecks)
+    for (auto const& check : checks)
+        if (LeaderFloorStraightYd(check.slot, slot) <= 0.1f && LeaderFloorStraightYd(check.end, end) <= 0.1f)
+            return check.reaches;
+    if (checks.size() == FormationStationFloorChecks::MaxChecks)
         return false;
     bool const reaches = FormationSpotRiseAllowed(bot, leader, end.x, end.y, end.z);
-    cache.trackChecks.push_back({slot, end, reaches});
+    checks.push_back({slot, end, player, reaches});
     return reaches;
 }
 
@@ -8261,9 +8267,13 @@ bool MovementAction::TryFollowRescueDrop(Unit* target)
     ai::CollisionIdlePacksRead(ai, bot, packs);
     for (auto const& step : trail->steps)
     {
-        if (step.jump || std::hypot(step.x - feet.x, step.y - feet.y) > 5.0f ||
+        if (step.jump || step.z < leader->GetPositionZ() - 1.0f || std::hypot(step.x - feet.x, step.y - feet.y) > 5.0f ||
+            trail->steps.back().ms - step.ms > trail->steps.back().ms - trail->ground.reached.value_or(step.ms) ||
             !ai::GroundDropAllowed(feet, step, step, 0.0f, 0.0f, true, true, true) ||
-            (landing && ai::GroundWalkDistance(feet, step) >= ai::GroundWalkDistance(feet, *landing)))
+            (landing && ai::GroundWalkDistance(feet, step) >= ai::GroundWalkDistance(feet, *landing)) ||
+            std::any_of(packs.begin(), packs.end(), [&](auto const& pack) {
+                return ai::StandPullLeashDistance(step.x, step.y, step.z, pack.x, pack.y, pack.z) <= pack.radius;
+            }))
             continue;
         G3D::Vector3 const end(step.x, step.y, step.z);
         if (ai::GroundCrossingLineClear(bot, start, end, [&](auto const& p)
@@ -8888,8 +8898,10 @@ std::optional<bool> MovementAction::RecoverPlayerFollow(Unit* target, WorldPosit
     }
     movement.BlockFollow(leader->GetGUID());
     movement.followRefusal.Probed(now, goal.x, goal.y, goal.z);
-    if (auto* trail = FollowWalkTrail(ai, bot, leader); refusedWalkRescue && trail)
-        trail->ground = {};
+    auto* const retryTrail = refusedWalkRescue ? FollowWalkTrail(ai, bot, leader) : nullptr;
+    auto const reached = retryTrail ? retryTrail->ground.reached : std::nullopt;
+    if (retryTrail)
+        retryTrail->ground = {};
     if (std::optional<bool> floorReaches; TryFollowGroundTrail(leader, floorReaches))
         return true;
 
@@ -8965,6 +8977,9 @@ std::optional<bool> MovementAction::RecoverPlayerFollow(Unit* target, WorldPosit
         movement.formationStation.ResetFloorChecks();
         return true;
     }
+    // The drop after a failed retry still needs the last step reached before it.
+    if (retryTrail)
+        retryTrail->ground.reached = reached;
     if (movement.followRefusal.CanTell(now) && movement.gapWaitSaid != leader->GetGUID())
     {
         movement.gapWaitSaid = leader->GetGUID();

@@ -178,7 +178,7 @@ bool CastBlinkBackAction::isUseful()
     if (ai::BlinkLandingRuleOn(ai, bot))
         return true;
     bool const playerLed = TortoiseBots::aoe::PlayerLedDungeon(bot);
-    if (playerLed ? !tbhost::livekeys::Get().playerKeepClearOfIdle : !ai::ClearOfIdleStepsOn(bot))
+    if (playerLed ? playerOrder || !tbhost::livekeys::Get().playerKeepClearOfIdle : !ai::ClearOfIdleStepsOn(bot))
         return true;
 
     // Asked here, before Execute stops the walk or turns the mage, so a refused Blink leaves a running flee walk

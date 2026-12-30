@@ -24,6 +24,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon swim legs check the water visible to the follower.
 - Followers remember how far they walked along your recorded route when they have to join it again.
 - In five-player dungeons you lead, followers stuck above you can step down to the nearest safe recorded step after ten seconds when the other routes fail.
+- The step down stays outside sleeping enemies' waking range and uses a recent step within one yard of your floor or higher.
+- Formation walks check the actual landing if a route shifts it. The connection is checked again as you move.
 - Solid walls stop followers between recorded steps, and thorns let them pass. Followers can rejoin beyond a blocked section if they can reach it.
 - Stuck followers beside your steps try the checked trail before retrying the formation walk.
 - Swimming followers check for idle enemies along every swim leg, including legs on the player's trail.
@@ -230,7 +232,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - In player-led dungeons, companions skip area taunts, shouts, and Thunder Clap near sleeping enemies.
 - Companions avoid waking sleeping enemies when flanking or charging in these dungeons.
-- With idle-enemy avoidance on, mages check where Blink Back actually lands before casting in five-player dungeons you lead.
+- In five-player dungeons you lead, the idle-enemy check uses Blink Back's actual landing. A direct order bypasses it and its pause.
 - Companions choose their next target from the party's fight or from an enemy you attack or mark.
 
 - A stalled swimmer first checks a straight swim to you, then a reachable point past the blocked leg, then a water entry.
