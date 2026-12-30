@@ -1,4 +1,5 @@
--- The old entrance point is inside an exit trigger on ForeverCore 0.1.45.
+-- The old entrance point is inside an exit trigger on ForeverCore 0.1.45. Start in the middle of the hall, 18 yd from both
+-- exits: from the landing point (4.7 yd) a step aside in the first fight sent a bot out.
 START TRANSACTION;
 SET @g_stratholme_live_0145 := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',', QUOTE(`plan`),
   `leg`, `seq`, QUOTE(`kind`), `entry`, HEX(ST_AsWKB(POINT(`x`, 0))), HEX(ST_AsWKB(POINT(`y`, 0))),
@@ -14,6 +15,6 @@ INSERT INTO `ai_route_skip` (`file`, `map`, `skipped`) SELECT
   ON DUPLICATE KEY UPDATE `skipped` = LEAST(`skipped`, @g_stratholme_live_0145 = 0);
 SELECT @g_stratholme_live_0145 AS guard_expect_1;
 
-UPDATE `ai_dungeon_step` SET `x` = 3392.84, `y` = -3366.78
+UPDATE `ai_dungeon_step` SET `x` = 3400, `y` = -3379, `z` = 142.7
   WHERE @g_stratholme_live_0145 = 1 AND `plan` = 'stratholme_live' AND `leg` = 0 AND `seq` = 0;
 COMMIT;

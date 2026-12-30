@@ -95,7 +95,7 @@ class Core0145PlanRows(unittest.TestCase):
 
 
     def test_stratholme_live(self):
-        self.check_route('stratholme_live', 6, {(0, 0): {'x': 3392.84, 'y': -3366.78, 'z': 143}}, {})
+        self.check_route('stratholme_live', 6, {(0, 0): {'x': 3400, 'y': -3379, 'z': 142.7}}, {})
 
     def test_shipped_plan_starts_clear_stratholme_exits(self):
         exits = ((3392.518, -3396.645), (3392.913, -3362.072))
@@ -104,7 +104,7 @@ class Core0145PlanRows(unittest.TestCase):
             start = rows[min(rows)]
             for x, y in exits:
                 with self.subTest(plan=plan, exit=(x, y)):
-                    self.assertGreater(math.hypot(start['x'] - x, start['y'] - y), 4.5)
+                    self.assertGreater(math.hypot(start['x'] - x, start['y'] - y), 9.0)
 
 
 if __name__ == '__main__':

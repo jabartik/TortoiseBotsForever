@@ -31,6 +31,8 @@ Measured on our test servers with the shipped settings:
   The world server takes 6 to 7.8 GB of it, the database 1.0 to 3.1 GB, most right after the first import:
   **restart the database once after the first import**, before the bots spread over the world. On less memory the machine swaps
   heavily and the world server can stop; see [Memory and swapping](settings/performance.md#memory-and-swapping).
+- **Temporary folder:** the first import copies the world dump (about 620 MB) into the temporary folder (`/tmp`).
+  Keep at least 1 GB free there, also when the server runs in a container.
 - **Time:** the server reaches `ready` in 7 to 8 minutes; the first database import takes about 50 minutes
   on a small machine.
 
