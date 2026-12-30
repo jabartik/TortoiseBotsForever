@@ -14,6 +14,8 @@ relates_to:
 
 TortoiseBots is an optional module for ForeverCore (a TrinityCore-based core). The core builds and runs without it; everything bot-specific lives in the module.
 
+The build targets ForeverCore 0.1.45.1 at the [pinned commit](../../forever/PINNED_CORE) on branch `forever`.
+
 ## Architectural Boundaries
 
 ```mermaid

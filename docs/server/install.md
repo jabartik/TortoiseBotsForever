@@ -18,7 +18,7 @@ TortoiseBots compiles as an in-tree module for **ForeverCore**, a TrinityCore-ba
 - the session, host services, pool and `.tb` commands, which always build;
 - the legacy bot engine, which builds only with `TORTOISEBOTS_SLICE1=ON`. Without it, bots use simple follow and assist, and the module does not register `.bot`.
 
-This release requires ForeverCore 0.1.45 at the commit in [`forever/PINNED_CORE`](../../forever/PINNED_CORE).
+This release requires ForeverCore 0.1.45.1 at the commit in [`forever/PINNED_CORE`](../../forever/PINNED_CORE).
 The module does not patch the core: it uses the public game API and `ScriptMgr` hooks.
 
 For what the settings mean, see [How configuration works](configuration.md).
@@ -178,7 +178,7 @@ The module ships idempotent SQL in three source folders. Deliver it through the 
 
 ### First import on a fresh install
 
-1. Follow [ForeverCore's setup guide](https://github.com/Karrz1/ForeverCore/blob/d4a7d7836248265d9b32bce71543a295c073b12a/doc/ForeverSetup.md#building-from-source)
+1. Follow [ForeverCore's setup guide](https://github.com/Karrz1/ForeverCore/blob/42a1ca9472ad13ae963732c34a3778cbaa164d01/doc/ForeverSetup.md#building-from-source)
    to configure the core and extract client data into `DataDir`. Download the
    [Forever database release](https://github.com/Karrz1/ForeverCore/releases/tag/forever-tdb-2026-10-14)
    and unpack `TDB_full_world_forever_2026_10_14.sql` and `TDB_full_hotfixes_forever_2026_10_14.sql`
@@ -210,7 +210,7 @@ Before starting the servers, check the login settings.
   `worldserver.conf` and `bnetserver.conf` to the same list, for example `Realm.AlsoAcceptBuilds = "70959"`.
   Each extra build needs a row in the auth database's `build_info` table and must use the same game data and protocol.
 - `LoginREST.ExternalAddress` in `bnetserver.conf` ships as `127.0.0.1`. Set it to the reachable name on your
-  login certificate. Follow [ForeverCore's hosting steps](https://github.com/Karrz1/ForeverCore/blob/d4a7d7836248265d9b32bce71543a295c073b12a/doc/ForeverSetup.md#hosting-for-other-players)
+  login certificate. Follow [ForeverCore's hosting steps](https://github.com/Karrz1/ForeverCore/blob/42a1ca9472ad13ae963732c34a3778cbaa164d01/doc/ForeverSetup.md#hosting-for-other-players)
   for clients on other machines.
 
 If the worldserver log says `Missing client build auth key`, use a client build and variant with a matching entry

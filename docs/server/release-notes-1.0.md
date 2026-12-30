@@ -34,7 +34,7 @@ relates_to:
 ## Before you update
 
 - From 0.4.1, back up first and follow the [installation and update guide](install.md#updating). Update the module,
-  ForeverCore 0.1.45 at the [required revision](../../forever/PINNED_CORE), and the core database files together.
+  ForeverCore 0.1.45.1 at the [required revision](../../forever/PINNED_CORE), and the core database files together.
 - With the server and database on one machine, allow at least 12 GB of RAM. The guide recommends 16 GB.
 - The database updater applies pending world, characters and hotfixes SQL automatically on first start when enabled.
   For manual updates, follow the [SQL instructions](install.md#applying-a-file-by-hand). If you changed
