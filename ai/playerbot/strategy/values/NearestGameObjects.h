@@ -69,7 +69,6 @@ namespace ai
     // is an AoE at the source (SpellRadius lookup, + the policy margin), the GO's
     // data2 trap radius when it is not (or has no radius).
     float DamagingTrapHazardRadius(GameObject* go);
-    bool MaraudonMeleeAoeExempt(PlayerbotAI* ai, uint32 spell);
 
     // Every listed damaging trap around the bot as a hazard circle (the
     // "nearest damaging traps" value), for a step-out landing and the trap hold.

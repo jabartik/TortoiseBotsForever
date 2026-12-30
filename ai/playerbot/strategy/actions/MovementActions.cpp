@@ -10322,7 +10322,7 @@ bool MovementAction::HoldOutsideKeepout(float gx, float gy, float gz, float ax, 
         }
     };
     std::list<ObjectGuid> candidates = AI_VALUE(std::list<ObjectGuid>, "possible triggers");
-    if (first && PossibleTriggersValue::KeepoutFor(first, ai))
+    if (first && PossibleTriggersValue::KeepoutFor(first))
     {
         ObjectGuid const firstGuid = first->GetGUID();
         candidates.remove(firstGuid);
@@ -10334,7 +10334,7 @@ bool MovementAction::HoldOutsideKeepout(float gx, float gy, float gz, float ax, 
     return ScanKeepoutHold(candidates, engaged, [&](ObjectGuid const& guid) -> bool
     {
         Unit* unit = ai->GetUnit(guid);
-        CreatureAuraKeepout const* row = PossibleTriggersValue::KeepoutFor(unit, ai);
+        CreatureAuraKeepout const* row = PossibleTriggersValue::KeepoutFor(unit);
         // #1116: a live proximity mine holds follow and chase like a keep-out
         // row, judged on the trigger's own terms (alive, hostile, no tank in
         // combat). Its ring is the keep-out, so a goal inside it is a hold.
@@ -12880,7 +12880,7 @@ bool AvoidAoeAction::ReactionEndsEarly() const
             for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "possible triggers"))
             {
                 Unit* const unit = ai->GetUnit(guid);
-                auto const* row = unit && unit->IsInWorld() ? PossibleTriggersValue::KeepoutFor(unit, ai) : nullptr;
+                auto const* row = unit && unit->IsInWorld() ? PossibleTriggersValue::KeepoutFor(unit) : nullptr;
                 if (row && guid != explicitTarget && !CreatureAuraCombatExempt(*row, tank, inCombat))
                     creaturePulses.push_back(CreaturePulseCircle(unit->GetPositionX(), unit->GetPositionY(),
                         unit->GetPositionZ(), row->pulseRadius, bot->GetCombatReach()));
@@ -13149,7 +13149,7 @@ bool AvoidAoeAction::AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter)
         // keep out to the row's keep-out radius, wider than the pulse, for
         // every role. The creature the player ordered this bot to attack is
         // left alone (the order wins).
-        if (CreatureAuraKeepout const* row = PossibleTriggersValue::KeepoutFor(unit, ai))
+        if (CreatureAuraKeepout const* row = PossibleTriggersValue::KeepoutFor(unit))
         {
             if (!CreatureAuraKeepoutApplies(true, row, true, true, guid == explicitTarget))
                 continue;
@@ -13390,7 +13390,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 continue;
             Unit* unit = ai->GetUnit(guid);
             auto const* row = playerLedDungeon && (!unit || !unit->IsInWorld()) ? nullptr :
-                PossibleTriggersValue::KeepoutFor(unit, ai);
+                PossibleTriggersValue::KeepoutFor(unit);
             if (!CreatureAuraKeepoutApplies(true, row, true, true, guid == explicitTarget))
                 continue;
             if (guid != keepoutSource)

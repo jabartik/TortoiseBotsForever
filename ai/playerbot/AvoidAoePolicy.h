@@ -64,18 +64,6 @@ namespace ai
     // it stays a no-go zone, because it lies in the riflemen's crossfire.
     inline bool HarmlessTrapForMelee(std::uint32_t entry, bool melee) { return melee && entry == 176211; }
 
-    constexpr std::uint32_t kSludgeAuraSpell = 22638;
-    constexpr std::uint32_t kSludgeCloudSpell = 21070;
-    constexpr std::uint32_t kCreepingSludgeEntry = 12222;
-
-    // Poison Shock deals 180–220 every 2 s and Noxious Cloud deals 150 every second.
-    constexpr bool MaraudonSludgeHazard(std::uint32_t map, std::uint32_t spell)
-    {
-        return map == 349 && (spell == kSludgeAuraSpell || spell == kSludgeCloudSpell);
-    }
-
-    constexpr bool MaraudonSludgeEnemy(std::uint32_t entry) { return entry == kCreepingSludgeEntry || entry == 12221; }
-
     constexpr float kAoeFlatDzYd = 5.0f; // a flat circle more than this above or below is another floor's
 
     // A damaging ground effect as plain numbers (a trap GO's spell circle, a

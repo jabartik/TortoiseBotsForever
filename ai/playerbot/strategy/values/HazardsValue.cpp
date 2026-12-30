@@ -1,7 +1,6 @@
 
 #include "playerbot/playerbot.h"
 #include "HazardsValue.h"
-#include "NearestGameObjects.h"
 #include "playerbot/strategy/actions/ViscidusActions.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "PathGenerator.h"
@@ -144,9 +143,7 @@ std::list<HazardPosition> HazardsValue::Calculate()
             WorldPosition hazardPosition;
             if (hazard.GetPosition(ai, hazardPosition))
             {
-                if (!hazard.IsCreatureAura() || hazard.GetSourceGuid().GetEntry() != kCreepingSludgeEntry ||
-                    !MaraudonMeleeAoeExempt(ai, kSludgeAuraSpell))
-                    hazards.push_back({hazardPosition, hazard.GetRadius(), hazard.IsCreatureAura()});
+                hazards.push_back({hazardPosition, hazard.GetRadius(), hazard.IsCreatureAura()});
                 validHazard = true;
             }
         }

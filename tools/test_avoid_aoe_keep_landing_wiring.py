@@ -614,20 +614,87 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         self.assertIn("AoeRingSearch(damagingHazards, hazardCircle,", choose)
         self.assertIn("LandingInsideHazard(creaturePulses, away.getX(), away.getY(), awayZ)", choose)
 
-    def test_sludge_exception_reaches_the_cloud_and_creature_sensors(self):
+    def test_sludge_exception_uses_the_ground_and_applied_cloud_checks(self):
         values = ROOT / "ai/playerbot/strategy/values"
         near = (values / "NearestGameObjects.cpp").read_text()
-        possible = (values / "PossibleTargetsValue.cpp").read_text()
-        stored = (values / "HazardsValue.cpp").read_text()
+        applied = (values / "AoeValues.cpp").read_text().split("bool HasAreaDebuffValue::Calculate()", 1)[1]
         gate = (ROOT / "forever/src/host/TbHostAoeKeepLanding.cpp").read_text()
-        for condition in ("PlayerLedDungeon(bot)", "sPlayerbotAIConfig.lowHealth", "PlayerbotAI::IsHeal(bot)",
-                          "PlayerbotAI::IsTank(bot) || ai->IsMelee(bot)", "target->IsInCombat()"):
+        for condition in ("PlayerLedDungeon(bot)", "PlayerbotAI::IsTank(bot)", "bot->IsInCombat()"):
             self.assertIn(condition, gate)
         cloud = near[near.index("void PushDynObjHazard("):near.index("void PushAreaTriggerHazard(")]
-        self.assertIn("MaraudonMeleeAoeExempt(ai, dyn->GetSpellId())", cloud)
-        self.assertIn("MaraudonMeleeAoeExempt(ai, row->auraSpellId)", possible)
-        self.assertIn("MaraudonMeleeAoeExempt(ai, kSludgeAuraSpell)", stored)
-        self.assertIn("PossibleTriggersValue::KeepoutFor(unit, ai)", body("bool AvoidAoeAction::AvoidTriggerNpc("))
+        self.assertIn("MaraudonTankPoisonExempt(bot, dyn->GetSpellId())", cloud)
+        self.assertIn("checkTarget == bot && TortoiseBots::aoe::MaraudonTankPoisonExempt(bot, go->GetSpellId())", applied)
+        self.assertIn("CreatureAuraCombatExempt(*row, PlayerbotAI::IsTank(bot), bot->IsInCombat())",
+                      body("bool AvoidAoeAction::AvoidTriggerNpc("))
+
+    def test_sludge_pack_geometry_keeps_the_combat_tank_in_place(self):
+        source = (ROOT / "forever/src/host/TbHostAoeKeepLanding.cpp").read_text()
+        start = source.index("bool TortoiseBots::aoe::MaraudonTankPoisonExempt(")
+        gate = source[start:source.index("\n}\n", start) + 3]
+        run_replay(r"""
+#include "forever/src/host/TbAoeKeepLanding.h"
+#include "ai/playerbot/policy/loot/CreatureAuraKeepoutPolicy.h"
+#include <cassert>
+
+class Player
+{
+public:
+    unsigned map = 349;
+    bool combat = true;
+    bool tank = true;
+    bool playerLed = true;
+    unsigned GetMapId() const { return map; }
+    bool IsInCombat() const { return combat; }
+};
+
+struct PlayerbotAI
+{
+    static bool IsTank(Player* bot) { return bot->tank; }
+};
+
+bool TortoiseBots::aoe::PlayerLedDungeon(Player* bot) { return bot->playerLed; }
+""" + gate + r"""
+int main()
+{
+    using namespace ai;
+    using TortoiseBots::aoe::MaraudonTankPoisonExempt;
+    auto const* sludge = FindCreatureAuraKeepout(349, 12222);
+    assert(sludge && sludge->auraSpellId == 22638);
+    // The observed 7-yard approach, up to four sludges within 8 yards, and overlapping 7-yard clouds.
+    std::vector<AoeHazardCircle> const clouds{{6.5f, 0, 0, 7, 21070}, {0, 6, 0, 7, 21070}, {0, 0, 0, 5, 19628}};
+    for (float distance : {7.0f, 6.5f, 6.0f, 8.0f})
+    {
+        assert(InsideCreatureAuraKeepout(*sludge, distance));
+        assert(CreatureAuraCombatExempt(*sludge, true, true));
+        assert(!CreatureAuraCombatExempt(*sludge, true, false));
+        assert(!CreatureAuraCombatExempt(*sludge, false, true));
+    }
+
+    Player bot;
+    for (auto const& cloud : clouds)
+    {
+        assert(InsideAoeHazard(cloud, 0, 0, 0));
+        assert(MaraudonTankPoisonExempt(&bot, cloud.spellId) == (cloud.spellId == 21070));
+    }
+    assert(MaraudonTankPoisonExempt(&bot, 22638));
+    for (unsigned spell : {22638u, 21070u})
+    {
+        bot.combat = false;
+        assert(!MaraudonTankPoisonExempt(&bot, spell));
+        bot.combat = true;
+        bot.tank = false; // Melee damage or healer.
+        assert(!MaraudonTankPoisonExempt(&bot, spell));
+        bot.tank = true;
+        bot.playerLed = false; // Bot-led group or raid group in this dungeon.
+        assert(!MaraudonTankPoisonExempt(&bot, spell));
+        bot.map = 533;
+        assert(!MaraudonTankPoisonExempt(&bot, spell));
+        bot.playerLed = true;
+        assert(!MaraudonTankPoisonExempt(&bot, spell));
+        bot.map = 349;
+    }
+}
+""")
 
     def test_cloud_and_trap_landings_are_checked_against_creature_pulses(self):
         execute = body("bool AvoidAoeAction::Execute(Event& event)")
@@ -701,7 +768,7 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         self.assertLess(execute.index("keptStep = AoeKeptStep{};"), execute.index("StrafeToSafety("))
         ends = body("bool AvoidAoeAction::ReactionEndsEarly() const")
         start = ends.index("if (playerLedDungeon && sPlayerbotAIConfig.avoidCreatureAuras)")
-        for needle in ('"possible triggers"', "PossibleTriggersValue::KeepoutFor(unit, ai)", "CreatureAuraCombatExempt(",
+        for needle in ('"possible triggers"', "PossibleTriggersValue::KeepoutFor(unit)", "CreatureAuraCombatExempt(",
                        "row->pulseRadius"):
             self.assertIn(needle, ends[start:ends.index("AoeKeptJudge(")])
 

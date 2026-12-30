@@ -67,7 +67,7 @@ namespace ai
         // The keep-out row for a live listed creature carrying its aura while
         // the toggle is on; nullptr otherwise. The explicit-order exemption is
         // per bot and stays with the callers.
-        static CreatureAuraKeepout const* KeepoutFor(Unit* unit, PlayerbotAI* ai = nullptr);
+        static CreatureAuraKeepout const* KeepoutFor(Unit* unit);
 
         // The listed creature whose ring (hazard radius, centre measure)
         // contains the point (x, y): `extra` first (a target the 15 yd list

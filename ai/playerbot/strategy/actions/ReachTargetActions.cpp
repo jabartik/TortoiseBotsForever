@@ -1280,7 +1280,7 @@ static void StandLeashRingUnitsOf(PlayerbotAI* ai, std::vector<ai::StandLeashRin
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible triggers")->Get())
     {
         Unit* const unit = ai->GetUnit(guid);
-        ai::CreatureAuraKeepout const* const row = PossibleTriggersValue::KeepoutFor(unit, ai);
+        ai::CreatureAuraKeepout const* const row = PossibleTriggersValue::KeepoutFor(unit);
         if (!row || unit->GetGUID() == explicitTarget)
             continue;
         ai::StandLeashRingUnit ru;

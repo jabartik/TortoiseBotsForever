@@ -222,6 +222,8 @@ own records when the table is available. See [resistance gear recovery](../play/
 
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
 
+The host uses the existing player-led dungeon check and bot role to exempt combat tanks from Maraudon's sludge clouds.
+
 Player-led ground walks check for an unsupported drop of more than two yards before sending the checked spline.
 Walk and stop checks use one local mesh query for height misses. The fallback accepts ground, road or steep ground
 within half a yard horizontally and two yards vertically. Each missed sample makes one nearest-polygon read.

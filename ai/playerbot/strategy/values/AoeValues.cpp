@@ -2,7 +2,6 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "AoeValues.h"
-#include "NearestGameObjects.h"
 #include "playerbot/policy/move/FloorLevelPolicy.h"
 
 #include <algorithm>
@@ -21,6 +20,7 @@
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "../../../../runtime/RunTrace.h"
 #include "host/TbAreaTriggers.h"
+#include "host/TbAoeKeepLanding.h"
 #include "host/TbSpellHelpers.h"
 #include "host/TbUnitFacts.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
@@ -392,7 +392,7 @@ bool HasAreaDebuffValue::Calculate()
         for (std::list<ObjectGuid>::iterator i = nearestDynObjects.begin(); i != nearestDynObjects.end(); ++i)
         {
             DynamicObject* go = checkTarget->GetMap()->GetDynamicObject(*i);
-            if (!go || (checkTarget == bot && MaraudonMeleeAoeExempt(ai, go->GetSpellId())))
+            if (!go || (checkTarget == bot && TortoiseBots::aoe::MaraudonTankPoisonExempt(bot, go->GetSpellId())))
                 continue;
 
             // A seek_aura row's cloud is no debuff to step out of: the raid stands in it for the poison.
