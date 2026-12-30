@@ -56,7 +56,6 @@ using ai::MeleeAoeLandingInRange;
 using ai::RangedAoeCandidates;
 using ai::RangedAoeLandingInRange;
 using ai::TrapHazardRadius;
-using ai::HarmlessTrapEntry;
 using ai::TriggerSpellMarksSpinHazard;
 using ai::TriggerSpellMarksGroundHazard;
 using ai::TankDragFitsCap;
@@ -1247,10 +1246,6 @@ int main()
     CHECK(TrapHazardRadius(5.0f, 10.0f) < 10.0f);
     CHECK(TrapHazardRadius(0.0f, 10.0f) == 10.0f);
     CHECK(TrapHazardRadius(-1.0f, 10.0f) == 10.0f);
-    // The cannonball in Stratholme is no danger; the flame trap beside it in this test and an unknown one still are.
-    CHECK(HarmlessTrapEntry(176211));
-    CHECK(!HarmlessTrapEntry(177764));
-    CHECK(!HarmlessTrapEntry(0));
     CHECK(kAoeAtSourceTargetA == 22); // CASTER_SRC
     CHECK(kAoeAtSourceTargetB == 15); // ENEMY_AOE_AT_SRC_LOC
     std::cout << "  [PASS] trap hazard radius is the spell's circle\n";
