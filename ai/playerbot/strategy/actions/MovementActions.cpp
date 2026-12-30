@@ -7153,6 +7153,7 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
                 (!wading && enter(goal, true)) || enter(goal, false)) :
             ((!wading && (join(true) || enter(goal, true))) || join(false) || enter(goal, false)));
     };
+    bool entriesLeft = false;
     auto const mixedTrack = [&]
     {
         if (!trail->Last() || !ai->CanMove() || ai::ExitLatchBlocks(ai, bot) || ai->HasStrategy("guard", ai->GetState()) ||
@@ -7181,6 +7182,7 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
             onTrack = SwimTrailContains(start.sqDistance(*nearest), start.sqDistance(next), nearest->sqDistance(next),
                 arrivalSq) && (map->GetLiquidStatus(phase, start.x, start.y, start.z, {}, &liquid) & kSwimLiquidStatus);
         }
+        entriesLeft = onTrack && !trail->breathReturn && !trail->swimJoin;
         if (!onTrack || trail->breathReturn || trail->swimJoin)
         {
             if (tryEntry())
@@ -7215,7 +7217,7 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
                 LiquidData water{};
                 auto const status = map->GetLiquidStatus(bot->GetPhaseShift(), x, y, z, {}, &water);
                 swim = (status & kSwimWetStatus) && z <= water.level;
-                if (!(status & kSwimLiquidStatus) && map->GetHeight(phase, x, y, z, true, 2.0f) <= INVALID_HEIGHT)
+                if (!(status & kSwimLiquidStatus) && map->GetHeight(phase, x, y, z + 0.5f, true, 2.5f) <= INVALID_HEIGHT)
                 {
                     refusal = "follow-mixed-track refused: floor";
                     return true;
@@ -7232,7 +7234,14 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
         }
         return false;
     };
-    bool const entered = playerLedDungeon && trail ? mixedTrack() : tryEntry();
+    bool entered = playerLedDungeon && trail ? mixedTrack() : tryEntry();
+    if (!entered && entriesLeft)
+    {
+        // The recorded way is refused here: the older ways into the water still count, and the note names the recorded point.
+        auto const why = refusal;
+        entered = tryEntry();
+        refusal = why;
+    }
     if (!entered)
     {
         ai::NoteFollowPlace(bot, target, refusalPoint.x, refusalPoint.y, refusalPoint.z, refusal);

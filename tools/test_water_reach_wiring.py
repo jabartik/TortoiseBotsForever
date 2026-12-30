@@ -152,10 +152,17 @@ class WaterReachWiring(unittest.TestCase):
                 self.assertLess(swim.index(guard), move)
         launches = [i for i in range(len(swim)) if swim.startswith("launch(", i)]
         entry_leg, track_walk = swim.index("launch(leg, dive)"), swim.index("launch(route, false, true)")
-        self.assertEqual(launches, [entry_leg, track_walk])
+        track_leg = swim.index("launch({start, end}, swim, !swim, true)")
+        self.assertEqual(launches, [entry_leg, track_walk, track_leg])
         for guard in ("PlayerSwimEntryAllowed(", "TrackedShoreLineClear("):
             with self.subTest(entry=guard):
                 self.assertLess(swim.index(guard), entry_leg)
+        # The next recorded point: sight, water that is no lava or slime, a floor or water at the height of the track, no enemy.
+        next_point = swim[swim.index("for (auto point = nearest.base()"):track_leg]
+        for guard in ("isInLineOfSight(", "RunSwimWaterOfData(water)", "INVALID_HEIGHT", "liquid::SegmentRefused(",
+                      "RunLeadLineBlocked("):
+            with self.subTest(track=guard):
+                self.assertIn(guard, next_point)
         walk_route = swim[swim.index("auto const walkRoute ="):track_walk]
         for guard in ("TrackedShoreLineClear(", "RunSwimWaterOfData(water)", "SwimSampleInWater(",
                       "BotSwimPolicy::IsDeep(", "PathRefused(route"):
