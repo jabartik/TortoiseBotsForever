@@ -616,7 +616,7 @@ class ThornBridgeReplay(unittest.TestCase):
             return "liquid"
         count = max(1, math.ceil(math.dist(start, end)))
         drop = start[2] - end[2]
-        join_drop = drop if "dz > (recoverFooting ?" in self.walk else abs(drop)
+        join_drop = drop if "GroundTrailDropNear(" in self.walk else abs(drop)
         old_hop = 1.5 < drop <= 3.1 and math.dist(start[:2], end[:2]) <= 3
         if not recorded and nearby and ((short_join and join_drop > 1.5) or old_hop):
             if "mesh.Height(p.x, p.y, ceiling, ceiling - lowest)" not in self.crossing:
@@ -693,16 +693,33 @@ class ThornBridgeReplay(unittest.TestCase):
             with self.subTest(start=start):
                 self.assertIsNone(self.cross(start, step, steps, thorns=True, floor=lambda *_: step[2]))
 
-    def ag20_drop(self, feet, deck, *, floor, wall=False):
+    def ag20_drop(self, feet, deck, *, floor, wall=False, mesh=False, reached=None, jumps=(), level_join=False):
         due = body(MOVE, "bool ai::GroundFollowTrailDue(")
         if "GroundTrailDropNear(" not in due:
             return None
         self.assertIn("GroundTrailDropNear(feet, step)", self.walk)
         self.assertIn("GroundTrailDropNear(", self.crossing)
         drop_limit = float(re.search(r"kGroundDropMaxHeightYd = ([\d.]+)f", POLICY)[1])
-        candidates = [step for step in deck if 1.5 < feet[2] - step[2] <= drop_limit and
+        if any(abs(feet[2] - step[2]) <= 1.5 and math.dist(feet[:2], step[:2]) <= 3 for step in deck):
+            return None
+        if "(segment || tooLow) && perched" in self.walk:
+            self.assertLess(self.walk.index("DungeonFollowFloorReaches("), self.walk.index("FollowGroundTrailWalk("))
+            self.assertIn("feet.z - goal.z <= ai::kGroundTrailHeightYd", self.walk)
+            self.assertIn("clear(feet, step, false)", self.walk)
+            if mesh or level_join or feet[2] - deck[-1][2] <= 1.5:
+                return None
+            start = max((i + 1 for i in jumps), default=0)
+            if reached is None:
+                start = max(start, max((i + 1 for i, step in enumerate(deck)
+                                        if step[2] >= feet[2] - 1.5 and math.dist(feet[:2], step[:2]) <= 10),
+                                       default=0))
+            else:
+                start = max(start, reached)
+        else:
+            start = 0
+        candidates = [step for step in deck[start:] if 1.5 < feet[2] - step[2] <= drop_limit and
                       math.dist(feet[:2], step[:2]) <= self.short_join[1]]
-        self.assertIn("distance < nearest", self.walk)
+        self.assertIn("nearest = distance", self.walk)
         for step in sorted(candidates, key=lambda step: math.dist(feet, step)):
             if self.cross(feet, step, deck, wall=wall, thorns=True, floor=floor) is None:
                 return step
@@ -713,11 +730,50 @@ class ThornBridgeReplay(unittest.TestCase):
         guard = body(MOVE, "static bool FollowWalkStaysOnTrack(")
         if station and "station ? ai::kGroundTrailHeightYd" in guard:
             step_up = float(re.search(r"kGroundTrailHeightYd = ([\d.]+)f", TRAIL)[1])
+        probes = 0
         for start, end in zip(route, route[1:]):
-            track = min(deck, key=lambda step: math.dist(step[:2], end[:2]))
-            if end[2] > start[2] and end[2] - track[2] > step_up and not connected:
-                return route[0]
+            nearby = [step for step in deck if math.dist(step[:2], end[:2]) <= 10]
+            if end[2] <= start[2] or not nearby:
+                continue
+            track = min(nearby, key=lambda step: abs(step[2] - end[2]) if "bestHeight" in guard else
+                        math.dist(step[:2], end[:2]))
+            if end[2] - track[2] > step_up:
+                probes += 1
+        single_probe = guard.count("GroundMeshLine(") == 1 and "\n    return ai::GroundMeshLine(" in guard
+        if probes and (not connected or (not single_probe and probes > 8)):
+            return route[0]
         return route[-1]
+
+    def test_stairs_and_ramp_keep_a_walk_instead_of_dropping(self):
+        for climb in (((1, 0, 3), (3, 0, 4.5)), ((1, 0, 2), (2, 0, 4))):
+            for offset in (2.9, 3.2):
+                feet = (0, -offset, 6)
+                lower, upper = (0, 0, 1), (0, 0, 6)
+                deck = (lower, *climb, upper, (3, 0, 6))
+                with self.subTest(climb=climb, offset=offset):
+                    self.assertIsNone(self.ag20_drop(feet, deck, mesh=True, floor=lambda *_: 1))
+                    self.assertIsNone(self.ag20_drop(feet, deck, floor=lambda *_: 1))
+                    back = (*deck, (7, 0, 0))
+                    self.assertIsNone(self.ag20_drop(feet, back, mesh=True, floor=lambda *_: 1))
+                    self.assertIsNone(self.ag20_drop(feet, back, level_join=True, floor=lambda *_: 1))
+
+    def test_drop_never_rewinds_or_joins_a_route_that_climbs_back_or_jumps(self):
+        feet = (0, 0, 6)
+        old, far = (0, 1, 1), (6, 0, 0)
+        for deck, reached, jumps in (((old, far), 1, ()), ((old, (4, 0, 6), far), None, ()),
+                                      ((old, far), None, (1,))):
+            with self.subTest(deck=deck, reached=reached, jumps=jumps):
+                self.assertIsNone(self.ag20_drop(feet, deck, floor=lambda *_: 1, reached=reached, jumps=jumps))
+
+    def test_bridge_rise_uses_the_nearby_step_on_the_bridge(self):
+        route = ((0, 0, 5), (1, 0, 5.5))
+        deck = ((1, 0, 0), (1, 2, 5))
+        self.assertEqual(self.ag20_walk(route, deck, station=True), route[-1])
+
+    def test_nine_small_rises_on_a_connected_ramp_pass_in_one_walk(self):
+        route = ((0, 1, 0), *((i / 2, 1, 2 + i / 4) for i in range(1, 10)))
+        deck = ((0, 0, 0), (5, 0, 0))
+        self.assertEqual(self.ag20_walk(route, deck, connected=True), route[-1])
 
     def test_maraudon_station_banks_are_refused_and_bots_step_down(self):
         for start, slot, feet, deck in (
@@ -741,13 +797,14 @@ class ThornBridgeReplay(unittest.TestCase):
             (80, 80, 75, False, False, False, False),
             (80, 80, 75, True, True, False, False),
             (80, 80, 75, True, False, True, False),
-            (80, 80, 75, True, False, False, True),
+            (80, 80, 75, True, False, False, False),
+            (82, 80, 75, True, False, False, True),
         ):
             with self.subTest(short=short, recover_footing=recover_footing, supported=supported):
                 exception = short
                 if "perchDrop" in self.walk:
                     self.assertIn("!recoverFooting && !ai::GroundTrailSupports(trailSupport, feet)", self.walk)
-                    exception = short and not recover_footing and not supported
+                    exception = short and not recover_footing and not supported and feet - goal > 1.5
                 self.assertEqual(exception or min(feet, goal) - landing <= limit, allowed)
 
     def test_ordinary_walks_bypass_the_track_check_and_safe_climbs_pass(self):
