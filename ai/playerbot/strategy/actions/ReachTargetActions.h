@@ -111,6 +111,7 @@ namespace ai
     bool PlayerDungeonHealer(PlayerbotAI* ai, Player* bot);
     // Whether the way to a party member passes an idle pack, on a path kept for a second (PartyWayPolicy.h).
     bool PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal);
+    bool PartyReturnSplineWakes(PlayerbotAI* ai, Player* bot);
     // R1: one checked leg of the walk to a dead party member's stopping point (no step that wakes an idle pack).
     // `pending`: stands around the body are still being tried, a few a call. `deferred`: the tick had no search left.
     struct RaiseWalkLeg

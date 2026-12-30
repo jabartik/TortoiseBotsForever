@@ -1123,7 +1123,10 @@ bool FollowAction::FollowOwnerLegs(Unit* followTarget, bool& moved)
             bot->GetGroup()->isRaidGroup() || !ai::GroundFollowOnFoot(owner) || owner->IsFalling() ||
             ai->IsStateActive(BotState::BOT_STATE_COMBAT)) : (owner != ai->GetLiveMaster() || !ai->InPlayerLedDungeon()))
         return false;
-    ai::RaiseWalkLeg const leg = ai::RaiseWalkLegFor(ai, bot, owner, ai->GetRange("follow"), nullptr, 0, completeFollow);
+    bool const healerReturn = returning && ai->HealerReturnActive();
+    std::vector<ObjectGuid> blockers;
+    auto* const packRead = healerReturn ? &blockers : nullptr;
+    ai::RaiseWalkLeg const leg = ai::RaiseWalkLegFor(ai, bot, owner, ai->GetRange("follow"), packRead, 0, completeFollow);
     if (!returning && leg.hasLeg && ownerYd <= ai::kPlayerFollowDetourSpotYd && bot->GetGroup()->GetMembersCount() <= 5)
     {
         Movement::PointsArray way;
@@ -1140,7 +1143,7 @@ bool FollowAction::FollowOwnerLegs(Unit* followTarget, bool& moved)
     auto saved = std::make_tuple(move.moveFailReason, move.movePathType, move.cachedMovePathType,
         trackLeg && leg.hasLeg ? move.lastPath : TravelPath{});
     uint32 const before = bot->movespline->GetId();
-    moved = leg.hasLeg && WalkPartyRaiseLeg(leg.route, nullptr, false);
+    moved = leg.hasLeg && WalkPartyRaiseLeg(leg.route, packRead, false);
     moved = moved && (!trackLeg || (before != bot->movespline->GetId() && !bot->movespline->Finalized()));
     if (trackLeg && moved)
         move.directFollowerSplineId = bot->movespline->GetId();
@@ -1152,6 +1155,11 @@ bool FollowAction::FollowOwnerLegs(Unit* followTarget, bool& moved)
         move.refusedFollowWalk = {};
     if (moved)
         ai::NoteFollowPlace(bot, owner, leg.x, leg.y, leg.z, "follow-owner-legs");
+    if (!moved && !blockers.empty())
+    {
+        ai->NoteHealerReturnBlocked();
+        return true;
+    }
     if (returning && !moved)
         return leg.blocked || leg.pending;
     return moved || (!completeFollow && (leg.hasLeg || leg.blocked || leg.pending || leg.unreachable));

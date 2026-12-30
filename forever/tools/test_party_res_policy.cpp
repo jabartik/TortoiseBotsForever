@@ -473,6 +473,66 @@ static void TestReturnWaitLine()
         "I stopped on the way, enemies are between us. Come here or use .bot summon.");
 }
 
+static void TestHealerReturnPacks()
+{
+    using namespace partyreturn;
+    auto const sees = [](ai::StandPullWalkPoint const&) { return true; };
+    auto const wall = [](ai::StandPullWalkPoint const&) { return false; };
+
+    // Sampled approaches and enemy positions, with a level-adjusted wake radius supplied to the policy.
+    std::vector<ai::StandPullWalkPoint> const blackrock{{761.0f, -147.5f, -72.4f}, {766.7f, -153.1f, -72.6f}};
+    ai::StandPullIdlePack patrol{782.3f, -159.6f, 14.0f, -73.3f, 0, 6.0f};
+    CHECK(!partyraise::RaiseRouteWakes(blackrock, patrol, sees));
+    CHECK(HealerRouteWakes(blackrock, patrol, std::nullopt, sees));
+    patrol.x += 16.0f;
+    CHECK(!HealerRouteWakes(blackrock, patrol, std::nullopt, sees));
+    patrol.x -= 16.0f; // a patrol crosses the remaining leg after launch
+    CHECK(HealerRouteWakes(blackrock, patrol, std::nullopt, sees));
+
+    std::vector<ai::StandPullWalkPoint> const gnomeregan{{-756.5f, 25.5f, -252.8f}, {-758.2f, 32.1f, -253.4f}};
+    ai::StandPullIdlePack pack{-760.5f, 56.4f, 18.0f, -257.4f, 0, 6.0f};
+    CHECK(!partyraise::RaiseRouteWakes(gnomeregan, pack, sees));
+    CHECK(HealerRouteWakes(gnomeregan, pack, std::nullopt, sees));
+    CHECK(!HealerRouteWakes(gnomeregan, pack, std::nullopt, wall));
+    ai::StandPullWalkPoint const spawn{pack.x, pack.y, pack.z};
+    pack.y += 30.0f;
+    CHECK(HealerRouteWakes(gnomeregan, pack, spawn, wall));
+    pack.radius = 0.0f; // the pack dies while the healer waits
+    CHECK(!HealerRouteWakes(gnomeregan, pack, spawn, wall));
+}
+
+static void TestHealerReturnDeathsAndNotices()
+{
+    using namespace partyreturn;
+    HealerReturnAttempt attempt;
+    HealerReturnAttempt::Route const route{1, 2, 90, 3};
+    attempt.Begin(route);
+    attempt.AtEntrance({0, 0, 0});
+    CHECK(attempt.IsFor(route));
+    CHECK(!attempt.Parked());
+    CHECK(attempt.TakeNotice());
+    CHECK(!attempt.TakeNotice());
+    attempt.Died();
+    attempt.Begin(route);
+    attempt.AtEntrance({1, 0, 0});
+    CHECK(!attempt.Parked());
+    CHECK(!attempt.TakeNotice());
+    attempt.Died();
+    attempt.Begin(route);
+    CHECK(attempt.Parked());
+    CHECK(attempt.TakeNotice());
+    CHECK(!attempt.TakeNotice());
+    attempt.Begin({1, 2, 90, 4});
+    CHECK(!attempt.IsFor(route));
+    CHECK(!attempt.Parked());
+    CHECK(attempt.TakeNotice());
+    attempt.AtEntrance({0, 0, 0});
+    attempt.Died();
+    attempt.AtEntrance({40, 0, 0});
+    attempt.Died();
+    CHECK(!attempt.Parked());
+}
+
 static void TestRaiseCompany()
 {
     using namespace partyreturn;
@@ -530,6 +590,8 @@ int main()
     TestRaiseWayReaches();
     TestReturnPolicy();
     TestReturnWaitLine();
+    TestHealerReturnPacks();
+    TestHealerReturnDeathsAndNotices();
     TestRaiseCompany();
     TestRaiseRouteWake();
     std::cout << "party res policy: ok\n";

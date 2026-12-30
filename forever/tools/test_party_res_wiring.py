@@ -224,6 +224,35 @@ class PartyRaiseWiring(unittest.TestCase):
 
 
 class PartyReturnWiring(unittest.TestCase):
+    def test_healer_return_checks_preview_launch_and_live_spline(self):
+        reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        preview = body(reach, "bool ai::PartyWayWakes(", "\n}\n")
+        planner = body(reach, "ai::RaiseWalkLeg ai::RaiseWalkLegFor(", "\n}\n")
+        launch = body(reach, "bool MovementAction::WalkPartyRaiseLeg(", "\n}\n")
+        for caller in (preview, planner, launch):
+            self.assertIn("HealerReturnActive()", caller)
+            self.assertIn("RaiseRoutePacks(", caller)
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        update = body(ai, "void PlayerbotAI::UpdateAI(", "void PlayerbotAI::UpdateAIInternal(")
+        self.assertLess(update.index("UpdateHealerReturnWalk();"), update.index("if (!UpdateAIReaction("))
+        watch = body(ai, "void PlayerbotAI::UpdateHealerReturnWalk()", "\n}\n")
+        self.assertIn("partyReturnSpline_ != bot->movespline->GetId()", watch)
+        self.assertIn("PartyReturnSplineWakes(", watch)
+        self.assertIn("StopMoving(false);", watch)
+
+    def test_healer_return_survives_death_until_a_normal_raise_or_order(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        death = body(ai, "void PlayerbotAI::OnDeath()", "void PlayerbotAI::OnResurrected()")
+        self.assertIn("PartyReturnMarkActive();", death)
+        self.assertLess(death.index("deathHandled_ = true;"), death.index("PartyReturnMarkActive();"))
+        mark = body(ai, "bool PlayerbotAI::PartyReturnMarkActive()", "bool PlayerbotAI::PartyReturnWayWakes")
+        self.assertIn("partyReturnAttempt_.Died()", mark)
+        self.assertIn("partyReturnAttempt_ = {};", mark)
+        raise_done = body(ai, "void PlayerbotAI::OnResurrected()", "ChatCommandHolder::ChatCommandHolder")
+        self.assertRegex(raise_done, r"if \(!partyReturnWait_\)\s*partyReturnAttempt_ = \{\};")
+        order = body(ai, "void PlayerbotAI::NotePartyReturnOrder()", "void PlayerbotAI::NotePlayerOrder(")
+        self.assertIn("partyReturnAttempt_ = {};", order)
+
     def test_a_committed_raise_rechecks_as_soon_as_the_leg_ends(self):
         trigger = text("ai/playerbot/strategy/triggers/HealthTriggers.cpp")
         dead = body(trigger, "bool PartyMemberDeadTrigger::needCheck", "bool PartyMemberDeadTrigger::IsActive")

@@ -261,7 +261,7 @@ class ReleasedFollowerReplay(unittest.TestCase):
         self.assertGreaterEqual(x, 670.0)
         self.assertTrue(any(400.0 <= start < 540.0 for start in searches))
         self.assertIn("move.directFollowerSplineId = bot->movespline->GetId();", owner)
-        self.assertIn("WalkPartyRaiseLeg(leg.route, nullptr, false)", owner)
+        self.assertIn("WalkPartyRaiseLeg(leg.route, packRead, false)", owner)
 
     def test_return_checks_the_next_leg_and_resumes_when_the_pack_is_gone(self):
         way = body(REACH, "bool ai::PartyWayWakes(")

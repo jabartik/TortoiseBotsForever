@@ -972,6 +972,9 @@ public:
     bool PartyRaiseLegDue() const;
     bool PartyReturnMarkActive();
     bool PartyReturnHoldsMovement(bool withRaiser = false);
+    bool HealerReturnActive() const;
+    void NoteHealerReturnSpline(uint32 splineId) { partyReturnSpline_ = splineId; }
+    void NoteHealerReturnBlocked();
     Player* PartyRaiseCompanyPlayer();
     Player* PartyRaiseCompanyHealer(bool claimOnly = false);
     bool PartyRaiseCompanyFollowNeeded(Player const* healer) const;
@@ -1423,6 +1426,11 @@ public:
     uint32 partyReturnToldMs_ = 0;
     bool partyReturnSpotSet_ = false;       // where the bot came back, for the words of the wait
     float partyReturnX_ = 0.0f, partyReturnY_ = 0.0f, partyReturnZ_ = 0.0f;
+    TortoiseBots::partyreturn::HealerReturnAttempt partyReturnAttempt_;
+    uint32 partyReturnSpline_ = 0;
+    uint32 partyReturnCheckedMs_ = 0;
+    TortoiseBots::partyreturn::HealerReturnAttempt::Route HealerReturnRoute(uint32 mapId, uint32 instanceId) const;
+    void UpdateHealerReturnWalk();
     // The spirit-healer graveyard chosen for the current death when the
     // ordinary pick sits in a hostile camp (SpiritHealerAction): the
     // world_safe_locs id to walk to (0 = keep the ordinary pick), the corpse
