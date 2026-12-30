@@ -1,6 +1,5 @@
-// Summon Hawk held back (AiPlayerbot.HunterSummonHawk, default 0). The server core's hawk script asks a combat enemy that may
-// already have left the world whether the hawk can attack it, which stops the server (Object.h, m_currMap). Until the core
-// checks that, no bot casts any spell that leads to a hawk. Pure.
+// Summon Hawk is enabled by default and requires ForeverCore 0.1.45 or newer.
+// Leave AiPlayerbot.HunterSummonHawk at 0 on older cores because the server can stop.
 #pragma once
 
 #include <cstdint>

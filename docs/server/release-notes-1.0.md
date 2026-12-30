@@ -86,7 +86,8 @@ These settings ship as `0`. See the [settings guide](switches.md) for where to s
 - In five-player dungeons you lead, bots wait in your dungeon while you are a ghost and for ten minutes after you revive outside.
   Return to the same dungeon copy or give a summon or follow order.
 - In dungeons and raids, bots can cross up to 15 yards of magma while following if they have enough health and the path ends on dry ground.
-- Summon Hawk stays off by default for hunter bots pending a core fix.
+- Summon Hawk is on by default and requires ForeverCore 0.1.45 or newer.
+  On older cores, leave `AiPlayerbot.HunterSummonHawk` at `0` because the server can stop.
 - Bots fill supported battlegrounds on their own faction's side. Arena fill is unavailable.
 - Bots answer orders and a limited set of questions. Free bots cannot hold a general conversation.
 - The pool creates its own bots and cannot take over bots from another pool. The character you are playing cannot become a bot.

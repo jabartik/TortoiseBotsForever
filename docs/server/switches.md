@@ -99,6 +99,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.DungeonRunAmmoRefill` | `1` | Hired and pool bots in your party get ammo. | Bots can keep shooting when they would otherwise run out of ammo. | Set `0`. |
 | `AiPlayerbot.HealerSightWalk` | `1` | Healers in a run walk into sight of hurt party members. | Healers move around obstacles so they can heal party members they cannot see. | Set `0`. |
 | `AiPlayerbot.HireBagsByLevel` | `1` | New hires get bags sized for their starting level. | New hires have enough bag space for supplies and loot at their level. | Set `0`. |
+| `AiPlayerbot.HunterSummonHawk` | `1` | Hunter bots can summon a hawk to help in combat. | Requires ForeverCore 0.1.45 or newer. | Leave at `0` on older cores because the server can stop. |
 | `AiPlayerbot.TankTakesRaidElitesFromPet` | `1` | Tanks pull raid elites off friendly pets. | Tanks take over when raid elites attack a friendly pet. | Set `0`. |
 | `TortoiseBots.Player.DungeonTeleportRequireRoles` | `1` | Dungeon teleport checks your party roles. | Undecided. The default for 1.0 is under review. | Set `0`. |
 | `TortoiseBots.Player.KeepClearOfIdle` | `1` | In five-player dungeons you lead, bots avoid waking idle enemies when they reposition or chase. Tanks and melee bots stop chasing runners past 20 yards from you. | Bots avoid starting extra fights by accident when they move with you. | Set `0`. |
@@ -167,7 +168,6 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.HireGearUnlockAccountWide` | `0` | Gear tiers unlock account-wide. | Normally per character. | Set `1`. |
 | `AiPlayerbot.HireLoot` | `0` | Hired bots can roll on group loot. | Leaves loot for players. | Set `1`. |
 | `AiPlayerbot.HunterCarveInReachOnly` | `0` | Hunters use Carve only once in melee range. | Opt-in. | Set `1`. |
-| `AiPlayerbot.HunterSummonHawk` | `0` | Hunter bots can summon a hawk to help in combat. | A core fault can stop the server. | Leave at `0` until the fix is tested. |
 | `AiPlayerbot.InterruptAllowStun` | `0` | Bots can use stuns as interrupts. | Opt-in. | Set `1`. |
 | `AiPlayerbot.InterruptIgnoresThreat` | `0` | Bots interrupt even at high threat. | Keeps threat checks for interrupts. | Set `1`. |
 | `AiPlayerbot.InterruptKeepForListed` | `0` | Bots save interrupts for listed enemy spells. | Opt-in. | Set `1`. |

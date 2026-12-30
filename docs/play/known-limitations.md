@@ -66,7 +66,6 @@ The `not ported yet` list also covers internals with no player-visible switch: t
 - Share player control of a player-tank guide. Guide messages and player controls belong to the tank.
   The server console and scripts keep their usual controls.
 - Start a player-tank guide with bots commanded by another player. The refusal names their commander.
-- Hunter **Summon Hawk** is off by default (`AiPlayerbot.HunterSummonHawk = 0`) because it can crash the server.
 - In a dungeon or raid, bots can follow across up to 15 yards of magma if the route ends on dry ground and they have enough health. Otherwise they can wait at the edge.
 - Turn the character **you are playing** into a bot. Bots are separate sessions on your account or free bots the server runs.
 - Hold a conversation with a player. Bots answer orders and known questions, and can send short calls and suggestions when enabled.

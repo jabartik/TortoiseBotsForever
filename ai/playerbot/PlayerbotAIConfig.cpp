@@ -1579,7 +1579,7 @@ bool PlayerbotAIConfig::Initialize(void (*beforeWorldData)())
     warriorTankKeptRage = config.GetBoolDefault("AiPlayerbot.WarriorTankKeptRage", false);
     hunterViperOnLowMana = config.GetBoolDefault("AiPlayerbot.HunterViperOnLowMana", true);
     hunterCarveInReachOnly = config.GetBoolDefault("AiPlayerbot.HunterCarveInReachOnly", false);
-    hunterSummonHawk = config.GetBoolDefault("AiPlayerbot.HunterSummonHawk", false);
+    hunterSummonHawk = config.GetBoolDefault("AiPlayerbot.HunterSummonHawk", true);
     paladinJudgementUpkeep = config.GetBoolDefault("AiPlayerbot.PaladinJudgementUpkeep", true);
     protPaladinDungeonWisdom = config.GetBoolDefault("AiPlayerbot.ProtPaladinDungeonWisdom", true);
     holyPaladinMeleeWeave = config.GetBoolDefault("AiPlayerbot.HolyPaladinMeleeWeave", true);

@@ -67,7 +67,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Healers use cheaper spells at low mana and can use mana potions, Prayer of Mending and Mana Tide.
 - Mages, hunters and warlocks use area spells on packs the tank holds, while avoiding crowd-controlled and idle enemies.
 - Bots use the highest spell ranks they know and keep spells taught by their trainers.
-- Hunters leave Summon Hawk unused by default.
+- Beast Mastery hunter bots use Summon Hawk by default. It requires ForeverCore 0.1.45 or newer.
+  On older cores, leave `AiPlayerbot.HunterSummonHawk` at `0` because the server can stop.
 - Automatic Healthstones for party bots are off by default. Set `AiPlayerbot.PartyHealthstones = 1` to let warlock bots give them out.
 - Bots board boats and zeppelins and get off at the right stop.
 - Free bots can travel to gather herbs and ore, and can flee or use crowd control when a pack is too much for them.

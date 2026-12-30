@@ -155,7 +155,7 @@ TEMPLATE_NOTES = {
         "on everything it wears and carries; resurrection sickness only with TortoiseBots.World.BotResurrectionSickness = 1 (from level 11, one "
         "minute per level above 10, ten minutes from level 20)",
     "AiPlayerbot.HunterSummonHawk":
-        "off until the core checks that the hawk's target is still in the world; it can stop the server.",
+        "On by default. Requires ForeverCore 0.1.45 or newer. Leave at 0 on older cores because the server can stop.",
     "AiPlayerbot.HireBagsByLevel":
         "1: a hire gets its bags once, when it is hired, into its empty bag slots, sized for its level then; they are not "
         "upgraded later and no bag is ever replaced or taken away; the bags are bound to the bot (a hunter's fourth bag is his quiver or pouch). The key is read at the server start: a change needs a restart and counts for bots hired after it. 0: the old upkeep (bags filled and grown on login and level-up)",
