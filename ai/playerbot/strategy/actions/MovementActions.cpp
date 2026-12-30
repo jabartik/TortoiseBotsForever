@@ -14350,12 +14350,13 @@ bool SetFacingTargetAction::isPossible()
 
 bool SetBehindTargetAction::Execute(Event& event)
 {
-    bool const idleSteps = ai::ClearOfIdleStepsOn(bot);
-    uint32 const nowMs = WorldTimer::getMSTime();
-    if (idleSteps && !ai::MoveOutCollisionSearchDue(wakeRetrySet, wakeRetryMs, nowMs))
-        return false;
     Unit* target = AI_VALUE(Unit*, "current target");
     if (!target)
+        return false;
+    bool const idleSteps = !event.IsPlayerOrder() && (ai::ClearOfIdleStepsOn(bot) ||
+        (TortoiseBots::aoe::PlayerLedDungeon(bot) && !IsBossUnit(target) && !ai::StandPullPlayerOrdered(ai, target)));
+    uint32 const nowMs = WorldTimer::getMSTime();
+    if (idleSteps && !ai::MoveOutCollisionSearchDue(wakeRetrySet, wakeRetryMs, nowMs))
         return false;
     std::vector<ai::StandPullIdlePack> idlePacks;
     if (idleSteps)
@@ -14493,13 +14494,13 @@ bool RearFlankAction::isPossible()
 
 bool RearFlankAction::Execute(Event& event)
 {
-    (void)event;
-    bool const idleSteps = ai::ClearOfIdleStepsOn(bot);
-    uint32 const nowMs = WorldTimer::getMSTime();
-    if (idleSteps && !ai::MoveOutCollisionSearchDue(wakeRetrySet, wakeRetryMs, nowMs))
-        return false;
     Unit* target = AI_VALUE(Unit*, "current target");
     if (!target || !sServerFacade.IsAlive(target))
+        return false;
+    bool const idleSteps = !event.IsPlayerOrder() && (ai::ClearOfIdleStepsOn(bot) ||
+        (TortoiseBots::aoe::PlayerLedDungeon(bot) && !IsBossUnit(target) && !ai::StandPullPlayerOrdered(ai, target)));
+    uint32 const nowMs = WorldTimer::getMSTime();
+    if (idleSteps && !ai::MoveOutCollisionSearchDue(wakeRetrySet, wakeRetryMs, nowMs))
         return false;
     std::vector<ai::StandPullIdlePack> idlePacks;
     if (idleSteps)

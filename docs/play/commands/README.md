@@ -316,6 +316,9 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
   take priority.
 - After a refused resurrection walk, the healer waits two seconds or until the healer or fallen member moves two yards.
 - In player-led dungeons, ranged companions check for sleeping enemies before stepping off a ledge to reach a target.
+- Companions skip automatic area taunts, shouts, and Thunder Clap near sleeping enemies.
+- Companions check the route and landing before flanking or charging toward an enemy.
+- When choosing a new target, companions stick to the party's fight or follow your attack or mark.
 - Tanks and melee companions can approach visible shooters on clear paths when there is no boss they can damage.
   Tanks can also go when a shooter attacks a party healer below 35% health.
 - An order ends the [wait after reclaiming outdoors](../dungeons-and-raids.md#dead-bots), so the bot can move as ordered.

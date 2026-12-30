@@ -62,7 +62,8 @@ bool ai::TryWarriorRescueGapCloser(PlayerbotAI* ai, Unit* target, Event& event)
         std::vector<G3D::Vector3> const line = {{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()},
             {landing->GetPositionX(), landing->GetPositionY(), landing->GetPositionZ()}};
         return bot->IsWithinLOSInMap(landing, LINEOFSIGHT_ALL_CHECKS) && !PlayerDungeonLeapShut(ai, bot, landing) &&
-            !HealSightWalkWakes(ai, bot, WorldPosition(landing), &line);
+            !HealSightWalkWakes(ai, bot, WorldPosition(landing), &line) &&
+            (event.IsPlayerOrder() || IsBossUnit(target) || !GapCloserWakesIdlePack(ai, bot, landing));
     };
     Unit* const victim = target->GetVictim();
     if (victim && !ai->HasAura("intervene", victim) && ai->CanCastSpell("intervene", victim) &&
