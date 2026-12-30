@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "AoeValues.h"
+#include "NearestGameObjects.h"
 #include "playerbot/policy/move/FloorLevelPolicy.h"
 
 #include <algorithm>
@@ -391,7 +392,7 @@ bool HasAreaDebuffValue::Calculate()
         for (std::list<ObjectGuid>::iterator i = nearestDynObjects.begin(); i != nearestDynObjects.end(); ++i)
         {
             DynamicObject* go = checkTarget->GetMap()->GetDynamicObject(*i);
-            if (!go)
+            if (!go || (checkTarget == bot && MaraudonMeleeAoeExempt(ai, go->GetSpellId())))
                 continue;
 
             // A seek_aura row's cloud is no debuff to step out of: the raid stands in it for the poison.

@@ -1241,7 +1241,7 @@ bool AttackersValue::IsKeepoutSetAside(Unit* target, Player* bot)
     auto entry = setAside.find(target->GetGUID());
     if (entry == setAside.end())
         return false;
-    bool const isKeepoutCreature = PossibleTriggersValue::KeepoutFor(target) != nullptr;
+    bool const isKeepoutCreature = PossibleTriggersValue::KeepoutFor(target, ai) != nullptr;
     bool const live = WorldTimer::getMSTime() < entry->second;
     bool const isTank = PlayerbotAI::IsTank(bot);
     // Line of sight and the ring test only for a mob that is no keep-out
@@ -1265,7 +1265,7 @@ bool AttackersValue::IsKeepoutSetAside(Unit* target, Player* bot)
             for (ObjectGuid const& guid : triggers)
             {
                 Unit* unit = ai->GetUnit(guid);
-                CreatureAuraKeepout const* row = PossibleTriggersValue::KeepoutFor(unit);
+                CreatureAuraKeepout const* row = PossibleTriggersValue::KeepoutFor(unit, ai);
                 if (!row)
                     continue;
                 float const dx = tx - unit->GetPositionX(), dy = ty - unit->GetPositionY();

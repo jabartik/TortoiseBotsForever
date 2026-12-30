@@ -1044,10 +1044,9 @@ Unit* TankTargetValue::Calculate()
                 {
                     unsigned contacts = 0;
                     for (Unit* attacker : leader->getAttackers())
-                        if (attacksLeader(attacker) && ai->PlayerOpeningAttackerInContact(attacker, leader) &&
-                            ++contacts == 3)
-                            break;
-                    rescueActive = contacts == 3;
+                        if (attacksLeader(attacker) && ai->PlayerOpeningAttackerInContact(attacker, leader))
+                            ++contacts;
+                    rescueActive = contacts >= 3;
                 }
                 if (Unit* const rescue = rescueActive ? PickPlayerRescue(leader, heldBoss, blockedBoss) : nullptr)
                 {

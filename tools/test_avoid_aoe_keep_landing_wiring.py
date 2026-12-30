@@ -614,6 +614,21 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         self.assertIn("AoeRingSearch(damagingHazards, hazardCircle,", choose)
         self.assertIn("LandingInsideHazard(creaturePulses, away.getX(), away.getY(), awayZ)", choose)
 
+    def test_sludge_exception_reaches_the_cloud_and_creature_sensors(self):
+        values = ROOT / "ai/playerbot/strategy/values"
+        near = (values / "NearestGameObjects.cpp").read_text()
+        possible = (values / "PossibleTargetsValue.cpp").read_text()
+        stored = (values / "HazardsValue.cpp").read_text()
+        gate = (ROOT / "forever/src/host/TbHostAoeKeepLanding.cpp").read_text()
+        for condition in ("PlayerLedDungeon(bot)", "sPlayerbotAIConfig.lowHealth", "PlayerbotAI::IsHeal(bot)",
+                          "PlayerbotAI::IsTank(bot) || ai->IsMelee(bot)", "target->IsInCombat()"):
+            self.assertIn(condition, gate)
+        cloud = near[near.index("void PushDynObjHazard("):near.index("void PushAreaTriggerHazard(")]
+        self.assertIn("MaraudonMeleeAoeExempt(ai, dyn->GetSpellId())", cloud)
+        self.assertIn("MaraudonMeleeAoeExempt(ai, row->auraSpellId)", possible)
+        self.assertIn("MaraudonMeleeAoeExempt(ai, kSludgeAuraSpell)", stored)
+        self.assertIn("PossibleTriggersValue::KeepoutFor(unit, ai)", body("bool AvoidAoeAction::AvoidTriggerNpc("))
+
     def test_cloud_and_trap_landings_are_checked_against_creature_pulses(self):
         execute = body("bool AvoidAoeAction::Execute(Event& event)")
         self.assertIn("StrafeToSafety(center, radius,\n"
@@ -686,7 +701,7 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         self.assertLess(execute.index("keptStep = AoeKeptStep{};"), execute.index("StrafeToSafety("))
         ends = body("bool AvoidAoeAction::ReactionEndsEarly() const")
         start = ends.index("if (playerLedDungeon && sPlayerbotAIConfig.avoidCreatureAuras)")
-        for needle in ('"possible triggers"', "PossibleTriggersValue::KeepoutFor(unit)", "CreatureAuraCombatExempt(",
+        for needle in ('"possible triggers"', "PossibleTriggersValue::KeepoutFor(unit, ai)", "CreatureAuraCombatExempt(",
                        "row->pulseRadius"):
             self.assertIn(needle, ends[start:ends.index("AoeKeptJudge(")])
 

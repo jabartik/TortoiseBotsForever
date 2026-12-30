@@ -85,7 +85,8 @@ class PlayerOpenedTargetWiring(unittest.TestCase):
         calc = TANK_TARGET.split("Unit* TankTargetValue::Calculate()", 1)[1]
         rescue = calc[calc.index("unsigned contacts = 0;"):calc.index("PickPlayerRescue(")]
         self.assertIn("attacksLeader(attacker) && ai->PlayerOpeningAttackerInContact(attacker, leader)", rescue)
-        self.assertIn("rescueActive = contacts == 3;", rescue)
+        self.assertNotIn("break;", rescue)
+        self.assertIn("rescueActive = contacts >= 3;", rescue)
         self.assertIn("PlayerOpeningNeedsContact(opened, leader) &&\n"
                       "                    (bot->IsWithinMeleeRange(opened) || !ReachWalkRefused(opened))", calc)
 
@@ -99,10 +100,9 @@ class PlayerOpenedTargetWiring(unittest.TestCase):
         self.assertEqual(len(contact), 2)
         body = contact[1].split("\n}", 1)[0]
         self.assertIn("playerPullContacts_.find(", body)
-        self.assertIn("creature->m_CombatDistance", body)
-        self.assertIn("creature->IsStopped()", body)
-        self.assertIn("creature->IsInCombat()", body)
-        self.assertIn("creature->IsWithinLOSInMap(victim, LINEOFSIGHT_ALL_CHECKS)", body)
+        self.assertNotIn("m_CombatDistance", body)
+        self.assertIn("return !enemy->HasUnitState(UNIT_STATE_CHASE_MOVE);", body)
+        self.assertLess(body.index("UNIT_STATE_CHASE_MOVE"), body.index("playerPullContacts_[guid] ="))
 
     def test_boss_preservation_uses_the_count_before_contact_filtering(self):
         calc = TANK_TARGET.split("Unit* TankTargetValue::Calculate()", 1)[1]

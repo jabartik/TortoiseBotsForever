@@ -56,7 +56,7 @@ struct ObjectGuid
     bool operator!=(ObjectGuid const& o) const { return !(*this == o); }
     bool operator<(ObjectGuid const& o) const { return v < o.v; }
 };
-enum { SPELL_SCHOOL_MASK_ALL = 127, MEMBER_FLAG_MAINTANK = 2 };
+enum { SPELL_SCHOOL_MASK_ALL = 127, MEMBER_FLAG_MAINTANK = 2, UNIT_STATE_CHASE_MOVE = 4 };
 enum { TYPEID_UNIT };
 enum { CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL, CURRENT_AUTOREPEAT_SPELL };
 struct Spell
@@ -91,7 +91,6 @@ struct Unit
     bool alive = true, combat = true, player = false, immune = false, melee = false, walking = false;
     bool attackable = true, visible = true, pathReaches = true, walkRefused = false, wakesPack = false, chaseHeld = false;
     float healthPct = 100.0f, x = 0, y = 0, z = 0;
-    float m_CombatDistance = 0.0f;
     bool casting = false;
     Unit* victim = nullptr;
     Spline spline;
@@ -118,6 +117,7 @@ struct Unit
     int GetTypeId() const { return player ? -1 : TYPEID_UNIT; }
     bool isMoving() const { return walking; }
     bool IsStopped() const { return !walking; }
+    bool HasUnitState(int state) const { return state == UNIT_STATE_CHASE_MOVE && walking; }
     bool IsImmunedToDamage(int) const { return immune; }
     float GetHealthPct() const { return healthPct; }
     Unit* GetVictim() const { return victim; }
@@ -609,16 +609,16 @@ static int PlayerOpeningRescue()
         CHECK(tank.rescueActive);
         gMage.healthPct = 100.0f;
 
-        shot.walking = gAdd.walking = other.walking = false;
+        shot.walking = gAdd.walking = false;
         shot.melee = gAdd.melee = true;
         CHECK(tank.Calculate() == &shot);
-        other.m_CombatDistance = 35.0f;
+        other.walking = false;
         CHECK(tank.Calculate() == &gAdd); // Stationary ranged attacker with no hit record.
         CHECK(tank.rescueActive);
         other.victim = &gTank;
         CHECK(tank.Calculate() == &shot);
         other.victim = &gMage;
-        other.m_CombatDistance = 0.0f;
+        other.walking = true;
         CHECK(tank.Calculate() == &shot);
 
         other.casting = true;
@@ -628,6 +628,19 @@ static int PlayerOpeningRescue()
         gAi.recordedAttacker = &other;
         gAi.recordedVictim = &gMage;
         CHECK(tank.Calculate() == &gAdd); // Impact.
+
+        Unit fourth = other;
+        fourth.guid = { 104 };
+        fourth.casting = true;
+        gUnits.push_back(&fourth);
+        gMage.attackers.push_back(&fourth);
+        CHECK(tank.Calculate() == &gAdd);
+        fourth.casting = false;
+        shot.victim = &gTank;
+        CHECK(tank.Calculate() == &gAdd); // The fourth attacker was observed before launch.
+        shot.victim = &gMage;
+        gMage.attackers.pop_back();
+        gUnits.pop_back();
 
         shot.melee = gAdd.melee = false;
         gBotLed = true;

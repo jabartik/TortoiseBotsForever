@@ -28,10 +28,10 @@ When you open a dungeon fight while your tank is out of combat, it gives the ene
 The tank faces that enemy and starts swinging as soon as it reaches melee range and can see it.
 It uses an opening taunt only if the enemy is attacking someone else.
 The tank stays on that enemy until it lands a damaging ability or the priority expires, then takes on loose enemies.
-Until then it still taunts enemies off healers and interrupts casts. During a trash pull, enemies approaching a healthy
-player do not count as an emergency until they reach or attack the player.
-A stationary ranged enemy in attack range and in sight counts even with idle-pack avoidance off.
-During the opening, an enemy that has made contact still counts while it targets the same player.
+Until then it still taunts enemies off healers and interrupts casts. During a trash pull, enemies chasing a healthy player
+from outside melee range count once they cast or hit.
+Stationary shooters count between shots, including with idle-pack avoidance off.
+The tank tracks contact across the pack so an enemy's projectile still counts while that enemy targets the same player.
 Damage from a damage shield or a block does not count as its first ability.
 An enemy attacking a healer goes first if your opening target threatens no healer.
 Attack orders and marks take precedence.
@@ -186,6 +186,9 @@ In five-player dungeons, bots use a ground aura on them to find a damaging cloud
 They take the shortest checked way out they find on their floor, clear of unpulled enemies.
 The tank draws its target out when it can. Melee can fight from a clear side, and healers and ranged bots keep clear.
 If the only way out is past the ledge line, bots check for other damaging clouds along that route before taking it.
+
+In Maraudon parties you lead, tanks and melee at or above their low-health threshold can fight sludges through Poison
+Shock and Noxious Cloud. Healers and ranged bots keep avoiding both effects.
 
 Bots step out of harmful ground effects automatically. `AiPlayerbot.AvoidCreatureAuras` (on by default) also covers listed
 creature auras and mines. `AiPlayerbot.AvoidAoePackGuard` (off by default) checks that the way out stays clear of unpulled

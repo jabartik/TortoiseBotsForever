@@ -2105,7 +2105,7 @@ bool AoeThreatNearbyTrigger::IsActive()
         std::list<ObjectGuid> keepouts = AI_VALUE(std::list<ObjectGuid>, "possible triggers");
         if (Unit* current = AI_VALUE(Unit*, "current target"))
         {
-            if (PossibleTriggersValue::KeepoutFor(current))
+            if (PossibleTriggersValue::KeepoutFor(current, ai))
             {
                 keepouts.remove(current->GetGUID());
                 keepouts.push_back(current->GetGUID());
@@ -2150,7 +2150,7 @@ bool AoeThreatNearbyTrigger::IsActive()
                 }
                 continue;
             }
-            CreatureAuraKeepout const* row = PossibleTriggersValue::KeepoutFor(ai->GetUnit(guid));
+            CreatureAuraKeepout const* row = PossibleTriggersValue::KeepoutFor(ai->GetUnit(guid), ai);
             if (!CreatureAuraKeepoutApplies(true, row, true, true, guid == explicitTarget))
                 continue;
             // A tank in combat is exempt from the rows that give tanks a pass.

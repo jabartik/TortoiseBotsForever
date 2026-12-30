@@ -57,7 +57,7 @@ namespace ai
 
     constexpr CreatureAuraKeepout kCreatureAuraKeepouts[] = {
         // Maraudon, Creeping Sludge, Poison Shock (180-220 nature every 2 s, 5 yd).
-        { 349, 12222, 22638, 5.0f, 8.0f, true },
+        { 349, kCreepingSludgeEntry, kSludgeAuraSpell, 5.0f, 8.0f, true },
         // Naxxramas, Living Poison (#906). Listed without an aura: its
         // creature_template (16027) carries none and its EventAI (script
         // 1602701, out-of-combat LOS event, range 4 yd) casts Explode 28433

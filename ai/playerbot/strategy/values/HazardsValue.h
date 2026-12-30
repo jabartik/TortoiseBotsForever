@@ -18,6 +18,7 @@ namespace ai
         bool GetPosition(PlayerbotAI* ai, WorldPosition& outPosition);
         float GetRadius() const { return radius; }
         bool IsCreatureAura() const { return creatureAura; }
+        ObjectGuid const& GetSourceGuid() const { return guid; }
 
         bool IsValid(PlayerbotAI* ai) const;
         bool IsExpired() const;

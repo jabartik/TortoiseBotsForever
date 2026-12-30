@@ -6,7 +6,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
-- In dungeons you lead, tanks favor your opener, count ranged attackers between shots, and keep bosses they already hold.
+- In dungeons you lead, tanks favor your opener and count stationary shooters between shots.
+- Tanks remember incoming casts across the whole pack when deciding whether you need help during a pull.
+- In Maraudon parties you lead, healthy tanks and melee can stay in range to fight sludges through their poison.
 - Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
 - Followers can use a complete walking route on stairs when the height data misses the floor.
 - Your tank and melee bots fight Cannon Master Willey's riflemen without stepping away from the harmless cannonball between them.

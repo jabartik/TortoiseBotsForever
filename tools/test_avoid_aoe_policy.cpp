@@ -1256,6 +1256,25 @@ int main()
     CHECK(kAoeAtSourceTargetB == 15); // ENEMY_AOE_AT_SRC_LOC
     std::cout << "  [PASS] trap hazard radius is the spell's circle\n";
 
+    // Maraudon: the approach at 7 yards is inside the 8-yard aura ring and the 7-yard cloud can overlap the next step.
+    {
+        std::vector<ai::AoeHazardCircle> hazards{{0, 0, 0, 8, 22638}, {0, 0, 0, 7, 21070}, {20, 0, 0, 5, 19628}};
+        CHECK(LandingInsideHazard(hazards, 7.0f, 0.0f, 0.0f));
+        CHECK(LandingInsideHazard(hazards, 6.5f, 0.0f, 0.0f));
+        CHECK(ai::MaraudonSludgeEnemy(12222));
+        CHECK(ai::MaraudonSludgeEnemy(12221));
+        CHECK(!ai::MaraudonSludgeEnemy(12236));
+        CHECK(!ai::MaraudonSludgeHazard(533, 22638));
+        CHECK(!ai::MaraudonSludgeHazard(533, 21070));
+        hazards.erase(std::remove_if(hazards.begin(), hazards.end(), [](auto const& hazard)
+        {
+            return ai::MaraudonSludgeHazard(349, hazard.spellId);
+        }), hazards.end());
+        CHECK(!LandingInsideHazard(hazards, 7.0f, 0.0f, 0.0f));
+        CHECK(!LandingInsideHazard(hazards, 6.5f, 0.0f, 0.0f));
+        CHECK(LandingInsideHazard(hazards, 20.0f, 0.0f, 0.0f));
+    }
+
     // A landing inside any damaging circle is rejected; at its edge and
     // outside all of them it is accepted (the core measures centre to centre
     // in 3D, so a ledge above a fire is out).

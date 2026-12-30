@@ -2770,13 +2770,9 @@ bool PlayerbotAI::PlayerOpeningAttackerInContact(Unit* enemy, Player* victim)
         remembered != playerPullContacts_.end() && remembered->second == victimGuid)
         return true;
 
-    Creature const* const creature = enemy->ToCreature();
     if (!enemy->IsWithinMeleeRange(victim) && !enemy->IsNonMeleeSpellCast(false) &&
-        RecentPlayerChaseVictim(enemy) != victim &&
-        !(creature && creature->IsStopped() && creature->IsInCombat() && creature->m_CombatDistance > 0.0f &&
-            creature->IsWithinDistInMap(victim, creature->m_CombatDistance) &&
-            creature->IsWithinLOSInMap(victim, LINEOFSIGHT_ALL_CHECKS)))
-        return false;
+        RecentPlayerChaseVictim(enemy) != victim)
+        return !enemy->HasUnitState(UNIT_STATE_CHASE_MOVE); // SmartAI shooters can stand still between shots.
 
     // A launched spell leaves the casting slot before it lands.
     playerPullContacts_[guid] = victimGuid;

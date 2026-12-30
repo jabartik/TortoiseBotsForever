@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "PossibleTargetsValue.h"
+#include "NearestGameObjects.h"
 #include "PossibleAttackTargetsValue.h"
 #include "FreeMoveValues.h"
 
@@ -338,12 +339,12 @@ bool PossibleTriggersValue::AcceptUnit(Unit* unit)
     return spinning;
 }
 
-CreatureAuraKeepout const* PossibleTriggersValue::KeepoutFor(Unit* unit)
+CreatureAuraKeepout const* PossibleTriggersValue::KeepoutFor(Unit* unit, PlayerbotAI* ai)
 {
     if (!sPlayerbotAIConfig.avoidCreatureAuras || !unit || !unit->IsCreature())
         return nullptr;
     CreatureAuraKeepout const* row = FindCreatureAuraKeepout(unit->GetMapId(), unit->GetEntry());
-    if (!row)
+    if (!row || (ai && MaraudonMeleeAoeExempt(ai, row->auraSpellId)))
         return nullptr;
     // The explicit-order exemption is checked by the callers (per bot).
     // An aura-less row (Living Poison) needs no aura check.
@@ -361,7 +362,7 @@ Unit* PossibleTriggersValue::KeepoutRingAt(PlayerbotAI* ai, float x, float y, Un
     ObjectGuid const explicitTarget = context->GetValue<ObjectGuid>("explicit attack target")->Get();
     auto ringed = [&](Unit* unit)
     {
-        CreatureAuraKeepout const* row = KeepoutFor(unit);
+        CreatureAuraKeepout const* row = KeepoutFor(unit, ai);
         if (!CreatureAuraKeepoutApplies(true, row, true, true, unit && unit->GetGUID() == explicitTarget))
             return false;
         if (ignoreTankExempt && row->tankExempt)
@@ -427,6 +428,8 @@ bool PossibleTriggersValue::SnapshotRingedAt(PlayerbotAI* ai, float x, float y, 
         return false;
     Player* bot = ai->GetBot();
     uint32 const mapId = bot->GetMapId();
+    // The snapshot is shared across roles. Maraudon's sludge is its tank-exempt row.
+    ignoreTankExempt = ignoreTankExempt || MaraudonMeleeAoeExempt(ai, kSludgeAuraSpell);
     float const maxHazard = CreatureAuraMaxHazardRadiusOnMap(mapId);
     if (maxHazard <= 0.0f)
         return false; // no listed creature on this map: never a grid visit
@@ -560,7 +563,7 @@ bool PossibleTriggersValue::GapCloserIntoKeepout(PlayerbotAI* ai, std::string co
     // while the cast cannot fire, and isPossible() refuses it then anyway.
     if (!GapCloserCouldFire(ai, spell, target))
         return false;
-    if (CreatureAuraKeepout const* targetRow = KeepoutFor(target))
+    if (CreatureAuraKeepout const* targetRow = KeepoutFor(target, ai))
         return CreatureAuraGapCloserVetoed(true, false, isTank && targetRow->tankExempt, ordered);
     float lx = 0.0f, ly = 0.0f;
     CreatureAuraGapCloserLanding(bot->GetPositionX(), bot->GetPositionY(),

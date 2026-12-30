@@ -27,7 +27,8 @@ STUBS = r"""
 #include "ai/playerbot/policy/combat/TankPlayerPullPolicy.h"
 
 enum { LINEOFSIGHT_ALL_CHECKS, UNIT_STATE_MELEE_ATTACKING, CAST_ANGLE_IN_FRONT, DIFFICULTY_NONE,
-    SPELL_AURA_MOD_TAUNT, SPELL_EFFECT_ATTACK_ME, SPELL_AURA_DAMAGE_SHIELD, SPELL_AURA_PROC_TRIGGER_DAMAGE };
+    SPELL_AURA_MOD_TAUNT, SPELL_EFFECT_ATTACK_ME, SPELL_AURA_DAMAGE_SHIELD, SPELL_AURA_PROC_TRIGGER_DAMAGE,
+    UNIT_STATE_CHASE_MOVE };
 
 struct Guid
 {
@@ -47,18 +48,15 @@ struct Unit
     bool isPlayer = false;
     bool casting = false;
     bool boss = false;
-    bool moving = false, combat = true, visible = true;
+    bool moving = false;
     float x = 0, y = 0, z = 0;
-    float m_CombatDistance = 0;
     Guid GetGUID() const { return {id}; }
     Unit* GetVictim() const { return victim; }
     Player* ToPlayer();
     Unit* ToCreature() { return isPlayer ? nullptr : this; }
     bool IsDungeonBoss() const { return boss; }
     bool IsAlive() const { return true; }
-    bool IsStopped() const { return !moving; }
-    bool IsInCombat() const { return combat; }
-    bool IsWithinLOSInMap(Unit const*, int) const { return visible; }
+    bool HasUnitState(int state) const { return state == UNIT_STATE_CHASE_MOVE && moving; }
     bool IsNonMeleeSpellCast(bool) const { return casting; }
     bool IsWithinDistInMap(Unit const* target, float range) const
     {
@@ -328,6 +326,7 @@ int main(int argc, char** argv)
         ai.opener.x = -809.1f;
         ai.opener.y = 421.3f;
         ai.opener.z = -271.8f;
+        ai.add.moving = true;
         ai.now = 1820;
         ai::CastSpellAction offTargetTaunt(&ai.add, 1);
         assert(!allows(offTargetTaunt));
@@ -343,23 +342,6 @@ int main(int argc, char** argv)
         assert(allows(offTargetTaunt));
         leader.health = 100.0f;
 
-        ai.add.m_CombatDistance = 15.0f;
-        assert(!allows(offTargetTaunt)); // Outside the shooter's range.
-        ai.add.m_CombatDistance = 25.0f;
-        ai.add.moving = true;
-        assert(!allows(offTargetTaunt));
-        ai.add.moving = false;
-        ai.add.combat = false;
-        assert(!allows(offTargetTaunt));
-        ai.add.combat = true;
-        ai.add.visible = false;
-        assert(!allows(offTargetTaunt));
-        ai.add.visible = true;
-        assert(allows(offTargetTaunt)); // Between instant shots with no hit record.
-        ai.add.victim = &ai.tank;
-        assert(!allows(offTargetTaunt));
-        ai.add.victim = &leader;
-        ai.add.m_CombatDistance = 0;
         assert(!allows(offTargetTaunt));
 
         ai.add.casting = true;
@@ -377,6 +359,27 @@ int main(int argc, char** argv)
         ai.add.victim = &leader;
         automatic.ordered = true;
         assert(allows(offTargetTaunt));
+    }
+    else if (pull == "officer")
+    {
+        // Anvilrage Officer (8895) stands to shoot (15620, 2–4 s between casts).
+        Player leader;
+        leader.real = true;
+        leader.id = 5;
+        ai.add.x = 25.0f;
+        ai.add.victim = &leader;
+        ai::CastSpellAction offTargetTaunt(&ai.add, 1);
+        ai.now = 2000;
+        assert(allows(offTargetTaunt)); // Idle-pack avoidance off, so no recorded hit.
+        ai.add.casting = true;
+        ai.now = 3000;
+        assert(allows(offTargetTaunt));
+        ai.add.casting = false;
+        ai.now = 3100;
+        assert(allows(offTargetTaunt));
+        ai.recentVictim = &leader;
+        ai.now = 4900;
+        assert(allows(offTargetTaunt)); // Idle-pack avoidance on, after impact.
     }
     else if (pull == "interrupt") // Another caster starts a cast during the opening.
     {
@@ -464,6 +467,9 @@ class TankFirstSwingReplay(unittest.TestCase):
 
     def test_approaching_add_does_not_spend_the_first_taunt(self):
         subprocess.run([self.replay, "approaching-add"], check=True)
+
+    def test_stationary_officer_can_be_taunted_between_shots(self):
+        subprocess.run([self.replay, "officer"], check=True)
 
     def test_interrupt_of_another_caster(self):
         subprocess.run([self.replay, "interrupt"], check=True)
