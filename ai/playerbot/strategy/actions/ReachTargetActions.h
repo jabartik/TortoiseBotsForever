@@ -259,6 +259,8 @@ namespace ai
         bool Execute(Event& event) final
         {
             Unit* const target = GetTarget();
+            if (!playerOrder && BossBeforeRangedAdd(ai, bot, target))
+                return false;
             bool const paced = PacesGroundReach();
             if (paced && GroundReachHeld(ai, target))
                 return false;
@@ -1870,7 +1872,7 @@ namespace ai
                             IsBuffReachTarget(Qualified::getMultiQualifierStr(qualifier, 1, "::")) &&
                             (ai->PartyRaiseOwnsWalk() || BuffWalkRefused(ai, bot, target)))
                             return false;
-                        return walks;
+                        return walks && (playerOrder || !BossBeforeRangedAdd(ai, bot, target));
                     }
                 }
             }

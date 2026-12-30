@@ -13,6 +13,10 @@ RETRY = "ai/playerbot/RouteReplayPolicy.h"
 REACTION = "ai/playerbot/strategy/ReactionEngine.cpp"
 TRACE = "runtime/RunTrace.cpp"
 RECORDS = "runtime/RunTraceRecords.h"
+W10_TANK = (3561.1, -2952.3, 125.0)
+W10_BOSS = (3559.1, -2954.3, 125.0)
+W10_MAGE = (3546.2, -2960.2, 125.0)
+W10_SHOOTERS = ((3542.2, -2965.9, 125.0), (3540.7, -2964.5, 125.0), (3537.3, -2958.3, 125.0))
 
 
 def opening_wait(age, *, shooting=False, visible=True):
@@ -22,8 +26,16 @@ def opening_wait(age, *, shooting=False, visible=True):
     return age < deadline and not skips_shooter
 
 
-def chase_refused(distance, *, shooting, visible=True, wakes=False):
+def chase_refused(distance, *, shooting, visible=True, wakes=False, boss=None, victim_in_melee=False):
     hold = body(REACH, "bool ai::PlayerChaseHeld(")
+    if "if (BossBeforeRangedAdd(ai, bot, target))\n        return true;" in hold:
+        boss_pick = body(REACH, "Unit* ai::BossBeforeRangedAdd(")
+        if boss and shooting and "IsBossUnit(boss)" in boss_pick:
+            alive = boss != "dead" or "boss->IsAlive()" not in boss_pick
+            engaged = boss != "idle" or "boss->IsInCombat()" not in boss_pick
+            at_range = not victim_in_melee or "target->IsWithinMeleeRange(victim)" not in boss_pick
+            if alive and engaged and at_range:
+                return True
     known_shooter = "StandingRangedAttacker(" in hold and shooting and visible
     checks_shooter_path = re.search(
         r"if \(standingRanged && checkPath[^\n]*\)\s*\{[^}]*getPathStepFrom[^}]*PlayerChaseWalkWakes\([^;]*&path\)", hold
@@ -32,6 +44,29 @@ def chase_refused(distance, *, shooting, visible=True, wakes=False):
 
 
 class MeleeRangedReplay(unittest.TestCase):
+    def test_w10_melee_stays_with_the_live_boss(self):
+        self.assertLess(math.dist(W10_TANK, W10_BOSS), 5)
+        for shooter in W10_SHOOTERS:
+            distance = math.dist(W10_TANK, shooter)
+            with self.subTest(shooter=shooter):
+                self.assertTrue(20 <= distance <= 30)
+                self.assertGreater(math.dist(W10_MAGE, shooter), 5)
+                self.assertTrue(chase_refused(distance - 5, shooting=True, boss="live"))
+
+    def test_w10_melee_approaches_after_the_boss_dies_or_without_a_boss(self):
+        for boss in ("dead", "idle", None):
+            for shooter in W10_SHOOTERS:
+                with self.subTest(boss=boss, shooter=shooter):
+                    self.assertFalse(chase_refused(math.dist(W10_TANK, shooter) - 5, shooting=True, boss=boss))
+
+    def test_boss_hold_stops_reach_before_movement_and_prefers_the_boss(self):
+        wrapper = body(REACH_H, "bool Execute(Event& event) final")
+        self.assertRegex(wrapper, r"if \(!playerOrder && BossBeforeRangedAdd\(ai, bot, target\)\)\s+return false;")
+        self.assertLess(wrapper.index("BossBeforeRangedAdd("), wrapper.index("ExecuteReach("))
+        stand_in = body(REACH, "Unit* ai::PlayerChaseStandIn(")
+        self.assertRegex(stand_in, r"if \(other == boss\)\s+return other;")
+        self.assertFalse(chase_refused(12, shooting=True, boss="live", victim_in_melee=True))
+
     def test_a_stationary_shooter_is_reached_at_both_distances(self):
         target = (3534, -2963, 125)
         for bot in ((3562, -2947, 125), (3565, -2948, 125)):

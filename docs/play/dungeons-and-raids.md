@@ -71,7 +71,7 @@ The same setting limits chases in any five-player dungeon you lead.
   - Bots can approach an enemy attacking a living party member below 60% health.
   - When an enemy comes within 8 yards of you or the tank, the wait ends for that fight.
   - A landed melee hit on a living party member ends the wait even when fully absorbed.
-  - Tanks and melee bots skip the wait for an enemy they can see standing and shooting if the way leaves sleeping groups alone.
+  - Outside boss fights, tanks and melee bots can skip the wait for visible shooters on a path clear of sleeping groups.
   - Bots stop their own chases and walks toward enemies during the wait. They can attack from where they stand.
     Healing, escapes, following and direct orders still work.
 - Tanks and melee bots stop a chase, charge or leap toward a non-boss if it takes them farther from you, past 20 yards, and the way or landing would wake an idle enemy.
@@ -79,7 +79,7 @@ The same setting limits chases in any five-player dungeon you lead.
 - When a chase is held, tanks and melee bots pick the nearest enemy they can approach. If none is available, they stay near you, keep their target, and can still attack in range. They can take a runner again when it comes within 15 yards of you.
 - Bosses, your attack orders and target marks bypass the chase limit. A tank still uses its usual rules for picking up adds and protecting party members.
 - Bots can help a party member under attack within 8 yards of the enemy, even near a sleeping group. If the enemy attacks from farther away, tanks and melee bots only walk or charge if the route and landing leave sleeping groups alone and the landing is within 20 yards of you. Bots stop a chase when it no longer meets those checks. The limit moves with you. Recent attacks count for five seconds, even if they deal no damage.
-- When both you and a melee bot can see an enemy standing and shooting, the bot can walk past 20 yards on a clear route.
+- Outside boss fights, melee bots can walk past 20 yards on a clear route to a stationary shooter you both see.
 - After ten seconds of refused approaches, a melee bot tries a reachable enemy in the same fight or stays near you.
 
 With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), in a five-player dungeon you lead outside a dungeon run:

@@ -2,6 +2,7 @@
 #include "ReachTargetActions.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/values/PartyMemberToHeal.h"
+#include "playerbot/strategy/values/TankTargetValue.h"
 #include "playerbot/strategy/Engine.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "playerbot/HunterSwitchPolicy.h"
@@ -3786,6 +3787,24 @@ bool ai::PlayerChaseMarked(Player* bot, Unit* target)
     return false;
 }
 
+Unit* ai::BossBeforeRangedAdd(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    if (!PlayerChaseCandidate(target) || !target->IsAlive() || !target->IsInCombat() || !bot->IsValidAttackTarget(target))
+        return nullptr;
+    Unit* const victim = target->GetVictim();
+    if (!victim || target->IsWithinMeleeRange(victim) || bot->IsWithinMeleeRange(target) ||
+        !IdleClearHolds(PlayerbotAI::IsTank(bot), ai->IsRanged(bot), PlayerbotAI::IsHeal(bot)) ||
+        !PlayerChaseLeader(ai, bot) || StandPullPlayerOrdered(ai, target) || PlayerChaseMarked(bot, target) ||
+        target->ToCreature()->IsDungeonBoss() || IsBossUnit(target))
+        return nullptr;
+    if (Unit* const boss = PlayerKillFirstBoss(ai, bot))
+        return boss;
+    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->GetRef())
+        if (Unit* const boss = ai->GetUnit(guid); boss && boss->IsAlive() && boss->IsInCombat() && IsBossUnit(boss))
+            return boss;
+    return nullptr;
+}
+
 std::vector<ai::StandPullIdlePack> const& PlayerbotAI::PlayerChaseIdlePacks()
 {
     if (playerChasePackTick == UpdateTick())
@@ -3887,6 +3906,8 @@ bool ai::PlayerChaseHeld(PlayerbotAI* ai, Player* bot, Unit* target, float stopY
     if (!leader || StandPullPlayerOrdered(ai, target) || PlayerChaseMarked(bot, target) ||
         target->ToCreature()->IsDungeonBoss() || IsBossUnit(target))
         return false;
+    if (BossBeforeRangedAdd(ai, bot, target))
+        return true;
     bool const fleeing = TortoiseBots::run::UnitIsFleeing(target);
     PlayerChaseContact const partyHit = PlayerChasePartyHit(ai, leader, target, fleeing);
     bool const standingRanged = !fleeing && StandingRangedAttacker(ai, bot, leader, target);
@@ -3970,6 +3991,7 @@ Unit* ai::PlayerChaseStandIn(PlayerbotAI* ai, Player* bot, Unit* target, bool ch
     if (ranged && bot->GetDistance(target) <= ai->GetRange("spell") &&
         bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
         return nullptr;
+    Unit* const boss = BossBeforeRangedAdd(ai, bot, target);
     CcGuard cc(ai);
     auto const targets = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get();
     for (ObjectGuid const& guid : targets)
@@ -3989,6 +4011,8 @@ Unit* ai::PlayerChaseStandIn(PlayerbotAI* ai, Player* bot, Unit* target, bool ch
                 PlayerChaseWalkWakes(ai, bot, other, ChasePoint(bot), ChasePoint(other), &path))
                 continue;
         }
+        if (other == boss)
+            return other;
         float const distance = leader->GetExactDist(other);
         if (!standIn || distance < nearest)
         {
