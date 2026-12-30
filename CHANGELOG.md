@@ -6,6 +6,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
+- In dungeons you lead, followers check the ground when walking out of shallow water toward you.
+- With party chat enabled, your bots can ask for water when they are low on mana and have none to drink.
 - Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
 - Followers can use a complete walking route on stairs when the height data misses the floor.
 - Your tank and melee bots fight Cannon Master Willey's riflemen without stepping away from the harmless cannonball between them.

@@ -987,6 +987,11 @@ bool ai::FollowLedgeWading(Player* player)
         GroundFollowOnFoot(player, true) && !InSwimmableWater(player);
 }
 
+static Player* WadingDungeonFollowLeader(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    return ai::FollowLedgeWading(bot) ? ai::DungeonFormationLeader(ai, bot, target, true) : nullptr;
+}
+
 Player* ai::GroundFollowLeader(PlayerbotAI* ai, Player* bot, Unit* target, bool ledge)
 {
     Map const* const map = bot->FindMap();
@@ -2051,7 +2056,8 @@ bool ai::BrakePlayerGroundWalk(PlayerbotAI* ai, bool keepPrefix)
     auto const motion = bot->GetMotionMaster()->GetCurrentMovementGeneratorType();
     bool const follows = motion == FOLLOW_MOTION_TYPE;
     Unit* const followed = follows ? sServerFacade.GetChaseTarget(bot) : nullptr;
-    Player* const followLeader = followed ? GroundFollowLeader(ai, bot, followed) : nullptr;
+    Player* const wadingFollow = followed ? WadingDungeonFollowLeader(ai, bot, followed) : nullptr;
+    Player* const followLeader = wadingFollow ? wadingFollow : (followed ? GroundFollowLeader(ai, bot, followed) : nullptr);
     Player* const leader = followLeader ? followLeader : GroundWalkLeader(ai, bot);
     if (!leader)
         return false;
@@ -3863,7 +3869,10 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
     }
 
     bool const checkGroundFollow = !swimLeg && !recordedRunFollow;
-    Player* const following = checkGroundFollow && followTarget ? ai::GroundFollowLeader(ai, bot, followTarget) : nullptr;
+    Player* const wadingFollow = checkGroundFollow && (getName() == "follow" || getName() == "formation station") ?
+        WadingDungeonFollowLeader(ai, bot, followTarget) : nullptr;
+    Player* const following = wadingFollow ? wadingFollow :
+        (checkGroundFollow && followTarget ? ai::GroundFollowLeader(ai, bot, followTarget) : nullptr);
     Player* const dropCheckLeader = checkGroundFollow && (getName() == "follow" || getName() == "formation station") ?
         (followTarget ? following : ai::GroundFollowLeader(ai, bot)) : nullptr;
     Player* const groundLeader = following ? following : (checkGroundFollow ? GroundWalkLeader(ai, bot) : nullptr);
@@ -3929,7 +3938,10 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
     ai::LedgeHoldGate const ledgeGate = ai::LedgeHoldGateFor(false, leashSource == ai::StandLeashSource::Hazard,
         LeavesDamagingLiquid(), leashSource == ai::StandLeashSource::Blink, ai::StandPullPlayerOrdered(ai, leashOrderedTarget));
 
-    if (singlePointMove)
+    // A point generator can build a new, unchecked route from shallow water to the bank.
+    if (wadingFollow && path.size() == 1)
+        path.insert(path.begin(), botPos);
+    if (singlePointMove && !wadingFollow)
     {
         // A support walk that cannot state its route (a lone point ahead, no segment where it walks) is no walk under the guard:
         // the route is what the guard reads, so a move without one waits.
@@ -4113,7 +4125,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
         navmeshPointCount = path.size();
     auto const* groundTrail = following && followTarget == following ? FollowWalkTrail(ai, bot, following) : nullptr;
     auto groundProof = ai::GroundPathProof::Unchecked;
-    if (following && navmeshPointCount == path.size() && CanTryPlayerGroundTrail(ai, bot, following))
+    if (!singlePointMove && following && navmeshPointCount == path.size() &&
+        CanTryPlayerGroundTrail(ai, bot, following, wadingFollow != nullptr))
         groundProof = groundPathType == PATHFIND_NORMAL &&
             ai::GroundDropPathReaches(groundPathType, path.back().distance(requested)) ?
             ai::GroundPathProof::Complete : ai::GroundPathProof::Partial;
@@ -8080,7 +8093,7 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
         return false;
     if (target && ai->KeepTrackedShore())
         return true;
-    if (Player* const leader = target ? ai::DungeonFormationLeader(ai, bot, target) : nullptr)
+    if (Player* const leader = target ? ai::DungeonFormationLeader(ai, bot, target, ai::FollowLedgeWading(bot)) : nullptr)
     {
         WorldPosition spot(target);
         StandLeashFollowDestination(target, bot, distance, angle, spot.x, spot.y, spot.z);
@@ -9472,7 +9485,7 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
         // following causes jitter and defeats the follow dead-zone.
         if (currentTarget && currentTarget->GetGUID() == target->GetGUID())
         {
-            if (ai::PlayerDungeonHasShutDoor(ai, bot))
+            if (ai::PlayerDungeonHasShutDoor(ai, bot) || WadingDungeonFollowLeader(ai, bot, target))
                 return GuardedFollow(target, distance, angle);
             if (sunkRunGoal)
                 return walkToLeadFeet();

@@ -28,6 +28,7 @@ enum class LineKind : std::uint8_t
     DeathDown,
     DeathNobody,
     LootQuestItem,
+    MissingWater,
     Count
 };
 

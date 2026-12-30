@@ -44,6 +44,25 @@ def limit(source, name):
 
 
 class PlayerFollowLedgeTest(unittest.TestCase):
+    def test_wading_follow_and_formation_walks_keep_the_ground_check(self):
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        wading = dispatch.index("Player* const wadingFollow =")
+        path = dispatch.index("std::vector<WorldPosition> path =")
+        self.assertIn('getName() == "follow" || getName() == "formation station"', dispatch[wading:path])
+        self.assertIn("WadingDungeonFollowLeader(ai, bot, followTarget)", dispatch[wading:path])
+        self.assertIn("if (wadingFollow && path.size() == 1)", dispatch[path:])
+        self.assertLess(dispatch.index("if (wadingFollow && path.size() == 1)"), dispatch.index("if (!generatePath)"))
+        self.assertIn("!singlePointMove && following && navmeshPointCount == path.size()", dispatch)
+        self.assertIn("groundLeader && !drop && !GroundWalkSupported", dispatch)
+        follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
+        self.assertRegex(follow, r"WadingDungeonFollowLeader\(ai, bot, target\)\)\s+return GuardedFollow\(")
+        brake = body(MOVE, "bool ai::BrakePlayerGroundWalk(")
+        self.assertIn("WadingDungeonFollowLeader(ai, bot, followed)", brake)
+        self.assertIn("GroundSplineBlockedAt(bot, trail, first, end, links)", brake)
+        scope = body(MOVE, "static Player* WadingDungeonFollowLeader(")
+        self.assertIn("ai::FollowLedgeWading(bot)", scope)
+        self.assertIn("ai::DungeonFormationLeader(ai, bot, target, true)", scope)
+
     def test_unsupported_follow_walks_try_mesh_floor_points_before_blocking(self):
         for signature, route in (("bool MovementAction::LaunchLandWalk(", "points"),
                                  ("bool MovementAction::DispatchMovement(", "pointPath")):

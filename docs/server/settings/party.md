@@ -455,6 +455,7 @@ Only a party with a real player in the world hears anything; a bots-only group i
 | A healer bot out of combat under 30 % mana starts to drink | `Drinking, %mana mana, wait for me please.` | Once per bot per 60 s; nothing while the player beside it is drinking |
 | A healer bot in combat under 10 % mana | `I am almost out of mana.` | Once per bot per 60 s |
 | Another mana user starts to drink out of combat under 30 % mana | `Drinking, %mana mana, wait for me please.` | Only while the player is more than 30 yd away or moving away; once per bot per 60 s |
+| An owned bot in its owner's player-led party is out of combat, under 40% mana and has no usable drink | `I have no water. Please trade me some.` | Once per bot per ten minutes. The line includes `.bot maintenance` when available. |
 | The last drinking healer that had spoken is over 80 % mana | `Ready.` | Once, when every tracked healer is over 80 % |
 | A party member died and a living bot can raise them | `<name> is down.` | Once per death; the raiser is a living bot on the dead member's map that knows its out-of-combat resurrection (or carries a resurrection item), a healer first |
 | A party member died and no living party member can raise them | `<name> is down and nobody here can raise them.` | Once per death; a real player counts only if his class and spell book know a raise spell (or he carries a resurrection item) |
@@ -464,7 +465,7 @@ In the drink lines, `%mana` is replaced with the bot's current mana percentage.
 
 The same `TortoiseBots.PartyChat.Enable` switch also keeps the existing release line sensible: inside a dungeon a bot says `I will come back from the entrance.` instead of `Meet me at the graveyard` when the release returns to the dungeon entrance (not in a battleground, not on a home-bind fallback), a conjured food or water hand-out is announced once instead of once per receiver, and `Nowhere to flee` goes to the debug trace rather than a whisper. With the switch at `0` those texts are not sent (the release falls back to `Meet me at the graveyard`). The item-leaving rule is not a text and keeps running with the bots' loot rules (`loot` behaviour).
 
-The texts are rows of the world table `ai_playerbot_texts` shipped by `forever/sql/world/2026_12_24_18_tortoisebots_party_chat_texts.sql`; a server owner can edit the rows. The table is read when the bot engine loads its configuration (a restart applies an edit). The player view is [Party chat](../../play/party-chat.md).
+The texts are rows of the world table `ai_playerbot_texts` shipped by `forever/sql/world/2026_12_24_18_tortoisebots_party_chat_texts.sql` and `forever/sql/world/2026_12_31_01_tortoisebots_party_chat_water.sql`. A restart applies edits. The player view is [Party chat](../../play/party-chat.md).
 
 </details>
 

@@ -67,6 +67,7 @@ Buff walks wait if they would take a distant follower farther away.
 Between fights in five-player dungeons you lead, bots check the ground both ways before taking a formation place.
 Formation and spacing destinations more than one yard above you need a step you walked within five yards sideways and one yard of the same height, including when a route shifts the destination.
 Formation height checks and the return to the last level spot also apply while you wade in shallow water.
+In dungeons you lead, bots check the floor along their walks out of shallow water.
 When a walk is blocked, a follower tries checked steps from your route and waits if it finds no safe step.
 After you stand for a second, bots within 10 yards on your floor take at most one place and may step aside once by up to two yards.
 They follow again when you move more than 1.5 yards. A fight, hazard escape or movement order lets them choose a new place.
