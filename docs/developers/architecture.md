@@ -118,7 +118,7 @@ If repair fails on a complete route, a follower can walk the supported part once
 stopping one yard before the first failed sample.
 The next fallback joins the nearest reachable part of the recorded route at or after the last step the bot reached.
 Ten seconds at the same spot can hand control to the existing stall rescue.
-A trail walk accepts nearby recorded steps as join support, samples every yard or less, and limits the join to ten yards.
+A trail join samples every yard or less and is limited to ten yards. Without floor or mesh, a sample can use a walked segment within one yard horizontally and 1.5 yards vertically, or the first yard from the follower's feet on a join within five yards horizontally and vertically. At most one sample in a row can miss all of those checks.
 A short drop onto the trail checks for ground below every sample and at most one yard below the landing.
 Recorded walk segments use the player's heights and check for solid walls at three heights, ignoring thorns.
 The walk to the live player uses ordinary clearance when it is longer than one recording step.

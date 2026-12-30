@@ -268,7 +268,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Between fights in dungeons and raids you lead, bots on foot within 80 yards can walk your recorded route if their
   route is more than twice as long, including the walk to the first step. They join at the nearest visible step
   on solid ground within 10 yards and use ordinary follow if the trail fails a walk check.
-- In five-player dungeons you lead, a follower can join nearby recorded steps when height data or walking mesh shows the deck.
+- In five-player dungeons you lead, a follower can join your recorded walk from nearby on a bridge even when floor data is missing.
 - On a complete walking route in a five-player dungeon you lead, a follower can walk down a step of up to three yards onto connected ground.
 - Bots check a shorter follow route's landing for harmful clouds before switching to it.
 - Bots keep up to 80 yards of your recent walk in the same trail they use for gap crossings.

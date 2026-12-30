@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
+- Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
 - Followers can use a complete walking route on stairs when the height data misses the floor.
 - After a wipe, followers keep trying routes after a failed rescue and report idle enemies in party chat.
 - Healers resume following you after ten seconds without getting two yards closer to the body or casting the resurrection.

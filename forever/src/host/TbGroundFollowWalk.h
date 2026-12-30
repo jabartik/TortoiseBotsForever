@@ -561,6 +561,23 @@ bool GroundTrailJoinNear(Point const& from, Point const& to)
     return std::fabs(from.z - to.z) <= 5.0f && std::hypot(to.x - from.x, to.y - from.y) <= 5.0f;
 }
 
+inline bool GroundTrailLineSupports(OwnerTrail const& trail, TrailStep const& p)
+{
+    for (std::size_t i = 1; i < trail.steps.size(); ++i)
+    {
+        auto const &a = trail.steps[i - 1], &b = trail.steps[i];
+        float const dx = b.x - a.x, dy = b.y - a.y, lengthSquared = dx * dx + dy * dy;
+        float const dot = (p.x - a.x) * dx + (p.y - a.y) * dy;
+        float const t = lengthSquared > 0.0f ? std::clamp(dot / lengthSquared, 0.0f, 1.0f) : 0.0f;
+        float const z = lengthSquared > 0.0f ? a.z + t * (b.z - a.z) :
+            std::clamp(p.z, std::min(a.z, b.z), std::max(a.z, b.z));
+        if (!b.jump && std::fabs(p.z - z) <= kGroundTrailHeightYd &&
+            std::hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy)) <= 1.0f)
+            return true;
+    }
+    return false;
+}
+
 template <typename Hazard>
 bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3 const& to, Hazard hazard,
     bool checkedDrop = false, bool recorded = false, OwnerTrail const* trail = nullptr,
@@ -584,8 +601,8 @@ bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3
     if (!checkedDrop && map->FindClosedDoorOnSegment(phase, from + lift, to + lift, door))
         return blocked("door", door);
     float const body = bot->GetCollisionHeight();
-    bool const nearby = trailJoin && !recorded && GroundTrailJoinNear(from, to) &&
-        GroundTrailSupports(trail, {to.x, to.y, to.z});
+    bool const nearJoin = trailJoin && !recorded && GroundTrailJoinNear(from, to);
+    bool const nearby = nearJoin && GroundTrailSupports(trail, {to.x, to.y, to.z});
     auto const ignore = (recorded && trail) || nearby ? VMAP::ModelIgnoreFlags::M2 : VMAP::ModelIgnoreFlags::Nothing;
     if (!checkedDrop && (recorded && trail ? !sees(0.5f, ignore) && !sees(body * 0.5f, ignore) && !sees(body, ignore) :
         !sees(0.5f, ignore) || !sees(body, ignore) || (nearby && !sees(0.05f, ignore))))
@@ -599,6 +616,7 @@ bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3
     GroundMeshProbe mesh(bot);
     float const lowest = to.z - 1.0f;
     int const samples = std::max(1, static_cast<int>(std::ceil((to - from).length())));
+    bool previousUnsupported = false;
     for (int i = 0; i <= samples; ++i)
     {
         auto const p = from + (to - from) * (float(i) / samples);
@@ -611,6 +629,7 @@ bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3
         float const ceiling = p.z + 0.1f;
         float floor = recorded ? p.z : trailLanding ? mesh.Height(p.x, p.y, ceiling, ceiling - lowest) :
             GroundCrossingFloor(bot, p.x, p.y, p.z);
+        bool unsupported = false;
         if (trailLanding && (floor < lowest || floor > ceiling))
         {
             auto const meshFloor = mesh({p.x, p.y, (lowest + ceiling) * 0.5f}, (ceiling - lowest) * 0.5f);
@@ -621,10 +640,16 @@ bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3
         else if (!trailLanding && (floor <= INVALID_HEIGHT || std::fabs(floor - p.z) > 1.0f))
         {
             auto const meshFloor = trailJoin ? GroundFootFloor(mesh, {p.x, p.y, p.z}) : std::nullopt;
-            if (!meshFloor && !GroundTrailSupports(trail, {p.x, p.y, p.z}))
+            if (!meshFloor && trailJoin && !recorded && trail)
+                unsupported = (!nearJoin || std::hypot(p.x - from.x, p.y - from.y) > 1.0f) &&
+                    !GroundTrailLineSupports(*trail, {p.x, p.y, p.z});
+            else if (!meshFloor && !GroundTrailSupports(trail, {p.x, p.y, p.z}))
                 return blocked("join floor", p);
             floor = meshFloor.value_or(p.z);
         }
+        if (unsupported && previousUnsupported)
+            return blocked("join floor", p);
+        previousUnsupported = unsupported;
         float const z = std::min(floor, p.z);
         LiquidData liquid{};
         auto const status = map->GetLiquidStatus(phase, p.x, p.y, z, {}, &liquid);

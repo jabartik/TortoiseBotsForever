@@ -571,6 +571,7 @@ class ThornBridgeReplay(unittest.TestCase):
         self.walk = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
         self.crossing = body(GROUND, "bool GroundCrossingLineClear(")
         self.join_support = bool(re.search(r"false, recorded, (?:afterJump \? nullptr : )?trail\w*\b", self.walk))
+        self.walked_join = self.join_support and "GroundTrailLineSupports(" in self.crossing
         self.solid_sight = "VMAP::ModelIgnoreFlags::M2" in self.crossing
         join = re.search(r"GroundTrailJoinNear\([\s\S]*?<= ([\d.]+)f &&[^\n]*<= ([\d.]+)f", GROUND)
         self.short_join = tuple(map(float, join.groups())) if join else (0, 0)
@@ -591,10 +592,21 @@ class ThornBridgeReplay(unittest.TestCase):
     def between(start, end, fraction):
         return tuple(a + (b - a) * fraction for a, b in zip(start, end))
 
+    @staticmethod
+    def on_walked_line(point, start, end):
+        dx, dy = end[0] - start[0], end[1] - start[1]
+        squared = dx * dx + dy * dy
+        dot = (point[0] - start[0]) * dx + (point[1] - start[1]) * dy
+        nearest = ThornBridgeReplay.between(start, end, max(0, min(1, dot / squared)) if squared else 0)
+        low, high = sorted((start[2], end[2]))
+        z = nearest[2] if squared else max(low, min(high, point[2]))
+        return math.dist(point[:2], nearest[:2]) <= 1.000001 and abs(point[2] - z) <= 1.5
+
     def cross(self, start, end, steps, *, recorded=False, wall=False, thorns=False,
               start_floor=False, mesh=False, water=None, floor=None, mesh_floor=None, short_join=True):
         height, flat = self.short_join
-        nearby = math.dist(start[:2], end[:2]) <= flat and abs(start[2] - end[2]) <= height and end in steps
+        near_join = math.dist(start[:2], end[:2]) <= flat and abs(start[2] - end[2]) <= height
+        nearby = near_join and end in steps
         if wall and (not recorded or self.solid_sight):
             return "sight" if recorded else "join sight"
         if thorns and not recorded and not nearby:
@@ -615,14 +627,48 @@ class ThornBridgeReplay(unittest.TestCase):
                 if not any(h is not None and end[2] - 1 <= h <= z + 0.1 for h in (height, polygon)):
                     return "join floor"
             return None
+        unsupported = 0
         for index in range(count + 1):
             x, y, z = self.between(start, end, index / count)
+            surface = floor(x, y) if floor else None
+            ground = (recorded or (index == 0 and start_floor) or
+                      (surface is not None and abs(surface - z) <= 1) or
+                      (mesh and "GroundFootFloor(mesh" in self.crossing))
+            if self.walked_join:
+                supported = (ground or (near_join and math.hypot(x - start[0], y - start[1]) <= 1.000001) or
+                             any(self.on_walked_line((x, y, z), a, b) for a, b in zip(steps, steps[1:])))
+                unsupported = 0 if supported else unsupported + 1
+                if unsupported > 1:
+                    return "join floor"
+                continue
             supported = any(math.hypot(x - sx, y - sy) <= 3.000001 and abs(z - sz) <= 1.5
                             for sx, sy, sz in steps)
-            if not (recorded or (index == 0 and start_floor) or (supported and self.join_support) or
-                    (mesh and "GroundFootFloor(mesh" in self.crossing)):
+            if not (ground or (supported and self.join_support)):
                 return "join floor"
         return None
+
+    def test_both_joins_refuse_the_bank_gap_and_accept_real_ground(self):
+        start, landing = (0, 0, 2), (4.8, 0, 0)
+        steps = ((4.8, -3, 0), landing, (4.8, 3, 0))
+
+        def bank(x, _):
+            return 2 - x / 2.4
+
+        def gap(x, y):
+            return None if 1.85 < x < 4.30 else bank(x, y)
+
+        self.assertIn("clear(feet, step, false, false, true)", self.walk)
+        self.assertIn("clear, append", self.walk)
+        for short in (True, False):
+            for floor, expected in ((gap, "join floor"), (bank, None)):
+                with self.subTest(short=short, floor=floor.__name__):
+                    self.assertEqual(self.cross(start, landing, steps, floor=floor, short_join=short), expected)
+
+    def test_unmapped_deck_join_reaches_the_line_from_three_or_four_yards(self):
+        steps = ((-1.5, 0, 0), (1.5, 0, 0))
+        for offset, expected in ((3, None), (4, None), (5, "join floor")):
+            with self.subTest(offset=offset):
+                self.assertEqual(self.cross((0, -offset, 0), (0, 0, 0), steps, short_join=False), expected)
 
     def test_short_join_checks_for_a_deck_below_every_sample(self):
         start, step = (0, 0, 4), (4.8, 0, 0)
