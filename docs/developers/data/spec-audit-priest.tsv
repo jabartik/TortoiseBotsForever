@@ -191,9 +191,9 @@ discipline	condition	HasAura("shadowguard", bot)	live	trainer level 28	ai/player
 discipline	condition	HasAura("touch of weakness", bot)	live	trainer level 20	ai/playerbot/strategy/priest/PriestActions.h:427
 discipline	condition	HasSpell(id)	unread	the regex cannot read id	ai/playerbot/strategy/priest/PriestMultipliers.cpp:35
 discipline	condition	HasSpell(spellId)	unread	the regex cannot read spellId	ai/playerbot/strategy/priest/PriestMultipliers.cpp:62
-discipline	condition	HasSpell("power word: fortitude")	live	trainer level 1	ai/playerbot/strategy/priest/PriestMultipliers.cpp:96
-discipline	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestMultipliers.cpp:117
-discipline	condition	HasSpell("prayer of fortitude")	live	kBookSpells at level <= 60	ai/playerbot/strategy/priest/PriestMultipliers.cpp:127
+discipline	condition	HasSpell("power word: fortitude")	live	trainer level 1	ai/playerbot/strategy/priest/PriestMultipliers.cpp:99
+discipline	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestMultipliers.cpp:120
+discipline	condition	HasSpell("prayer of fortitude")	live	kBookSpells at level <= 60	ai/playerbot/strategy/priest/PriestMultipliers.cpp:130
 discipline	condition	HasSpell("renew")	live	trainer level 8	ai/playerbot/strategy/priest/PriestTriggers.cpp:107
 discipline	condition	HasAura("drink", bot)	dead-all	not in class-spells for priest (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.cpp:142
 discipline	condition	HasAura("food", bot)	dead-all	not in class-spells for priest (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.cpp:142
@@ -219,9 +219,9 @@ holy	condition	HasAura("shadowguard", bot)	live	trainer level 28	ai/playerbot/st
 holy	condition	HasAura("touch of weakness", bot)	live	trainer level 20	ai/playerbot/strategy/priest/PriestActions.h:427
 holy	condition	HasSpell(id)	unread	the regex cannot read id	ai/playerbot/strategy/priest/PriestMultipliers.cpp:35
 holy	condition	HasSpell(spellId)	unread	the regex cannot read spellId	ai/playerbot/strategy/priest/PriestMultipliers.cpp:62
-holy	condition	HasSpell("power word: fortitude")	live	trainer level 1	ai/playerbot/strategy/priest/PriestMultipliers.cpp:96
-holy	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestMultipliers.cpp:117
-holy	condition	HasSpell("prayer of fortitude")	live	kBookSpells at level <= 60	ai/playerbot/strategy/priest/PriestMultipliers.cpp:127
+holy	condition	HasSpell("power word: fortitude")	live	trainer level 1	ai/playerbot/strategy/priest/PriestMultipliers.cpp:99
+holy	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestMultipliers.cpp:120
+holy	condition	HasSpell("prayer of fortitude")	live	kBookSpells at level <= 60	ai/playerbot/strategy/priest/PriestMultipliers.cpp:130
 holy	condition	HasSpell("renew")	live	trainer level 8	ai/playerbot/strategy/priest/PriestTriggers.cpp:107
 holy	condition	HasAura("drink", bot)	dead-all	not in class-spells for priest (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.cpp:142
 holy	condition	HasAura("food", bot)	dead-all	not in class-spells for priest (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.cpp:142
@@ -247,9 +247,9 @@ shadow	condition	HasAura("shadowguard", bot)	live	trainer level 28	ai/playerbot/
 shadow	condition	HasAura("touch of weakness", bot)	live	trainer level 20	ai/playerbot/strategy/priest/PriestActions.h:427
 shadow	condition	HasSpell(id)	unread	the regex cannot read id	ai/playerbot/strategy/priest/PriestMultipliers.cpp:35
 shadow	condition	HasSpell(spellId)	unread	the regex cannot read spellId	ai/playerbot/strategy/priest/PriestMultipliers.cpp:62
-shadow	condition	HasSpell("power word: fortitude")	live	trainer level 1	ai/playerbot/strategy/priest/PriestMultipliers.cpp:96
-shadow	condition	HasAura("shadowform", bot)	live	talent node is in the build	ai/playerbot/strategy/priest/PriestMultipliers.cpp:117
-shadow	condition	HasSpell("prayer of fortitude")	live	kBookSpells at level <= 60	ai/playerbot/strategy/priest/PriestMultipliers.cpp:127
+shadow	condition	HasSpell("power word: fortitude")	live	trainer level 1	ai/playerbot/strategy/priest/PriestMultipliers.cpp:99
+shadow	condition	HasAura("shadowform", bot)	live	talent node is in the build	ai/playerbot/strategy/priest/PriestMultipliers.cpp:120
+shadow	condition	HasSpell("prayer of fortitude")	live	kBookSpells at level <= 60	ai/playerbot/strategy/priest/PriestMultipliers.cpp:130
 shadow	condition	HasSpell("renew")	live	trainer level 8	ai/playerbot/strategy/priest/PriestTriggers.cpp:107
 shadow	condition	HasAura("drink", bot)	dead-all	not in class-spells for priest (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.cpp:142
 shadow	condition	HasAura("food", bot)	dead-all	not in class-spells for priest (no priest spec knows it)	ai/playerbot/strategy/priest/PriestTriggers.cpp:142

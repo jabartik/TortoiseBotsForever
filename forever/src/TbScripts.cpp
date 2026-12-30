@@ -462,12 +462,9 @@ public:
             TortoiseBots::questspells::BuildIndex();
         if (command == "reload all" || command.find("trainer") != std::string_view::npos)
             tbhost::autotrain::BuildIndex();
-#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-        // A template reload can move or drop an entrance's teleport action, so the destination index is built again; the
-        // index holds ids only, so nothing else has to be rebuilt (the gate resolves the template and its conditions live).
+        // A template reload can retarget a teleport action, so rebuild the entrance and exit indices.
         if (command == "reload all" || command.find("areatrigger") != std::string_view::npos)
             TortoiseBots::h4::BuildServerAtIndex();
-#endif
 #ifdef TORTOISEBOTS_SLICE1
         // The quest starter/ender tables feed the bots' quest eligibility sets. A reload while the module is off still drops
         // them: the next check rebuilds, so a re-enable cannot read pre-reload rows.
@@ -555,10 +552,8 @@ public:
         TortoiseBots::spells::Init();
         // The spell-school tables (#48): the names resolve in the core's spell data, which is loaded by now.
         TortoiseBots::school::BuildIndex();
-#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-        // `.tb enter map <id>`: the areas' server-side entrances, one pass over the areatrigger spawns (the store is
-        // loaded by now), so the lookup never walks it again.
         TortoiseBots::h4::BuildServerAtIndex();
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         // The bomb ids resolve against the core's spell store, which is loaded by now. The cold start's config load
         // ran before it, so this second read is what makes the calls work without a `.reload config`.
         TortoiseBots::raidchat::LoadConfig();
@@ -893,7 +888,7 @@ public:
 #endif
         TortoiseBots::arena::OnDamage(attacker, victim, damage);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-        tbhost::botai::NoteDamager(victim, attacker);
+        tbhost::botai::NoteDamager(victim, attacker, damage);
         if (damage)
             tbhost::botai::NoteDungeonPullHit(attacker, victim);
 #endif
@@ -902,8 +897,23 @@ public:
     {
         TortoiseBots::arena::OnHitOutcome(attacker, victim, spellId, outcome);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (attacker && victim && victim->IsCreature())
+            if (Player* player = attacker->ToPlayer())
+                if (auto* session = dynamic_cast<TortoiseBots::BotSession*>(player->GetSession());
+                    session && session->WatchingPullSwing())
+                {
+                    SpellInfo const* spell = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+                    if (!spellId || (spell && (spell->IsRangedWeaponSpell() || spell->IsAutoRepeatRangedSpell())))
+                        session->NotePullSwing(victim->GetGUID());
+                }
         if (victim && victim->IsPlayer())
+        {
             tbhost::botai::NoteCharmedAllyHitOutcome(victim, attacker, spellId);
+            auto const* spell = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+            tbhost::botai::NotePlayerChaseContact(attacker, victim, false,
+                outcome != HIT_OUTCOME_MISS && outcome != HIT_OUTCOME_DODGE && outcome != HIT_OUTCOME_PARRY &&
+                outcome != HIT_OUTCOME_RESIST && (!spellId || (spell && spell->DmgClass == SPELL_DAMAGE_CLASS_MELEE)));
+        }
 #endif
     }
     // P2: a dead lead bot starts its grace; the binding ends only after it (TortoiseBots.Slice.DeadBackstopSeconds).
@@ -1007,7 +1017,12 @@ public:
     void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
     {
         if (guid.IsPlayer())
+        {
             TortoiseBots::gear::ForgetGearMode(guid.GetCounter());
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            TortoiseBots::addonhint::ForgetDeleted(guid);
+#endif
+        }
     }
 
     void OnCreatureKill(Player* killer, Creature* killed) override
@@ -1063,6 +1078,8 @@ public:
             if (SpellInfo const* info = spell->GetSpellInfo(); info && info->IsAutoRepeatRangedSpell())
                 TortoiseBots::DungeonRun::RangedShotLedger::Instance().Record(player->GetGUID().GetCounter());
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            if (spell->GetSpellInfo())
+                tbhost::ritualfill::NoteSpellCast(player, spell);
             // HoldClearOfIdle: before the core's OwnerAttacked (Spell.cpp after OnPlayerSpellCast) sends a defensive pet, hold it
             // passive when its walk to the spell target would wake an idle pack.
             if (SpellInfo const* info = spell->GetSpellInfo();

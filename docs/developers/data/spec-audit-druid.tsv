@@ -230,8 +230,8 @@ balance	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the s
 balance	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:564
 balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:597
 balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:637
-balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:746
-balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:766
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:747
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:767
 balance	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
 balance	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
 balance	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
@@ -265,8 +265,8 @@ bear	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec
 bear	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:564
 bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:597
 bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:637
-bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:746
-bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:766
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:747
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:767
 bear	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
 bear	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
 bear	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
@@ -300,8 +300,8 @@ feral	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spe
 feral	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:564
 feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:597
 feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:637
-feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:746
-feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:766
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:747
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:767
 feral	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
 feral	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
 feral	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
@@ -335,8 +335,8 @@ restoration	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row t
 restoration	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:564
 restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:597
 restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:637
-restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:746
-restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:766
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:747
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:767
 restoration	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
 restoration	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
 restoration	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:56

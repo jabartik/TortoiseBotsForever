@@ -6,6 +6,7 @@
 #include "EnemyPlayerValue.h"
 #include "Map.h"
 #include "Pet.h"
+#include "ScriptedEscortAI.h"
 #include "WorldPvpSeekChecks.h"
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
 #include "playerbot/policy/combat/LeaderFightJoinPolicy.h"
@@ -17,6 +18,7 @@
 #include "runtime/BossPlanQuery.h"
 #include "playerbot/CharmYieldPolicy.h"
 #include "playerbot/GroupMembers.h"
+#include "playerbot/SideRoomGlue.h"
 #include "playerbot/strategy/hunter/HunterActions.h"
 #include "PathGenerator.h"
 #include "host/run/TbRunHooks.h"
@@ -309,6 +311,17 @@ bool AttackersValue::IsValidForGroup(Unit* target)
     return false;
 }
 
+std::list<ObjectGuid> AttackersValue::NearbyTargets(PlayerbotAI* ai, bool cachedOnly)
+{
+    const std::vector<std::string> qualifiers = {std::to_string(static_cast<int32>(GetRange())), std::to_string(true)};
+    auto* const value = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets",
+        Qualified::MultiQualify(qualifiers, ":"));
+    if (!cachedOnly)
+        return value->Get();
+    auto* const nearby = dynamic_cast<PossibleTargetsValue*>(value);
+    return nearby && nearby->HasCachedValue() ? nearby->LazyGet() : std::list<ObjectGuid>();
+}
+
 void AttackersValue::AddTargetsOf(Player* player, std::set<Unit*>& targets, std::set<ObjectGuid>& invalidTargets, bool getOne)
 {
     // If the player is available
@@ -322,10 +335,7 @@ void AttackersValue::AddTargetsOf(Player* player, std::set<Unit*>& targets, std:
         {
             // Get all the units around the player
             // NOTE: We don't validate the value here because it will be validated later on
-            const std::string ignoreValidate = std::to_string(true);
-            const std::string range = std::to_string((int32)GetRange());
-            const std::vector<std::string> qualifiers = { range, ignoreValidate };
-            const std::list<ObjectGuid> possibleTargets = PAI_VALUE2(std::list<ObjectGuid>, "possible targets", Qualified::MultiQualify(qualifiers, ":"));
+            const std::list<ObjectGuid> possibleTargets = NearbyTargets(playerBot);
             for (const ObjectGuid& guid : possibleTargets)
             {
                 if (Unit* unit = ai->GetUnit(guid))
@@ -485,6 +495,21 @@ bool WieldsWand(Player* member)
 bool IsRealPlayer(Player* player)
 {
     return player && player->GetSession() && !player->GetSession()->IsBot();
+}
+
+bool AttacksPartyEscort(Unit* target, Player* viewer)
+{
+    Unit* const victim = target->GetVictim();
+    Creature* const npc = victim ? victim->ToCreature() : nullptr;
+    return CountsEscortAttacker(npc && npc->IsInWorld() && npc->GetMap()->IsNonRaidDungeon() && !npc->IsPet(),
+        [&]() -> std::optional<float> {
+            auto* const escort = dynamic_cast<EscortAI*>(npc->AI());
+            Group* const group = escort && escort->HasEscortState(STATE_ESCORT_ESCORTING) ? viewer->GetGroup() : nullptr;
+            Player* const lead = group && !group->isRaidGroup() && group->GetMembersCount() <= 5 ?
+                ObjectAccessor::FindPlayer(group->GetLeaderGUID()) : nullptr;
+            return IsRealPlayer(lead) && lead->IsInMap(viewer) && npc->IsInMap(lead) && npc->IsFriendlyTo(lead) ?
+                std::optional<float>{lead->GetExactDist(npc)} : std::nullopt;
+        }, [&] { return !TortoiseBots::run::BotLedRunLeadOfParty(viewer).IsEmpty(); });
 }
 
 Player* PartyRealPlayer(Player* viewer)
@@ -1165,6 +1190,7 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
 
         // If the target is not fighting the player (and if the owner bot is not pulling the target)
         if (checkInCombat && !explicitAttackTarget && !selfDefence &&
+            !SideRoomPlayerGuardian(viewerAi, playerToCheckAgainst, target) &&
             !InCombat(target, player, (player == owner)))
         {
             bool isRtiTarget = false;
@@ -1175,7 +1201,7 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
                     isRtiTarget = true;
             }
 
-            if(!isRtiTarget)
+            if (!isRtiTarget && !AttacksPartyEscort(target, playerToCheckAgainst))
                 return false;
         }
 

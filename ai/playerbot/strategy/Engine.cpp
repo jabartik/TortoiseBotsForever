@@ -432,6 +432,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
         LogAction("transition %d on map %u: draining %s queue", (int)transition, tickMapId, BotStateName(state));
         DrainQueue();
         actionFailures.ClearAll();
+        meleeUselessTarget = 0;
     }
     RefreshFailureContext();
 
@@ -617,6 +618,12 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
             }
             else
             {
+                Unit* const reachTarget = state == BotState::BOT_STATE_COMBAT && !event.IsPlayerOrder() &&
+                    action->getName() == "reach melee" ? action->GetTarget() : nullptr;
+                uint64_t const meleeTarget = reachTarget ? GuidKeyCompat(reachTarget->GetGUID()) : 0;
+                uint32_t const nowMs = meleeTarget ? WorldTimer::getMSTime() : 0;
+                if (meleeTarget && meleeTarget == meleeUselessTarget && nowMs - meleeUselessMs < 250)
+                    continue;
                 bool isUseful = false;
                 ai->ClearLastCastCheckFail();
                 check.Mark(action, event.IsPlayerOrder());
@@ -831,6 +838,11 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
                 }
                 else
                 {
+                    if (meleeTarget && ai->InPlayerLedDungeon())
+                    {
+                        meleeUselessTarget = meleeTarget;
+                        meleeUselessMs = nowMs;
+                    }
                     if (sPlayerbotAIConfig.CanLogAction(ai,actionNode->getName(), false, ""))
                     {
                         std::ostringstream out;

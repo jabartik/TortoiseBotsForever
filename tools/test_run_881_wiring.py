@@ -50,8 +50,8 @@ class RunEventsExplainTheStep(unittest.TestCase):
         self.assertIn("`hold` (", COMMANDS_DOC)
 
     def test_policy_sets_the_hold_text_for_the_step_it_ticked(self):
-        tick = body(POLICY, "inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds)\n{",
-                    "r.stepFoughtStep = r.step;")
+        start = POLICY.rindex("inline std::string TickBody(")
+        tick = POLICY[start:POLICY.index("r.stepFoughtStep = r.step;", start)]
         self.assertIn("r.stepFoughtStep != r.step", tick)
         after = POLICY[POLICY.index("r.holdText = StepHoldText(r, f);"):][:120]
         self.assertIn("r.holdStep = r.step;", after)

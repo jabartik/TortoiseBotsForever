@@ -18,7 +18,8 @@ TortoiseBots compiles as an in-tree module for **ForeverCore**, a TrinityCore-ba
 - the session, host services, pool and `.tb` commands, which always build;
 - the legacy bot engine, which builds only with `TORTOISEBOTS_SLICE1=ON`. Without it, bots use simple follow and assist, and the module does not register `.bot`.
 
-The pinned core commit is in `forever/PINNED_CORE`. The module does not patch the core: it uses the public game API and `ScriptMgr` hooks.
+This release requires ForeverCore 0.1.45 at the commit in [`forever/PINNED_CORE`](../../forever/PINNED_CORE).
+The module does not patch the core: it uses the public game API and `ScriptMgr` hooks.
 
 For what the settings mean, see [How configuration works](configuration.md).
 
@@ -27,14 +28,22 @@ For what the settings mean, see [How configuration works](configuration.md).
 Measured on our test servers with the shipped settings:
 
 - **Memory:** at least 12 GB of RAM for the world server and its database on one machine, 16 GB recommended.
-  The world server takes 6 to 7.5 GB of it, the database 1.0 to 3.1 GB, most right after the first import:
+  The world server takes 6 to 7.8 GB of it, the database 1.0 to 3.1 GB, most right after the first import:
   **restart the database once after the first import**, before the bots spread over the world. On less memory the machine swaps
   heavily and the world server can stop; see [Memory and swapping](settings/performance.md#memory-and-swapping).
-- **Time:** the server reaches `ready` in 7 to 8 minutes; the first database import takes about 50 minutes
-  on a small machine.
+- **Temporary folder:** the first import copies the world dump (616 MB in the test) into the temporary folder (`/tmp`).
+  Keep at least 1 GB free there, also when the server runs in a container.
+- **Time:** the first database import took 37 to 50 minutes. With the databases imported, startup took 7 to 11 minutes.
 
-When reusing a deleted character's number, restart to clear its saved rows before assigning the number,
-then restart after the import or copy before the character plays with bots.
+A character's number is its `guid` in the `characters` table. The module keeps saved rows for that character in
+other tables of the characters database, keyed by the number: saved bot settings and presets, custom strategies,
+commander bindings, gear and claim records, guild orders, refunds and relists, the disenchant list, flags such as
+the add-on hint, resistance holds and hire-contract kills. Deleting a character leaves those rows where they are;
+at server start, cleanup deletes every saved row whose number is no longer in the `characters` table. If you will
+reuse a deleted character's number, start the server once while the old character is gone so that cleanup removes
+its saved rows before you assign the number.
+If you bring a character in by importing or copying it into the characters database instead of creating it in the
+game, restart the server after that import or copy, before the character plays with bots.
 
 ## Prerequisites
 
@@ -167,9 +176,51 @@ The module ships idempotent SQL in three source folders. Deliver it through the 
 | `forever/sql/characters/` | Module tables: pool registry and reset state, commander bindings, guild orders and guild bot rank, disenchant queue, AI value store, custom strategies, per-character flags (the add-on hint's "told once" row), resist-gear holds. |
 | `forever/sql/hotfixes/` | Rows for the separate hotfixes database: the hire recruiters' greetings. |
 
+### First import on a fresh install
+
+1. Follow [ForeverCore's setup guide](https://github.com/Karrz1/ForeverCore/blob/d4a7d7836248265d9b32bce71543a295c073b12a/doc/ForeverSetup.md#building-from-source)
+   to configure the core and extract client data into `DataDir`. Download the
+   [Forever database release](https://github.com/Karrz1/ForeverCore/releases/tag/forever-tdb-2026-10-14)
+   and unpack `TDB_full_world_forever_2026_10_14.sql` and `TDB_full_hotfixes_forever_2026_10_14.sql`
+   into the folder you start `worldserver` from.
+2. From that folder, run `./worldserver -u` on Linux or `.\worldserver.exe -u` in PowerShell.
+   Allow it to create the databases if prompted and wait for it to finish. You can also start `worldserver` once
+   just for the import, with automatic restarts off.
+   The core imports the databases and creates the `updates_include` tables before it checks the realm ID.
+   Stop `worldserver` if it is still running after the import.
+3. Restart the database service. Set up the realm below, then deliver the module SQL.
+
+### Realm and client login
+
+After the import, run this query in the auth database to find your realm's ID, address and client build.
+
+```sql
+SELECT id, name, address, gamebuild FROM realmlist ORDER BY id;
+```
+
+Set `RealmID = 70` in `worldserver.conf` before starting the realm. The 0.1.45 auth update moves the default
+realm from 1 to 70, but the template still says `RealmID = 1`. Use the ID returned for your realm if it differs.
+With the wrong ID, `worldserver` exits and may keep restarting if a service starts it again.
+
+Before starting the servers, check the login settings.
+
+- The realm row's `address` ships as `127.0.0.1`. For clients on another machine, set it to the world server address
+  they can reach.
+- The realm's `gamebuild` ships as `70707`. For a compatible newer client, set `Realm.AlsoAcceptBuilds` in both
+  `worldserver.conf` and `bnetserver.conf` to the same list, for example `Realm.AlsoAcceptBuilds = "70959"`.
+  Each extra build needs a row in the auth database's `build_info` table and must use the same game data and protocol.
+- `LoginREST.ExternalAddress` in `bnetserver.conf` ships as `127.0.0.1`. Set it to the reachable name on your
+  login certificate. Follow [ForeverCore's hosting steps](https://github.com/Karrz1/ForeverCore/blob/d4a7d7836248265d9b32bce71543a295c073b12a/doc/ForeverSetup.md#hosting-for-other-players)
+  for clients on other machines.
+
+If the worldserver log says `Missing client build auth key`, use a client build and variant with a matching entry
+in the auth database's `build_auth_key` table. `Network.SkipBuildAuthKeyCheck` in `worldserver.conf` ships as `0`.
+
 ### Delivering it through the core updater
 
-1. Copy `forever/sql/world/`, `forever/sql/characters/` and `forever/sql/hotfixes/` to `<SourceDirectory>/sql/tortoisebots/world/`, `.../characters/` and `.../hotfixes/`.
+1. From the module checkout (the folder that holds `forever/` and `tools/`), copy `forever/sql/world/`, `forever/sql/characters/` and `forever/sql/hotfixes/` to `<SourceDirectory>/sql/tortoisebots/world/`, `.../characters/` and `.../hotfixes/`.
+   If your world database has another name, remove the `world` schema prefix from the three copied files
+   listed under [Applying a file by hand](#applying-a-file-by-hand). Repeat after each copy, before starting the server.
 2. Once per database, add the include row:
    ```sql
    INSERT IGNORE INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/world', 'RELEASED');
@@ -183,24 +234,66 @@ The module ships idempotent SQL in three source folders. Deliver it through the 
 
 ### Applying a file by hand
 
-On a server without the include rows, run the file against the right database, for example:
+Stand in the module checkout (the folder that holds `forever/sql` and `tools/`), and set the database names in every
+new shell first:
 
 ```bash
-mysql -u USER -p world < forever/sql/world/2026_11_20_00_tortoisebots_plans.sql
-mysql -u USER -p characters < forever/sql/characters/2026_11_20_02_tb_pool_rows.sql
-mysql -u USER -p hotfixes < forever/sql/hotfixes/2026_11_25_02_tortoisebots_hire_recruiter_text.sql
+WORLD_DB=world
+CHARACTERS_DB=characters
+HOTFIXES_DB=hotfixes
+```
+
+On a server without the include rows, apply every `.sql` file in each folder against its own database, in file-name
+order: 476 in `forever/sql/world/`, 34 in `forever/sql/characters/` and 2 in `forever/sql/hotfixes/`. The commands
+read the MySQL user, password and host from your option file (`~/.my.cnf`, `[client]` section), as in
+[Updating](#updating); without that file, add `-u USER -p` to each `mysql` call, replacing `USER` with your MySQL user
+(the `-p` asks for the password). Each block stops at its first failing file.
+
+```bash
+( set -eu
+  export LC_ALL=C
+  for file in forever/sql/world/*.sql; do
+    prefix=0
+    case "${file##*/}" in
+      2026_11_23_00_tortoisebots_travelnodes.sql|2026_11_24_00_tortoisebots_zonelevels.sql)
+        prefix=1 ;;
+      2026_12_03_00_tortoisebots_new_zone_levels.sql)
+        prefix=1 ;;
+    esac
+    if [ "$prefix" = 1 ] && [ "${WORLD_DB:?}" != world ]; then
+      sed 's/`world`\.//g' "$file" | mysql "${WORLD_DB:?}"
+    else
+      mysql "${WORLD_DB:?}" < "$file"
+    fi
+  done
+  echo "World SQL applied"
+)
+```
+
+```bash
+( set -eu
+  export LC_ALL=C
+  for file in forever/sql/characters/*.sql; do
+    mysql "${CHARACTERS_DB:?}" < "$file"
+  done
+  echo "Characters SQL applied"
+)
+```
+
+```bash
+( set -eu
+  export LC_ALL=C
+  for file in forever/sql/hotfixes/*.sql; do
+    mysql "${HOTFIXES_DB:?}" < "$file"
+  done
+  echo "Hotfixes SQL applied"
+)
 ```
 
 Apply `forever/sql/characters/2026_12_27_00_tb_character_row_audit.sql` to the characters database.
 Guild orders stay closed and bots spend no gold until startup cleanup finishes.
 
-Most SQL files do not name their database in their statements, so always pipe each file into the right database (`world`, `characters` or `hotfixes`). Three files write to a database named `world`: `2026_11_23_00_tortoisebots_travelnodes.sql`, `2026_11_24_00_tortoisebots_zonelevels.sql` and `2026_12_03_00_tortoisebots_new_zone_levels.sql`. If your world database has another name, remove the prefix from them. By hand:
-
-```bash
-sed 's/`world`\.//g' forever/sql/world/2026_11_23_00_tortoisebots_travelnodes.sql | mysql "${WORLD_DB:?}"
-```
-
-and the same for the other two. With the core updater, remove the prefix in the copies under `<SourceDirectory>/sql/tortoisebots/world/`, and again after every new copy (step 7 of [Updating](#updating) does this).
+Most SQL files do not name their database in their statements, so always pipe each file into the right database (`world`, `characters` or `hotfixes`). Three files write to a database named `world`: `2026_11_23_00_tortoisebots_travelnodes.sql`, `2026_11_24_00_tortoisebots_zonelevels.sql` and `2026_12_03_00_tortoisebots_new_zone_levels.sql`. The world block above removes that prefix from those three files when `WORLD_DB` has another name. With the core updater, remove the prefix in the copies under `<SourceDirectory>/sql/tortoisebots/world/`, and again after every new copy (step 7 of [Updating](#updating) does this).
 
 **Self-created tables.** Several character tables are also created by the module itself the first time the feature is enabled, when the database user may create tables: the pool tables, the commander binding, the guild bot rank, the disenchant queue, the AI store and the add-on hint flags. If the server's database user cannot create tables, apply the SQL with a user that can. A missing table disables that feature with one logged line (the add-on hint keeps working, once per server run); it never aborts the server.
 
@@ -222,6 +315,7 @@ Route points and refreshed flight or custom ship costs are compared at the datab
 | `.tb version` | The same first line, also from the server console. |
 | `.tb unported` | The closed list of unported features with the number of times the engine reached each. |
 
+An `error 1452` line for `fk_battlenet_item_appearances` from random bots is harmless.
 For other messages from the module, see [Server log messages](log-messages.md).
 
 The version is baked in when the server is built, from `VERSION.txt` (the last release) and, in a git checkout, the commit:
@@ -232,22 +326,37 @@ The version is baked in when the server is built, from `VERSION.txt` (the last r
 
 `core unknown` means that the core was built without git.
 
+### Checking a first start on empty databases
+
+After a first start on empty databases, keep the worldserver log and run this once the server has been up for 10 minutes. The log needs a time on each line. With the shipped settings `Server.log` has none and the answer is `NOT SEEN`; in a container, save the output of `docker logs -t` and use that file:
+```bash
+python3 "${CORE:?}/src/modules/TortoiseBots/forever/tools/first_start_check.py" \
+  --log Server.log --conf-dir "${CONF:?}" --db-defaults ~/.my.cnf \
+  --world-db "${WORLD_DB:?}" --characters-db "${CHARACTERS_DB:?}" --hotfixes-db "${HOTFIXES_DB:?}"
+```
+It only reads: it never creates, drops or changes a database, starts or stops a server, or writes a file. Exit code 0 is `PASS`, 1 is `FAIL` and 2 is `NOT SEEN`. It checks:
+- every module SQL file in `forever/sql/world`, `forever/sql/characters` and `forever/sql/hotfixes` is recorded once in the `updates` table;
+- `ai_route_skip` has no row with `skipped = 1` (no guarded route update skipped its file);
+- every module table exists with the columns from the shipped SQL;
+- `aiplayerbot.conf` and `worldserver.conf.d/tortoisebots.conf` are present in `--conf-dir`;
+- the log has no `ASSERT`, crash, `Could not prepare` or unknown column line;
+- the log has one `(worldserver-daemon) ready...` line and at least 10 minutes after it without a new start.
+
 See [Your first hour with TortoiseBots](first-hour.md) for the steps from an installed build to your first dungeon.
 
 ## Updating
 
 Do the steps in this order. Plan for the server to be down during all of them. The examples are for Linux.
-The first database import takes about 50 minutes on a small machine, and the server reaches `ready` 7 to 8 minutes
-after starting; see [Requirements](#requirements).
+See [Requirements](#requirements) for measured import and startup times.
 
 Set these names to your own paths and database names first, and set them again in every new terminal:
 
 ```bash
-CORE=~/ForeverCore                 # the core checkout
-BIN=~/server/bin                   # worldserver and bnetserver
-CONF=~/server/etc                  # the folder with worldserver.conf
-SRC=~/ForeverCore                  # SourceDirectory in worldserver.conf (empty there: the core checkout)
-BACKUP=~/tortoisebots-backup-$(date +%Y-%m-%d)   # this update's own folder; in a new terminal write its name out
+CORE="$HOME/ForeverCore"           # the core checkout
+BIN="$HOME/server/bin"             # worldserver and bnetserver
+CONF="$HOME/server/etc"            # the folder with worldserver.conf
+SRC="$HOME/ForeverCore"            # SourceDirectory in worldserver.conf (empty there: the core checkout)
+BACKUP="$HOME/tortoisebots-backup-$(date +%Y-%m-%d)"   # this update's own folder; in a new terminal write its name out
 AUTH_DB=auth                       # the four database names from your worldserver.conf
 CHARACTERS_DB=characters
 WORLD_DB=world
@@ -324,7 +433,7 @@ The database commands read the user, password and host from your MySQL option fi
      echo "Step 5 done"
    )
    ```
-6. **Build and install.** The old dashboard download is deleted first, or the old dashboard program is kept. The install writes the core's own `bnetserver.cert.pem` and `bnetserver.key.pem` into the program folder, so the block puts yours back afterwards.
+6. **Build and install.** The block deletes the old dashboard download first; if the fetch fails, the old installed dashboard program is kept. The install writes the core's own `bnetserver.cert.pem` and `bnetserver.key.pem` into the program folder, so the block puts yours back afterwards.
    ```bash
    ( set -eu
      test -f "${BACKUP:?}/complete"
@@ -392,38 +501,117 @@ The database commands read the user, password and host from your MySQL option fi
 
    ### Defaults that changed since the last release
 
-   This table shows changes to values set in both releases, removed template values, and selected settings added in 1.0. “No line” means the template gives no value.
-   For a current setting, remove your old line to use the built-in default or set it to the new value.
+   “No line” means the template sets no value. The update keeps your explicit settings and uses 1.0's built-in defaults
+   for omitted settings, so `TortoiseBots.Player.KeepClearOfIdle` is on when your 0.4.1 file has no line for it.
+
+   #### What players notice
+
+   These changes affect player parties, bots in the world and battleground queues.
 
    | Setting | 0.4.1 | 1.0 | What changed |
    | :--- | :---: | :---: | :--- |
-   | `AiPlayerbot.AhMarketBatchSize` | `1` | `5` | More free bots can take part in each automatic market sweep. |
-   | `AiPlayerbot.AhMarketChanceBuy` | `10` | `100` | Free bots try to buy more often when eligible. |
-   | `AiPlayerbot.AhMarketInterval` | `120` | `60` | Free bots can check the market more often. |
-   | `AiPlayerbot.CampJoinChancePct` | `10` | `30` | Free bots are more likely to join a campfire. |
-   | `AiPlayerbot.CampSitDurationSec` | `1200` | `900` | Campfire rests are shorter. |
-   | `AiPlayerbot.DungeonRunAggroRingYd` | `20.0` | no line | Removed the unused setting for how far enemies call for help. |
-   | `AiPlayerbot.DungeonRunAuraTactics` | `0` | `1` | Bots act on a boss's aura rules (five-man dungeons). |
-   | `AiPlayerbot.DungeonRunAutoCc` | `0` | no line | An omitted line keeps automatic crowd control off in five-man runs. An explicit value still takes effect. |
-   | `AiPlayerbot.DungeonRunGuardLeavesAssignedTank` | `0` | no line | Removed the unused raid tank assignment setting. |
-   | `AiPlayerbot.DungeonRunInterruptOrder` | `0` | `1` | Bots share out interrupts. |
+   | `AiPlayerbot.AhMarketBatchSize` / `AiPlayerbot.AhMarketBuyMaxItemLevelAboveLevel` / `AiPlayerbot.AhMarketChanceBuy` / `AiPlayerbot.AhMarketInterval` / `AiPlayerbot.AhMarketMaxSpendPercent` | `1` / no line / `10` / `120` / no line | `5` / `5` / `100` / `60` / `25` | More free bots can trade per sweep, sweeps are more frequent, and eligible buyers always look for an upgrade. A buyer can consider gear up to five item levels above its level, subject to the overall cap, and will consider offers priced up to 25% of its gold per item. Set `TortoiseBots.World.Auction = 0` to stop free-bot trading. |
+   | `AiPlayerbot.CampCooldownMin` / `AiPlayerbot.CampGreetChancePct` / `AiPlayerbot.CampGreetCooldownSec` / `AiPlayerbot.CampJoinChancePct` / `AiPlayerbot.CampSitDurationSec` | no line / no line / no line / `10` / `1200` | `60` / `15` / `120` / `30` / `900` | Bots wait an hour after a camp before lighting another. They wave or bow to nearby players at most once per two minutes per bot and per player, and speak in 15% of greetings. A bot is more likely to join an eligible fire. Bots that light their own fire rest for up to 15 minutes. Set `AiPlayerbot.CampEnabled = 0` to turn off bot camps. |
+   | `AiPlayerbot.DungeonRunAmmoRefill` | no line | `1` | Eligible hired and pool bots get matching ammunition under your control. Owned bots warn you when they run low. Bot-led runs can refill eligible bots at rests. Set `0` to turn this off. |
+   | `AiPlayerbot.HealerWandManaPct` | no line | `15` | Below 15% mana, eligible healers can use a wand to deal damage and save mana. Set `0` to remove this low-mana trigger. |
+   | `AiPlayerbot.HireBagsByLevel` | no line | `1` | New hired companions get bags sized for their starting level. Set `0` to turn this off. |
+   | `AiPlayerbot.PartyHealthstones` | no line | `0` | Set `1` to let warlock bots give Healthstones to eligible party bots out of combat. |
+   | `AiPlayerbot.PoolStartingPurseCurve` / `AiPlayerbot.PoolStartingPurseSpreadPercent` | no line | `1:0,10:2,20:8,30:25,40:60,50:120,60:220` / `50` | New pool bots get starting gold based on level, from 0 at level 1 to a base of 220 at level 60, with up to 50% variation either way. Set the curve to `1:0` for no starting gold or the spread to `0` for no variation. |
+   | `AiPlayerbot.TankTakesFromPetBelowPct` / `AiPlayerbot.TankTakesRaidElitesFromPet` | no line | `35` / `1` | Tanks can take an enemy off a pet below 35% health and take raid elites off pets. Set either to `0` to turn off that rule. |
+   | `TortoiseBots.Bg.MakeRoomForPlayers` | no line | `0` | Set `1` to let eligible free bots give up their seats to waiting players in a full battleground. |
+   | `TortoiseBots.LoginsPerPass` | no line | `1` | At most one loaded bot enters the world per module update. Set `0` to remove this limit. |
+   | `TortoiseBots.Player.BossPlans` | no line | `0` | Set `1` to let players set the party's kill order, area spells, crowd control and tank position for a boss. |
+   | `TortoiseBots.Player.DungeonTeleport` | no line | `0` | Set `1` to let players use `.bot dungeon` to travel to a meeting stone or entrance and summon eligible party bots. |
+   | `TortoiseBots.Player.DungeonTeleportCooldown` | no line | `60` | Players wait 60 seconds between dungeon teleports. Set `0` to remove the wait. |
+   | `TortoiseBots.Player.DungeonTeleportMinGroup` / `TortoiseBots.Player.DungeonTeleportRequireRoles` | no line | `5` / `1` | Players need at least five online group members, with at least one tank, one healer and three damage dealers. Set either to `0` to remove that requirement. |
+   | `TortoiseBots.Player.KeepClearOfIdle` | no line | `1` | In five-player dungeons you lead, ranged bots and healers outside an active run avoid waking idle enemies when fleeing, blinking or moving to shoot. Tanks and melee bots limit risky non-boss chases and stop chasing runners past 20 yards from you, with exceptions for orders, marks and enemies attacking nearby allies. Set `0` to turn it off. |
+   | `TortoiseBots.Player.ReturnBotsMinutes` | no line | `0` | Set a positive number of minutes to let your own party bots rejoin if you reconnect within that time. |
+   | `TortoiseBots.Pool.RecoverMissingRegistry` / `TortoiseBots.Pool.ScatterMinLevel` | no line | `1` / `10` | On startup, verified free bots can return if both pool registry tables are empty. Set the recovery key to `0` and restart to skip this. New pool bots at level 10 or above can move to a suitable zone on first login. The same minimum applies when moving bots out of zones too far below their level. Set `AiPlayerbot.EnableRandomTeleports = 0` and restart to turn off both moves. |
+   | `TortoiseBots.RitualFill.Enable` | `0` | `1` | Bots help players use multi-user altars and summoning rituals. Set `0` to turn this off. |
+   | `TortoiseBots.World.DuelPercent` | no line | `25` | Each eligible free bot has a 25% chance per login to take part in bot-vs-bot duels. Set `0` to turn this off. |
+   | `TortoiseBots.World.GatherTrips` | `0` | `1` | Free bots can make trips to gather herbs and ore. Set `0` to turn this off. |
+
+   #### How bot-led runs behave
+
+   These settings affect how bots follow dungeon plans, with wider effects noted where they apply.
+
+   | Setting | 0.4.1 | 1.0 | What changed |
+   | :--- | :---: | :---: | :--- |
+   | `AiPlayerbot.AvoidAoeKeepLanding` | no line | no line | Bots keep their escape destination in five-player runs and player-led five-player dungeons. An explicit value applies everywhere. |
+   | `AiPlayerbot.DungeonRunAuraTactics` | `0` | `1` | Bots use boss-plan aura rules in dungeons. Raids have a separate switch. |
+   | `AiPlayerbot.DungeonRunAutoCc` | `0` | no line | With no line, automatic crowd control stays off in five-player runs and is enabled where eligible elsewhere. A line with `0` still turns it off everywhere. |
+   | `AiPlayerbot.DungeonRunInterruptOrder` | `0` | `1` | Bots take turns interrupting spells listed in a dungeon plan. |
    | `AiPlayerbot.DungeonRunLosPull` | `0` | `1` | The tank pulls casters around a corner when it can. |
+   | `AiPlayerbot.DungeonRunLowKillFirstPct` | no line | `35` | In five-player runs, a plan's priority target goes first at 35% health or less if it is neither fleeing nor polymorphed. |
    | `AiPlayerbot.DungeonRunMaxMinutes` | `180` | `720` | The run time limit rises from three hours to twelve. |
-   | `AiPlayerbot.DungeonRunPackFocusSparesTacticUnits` | `0` | no line | Removed the unused boss-tactic kill mark rule. |
-   | `AiPlayerbot.DungeonRunStallGuards` | `0` | `1` | The run can pause and report a walk that repeatedly fails. |
-   | `AiPlayerbot.GenerateFishLocations` | `0` | no line | Removed the unused fish location generation setting. |
-   | `AiPlayerbot.JumpBackwardChance` | `0.10` | no line | Removed the unused chance to jump backward. |
-   | `AiPlayerbot.JumpInPlaceChance` | `0.50` | no line | Removed the unused chance to jump in place. |
-   | `AiPlayerbot.TransportTeleportType` | `2` | no line | Removed the unused boat and zeppelin teleport setting. |
-   | `TortoiseBots.LoginsPerPass` | no line | `1` | At most one loaded bot enters the world per tick. |
-   | `TortoiseBots.Run.RecallWalkFirst` | no line | `1` | A bot called back to the fight point walks before starting another cast. |
+   | `AiPlayerbot.DungeonRunResumeLiveGate` | no line | `1` | Outside raids, the first plain move after a resume or wipe return pauses if an unpulled pack is at its destination. |
+   | `AiPlayerbot.DungeonRunStallGuards` | `0` | `1` | The run reports repeated walks that never start moving and can pause after repeated partial routes fail to get closer. |
+   | `AiPlayerbot.HealerSightWalk` | no line | `1` | Run healers can move to regain sight of a party member who needs healing. |
+   | `TortoiseBots.Run.BlinkMindsLanding` | no line | `1` | Mages in bot-led runs check where Blink would land before using it. |
+   | `TortoiseBots.Run.BodyPullFloorFilter` | no line | `1` | A tank walking out for a body pull can ignore idle enemies on another floor when neither sight nor a walkable route connects them. |
+   | `TortoiseBots.Run.ChasePathCache` | no line | `1` | While bots hold near the party's fighting spot, they reuse routes for up to 250 milliseconds, check idle enemies each time, and avoid repeatedly chasing to an unreachable point. |
+   | `TortoiseBots.Run.CorruptAbort` | no line | `1` | If a dungeon run finds corrupt death records, the world server stops so it can capture a crash report. Set `0` to stop only the affected run. |
+   | `TortoiseBots.Run.DeepUnitYd` | no line | `5.0` | Enemies over 5 yards below both the liquid surface and the lead bot are treated as out of reach unless they attack a party bot or pet. |
+   | `TortoiseBots.Run.DeferredOpenAnyStep` | no line | `1` | Bots can return to a skipped object from a later step once they have the item it needs. |
+   | `TortoiseBots.Run.FightBackRangedFollow` | no line | `1` | Ranged bots and healers still move to the party's fighting spot after the tank is free to move. |
+   | `TortoiseBots.Run.FollowShutDoorWaitSec` | no line | `30` | In five-player runs, each follower waits up to 30 seconds at a shut door, with a possible pause in combat. |
+   | `TortoiseBots.Run.HazardRest` | no line | `1` | Bots out of combat move away from hostile ground effects, and rests can wait until affected bots are clear. |
+   | `TortoiseBots.Run.HazardWalkOutFirm` | no line | `1` | With HazardRest on, bots ordered out of a ground effect move at once. If still stuck, they can stop casting, eating or drinking to try another safe spot. |
+   | `TortoiseBots.Run.HoldClearOfIdle` | no line | `1` | When fighting from a marked hold point, the run can refuse chases or moves that would wake another pack. |
+   | `TortoiseBots.Run.IdlePackFloor` | no line | `1` | When checking a pull or walk, bots can ignore an idle pack on another floor. |
+   | `TortoiseBots.Run.IdleStallSec` | no line | `90` | An idle step can count as stalled after 90 seconds without a fight after combat ends. |
+   | `TortoiseBots.Run.LedgeHold` | no line | `1` | Bots stay on their side of a marked ledge instead of chasing enemies past it. |
+   | `TortoiseBots.Run.LightRestLines` | no line | `60 35 25 75 60 45` | Small-pull rests start at 60% health and 35% healer / 25% other mana and end at 75% / 60% / 45%. |
+   | `TortoiseBots.Run.LootAheadInCombat` | no line | `1` | During a fight, one free damage dealer can loot a needed body about to disappear. |
+   | `TortoiseBots.Run.LootAheadOnDeath` | no line | `1` | After combat, bots can loot a nearby body early if this leg still needs its item. |
+   | `TortoiseBots.Run.MidBindResume` | no line | `1` | A run started with `.bot run start` inside its dungeon looks for the first remaining fight or unopened object when no start or end step was set. |
+   | `TortoiseBots.Run.OwnStepsShutDoors` | no line | `1` | In five-player runs, shut doors block bot routes, including follow and formation moves. |
+   | `TortoiseBots.Run.PackMopUp` | no line | `1` | If the last pack enemy stays outside the pull radius after combat, the tank can try one more pull before the run pauses. |
+   | `TortoiseBots.Run.PatrolGateDirection` | no line | `1` | A patrol just outside the usual clearance can hold a pull from a fixed spot if it is coming closer or its route is unknown. |
+   | `TortoiseBots.Run.PatrolGateEndPull` | no line | `1` | After a patrol wait and a second check, the tank may pull the patrol with the pack if the group is small enough and contains no protected targets. |
+   | `TortoiseBots.Run.PatrolLapSec` | no line | `90` | One patrol loop is taken as 90 seconds when its route cannot be read. |
+   | `TortoiseBots.Run.PatrolWaitCapSec` | no line | `1800` | The run caps its patrol waits at 30 minutes. |
+   | `TortoiseBots.Run.PatrolWaitSec` | no line | `60` | The default wait for a patrol to come into pulling range is 60 seconds. The plan can specify a shorter wait. |
+   | `TortoiseBots.Run.PostClearTetherYd` | no line | `12` | After a pull from a fixed spot, a fight during the next rest or wait can keep bots within 12 yards of that spot. |
+   | `TortoiseBots.Run.PullStallSec` | no line | `180` | A pull can count as stalled after 180 seconds out of combat without progress, or sooner after repeated fights without progress. |
+   | `TortoiseBots.Run.QuestSteps` | no line | `1` | For a quest step, bots can buy the required item, accept and turn in the quest, and wait for the object to reach the required state. |
+   | `TortoiseBots.Run.RecallWalkFirst` | no line | `1` | A bot called back to the fighting spot walks before starting another cast. |
+   | `TortoiseBots.Run.RepullSharedSpawns` | no line | `1` | A later pull that shares spawns with an earlier step can fight those enemies if they have respawned. |
+   | `TortoiseBots.Run.RestCapExtend` | no line | `1` | A rest-to-full step can last up to three times the cap while every remaining shortfall is improving and no nearby enemy poses a threat. |
    | `TortoiseBots.Run.RestCapSec` | no line | `120` | The normal cap on a rest is 120 seconds. |
-   | `TortoiseBots.Run.RogueShank` | no line | `1` | Rogue bots use Shank. |
-   | `TortoiseBots.World.GatherTrips` | `0` | `1` | Free bots can make trips to gather herbs and ore. |
+   | `TortoiseBots.Run.RestLines` | no line | `80 50 35 90 80 60` | Rests start at 80% health and 50% healer / 35% other mana and end at 90% / 80% / 60%. |
+   | `TortoiseBots.Run.RestSettleMs` | no line | `4000` | Full rests and pulls with a mana requirement let the party settle at the required levels for 4 seconds without casting or drinking, subject to a time limit. |
+   | `TortoiseBots.Run.RetryRefusedMove` | no line | `1` | In five-player runs, a refused plain walk by the lead bot can be retried up to three times before the run pauses. |
+   | `TortoiseBots.Run.RogueShank` | no line | `1` | Rogues with an off-hand weapon can use Shank in combat, including outside runs. Set `0` to turn off that attack. |
+   | `TortoiseBots.Run.SideRoomGates` | no line | `1` | At Scholomance's final boss, a bot behind a shut side-room gate fights enemies it can see or that attack it or its pet. |
+   | `TortoiseBots.Run.StandHoldOwnsTank` | no line | `1` | While the tank walks back to the fighting spot, the run can hold its own attack and follow orders for that tank. |
+   | `TortoiseBots.Run.StandHoldRecallSec` | no line | `6` | A party member under attack away from the fighting spot can have up to 6 seconds to return before the tank goes to help. |
+   | `TortoiseBots.Run.StandPullAdoptArrival` | no line | `1` | If enemies reach the waiting spot before the tank pulls, the party can take the fight there and stay near that spot. |
+   | `TortoiseBots.Run.StandPullBodyAfterLap` | no line | `1` | When the target stays out of sight, the tank can try a body pull after waiting one patrol lap. |
+   | `TortoiseBots.Run.StandPullLeaveLaterRow` | no line | `1` | Once the current pull's own enemies are dead, the run can leave an out-of-combat formation member for the later step that lists it. |
+   | `TortoiseBots.Run.StandPullWanderWaitSec` | no line | `20` | The tank waits up to 20 seconds at its firing spot for wandering enemies to come into range. |
+   | `TortoiseBots.Run.StockPotions` | no line | `1` | A bot-led run lends free bots healing and mana potions and takes back unused ones. |
+   | `TortoiseBots.Run.TetherIdleGuard` | no line | `1` | If a bot's route back to the party would wake idle enemies, it tries a safer spot or holds back. |
+   | `TortoiseBots.Run.ThrownFloorNet` | no line | `1` | A knockback or pull just under a dungeon or raid floor can put an eligible bot back on that floor. |
+   | `TortoiseBots.Run.TorchBodyMarginYd` | no line | `8` | When looting a torch needed by a later step, bots stay 8 yards beyond nearby enemies' detection range. |
+   | `TortoiseBots.Run.WadeDepthYd` | no line | `2.03128` | Run moves can wade up to this depth. A move into deeper water needs permission to swim. |
+   | `TortoiseBots.Run.WalkFloorHealthPct` | no line | `50` | The run lets a member below 50% health rest before starting a walk step. |
+   | `TortoiseBots.Run.WalkMovingCapSec` | no line | `120` | A walk can count as stalled after 120 seconds of moving without getting closer to its destination. |
 
-   Neither release's template sets `AiPlayerbot.AvoidAoeKeepLanding`. In 1.0, an omitted line lets bots finish a selected escape move in five-man runs.
+   #### Removed settings
 
-   Other settings added in 1.0 use their built-in defaults when your file has no line for them.
+   You can remove these old lines because the module no longer reads them.
+
+   | Setting | 0.4.1 | 1.0 | What changed |
+   | :--- | :---: | :---: | :--- |
+   | `AiPlayerbot.DungeonRunAggroRingYd` | `20.0` | no line | The estimated call-for-help range can no longer be set here. |
+   | `AiPlayerbot.DungeonRunGuardLeavesAssignedTank` | `0` | no line | This switch for raid guards respecting tank assignments is gone. |
+   | `AiPlayerbot.DungeonRunPackFocusSparesTacticUnits` | `0` | no line | This switch for sparing boss-plan targets from the pack's kill mark is gone. |
+   | `AiPlayerbot.GenerateFishLocations` | `0` | no line | The module no longer offers this fish location generation setting. |
+   | `AiPlayerbot.JumpBackwardChance` | `0.10` | no line | The chance to jump backward can no longer be set here. |
+   | `AiPlayerbot.JumpInPlaceChance` | `0.50` | no line | The chance to jump in place can no longer be set here. |
+   | `AiPlayerbot.TransportTeleportType` | `2` | no line | This switch for how bots travel by boat or zeppelin is gone. |
+
    From the module checkout, use the tagged templates to see the full comparison:
    ```bash
    for name in aiplayerbot tortoisebots; do
@@ -505,8 +693,10 @@ The database commands read the user, password and host from your MySQL option fi
 
 ### Checking startup and saved ship links
 
-Keep a worldserver log from before `Updating World database...` through `(worldserver-daemon) ready...` or failure.
-After the start, export the counts to `links.tsv`. The query includes a row even when a ship type has zero links.
+Set the names from the start of [Updating](#updating) in this shell first (`CORE`, `WORLD_DB`, `BACKUP` and the rest;
+each command below stops if a name it uses is empty). Keep a worldserver log from before `Updating World database...`
+through `(worldserver-daemon) ready...` or failure. After the start, export the counts to `links.tsv`. The query
+includes a row even when a ship type has zero links.
 
 ```bash
 ( set -eu
@@ -519,7 +709,7 @@ SQL
 ```
 
 ```bash
-python3 tools/start_verdict.py --log startup.log --links links.tsv --mode first
+python3 "${CORE:?}/src/modules/TortoiseBots/tools/start_verdict.py" --log startup.log --links links.tsv --mode first
 ```
 
 - Use `first` for a new travel map that must build and save, and `again` for a start that must load a saved map.
@@ -545,7 +735,8 @@ SELECT node_id, to_node_id, type FROM ai_playerbot_travelnode_link ORDER BY node
 ```
 
 ```bash
-python3 tools/start_verdict.py --log startup.log --links links.tsv --mode first --nodes nodes.tsv --edges edges.tsv
+python3 "${CORE:?}/src/modules/TortoiseBots/tools/start_verdict.py" --log startup.log --links links.tsv --mode first \
+  --nodes nodes.tsv --edges edges.tsv
 ```
 
 The tool lists walking groups outside the largest group on each of the two continents. Separate groups can include islands
@@ -558,6 +749,9 @@ This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `a
 
 - **Newer route files check the rows they expect to replace.** If those rows differ, the file skips its route changes. Later updates skip if their own checks find differences. The server logs recorded skips at startup, one line per file: `dungeon <map>: rows differ from the shipped ones (your edit, or another core than the pinned one), so the update <file> was not applied`. You can also run `SELECT * FROM ai_route_skip WHERE skipped = 1;` in the world database.
   Route updates with a 0.01 tolerance on decimal values accept small rounding changes from a database dump.
+- The City of Dalaran world update `2026_12_28_04` moves the first Circle firing stand to the dry ramp.
+- The Sunken Temple world update `2026_12_28_14` adds 18 walk points in leg 5, for 4464 steps and 102 pulls.
+- The Dire Maul North world update `2026_12_28_14` adds crowd control to the Reaver room in the 196-step, 75-pull route.
 - The route files of 25 December 2026 for Lower Blackrock Spire, Scholomance, Shadowfang Keep and Blackfathom Deeps
   compare the rows too. The server names those four updates when they skip. If the rows already match the shipped
   routes, the updater clears the skip notice. This includes Lower Blackrock Spire and Scholomance with their
@@ -621,7 +815,8 @@ This returns the server to the moment of the backup: everything played since the
 
 ### Checking before a restart
 
-If you have copied new SQL under a world that is still running, check from the core root whether a restart would run it:
+With the names from the start of [Updating](#updating) set in this shell, if you have copied new SQL under a world
+that is still running, check whether a restart would run it:
 
 ```bash
 python3 "${CORE:?}/src/modules/TortoiseBots/tools/module_update_preflight.py" --world running \

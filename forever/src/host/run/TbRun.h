@@ -19,6 +19,8 @@
 #include "host/run/TbRunGuidePure.h"
 #include "ai/playerbot/policy/dungeon/TankStillPolicy.h"
 #include "ai/playerbot/policy/dungeon/ReviveWaterPolicy.h"
+#include "ai/playerbot/policy/move/RunFollowTrailPolicy.h"
+#include "ai/playerbot/policy/move/RunSwimFollowPolicy.h"
 #include "runtime/DungeonRunTypes.h"
 #include "runtime/RunDoorWatchPolicy.h"
 #include "runtime/RunnerWatchPolicy.h"
@@ -94,6 +96,7 @@ struct RunRec
     // The living kill-first boss of the row in the fight (DungeonRun::KillFirstBossInFight on this tick's facts, the
     // facts' handle; 0: none), read by the tank's target and taunt picks (BotCommands::RunKillFirstBoss). Set every tick.
     std::uint64_t killFirstBossGuid = 0;
+    std::unordered_set<std::uint64_t> waterTargets;
     unsigned heldTargetPlanGeneration = 0;
     // #1265: where the lead bot (the tank) stood when the fight under way began, the pull's arrival (TankFightAnchorOfMember).
     bool pullAtKnown = false;
@@ -121,6 +124,9 @@ struct RunRec
     // turned back into a party mid-run reads the party rules again (the facts test the group, not this flag alone).
     bool raid = false;
     DungeonRun::Run run;        // the Turtle run: state Running|Paused|Done, phase Begin..Hold, the step index, the note
+    ai::RunFollowTrail stalledFollowTrail;
+    ai::RunFollowTrail stalledSwimTrail;
+    std::unordered_map<ObjectGuid, ai::RunSwimFollowWatch> swimFollowers;
     // The current row's own units as full guids: the units its fight took (DungeonRun::Run::stepOwnFought) and the pack its
     // pull took (Run::joinerPack), published on the world thread by every facts read and again after each policy tick
     // (TortoiseBots::run::PublishChaseRowOwn). The map threads' chase veto compares a live target's guid against it, since both
@@ -163,6 +169,7 @@ struct RunRec
     // The door watch (TbRunDoorWatch): the last watched spot of each member and the shut doors they walked through.
     DoorWatch::State doorWatch;
     std::map<ObjectGuid, ClickGate> clickGates;
+    std::optional<RouteKeyGate> routeKeyGate;
     RunnerWatch::Watch runnerWatch;
     std::map<DoorWatch::MemberId, std::uint32_t> doorVetoEvents;
     bool releasePending = false;                 // #805: the run has ended in a fight, its party release (stay, hold, roles, bindings, cleanup) waits for the fight to end
@@ -296,7 +303,7 @@ bool CheckRunRecord(RunRec* rec, char const* site, bool stopRun = true);
 // A leader or bound member of a run whose live read let its whole fight go (DungeonRun::CombatLetGo): the setup
 // teleport and summon paths read its combat flag as quiet.
 bool CombatLetGoFor(ObjectGuid bot);
-bool AvoidHeldTarget(RunRec const& rec, Unit const& target);
+bool AvoidHeldTarget(RunRec const& rec, Unit const& target, bool includeWater = true);
 bool GuideOpenBlocked(Player* player);
 RunRec* Create(ObjectGuid leader, std::string const& leaderName, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep = 0,
     bool captureTicks = true);

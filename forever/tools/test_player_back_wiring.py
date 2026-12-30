@@ -28,7 +28,7 @@ class PlayerBack(unittest.TestCase):
         self.assertIn("playerwait::BackLine()", paused)
 
     def test_the_read_takes_floor_fight_and_unread_members(self):
-        body = func(RUN, "void ReadPlayersBack(RunRec const& rec, Player* lead, DungeonRun::Facts& f)", "\n}\n")
+        body = func(RUN, "bool ReadPlayersBack(RunRec const& rec, Player* lead, DungeonRun::Facts& f)", "\n}\n")
         for piece in ("f.leadZ = lead->GetPositionZ();", "f.anyInCombat = PartyInCombat(rec);", "++f.unreadMemberSlots;",
                       "p.z = member->GetPositionZ();", "p.online = false;", "h3::IsHostBot(member)"):
             self.assertIn(piece, body)
@@ -36,6 +36,16 @@ class PlayerBack(unittest.TestCase):
     def test_the_pause_line_of_a_self_ending_hold_asks_for_nothing(self):
         self.assertRegex(func(RUN, "playerwait::PauseLine(", ");\n"),
                          r"\|\|\s+run\.playerHoldPaused\s*\|\|\s*run\.doorPaused\)$")
+
+    def test_a_read_party_with_no_player_can_resume(self):
+        self.assertEqual(RUN.count("bool ReadPlayersBack("), 1)
+        body = func(RUN, "bool ReadPlayersBack(", "\n}\n")
+        self.assertRegex(body, r"if \(!group\)\s+return false;")
+        self.assertTrue(body.endswith("return true;"))
+        self.assertRegex(RUN, r"ReadPlayersBack\(rec, lead, back\)\s*&&\s*DungeonRun::PlayerHoldBackWhilePaused")
+        policy = func(POLICY, "TB_RUN_FN bool PlayerHoldBackWhilePaused(", "\n}\n")
+        self.assertIn("!f.anyInCombat && f.unreadMemberSlots == 0", policy)
+        self.assertNotIn("!f.players.empty()", policy)
 
     def test_only_a_hold_with_no_dead_player_ends_by_itself(self):
         wait = func(POLICY, "inline bool RegroupPlayerWait(Run& r, const Facts& f, std::uint32_t dt)", "const PlayerFact* farthest")

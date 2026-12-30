@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <optional>
 
 #include "playerbot/PlayerbotAI.h"
@@ -10,11 +11,15 @@
 #include "playerbot/MagmaHazardPolicy.h"
 #include "playerbot/RouteReplayPolicy.h"
 #include "playerbot/FormationStationPolicy.h"
+#include "playerbot/DungeonFollowStallPolicy.h"
 #include "playerbot/MovementReasonLogPolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
+#include "playerbot/policy/dungeon/LedgeStepDownPolicy.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/policy/move/LeadRoutePolicy.h"
 #include "playerbot/policy/move/LeaderFloorPolicy.h"
+#include "playerbot/policy/move/OwnerTrailPolicy.h"
+#include "playerbot/policy/move/UnderwaterShorePolicy.h"
 #include "playerbot/policy/combat/PlayerLeashPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
@@ -65,6 +70,10 @@ namespace ai
         MOVE_FAIL_HELD_BOSS_OWNER = 25, // ReachMelee/ReachSpell: a reach held by the boss movement owner
         MOVE_FAIL_HELD_SHUT_DOOR = 26,
         MOVE_FAIL_GROUND_CLOUD = 27,
+        MOVE_FAIL_TRACK_START = 28,
+        MOVE_FAIL_TRACK_STOP = 29,
+        MOVE_FAIL_EXIT_TRIGGER = 30,
+        MOVE_FAIL_DISCONNECTED_LANDING = 31,
     };
 
     inline const char* MoveFailReasonName(uint32 reason)
@@ -98,6 +107,10 @@ namespace ai
             case MOVE_FAIL_HELD_BOSS_OWNER: return "held-boss-owner";
             case MOVE_FAIL_HELD_SHUT_DOOR: return "held-shut-door";
             case MOVE_FAIL_GROUND_CLOUD: return "ground-cloud";
+            case MOVE_FAIL_TRACK_START: return "track-start";
+            case MOVE_FAIL_TRACK_STOP: return "track-stop";
+            case MOVE_FAIL_EXIT_TRIGGER: return "exit-trigger";
+            case MOVE_FAIL_DISCONNECTED_LANDING: return "disconnected-landing";
             default: return "none";
         }
     }
@@ -134,6 +147,7 @@ namespace ai
         std::optional<TortoiseBots::MeshHole::Point> meshHolePullExit;
 
         std::vector<AoeHazardCircle> walkClouds;
+        std::vector<AoeHazardCircle> walkCorpseClouds;
         Map const* walkCloudMap = nullptr;
         uint32 walkCloudTick = 0;
 
@@ -158,6 +172,13 @@ namespace ai
             plannedRouteSplineEnd = other.plannedRouteSplineEnd;
             plannedRouteSplineEndSet = other.plannedRouteSplineEndSet;
             directFollowerSplineId = other.directFollowerSplineId;
+            groundMeshSpline = other.groundMeshSpline;
+            groundCheckedSpline = other.groundCheckedSpline;
+            followGroundTrailSpline = other.followGroundTrailSpline;
+            followMapLinkSpline = other.followMapLinkSpline;
+            followMapLinks = other.followMapLinks;
+            runFollowSplineId = other.runFollowSplineId;
+            runFollowMealDelay = other.runFollowMealDelay;
             routeCache = other.routeCache;
             refusedGoals = other.refusedGoals;
             lastMoveShort = other.lastMoveShort;
@@ -211,6 +232,9 @@ namespace ai
             placeUnstick = other.placeUnstick;
             stayWalk = other.stayWalk;
             formationStation = other.formationStation;
+            followReturn = other.followReturn;
+            followLandingReturn = other.followLandingReturn;
+            underwaterClimb = other.underwaterClimb;
             formationPacks = other.formationPacks;
             formationStand = other.formationStand;
             leaderFloor = other.leaderFloor;
@@ -225,6 +249,7 @@ namespace ai
             rangedLosSearch = other.rangedLosSearch;
             spellReachRetry = other.spellReachRetry;
             playerLeashHoldNotice = other.playerLeashHoldNotice;
+            playerChaseWait = other.playerChaseWait;
             reachWalkSplineId = other.reachWalkSplineId;
             reachWalkRange = other.reachWalkRange;
             reachWalkTarget = other.reachWalkTarget;
@@ -254,6 +279,10 @@ namespace ai
             plannedRouteSplineEnd = WorldPosition();
             plannedRouteSplineEndSet = false;
             directFollowerSplineId = 0;
+            followMapLinkSpline = 0;
+            followMapLinks.clear();
+            runFollowSplineId = 0;
+            runFollowMealDelay = {};
             routeCache = TravelRouteCacheEntry();
             lastFollow = NULL;
             lastAreaTrigger = 0;
@@ -359,6 +388,13 @@ namespace ai
         // Spline id a direct step's follower launched across the hole: a woken follow must not clear it before the follower lands
         // (RemoteCommander::DirectFollowerSplineRunning, checked in FollowAction::Execute).
         uint32 directFollowerSplineId = 0;
+        uint32 runFollowSplineId = 0;
+        struct
+        {
+            uint32 instance = 0;
+            uint32 since = 0;
+            WorldPosition spot;
+        } runFollowMealDelay;
         // What the last long-route rebuild was asked and produced (TravelRouteCachePolicy.h):
         // lets ResolveMovePath keep a partial route for a few seconds instead of rebuilding
         // it every turn. One entry per bot; cleared with the rest of the movement state.
@@ -387,7 +423,7 @@ namespace ai
         std::string reachWalkSpell;
         // True when it is a healer's walk into sight of a friend (HealSightWalkPolicy.h); its end point.
         bool reachWalkSight = false;
-        bool reachWalkHealPick = false; // the walk is to the heal pick: it ends when the pick moves on
+        enum class HealPick { None, Triage, Urgent } reachWalkHealPick = HealPick::None;
         bool reachWalkHostile = false;  // a ranged damage dealer's walk into sight of his target (RangedSightSupervise)
         bool reachWalkLedge = false;
         RangedSightClock sightClock;    // how long that target has been out of sight
@@ -434,6 +470,76 @@ namespace ai
         // per 10 s, MovementActions.cpp); clear() leaves it alone.
         time_t magmaLogAt = 0;
         std::optional<uint32> blinkFloorRefusedLogMs;
+        GroundFollowRead gapRead;
+        std::optional<uint32> gapDropSpline;
+        std::optional<uint32> groundMeshSpline;
+        std::optional<uint32> groundCheckedSpline;
+        uint32 followMapLinkSpline = 0;
+        std::vector<int32> followMapLinks;
+        std::optional<uint32> gapTrailSpline;
+        std::optional<uint32> followGroundTrailSpline;
+        std::optional<uint32> followStartProbeMs;
+        LedgeStepDownClock followIslandStep;
+        ObjectGuid gapBlocked;
+        ObjectGuid gapBlockedFollow;
+        uint32 gapBlockedInstanceId = 0;
+        uint32 gapBlockedMs = 0;
+        ObjectGuid gapWaitSaid;
+        FollowRefusalRetry followRefusal;
+        RefusedFollowWalk<TrailStep> refusedFollowWalk;
+        ObjectGuid refusedFollowLeader;
+        uint32 refusedFollowMap = 0, refusedFollowInstance = 0;
+        struct GroundReach
+        {
+            uint32 mapId = 0, instanceId = 0;
+            std::map<ObjectGuid, GroundReachRetry<TrailStep>> refusals;
+            ObjectGuid launchedTarget;
+            std::optional<uint32> launchedSpline;
+        } groundReach;
+        struct GroundFooting
+        {
+            uint32 mapId = 0, instanceId = 0;
+            GroundStopAnchor<TrailStep> anchor;
+            std::optional<uint32> checkedStop;
+            bool trailEnd = false;
+            TrailStep returnedAnchor{};
+            std::optional<uint32> olderReturn{}, lastReturn{};
+        } groundFooting;
+
+        void ClearFollowRefusal()
+        {
+            gapBlocked.Clear();
+            gapFloorBlocked = false;
+            gapWaitSaid.Clear();
+            followRefusal = {};
+        }
+
+        void BlockFollow(ObjectGuid leader, bool floor = false, std::optional<uint32> unsupportedMs = std::nullopt)
+        {
+            if (gapBlocked != leader)
+            {
+                ClearFollowRefusal();
+                gapBlocked = leader;
+            }
+            gapFloorBlocked |= floor;
+            if (unsupportedMs && !followRefusal.unsupportedSinceMs)
+                followRefusal.unsupportedSinceMs = unsupportedMs;
+        }
+
+        bool gapFloorBlocked = false;
+        ai::DungeonFollowStallWatch groundFollowStall;
+        ObjectGuid groundFollowTarget;
+        uint32 groundFollowInstance = 0;
+        uint64_t groundFollowTransition = 0;
+        struct GroundFight
+        {
+            ObjectGuid target;
+            uint32 instanceId = 0;
+            bool pending = false;
+            bool wakeAtRetry = false;
+            std::optional<uint32> hopSpline;
+            GroundReachRetry<TrailStep> retry;
+        } groundFight;
         // #1265: WorldTimer ms of the last explicit movement order a player gave this bot (follow, stay, come, move: not the run's own
         // orders; TbOrders.cpp RunVerb), 0 = none. The leave-the-magma rule does not turn such an order back for 3 s. clear() leaves it alone.
         uint32 playerOrderMs = 0;
@@ -490,6 +596,26 @@ namespace ai
         // its trigger, its action and the follow action's yield. clear() leaves
         // it alone: a move's clear must not lose the hysteresis mid-walk.
         FormationStationMemory formationStation;
+        FormationStationFloorChecks followReturn, followLandingReturn;
+        struct FollowLevelPlace
+        {
+            WorldPosition spot;
+            ObjectGuid leader;
+            uint32 instance;
+            uint64 transition;
+            std::array<G3D::Vector3, 16> steps;
+            G3D::Vector3 last;
+            std::size_t count = 1;
+
+            bool Matches(uint32 map, uint32 currentInstance, ObjectGuid guid, uint64 generation) const
+            {
+                return spot.GetMapId() == map && instance == currentInstance && leader == guid && transition == generation;
+            }
+        };
+        std::optional<FollowLevelPlace> followLevelPlace;
+        // The running underwater climb-out (UnderwaterShorePolicy.h): its spline, start and attempt watch.
+        // clear() leaves it alone: a move's clear must not end a climb-out or restart the retry clock.
+        ai::UnderwaterClimbMemory underwaterClimb;
         // A player's party's kept unit read for the slot (FormationPackRead); clear() leaves it alone too.
         FormationPackRead formationPacks;
         // How long the real player who leads has stood (FormationPlayerStandTick); clear() leaves it alone.
@@ -536,6 +662,13 @@ namespace ai
         RangedLosSearchState rangedLosSearch;
         SpellReachRetry spellReachRetry;
         PlayerLeashHoldNotice playerLeashHoldNotice;
+        struct
+        {
+            ObjectGuid target, shot, refused, reachTarget, chaseTarget;
+            uint32 ms = 0, splineId = 0, coverSlot = 0;
+            uint32 refusedMs = 0, reachSplineId = 0;
+            bool reachPlayerOrdered = false;
+        } playerChaseWait;
         Event moveEvent;
     };
 

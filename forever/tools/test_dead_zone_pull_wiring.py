@@ -60,7 +60,8 @@ class DeadZonePullWiringTest(unittest.TestCase):
         self.assertIn("GetRangedBlocker(bot->GetDistance(target)) == PullRangedBlocker::TooClose", fn)
         self.assertIn("TortoiseBots::run::StandLeashOfMember(bot, leash,", fn)
         self.assertIn("TortoiseBots::run::HoldLeashOfTank(bot, hold)", fn)
-        self.assertIn("facts.inMelee = bot->IsWithinMeleeRange(target);", fn)
+        self.assertIn("facts.inMelee = bot->IsWithinMeleeRange(target)", fn)
+        self.assertIn("!closeRetry || bot->GetExactDist2d(target) <= kDeadZoneStepShortYd + 0.5f", fn)
         self.assertIn("DeadZonePull const verdict = DecideDeadZonePull(facts);", fn)
 
     def test_a_pull_taken_here_is_in_range_of_the_pull_action(self):
@@ -92,17 +93,21 @@ class DeadZonePullWiringTest(unittest.TestCase):
 
 
 class UnansweredPullWiringTest(unittest.TestCase):
-    def test_the_swing_is_the_leads_own_in_melee_reach_and_sight(self):
+    def test_row_57_selection_cannot_start_the_swing_clock(self):
         facts = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text()
-        block = facts[facts.index("// The lead bot's swing at the unit of its pull"):]
-        block = block[:block.index("!lead->IsValidAttackTarget(unit);") + 40]
+        block = body(facts, "session && session->WatchingPullSwing()")
         self.assertIn("DungeonRun::Phase::AwaitPull", block)
-        self.assertIn("lead->GetVictim()", block)
-        self.assertIn("c.H(unit->GetGUID()) == c.rec->run.pullGuid", block)
-        self.assertIn("lead->IsWithinMeleeRange(unit)", block)
+        self.assertIn("ResolveHandle(c.rec->leader, c.rec->run.pullGuid, target)", block)
+        self.assertIn("session->TakePullSwing(target)", block)
         self.assertIn("!creature->IsInEvadeMode()", block)
-        self.assertIn("lead->IsWithinLOSInMap(unit", block)
-        self.assertIn("!lead->IsValidAttackTarget(unit)", block)
+        self.assertNotIn("f.pullSwung = lead->GetVictim()", facts)
+        scripts = (ROOT / "forever/src/TbScripts.cpp").read_text()
+        hit = body(scripts, "void OnHitOutcome(", "void OnUnitDeath(")
+        self.assertIn("session->NotePullSwing(victim->GetGUID())", hit)
+        self.assertIn("spell->IsRangedWeaponSpell()", hit)
+        orders = (ROOT / "forever/src/host/run/TbRunOrders.cpp").read_text()
+        pull = body(orders, "OrderAnswer DoPull(")
+        self.assertLess(pull.index("if (Commit("), pull.index("session->WatchPullSwing(guid)"))
 
 
 if __name__ == "__main__":

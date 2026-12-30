@@ -752,7 +752,7 @@ bool CcGuard::FightsGroup(Unit* unit)
 }
 
 bool CcGuard::UninvolvedEnemyNear(float x, float y, float z, float reach, SpellInfo const* spell, bool spareNeutral,
-    float coneDegrees, float faceX, float faceY, float chainSourceReach)
+    float coneDegrees, float faceX, float faceY, float chainSourceReach, bool requireSight)
 {
     Player* const bot = ai->GetBot();
     if (!bot || !bot->IsInWorld() || reach <= 0.0f)
@@ -761,7 +761,8 @@ bool CcGuard::UninvolvedEnemyNear(float x, float y, float z, float reach, SpellI
         ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get();
     uint32 const mapId = bot->GetMapId();
     return ai::AnyUninvolvedEnemyInArea(possible,
-        [this, bot, spell, x, y, z, mapId, reach, coneDegrees, faceX, faceY, chainSourceReach](ObjectGuid const& guid, ai::AreaEnemyFacts& f)
+        [this, bot, spell, x, y, z, mapId, reach, coneDegrees, faceX, faceY, chainSourceReach, requireSight]
+        (ObjectGuid const& guid, ai::AreaEnemyFacts& f)
         {
             Unit* const unit = ai->GetUnit(guid);
             if (!unit || unit->GetMapId() != mapId)
@@ -790,7 +791,8 @@ bool CcGuard::UninvolvedEnemyNear(float x, float y, float z, float reach, SpellI
             f.fightsGroup = FightsGroup(unit);
             if (f.fightsGroup)
                 return false;
-            f.attackable = bot->IsValidAttackTarget(unit, spell);
+            f.attackable = bot->IsValidAttackTarget(unit, spell) &&
+                (!requireSight || bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS));
             f.neutral = !bot->IsHostileTo(unit);
             return true;
         },
@@ -817,14 +819,27 @@ bool CcGuard::AreaChannelStop(Spell const* spell)
 
     ai::AreaChannelWatch watch;
     uint64 const key = TortoiseBots::guid::Key(bot->GetGUID());
+    uint32 now;
     {
         std::lock_guard<std::mutex> lock(AreaChannelWatchMutex());
-        std::map<uint64, ai::AreaChannelWatch>& watches = AreaChannelWatches();
+        auto& watches = AreaChannelWatches();
+        now = WorldTimer::getMSTime();
+        static uint32 lastPruneMs = 0;
+        if (now - lastPruneMs >= ai::kAreaChannelStaleMs)
+        {
+            lastPruneMs = now;
+            for (auto it = watches.begin(); it != watches.end();)
+            {
+                if (now - it->second.lastLookMs > ai::kAreaChannelStaleMs)
+                    it = watches.erase(it);
+                else
+                    ++it;
+            }
+        }
         auto const it = watches.find(key);
         if (it != watches.end())
             watch = it->second;
     }
-    uint32 const now = WorldTimer::getMSTime();
     SpellInfo const* const info = spell->m_spellInfo;
     bool const stop = ai::AreaChannelShouldStop(watch, info->Id, now, [this, info, x, y, z, mapId, radius, reach]()
     {
@@ -838,7 +853,11 @@ bool CcGuard::AreaChannelStop(Spell const* spell)
     }, ai->OrderedChannelSpared(spell));
     {
         std::lock_guard<std::mutex> lock(AreaChannelWatchMutex());
-        AreaChannelWatches()[key] = watch;
+        auto& watches = AreaChannelWatches();
+        if (stop)
+            watches.erase(key);
+        else
+            watches[key] = watch;
     }
     return stop;
 }

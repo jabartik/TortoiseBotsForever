@@ -417,10 +417,11 @@ leadPullActive	2561	A	filled	1	PullStrategy::HasPullStarted() || IsCommandActive
 standPullPlainFallback	2679	A	config	2	PlayerbotAIConfig (AiPlayerbot.DungeonRunStandPullPlainFallback, #1028), copied once per read
 standPullShotAbortYd	3111	A	config	2	TortoiseBots.Run.StandPullShotAbortYd (tortoisebots.conf, default 0), copied once per read (TbRunFacts.cpp ReadConfig, ApplyConfig); the key that bounds a no-walk stand-pull row's shot walk before the abort
 pullCastLosFailed	3164	A	filled	1	the lead bot's failed pull cast read from its BotSession (TortoiseBots.Run.StandPullShotLosAhead): a newer SPELL_FAILED_LINE_OF_SIGHT failure while AwaitPull; the policy ends the pull at once
+farBodyRetryClear	3818	no	filled	1	ReadBodyRetryRoute checks the path, sight, packs, water and doors when a plain pull is due for its second attempt
 pullDeadZoneCancelled	3585	A	filled	1	the lead bot's PullStrategy note of a dropped dead-zone pull, taken once while AwaitPull; the policy ends the pull
 pullDeadZoneCanWait	3810	A	filled	1	the dropped dead-zone pull's target can wander back (ReadCreatureRandomMoves and a home position, TbRunFacts.cpp); the policy may wait up to 30 seconds and retry the pull
 pullDeadZoneWhy	3811	A	filled	2	the lead bot's PullStrategy note of why the dead-zone pull was dropped (TbRunFacts.cpp); the policy names it in its pause or skip text
-pullSwung	3591	A	filled	1	the lead bot's swing at the unit of its pull while AwaitPull: in melee reach and sight, its victim, or a unit the core does not let it attack; the policy passes a unit no fight answers
+pullSwung	3591	A	filled	1	the lead bot's recorded melee or ranged attack outcome against the accepted pull target, including a miss
 bodyPullReach	3051	A	filled	2	the body pull's way scan around the step-off point (Run::bodyScanX/Y/Z, claimed by Run::bodyScanGuid): live hostiles neither inert nor evading (ReadRunnerPacksImpl in TbRunFacts.cpp ReadFacts), read only on a body-pull step; the policy's way scan reads each entry's place and reach
 bodyPullReachFor	3052	A	filled	2	the unit handle (Facts::bodyPullReach) the body-pull way scan answered for (Run::bodyScanGuid), 0 until read or when the read gave up
 standPullOwnBodies	2698	no	filled	1	a living body of each own formation (StandPullOwnObs bodyGuid/entry/x/y/z/attackable/bodyStealthed/evading/health/maxHealth, the row's own read in TbRunFacts.cpp StandPullOwn), filled by FillStandPullOwn (forever/src/host/run/TbRunFactsPure.h); the off-lap locate pulls it where it stands
@@ -460,3 +461,6 @@ bossDoorSideKnown	2906	A	filled	0	on a boss row with a closing door, out of comb
 leadInsideBossDoor	2907	A	filled	0	the lead bot is on the point's side of that door's plane (TbRunFacts.cpp ReadBossDoor)
 nextBossDoorDone	2908	A	filled	0	before the boss row: the instance holds the next door boss's encounter as done (TbRunFacts.cpp ReadStep, BossRecordOf)
 nextBossDoorBody	2909	A	filled	0	before the boss row, no encounter record and the record not required: the plan's own spawn of that boss is dead or waits to respawn (TbRunFacts.cpp ReadStep, CoreStepWorld::OwnBoss)
+clickGateMissingKey	2912	no	skipped	2	refusal when nobody can open the door (TbRunDoorWatch.cpp ReadClickGateHold)
+clickGateRoute	2913	no	skipped	1	whether the blocked walk follows the run route (TbRunDoorWatch.cpp ReadClickGateHold)
+reviveWalkHost	3236	no	skipped	2	whether a revived member can walk back in a bot-led dungeon (TbRunFacts.cpp ReadFacts)

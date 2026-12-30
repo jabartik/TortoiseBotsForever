@@ -58,8 +58,7 @@ See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
 
 Put the **Dalaran Sewer Key (277507)** on a party bot for the entrance grate. The run needs a bot carrying the
 **Tome of Dalaran (275989)**. By default it lends the Tome to a bot-only party if none carries it.
-The commands below are for GameMasters. Enter the instance through the Sewer Grate first, then bind the party and start
-the plan:
+A player who leads the party can start the run too: bring the party into the instance and type `.bot run start city_of_dalaran`. The party needs a bot that can tank. GameMasters can enter the instance through the Sewer Grate first, then bind the party and start the plan:
 
 ```text
 .tb enter party <LeadBot> map 2959 object 656283 key 277507
@@ -117,7 +116,7 @@ Eight boss steps ship, one per plan boss.
 | Atrexis the Grave Knight (247126) | 0 / seq 15 | Stand pull from the dry stand west of the pit; `kill_first` 269134. |
 | Lyn the Ignored (247032) | 1 / seq 27 | Summoned by burning the Tome at the cleared circle (seq 26); wait for the Tome use before the boss row. |
 | Unstable Sentinel (246017) | 2 / seq 40 | Boss step after the city-gate packs and the door wait. |
-| Arcanic Enigma (246016) | 3 / seq 16 | Boss step after the southern-square packs; `kill_first` 269475. |
+| Arcanic Enigma (246016) | 3 / seq 16 | Boss step after the southern-square packs; the boss step lists Mana Phantom (269475) as its first unit. |
 | Arcane Anomaly (245999) | 4 / seq 23 | Boss step after the remaining square packs. |
 | Mana Devourer (246008) | 5 / seq 18 | Boss step after the northern packs. |
 | Fel Ancient (246003) | 6 / seq 9 | Boss step after the three-square Prismatic Door wait (seq 6). |
@@ -127,8 +126,11 @@ Eight boss steps ship, one per plan boss.
 
 The plan's live runs stopped at the places below. Each fix is in the committed migrations named.
 
+- **Step 34 (leg 1 seq 18), the walk to the first Circle firing stand.** The stand now uses the dry ramp after a fight
+  below the bridge. Both pulls keep their enemy lists. The change still needs a live run:
+  `2026_12_28_04_tortoisebots_plan_city_of_dalaran_circle_ramp_return.sql`.
 - **Step 35 (leg 1 seq 19), the first Circle stand pull.** The Mindless Horror 255068 wandered off its spawn and could
-  not be shot from the stand (it was 24.8 yd out after the 30 s wander wait). The pull now drops 255068 from its
+  not be shot from the old stand (it was 24.8 yd out after the 30 s wander wait). The pull now drops 255068 from its
   entries and removes its unit row (idx 5); the second stand pull (leg 1 seq 22) keeps 255068 and all six unit rows:
   `2026_12_21_04_tortoisebots_plan_city_of_dalaran_full7_stand_pull.sql`.
 - **Leg 2 seq 20, the pack below the city gate.** It was a stand pull that shot once and paused, because the party does

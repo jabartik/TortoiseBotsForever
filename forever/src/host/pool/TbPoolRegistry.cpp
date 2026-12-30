@@ -108,11 +108,11 @@ std::string SqlText(std::string const& value)
 
 // The information_schema check of both tables' columns. Runs on a synchronous connection: a queued statement could race it. Called
 // before the load and again before EVERY write (a cached `true` is never trusted, as in the commander store).
-bool CheckSchema(State& s)
+bool CheckSchema(State& s, bool repairSchema = true)
 {
     if (!s.enabled)
         return false;
-    if (!s.tableTried)
+    if (repairSchema && !s.tableTried)
     {
         s.tableTried = true;
         TbPoolDb::Execute(kCreateAccountTable);      // on a database whose user may not create tables the rows are simply not stored
@@ -123,7 +123,8 @@ bool CheckSchema(State& s)
     std::set<std::string> const claimColumns = { "lineage_parent", "lineage_founder" };
     // A table from before the lineage claim: add the two columns once (the migration's job; this is the belt-and-braces for a
     // server that updated the module first). A user who may not ALTER leaves the pool off with the line below.
-    if (!s.claimColumnsTried && TbCharStore::HasColumns(kCharacterTable, baseCharacterColumns) && !TbCharStore::HasColumns(kCharacterTable, claimColumns))
+    if (repairSchema && !s.claimColumnsTried && TbCharStore::HasColumns(kCharacterTable, baseCharacterColumns) &&
+        !TbCharStore::HasColumns(kCharacterTable, claimColumns))
     {
         s.claimColumnsTried = true;
         TbPoolDb::Execute(
@@ -132,7 +133,11 @@ bool CheckSchema(State& s)
     }
     std::set<std::string> const characterColumns = { "name", "guid", "account_id", "race", "class", "gender", "state", "created", "last_login", "last_logout",
         "lineage_parent", "lineage_founder" };
-    s.tableReady = TbCharStore::HasColumns(kAccountTable, accountColumns) && TbCharStore::HasColumns(kCharacterTable, characterColumns);
+    bool const ready = TbCharStore::HasColumns(kAccountTable, accountColumns) &&
+        TbCharStore::HasColumns(kCharacterTable, characterColumns);
+    if (!repairSchema)
+        return ready;
+    s.tableReady = ready;
     if (!s.tableReady && !s.tableWarned)
     {
         s.tableWarned = true;
@@ -751,14 +756,14 @@ std::uint32_t PoolCharacters()
     return std::uint32_t(std::min<std::uint64_t>(total, kPoolCountUnknown - 1));
 }
 
-bool ReadRows(Rows& out)
+bool ReadRows(Rows& out, bool repairSchema)
 {
     State& s = Get();
     Rows rows;
     out = {};
     if (!s.configured)
         LoadConfig();
-    if (!s.enabled || (!s.tableReady && !CheckSchema(s)))
+    if (!s.enabled || ((!repairSchema || !s.tableReady) && !CheckSchema(s, repairSchema)))
         return false;
     if (!ReadAccounts(rows.accounts) || !ReadCharacters(rows.characters))
         return false;
@@ -914,11 +919,13 @@ bool DeleteAccountRow(std::string const& username)
 }
 
 template <typename Match>
-static bool FindCharacterRowMatching(Match match, Character& out, bool* complete)
+static bool FindCharacterRowMatching(Match match, Character& out, bool* complete, bool repairSchema)
 {
     State& s = Get();
+    if (!s.configured)
+        LoadConfig();
     std::vector<Character> rows;
-    bool const answered = Writable(s) && ReadCharacters(rows);
+    bool const answered = CheckSchema(s, repairSchema) && ReadCharacters(rows);
     if (complete)
         *complete = answered;
     if (!answered)
@@ -934,14 +941,14 @@ static bool FindCharacterRowMatching(Match match, Character& out, bool* complete
     return false;
 }
 
-bool FindCharacterRow(std::string const& name, Character& out, bool* complete)
+bool FindCharacterRow(std::string const& name, Character& out, bool* complete, bool repairSchema)
 {
-    return FindCharacterRowMatching([&](Character const& row) { return row.name == name; }, out, complete);
+    return FindCharacterRowMatching([&](Character const& row) { return row.name == name; }, out, complete, repairSchema);
 }
 
 bool FindCharacterRow(std::uint64_t guid, Character& out, bool* complete)
 {
-    return FindCharacterRowMatching([&](Character const& row) { return guid && row.guid == guid; }, out, complete);
+    return FindCharacterRowMatching([&](Character const& row) { return guid && row.guid == guid; }, out, complete, true);
 }
 
 bool StoreCharacter(Character const& character)

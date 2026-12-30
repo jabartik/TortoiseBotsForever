@@ -101,7 +101,9 @@ class BlinkBackWiringTest(unittest.TestCase):
         self.assertIn("bool isUseful() override;", self.header)
         self.assertLess(self.useful.index("CastBlinkAction::isUseful()"),
                         self.useful.index("ai::ClearOfIdleStepsOn(bot)"))
-        self.assertRegex(self.useful, r"if \(!ai::ClearOfIdleStepsOn\(bot\)\)\s*return true;")
+        self.assertRegex(self.useful,
+                         r"if \(playerLed \? playerOrder \|\| !tbhost::livekeys::Get\(\).playerKeepClearOfIdle : "
+                         r"!ai::ClearOfIdleStepsOn\(bot\)\)\s*return true;")
         self.assertEqual(self.useful.count("ai::CollisionIdlePacksRead("), 1)
         self.assertIn("ai::CollisionIdlePacksRead(ai, bot, idlePacks);", self.useful)
         self.assertIn("uint32 blinkIdleRefusedMs = 0;", self.header)

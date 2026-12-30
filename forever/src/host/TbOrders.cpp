@@ -2467,6 +2467,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
                 route.push_back(landing);
             if (ai::RunWalkDoorVetoed(ai, bot, route, "move-direct"))
                 return "fail:shut-door";
+            if (ai::PlayerGroundRouteBlocked(ai, bot, route))
+                return "fail:no-path";
             ai->DropQueuedMovementOrders();
             // The stay at the landing is the run's, only for a follower on its lift list on a marked drop over 3 yd; every
             // other direct row (a short or upward row, or a person's own order) gives follow as before.
@@ -3005,6 +3007,12 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     ai::StandLeashRouteSupervise(ai, bot);
     // A ranged bot stops where it first sees its target in reach (not a dungeon run's member).
     ai::RangedReachWalkSupervise(ai, bot);
+    if ((ai->openingFight.startedMs || ai->openingFight.ended) && !bot->IsInCombat() && !GroupMemberInCombat(bot))
+    {
+        ai->openingFight = {};
+        ai->openingRead = {};
+    }
+    ai::PlayerChaseSupervise(ai, bot);
     // A hunter's walk onto its own freezing trap target in a player-led dungeon ends when it grows long or would wake.
     ai::HunterTrapWalkSupervise(ai, bot);
     // A bot-led run's ranged damage dealer out of sight of his target walks until he sees it.

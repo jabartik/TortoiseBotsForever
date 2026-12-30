@@ -65,7 +65,7 @@ class PolicyUse(unittest.TestCase):
         self.assertIn("Tuning().standPullAwayLocate", body)
         self.assertIn("formation ", body)
         self.assertIn('": passed"', body)
-        self.assertIn("PullUnit(r, f, u, *order, nullptr, false, dt);", body)
+        self.assertIn("StandPullAwayDispatch(r, f, *body, dt, *order)", body)
         self.assertIn("kAwayLocateMinYd", body)
         self.assertIn("kAwayLocateMaxYd", body)
 
@@ -83,8 +83,7 @@ class PolicyUse(unittest.TestCase):
         self.assertIn("DungeonRun::StandPullAwayOwnUnitFor(rec->run, spawnId, formationSpawnId)", own)
         self.assertIn("bool StandPullAwayOwnUnit(Player* member, Unit* unit);", text("forever/src/host/run/TbRunPlan.h"))
         match = function_body(text("runtime/DungeonRunPolicy.h"), "StandPullAwayOwnUnitFor")
-        for part in ("r.standPullAwayPullGuid", "r.pullGuid != r.standPullAwayPullGuid", "Tuning().standPullAwayLocate",
-                     "StandChaseVetoOwnUnit(r, spawnId, formationSpawnId, false)"):
+        for part in ("StandPullAwayPullActive(r)", "StandChaseVetoOwnUnit(r, spawnId, formationSpawnId, false)"):
             self.assertIn(part, match)
 
     def test_body_reader_prefers_a_pullable_body(self):
@@ -92,15 +91,99 @@ class PolicyUse(unittest.TestCase):
         for part in ("f.standPullOwnBodies", "b.attackable", "b.evading", "b.stealthed"):
             self.assertIn(part, body)
 
+    def test_failed_stand_pull_can_locate_a_still_body_before_the_wait_ends(self):
+        wait = function_body(self.policy, "StandPullAwayWait")
+        self.assertLess(wait.index("if (locateStill)"), wait.index("if (d.verdict == StandPullVerdict::Wait"))
+        self.assertIn("f.standPullAwayLocatePathOk && !f.standPullAwayLocateBlocked", wait)
+        fight = function_body(self.policy, "FightStep")
+        self.assertIn("StandPullStillBody(r, f, dt)", fight)
+        self.assertLess(fight.index("StandPullStillBody(r, f, dt)"), fight.index("AwaitPull(r, f,"))
+        still = function_body(self.policy, "StandPullStillBody")
+        for part in ("StandPullNoWalk(*s)", "kStandPullStillMs", "kStandPullStillYd", "StandPullAwayBodyEligible"):
+            self.assertIn(part, still)
+        dispatch = function_body(self.policy, "StandPullAwayDispatch")
+        self.assertIn("PullUnit(r, f, u, order, nullptr, false, dt, false, false, still);", dispatch)
+
     def test_request_cleared_on_step_and_hold_reset(self):
         self.assertGreaterEqual(self.policy.count("r.standPullAwayLocateWanted = 0;"), 4)
+
+    def test_standing_body_does_not_block_its_own_walk(self):
+        match = function_body(self.policy, "StandPullAwayOwnUnitFor")
+        self.assertIn("StandPullStillPullActive(r)", match)
+        self.assertIn("return matchesPulledBody;", match)
+        host = text("forever/src/host/run/TbRunFacts.cpp")
+        own = function_body(host, "StandPullAwayOwnUnit")
+        self.assertIn("StandPullStillPullActive(rec->run)", own)
+        self.assertIn("PulledBodyOrSummon(creature, targetGuid)", own)
+        self.assertIn("creature->GetFormation() == formation", own)
+        body = function_body(host, "PulledBodyOrSummon")
+        for link in ("GetGUID()", "GetOwnerGUID()", "GetCreatorGUID()", "GetSummonerGUID()"):
+            self.assertIn(link + " == body", body)
+        self.assertIn("PulledBodyOrSummon(", function_body(host, "ScanPullRoutes"))
+
+    def test_single_point_body_approach_checks_the_foot_route(self):
+        movement = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        dispatch = function_body(movement, "DispatchMovement")
+        single = dispatch[dispatch.index("if (singlePointMove)"):dispatch.index("bool const hazardRewrote")]
+        for part in ('generatePath && getName() == "reach pull"', "pull->IsCommandBodyOrder()",
+                     "pull->GetTarget() == groundFightTarget", "StandPullAwayPullLead(bot)",
+                     "!checkBodyRoute", "allowShortDetour, supportWalkRouteGuard, followTarget"):
+            self.assertIn(part, single)
+        self.assertIn("StandLeashRouteVetoed(ai, bot, leashSource, route)", function_body(movement, "WalkChecked"))
+
+    def test_exhausted_standing_body_pull_pauses_before_patrol_wait(self):
+        fight = function_body(self.policy, "FightStep")
+        self.assertIn("AwaitPull(r, f, still && standAttempt, still)", fight)
+        await_pull = function_body(self.policy, "AwaitPull")
+        self.assertIn("the tank does not reach it", await_pull)
+        exhausted = function_body(self.policy, "StandPullStandingExhausted")
+        for part in ("StandPullStillPullActive(r)", "r.standPullStill.moved", "kPullTriesPerUnit", "!unit->patrols"):
+            self.assertIn(part, exhausted)
+        still = function_body(self.policy, "StandPullStillBody")
+        self.assertIn("still.moved |=", still)
+
+    def test_missing_stand_pull_uses_the_checked_body_pull(self):
+        wait = function_body(self.policy, "StandPullAwayWait")
+        self.assertIn("StandPullMissingRetryTick(r, f, away, dt, *order)", wait)
+        retry = function_body(self.policy, "StandPullMissingRetryTick")
+        for part in ("r.playerLed", "f.players.empty()", "f.raid.on", "standPullAwayLocateWanted = away",
+                     "StandPullAwayBodyEligible", "standPullAwayLocatePathOk", "standPullAwayLocateBlocked"):
+            self.assertIn(part, retry)
+        self.assertIn("StandPullAwayDispatch(r, f, *body, dt, order, true)", retry)
+        self.assertIn("kAwayPullRecheckMs", function_body(self.policy, "StandPullAwayPullTick"))
+        pure = text("forever/src/host/run/TbRunFactsPure.h")
+        self.assertIn("DungeonRun::Tuning().standPullAwayLocate || stillPull", pure)
+        self.assertIn("w.AwayRoute(run.standPullAwayLocateWanted, body->guid,", pure)
+        host = text("forever/src/host/run/TbRunFacts.cpp")
+        route = function_body(host, "AwayRoute")
+        strict = route[route.index("StandPullMissingRouteRequested"):route.index("_f.standPullOwnSpawns")]
+        for part in ("liquid::PathRefused", "RouteCrossesShutDoor", "target->GetFormation()", "ScanPullRoutes"):
+            self.assertIn(part, strict)
+        self.assertIn("creature->GetFormation() == formation", function_body(host, "StandPullAwayOwnUnit"))
+        self.assertIn("bool StandPullMissingRouteRequested(const Run& r);", text("runtime/DungeonRunApi.gen.h"))
+
+    def test_standing_pack_uses_the_same_combat_rule_for_the_step_and_route(self):
+        body = function_body(self.policy, "TickBody")
+        self.assertIn("StandPullStillCombatQuiet(r, input)", body)
+        quiet = body.index("StandPullStillCombatQuiet(r, input)")
+        self.assertLess(quiet, body.index("StandPullAwayPullTick(r, f, dt, order)"))
+        self.assertLess(quiet, body.index("FightStep(r, f, *s, {}, dt, order)"))
+        pure = text("forever/src/host/run/TbRunFactsPure.h")
+        self.assertIn("stillPull && DungeonRun::StandPullStillCombatQuiet(run, f)", pure)
+        self.assertIn("bool StandPullStillCombatQuiet(const Run& r, const Facts& f);",
+                      text("runtime/DungeonRunApi.gen.h"))
+
+    def test_water_targets_left_behind_do_not_block_the_standing_pack_route_read(self):
+        quiet = function_body(self.policy, "StandPullStillCombatQuiet")
+        self.assertIn("WaterTargetsToAvoid(r, f)", quiet)
+        self.assertLess(quiet.index("u.hitting || u.seriousWaterHarm"), quiet.index("waterTargets.count(u.guid)"))
 
     def test_review_fixes_are_wired(self):
         offlap = function_body(self.policy, "StandPullAwayBodyEligible")
         for part in ("r.residueOutOfReach.count(b.guid)", "r.spawnPatrolGaveUp.count(b.guid)", "Pullable(r, f, u)"):
             self.assertIn(part, offlap)
         wait = function_body(self.policy, "StandPullAwayWait")
-        self.assertIn("bool const locateAway = offLap && Tuning().standPullAwayLocate && order;", wait)
+        self.assertIn("bool const locateAway = !locateStill && offLap && Tuning().standPullAwayLocate && order;", wait)
         self.assertLess(wait.index("if (locateAway)"), wait.index("if (d.verdict == StandPullVerdict::Pause)"))
         tick = function_body(self.policy, "StandPullAwayPullTick")
         for part in ("kAwayPullRecheckMs", "StandPullAwayBodyEligible", "standPullAwayLocateBlocked", "order = \"stay\"",
@@ -116,7 +199,7 @@ class PolicyUse(unittest.TestCase):
         self.assertIn("if (isLead && leash.awayPull)", client)
         host = text("forever/src/host/run/TbRunFacts.cpp")
         self.assertIn("bool StandPullAwayPullLead(Player* member)", host)
-        self.assertIn("rec->run.standPullAwayPullGuid != 0 && rec->run.pullGuid == rec->run.standPullAwayPullGuid", host)
+        self.assertIn("DungeonRun::StandPullAwayPullActive(rec->run)", host)
         self.assertIn("bool StandPullAwayPullLead(Player* member);", text("forever/src/host/run/TbRunPlan.h"))
         self.assertIn("bool const awayLead = TortoiseBots::run::StandPullAwayPullLead(bot);", client)
 
@@ -151,8 +234,9 @@ class HostGlue(unittest.TestCase):
         self.assertIn("o.maxHealth = body->GetMaxHealth();", glue)
         self.assertIn("body.health = pick->health;", pure)
         self.assertIn("body.maxHealth = pick->maxHealth;", pure)
-        self.assertIn("u.health = body->health;", text("runtime/DungeonRunPolicy.h"))
-        self.assertIn("u.maxHealth = body->maxHealth;", text("runtime/DungeonRunPolicy.h"))
+        dispatch = function_body(text("runtime/DungeonRunPolicy.h"), "StandPullAwayDispatch")
+        self.assertIn("u.health = body.health;", dispatch)
+        self.assertIn("u.maxHealth = body.maxHealth;", dispatch)
 
     def test_request_answers_with_route_read(self):
         pure = text("forever/src/host/run/TbRunFactsPure.h")
@@ -166,12 +250,14 @@ class HostGlue(unittest.TestCase):
         self.assertIn("AwayRoutePathOk", route)
         self.assertIn("FormationMembers(", route)
         self.assertIn("_f.standPullOwnFormations", route)
-        self.assertIn("ReadRunnerPacksImpl(_c.lead, body,", route)
-        self.assertIn("DungeonRun::kLiveHostileMarginYd", route)
-        self.assertIn("ai::StandPullSegmentDistanceYd", route)
-        self.assertIn("RATE_CREATURE_AGGRO", route)
+        self.assertIn("ScanPullRoutes(_c.lead, body,", route)
+        scan = function_body(glue, "ScanPullRoutes")
+        self.assertIn("ReadRunnerPacksImpl(lead, body,", scan)
+        self.assertIn("DungeonRun::kLiveHostileMarginYd", scan)
+        self.assertIn("ai::StandPullSegmentDistanceYd", scan)
+        self.assertIn("RATE_CREATURE_AGGRO", scan)
         self.assertIn("_c.lead->movespline", route)
-        self.assertIn("kAwayScanMaxYd", route)
+        self.assertIn("kAwayScanMaxYd", scan)
         helper = function_body(pure, "AwayRoutePathOk")
         self.assertIn("!p.incomplete", helper)
         self.assertIn("DungeonRun::NavPathReaches", helper)
@@ -181,6 +267,17 @@ class HostGlue(unittest.TestCase):
         self.assertIn("kAwayLocateMinYd", fill)
         self.assertIn("kAwayLocateMaxYd", fill)
         self.assertIn("DungeonRun::StandPullAwayBodyEligible(run, f, StandPullOwnBodyOf(o))", fill)
+
+
+    def test_far_body_retry_reads_the_same_pack_scan_and_keeps_the_return(self):
+        glue = text("forever/src/host/run/TbRunFacts.cpp")
+        check = function_body(glue, "ReadBodyRetryRoute")
+        for guard in ("FarBodyRetryDue", "IsWithinLOSInMap", "AwayRoutePathOk", "WadePointOnMap",
+                      "RouteCrossesShutDoor", "ScanPullRoutes"):
+            self.assertIn(guard, check)
+        dispatch = function_body(text("forever/src/host/run/TbRunOrders.cpp"), "DoPull")
+        self.assertIn("run.farBodyRetry", dispatch)
+        self.assertIn('pullback ? "pullback" : "pull"', dispatch)
 
 
 class FactsDocs(unittest.TestCase):

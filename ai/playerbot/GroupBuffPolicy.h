@@ -73,6 +73,13 @@ namespace ai
         return std::string();
     }
 
+    inline bool IsPrimaryPartyBuff(std::string const& spell)
+    {
+        return spell == "power word: fortitude" || spell == "prayer of fortitude" ||
+            spell == "mark of the wild" || spell == "gift of the wild" ||
+            spell == "arcane intellect" || spell == "arcane brilliance";
+    }
+
     // True when (groupName, baseName) is a recognized upgrade pair: scopes
     // the quorum/reagent gates so unrecognized pairs (paladin greater
     // blessings, which the map above excludes) keep their existing
@@ -155,7 +162,8 @@ namespace ai
     {
         return action == "shadow protection" || action == "shadow protection on party" ||
             action == "prayer of shadow protection on party" || action == "divine spirit" ||
-            action == "divine spirit on party" || action == "prayer of spirit on party" || action == "inner fire";
+            action == "divine spirit on party" || action == "prayer of spirit on party" || action == "inner fire" ||
+            action == "fear ward" || action == "touch of weakness" || action == "shadowguard";
     }
 
     // Out of combat, while somebody in reach lacks Fortitude: hold those buffs when the core allows the cast now and

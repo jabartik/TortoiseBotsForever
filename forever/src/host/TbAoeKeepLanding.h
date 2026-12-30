@@ -6,7 +6,7 @@ namespace TortoiseBots
 {
 namespace aoe
 {
-// AiPlayerbot.AvoidAoeKeepLanding as it applies to this bot now (ai::AoeKeepLandingOn).
-bool KeepLandingOn(Player* bot);
+bool PlayerLedDungeon(Player* bot);
+bool KeepLandingOn(Player* bot, bool playerLedDungeon = false);
 }
 }

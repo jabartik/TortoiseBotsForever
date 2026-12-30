@@ -4,7 +4,7 @@
 What it proves:
   * PositionAction.cpp refuses the same four characters its answer names;
   * the check runs before posMap[name] is stored;
-  * docs/play/commands/README.md line 36 names all four refusals.
+  * the position command's documentation names all four refusals.
 
 Run:  python3 -I forever/tools/test_position_name_chars_wiring.py
 """
@@ -33,10 +33,12 @@ class PositionNameChars(unittest.TestCase):
         for ch in "=^,":
             self.assertIn(ch, chars)
 
-    def test_docs_line_36_names_all_four(self):
-        line = README.read_text().splitlines()[35].lower()
+    def test_the_position_command_names_all_four_in_its_documentation(self):
+        lines = [line.lower() for line in README.read_text().splitlines()
+                 if line.startswith("Names in `position <name> set` ")]
+        self.assertEqual(len(lines), 1)
         for phrase in ("equals sign", "caret", "comma", "greater-than sign"):
-            self.assertIn(phrase, line)
+            self.assertIn(phrase, lines[0])
 
     def test_check_runs_before_the_store(self):
         action = code_only(ACTION.read_text())

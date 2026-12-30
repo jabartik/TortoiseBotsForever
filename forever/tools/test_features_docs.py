@@ -9,7 +9,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ADDON_INFO = ROOT / "forever" / "src" / "host" / "TbAddonInfo.cpp"
+HOST = ROOT / "forever" / "src" / "host"
+ADDON_INFO = HOST / "TbAddonInfo.cpp"
 BOT_PANEL = ROOT / "docs" / "play" / "commands" / "bot-panel.md"
 
 SIX = {
@@ -57,7 +58,8 @@ class FeaturesDocsTest(unittest.TestCase):
     def setUpClass(cls):
         cls.source = ADDON_INFO.read_text()
         cls.page = BOT_PANEL.read_text()
-        cls.lines = cls.page.splitlines()
+        cls.section = re.search(r"^### `\.bot features`\n(.*?)(?=^### |\Z)", cls.page, re.M | re.S).group(1)
+        cls.format_line = next(line for line in cls.section.splitlines() if line.startswith("Prints one "))
         cls.features = parse_kfeatures(cls.source)
 
     def test_kfeatures_table_has_41_entries(self):
@@ -65,42 +67,61 @@ class FeaturesDocsTest(unittest.TestCase):
         self.assertEqual(len({feature["id"] for feature in self.features}), 41)
         self.assertEqual(len({feature["key"] for feature in self.features}), 41)
 
-    def test_line_100_names_every_kfeatures_key(self):
-        line100 = self.lines[99]
-        self.assertTrue(
-            line100.startswith("Prints one `TortoiseBots: feature "),
-            "line 100 is not the `.bot features` format line",
-        )
-        listed = set(re.findall(r"`(TortoiseBots\.[A-Za-z0-9_.]+)`", line100))
-        keys = {feature["key"] for feature in self.features}
-        self.assertEqual(keys - listed, set(), "kFeatures keys missing from bot-panel.md:100")
-        self.assertEqual(listed - keys, set(), "bot-panel.md:100 names keys not in kFeatures")
+    def test_five_release_features_default_off_in_code_and_settings(self):
+        for key, source, fallback in (
+            ("TortoiseBots.Player.DungeonTeleport", "forever/src/host/player/TbPlayerDungeonTele.cpp",
+             'GetBoolDefault("{key}", false, true)'),
+            ("TortoiseBots.Player.BossPlans", "forever/src/host/TbBossPlanStore.cpp",
+             'GetBoolDefault("{key}", false, true)'),
+            ("TortoiseBots.Player.ReturnBotsMinutes", "forever/src/host/TbLiveKeys.cpp", 'number("{key}", 0)'),
+            ("AiPlayerbot.PartyHealthstones", "ai/playerbot/PlayerbotAIConfig.cpp", 'GetBoolDefault("{key}", false)'),
+            ("TortoiseBots.Bg.MakeRoomForPlayers", "forever/src/host/bg/TbBgQueue.cpp",
+             'GetIntDefault("{key}", 0, true)'),
+        ):
+            name = "aiplayerbot" if key.startswith("AiPlayerbot.") else "tortoisebots"
+            conf = ROOT / "forever" / "conf" / f"{name}.conf.dist"
+            with self.subTest(key=key, location="code"):
+                self.assertIn(fallback.format(key=key), strip_comments((ROOT / source).read_text()))
+            with self.subTest(key=key, location="settings"):
+                self.assertRegex(conf.read_text(), rf"(?m)^{re.escape(key)} = 0$")
 
-    def test_six_switches_have_keys_and_labels_in_line_100(self):
-        line100 = self.lines[99].lower()
+    def test_features_command_names_every_kfeatures_key(self):
+        self.assertTrue(
+            self.format_line.startswith("Prints one `TortoiseBots: feature "),
+            "the `.bot features` section needs its output format",
+        )
+        listed = set(re.findall(r"`(TortoiseBots\.[A-Za-z0-9_.]+)`", self.format_line))
+        keys = {feature["key"] for feature in self.features}
+        self.assertEqual(listed, keys)
+
+    def test_six_switches_have_keys_and_labels_in_the_features_section(self):
         keys = {feature["key"] for feature in self.features}
         labels = {feature["key"]: feature["label"].lower() for feature in self.features}
         for key, label in SIX.items():
             self.assertIn(key, keys)
             self.assertEqual(labels[key], label)
-            self.assertIn(f"`{key}`", self.lines[99])
-            self.assertIn(label, line100)
+            self.assertIn(f"`{key}`", self.format_line)
+            self.assertIn(label, self.format_line.lower())
 
     def test_page_names_hire_alt_bot_and_camp_extra_lines(self):
-        page = self.page.lower()
-        for phrase in (
-            "chat command",
-            "41",
-            "kfeatures",
-            "addon",
-            "features",
-            "appends",
-            "hire",
-            "alt-bot",
-            "camp",
-            "feature lines",
+        live = strip_comments(function_body(self.source, "void HandleFeatures("))
+        appendix = re.search(r"#if defined\(TORTOISEBOTS_SLICE1\) && TORTOISEBOTS_SLICE1(.*?)#endif", live, re.S)
+        self.assertIsNotNone(appendix)
+        ids = []
+        for file, signature, call in (
+            ("hire/TbHireProvision.cpp", "std::vector<std::string> FeatureLines()", "hire::FeatureLines()"),
+            ("TbHostAltBots.cpp", "std::vector<std::string> FeatureLines()", "tbhost::altbots::FeatureLines()"),
+            ("TbHostCamp.cpp", "std::string FeatureLine()", "tbhost::camp::FeatureLine()"),
         ):
-            self.assertIn(phrase, page)
+            self.assertIn(call, appendix.group(1))
+            source = function_body((HOST / file).read_text(), signature)
+            ids.extend(re.findall(r'addoninfo::FeatureLine\("([^"]+)"', source))
+        prose = " ".join(self.section.split())
+        extra = re.search(r"The chat command prints these (\d+) entries\. "
+                          r"With the bot engine included, the addon request also shows ([^.]+)\.", prose)
+        self.assertIsNotNone(extra)
+        self.assertEqual(int(extra.group(1)), len(self.features))
+        self.assertEqual(re.findall(r"`([^`]+)`", extra.group(2)), ids)
 
     def test_build_features_chat_lines_prints_kfeatures(self):
         clean = strip_comments(self.source)

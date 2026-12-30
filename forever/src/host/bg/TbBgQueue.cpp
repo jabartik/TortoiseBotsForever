@@ -158,7 +158,7 @@ struct State
     bool mapOn[4] = { true, true, false, false };   // index 0 = WSG, 1 = AB, 2 = AV, 3 = random (BgMapKind - 1); off unless listed
     bool fillHumanQueues = true;
     bool autonomous = false;
-    bool makeRoomForPlayers = true;
+    bool makeRoomForPlayers = false;
     std::uint32_t autonomousMaxInstances = 1;   // Bg.AutonomousMaxInstances, clamped below maxInstances
     std::uint32_t minPerTeam = 5;
     std::uint32_t avMinPerTeam = 10;
@@ -2334,7 +2334,7 @@ void LoadConfig()
     s.enabled = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Enable", 1, true) != 0;
     s.fillHumanQueues = sConfigMgr->GetIntDefault("TortoiseBots.Bg.FillHumanQueues", 1, true) != 0;
     s.autonomous = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Autonomous", 0, true) != 0;
-    s.makeRoomForPlayers = sConfigMgr->GetIntDefault("TortoiseBots.Bg.MakeRoomForPlayers", 1, true) != 0;
+    s.makeRoomForPlayers = sConfigMgr->GetIntDefault("TortoiseBots.Bg.MakeRoomForPlayers", 0, true) != 0;
     if (!s.makeRoomForPlayers)
     {
         s.makeRoomRetry = false;

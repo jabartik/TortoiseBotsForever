@@ -10,12 +10,15 @@
 #include "host/TbSpellHelpers.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbUnitFacts.h"
+#include "host/TbAoeKeepLanding.h"
 #include "host/bg/TbBgObjective.h"
 #include "playerbot/CastCancelLog.h"
 #include "FankrissFocusActions.h"
 #include "playerbot/BossTacticsMgr.h"
+#include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/policy/combat/InterruptRotationPolicy.h"
 #include "host/run/TbRunPlan.h"
+#include "host/run/TbRunHooks.h"
 #include "playerbot/RaidTankHealing.h"
 #include "playerbot/GroupBuffPolicy.h"
 #include "playerbot/policy/item/MissingReagentPolicy.h"
@@ -23,6 +26,7 @@
 #include "playerbot/ForceRebuffPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/WandPolicy.h"
+#include "runtime/PlayerbotAIStorage.h"
 #include "../../../../runtime/TotemSpellPolicy.h"
 #include "../../../../runtime/SpellSchoolImmunePolicy.h"
     // Follow-first (owner report 2026-11-01): cast-time upkeep buffs stand
@@ -41,6 +45,7 @@
 #include "playerbot/strategy/values/PeriodicDamageAura.h"
 #include "playerbot/strategy/values/PartyMemberToHeal.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/values/MountValues.h"
 #include "playerbot/MountDismountPolicy.h"
 #include "DB2Stores.h"
@@ -434,6 +439,26 @@ bool CastSpellAction::Execute(Event& event)
             return false;
         }
 
+        if (!event.IsPlayerOrder() && bot->GetMap()->IsNonRaidDungeon() && !IsBossUnit(target))
+        {
+            SpellInfo const* const info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+            bool atTarget = false;
+            float radius = 0.0f;
+            // The area taunt saves a healer: only its own reach and the enemy's body count.
+            bool const rescue = spellName == "challenging shout" || spellName == "challenging roar";
+            if ((spellName.find(" shout") != std::string::npos || spellName.find(" roar") != std::string::npos ||
+                    spellName == "thunder clap") && TortoiseBots::aoe::PlayerLedDungeon(bot) &&
+                EnemyAreaOf(info, atTarget, radius) && !atTarget && radius > 0.0f &&
+                CcGuard(ai).UninvolvedEnemyNear(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                    radius + (rescue ? 2.0f : 5.0f), info, false, 0.0f, 0.0f, 0.0f, -1.0f, true))
+                return RefuseArea("idle");
+            bool const behind = spellName == "shadowstep";
+            if (target != bot && (behind || (info && (info->HasEffect(SPELL_EFFECT_CHARGE) ||
+                    info->HasEffect(SPELL_EFFECT_JUMP) || info->HasEffect(SPELL_EFFECT_LEAP)))) &&
+                GapCloserWakesIdlePack(ai, bot, target, behind))
+                return false;
+        }
+
         if (GetTargetName() == "current target" && (!bot->GetCurrentSpell(CURRENT_MELEE_SPELL) && !bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)))
         {
             if (bot->GetClass() == CLASS_HUNTER && spellName != "auto shot" && sServerFacade.GetDistance2d(bot, target) > 5.0f)
@@ -466,17 +491,23 @@ bool CastSpellAction::Execute(Event& event)
 
 bool ResurrectPartyMemberAction::isUseful()
 {
-    return ai->PartyRaiseBody(GetTarget()) && CastSpellAction::isUseful();
+    Unit* const target = GetTarget();
+    return ai->PartyRaiseBody(target) && !ai->PartyRaiseWalkRetryHeld(target) &&
+        !ai->PartyRaiseDropMoving(target) && CastSpellAction::isUseful();
 }
 
 bool ResurrectPartyMemberAction::isPossible()
 {
-    return ai->PartyRaiseBody(GetTarget()) && CastSpellAction::isPossible();
+    Unit* const target = GetTarget();
+    return ai->PartyRaiseBody(target) && !ai->PartyRaiseWalkRetryHeld(target) &&
+        !ai->PartyRaiseDropMoving(target) && CastSpellAction::isPossible();
 }
 
 bool ResurrectPartyMemberAction::Execute(Event& event)
 {
-    return ai->PartyRaiseBody(GetTarget()) && CastSpellAction::Execute(event);
+    Unit* const target = GetTarget();
+    return ai->PartyRaiseBody(target) && !ai->PartyRaiseWalkRetryHeld(target) &&
+        !ai->PartyRaiseDropMoving(target) && CastSpellAction::Execute(event);
 }
 
 bool CastInterruptSpellAction::Execute(Event& event)
@@ -690,6 +721,11 @@ bool CastSpellAction::isUseful()
         return false;
 
     if (!spellTarget->IsInWorld() || spellTarget->GetMapId() != bot->GetMapId())
+        return false;
+    if (auto const* info = ai->openingFight.startedMs && !ai->openingFight.ended ?
+        sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr; info &&
+        (info->HasEffect(SPELL_EFFECT_LEAP) || info->HasEffect(SPELL_EFFECT_CHARGE) || info->HasEffect(SPELL_EFFECT_JUMP)) &&
+        OpeningHoldFor(ai, bot, spellTarget, playerOrder))
         return false;
 
     // A hostile totem (a healing ward too) is immune to every aura of a
@@ -1007,8 +1043,44 @@ bool CastRangedDebuffSpellAction::isUseful()
     return DotCastAtTarget(ai, GetTarget(), GetSpellID()) && CastAuraSpellAction::isUseful();
 }
 
+static bool PrimaryPartyBuffMaySpendMana(PlayerbotAI* ai, Player* bot)
+{
+    if (!bot->GetGroup() || bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT) ||
+        ai->HasPullWindow() || TortoiseBots::run::BotRunPullOut(bot) ||
+        ai->GetAiObjectContext()->GetValue<bool>("rest to full")->Get())
+        return false;
+
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+    {
+        if (!member || !member->IsInWorld() || member->GetMap() != bot->GetMap() || !member->IsAlive())
+            continue;
+        if (member->GetHealthPct() < sPlayerbotAIConfig.lowHealth || member->IsInCombat() || member->GetVictim())
+            return false;
+        if (PlayerbotAI* memberAI = PlayerbotAIStorage::Instance().GetAI(member))
+        {
+            PullStrategy const* pull = PullStrategy::Get(memberAI);
+            if (memberAI->HasPullWindow() || (pull && (pull->IsPullPendingToStart() || pull->HasTarget())))
+                return false;
+        }
+        else
+        {
+            if (uint32 castId = CastingSpellOf(member))
+                if (SpellInfo const* cast = sSpellMgr->GetSpellInfo(castId, DIFFICULTY_NONE); cast && !cast->IsPositive())
+                    return false;
+            Spell const* shot = member->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
+            if (shot && shot->getState() != SPELL_STATE_FINISHED)
+                return false;
+        }
+    }
+    return true;
+}
+
 bool CastBuffSpellAction::isUseful()
 {
+    if (!playerOrder && !bot->IsInCombat() && IsPrimaryPartyBuff(GetSpellName()) &&
+        bot->IsSitState() && ai->HasSeatedMeal(true))
+        return false;
+
     Unit* target = GetTarget();
 
     // Issue #T7: another bot already has this spell in flight for the target (or
@@ -1084,6 +1156,9 @@ bool CastBuffSpellAction::HasManaForBuff()
     // buffs - a hunter must stay able to switch them at any mana level.
     if (GetSpellName().find("aspect of ") == 0)
         return true;
+
+    if (IsPrimaryPartyBuff(GetSpellName()) && PrimaryPartyBuffMaySpendMana(ai, bot))
+        return TbSpellHelpers::PowerCost(spellInfo, bot) <= bot->GetPower(POWER_MANA);
 
     // Stances, stealth and the other zero-cost toggles are free. Percentage-cost
     // spells (Blessing of Salvation 8%, Dampen/Amplify Magic 6%) store manaCost 0
@@ -1174,10 +1249,10 @@ bool BuffOnPartyAction::isUseful()
     if (!ai::ShouldUpgradeToGroupBuff(true, true, CountGroupMembersMissingBoth(groupName)))
         return true;
 
-    if (!bot->IsInCombat() && GetSpellName() == "power word: fortitude")
+    if (!bot->IsInCombat() && IsPrimaryPartyBuff(GetSpellName()))
     {
-        Action* prayer = context->GetAction("prayer of fortitude on party");
-        return !prayer || !prayer->isUseful() || !prayer->isPossible();
+        Action* groupBuff = context->GetAction(groupName + " on party");
+        return !groupBuff || !groupBuff->isUseful() || !groupBuff->isPossible();
     }
 
     return false;
@@ -1529,10 +1604,7 @@ bool CastShootAction::isUseful()
     if (wandBlocksCc && wandBlocksCc->CcCastWaiting())
         return false;
 
-    // A grouped healer never starts a wand while somebody needs a heal, nor
-    // on a mob the party is not fighting yet (HealerMayWand, WandPolicy.h).
-    // Asked here and not only by the "healer should wand" row: a queued
-    // "shoot" outlives that row by up to ExpireActionTime.
+    // A queued "shoot" can outlive the trigger that picked it by up to ExpireActionTime.
     return HealerWandAllowed(ai, GetTarget());
 }
 bool CastAirborneShootAction::isUseful()

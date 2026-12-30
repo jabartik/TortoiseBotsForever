@@ -281,6 +281,8 @@ namespace partyraise
                 paths_.clear();
             Kept& kept = paths_[goal];
             kept = Kept{ mapId, nowMs, goalAt, bot, search() };
+            if (kept.route.path.size() == 1)
+                kept.route.path.clear();
             return kept.route;
         }
 

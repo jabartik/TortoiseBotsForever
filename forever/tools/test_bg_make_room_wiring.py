@@ -31,8 +31,8 @@ class BgMakeRoomWiring(unittest.TestCase):
         return text[:text.index("\nvoid FillHumanQueues(")]
 
     def test_config_and_status(self):
-        self.assertIn('GetIntDefault("TortoiseBots.Bg.MakeRoomForPlayers", 1, true)', self.host)
-        self.assertIn("TortoiseBots.Bg.MakeRoomForPlayers = 1", self.conf)
+        self.assertIn('GetIntDefault("TortoiseBots.Bg.MakeRoomForPlayers", 0, true)', self.host)
+        self.assertIn("TortoiseBots.Bg.MakeRoomForPlayers = 0", self.conf)
         self.assertIn("`TortoiseBots.Bg.MakeRoomForPlayers`", self.settings)
         self.assertIn("TortoiseBots.Bg.MakeRoomForPlayers", self.world)
         status = self.host[self.host.index("std::vector<std::string> Status()"):]

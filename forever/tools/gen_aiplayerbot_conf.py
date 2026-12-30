@@ -102,11 +102,14 @@ FOREVER_DEFAULTS = {
 # Keys that mean something of their own without a config line: shipped commented out, so a copied template sets nothing.
 UNSET_DEFAULTS = {
     "AiPlayerbot.DungeonRunAutoCc": "off in a five-man dungeon run, on everywhere else; a line here (0 or 1) rules everywhere",
-    "AiPlayerbot.AvoidAoeKeepLanding": "on in a five-man dungeon run, off everywhere else; a line here (0 or 1) rules everywhere",
+    "AiPlayerbot.AvoidAoeKeepLanding":
+        "escape hold on in five-player runs and player-led five-player dungeons. Explicit 0 or 1 applies everywhere",
 }
 
 # Keys whose name alone does not say what the switch does: one short line above the key in aiplayerbot.conf.dist.
 TEMPLATE_NOTES = {
+    "AiPlayerbot.DungeonRunPackClearRepulls":
+        "Only re-pulls without a kill of the pack count in bot-led five-player dungeons, up to 12 re-pulls per step.",
     "AiPlayerbot.HireMinAccountSecurity":
         "0 lets every player hire. Higher values set the minimum account security level.",
     "AiPlayerbot.HireFreeMinSecurity":
@@ -152,7 +155,7 @@ TEMPLATE_NOTES = {
         "on everything it wears and carries; resurrection sickness only with TortoiseBots.World.BotResurrectionSickness = 1 (from level 11, one "
         "minute per level above 10, ten minutes from level 20)",
     "AiPlayerbot.HunterSummonHawk":
-        "off until the core checks that the hawk's target is still in the world; it can stop the server.",
+        "On by default. Requires ForeverCore 0.1.45 or newer. Leave at 0 on older cores because the server can stop.",
     "AiPlayerbot.HireBagsByLevel":
         "1: a hire gets its bags once, when it is hired, into its empty bag slots, sized for its level then; they are not "
         "upgraded later and no bag is ever replaced or taken away; the bags are bound to the bot (a hunter's fourth bag is his quiver or pouch). The key is read at the server start: a change needs a restart and counts for bots hired after it. 0: the old upkeep (bags filled and grown on login and level-up)",
@@ -199,6 +202,8 @@ TEMPLATE_NOTES = {
 
 # Keys whose behaviour the census cannot show in a "consumed by" column, and that a reader needs in words.
 DOC_NOTES = {
+    "AiPlayerbot.DungeonRunPackClearRepulls":
+        "Only re-pulls without a kill of the pack count in bot-led five-player dungeons, up to 12 re-pulls per step",
     "AiPlayerbot.XPRate": "a free pool bot's kill earns this multiple of the server's experience (`3.0` by default); "
                           "a hire, an owned alt, an autonomous alt and a bot with a player master stay at the server "
                           "rate, and `1` turns it off",

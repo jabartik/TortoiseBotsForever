@@ -24,6 +24,7 @@
 #include "host/TbCc.h"
 #include "host/TbCcPure.h"
 #include "host/TbGroupFinderPure.h"
+#include "host/TbGroundFollowWalk.h"
 #include "host/TbH4.h"
 #include "host/TbHostLfgFill.h"
 #include "host/TbLuaBots.h"
@@ -40,6 +41,7 @@
 #include "host/run/TbRunCombatPure.h"
 #include "host/run/TbRunDeathCause.h"
 #include "host/run/TbRunFacts.h"
+#include "host/run/TbRunFollowLiquid.h"
 #include "host/run/TbRunSneak.h"
 #include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunObservePure.h"
@@ -91,6 +93,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "host/TbGuidKey.h"
@@ -108,12 +111,14 @@
 #include "playerbot/PullAggroEstimatePolicy.h"
 #include "playerbot/WorldPosition.h"
 #include "playerbot/strategy/Event.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/actions/LootRollAction.h"
 #include "playerbot/policy/combat/TargetChangePolicy.h"
 #include "playerbot/policy/gear/BetweenRunsVendorPolicy.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/ReviveFromCorpseAction.h"
 #include "PlayerbotAIStorage.h"
+#include "TbBotSession.h"
 #include "runtime/BotManager.h"
 #include "runtime/DungeonRunPolicy.h"
 #include "runtime/PlayerLedPolicy.h"
@@ -136,12 +141,20 @@ namespace TortoiseBots
 {
 namespace run
 {
-bool AvoidHeldTarget(RunRec const& rec, Unit const& target)
+bool AvoidHeldTarget(RunRec const& rec, Unit const& target, bool includeWater)
 {
     Creature const* creature = target.ToCreature();
     if (rec.run.playerLed || !creature || !rec.run.plan || target.GetMapId() != rec.run.plan->map ||
         (rec.instanceId && target.GetInstanceId() != rec.instanceId))
         return false;
+
+    if (includeWater && rec.run.state == DungeonRun::State::Running &&
+        (!rec.run.calmWater.empty() || !rec.waterTargets.empty()))
+    {
+        uint64 const handle = FindHandle(rec.leader, target.GetGUID());
+        if (DungeonRun::AvoidResetWaterTarget(rec.run, handle) || rec.waterTargets.count(handle))
+            return true;
+    }
 
     bool staticHold = false;
     if (creature->HasFlag(CREATURE_STATIC_FLAG_UNKILLABLE))
@@ -1378,11 +1391,11 @@ void ClearRunReturnPositions(RunRec& rec, ai::ReturnPositionEvent event)
 // The real players of a paused run's party as PlayerHoldBackWhilePaused reads them: where each stands against the lead bot, up,
 // online, fighting or not. A paused run reads no facts, so this is its one read for the player it waits for. A member slot with no
 // player object is counted unread (nobody is back past it), the binding's player among them as offline.
-void ReadPlayersBack(RunRec const& rec, Player* lead, DungeonRun::Facts& f)
+bool ReadPlayersBack(RunRec const& rec, Player* lead, DungeonRun::Facts& f)
 {
     Group* group = lead->GetGroup();
     if (!group)
-        return;
+        return false;
     f.leadZ = lead->GetPositionZ();
     f.anyInCombat = PartyInCombat(rec);
     for (Group::MemberSlot const& slot : group->GetMemberSlots())
@@ -1416,6 +1429,7 @@ void ReadPlayersBack(RunRec const& rec, Player* lead, DungeonRun::Facts& f)
         }
         f.players.push_back(p);
     }
+    return true;
 }
 
 // Whether anything attacks a living member of the party or its pet.
@@ -1433,8 +1447,12 @@ bool PartyAttacked(RunRec const& rec)
 // rest. For the leader and every bound member: the queued orders of the run (fromRun) are removed (a hand-typed order stays), and a pull the run started (the
 // tank's pull strategy, every member's join window and hold) is ended where nothing fights the bot: a pull units are already attacking is a fight in
 // progress, which a run's end never cuts (#805). Called BEFORE the final stay of a stop, on a pause and when a stop is pending.
-void CancelRunWork(RunRec const& rec, bool endPulls)
+void CancelRunWork(RunRec& rec, bool endPulls)
 {
+    rec.waterTargets.clear();
+    if (Player* lead = InWorld(rec.leader))
+        if (auto* session = dynamic_cast<BotSession*>(lead->GetSession()); session && session->WatchingPullSwing())
+            session->WatchPullSwing(ObjectGuid());
     // Review fix 2: the executor's list of orders still waiting for their result goes with the queued orders. CancelRunOrders leaves the bot's result at
     // `fail:cancelled`; a pending entry left behind would be settled by the first tick after `.tb run resume` (TakeLateFailures) as a refusal of an order
     // the pause itself cancelled, and the policy would pause the run again for it.
@@ -1507,7 +1525,7 @@ void ClearRunMarks(RunRec& rec)
 // attacking keeps its fight. Bounded to kStopDropPasses per record: the pass at the stop/end, one re-check kStopDropRecheckMs later.
 void ApplyStopCombatDrops(RunRec& rec, uint32 nowMs)
 {
-    if (rec.pl.guide)                       // a guide run started no fight of theirs: none is dropped
+    if (rec.pl.guide || rec.run.resetWaterDropBlocked)
     {
         rec.stopDropPasses = stoppolicy::kStopDropPasses;
         return;
@@ -2837,11 +2855,14 @@ void StopAttackingHeldTargets(RunRec& rec, DungeonRun::Facts const& facts, bool 
 {
     if (IsPlayerLed(rec))
         return;
+    rec.waterTargets = DungeonRun::WaterTargetsToAvoid(rec.run, facts);
     bool const holding = std::any_of(facts.engagedUnits.begin(), facts.engagedUnits.end(),
         [](DungeonRun::UnitFact const& u) { return u.heldFromStart; });
-    if (!holding && !rec.run.walkPastHeld)
+    bool const resetWater = std::any_of(rec.run.calmWater.begin(), rec.run.calmWater.end(),
+        [](const auto& item) { return item.second.resetCalm; });
+    if (!holding && !resetWater && rec.waterTargets.empty() && !rec.run.walkPastHeld)
         return;
-    auto const stopTarget = [&rec](Unit* attacker)
+    auto const stopTarget = [&rec](Unit* attacker, bool stopOffence)
     {
         Unit* victim = attacker->GetVictim();
         if (victim && AvoidHeldTarget(rec, *victim))
@@ -2855,8 +2876,7 @@ void StopAttackingHeldTargets(RunRec& rec, DungeonRun::Facts const& facts, bool 
             {
                 // By guid: the run ticks before the maps, so the spell's cached pointer can name a unit that is gone.
                 Unit* target = ObjectAccessor::GetUnit(*attacker, spell->m_targets.GetUnitTargetGUID());
-                if ((target && AvoidHeldTarget(rec, *target)) ||
-                    (rec.run.walkPastHeld && !spell->m_spellInfo->IsPositive()))
+                if ((target && AvoidHeldTarget(rec, *target)) || (stopOffence && !spell->m_spellInfo->IsPositive()))
                     attacker->InterruptSpell(type);
             }
     };
@@ -2866,9 +2886,14 @@ void StopAttackingHeldTargets(RunRec& rec, DungeonRun::Facts const& facts, bool 
         PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
         if (!ai || !bot->IsAlive())
             continue;
-        stopTarget(bot);
+        bool const walkPast = rec.run.walkPastHeld && !ActiveRunPull(ai);
+        stopTarget(bot, walkPast);
         if (Pet* pet = bot->GetPet())
-            stopTarget(pet);
+        {
+            if (resetWater)
+                ai->UpdateCharmedAllyPetHold();
+            stopTarget(pet, rec.run.walkPastHeld);
+        }
 
         ai::AiObjectContext* context = ai->GetAiObjectContext();
         auto const held = [&](ObjectGuid guid)
@@ -2886,7 +2911,7 @@ void StopAttackingHeldTargets(RunRec& rec, DungeonRun::Facts const& facts, bool 
         if (held(bot->GetTarget()))
             bot->SetSelection(ObjectGuid());
 
-        if (rec.run.walkPastHeld)
+        if (walkPast)
         {
             if (!wasWalking && guid != rec.leader)
                 ai->SetMovementStrategy("follow");
@@ -2904,8 +2929,11 @@ void ApplyCombatDrops(RunRec& rec, DungeonRun::Facts const& facts, uint32 nowMs)
             return false;
         if (stopped)
         {
+            PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+            if (ActiveRunPull(ai))
+                return false;
             bot->CombatStopWithPets(true);
-            if (PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot); ai && ai->GetAiObjectContext())
+            if (ai && ai->GetAiObjectContext())
             {
                 ai->Reset(false);
                 // A cached attacker list or bool would re-enter combat on the next reaction and stop the walk again.
@@ -2958,11 +2986,13 @@ void ApplyCombatDrops(RunRec& rec, DungeonRun::Facts const& facts, uint32 nowMs)
     auto const nameUnit = [&](DungeonRun::UnitFact const& u)
     {
         bool const cannotDie = DungeonRun::CannotDieNow(run, u.guid);
-        if (u.attackable && !u.heldFromStart && !cannotDie)
+        bool const resetWater = DungeonRun::AvoidResetWaterTarget(run, u.guid);
+        if (u.attackable && !u.heldFromStart && !cannotDie && !resetWater)
             return;
         bool const heldLow = cannotDie || DungeonRun::HpHeldLow(u);
         std::string const one = DungeonRun::UnitDropName(u) +
-            (!u.attackable ? " (cannot be attacked)" : heldLow ? " (held at low health)" : " (left alone)");
+            (resetWater ? " (kept resetting in water)" : !u.attackable ? " (cannot be attacked)" :
+                heldLow ? " (held at low health)" : " (left alone)");
         if (why.find(one) == std::string::npos)
             why += (why.empty() ? "" : ", ") + one;
         held = true;
@@ -3084,6 +3114,7 @@ constexpr uint32 kReviveTeleportPendingMs = 15000;
 // never the lead, never a bot under a boss tactic's movement or a breath surfacing, never a member on another map.
 void TeleportRevivedRefused(RunRec& rec, Player* lead, std::string const& order, std::string const& answer, uint32 nowMs)
 {
+    if (order == rec.run.reviveWalkOrder) return;
     if (!ai::revwater::MayReviveTeleport(ai::DungeonRunSwimOn(lead ? lead->GetMapId() : 0u), IsPlayerLed(rec)))
         return;
     if (!lead || !lead->IsAlive() || !lead->IsInWorld() || answer.compare(0, 11, "unreachable") != 0)
@@ -3508,6 +3539,20 @@ void GuideCompanions(RunRec& rec, Player* player, Group* group)
         }
     for (std::string const& line : guide::CompanionChanges(rec.guideCompanions, std::move(companions)))
         ChatHandler(player->GetSession()).SendSysMessage(line.c_str());
+}
+
+std::map<std::uint64_t, guide::WeakClock>& GuideWeakClocks()
+{
+    static std::map<std::uint64_t, guide::WeakClock> clocks;
+    return clocks;
+}
+
+void PruneGuideWeakClocks(uint32 nowMs)
+{
+    std::erase_if(GuideWeakClocks(), [nowMs](auto const& entry)
+    {
+        return nowMs - entry.second.seen > guide::kWeakSampleGapMs;
+    });
 }
 
 // The healer's and the weak members' clock runs with the guide's tick, for every enemy on them, not only for one a bot asks about.
@@ -4144,8 +4189,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
         if (run.playerHoldPaused && lead && lead->IsInWorld() && !lead->IsBeingTeleported() && lead->GetMapId() == plan->map)
         {
             DungeonRun::Facts back;
-            ReadPlayersBack(rec, lead, back);
-            if (DungeonRun::PlayerHoldBackWhilePaused(run, back, dt))
+            if (ReadPlayersBack(rec, lead, back) && DungeonRun::PlayerHoldBackWhilePaused(run, back, dt))
             {
                 BaselineOrders(rec);
                 TellPlayer(rec, nowMs, playerwait::Told::Back, playerwait::BackLine());
@@ -4411,6 +4455,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     }
     if (!playerLed)
     {
+        ReadBodyRetryRoute(rec, lead, facts, dt);
         perfguard::ScopedWork perfCaptureBefore("pass", "run", "capture-before");
         DecisionCaptureService::Instance().BeforeTick(captureKey, run, facts, dt);
     }
@@ -5338,17 +5383,83 @@ void DrainStandPullHoldNotes()
     }
 }
 
-// TortoiseBots.Run.FollowShutDoorWaitSec: the lead bot's way between the run's one-second ticks, so the walk round a shut
-// door has his corners (GateTrailNote; a bot-led five-man run only).
 static void NoteLeadTrail(RunRec& rec)
 {
-    if (tuning::FollowShutDoorWaitSec() <= 0 || rec.run.playerLed)
+    if (rec.run.playerLed || tuning::FollowShutDoorWaitSec() <= 0)
         return;
     Player* const lead = ObjectAccessor::FindPlayer(rec.leader);
     if (!lead || !lead->IsInWorld() || !lead->IsAlive() || lead->IsBeingTeleported() || !lead->GetMap() ||
         !lead->GetMap()->IsDungeon() || lead->GetMap()->IsRaid())
         return;
     DungeonRun::GateTrailNote(rec.run, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ());
+}
+
+static void NoteStalledFollowTrail(RunRec& rec, uint32 nowMs)
+{
+    Player* const lead = rec.run.state == State::Running && !IsPlayerLed(rec) && !rec.raid && rec.run.plan ?
+        ObjectAccessor::FindPlayer(rec.leader) : nullptr;
+    Group* const group = lead ? lead->GetGroup() : nullptr;
+    bool const botsOnly = group ? !PartyHasPlayer(group) : rec.stalledFollowTrail.botsOnly;
+    if (botsOnly && lead && lead->IsMounted() && !rec.stalledFollowTrail.samples.empty())
+        rec.stalledFollowTrail = {};
+
+    std::optional<ai::ApproachPoint> point;
+    auto read = ai::RunFollowFootRead::Break;
+    auto liquid = ai::RunFollowLiquid::Dry;
+    if (lead && lead->IsInWorld() && lead->FindMap() && lead->GetMap()->IsNonRaidDungeon() &&
+        ai::InRunInstance(lead->GetMapId(), lead->GetInstanceId(), rec.run.plan->map, rec.instanceId) &&
+        group && !group->isRaidGroup() && !lead->IsBeingTeleported() &&
+        !lead->IsMounted() && !lead->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING))
+    {
+        ai::ApproachPoint const here{lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()};
+        if (botsOnly && lead->GetLiquidStatus() != LIQUID_MAP_NO_WATER)
+            liquid = ai::RunFollowLiquidAt(*lead, here);
+        bool const splineDone = !lead->movespline || lead->movespline->Finalized();
+        bool const fallSpline = lead->movespline && lead->movespline->isFalling();
+        bool const forced = botsOnly && !fallSpline &&
+            lead->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE;
+        if (!forced && ai::GroundFollowOnFoot(lead, liquid == ai::RunFollowLiquid::Shallow))
+        {
+            read = ai::RunFollowFootRead::Moving;
+            if (!lead->IsFalling() && (!botsOnly || splineDone || !fallSpline))
+            {
+                point = here;
+                if (splineDone && lead->GetStandState() == UNIT_STAND_STATE_STAND)
+                    read = ai::RunFollowFootRead::Standing;
+                else if (splineDone && botsOnly && lead->IsSitState())
+                    read = ai::RunFollowFootRead::Sitting;
+            }
+        }
+    }
+    rec.stalledFollowTrail.NoteFoot(nowMs, point, botsOnly, read, liquid);
+}
+
+static void NoteStalledSwimTrail(RunRec& rec, uint32 nowMs)
+{
+    Player* const lead = rec.run.state == State::Running && !IsPlayerLed(rec) && !rec.raid && rec.run.plan ?
+        ObjectAccessor::FindPlayer(rec.leader) : nullptr;
+    Group* const group = lead ? lead->GetGroup() : nullptr;
+    if (!lead || !lead->IsInWorld() || !lead->IsAlive() || !lead->FindMap() || !lead->GetMap()->IsNonRaidDungeon() ||
+        !ai::InRunInstance(lead->GetMapId(), lead->GetInstanceId(), rec.run.plan->map, rec.instanceId) ||
+        !group || group->isRaidGroup() || !group->IsLeader(rec.leader) ||
+        lead->IsBeingTeleported() || lead->GetTransport() || lead->GetVehicle() ||
+        lead->IsMounted() || lead->IsFalling() || lead->IsFlying() || lead->IsInFlight() ||
+        lead->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING))
+    {
+        rec.stalledSwimTrail = {};
+        return;
+    }
+    bool const wet = lead->GetLiquidStatus() != LIQUID_MAP_NO_WATER && ai::InSwimmableWater(lead, true);
+    if (!wet && (lead->IsInWater() || lead->IsUnderWater()))
+    {
+        rec.stalledSwimTrail = {};
+        return;
+    }
+    if (wet || ai::RunSwimTrailFresh(rec.stalledSwimTrail, nowMs))
+        rec.stalledSwimTrail.Note(nowMs, ai::ApproachPoint{
+            lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()}, wet);
+    else
+        rec.stalledSwimTrail = {};
 }
 
 void Update(uint32 diffMs)
@@ -5381,6 +5492,9 @@ void Update(uint32 diffMs)
     // run leaving the table is exactly when a pending clear must still be driven.
     if (tick)
     {
+        uint32 const nowMs = GameTime::GetGameTimeMS();
+        PruneGuideWeakClocks(nowMs);
+        hurtlog::PrunePlayerWatches(nowMs);
         RetryPendingCc();
         sneakrow::Retry();      // #1265: what a sneak row could not give back yet (a bot teleporting, a dead bot's pet), ended runs too
     }
@@ -5403,8 +5517,10 @@ void Update(uint32 diffMs)
         RunRec& rec = *entry.second;
         if (Ended(rec))
             continue;
+        NoteStalledFollowTrail(rec, doorNowMs);
         if (doorWatchTick)
         {
+            NoteStalledSwimTrail(rec, doorNowMs);
             DoorWatchTick(rec, doorNowMs);
             NoteLeadTrail(rec);
         }
@@ -5486,8 +5602,15 @@ void Update(uint32 diffMs)
     ForEachStillRegistered(live, findRec, [&](RunRec* rec)
     {
         auto const started = std::chrono::steady_clock::now();
+        ObjectGuid const leader = rec->leader;
         TickRun(*rec, nowMs);
-        TankStillNote(*rec, nowMs);
+        if (Find(leader) == rec)
+        {
+            TankStillNote(*rec, nowMs);
+            if (rec->pl.guide && stoppolicy::RemoveOnLeaderLogout(Ended(*rec), rec->releasePending) &&
+                !ObjectAccessor::FindConnectedPlayer(leader))
+                Remove(leader);
+        }
         uint32 const us = uint32(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count());
         TickTotals& totals = TickCostRw();
         ++totals.ticks;
@@ -6621,6 +6744,14 @@ bool BotInRunningRun(Player* bot)
     return rec && rec->run.state == State::Running;
 }
 
+bool HopChainHoldsFollow(Player* bot)
+{
+    auto const* rec = RunOfBot(bot);
+    return rec && bot->IsAlive() && rec->bound.count(bot->GetGUID()) && DungeonRun::HopChainHoldsFollow(rec->run) &&
+        ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec->run.plan->map, rec->instanceId) &&
+        !PartyHasPlayer(bot->GetGroup()) && !PartyInCombat(*rec);
+}
+
 float BotRunDoorOpeningYd(Player* lead, uint32 door)
 {
     RunRec const* const rec = RunOfBot(lead);
@@ -6673,6 +6804,32 @@ bool WalkingPastHeldFight(Player* bot)
     return rec && rec->run.state == State::Running && rec->run.walkPastHeld;
 }
 
+bool ActiveRunPull(PlayerbotAI* ai)
+{
+    Player* const bot = ai ? ai->GetBot() : nullptr;
+    RunRec const* rec = RunOfBot(bot);
+    if (!rec || rec->run.playerLed || rec->run.state != State::Running ||
+        rec->run.phase != DungeonRun::Phase::AwaitPull || bot->GetGUID() != rec->leader || !rec->run.pullGuid)
+        return false;
+    ai::PullStrategy* const pull = ai::PullStrategy::Get(ai);
+    Unit* const target = pull ? pull->GetTarget() : nullptr;
+    return target && target->IsAlive() && target->IsInWorld() && target->FindMap() == bot->FindMap() &&
+        FindHandle(rec->leader, target->GetGUID()) == rec->run.pullGuid && !AvoidHeldTarget(*rec, *target);
+}
+
+bool CloseRunPull(Player* bot, Unit const* target)
+{
+    RunRec const* rec = target ? RunOfBot(bot) : nullptr;
+    return rec && bot->GetGUID() == rec->leader && rec->run.closePullRetry &&
+        DungeonRun::ActiveRowPull(rec->run, FindHandle(rec->leader, target->GetGUID()));
+}
+
+bool ResetWaterDropBlocked(Player* bot)
+{
+    RunRec const* rec = RunOfBot(bot);
+    return rec && rec->run.state == State::Running && rec->run.resetWaterDropBlocked;
+}
+
 bool BotInLiveRun(Player* bot)
 {
     return RunOfBot(bot) != nullptr;
@@ -6722,6 +6879,14 @@ bool BotRunNoDrink(Player* bot, uint32_t manaPct)
 {
     RunRec* rec = RunOfBot(bot);
     return rec && DungeonRun::GatherNoDrink(rec->run, manaPct);
+}
+
+bool BotRunPullOut(Player* bot)
+{
+    RunRec const* rec = RunOfBot(bot);
+    return rec && rec->run.state == State::Running && rec->run.plan &&
+        ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec->run.plan->map, rec->instanceId) &&
+        DungeonRun::HazardPullOut(rec->run);
 }
 
 bool BotRunPullShotStop(Player* bot)
@@ -6834,7 +6999,68 @@ std::vector<ai::ApproachPoint> const* BotRunLeadTrail(Player* bot)
     RunRec* rec = bot ? RunOfBot(bot) : nullptr;
     if (!rec || rec->run.state != State::Running || IsPlayerLed(*rec) || !rec->run.plan)
         return nullptr;
-    return rec->run.gateTrail.empty() ? nullptr : &rec->run.gateTrail;
+    auto const& trail = rec->run.gateTrail;
+    return trail.empty() ? nullptr : &trail;
+}
+
+ai::RunFollowTrail const* BotRunStalledFollowTrail(Player* bot)
+{
+    RunRec const* const rec = RunOfBot(bot);
+    if (!rec || rec->run.state != State::Running || IsPlayerLed(*rec) || rec->raid || !rec->run.plan ||
+        bot->GetGroup()->isRaidGroup() ||
+        !ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec->run.plan->map, rec->instanceId))
+        return nullptr;
+    return &rec->stalledFollowTrail;
+}
+
+std::optional<uint32> BotRunFollowUnstickId(Player* bot, Unit* lead, bool& waiting, char const*& block)
+{
+    Map const* const map = bot ? bot->FindMap() : nullptr;
+    if (!map || !lead)
+        return std::nullopt;
+    Group* const group = bot->GetGroup();
+    if (!group || group->isRaidGroup() || !map->IsNonRaidDungeon() || !group->IsLeader(lead->GetGUID()))
+        return std::nullopt;
+    auto const* rec = Find(lead->GetGUID());
+    if (!rec || IsPlayerLed(*rec) || rec->raid || rec->pl.guide || rec->run.state != State::Running || !rec->run.plan ||
+        !ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec->run.plan->map, rec->instanceId) ||
+        rec->run.fighting || PartyHasPlayer(group) || PartyGroupInCombat(lead->ToPlayer()))
+        return std::nullopt;
+    auto const* step = DungeonRun::Current(rec->run);
+    if (!step)
+        return std::nullopt;
+    waiting = rec->run.phase == Phase::Rest || rec->run.phase == Phase::Wait || step->kind == ai::PlanStepKind::Rest;
+    if (rec->run.phase == Phase::Hold)
+        block = "run-hold";
+    else if (step->kind == ai::PlanStepKind::Sneak || DungeonRun::StealthBaitRow(step))
+        block = "stealth-wait";
+    return rec->runId;
+}
+
+ai::RunFollowTrail const* BotRunStalledSwimTrail(Player* bot, Unit* lead, ai::RunSwimFollowWatch*& watch)
+{
+    RunRec* const rec = RunOfBot(bot);
+    if (!rec || !lead || rec->leader != lead->GetGUID() || rec->run.state != State::Running ||
+        IsPlayerLed(*rec) || rec->raid || !rec->run.plan || bot->GetGroup()->isRaidGroup() ||
+        !bot->GetGroup()->IsLeader(rec->leader) ||
+        !ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec->run.plan->map, rec->instanceId))
+        return nullptr;
+    auto const found = rec->swimFollowers.find(bot->GetGUID());
+    if (found == rec->swimFollowers.end())
+        return nullptr;
+    watch = &found->second;
+    return PartyGroupInCombat(lead->ToPlayer()) ? nullptr : &rec->stalledSwimTrail;
+}
+
+bool BotRunSwimFollowDue(Player* bot, Unit* lead)
+{
+    if (!bot || !lead || bot->GetLiquidStatus() == LIQUID_MAP_NO_WATER || lead->IsUnderWater() ||
+        bot->IsInCombat() || lead->IsInCombat())
+        return false;
+    ai::RunSwimFollowWatch* watch = nullptr;
+    auto const* trail = BotRunStalledSwimTrail(bot, lead, watch);
+    uint32 const now = GameTime::GetGameTimeMS();
+    return trail && ai::RunSwimTrailFresh(*trail, now) && watch->Ready(now, false);
 }
 
 void BotRunNoteChaseFloor(Player* member, Unit const* target, float slotZ)
@@ -7041,7 +7267,7 @@ bool GuideHitSince(Player* player, Unit* enemy, std::uint32_t& sinceMs)
 
 std::uint32_t GuideOnWeakMs(Player* member, Unit* enemy)
 {
-    static std::map<std::uint64_t, guide::WeakClock> weak;     // world thread only, as the engines
+    auto& weak = GuideWeakClocks();
     std::uint64_t const key = GuidKeyCompat(enemy->GetGUID());
     Player* const victim = enemy->GetVictim() ? enemy->GetVictim()->ToPlayer() : nullptr;
     Group* const group = member->GetGroup();

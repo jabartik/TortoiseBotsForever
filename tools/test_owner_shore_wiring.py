@@ -214,7 +214,8 @@ class OwnerShoreWiring(unittest.TestCase):
 
     def test_replay_owns_follow_and_formation(self):
         update = body(AI, "void PlayerbotAI::UpdateAI(")
-        self.assertRegex(update, r"if \(OwnerShoreReady\(\)\)\s+ownerSteps.ResetWalk\(\);\s+else\s+UpdateOwnerSteps\(\);")
+        self.assertRegex(update, r"if \(trackedShoreWalking \|\| OwnerShoreReady\(\)\)\s+ownerSteps.ResetWalk\(\);"
+                                 r"\s+else\s+UpdateOwnerSteps\(\);")
         follow = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
         self.assertLess(follow.index("FollowOwnerShore("), follow.index("FollowOwnerSteps("))
         for method in ("Execute", "isUseful"):
@@ -223,7 +224,10 @@ class OwnerShoreWiring(unittest.TestCase):
 
     def test_wet_track_takes_over_running_follow_once_it_has_a_route(self):
         execute = body(FOLLOW, "bool FollowAction::Execute(Event&)")
-        self.assertIn("!ai->OwnerShoreReady() && trail->swimSpline", execute)
+        usual = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        # A wet bot keeps the walk ashore that already runs, and only then swims behind the player.
+        self.assertRegex(usual, r"if \(ai->KeepTrackedShore\(\)\)\s*return true;\s*if \(playerLedDungeon\)\s*UseHoldBeforePacks\(followTarget\);\s*"
+            r"return FollowPlayerSwim\(followTarget, \*wetTrail, liveSwim, playerLedDungeon\);")
         replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
         self.assertLess(execute.index("SurfacingForBreath("), execute.index("ExecuteFollow("))
         self.assertLess(replay.index("if (live)"), replay.index("OwnerShoreWetGoal("))
@@ -263,13 +267,11 @@ class OwnerShoreWiring(unittest.TestCase):
         execute = body(FOLLOW, "bool FollowAction::Execute(Event&)")
         self.assertIn("if (moved && ai->OwnerShoreReady())", execute)
 
-    def test_third_stand_can_try_swimming_when_the_track_has_no_visible_join(self):
+    def test_wet_follow_uses_the_swim_trail_before_shore_replay(self):
         replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
         self.assertRegex(replay, r"if \(surface\)\s*\{\s*if \(wet \|\| !shore.TrySurface\(\)\)\s*return false;")
-        execute = body(FOLLOW, "bool FollowAction::Execute(Event&)")
-        self.assertIn("if (!moved && swimWater && FollowPlayerSwim(", execute)
-        swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
-        self.assertIn("!ai->OwnerShoreReady() && !trail.FailureReady(", swim)
+        execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        self.assertLess(execute.index("return FollowPlayerSwim("), execute.index("FollowOwnerShore("))
 
     def test_liquid_escape_owns_its_spline_until_it_finishes(self):
         update = body(AI, "void PlayerbotAI::UpdateOwnerShoreTrail(")

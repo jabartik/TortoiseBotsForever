@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring checks for TortoiseBots.Run.SideRoomGates (default off): no walk through a shut side-room gate during Gandling.
+"""Wiring checks for TortoiseBots.Run.SideRoomGates, enabled by default.
 
 Pure rules: tools/test_side_room_policy.cpp. This file pins the key, the glue's cheap checks and door read, every call site
 and the removed wrappers of the previous commit.
@@ -91,7 +91,7 @@ class PolicyAndGlue(unittest.TestCase):
         self.assertLess(key, row)
         self.assertLess(row, search)
         self.assertLess(row, grid)
-        for needle in ("IsNonRaidDungeon()", "BotLedRunLead(bot)", "BotMgr::Instance().IsBot", "BossTacticKind::TankIgnore",
+        for needle in ("IsNonRaidDungeon()", "BotMgr::Instance().IsBot", "BossTacticKind::TankIgnore",
                        "150.0f", "IsAlive()", "IsInCombat()", "IsInEvadeMode()", "SideRoomOn("):
             self.assertIn(needle, scan)
         fight = function_body(self.impl, "bool ai::SideRoomFight(")
@@ -112,8 +112,12 @@ class PolicyAndGlue(unittest.TestCase):
         self.assertIn("SideRoomRouteCrosses(", self.impl)
         self.assertIn("PathGenerator", self.impl)
         # Never the map's door grid method or the core's global PathGenerator flag in the new code.
+        # The follow walk keeps its own door read in this file; the side rooms do not call it.
+        follow_door = function_body(self.impl, "bool ai::FollowFindClosedDoorOnSegment(")
+        self.assertNotIn("SideRoom", follow_door)
+        side_rooms = self.impl.replace(follow_door, "")
         for bad in ("map->FindClosedDoorOnSegment", "SetClosedDoorCheck"):
-            self.assertNotIn(bad, self.impl)
+            self.assertNotIn(bad, side_rooms)
             self.assertNotIn(bad, self.glue)
             self.assertNotIn(bad, self.policy)
         movement = text("ai/playerbot/strategy/values/LastMovementValue.h")
@@ -161,6 +165,63 @@ class CallSites(unittest.TestCase):
     def setUp(self):
         self.impl = text(REACH)
         self.moves = text(MOVES)
+
+    def test_human_group_leader_with_a_bot_led_run_keeps_run_rules(self):
+        scan = function_body(self.impl, "static bool SideRoomFightScan(")
+        before_party_lookup = scan[:scan.index("BotLedRunLeadOfParty(bot)")]
+        self.assertRegex(before_party_lookup, r"BotLedRunLead\(bot\)\.IsEmpty\(\);\s*"
+                         r"if \(!botLed && bot->GetMapId\(\) != 289\)\s*return false;")
+        self.assertIn("Player* const lead = !botLed && group && !group->isRaidGroup() && group->GetMembersCount() <= 5",
+                      before_party_lookup)
+        self.assertIn("!lead || !lead->GetSession() || lead->GetSession()->IsBot()", before_party_lookup)
+        self.assertRegex(scan, r"if \(lead && !TortoiseBots::BotCommands::BotLedRunLeadOfParty\(bot\)\.IsEmpty\(\)\)"
+                         r"\s*return false;")
+        run = text(RUN)
+        lookup = function_body(run, "ObjectGuid BotLedRunLeadOfParty(")
+        self.assertIn("RunOfGroupLeader(group->GetLeaderGUID())", lookup)
+        group_run = function_body(run, "RunRec* RunOfGroupLeader(")
+        self.assertIn("!IsPlayerLed(*rec) && !Ended(*rec) && RunPartyPlayerLeader(rec->leader) == groupLeader", group_run)
+
+    def test_released_player_keeps_guardian_scan_during_dungeon_return_wait(self):
+        scan = function_body(self.impl, "static bool SideRoomFightScan(")
+        self.assertRegex(scan, r"\(lead->FindMap\(\) != map &&\s*"
+                              r"!TortoiseBots::BotMgr::Instance\(\).HoldsDungeonExit\(bot, lead->GetGUID\(\)\) &&\s*"
+                              r"!TortoiseBots::BotMgr::DungeonReleaseCopy\(lead, map\)\)\)\)\s*return false;")
+
+    def test_player_led_room_admits_idle_guardians_to_normal_combat(self):
+        scan = function_body(self.impl, "static bool SideRoomFightScan(")
+        self.assertIn("ObjectAccessor::FindPlayer(group->GetLeaderGUID())", scan)
+        self.assertIn("lead->GetSession()->IsBot()", scan)
+        self.assertIn("lead ? boss.second : boss.first", scan)
+        self.assertIn("lead ? !bot->IsWithinLOSInMap(creature) : !creature->IsInCombat()", scan)
+        for axis in "xyz":
+            with self.subTest(axis=axis):
+                self.assertIn(f"lead ? ai::kSideRoomChamber.{axis} : creature->GetPosition{axis.upper()}()", scan)
+        guard = function_body(self.impl, "bool ai::SideRoomPlayerGuardian(")
+        self.assertIn("SideRoomCutOff(ai, bot)", guard)
+        self.assertIn("SideRoomPlayerGuardianAllowed(", guard)
+        attackers = text("ai/playerbot/strategy/values/AttackersValue.cpp")
+        self.assertIn("!SideRoomPlayerGuardian(viewerAi, playerToCheckAgainst, target)", attackers)
+        possible = function_body(text("ai/playerbot/strategy/values/PossibleAttackTargetsValue.cpp"),
+                                 "bool PossibleAttackTargetsValue::IsValid(")
+        guard = "SideRoomPlayerGuardian(viewerAi, player, target)"
+        self.assertIn(guard, possible)
+        self.assertLess(possible.index("if (!IsPossibleTarget("), possible.index(guard))
+        self.assertLess(possible.index(guard), possible.index("GetLastVictim()"))
+        chase = function_body(self.impl, "bool ai::PlayerChaseHeld(")
+        self.assertIn("SideRoomPlayerGuardian(ai, bot, target)", chase)
+        self.assertIn("if (SideRoomPlayerGuardian(ai, bot, target))", chase)
+
+    def test_grouped_healer_can_wand_an_idle_guardian_behind_a_shut_gate(self):
+        triggers = text("ai/playerbot/strategy/triggers/GenericTriggers.cpp")
+        gate = function_body(triggers, "bool ai::HealerWandAllowed(")
+        engaged = "TargetFightsGroup(bot, target) || SideRoomPlayerGuardian(ai, bot, target)"
+        self.assertIn(f"gate.targetEngaged = {engaged};", gate)
+        self.assertIn("return HealerMayWand(gate);", gate)
+        self.assertIn("HasWandEquipped(bot)", function_body(triggers, "bool WandLowManaTrigger::IsActive()"))
+        spells = text("ai/playerbot/strategy/actions/GenericSpellActions.cpp")
+        shoot = function_body(spells, "bool CastShootAction::isUseful()")
+        self.assertIn("return HealerWandAllowed(ai, GetTarget());", shoot)
 
     def test_movement_refusals_sit_beside_the_ledge_ones(self):
         dispatch = function_body(self.moves, "bool MovementAction::DispatchMovement(")

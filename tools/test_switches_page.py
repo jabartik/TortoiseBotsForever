@@ -59,10 +59,13 @@ class SwitchesPageTest(unittest.TestCase):
         result = run_tool(REPO, "--check")
         self.assertEqual(result.returncode, 0, result.stdout)
 
-    def test_hawk_change_guidance_keeps_it_off(self):
+    def test_hawk_is_on_with_older_core_guidance(self):
         page = (REPO / "docs/server/switches.md").read_text(encoding="utf-8")
         hawk = next(line for line in page.splitlines() if line.startswith("| `AiPlayerbot.HunterSummonHawk` |"))
-        self.assertEqual(hawk.split("|")[-2].strip(), "Leave at `0` until the fix is tested.")
+        _, _, default, _, reason, guidance, _ = hawk.split("|")
+        self.assertEqual(default.strip(), "`1`")
+        self.assertIn("ForeverCore 0.1.45 or newer", reason)
+        self.assertEqual(guidance.strip(), "Leave at `0` on older cores because the server can stop.")
         self.assertIn("| How to change it |", page)
 
     def test_unknown_key_is_refused(self):
@@ -118,6 +121,23 @@ class SwitchesPageTest(unittest.TestCase):
         page = (root / "docs/server/switches.md").read_text(encoding="utf-8")
         self.assertIn("| Players can opt in. |", page)
         self.assertNotIn("approved:", page)
+
+    def test_ritual_fill_reason_has_no_internal_note(self):
+        page = (REPO / "docs/server/switches.md").read_text(encoding="utf-8")
+        row = next(line for line in page.splitlines() if line.startswith("| `TortoiseBots.RitualFill.Enable` |"))
+        self.assertNotRegex(row, r"(?i)owner|needed:|approved:")
+
+    def test_matching_player_reason_is_listed_once(self):
+        root = self.make_fixture()
+        key = "TortoiseBots.Party.Chat"
+        players = (root / "forever/data/player-switches.tsv").read_text(encoding="utf-8")
+        _, group, _, _, notice, why = next(line.split("\t") for line in players.splitlines() if line.startswith(key))
+        with (root / "forever/data/switch-reasons.tsv").open("a", encoding="utf-8") as reasons:
+            reasons.write(f"{key}\t{group}\t{notice}\t{why}\n")
+        result = run_tool(root)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        page = (root / "docs/server/switches.md").read_text(encoding="utf-8")
+        self.assertEqual(page.count(f"| `{key}` |"), 1)
 
     def test_missing_reason_is_refused(self):
         root = self.make_fixture()

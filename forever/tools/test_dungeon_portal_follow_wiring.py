@@ -146,7 +146,7 @@ class PortalFollow(unittest.TestCase):
         self.assertIn("else if (e.portalRangeBypassed)", update)
         self.assertIn('GetBoolDefault("TortoiseBots.Player.ReturnThroughPortal", false, true)', MGR)
         conf = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
-        self.assertRegex(conf, r"(?m)^TortoiseBots.Player.ReturnBotsMinutes = 10\n(?:\n|#[^\n]*\n)*"
+        self.assertRegex(conf, r"(?m)^TortoiseBots.Player.ReturnBotsMinutes = 0\n(?:\n|#[^\n]*\n)*"
                                r"TortoiseBots.Player.ReturnThroughPortal = 0$")
 
     def test_the_entry_is_the_core_checked_one(self):
@@ -181,6 +181,10 @@ class PortalFollow(unittest.TestCase):
             self.assertIn(needle, body)
         for never in ("MovePoint", "GetMotionMaster", "SetStandState", "TeleportTo"):
             self.assertNotIn(never, body)
+
+    def test_follower_notice_cooldown_is_erased_on_player_logout(self):
+        logout = MGR[MGR.index("void BotMgr::OnPlayerLogout("):MGR.index("void RollAppearance(")]
+        self.assertIn("_behindTold.erase(leaving);", logout.split("_bots.find(leaving)", 1)[0])
 
     def test_a_new_engine_gets_the_players_word(self):
         think = MGR[MGR.index("void BotMgr::Think(Bot& bot, Player* me)"):MGR.index("void BotMgr::FreeThink(")]

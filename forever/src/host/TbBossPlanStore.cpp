@@ -50,7 +50,7 @@ State& Plans()
     return state;
 }
 
-std::atomic<bool> g_enabled{ true };
+std::atomic<bool> g_enabled{ false };
 std::atomic<bool> g_any{ false };       // the switch is on and a plan is stored
 std::atomic<std::uint32_t> g_version{ 1 };
 
@@ -104,7 +104,7 @@ void Write(std::uint32_t account, std::uint32_t map, std::uint32_t key, Plan con
 
 void LoadConfig()
 {
-    bool const now = sConfigMgr->GetBoolDefault("TortoiseBots.Player.BossPlans", true, true);
+    bool const now = sConfigMgr->GetBoolDefault("TortoiseBots.Player.BossPlans", false, true);
     if (g_enabled.exchange(now, std::memory_order_acq_rel) != now)
     {
         std::lock_guard<std::mutex> guard(Plans().lock);

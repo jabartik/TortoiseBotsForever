@@ -1,11 +1,14 @@
 """Call the production Holy Nova action with controlled units, without a server."""
 
+import os
+import sys
 import pathlib
 import shutil
 import subprocess
 import tempfile
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_priest_combat_wiring import ACTION_HEADER, ACTIONS, TRIGGERS, ROOT
 
 

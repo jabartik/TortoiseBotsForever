@@ -51,7 +51,7 @@ Uldaman is a five-man instance on map 70. The `uldaman` plan is proven end to en
   altar. Let the healer fill up before starting the ritual there. Kill all four Stone Keepers to open the
   **door to the descent**.
 - Clear the Stone Steward in the lane, then the other packs down the ramp. Open the **door to Archaedas's altar** and
-  start the ritual there. The bots won't start either altar ritual on their own.
+  start the ritual there. Your bots join each altar ritual after you start it, with ritual help on by default.
 - Fight **Archaedas**. Kill Earthen Custodians before Earthen Guardians, then switch to the boss when the Vault Warders wake.
   Wait for the **door beyond Archaedas** to open.
 
@@ -59,8 +59,7 @@ See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
 
 ## Before you start
 
-Bring the party into the instance near the first step (-236.500 54.900 -46.000). The commands below are
-for GameMasters. Bind the party to its tank first, then start the plan:
+Bring the party into the instance near the first step (-236.500 54.900 -46.000). A player who leads the party can start the run too: bring the party into the instance and type `.bot run start uldaman`. The party needs a bot that can tank. GameMasters can bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -100,7 +99,7 @@ stealthed packs.
 
 ## Bosses
 
-Uldaman ships per-boss rows (19 tactic rows and 22 stand rows), so the boss steps do more than give the party
+Uldaman ships per-boss rows (18 tactic rows and 22 stand rows), so the boss steps do more than give the party
 a target: they order interrupts, kill-first picks, a step behind and seats, and the party fights with its
 ordinary class AI in between.
 

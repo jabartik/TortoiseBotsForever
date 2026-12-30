@@ -126,7 +126,7 @@ class SwimSettleWiringTest(unittest.TestCase):
         self.assertIn("if (!DeepWaterUnder(bot, level, groundZ))", self.settle)
         # Lava and slime are no water to settle onto.
         self.assertIn("if (!BotLiquidRead(bot, level, groundZ, hazard) || hazard)", self.water)
-        read = body(MOVES, "bool ai::BotLiquidRead(Player* bot, float& level, float& floorZ, bool& hazard)", "\n}\n")
+        read = body(MOVES, "bool ai::BotLiquidRead(", "\n}\n")
         self.assertIn("map_liquidHeaderTypeFlags::Magma", read)
         self.assertIn("map_liquidHeaderTypeFlags::Slime", read)
 
@@ -134,7 +134,7 @@ class SwimSettleWiringTest(unittest.TestCase):
         # Live (BFD, a model-only dungeon): GetWaterOrGroundLevel answers only where the map GRID is loaded, so every bot read "not
         # deep" (38 BreathWatchSeen rows, all deep=0, breath down to 0 ms) and the settle and the watchdog never started. The read is
         # the core's own liquid query at the bot's point (vmap liquid first), which is what its IsUnderWater uses.
-        read = body(MOVES, "bool ai::BotLiquidRead(Player* bot, float& level, float& floorZ, bool& hazard)", "\n}\n")
+        read = body(MOVES, "bool ai::BotLiquidRead(", "\n}\n")
         self.assertNotIn("GetWaterOrGroundLevel", read)
         self.assertNotIn("GetWaterOrGroundLevel", self.water)
         self.assertIn("->GetLiquidStatus(bot->GetPhaseShift(), terrain->GetId(),", read)
@@ -181,7 +181,8 @@ class SwimHandoffWiringTest(unittest.TestCase):
         # shortcut-empty), so the travel budget fills and the drop/rescue
         # machinery runs; a swim handoff still reports Moving.
         self.assertLess(second, self.move2.index("lastMove.moveFailReason = MOVE_FAIL_SHORTCUT_EMPTY;"))
-        self.assertLess(second, self.move2.index("movePath.ClipPath(ai, mover, ignoreEnemyTargets, packHold);"))
+        clip = self.move2.index("movePath.ClipPath(ai, mover, ignoreEnemyTargets, packHold, creatureEscape);")
+        self.assertLess(second, clip)
 
     def test_handoff_guards_and_dispatch(self):
         h = self.hand

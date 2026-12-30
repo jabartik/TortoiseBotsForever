@@ -8,6 +8,7 @@
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/SideRoomGlue.h"
 #include "playerbot/policy/combat/AoeOffPolicy.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "playerbot/policy/combat/CcAreaGuardPolicy.h"
@@ -513,6 +514,8 @@ bool GuideHoldsUnit(PlayerbotAI* ai, Player* bot, Player* player, Unit* unit, bo
         return false;       // an order of the player always goes through
     if (GuideControlled(ai, unit))
         return true;        // a control mark lets only the control through
+    if (ai::SideRoomPlayerGuardian(ai, bot, unit))
+        return false;
     bool const melee = !ai->IsRanged(bot) && !PlayerbotAI::IsHeal(bot);
     return !gd::MayHarm(GuideEnemyOf(bot, player, unit), area, melee, melee && TortoiseBots::run::GuideNearestMelee(bot, unit));
 }

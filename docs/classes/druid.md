@@ -106,7 +106,7 @@ Movement slows like daze or chill do not break form. Physical roots break form o
   Explicit revive orders bypass this check.
 - **Innervate:** Casts *Innervate* on the lowest-mana healer of the group below `AiPlayerbot.InnervateManaThreshold` (25% default, must still be below it even when manually boosted), herself included, a player who heals too, and shifts to caster form first. With no healer that low another mana user gets it. A member under `AiPlayerbot.CriticalHealth`, out of range or out of sight is passed over. Feral cats will shift out to feed an empty healer. The [party threat back-off](overview.md#party-threat-back-off) never holds it.
 - **Barkskin:** Casts *Barkskin* at medium health (50–70%) in Balance, Restoration and Feral (Bear) specs; Feral cats skip it.
-- **Party Buffs:** Maintains *Mark of the Wild* (and *Gift of the Wild*) and *Thorns* on allies, *Mark of the Wild* before *Thorns*, prioritizing tanks for *Thorns*. Multiple druids coordinate buff claims to prevent duplicate casts.
+- **Party Buffs:** During a safe pause, affordable *Mark of the Wild* or *Gift of the Wild* goes out before *Thorns* and a new drink. The druid gives *Thorns* to tanks first. Multiple druids coordinate buff claims to prevent duplicate casts.
 - **Solo Survival:** Solo druids level 10+ with mana at or above the low-mana line stand their ground and self-heal rather than fleeing when outnumbered.
 
 ---

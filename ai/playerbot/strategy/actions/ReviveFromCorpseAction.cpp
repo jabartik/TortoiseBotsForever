@@ -21,10 +21,12 @@
 #include "Globals/ObjectMgr.h"
 #include "Corpse.h"
 #include "CreatureGroups.h"
+#include "GameObject.h"
 #include "Group.h"
 #include "InstanceScript.h"
 #include "ObjectAccessor.h"
 #include "Map.h"
+#include "MapManager.h"
 #include "Phasing/PhasingHandler.h"
 #include "WaypointManager.h"
 #include "TbBotMgr.h"
@@ -707,6 +709,18 @@ static constexpr float kSpiritHealerStallProgressYd = 5.0f;
 // How far a ghost steps off the spirit healer before reviving there.
 static constexpr float kSpiritStepYd = 10.0f;
 
+static bool RepopEntranceOpen(uint32 mapId, uint32 entrance, uint32 instanceId)
+{
+    for (RepopEntranceGate const& gate : kRepopEntranceGates)
+        if (gate.map == mapId && gate.entrance == entrance)
+        {
+            Map* const map = instanceId ? sMapMgr->FindMap(mapId, instanceId) : nullptr;
+            GameObject const* const go = map ? map->GetGameObjectBySpawnId(gate.spawn) : nullptr;
+            return go && go->IsInWorld() && go->isSpawned() && go->GetEntry() == gate.entry &&
+                go->GetGoState() != GO_STATE_READY;
+        }
+    return true;
+}
 
 // The door into the corpse's map whose destination lies nearest the corpse
 // (CorpseEntrancePolicy.h): a map with several doors (Scarlet Monastery's four
@@ -717,7 +731,7 @@ static constexpr float kSpiritStepYd = 10.0f;
 // keeps its fallback.
 static bool FindEntranceTriggerByRules(uint32 corpseMapId, WorldPosition const& botPos,
     WorldPosition const& corpsePos, CorpseEntranceRules const& rules,
-    AreaTriggerEntry const*& outAtEntry, AreaTriggerTeleport const*& outAt)
+    AreaTriggerEntry const*& outAtEntry, AreaTriggerTeleport const*& outAt, uint32 instanceId)
 {
     outAtEntry = nullptr;
     outAt = nullptr;
@@ -731,7 +745,7 @@ static bool FindEntranceTriggerByRules(uint32 corpseMapId, WorldPosition const& 
             continue;
 
         AreaTriggerTeleport const* at = sObjectMgr->GetAreaTrigger(i);
-        if (!at || at->Loc.GetMapId() != corpseMapId)
+        if (!at || at->Loc.GetMapId() != corpseMapId || !RepopEntranceOpen(corpseMapId, at->ID, instanceId))
             continue;
 
         uint32 const atMap = atEntry->ContinentID;
@@ -762,7 +776,7 @@ static bool FindEntranceTriggerByRules(uint32 corpseMapId, WorldPosition const& 
 // entered from (MapEntry::CorpseMapID, the ghost-mode entrance map).
 static bool FindInstanceEntranceTrigger(uint32 corpseMapId, uint32 botMapId, WorldPosition const& botPos,
     WorldPosition const& corpsePos, bool timeout,
-    AreaTriggerEntry const*& outAtEntry, AreaTriggerTeleport const*& outAt)
+    AreaTriggerEntry const*& outAtEntry, AreaTriggerTeleport const*& outAt, uint32 instanceId)
 {
     CorpseEntranceRules rules;
     rules.destMap = corpseMapId;
@@ -770,7 +784,7 @@ static bool FindInstanceEntranceTrigger(uint32 corpseMapId, uint32 botMapId, Wor
     rules.timeout = timeout;
     if (MapEntry const* corpseMap = sMapStore.LookupEntry(corpseMapId))
         rules.entranceMap = corpseMap->CorpseMapID;
-    return FindEntranceTriggerByRules(corpseMapId, botPos, corpsePos, rules, outAtEntry, outAt);
+    return FindEntranceTriggerByRules(corpseMapId, botPos, corpsePos, rules, outAtEntry, outAt, instanceId);
 }
 
 // The door of the nearest-the-body pick for one position (the pick of a bot without a group, and of the first release of a group).
@@ -783,7 +797,7 @@ static uint32 PickRepopEntranceAt(Player* bot, uint32 dungeonMapId, float corpse
     AreaTriggerTeleport const* at = nullptr;
     WorldPosition const corpsePos(dungeonMapId, corpseX, corpseY, corpseZ);
     if (!FindEntranceTriggerByRules(dungeonMapId, WorldPosition(bot), corpsePos,
-            RepopEntranceRules(dungeonMapId, dungeonMap->CorpseMapID), atEntry, at))
+            RepopEntranceRules(dungeonMapId, dungeonMap->CorpseMapID), atEntry, at, bot->GetInstanceId()))
         return 0;
     sLog.outDetail("[BOT REPOP] %s: released in map %u at %.1f %.1f %.1f, revives at entrance trigger %u (world_safe_locs %u)",
         (bot->GetName().c_str()), dungeonMapId, corpseX, corpseY, corpseZ, atEntry->ID, at->ID);
@@ -827,9 +841,17 @@ uint32 ai::PickRepopEntrance(Player* bot, uint32 dungeonMapId, float corpseX, fl
     std::uintptr_t const identity = reinterpret_cast<std::uintptr_t>(map);
     uint64 const groupKey = group->GetGUID().GetCounter();
     int64 const now = static_cast<int64>(time(nullptr));
+    auto const lookupDoor = [&]
+    {
+        uint32 const door = RepopDoorMemoLookup(g_repopDoorMemos, instanceId, mapId, identity, groupKey, now);
+        if (RepopEntranceOpen(dungeonMapId, door, instanceId))
+            return door;
+        RepopDoorMemoDrop(g_repopDoorMemos, instanceId, groupKey);
+        return 0u;
+    };
     {
         std::lock_guard<std::mutex> lock(g_repopDoorMutex);
-        if (uint32 const fixed = RepopDoorMemoLookup(g_repopDoorMemos, instanceId, mapId, identity, groupKey, now))
+        if (uint32 const fixed = lookupDoor())
         {
             sLog.outDetail("[BOT REPOP] %s: group door %u already fixed for this wipe", bot->GetName().c_str(), fixed);
             return fixed;
@@ -863,7 +885,7 @@ uint32 ai::PickRepopEntrance(Player* bot, uint32 dungeonMapId, float corpseX, fl
     {
         std::lock_guard<std::mutex> lock(g_repopDoorMutex);
         // Another bot of the group may have fixed it while this pick ran (the lookup and the store are one critical section): it wins.
-        if (uint32 const raced = RepopDoorMemoLookup(g_repopDoorMemos, instanceId, mapId, identity, groupKey, now))
+        if (uint32 const raced = lookupDoor())
             return raced;
         RepopDoorMemoStore(g_repopDoorMemos, instanceId, mapId, identity, groupKey, door, now);
         sLog.outDetail("[BOT REPOP] %s: group door fixed at %u for this wipe (reference %.1f %.1f %.1f)", bot->GetName().c_str(), door, refX, refY, refZ);
@@ -916,7 +938,7 @@ uint32 ai::MapEntranceFallbackDoor(Player* bot, WorldLocation const** landing)
         AreaTriggerEntry const* atEntry = nullptr;
         AreaTriggerTeleport const* at = nullptr;
         if (FindEntranceTriggerByRules(map->GetId(), WorldPosition(bot), WorldPosition(map->GetId(), ref.x, ref.y, ref.z),
-                RepopEntranceRules(map->GetId(), dungeonMap->CorpseMapID), atEntry, at))
+                RepopEntranceRules(map->GetId(), dungeonMap->CorpseMapID), atEntry, at, bot->GetInstanceId()))
             first = at;
     }
     if (!first || first->Loc.GetMapId() != map->GetId())
@@ -1261,7 +1283,8 @@ bool FindCorpseAction::Execute(Event& event)
     MapEntry const* corpseMapEntry = sMapStore.LookupEntry(corpsePos.getMapId());
     bool corpseInDungeon = corpseMapEntry && corpseMapEntry->IsDungeon();
     uint32 dungeonMapId = corpseInDungeon ? corpsePos.getMapId() : 0;
-    uint32 const returnCopy = returnCorpse ? returnCorpse->GetInstanceId() : 0;
+    uint32 const corpseInstanceId = corpse->GetInstanceId();
+    uint32 const returnCopy = returnCorpse ? corpseInstanceId : 0;
 
     if (TortoiseBots::partyghost::Applies(ai->PlayerPartyRaiseScope()) && bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) &&
         botPos.GetMapId() == corpsePos.GetMapId() && !corpseInDungeon)
@@ -1309,7 +1332,7 @@ bool FindCorpseAction::Execute(Event& event)
     AreaTriggerTeleport const* entranceTeleport = nullptr;
     bool const returnDoor = returnCopy && botPos.GetMapId() != corpsePos.GetMapId() &&
         FindInstanceEntranceTrigger(corpsePos.GetMapId(), botPos.GetMapId(), botPos, corpsePos, false,
-            entranceTrigger, entranceTeleport);
+            entranceTrigger, entranceTeleport, corpseInstanceId);
 
     // Five minutes dead inside an instance without reaching the body: give up the
     // corpse run, revive at the entrance nearest the body, and teleport the living
@@ -1319,7 +1342,7 @@ bool FindCorpseAction::Execute(Event& event)
     if (corpseInDungeon && !returnDoor && deadTime >= 5 * MINUTE)
     {
         if (!FindInstanceEntranceTrigger(dungeonMapId, botPos.GetMapId(), botPos, corpsePos, true,
-            entranceTrigger, entranceTeleport))
+            entranceTrigger, entranceTeleport, corpseInstanceId))
             entranceTeleport = sObjectMgr->GetMapEntranceTrigger(dungeonMapId);
         if (entranceTeleport)
         {
@@ -1346,7 +1369,7 @@ bool FindCorpseAction::Execute(Event& event)
     if (botPos.GetMapId() != corpsePos.GetMapId())
     {
         if (returnCopy ? returnDoor : FindInstanceEntranceTrigger(corpsePos.GetMapId(), botPos.GetMapId(), botPos,
-            corpsePos, false, entranceTrigger, entranceTeleport))
+            corpsePos, false, entranceTrigger, entranceTeleport, corpseInstanceId))
         {
             // A stalled return uses the same door so the bot still revives inside the dungeon.
             float const triggerRadius = std::max(5.0f, entranceTrigger->Radius);

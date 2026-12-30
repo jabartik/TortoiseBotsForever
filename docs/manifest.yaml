@@ -172,7 +172,7 @@ nodes:
   - id: play-dungeons-kroldok-stronghold
     path: play/dungeons/kroldok-stronghold.md
     category: play
-    summary: The proven Krol'dok Stronghold route for the run leader, with its six legs, 63 pulls, six bosses, the upper-floor walks and stand points its rows carry, the level-45 full-run proof, its keys and its limits.
+    summary: The Krol'dok Stronghold route for the run leader, with six legs, 67 pulls, six bosses and a detour around the locked gate.
   - id: play-dungeons-maraudon-orange
     path: play/dungeons/maraudon-orange.md
     category: play
@@ -188,7 +188,7 @@ nodes:
   - id: play-dungeons-blackfathom-deeps
     path: play/dungeons/blackfathom-deeps.md
     category: play
-    summary: The Blackfathom Deeps route for the run leader, with its seven legs, 142 pulls, five bosses, the shrine event, the level-26 full run, its keys, its known gaps and its limits.
+    summary: The Blackfathom Deeps route for the run leader, with its seven legs, 141 pulls, five bosses, the shrine event, the level-26 full run, its keys, its known gaps and its limits.
   - id: play-dungeons-dire-maul-west
     path: play/dungeons/dire-maul-west.md
     category: play
@@ -208,7 +208,7 @@ nodes:
   - id: play-dungeons-the-shapers-terrace
     path: play/dungeons/the-shapers-terrace.md
     category: play
-    summary: The Shaper's Terrace route for the run leader on map 3001, with its level-60 party, six legs, 172 pulls, six boss steps (seven boss rows), the tar-pit dry points, the run's config keys, the full run and its three stops.
+    summary: The Shaper's Terrace route for the run leader on map 3001, with its level-60 party, six legs, 168 pulls, six boss steps (seven boss rows), the tar-pit dry points, the run's config keys, the full run and its three stops.
   - id: play-dungeons-city-of-dalaran-sewers
     path: play/dungeons/city-of-dalaran-sewers.md
     category: play
@@ -232,7 +232,7 @@ nodes:
   - id: play-dungeons-the-deadmines
     path: play/dungeons/the-deadmines.md
     category: play
-    summary: The The Deadmines route for the run leader on map 36, with its level-22 party, 15 legs, 184 steps, 122 pulls, six boss steps, the run keys, the weak spots and the run.
+    summary: The Deadmines route for the run leader on map 36, with its level-22 party, 15 legs, 184 steps, 122 pulls, six boss steps, the run keys, the weak spots and the run.
   - id: play-dungeons-shadowfang-keep
     path: play/dungeons/shadowfang-keep.md
     category: play
@@ -240,7 +240,7 @@ nodes:
   - id: play-dungeons-the-stockade
     path: play/dungeons/the-stockade.md
     category: play
-    summary: The The Stockade route for the run leader on map 34, with its level-28 party, five legs, 96 steps, 34 pulls, five boss steps, the run keys, the weak spots and the run.
+    summary: The Stockade route for the run leader on map 34, with its level-28 party, five legs, 96 steps, 34 pulls, five boss steps, the run keys, the weak spots and the run.
   - id: play-dungeons-scarlet-graveyard
     path: play/dungeons/scarlet-graveyard.md
     category: play

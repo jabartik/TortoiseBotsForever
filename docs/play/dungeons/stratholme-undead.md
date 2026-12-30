@@ -37,11 +37,17 @@ This guide covers the undead side of Stratholme (map 329). The `stratholme_undea
 - Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
 - Bring the Key to the City or Lockpicking 300 and open the *Service Entrance Gate* and the King's Square Gates
   yourself. Clear street packs separately from their patrols. Pass Magistrate Barthilas and leave him for later.
+- King's Square Gate and the gate behind it close 3 seconds after you click them.
+  Click again and wait until all bots are through.
+- A healer who died and released waits outside the locked Service Entrance Gate. Type `.bot summon <bot>` or open the
+  gate for him.
 - Open the *Gauntlet Gate* yourself. Let the healer drink after the road and hall pulls. Fight Nerub'enkan,
   Magistrate Barthilas, Maleki the Pallid and Baroness Anastari in that order. Watch for Encasing Webs, Crowd Pummel,
   Ice Tomb and Banshee Wail.
 - Wait for each boss to open one of the *ziggurat doors*. Go in and kill the acolytes to destroy its crystal. In the
   trap passage, be ready to fight plagued creatures when the gates close. They reopen by themselves.
+- Slaughter Square and the Baron are the hardest fights here with a player in the lead: see
+  [Known limitations](../known-limitations.md#hard-places-when-you-lead-the-party).
 - Rest before entering Slaughter Square. Make sure all three crystals are gone. Kill the abominations to summon
   Ramstein the Gorger. Clear the Mindless Undead, then wait for the Black Guards and the *inner gate* to open.
 - Finish the waves and bring everyone inside before pulling Baron Rivendare. The gate shuts when the fight starts.
@@ -70,7 +76,7 @@ See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
 ## How to start the run
 
-`<LeadBot>` is the tank that leads the party. `<Commander>` is your Game Master character.
+A player who leads the party can start the run too: bring the party into the instance and type `.bot run start stratholme_undead`. The party needs a bot that can tank. GameMasters can also start the plan. `<LeadBot>` is the tank that leads the party. `<Commander>` is your Game Master character.
 
 ```text
 .tb master party <LeadBot> <Commander>

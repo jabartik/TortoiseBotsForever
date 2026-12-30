@@ -9,8 +9,9 @@
 
 namespace ai
 {
-    // The living boss named by its own kill_first row that has this tank as its victim, in a bot-led run; null: none.
-    Unit* HeldKillFirstBoss(PlayerbotAI* ai, Player* bot);
+    Unit* PlayerKillFirstBoss(PlayerbotAI* ai, Player* bot);
+    // Report a player-led boss separately when a refused approach prevents holding it.
+    Unit* HeldKillFirstBoss(PlayerbotAI* ai, Player* bot, Unit** blockedPlayerBoss = nullptr);
     // Whether the tank holding `boss` may still taunt or walk to `foe` (AttackerOfNonTankPolicy.h HeldBossTankMayTake).
     bool HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe);
 
@@ -47,7 +48,7 @@ namespace ai
         bool StandInIs(Unit* unit) const;
 
     private:
-        Unit* PickPlayerRescue(Player* leader, Unit* heldBoss);
+        Unit* PickPlayerRescue(Player* leader, Unit* heldBoss, Unit* blockedBoss);
         // The enemy in melee range taken instead of `picked`, whose walk is refused; null: `picked`.
         Unit* ReachStandIn(Unit* picked);
         bool ReachWalkRefused(Unit* target);

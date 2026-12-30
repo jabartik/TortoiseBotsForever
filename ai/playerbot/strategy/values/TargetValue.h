@@ -175,7 +175,7 @@ namespace ai
         // units in that cone from the point, cast towards (faceX, faceY).
         bool UninvolvedEnemyNear(float x, float y, float z, float reach, SpellInfo const* spell = nullptr,
             bool spareNeutral = false, float coneDegrees = 0.0f, float faceX = 0.0f, float faceY = 0.0f,
-            float chainSourceReach = -1.0f);
+            float chainSourceReach = -1.0f, bool requireSight = false);
         // The same for a swing copy around the caster (Blade Flurry, Sweeping Strikes): the copied swing hits a mob in melee
         // reach, so it is not started beside an idle one, except by the tank.
         bool UninvolvedEnemyInSwingReach();

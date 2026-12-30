@@ -10,6 +10,124 @@ namespace ai
         return waterTrack && dungeon && breathWatch && groupedPlayer;
     }
 
+    struct TrackedShoreExit
+    {
+        // He walks on at once: three seconds after leaving the water he is 25 yd from the way out (Blackfathom Deeps).
+        static constexpr float kGuideDriftYd = 45.0f;
+        // overWater: his last point above the surface with no ground under him, just before a steep edge.
+        std::optional<FollowTrailPoint> lastWet, firstDry, overWater;
+        std::optional<std::uint32_t> lastCheck, spline;
+        std::uint32_t wetMs = 0;
+        bool accepted = false;
+
+        static float Distance(FollowTrailPoint const& a, FollowTrailPoint const& b)
+        {
+            return TrailDist(a.x, a.y, a.z, b.x, b.y, b.z);
+        }
+
+        void Record(FollowTrailPoint const& point, bool wet, std::uint32_t now)
+        {
+            if (wet)
+            {
+                lastWet = point;
+                wetMs = now;
+                firstDry.reset();
+                overWater.reset();
+            }
+            else if (lastWet && !firstDry)
+            {
+                if (AwaitingDry(now) && Distance(*lastWet, point) <= 20.0f)
+                    firstDry = point;
+                else
+                    lastWet.reset();
+            }
+        }
+
+        bool AwaitingDry(std::uint32_t now) const { return lastWet && !firstDry && now - wetMs <= 3000; }
+
+        void RecordAir(FollowTrailPoint const& point, std::uint32_t now)
+        {
+            if (AwaitingDry(now) && Distance(*lastWet, point) <= 20.0f)
+                overWater = point;
+        }
+
+        bool Nearby(FollowTrailPoint const& bot, FollowTrailPoint const& guide) const
+        {
+            return firstDry && Distance(bot, *firstDry) <= 60.0f && Distance(*firstDry, guide) <= kGuideDriftYd;
+        }
+
+        bool Recent(std::uint32_t now) const { return firstDry && now - wetMs < 18000; }
+
+        bool Try(bool wet, std::uint32_t now)
+        {
+            if (!wet || !Recent(now) || (lastCheck && now - *lastCheck < 1000))
+                return false;
+            lastCheck = now;
+            return true;
+        }
+    };
+
+    struct TrackedShoreEntry
+    {
+        std::optional<FollowTrailPoint> lastDry, firstWet;
+        std::optional<std::uint32_t> lastCheck;
+        std::uint32_t dryMs = 0, entryMs = 0;
+        bool checkedPastEdge = false;
+
+        void Record(FollowTrailPoint const& point, bool wet, std::uint32_t now)
+        {
+            if (!wet)
+            {
+                lastDry = point;
+                dryMs = now;
+                firstWet.reset();
+            }
+            else if (lastDry && !firstWet)
+            {
+                if (now - dryMs <= 3000 && TrackedShoreExit::Distance(*lastDry, point) <= 20.0f)
+                {
+                    firstWet = point;
+                    entryMs = now;
+                    lastCheck.reset();
+                    checkedPastEdge = false;
+                }
+                else
+                    lastDry.reset();
+            }
+        }
+
+        bool Nearby(FollowTrailPoint const& bot, FollowTrailPoint const& guide) const
+        {
+            return firstWet && TrackedShoreExit::Distance(bot, *lastDry) <= 60.0f &&
+                TrackedShoreExit::Distance(*lastDry, guide) <= TrackedShoreExit::kGuideDriftYd;
+        }
+
+        bool Recent(std::uint32_t now) const { return firstWet && now - dryMs < 18000; }
+
+        bool Early(std::uint32_t now, FollowTrailPoint const& bot) const
+        {
+            return firstWet && now - entryMs < 5000 && TrackedShoreExit::Distance(*lastDry, bot) <= 20.0f;
+        }
+
+        bool PastEdge(FollowTrailPoint const& guide) const
+        {
+            return lastDry && TrackedShoreExit::Distance(*lastDry, guide) > 4.0f;
+        }
+
+        bool Try(std::uint32_t now, bool pastEdge = false)
+        {
+            if (!Recent(now) || (lastCheck && now - *lastCheck < 1000 && !(pastEdge && !checkedPastEdge)))
+                return false;
+            lastCheck = now;
+            checkedPastEdge = pastEdge;
+            return true;
+        }
+
+        static bool DryFloor(float floor, std::optional<float> liquidLevel) { return !liquidLevel || *liquidLevel <= floor; }
+        static bool WalkLengthAllowed(float yards) { return yards <= 25.0f; }
+        static bool SafeDrop(float edgeZ, float level) { return edgeZ >= level && edgeZ - level <= 14.0f; }
+    };
+
     struct OwnerShoreTrail
     {
         std::vector<FollowTrailPoint> points;

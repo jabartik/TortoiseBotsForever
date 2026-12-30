@@ -314,13 +314,13 @@ def load_plan_dump(path, plan=None):
     return plan, map_id, steps, units
 
 
-def load_plan_migrations(plan):
-    """Replay the shipped plan file and every later migration (as test_plan_rows_forever.final_plan does)."""
+def load_plan_migrations(plan, *, upto=None):
+    """Replay the shipped plan file and later migrations through the given file, or through the latest file."""
     import test_plan_rows_forever as T  # lazy: only for the committed SQL replay
     if plan not in T.shipped():
         raise SystemExit(f'unknown plan in shipped migrations: {plan}')
     _path, map_id = T.shipped()[plan]
-    rows, units = T.final_plan(plan)
+    rows, units = T.final_plan(plan, upto=upto)
     steps = {}
     for key, r in rows.items():
         r = dict(r)

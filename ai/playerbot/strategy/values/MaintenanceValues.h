@@ -316,6 +316,10 @@ namespace ai
     {
     public:
         ShouldDrinkValue(PlayerbotAI* ai) : BoolCalculatedValue(ai, "should drink", 2) {}
+        bool Get() override
+        {
+            return (!ai->IsDungeonFollowMealBlocked(true) || AI_VALUE(bool, "rest to full")) && BoolCalculatedValue::Get();
+        }
         virtual bool Calculate() override
         {
             // An explicit order of the real player who leads starts no drink for 20 s
@@ -375,6 +379,10 @@ namespace ai
     {
     public:
         ShouldEatValue(PlayerbotAI* ai) : BoolCalculatedValue(ai, "should eat", 2) {}
+        bool Get() override
+        {
+            return (!ai->IsDungeonFollowMealBlocked(false) || AI_VALUE(bool, "rest to full")) && BoolCalculatedValue::Get();
+        }
         virtual bool Calculate() override
         {
             // An explicit order of the real player who leads starts no food for 20 s

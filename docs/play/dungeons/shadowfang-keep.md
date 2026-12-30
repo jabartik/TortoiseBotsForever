@@ -52,7 +52,7 @@ See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
 
 ## Before you start
 
-The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
+A player who leads the party can start the run too: bring the party into the instance and type `.bot run start shadowfang_keep`. The party needs a bot that can tank. GameMasters can also start the plan. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
 GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind
 it, then start the plan:
 

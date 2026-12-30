@@ -754,8 +754,40 @@ static void TestFloatingLeaderSlotKeepsTheShore()
     CHECK(SwimFormationSlotZ(-57.0f, poolFloor, level, poolFloor, bodyHeight) == -57.0f);
 }
 
+static void TestPlayerSwimEntryFromPoolEdge()
+{
+    constexpr float edge = -53.67f, surface = -55.8f, floor = -63.2f, height = 2.0f;
+    CHECK(PlayerSwimEntryAllowed(36.0f, edge, surface, floor, height, kLiquidTypeWater, true));
+    CHECK(!PlayerSwimEntryAllowed(36.1f, edge, surface, floor, height, kLiquidTypeWater, true));
+    CHECK(PlayerSwimEntryAllowed(36.0f, surface + 8.0f, surface, floor, height, kLiquidTypeWater, true));
+    CHECK(!PlayerSwimEntryAllowed(36.0f, surface + 8.1f, surface, floor, height, kLiquidTypeWater, true));
+    CHECK(!PlayerSwimEntryAllowed(36.0f, edge, edge + 0.1f, floor, height, kLiquidTypeWater, true));
+    CHECK(!PlayerSwimEntryAllowed(36.0f, edge, surface, floor, height, kLiquidTypeMagma, true));
+    CHECK(!PlayerSwimEntryAllowed(36.0f, edge, surface, floor, height, kLiquidTypeSlime, true));
+    CHECK(!PlayerSwimEntryAllowed(36.0f, edge, surface, surface - height, height, kLiquidTypeWater, true));
+    CHECK(!PlayerSwimEntryAllowed(36.0f, edge, surface, floor, height, kLiquidTypeWater, false));
+}
+
+static void TestPlayerSwimEntryFromShallows()
+{
+    constexpr float botZ = -55.9f, floor = -55.5f, level = -55.2f, height = 2.0f;
+    float const distance = std::hypot(-505.2f - (-468.5f), 243.0f - 258.9f);
+    CHECK(distance > 39.0f && distance < 41.0f);
+    CHECK(!BotSwimPolicy::IsDeep(level, floor, height));
+    CHECK(BotSwimPolicy::IsDeep(level, -63.2f, height));
+    CHECK(PlayerSwimEntryAllowed(1.0f, botZ, level, -63.2f, height, kLiquidTypeWater, true, true));
+    CHECK(PlayerSwimEntryAllowed(36.0f, floor, level, floor, height, kLiquidTypeWater, true, true));
+    CHECK(PlayerSwimEntryAllowed(36.0f, floor, level, floor - 0.1f, height, kLiquidTypeWater, true, true));
+    CHECK(!PlayerSwimEntryAllowed(36.0f, floor, level, floor + 0.1f, height, kLiquidTypeWater, true, true));
+    CHECK(!PlayerSwimEntryAllowed(36.0f, floor, level, floor, height, kLiquidTypeSlime, true, true));
+    CHECK(!PlayerSwimEntryAllowed(36.0f, floor, level, floor, height, kLiquidTypeWater, false, true));
+    CHECK(SwimApproachFraction(distance, 0.0f, 5.99f) * distance <= 6.0f);
+}
+
 int main()
 {
+    TestPlayerSwimEntryFromPoolEdge();
+    TestPlayerSwimEntryFromShallows();
     TestSwimAnswersInWaterAreKept();
     TestStraightLineOnLandIsRefused();
     TestNoPathAndShortcutsAreRefused();

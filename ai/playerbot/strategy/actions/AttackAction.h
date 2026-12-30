@@ -12,6 +12,7 @@ namespace ai
 
 	class AttackAction : public MovementAction
 	{
+        friend class MovementAction;
 	public:
 		AttackAction(PlayerbotAI* ai, std::string name) : MovementAction(ai, name) {}
 

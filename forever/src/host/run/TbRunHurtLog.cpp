@@ -7,8 +7,8 @@
 #include "host/run/TbRunGuidePure.h"
 #include "runtime/DungeonRunPolicy.h"
 
+#include <map>
 #include <mutex>
-#include <set>
 
 namespace TortoiseBots
 {
@@ -38,9 +38,9 @@ guide::HitLog& PlayerHits()
     static guide::HitLog log;
     return log;
 }
-std::set<std::uint64_t>& Players()
+std::map<std::uint64_t, std::uint32_t>& Players()
 {
-    static std::set<std::uint64_t> players;
+    static std::map<std::uint64_t, std::uint32_t> players;
     return players;
 }
 facts::HurtGate& PlayerGate()
@@ -55,9 +55,21 @@ void WatchPlayer(std::uint64_t player, std::uint32_t nowMs)
 {
     PlayerGate().Arm(nowMs);
     std::lock_guard<std::mutex> lock(LogMutex());
-    Players().insert(player);
+    Players()[player] = nowMs;
     if (PlayerHits().first.size() >= kPlayerHitsKeep)
         PlayerHits().first.clear();
+}
+
+void PrunePlayerWatches(std::uint32_t nowMs)
+{
+    std::lock_guard<std::mutex> lock(LogMutex());
+    std::erase_if(Players(), [nowMs](auto const& entry)
+    {
+        if (nowMs - entry.second < facts::kHurtWatchMs)
+            return false;
+        PlayerHits().ForgetAll(entry.first);
+        return true;
+    });
 }
 
 bool PlayersWatched(std::uint32_t nowMs)
@@ -68,7 +80,8 @@ bool PlayersWatched(std::uint32_t nowMs)
 void NotePlayerHit(std::uint64_t player, std::uint64_t enemy, std::uint32_t nowMs)
 {
     std::lock_guard<std::mutex> lock(LogMutex());
-    if (Players().count(player))
+    auto const found = Players().find(player);
+    if (found != Players().end() && nowMs - found->second < facts::kHurtWatchMs)
         PlayerHits().Note(player, enemy, nowMs);
 }
 
@@ -102,16 +115,23 @@ bool Active(std::uint32_t nowMs)
     return Gate().Active(nowMs);
 }
 
-void Note(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs)
+void Note(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs, facts::PartyDamage const& damage)
 {
     std::lock_guard<std::mutex> lock(LogMutex());
-    Log().Note(instance, attacker, nowMs);
+    Log().Note(instance, attacker, nowMs, damage);
 }
 
 bool Within(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs)
 {
     std::lock_guard<std::mutex> lock(LogMutex());
     return Log().Within(instance, attacker, nowMs);
+}
+
+bool SeriousHarm(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs,
+    std::vector<std::uint64_t> const& party)
+{
+    std::lock_guard<std::mutex> lock(LogMutex());
+    return Log().SeriousHarm(instance, attacker, nowMs, party);
 }
 
 } // namespace hurtlog

@@ -2,7 +2,7 @@
 id: play-dungeons-blackfathom-deeps
 title: Blackfathom Deeps Guide
 category: play
-summary: "The Blackfathom Deeps route for the run leader, with its seven legs, 142 pulls, five bosses, the shrine event, the level-26 full run, its keys, its known gaps and its limits."
+summary: "The Blackfathom Deeps route for the run leader, with its seven legs, 141 pulls, five bosses, the shrine event, the level-26 full run, its keys, its known gaps and its limits."
 tags: [guide, dungeon, blackfathom-deeps, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -18,8 +18,8 @@ level: 26
 proof: "full run"
 proof_date: "2026-12-25"
 proof_note: "passed once on core 0.1.44: 394 of 394 steps, 142 of 142 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps; Old Serra'kis left alone"
-players_blurb: "The route, its seven legs, 142 pulls, five bosses, the shrine event and the level-26 run's known gaps and limits."
-guide_blurb: "the seven legs, 142 pulls, five bosses and the shrine event, run to the end at level 26"
+players_blurb: "The route, its seven legs, 141 pulls, five bosses, the shrine event and the level-26 run's known gaps and limits."
+guide_blurb: "the seven legs, 141 pulls, five bosses and the shrine event, with a full run of the earlier route at level 26"
 ---
 
 # Blackfathom Deeps Guide
@@ -35,7 +35,7 @@ with 0 deaths, 0 wipes, 0 pauses and 0 helps. Old Serra'kis is left alone, not k
 - **Recommended level:** 26 (the proof ran a level-26 party).
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a protection warrior tank with
   a holy priest, a frost mage, an assassination rogue and a marksmanship hunter.
-- **Plan:** `blackfathom_deeps` (7 legs, 394 steps, 142 pulls).
+- **Plan:** `blackfathom_deeps` (7 legs, 394 steps, 141 pulls).
 
 ## If you lead yourself
 
@@ -62,8 +62,7 @@ alive inside and the way to you is clear.
 
 ## Before you start
 
-Bring the party into the instance near the first step (-150.234 106.594 -39.779). The commands below are
-for GameMasters. Bind the party to its tank first, then start the plan:
+Bring the party into the instance near the first step (-150.234 106.594 -39.779). A player who leads the party can start the run too: bring the party into the instance and type `.bot run start blackfathom_deeps`. The party needs a bot that can tank. GameMasters can bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -74,7 +73,7 @@ for GameMasters. Bind the party to its tank first, then start the plan:
 rests, opens the four shrine fires, waits for their waves and the portal, and runs every boss step itself. It carries
 only move, pull, rest, open, wait_clear, wait_object and boss rows.
 
-The plan marks 40 rows as deep water (28 in leg 0, 6 in leg 1 and 6 in leg 2) with the swim flag, so the swim mode is
+The plan marks 39 rows as deep water (28 in leg 0, 6 in leg 1 and 5 in leg 2) with the swim flag, so the swim mode is
 on for this map whatever `AiPlayerbot.DungeonRunSwim` says; the breath watch runs.
 
 ## The route
@@ -85,7 +84,7 @@ The plan is seven legs, and the run plays them in order. Steps and pulls are the
 | :---: | :--- | ---: | ---: | :--- |
 | 0 | `ghamoo-ra` | 91 | 51 | The instance entrance, the entry walk and the packs it pulls on the way in, the entrance pool and Ghamoo-ra basin, and Ghamoo-ra. |
 | 1 | `lady_sarevess` | 18 | 8 | The west-pool pack, the dry south-ledge stand, the seven ledge packs and Lady Sarevess, then the way back across the water. |
-| 2 | `gelihast` | 163 | 47 | The long cave and pool route, the two patrols pulled on the way in, two authored stand pulls, the water crossings and Gelihast. |
+| 2 | `gelihast` | 163 | 46 | The long cave and pool route, the two patrols pulled on the way in, two authored stand pulls, the water crossings and Gelihast. |
 | 3 | `velthelaxx_the_defiler` | 11 | 3 | The path past Velthelaxx's area with its three packs; no boss step. |
 | 4 | `old_serra'kis` | 49 | 11 | The north ledge and corridor packs from dry stands; the spur and pool packs are left alone; no boss step. |
 | 5 | `twilight_lord_kelris` | 51 | 19 | The dry corridor packs with authored stand pulls and full rests, Twilight Lord Kelris, the four shrine fires and their waves, the Portal of Aku'mai, and the four packs behind the portal. |
@@ -96,7 +95,9 @@ the entrance pool and the Ghamoo-ra basin; the boss step is step 90. Leg 1 pulls
 the dry south ledge, clears seven packs and Lady Sarevess, then takes the way-back rows across the entrance pool. Leg
 2 is the longest: the long cave and pool route, the two patrolling 4798s pulled at their spawns on the way in, two
 authored stand pulls (groups 20 and 14) and the water crossings to Gelihast. Before the pull at -342,10, ten move rows
-(leg 2 seq 83-92) walk the party north round the pools on the navmesh. Leg 3 walks past the Velthelaxx area,
+(leg 2 seq 83-92) walk the party north round the pools on the navmesh.
+At step 212, the party walks along the shore and leaves the enemy on the lake floor alone.
+Leg 3 walks past the Velthelaxx area,
 pulling three packs. Leg 4 stays on the dry north ledge and corridor: it pulls groups 0 and 4 from the probed corridor
 stand (the patrolling Twilight Reaver 4810 is pulled from there), pulls groups 14 and 15 on the way in, and takes its
 remaining ledge packs; the spur packs, the Deep Pool Threshfin packs and Old Serra'kis's pool are left alone, so the
@@ -116,7 +117,7 @@ Two boss-tactic rows for map 48 interrupt and dispel Twilight Lord Kelris's Slee
 | :--- | :---: | :--- | :--- |
 | Ghamoo-ra (4887) | 0 | Pulled as a boss step at the end of leg 0, after 51 pulls. The tank holds him and the party fights with class AI. | Trample (5568) is an instant stomp on everyone within 10 yd, first at 5-8 s then every 9-13 s. |
 | Lady Sarevess (4831) | 1 | After 8 pulls, before the way back. First add is 4807. | See her spells below. |
-| Gelihast (6243) | 2 | Pulled as a boss step at the end of leg 2 after 47 pulls; his boss row carries 4819 and 4820 as its first adds. | Net (12024) roots a victim 0-20 yd away and cuts its threat by 30%, every 15.5-25.3 s. |
+| Gelihast (6243) | 2 | Pulled as a boss step at the end of leg 2 after 46 pulls; his boss row carries 4819 and 4820 as its first adds. | Net (12024) roots a victim 0-20 yd away and cuts its threat by 30%, every 15.5-25.3 s. |
 | Old Serra'kis (4830) | 4 | Not fought. He stands on the pool floor, out of reach from the surface; no gate or key needs him, so leg 4 stays on the dry ledge and has no boss step. | Nothing: the boss is left alone, not killed. |
 | Twilight Lord Kelris (4832) | 5 | Pulled as a boss step after 19 pulls. The boss-tactics row interrupts Sleep and cleanses it from a party member. | Mind Blast (15587, kickable) and Sleep (8399, a 5 yd area centred on him, every 15-20 s, magic). On death he unlocks the four shrine fires. |
 | Aku'mai (4829) | 6 | Pulled as a boss step at the end of leg 6 after 3 pulls. | Poison Cloud (3815) on everyone within 8 yd (not kickable) and Frenzied Rage (3490), a self-buff first at 15 s then every 20 s. On death he summons the quest NPC Morridune (6729), who is not fought. |
@@ -161,8 +162,9 @@ end note as a kill. This proof killed all five boss steps.
   plain pull that relies on it: its waiting point has no line of sight to the Shadowmage (4813), so the tank opens
   from where it has sight.
 - **Time.** The run took 106 minutes, inside the shipped cap (`AiPlayerbot.DungeonRunMaxMinutes = 720`).
-- **The swim mode is on for this map whatever the key says.** The plan's 40 deep-water rows (flag `524288`) switch
+- **The swim mode is on for this map whatever the key says.** The plan's 39 deep-water rows (flag `524288`) switch
   the swim mode on for map 48 even with `AiPlayerbot.DungeonRunSwim` at its shipped default `0`.
+- After the underwater fight at step 205, a stalled swimmer can follow the lead bot's recent ascent to the bank.
 - The lead bot swims straight to a move point less than 15 yards away in the same pool if it can see the point and the way
   is clear of shut doors.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the

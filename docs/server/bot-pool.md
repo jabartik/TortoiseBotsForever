@@ -165,7 +165,7 @@ A creation the reconciliation cannot finish is marked `failed` and kept. It is n
 .tb pool prune confirm    # remove it (needs the account-delete permission)
 ```
 
-`confirm` re-verifies the database first. `.tb pool prune` alone changes nothing.
+`confirm` reconciles unfinished creations before pruning. A preview leaves the registry rows and tables as they are.
 
 ## Resetting the pool
 
@@ -183,7 +183,7 @@ TortoiseBots.Pool.Reset = "once:fresh-01"   # once, while the token differs from
 TortoiseBots.Pool.Reset = "always"           # every startup: development only
 ```
 
-- A token is 1-128 printable, non-space characters. After a successful reset, leaving the same token in place prevents another reset. `always` never overwrites a stored one-shot token.
+- A token is 1-128 printable, non-space ASCII characters (0x21 through 0x7E). Spaces and tabs around the token are trimmed. Spaces inside it are refused. After a successful reset, leaving the same token in place prevents another reset. `always` never overwrites a stored one-shot token.
 - Needs `TortoiseBots.Pool.Enable = 1` and `TortoiseBots.Pool.CreatePerMinute > 0`, otherwise the reset refuses.
 - The reset moves through planning, deleting, verifying and rebuilding. It records the generation in `tb_pool_state` only after the characters table proves every target gone; a crash mid-reset leaves it unrecorded, so the next start plans again from the remaining rows.
 - A reset can shrink a pool that is larger than `MaxCharacters`.
@@ -201,6 +201,8 @@ Before deleting a target, the reset checks its character ID and account. A renam
 including when another character takes the old name. A move to another account stops the reset. An unanswered ownership
 check is retried for up to 120 seconds. If the character is already gone or kept as deleted by the core, the reset clears
 its registry entry.
+
+A bot claimed into a guild during the reset is left out. If released after that, it stays out until the next reset.
 
 Unlike the Turtle build, there is no auction settlement phase: the reset refuses a target with a live listing instead of refunding bidders.
 

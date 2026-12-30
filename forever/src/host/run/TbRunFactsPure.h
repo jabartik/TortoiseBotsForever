@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <list>
 #if __cplusplus >= 202002L
@@ -448,6 +449,11 @@ public:
             return false;
         out = it->second;
         return true;
+    }
+    std::uint64_t Find(Key const& key) const
+    {
+        auto const it = _byKey.find(key);
+        return it == _byKey.end() ? 0 : it->second.handle;
     }
     std::size_t Size() const { return _byKey.size(); }
     std::uint64_t Issued() const { return _next - 1; }
@@ -2733,6 +2739,9 @@ inline void FillStandPullOwn(Facts& f, DungeonRun::Run const& run, std::vector<S
         {
             bool const pullable = o.attackable && !o.evading && !o.bodyStealthed;
             bool const eligible = DungeonRun::StandPullAwayBodyEligible(run, f, StandPullOwnBodyOf(o));
+            if (eligible && run.standPullStill.failed && run.standPullStill.ms >= DungeonRun::kStandPullStillMs &&
+                o.bodyGuid == run.standPullStill.guid)
+                return 5;
             float const yd = ai::PlanDistance(rowX, rowY, rowZ, o.x, o.y, o.z);
             bool const inWindow = yd >= DungeonRun::kAwayLocateMinYd && yd <= DungeonRun::kAwayLocateMaxYd;
             if (eligible && inWindow)
@@ -2846,6 +2855,7 @@ inline void FillStandPullOwn(Facts& f, DungeonRun::Run const& run, std::vector<S
 // instance: the run's facts read arms the instance (Watch) on every tick and the arm lapses after kHurtWatchMs. The log is keyed on
 // (instance id, creature guid): creature guids are per map, so two copies of a dungeon share them.
 constexpr std::uint32_t kHurtPartyWindowMs = 5000;
+constexpr std::uint32_t kSeriousHarmWindowMs = 60000;
 constexpr std::uint32_t kHurtWatchMs = 10000;
 constexpr std::uint32_t kHurtPruneEveryMs = 1000;
 
@@ -2879,13 +2889,59 @@ struct HurtGate
     }
 };
 
+struct PartyDamage
+{
+    std::uint64_t victim = 0;
+    std::uint32_t amount = 0;
+    std::uint64_t health = 0, maxHealth = 0;
+    bool player = false;
+};
+
 struct HurtLog
 {
+    struct DamageWindow
+    {
+        std::deque<std::pair<std::uint32_t, std::uint64_t>> damage;
+        std::uint64_t total = 0;
+        std::uint32_t seriousAt = 0;
+        bool serious = false;
+
+        void Note(std::uint32_t nowMs, PartyDamage const& hit)
+        {
+            while (!damage.empty() && nowMs - damage.front().first > kSeriousHarmWindowMs)
+            {
+                total -= damage.front().second;
+                damage.pop_front();
+            }
+            if (!damage.empty() && damage.back().first == nowMs)
+                damage.back().second += hit.amount;
+            else
+                damage.emplace_back(nowMs, hit.amount);
+            total += hit.amount;
+            if (hit.player || (hit.maxHealth && (hit.health < hit.maxHealth - hit.maxHealth / 2 ||
+                total >= hit.maxHealth / 10 + (hit.maxHealth % 10 != 0))))
+            {
+                serious = true;
+                seriousAt = nowMs;
+            }
+        }
+    };
     struct Hit
     {
         std::uint32_t instance;
         std::uint64_t attacker;
         std::uint32_t ms;
+        std::unordered_map<std::uint64_t, DamageWindow> harm;
+
+        void NoteDamage(std::uint32_t nowMs, PartyDamage const& hit)
+        {
+            if (!hit.amount)
+                return;
+            if (harm.count(hit.victim) == 0)
+                for (auto it = harm.begin(); it != harm.end();)
+                    it = nowMs - it->second.damage.back().first > kSeriousHarmWindowMs ? harm.erase(it) : std::next(it);
+            harm[hit.victim].Note(nowMs, hit);
+        }
     };
     struct KeyHash
     {
@@ -2910,7 +2966,7 @@ struct HurtLog
     void Prune(std::uint32_t nowMs)
     {
         lastPruneMs = nowMs;
-        while (!order.empty() && static_cast<std::uint32_t>(nowMs - order.front().ms) > kHurtPartyWindowMs)
+        while (!order.empty() && nowMs - order.front().ms > kSeriousHarmWindowMs)
         {
             index.erase({order.front().instance, order.front().attacker});
             order.pop_front();
@@ -2920,7 +2976,7 @@ struct HurtLog
     }
     // Notes a hit in a watched instance; false when it did not (an unwatched instance). At the cap the OLDEST hit goes, so a new
     // attacker is never dropped; the prune of what the window passed runs on a timer (kHurtPruneEveryMs), never per note.
-    bool Note(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs)
+    bool Note(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs, PartyDamage const& damage = {})
     {
         if (!Watching(instance, nowMs))
             return false;
@@ -2930,6 +2986,7 @@ struct HurtLog
         if (known != index.end())
         {
             known->second->ms = nowMs;
+            known->second->NoteDamage(nowMs, damage);
             order.splice(order.end(), order, known->second);
             return true;
         }
@@ -2938,7 +2995,8 @@ struct HurtLog
             index.erase({order.front().instance, order.front().attacker});
             order.pop_front();
         }
-        order.push_back({instance, attacker, nowMs});
+        order.push_back({instance, attacker, nowMs, {}});
+        order.back().NoteDamage(nowMs, damage);
         index[{instance, attacker}] = std::prev(order.end());
         return true;
     }
@@ -2946,6 +3004,20 @@ struct HurtLog
     {
         auto const it = index.find({instance, attacker});
         return it != index.end() && static_cast<std::uint32_t>(nowMs - it->second->ms) <= kHurtPartyWindowMs;
+    }
+    bool SeriousHarm(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs,
+        std::vector<std::uint64_t> const& party) const
+    {
+        auto const it = index.find({instance, attacker});
+        if (it == index.end())
+            return false;
+        auto const& harm = it->second->harm;
+        return std::any_of(party.begin(), party.end(), [&](std::uint64_t member)
+        {
+            auto const victim = harm.find(member);
+            return victim != harm.end() && victim->second.serious &&
+                nowMs - victim->second.seriousAt <= kSeriousHarmWindowMs;
+        });
     }
 };
 
@@ -2976,6 +3048,7 @@ struct EngagedObs
     bool fleeing = false;           // UNIT_STATE_FLEEING or a flee / seek-assistance motion (UnitFact::fleeing)
     bool summon = false;            // a summoned creature (UnitFact::summon)
     std::uint32_t spawnId = 0;      // its DB spawn id (UnitFact::spawnId; 0: player or no static spawn)
+    bool resetWaterPlanSpawn = false;
     std::uint32_t health = 0, maxHealth = 0;
     bool partyHits = false;         // a party bot or pet has it as its victim
     std::vector<std::uint64_t> partyHitters; // ... which ones (handles; UnitFact::partyHitters)
@@ -2984,6 +3057,8 @@ struct EngagedObs
     std::string victimBot;          // ... and that victim is a bot: its name (UnitFact::victimBot)
     bool immobile = false;          // rooted or stunned (UnitFact::immobile)
     bool reachesTarget = false;     // it is within melee reach of that victim, or casts a spell at a party bot or pet (UnitFact::reachesTarget)
+    bool hurtPartyRecently = false;
+    bool seriousWaterHarm = false;
     bool hitting = false;           // it hits its victim now: in melee reach of it, or casting at it from where it stands (UnitFact::hitting)
     bool castingAtRange = false;    // it hurts the party only from range (casting or a recent ranged hit), not in melee reach of its victim
     bool caster = false;
@@ -3023,6 +3098,7 @@ inline UnitFact EngagedFact(EngagedObs const& e)
     u.fleeing = e.fleeing;
     u.summon = e.summon;
     u.spawnId = e.spawnId;
+    u.resetWaterPlanSpawn = e.resetWaterPlanSpawn;
     u.health = e.health;
     u.maxHealth = e.maxHealth;
     u.partyHits = e.partyHits;
@@ -3032,6 +3108,8 @@ inline UnitFact EngagedFact(EngagedObs const& e)
     u.victimBot = e.victimBot;
     u.immobile = e.immobile;
     u.reachesTarget = e.reachesTarget;
+    u.hurtPartyRecently = e.hurtPartyRecently;
+    u.seriousWaterHarm = e.seriousWaterHarm;
     u.hitting = e.hitting;
     u.castingAtRange = e.castingAtRange;
     u.caster = e.caster;
@@ -4658,7 +4736,10 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
             f.restWalkBlockReachYd = route.blockReachYd;
         }
     }
-    if (run.standPullAwayLocateWanted && DungeonRun::Tuning().standPullAwayLocate && !f.anyInCombat)
+    bool const stillPull = run.standPullStill.failed &&
+        (!run.standPullStill.tried || run.standPullAwayPullGuid == run.standPullStill.guid);
+    if (run.standPullAwayLocateWanted && (DungeonRun::Tuning().standPullAwayLocate || stillPull) &&
+        (!f.anyInCombat || (stillPull && DungeonRun::StandPullStillCombatQuiet(run, f))))
     {
         f.standPullAwayLocateRead = true;
         f.standPullAwayLocateFor = run.standPullAwayLocateWanted;

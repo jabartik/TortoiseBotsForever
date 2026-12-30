@@ -52,14 +52,22 @@ struct ClickGate
     bool wasOpen = false;
 };
 
+struct RouteKeyGate
+{
+    DoorWatch::NearDoor spot;
+    std::size_t row;
+    int exitSide;
+    uint32 startedMs;
+};
+
 void NoteRunGateOpened(RunRec& rec, Player* opener, GameObject* door);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 bool PlainClickGate(GameObject* door);
-void NoteClickGateVeto(Player* bot, DoorWatch::NearDoor const& spot);
+void NoteClickGateVeto(Player* bot, DoorWatch::NearDoor const& spot, bool routeWalk = false);
 void NotePlayerGateShut(ObjectGuid player, DoorWatch::NearDoor const& spot);
 #else
 inline bool PlainClickGate(GameObject*) { return false; }
-inline void NoteClickGateVeto(Player*, DoorWatch::NearDoor const&) { }
+inline void NoteClickGateVeto(Player*, DoorWatch::NearDoor const&, bool = false) { }
 inline void NotePlayerGateShut(ObjectGuid, DoorWatch::NearDoor const&) { }
 #endif
 void OnPlayerGateClick(WorldSession* session, WorldPacket& packet);

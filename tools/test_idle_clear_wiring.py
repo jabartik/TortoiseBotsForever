@@ -142,8 +142,8 @@ class IdleClearWiring(unittest.TestCase):
                                   r"if \(!ai::FormationWalkRefused\(ai, bot, point\.x, point\.y, point\.z\)\)\s*return false;")
         # Both walks of the rescue ask before they start: the swim leg and the walk to the follow place.
         self.assertRegex(rescues, r"if \(refused\(end\)\)\s*return true;\s*"
-                                  r"if \(auto const swim = TrySwimLeg\(end, \"move_follow\"\)\)")
-        self.assertLess(rescues.index("if (refused(destination))"), rescues.index("moved = MoveTo2(destination,"))
+                                  r"if \(auto const swim = TrySwimLeg\(end, \"move_follow\", false, playerFollow\)\)")
+        self.assertLess(rescues.index("if (doorHeld || refused(destination))"), rescues.index("moved = MoveTo2(destination,"))
         self.assertEqual(rescues.count("TrySwimLeg("), 1)
         self.assertEqual(rescues.count("MoveTo2("), 1)
         holds = body("ai/playerbot/strategy/actions/FollowActions.cpp", "bool FollowAction::FollowHoldingBeforePacks(")
@@ -163,8 +163,8 @@ class IdleClearWiring(unittest.TestCase):
         self.assertIn('ai->TakeFollowWalkRefused() ? "fail:follow-wakes" : "fail:follow"', follow)
         # In a fight the station reads no replacement place: a waking place or way leaves the bot where it stands.
         trigger = text("ai/playerbot/strategy/triggers/RangeTriggers.h")
-        self.assertIn("if (ai::FormationWalkGuardOn(ai, bot))", trigger)
-        self.assertIn("return FormationSlotRead::Clear;", trigger)
+        self.assertRegex(trigger, r"if \(allowed && ai::FormationWalkGuardOn\(ai, bot\)\)\s*"
+                                  r"return FormationSlotRead::Clear;")
 
 
 if __name__ == "__main__":

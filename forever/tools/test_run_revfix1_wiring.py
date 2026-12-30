@@ -44,8 +44,9 @@ class RevFix1(unittest.TestCase):
         self.assertNotIn("liquid::PathRefused", body)
 
     def test_2_cancel_run_work_forgets_the_pending_orders(self):
-        body = function_body(text("run/TbRun.cpp"), r"void CancelRunWork\(RunRec const& rec, bool endPulls\)\s*\{")
-        self.assertIn("ForgetRunOrders(rec.leader)", body)
+        body = function_body(text("run/TbRun.cpp"), r"void CancelRunWork\(RunRec& rec, bool endPulls\)\s*\{")
+        self.assertIn("\n    ForgetRunOrders(rec.leader);", body)
+        self.assertLess(body.index("ForgetRunOrders(rec.leader)"), body.index("h3::CancelRunOrders(guid)"))
 
     def test_2_pause_paths_reach_cancel_run_work(self):
         run = text("run/TbRun.cpp")

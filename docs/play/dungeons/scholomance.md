@@ -41,12 +41,17 @@ not walk back through a cleared room.
 - Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
 - Open the *entrance hall gates* and the *Iron Gate* yourself. Use the alcove for mana breaks. Pull the lane walkers
   and crossing room separately, then pull the east and west ghoul packs one at a time before Jandice Barov.
+- From the south doorway of the alchemy room, shoot the Dark Summoner and step back around the corner.
+  Walking into the room draws the next group and a patrol.
 - Take the party past the hatchery to the stair landing. Clear what stands close to your way. Only a run led by a bot
   drinks Invisibility Potions there; the bots you lead don't. Let the healer drink before Rattlegore. Watch for Knock Away and make sure you get his Viewing Room Key.
 - Open the *Viewing Room Door* with the key and click the *gates on the way to Vectus, Ras and Malicia* as you reach
   them. Clear the students' room, then fight Vectus. Kill Marduk Blackpool first to remove his Defiling Aura.
 - Fight Ras Frostwhisper, Instructor Malicia, The Ravenian and Lorekeeper Polkelt in that order. Interrupt
   Frostbolt Volley, Healing Touch and Corrosive Acid if you can. Stay out of The Ravenian's front if you aren't tanking.
+- In the corpse hall before Polkelt, expect seven or more enemies at once. Let everybody drink to full, shoot one enemy
+  from the edge and run straight back about 25 yards the way you came, so the fight happens outside the hall. Bring mana
+  and healing potions.
 - Fight Lady Illucia Barov, Doctor Theolen Krastinov and Lord Alexei Barov. Watch for Fear from Illucia and Veil of
   Shadow from Alexei.
 - Rest before Darkmaster Gandling. The side rooms open during the fight. Kill the Risen Guardians his portals raise,
@@ -56,7 +61,7 @@ See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
 ## Before you start
 
-The commands below are for GameMasters. `<LeadBot>` is your tank bot, which leads the party. `<Commander>` is your Game
+A player who leads the party can start the run too: bring the party into the instance and type `.bot run start scholomance`. The party needs a bot that can tank. GameMasters can also start the plan. `<LeadBot>` is your tank bot, which leads the party. `<Commander>` is your Game
 Master character, which gives the orders.
 
 1. Make a party of five bots and get them ready: repaired, fed, with ammunition for the hunter.
@@ -128,6 +133,11 @@ boss fight, not by a plan row. The plan's tactic rows keep the tank on Gandling,
 Guardian, and put a guardian on the healer first; if nobody is on the healer, the nearest guardian is killed first.
 
 A party member cut off by a side-room gate fights only what it can see and walks back when the gate opens.
+When you lead the fight, a trapped bot of any role uses its usual attacks on idle guardians it can see, even if you are trapped with it. It uses available self-heals first below half health.
+With the player-tank guide on, trapped bots can attack visible guardians before your first hit, wherever you are.
+If you release outside, the bot keeps fighting while the dungeon waits for your return.
+Bot-led runs use the bot-led side-room rules even if you are the party leader.
+A healer who runs out of mana can use a wand on an idle guardian it can see while the gate is shut. The usual wand rules apply once it opens.
 
 ## Hard spots
 

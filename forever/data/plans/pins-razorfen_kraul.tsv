@@ -38,3 +38,10 @@ leg	seq	kind	id	floor_yd	class	reason
 0	22	lane	800873430	6.0	patroller	the descent from the terrace to the lower floor passes lane 800873430 in the straight line the check walks (the ramp walk itself stays west of it)
 0	38	lane	800873630	0.0	patroller	the mound approach from the east crosses lane 800873630 (the same 4516 patroller rows 34-37 pin; no other way up the mound)
 0	38	lane	800873790	0.0	patroller	the mound approach from the east crosses lane 800873790 (the 4515 patroller of rows 28-29, if it is still out); no other way up the mound
+# Leg 3 keeps the tested stand for the first pull and uses a separate stand with sight for the Sages.
+3	25	pack	20087332	8.24	pack	The projected fallback walk passes this Sage, which stays behind the obstruction.
+3	25	pack	20087337	7.12	pack	The projected fallback walk passes this Sage, which stays behind the obstruction.
+3	25	join	20087332	15.34	pack	The first fight uses the old stand, out of sight of this Sage.
+3	25	join	20087337	13.32	pack	The first fight uses the old stand, out of sight of this Sage.
+3	26	pack	20087332	8.24	pack	The projected return from the fallback point passes this Sage behind the obstruction.
+3	26	pack	20087337	7.12	pack	The projected return from the fallback point passes this Sage behind the obstruction.

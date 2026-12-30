@@ -2386,11 +2386,22 @@ TortoiseBots.Player.RunnerGuard = 0
 #        Description: In five-player dungeons led by a player outside an active run, ranged bots and healers avoid
 #                     sleeping groups when fleeing, blinking or stepping out to shoot. A bot that has to hold its place
 #                     after a refused walk tells its player once at that spot. Apply with .reload config.
-#        Default:     0
+#                     In any five-player dungeon you lead, tanks and melee bots stop a non-boss chase or charge
+#                     that goes farther from you, past 20 yards, if the route or landing would wake an idle enemy.
+#                     They stop chasing runners past 20 yards even when the way is clear.
+#                     Bots can slow, stun or shoot a runner in reach from where they stand.
+#                     Tanks and melee bots fight another enemy on the party or return to the player.
+#                     They can take the runner again once it comes within 15 yards of the player.
+#                     Bosses, attack orders and target marks bypass the chase limit. Bots can help a member
+#                     attacked by an enemy within 8 yards. Against an enemy attacking from farther away, tanks and
+#                     melee bots start or continue only if the path and landing leave sleeping groups alone and
+#                     the landing is within 20 yards of the player. Recent attacks count for 5 seconds, even
+#                     when they deal no damage. Bots can keep a held target and attack it from where they stand.
+#        Default:     1
 #        Re-read on .reload config.
 #
 
-TortoiseBots.Player.KeepClearOfIdle = 0
+TortoiseBots.Player.KeepClearOfIdle = 1
 
 #
 #    TortoiseBots.Player.HunterDeadZone
@@ -2806,10 +2817,10 @@ TortoiseBots.Bg.MaxMinutes = 45
 #                     then the most recent joiner; flag carriers, bots in combat and bots bound to or grouped with a
 #                     player are never removed. A group frees all of its seats or none. 0 = never evict a bot for a
 #                     waiting player. Apply with .reload config.
-#        Default:     1
+#        Default:     0
 #
 
-TortoiseBots.Bg.MakeRoomForPlayers = 1
+TortoiseBots.Bg.MakeRoomForPlayers = 0
 
 #    --- Player commands: `.bot` ---
 #
@@ -2878,10 +2889,10 @@ TortoiseBots.Player.ReviveTestMode = 0
 #                     character within this many minutes to bring those bots back automatically. A deliberate logout or
 #                     server restart clears the record. Set 0 to 1440 minutes. 0 disables restoration. Apply with
 #                     .reload config.
-#        Default:     10
+#        Default:     0
 #
 
-TortoiseBots.Player.ReturnBotsMinutes = 10
+TortoiseBots.Player.ReturnBotsMinutes = 0
 
 #
 #    TortoiseBots.Player.ReturnThroughPortal
@@ -2901,10 +2912,10 @@ TortoiseBots.Player.ReturnThroughPortal = 0
 #                     It needs at least DungeonTeleportMinGroup online group members and, when
 #                     DungeonTeleportRequireRoles = 1, at least 1 tank, 1 healer and 3 damage dealers. Only the engine
 #                     build has it. Apply with .reload config.
-#        Default:     1
+#        Default:     0
 #
 
-TortoiseBots.Player.DungeonTeleport = 1
+TortoiseBots.Player.DungeonTeleport = 0
 
 #
 #    TortoiseBots.Player.DungeonTeleportCooldown
@@ -2940,27 +2951,27 @@ TortoiseBots.Player.DungeonTeleportRequireRoles = 1
 #                     tank's position), in the addon's Boss plans view or with `.bot tactics`. The leader's plan counts
 #                     for the whole group. 1 = plans are applied; 0 = no plan is applied and the Boss plans entry is
 #                     hidden, the stored plans are kept. Apply with .reload config, including during combat.
-#        Default:     1
+#        Default:     0
 #
 
-TortoiseBots.Player.BossPlans = 1
+TortoiseBots.Player.BossPlans = 0
 
 #    --- Objects that need several players ---
 #
 #    TortoiseBots.RitualFill.Enable
 #        Description: A player's own group bots join a multi-user object the player uses (a summoning ritual, the
-#                     Uldaman altars, the scripted Blackrock Altar in UBRS): they walk to it, use it and stand still
-#                     until it is done or HoldSeconds runs out. Only the initiator's own group bots act; tanks and
-#                     healers are picked last. 0 = off: the fill records no use and picks no bot for its own holds
+#                     Uldaman altars, the scripted Blackrock Altar in UBRS). Bots can walk to altars. Portal helpers
+#                     must already be within reach. Bots stand still until released. Tanks and healers are picked
+#                     last. 0 = off: the fill records no use and picks no bot for its own holds
 #                     (Range is not read). It covers the automatic fill only: the chat words under
 #                     TortoiseBots.ObjectUse.Commands work on their own, and a hold one of them starts is not released
 #                     when this is off (HoldSeconds still bounds it). The bot's owner saying follow, stay or attack
-#                     always frees a held bot. Off by default: a server turns this on by setting it to 1. Apply with
-#                     .reload config.
-#        Default:     0
+#                     always frees a held bot. On by default. An existing config keeps its set value. If the key
+#                     is missing, the fill is on. Apply with .reload config.
+#        Default:     1
 #
 
-TortoiseBots.RitualFill.Enable = 0
+TortoiseBots.RitualFill.Enable = 1
 
 #    TortoiseBots.RitualFill.Range
 #        Description: How far from the object (yards) a bot may be picked to fill it. 1 to 100. Apply with

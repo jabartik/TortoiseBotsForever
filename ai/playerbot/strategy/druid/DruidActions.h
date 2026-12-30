@@ -641,7 +641,8 @@ namespace ai
             }
 
             Unit* target = AI_VALUE(Unit*, "current target");
-            if (!target || !sServerFacade.IsAlive(target) || sServerFacade.IsFriendlyTo(bot, target))
+            if (!target || !sServerFacade.IsAlive(target) || sServerFacade.IsFriendlyTo(bot, target) ||
+                OpeningHoldFor(ai, bot, target, playerOrder))
             {
                 ResetApproach();
                 return false;

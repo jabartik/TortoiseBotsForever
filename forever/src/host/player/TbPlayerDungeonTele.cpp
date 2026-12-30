@@ -48,7 +48,7 @@ using dtele::kDungeons;
 namespace
 {
 
-bool s_enabled = true;
+bool s_enabled = false;
 std::uint32_t s_cooldownS = 60;
 std::uint32_t s_minGroup = 5;
 bool s_requireRoles = true;
@@ -100,6 +100,23 @@ std::uint64_t NowMs()
 {
     return static_cast<std::uint64_t>(
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+void PruneCooldowns(std::uint64_t nowMs)
+{
+    static std::uint64_t nextPruneMs = 0;
+    if (nowMs < nextPruneMs)
+        return;
+    nextPruneMs = nowMs + 60'000;
+
+    // Keep stamps while a config reload can still extend their cooldown.
+    for (auto it = s_lastUseMs.begin(); it != s_lastUseMs.end();)
+    {
+        if (!CooldownLeft(nowMs, it->second, dtele::kCooldownCapS))
+            it = s_lastUseMs.erase(it);
+        else
+            ++it;
+    }
 }
 
 std::string_view FirstWordOf(std::string_view text)
@@ -361,7 +378,7 @@ void SummonBots(Player* player, Trip& trip, dtele::CallerPlace place, bool waitO
 
 void LoadConfig()
 {
-    s_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Player.DungeonTeleport", true, true);
+    s_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Player.DungeonTeleport", false, true);
     s_cooldownS = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.DungeonTeleportCooldown", 60, true), 0,
         int32(dtele::kCooldownCapS)));
     s_minGroup = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.DungeonTeleportMinGroup", 5, true), 0, 40));
@@ -450,10 +467,13 @@ bool Handle(Player* player, bool gm, std::string_view tail)
 
 void Tick()
 {
+    if (s_trips.empty() && s_lastUseMs.empty())
+        return;
+    std::uint64_t const nowMs = NowMs();
+    PruneCooldowns(nowMs);
     if (s_trips.empty())
         return;
     auto const tripsBefore = s_trips.size();
-    std::uint64_t const nowMs = NowMs();
     for (auto it = s_trips.begin(); it != s_trips.end();)
     {
         // A far teleport takes the caller out of the world until the client answers: still connected, so the trip waits.

@@ -33,7 +33,6 @@
 #include "playerbot/strategy/actions/FankrissFocusActions.h"
 #include "playerbot/strategy/actions/FankrissRaidActions.h"
 #include "playerbot/strategy/actions/FankrissTankActions.h"
-#include "playerbot/strategy/actions/FishAction.h"
 #include "playerbot/strategy/actions/PatchwerkSafety.h"
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
 #include "playerbot/strategy/actions/PositionAction.h"
@@ -175,9 +174,6 @@ bool ViscidusBlocksSpell(PlayerbotAI*, uint32, Unit*) { NoteBoss(); return false
 // =====================================================================================================================
 // Misc legacy services. Owner files named per line.
 // =====================================================================================================================
-// FishAction.cpp
-void EndFishingSession(PlayerbotAI*, char const*) { NoteMisc(); }
-
 // UseMeetingStoneAction.cpp: no spot found beside the summoner.
 bool SummonAction::FindSpotBeside(Player*, Player*, float, float, float&, float&, float&) { NoteMisc(); return false; }
 // ItemUsageValue.cpp: the reagent and vendor tables are not built.

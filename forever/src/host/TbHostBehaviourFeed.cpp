@@ -11,17 +11,21 @@
 #include "WorldSession.h"
 
 #include "playerbot/GroupMembers.h"
+#include "playerbot/LedgeHoldGlue.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/policy/combat/StaleCombatHitLog.h"
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "PlayerbotAIStorage.h"
 
 #include "host/TbGuidKey.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbUnitHelpers.h"
 #include "host/run/TbRunDeathCause.h"
 #include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunHurtLog.h"
 #include "runtime/DungeonRunPolicy.h"
+
+#include <algorithm>
 
 namespace tbhost
 {
@@ -61,8 +65,37 @@ void NoteDungeonPullHit(Unit* attacker, Unit* victim, bool ability)
                 tankAI->NotePlayerPull(player, victim);
 }
 
-void NoteDamager(Unit* victim, Unit* attacker)
+void NotePlayerChaseContact(Unit* attacker, Unit* victim, bool damage, bool melee)
 {
+    if (!livekeys::Get().playerKeepClearOfIdle || !victim || !attacker)
+        return;
+
+    bool const incoming = ::ai::PlayerChaseCandidate(attacker);
+    auto* member = incoming ? victim->ToPlayer() : damage ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+    Unit* const enemy = incoming ? attacker : victim;
+    Group* const group = member && ::ai::PlayerChaseCandidate(enemy) ? member->GetGroup() : nullptr;
+    Map* const map = member ? member->FindMap() : nullptr;
+    if (!group || !map || !map->IsNonRaidDungeon())
+        return;
+    for (Player* bot : LiveGroupMembers(group))
+        if (bot && bot->FindMap() == map)
+            if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot))
+            {
+                if (incoming && ::ai::PlayerChaseLeader(botAI, bot))
+                    botAI->NotePlayerChaseHit(attacker->GetGUID(), member->GetGUID());
+                auto& [startedMs, ended] = botAI->openingFight;
+                if (ended || (!melee && (!damage || startedMs)) || !::ai::PlayerChaseLeader(botAI, bot, true))
+                    continue;
+                if (damage && !startedMs)
+                    startedMs = WorldTimer::getMSTime();
+                ended = melee && member->IsAlive();
+            }
+}
+
+void NoteDamager(Unit* victim, Unit* attacker, std::uint32_t damage)
+{
+    if (damage)
+        NotePlayerChaseContact(attacker, victim, true);
     // #1265: the stale-combat rule's "something happened to it": a hit counts for both ends, whatever its amount (a training
     // dummy's script takes it to zero). No lock unless the rule is looking at some creature.
     if (std::uint32_t const hitMs = getMSTime(); ::ai::StaleHits().Watching(hitMs))
@@ -82,7 +115,19 @@ void NoteDamager(Unit* victim, Unit* attacker)
         if (TortoiseBots::run::hurtlog::Active(nowMs) &&
             TortoiseBots::run::facts::HurtNoteWanted(true, victim && (victim->IsPlayer() || victim->IsPet()), attacker && attacker != victim,
                 victim && victim->GetMap() && (victim->GetMap()->IsDungeon() || victim->GetMap()->IsRaid())))
-            TortoiseBots::run::hurtlog::Note(victim->GetInstanceId(), GuidKeyCompat(attacker->GetGUID()), nowMs);
+        {
+            TortoiseBots::run::facts::PartyDamage hit;
+            if (Player* const member = victim->ToPlayer(); member && damage)
+            {
+                std::uint64_t const health = victim->GetHealth();
+                hit.victim = GuidKeyCompat(member->GetGUID());
+                hit.amount = static_cast<std::uint32_t>(std::min<std::uint64_t>(damage, health));
+                hit.health = health - hit.amount;
+                hit.maxHealth = member->GetMaxHealth();
+                hit.player = member->GetSession() && !member->GetSession()->IsBot();
+            }
+            TortoiseBots::run::hurtlog::Note(victim->GetInstanceId(), GuidKeyCompat(attacker->GetGUID()), nowMs, hit);
+        }
     }
     if (!victim || !victim->IsPlayer())
         return;

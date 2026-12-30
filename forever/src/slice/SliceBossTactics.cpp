@@ -2,6 +2,7 @@
 #include "playerbot/TankPostLifetime.h"
 #include "playerbot/playerbot.h"
 #include "playerbot/BossTacticsMgr.h"
+#include "playerbot/BossPlanTarget.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/BossStandMgr.h"
 #include "playerbot/BossStandReaderPolicy.h"
@@ -28,6 +29,7 @@
 #include "playerbot/strategy/values/HealerCoverage.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "playerbot/strategy/values/ThreatValues.h"
+#include "playerbot/strategy/values/TankTargetValue.h"
 #include "playerbot/policy/raid/UseObjectPolicy.h"
 #include "playerbot/policy/raid/RangedOnlyPolicy.h"
 #include "playerbot/policy/raid/BurnManaPolicy.h"
@@ -187,7 +189,7 @@ public:
                     IsHazardNearPosition(WorldPosition(bot->GetMapId(),p.x,p.y,p.z))) return false;
             }
         }
-        if (ai::RunWalkDoorVetoed(ai, bot, points, getName().c_str()))
+        if (ai::PlayerGroundRouteBlocked(ai, bot, points) || ai::RunWalkDoorVetoed(ai, bot, points, getName().c_str()))
             return false;
         Movement::MoveSplineInit move(bot);
         move.MovebyPath(points);move.SetWalk(false);
@@ -468,6 +470,9 @@ Unit* FindBossKillFirst(PlayerbotAI* ai,Player* bot,BossTacticsFight const& figh
     TortoiseBots::bossplan::KillPick const plan=TortoiseBots::bossplan::PickKill(ai,bot);
     if (plan.unit) return plan.unit;
     if (plan.playerOrder || Ordered(ai)) return nullptr;
+    bool yieldsToTank;
+    if (Unit* const boss = PlayerKillFirstBoss(ai,bot))
+        return TargetMarkedByPlayer(ai,bot,yieldsToTank) ? nullptr : boss;
     FiveManKillFirstPick pick;
     for (size_t i=0;i<fight.units.size();++i)
     {

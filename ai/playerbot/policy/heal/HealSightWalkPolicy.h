@@ -8,7 +8,7 @@
 #include <vector>
 
 // On a dungeon run a healer whose hurt friend is in spell range but out of sight walks the navmesh path towards him
-// until he sees him, then stops and heals (AiPlayerbot.HealerSightWalk; outside a run nothing changes). The walk to a fraction of the distance never got around a corner
+// until he sees him, then stops and heals (AiPlayerbot.HealerSightWalk). The fractional walk never got around a corner
 // for a near friend, and the stand pull's leash walked the healer back behind it (Stratholme living step 32, 12-24:
 // 43 s without a heal, the tank died).
 
@@ -18,6 +18,13 @@ namespace ai
     constexpr float kHealSightPastYd = 1.5f;     // past the first spot with sight, so the corner's edge does not hide him again
     constexpr float kHealSightDropYd = 2.0f;     // a path leg falling more than this, and more than it runs, is a ledge
     constexpr float kHealSightMaxWalkYd = 40.0f; // of walking: a friend a floor below is near in yards and far by path
+
+    inline bool HealSightUrgentPatient(bool playerDungeonHealer, std::uint32_t mana, float healthPct, bool fighting,
+        float ordinaryHealth = 100.0f, float bestHealth = 100.0f)
+    {
+        return playerDungeonHealer && mana && fighting &&
+            ordinaryHealth >= 80.0f && healthPct < 80.0f && healthPct < bestHealth;
+    }
 
     struct HealSightFacts
     {

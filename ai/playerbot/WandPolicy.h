@@ -143,9 +143,9 @@ namespace ai
     // 81 % to 46 %). The shoot action and the "healer wand not allowed" stop
     // both ask this rule, so the wand neither starts nor keeps running then.
     //
-    // The wand's mob must also be fighting the party already (a member or
-    // the healer itself): a healer that opens on a fresh mob pulls it onto
-    // itself (same run: the priest wanded a mob the tank had not touched
+    // Except for a guardian in a sealed side room, the wand's mob must be
+    // fighting the party already: a healer that opens on a fresh mob pulls
+    // it onto itself (same run: the priest wanded a mob the tank had not touched
     // yet, took it, and spent the next seconds on Fade instead of heals).
     //
     // Below the healer wand-mana reserve the wand is all the healer has
@@ -161,7 +161,7 @@ namespace ai
         bool groupedHealer = false;   // heal spec, in a group
         bool memberNeedsHeal = false; // a party member in heal reach is under the almost-full line, or the healer under the low line
         bool noMana = false;          // under the healer wand-mana reserve
-        bool targetEngaged = false;   // the wand's mob is attacking the healer or another party member
+        bool targetEngaged = false;   // the wand's mob is attacking the party or is a guardian in a sealed room
         bool aloneNear = false;       // no other live group member within SightDistance
         bool explicitOrder = false;   // the wand's mob is this bot's explicit attack target
         bool healOnly = false;        // the run leader keeps this healer to heals (PlayerbotAI::RunHealOnly)

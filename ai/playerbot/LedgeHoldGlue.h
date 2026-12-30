@@ -14,6 +14,7 @@ class Pet;
 namespace ai
 {
     struct LedgeHold;
+    class WorldPosition;
 
     // Whether `target` is a hostile unit in world on the member's map and beyond the active ledge line. No motion is
     // touched. With a `source` (a caller that REFUSES something on this verdict: "reach-spell", "intercept", "gapclose",
@@ -42,6 +43,17 @@ namespace ai
     bool IdleClearClimbReachHeld(PlayerbotAI* ai, Player* bot, Unit* target);
     // A tank whose chase is held and who has nothing in reach: true (once a second) when he is to take an enemy in reach.
     bool IdleClearEngageDue(PlayerbotAI* ai, Player* bot);
+
+    Player* PlayerChaseLeader(PlayerbotAI* ai, Player* bot, bool leaderOnly = true);
+    bool PlayerChaseCandidate(Unit* target);
+    bool OpeningHoldFor(PlayerbotAI* ai, Player* bot, Unit* target, bool playerOrder = false);
+    bool PlayerChaseMarked(Player* bot, Unit* target);
+    Unit* BossBeforeRangedAdd(PlayerbotAI* ai, Player* bot, Unit* target);
+    bool PlayerChaseHeld(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd = -1.0f,
+        std::vector<WorldPosition> const* route = nullptr, bool checkPath = false);
+    Unit* PlayerChaseStandIn(PlayerbotAI* ai, Player* bot, Unit* target, bool checkPath = false);
+    Unit* PlayerChaseReturnedRunner(PlayerbotAI* ai, Player* bot);
+    void PlayerChaseSupervise(PlayerbotAI* ai, Player* bot);
 
     // The `ledge-hold` event (#1265): the member, what was refused (`source`), the target's entry and the point the refused
     // move would have ended at (the target's own spot). At most one per member per ai::kLedgeHoldEventThrottleMs. Queued

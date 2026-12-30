@@ -21,6 +21,7 @@
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/policy/combat/LoseAggroPolicy.h"
 #include "playerbot/SideRoomGlue.h"
+#include "playerbot/LedgeHoldGlue.h"
 #include "playerbot/policy/combat/MeleeFacingPolicy.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/policy/travel/MountFollowPolicy.h"
@@ -298,7 +299,7 @@ bool ai::HealerWandAllowed(PlayerbotAI* ai, Unit* target)
         return true;
 
     AiObjectContext* const context = ai->GetAiObjectContext();
-    gate.targetEngaged = TargetFightsGroup(bot, target);
+    gate.targetEngaged = TargetFightsGroup(bot, target) || SideRoomPlayerGuardian(ai, bot, target);
     gate.aloneNear = NoGroupMemberNear(bot);
     ObjectGuid const ordered = context->GetValue<ObjectGuid>("explicit attack target")->Get();
     gate.explicitOrder = target && !ordered.IsEmpty() && ordered == target->GetGUID();
@@ -793,6 +794,49 @@ bool ai::BuffTriggerMountGated(Player* bot, PlayerbotAI* ai)
         (sServerFacade.isMoving(leader) || sServerFacade.isMoving(bot));
     return ai::DeferBuffWhileMounted(bot->IsInCombat(), botMounted, traveling,
         hasOtherLeader && followsLeader, leaderMounted, leaderOrBotMoving);
+}
+
+BuffTrigger::BuffTrigger(PlayerbotAI* ai, std::string spell, int checkInterval, bool checkIsOwner)
+    : SpellTrigger(ai, spell, checkInterval), checkIsOwner(checkIsOwner), primaryPartyBuff(IsPrimaryPartyBuff(spell))
+{
+}
+
+bool BuffTrigger::needCheck()
+{
+    if (!primaryPartyBuff)
+        return Trigger::needCheck();
+
+    if (Trigger::needCheck())
+    {
+        lastPrimaryBuffPollMs = WorldTimer::getMSTime();
+        return true;
+    }
+
+    Group* const group = bot->GetGroup();
+    if (!group || bot->IsInCombat())
+        return false;
+
+    uint32 const nowMs = WorldTimer::getMSTime();
+    if (nowMs - lastPrimaryBuffPollMs < 1000)
+        return false;
+    lastPrimaryBuffPollMs = nowMs;
+
+    bool hasPlayer = false;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (ai->IsRealPlayer(member))
+        {
+            hasPlayer = true;
+            break;
+        }
+    }
+
+    if (!hasPlayer && TortoiseBots::run::RunRoleOf(bot) != OwnerRunRole::BotLed)
+        return false;
+
+    // An early poll also starts the ordinary interval.
+    lastCheckTime = time(nullptr);
+    return true;
 }
 
 bool BuffTrigger::IsActive()
@@ -1657,6 +1701,14 @@ bool TankAssistTrigger::IsActive()
             return true;
     if (!tankTarget || currentTarget == tankTarget)
         return false;
+    Unit* blockedBoss = nullptr;
+    if (TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty() &&
+        (HeldKillFirstBoss(ai, bot, &blockedBoss) || currentTarget == blockedBoss))
+        return true;
+    if (PlayerChaseHeld(ai, bot, currentTarget) ||
+        (PlayerChaseLeader(ai, bot) &&
+            (PlayerChaseMarked(bot, tankTarget) || ai->WasPlayerRunnerHeld(tankTarget->GetGUID()))))
+        return true;
 
     // mod-playerbots TankAssistTrigger semantics: switch only while the tank
     // still holds its current target. A loose add is picked up while the
@@ -2104,7 +2156,7 @@ bool AoeThreatNearbyTrigger::IsActive()
             // A tank in combat is exempt from the rows that give tanks a pass.
             if (CreatureAuraCombatExempt(*row, PlayerbotAI::IsTank(bot), bot->IsInCombat()))
                 continue;
-            Hazard hazard(guid, kCreatureAuraHazardSeconds, CreatureAuraHazardRadius(*row));
+            Hazard hazard(guid, kCreatureAuraHazardSeconds, CreatureAuraHazardRadius(*row), true);
             hazard.SetRefreshOnReAdd();
             SET_AI_VALUE(Hazard, "add hazard", std::move(hazard));
         }
@@ -2119,7 +2171,7 @@ bool AoeThreatNearbyTrigger::IsActive()
     CollectDamagingDynObjHazards(ai, bot, clouds, true);
     for (AoeHazardCircle const& cloud : clouds)
     {
-        if (InsideAoeHazard(cloud, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
+        if (cloud.affectsBot || InsideAoeHazard(cloud, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
             return true;
     }
     if (AI_VALUE2(bool, "has area debuff", "self target"))

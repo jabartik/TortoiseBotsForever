@@ -66,6 +66,9 @@ The core knows a session can have no socket and that a player can be driven by a
 
 The `isBot` flag is read by generic mechanics that must treat a socketless actor correctly, not by bot AI: session teardown and `online` bookkeeping, the group rolecheck/repop participants, battleground queue accounting, achievements, pet handling, death recap, and auto-equipping of new bags. Anything the engine needs from the world arrives through script hooks, public `Player`/`Unit` APIs, or the module's own compat layer.
 
+The arena keeps spell-check casts and damage samples in a module-owned test session. It uses the core's normal spell
+casts and combat hooks while the bot's AI is paused.
+
 ## 3. Module-owned bot sessions
 
 `TortoiseBots::BotSession` subclasses `WorldSession`, uses its public members and sets the core's `isBot` flag. It:
@@ -91,6 +94,7 @@ Startup cleanup pauses contract kill credit and persistence. The first credit ch
 
 The resistance-gear host checks recovery records before moving gear and replaces stale slot rows in one transaction.
 The world tick retries unanswered guild order store reads. See [the host tick](host-api.md#5-world-tick).
+The auction buyer keeps at most 2,000 failed account lookups in its retry cache.
 
 The engine checks for a deferred walk round a shut door after the bot's ordinary actions on the world thread.
 The shared shut-door check reads the final launch vertices and the remaining vertices of running movement before the maps update.
@@ -99,8 +103,42 @@ A formation wait rechecks the latest formation spot supplied by follow, or the r
 A refused return keeps checking the leader's trail during the same wait, including after the door opens.
 Turning both door settings off clears active waits and refusal clocks.
 The hazard rest checks each candidate walk against the same door collision models within the existing walk budget.
+An escape from a listed creature aura keeps its movement until arrival, an unsafe destination or the end of the movement time.
 Its shut-door fallback adds near-edge candidates to the current scan and shares that scan's expiry and read budget.
 Each dungeon run tick uses the existing combat facts and queued guard actions to record what happened to fleeing enemies.
+The player-led chase guard builds one idle-enemy list per bot update and shares it across chase and fallback movement checks.
+An idle tank in a player-led dungeon party of up to five can launch a checked ground route toward a party attacker while the engine retains control of targeting.
+The opening hold shares a spatial read across action checks for 250 ms per bot. Teleports discard that read and preserve the bot's fight clock. The chase supervisor matches the active chase generator's target to the target recorded when the bot installed the chase. This works before or after the core starts its movement.
+Player-led dungeon and raid walks check the final route for unsupported drops of more than two yards before launch.
+If the height check misses, ground walks and landings can use a walkable mesh polygon within half a yard
+horizontally and two yards vertically.
+Native follow and chase check for mesh near the floor before starting and during the existing movement checks.
+Outside combat in a player-led five-player dungeon, a refused follow leg can add points from connected floor or use a short directed mesh connection.
+On a complete normal route, a follower starting over missing height data can use mesh directly above similarly blind samples.
+On a complete walking route, a follower can step down up to three yards where the height check and connected mesh agree on the floor.
+If repair fails on a complete route, a follower can walk the supported part once,
+stopping one yard before the failed sample from the check that verified the most ground along the route.
+The next fallback joins the nearest reachable part of the recorded route at or after the last step the bot reached.
+Ten seconds at the same spot can hand control to the existing stall rescue.
+A trail join samples every yard or less and is limited to ten yards. Without floor or mesh, a sample can use a walked segment within one yard horizontally and 1.5 yards vertically, or the first yard from the follower's feet on a join within five yards horizontally and vertically. At most one sample in a row can miss all of those checks.
+Before a follower walks a checked part of the refused route, a failed retry can send it back once to its last level position within eight yards, with a harmless drop and checks for shut doors, hazards and idle enemies.
+Formation and spacing points more than one yard above the player need a recorded walking step within five yards horizontally and one yard vertically, including the actual endpoint.
+Recorded walk segments use the player's heights and check for solid walls at three heights, ignoring thorns.
+The walk to the live player uses ordinary clearance when it is longer than one recording step.
+The jump projection only measures progress along the trail. Floor clearance applies to the walking join.
+A walk following the player can use the player's latest recorded drop after the player walks on from the landing.
+In a player-led group, follow, fight, heal and raise walks can take a short drop to a checked landing.
+Blocked sight still requires a connected mesh corridor at the height of the sampled line.
+A ground stop first checks for a floor up to one yard above the bot at its current position.
+A lift under 0.05 yards sends no correction. A stop can use a nearby mesh polygon only when the height check finds
+no floor at the same horizontal position within two yards above or below the bot.
+A mesh-only stop keeps a known floor within three yards as the fallback for a later unsupported stop.
+A refused native follow or chase waits at least two seconds before retrying the same unit.
+A refused raise walk and its cast share a two-second retry. A two-yard move by the healer or body wakes it earlier.
+Combat approach checks for a supported path when an enemy is over six yards higher or lower. Ranged bots can still attack in sight, and melee recovery looks for a reachable target or a safe crossing.
+In player-led five-player dungeons, new and running melee chases across gaps need a complete path or same-height support from the player's recorded trail.
+In those dungeons, a bot that sinks more than 1.5 yards from supported ground or a completed walk returns there if no floor is within three yards below and the trail does not support its feet.
+Off-mesh follow checks floor, sight, doors and hazards again for each leg of up to 15 yards.
 
 Sliced destination searches hold the destination read lock for each visit. They check the destination generation before
 reusing saved positions. A reload retires earlier searches and picks, and the picker skips missing points and unknown maps.
@@ -116,6 +154,7 @@ The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` an
 
 The pool checks both registry lists against their counts before loading the roster. Reconciliation, pruning and reset
 verification use the same complete read. The account limit uses a fresh, complete read of the account list.
+Prune previews use read-only schema checks. Startup reset rechecks guild claims before draining or deleting a bot.
 Reset verification counts active characters by ID and checks that their registry entries are gone.
 
 When a trigger check throws, the engine clears every pending trigger order before the next tick.
@@ -146,6 +185,8 @@ Lasting refusals are remembered for the hire's level and thrown skill. The cache
 Long rest walks request route reads on the world thread before moving and after each 40 yd gained toward the point.
 
 A healer's party raise check clears her claim, refused mark and stall timer when the map or instance changes.
+
+The host keeps dungeon follower notice cooldowns only for the current login.
 
 Player-facing entry points:
 
@@ -178,6 +219,7 @@ The seller skips the shutdown refusal in its log, and hiring returns it directly
 In builds with the bot engine, the world script loads the module's log level at startup and on config reload.
 Log call sites read the cached level, so logging during a bot tick needs no config lookup.
 The world script also refreshes the live settings before the other loaders. Map and world updates read those values from memory.
+The character deletion hook releases the add-on chat fallback record for that character.
 
 The dungeon teleport order stores the resolved landing, the portal when known on the same map, and the dungeon map. It
 uses the same arrival area for the caller's position and pending teleport destination. The area extends around each point
@@ -264,19 +306,52 @@ Forever raid groups are module-only: the host converts and seats through the cor
 
 ## Dungeon run movement
 
+Failed melee, spell and healing walks share a per-target retry clock across actions in player-led dungeons and raids.
+Buff upkeep reads the run's active pull so it keeps the usual mana reserve while a shot or body pull is under way.
+Fight-back pulls with an authored kill order and `cc_always` entries use the existing pre-pull Sap wait and opening
+mark dispatch in bot-led five-player runs.
 Short swims to a plan point use the existing move order, arrival check and follower orders.
+The lead's breath hold keeps the floor rescue inactive while the bot refills just above the liquid.
 The walk made to open a door ends before the leaf, on the side the opener stands on, within the object's reach.
 The bot with the order to open a gate is not held by the shut-door check of that gate.
 The run policy recalls a fetching tank when the waiting party is attacked or a member dies.
 An off-spawn wanderer can get a delayed retry after a dead-zone cancellation. Each retry checks the approach again.
+A failed stand pull can retry its missing target with the existing body pull and route checks after a minute of waiting in a bots-only dungeon.
+After the usual pull attempts fail against an enemy that stayed in place, the run pauses with the reason.
 The shut-door watch remembers which side a member approached from while the member touches the door's middle.
+Bot-led followers keep the core's usual follow and use the lead's feet for a goal that falls over three yards below the lead on foot.
+A bot-only dungeon follower over 15 yards behind can clear its route and try a checked 3–6 yard floor walk after five
+reported follow successes and eight seconds with less than one yard of motion. Each bot gets three attempts per run.
+Rest and wait phases keep the watch. A follower can recover during those phases once the lead stops and any seated meal ends.
+If the checked launch fails, the next attempt uses the point generator on a checked straight segment to the same goal.
+After the two-second stall watch, a follower in a five-player run with only bots can join a fresh on-foot segment
+within six yards in 3D. Bot-led parties with a player use four yards.
+Gaps between follow actions preserve the track's stall time while the follower stays in place.
+A stalled or unsupported standing follower near that trail stays on foot in a party of bots alone.
+A stalled follower without floor support can take one checked downhill step onto the trail if no same-level join exists.
+A stalled or unsupported standing follower also stays on foot or dismounts when this drop route is available.
+A follower on confirmed floor with a complete path to the lead still uses ordinary follow.
+The checked route keeps recorded heights in one walk to a sample within 1.5 yards of the lead
+or the first supported sample at least eight yards along the trail.
+With only bots, a seated or standing stop of at least one second also counts as an end.
+A dry resting place after a recorded step down of more than one yard needs a floor reading at that point.
+For a party of bots alone, checked shallow water also counts as an end once the lead has moved on or rested there.
+Once the walk finishes, ordinary follow or stalled swimmer recovery takes over.
+The short join allows up to 2.5 yards of height change and skips static sight through the slope model.
+The crossing checks damaging liquid at the recorded walking height and still respects doors, exits, clouds and run holds.
+Automatic meals can wait up to eight seconds while a follower is stopped without floor support within join range
+of a fresh trail segment above the lead.
+A stalled swimmer in a bot-led party can join a visible lead sample within 12 yards and replay up to 40 yards, with a clear vertical rise as a fallback.
+A queued swimmer bring gives the follow attempt at least eight seconds to run before it can move that member.
 In runs with a player in the party, the watch keeps sampling during pauses and the run moves any blocked stay or return point to that bot's current position.
 During a pause, the live run door check uses the current walk's action, and the player's dungeon door checks cover walks to enemies.
 The run keeps successful plain gate clicks by object and leg, gathers held members on their side, and holds the lead until they cross or the wait expires.
 A shut gate can send an interrupted crossing back to a stand point. An open gate releases only the members in range when it opens.
 An unattacked bot can reopen a timed gate that shut between the whole bot-led party and its enemies.
 A refused leader stay walk can use a checked prefix inside its current key door's opening range (10 yd for a door that shut again).
+For a key door outside the current leg's rules, a bot-led run clears its door hold on a death, regroup, or return walk, or when its leader moves more than 40 yards away.
 The run checks for pets to hold before sending the boss-door gather walk, since a bot can still be between AI turns.
+Exact hop chains use the shared follow and formation-station hold while scripted crossing orders keep their normal route.
 The stand leash and idle-pack hold use the pull hold's saved stance only when they park the same pet number.
 A pet save considers the pull hold only when it belongs to the pet being saved.
 When the stand leash, idle-pack hold or charm hold ends, a pull hold for another pet lets the current pet regain its stance.
@@ -284,8 +359,26 @@ A cancelled Dismiss Pet parks a pet again only for a hold of that pet.
 A stance order ends the holds, and a stance saved for another pet stays owed to that pet.
 When only held bystanders remain, the party can follow the route while the core still reports combat.
 The fallback gives scripted bystanders time to evade.
+The reset-water rule keeps a twice-reset outsider out of target selection for the fight, even while the row's pack is engaged.
+The active pull target takes priority over earlier water releases unless the target is deep underwater.
+The same walk starts once only calm water enemies remain. The policy remembers serious harm even from an incomplete enemy list.
+The lead bot keeps its combat engine for the active pull when the run would otherwise switch it to the non-combat engine.
+For a forced combat drop, it checks a 60-second delay from the read that classified each enemy as calm and requires the party to be more than 40 yards from each of them.
+Pausing clears the water-enemy history and disables the host's water target and drop gates. The first tick after a resume checks the live fight again.
+The gate blocks the per-member drops for held, far, return, wedged and leftover combat, the whole-party sweep, and the walk order's unattackable drop. It also covers stop and finish cleanup, stale combat cleanup, and the AI reset timeout.
+Rest rows wait for the real combat flags to clear for up to 60 seconds before carrying the rest to a later stop.
+An ordinary bot-led pull's second attempt can reuse the body-pull approach and pullback return after a single route check.
 
 ## Run rituals
+
+For player-started rituals, the module checks the starter's group and bot ownership before assigning any bot.
+The fill yields to active runs and player orders. Automatic altar walks check the route for shut doors and idle enemies.
+Only spawned multi-user ritual objects in dungeons, supported scripted altars and spell-created rituals qualify.
+Summoning portals exclude the recipient recorded for the channel and require the core's interaction check before assigning a helper.
+Automatic portal help requires the bot owner to be in the portal's map instance and outside a teleport.
+Portal completion uses the core's participant count. Refused clicks consume a helper slot, and the portal keeps its attempts and whisper state until it disappears.
+Group combat, an unusable object, the final ritual spell or enough counted users ends the target and releases its holds.
+A new real-player click can start an altar again. The channel scan keeps a completed portal closed until the object is gone.
 
 A run's `ritual` step (summoning-ritual altars such as Uldaman's, #872) is a module host task in the slice build (`forever/src/host/run/TbRunTasks.cpp`, rules in `TbRunRitualPure.h`, covered by `forever/tools/test_run_tasks.cpp`). Between world ticks it keeps only GUIDs, run/step identity and plain observations. Participant reservations exclude player autofill while allowing approach movement; the AI hold starts only at the altar. A token identifies the reservation, so cancellation cannot release a newer owner's hold. Every tick rechecks roster ownership, instance and explicit-order sequence. Pause, stop or step change releases the task's reservations and its own movement/casts, and a newer explicit order wins. The task starts only from an encounter at rest (NOT_STARTED, or a FAIL the script keeps), and only the instance event starting counts as success. No core changes or background world access are involved.
 
@@ -299,6 +392,10 @@ does not repeat chat. While the tank or a party bot is dead, it clears those rec
 can repeat after recovery. A fallen companion gets one notice per death and the steps continue.
 The guide's combat check covers party members in the same instance. A bot checks for combat and deaths again before using
 the object.
+The guide's target selection and damage checks share the exception for visible guardians in a bot's sealed side room.
+The world tick expires the guide's inactive attacker timers and player watches, including after the last guide ends.
+It retires a finished guide's record after the bot it started with has logged out.
+A bot-led run paused solely for a player can regroup after the roster confirms the player left and the party is out of combat.
 The guide and the mid-dungeon start use an open door as proof that a conversation which opens it is complete.
 
 ## Related boundaries
@@ -307,6 +404,8 @@ Return walks on an incomplete path pause after the existing allowance for progre
 
 The runner guard shares targeting, movement and pet rules across active dungeon runs and eligible player-led dungeon parties. Each scope has its own setting, and both use the same cached pack read.
 The run tick matches early casts to the runner's active effects at first sight of flight and carries early slow refusals into the event.
+The player-led chase guard uses the attacker scan's cached nearby enemies and checks the straight approach before movement.
+It checks the active movement path as well, using the points the core already calculated.
 
 Player-facing boundaries, gameplay quirks and project non-goals are catalogued in [Known Limitations & Quirks](../play/known-limitations.md).
 
@@ -317,6 +416,8 @@ Run glue holds no reference into a host table across an engine action or an orde
 An opted-in body pull stores its outbound path so the tank can retrace it. The combat engines hold automatic
 attacks until the tank returns and an enemy reaches the fight point, or until the run pauses or stops.
 The healer can cast support during the hold.
+The last enemy out of sight on a fight-back pull can use the same checked path and return under the pack cleanup rule.
+On resume, a gathered party at the firing stand can retry there when the regroup has seen no deaths or owed wipe return.
 
 The tank remembers the enemy the player opened on and arms its melee swing in reach before the combat engine runs.
 The opening priority lasts until a damaging ability lands or eight seconds pass.
@@ -330,4 +431,8 @@ Before pulling a boss with a marked door, a bot-led run checks the door state an
 It reads the boss's defeat on the approach and boss steps. Damage memory excludes idle bosses from self-defense
 during a running dungeon plan.
 
+Partial revive recovery uses the existing revive return to own movement until the party rejoins. It walks cleared plan points in either direction and keeps both refusal reasons for the bring event.
+
 Run combat orders release movement in the host order layer, before native attack dispatch. An event policy emitting an attack is not evidence that stay was released: host dispatch and the subsequent out-of-combat leader hook are both covered by `forever/tools/test_run_attack_release.py`. Only registered run leaders suppress restored follow; other members keep it after attack/assist orders. This does not change core movement or navigation.
+
+Ordered rogue openers use a single three-second clock per bot and target, checked before the next combat decision can sleep.

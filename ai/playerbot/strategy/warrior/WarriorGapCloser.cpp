@@ -62,13 +62,15 @@ bool ai::TryWarriorRescueGapCloser(PlayerbotAI* ai, Unit* target, Event& event)
         std::vector<G3D::Vector3> const line = {{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()},
             {landing->GetPositionX(), landing->GetPositionY(), landing->GetPositionZ()}};
         return bot->IsWithinLOSInMap(landing, LINEOFSIGHT_ALL_CHECKS) && !PlayerDungeonLeapShut(ai, bot, landing) &&
-            !HealSightWalkWakes(ai, bot, WorldPosition(landing), &line);
+            !HealSightWalkWakes(ai, bot, WorldPosition(landing), &line) &&
+            (event.IsPlayerOrder() || IsBossUnit(target) || !GapCloserWakesIdlePack(ai, bot, landing));
     };
     Unit* const victim = target->GetVictim();
     if (victim && !ai->HasAura("intervene", victim) && ai->CanCastSpell("intervene", victim) &&
         clearLeap(victim) && ai->CastSpell("intervene", victim))
         return true;
-    return ai->CanCastSpell("charge", target) && clearLeap(target) && ai->DoSpecificAction("charge", event, true);
+    return !PlayerChaseHeld(ai, bot, target, 0.0f) && ai->CanCastSpell("charge", target) &&
+        clearLeap(target) && ai->DoSpecificAction("charge", event, true);
 }
 
 unsigned ai::WarriorTacticalMasteryRank(PlayerbotAI* ai, Player* bot)
@@ -137,6 +139,8 @@ WarriorGapCloser ai::DecideWarriorGapCloser(PlayerbotAI* ai, Unit** chosen)
         if (SeekMeetPrePlaceHoldsChase(ai, bot, unit, "gapclose"))
             continue;
         if (LedgeHoldBeyondFor(ai, bot, unit, "gapclose"))
+            continue;
+        if (PlayerChaseHeld(ai, bot, unit, 0.0f))
             continue;
         if (PlayerDungeonLeapShut(ai, bot, unit))
             continue;

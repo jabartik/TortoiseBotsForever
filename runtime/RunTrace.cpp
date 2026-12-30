@@ -764,7 +764,8 @@ void RunTraceSession::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName
     EmitEvent(e);
 }
 
-void RunTraceSession::NoteReactionStep(PlayerbotAI* ai, std::string const& action, std::string const& detail)
+void RunTraceSession::NoteReactionStep(PlayerbotAI* ai, std::string const& action, std::string const& detail,
+    std::string const& aoe)
 {
     if (!Active() || !worldMark_.IsCurrent() || !ai || !ai->GetBot())
         return;
@@ -779,25 +780,35 @@ void RunTraceSession::NoteReactionStep(PlayerbotAI* ai, std::string const& actio
         e.b = GuidKeyCompat(victim->GetGUID());
     e.s = action;
     e.s2 = detail;
+    e.aoe = aoe;
     EmitEvent(e);
 }
 
-void RunTraceSession::NoteFollowPlace(Player* bot, Unit* leader, float x, float y, float z, char const* why)
+void RunTraceSession::NoteFollowPlace(Player* bot, Unit* leader, float x, float y, float z, char const* why,
+    char const* check)
 {
     if (!Active() || !worldMark_.IsCurrent() || !bot || !leader || !why)
         return;
     uint64_t const guid = GuidKeyCompat(bot->GetGUID());
     if (!scopeGuids_.Contains(guid))
         return;
-    auto const added = followPlaceMs_.emplace(RunTrace::GuidHex(guid) + why, elapsedMs_);
+    uint32_t const interval = RunTrace::FollowPlaceIntervalMs(why);
+    char const* key = why;
+    if (interval == 2000)
+        key = "swim-refused";
+    else if (std::string_view(why).rfind("follow-ground-trail-end:", 0) == 0)
+        key = "follow-ground-trail-end";
+    else if (std::string_view(why).rfind("follow-unsupported-walk:", 0) == 0)
+        key = "follow-unsupported-walk";
+    auto const added = followPlaceMs_.emplace(RunTrace::GuidHex(guid) + key, elapsedMs_);
     if (!added.second)
     {
-        if (elapsedMs_ - added.first->second < RunTrace::kFollowPlaceEveryMs)
+        if (elapsedMs_ - added.first->second < interval)
             return;
         added.first->second = elapsedMs_;
     }
     EmitEvent(RunTrace::FollowPlaceEvent(guid, why, x, y, z, leader->GetPositionX(), leader->GetPositionY(),
-        leader->GetPositionZ()));
+        leader->GetPositionZ(), check));
 }
 
 void RunTraceSession::NoteSpellInterrupted(PlayerbotAI* ai, uint32_t spellId)
@@ -844,21 +855,23 @@ void RunTraceService::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName
         session->NoteBotEvent(ai, eventName, info1, info2);
 }
 
-void RunTraceService::NoteReactionStep(PlayerbotAI* ai, std::string const& action, std::string const& detail)
+void RunTraceService::NoteReactionStep(PlayerbotAI* ai, std::string const& action, std::string const& detail,
+    std::string const& aoe)
 {
     if (!Active() || !worldMark_.IsCurrent() || !ai || !ai->GetBot())
         return;
     uint64_t const guid = GuidKeyCompat(ai->GetBot()->GetGUID());
     if (RunTraceSession* session = SessionForBot(guid))
-        session->NoteReactionStep(ai, action, detail);
+        session->NoteReactionStep(ai, action, detail, aoe);
 }
 
-void RunTraceService::NoteFollowPlace(Player* bot, Unit* leader, float x, float y, float z, char const* why)
+void RunTraceService::NoteFollowPlace(Player* bot, Unit* leader, float x, float y, float z, char const* why,
+    char const* check)
 {
     if (!Active() || !worldMark_.IsCurrent() || !bot)
         return;
     if (RunTraceSession* session = SessionForBot(GuidKeyCompat(bot->GetGUID())))
-        session->NoteFollowPlace(bot, leader, x, y, z, why);
+        session->NoteFollowPlace(bot, leader, x, y, z, why, check);
 }
 
 void RunTraceService::NoteSpellInterrupted(PlayerbotAI* ai, uint32_t spellId)

@@ -66,7 +66,7 @@ std::vector<DoorWatch::NearDoor> const* RunNearShutDoors(Player* bot);
 // Loaded doors with collision models in the run's instance, including open doors, cached for one second.
 // The reader checks the door's live state. World thread only.
 std::vector<DoorWatch::NearDoor> const* RunNearGates(Player* bot);
-// The lead bot's own recent way in such a run, oldest first (Run::gateTrail; null: none): the walk round a shut door.
+// The lead bot's door trail, oldest first.
 std::vector<ai::ApproachPoint> const* RunLeadTrail(Player* bot);
 // A shut door blocked a bot's route. The run writes at most one `door-veto` event per member every 5 s.
 // Safe from a map thread; nothing in no run.

@@ -168,6 +168,10 @@ public:
     // from one that completed. serials order the entries, so a reader ignores a failure from before its own cast.
     // Bounded like the queue (the oldest failed cast dropped); thread-safe.
     uint64_t CastFailureSerial() const;
+    bool WatchingPullSwing() const { return _watchPullSwing.load(std::memory_order_relaxed); }
+    void WatchPullSwing(ObjectGuid target);
+    void NotePullSwing(ObjectGuid target);
+    bool TakePullSwing(ObjectGuid target);
     bool TakeSpellFailure(uint32_t spellId, uint64_t afterSerial, CastResult& out);
     // The same for any failed cast with this reason (the run's pull reads SPELL_FAILED_LINE_OF_SIGHT): consumes the
     // first entry past afterSerial, so older failures of another cast stay ignored.
@@ -287,6 +291,11 @@ private:
     uint64_t _spellFailureSerial = 0;
     CastResult _inTickRefusal;
     bool _hasInTickRefusal = false;
+
+    std::atomic<bool> _watchPullSwing{false};
+    std::mutex _pullSwingLock;
+    ObjectGuid _pullSwingTarget;
+    bool _pullSwingSeen = false;
 
     std::atomic<bool> _feedbackSink{ false };
     mutable std::mutex _failureLock;                    // guards _failures; _hasFailure mirrors it

@@ -57,7 +57,7 @@ class DungeonFollowHoldWiring(unittest.TestCase):
         self.assertIn("ai::LeaderFightJoinAllowed(", follow)
         self.assertIn("ai::DungeonFollowHoldOwnsTick(", follow)
         self.assertRegex(follow, r"UseDungeonFollowHold\([^;]*holdGateOpen, orderAllows\)")
-        self.assertIn('if (ai->HasStrategy("stay", ai->GetState()))', follow)
+        self.assertRegex(follow, r'if \(ai->HasStrategy\("stay", ai->GetState\(\)\) \|\|[^{]*!ai->CanMove\(\)\)')
         travel = read("ai/playerbot/TravelNode.cpp")
         self.assertIn("if (mover->IsInCombat())", travel)
         self.assertNotIn("ai->IsStateActive(BotState::BOT_STATE_COMBAT) || mover->IsInCombat()", travel)

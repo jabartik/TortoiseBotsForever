@@ -9,10 +9,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import plan_pull_reach as reach  # noqa: E402
 import plan_runners as runners  # noqa: E402
 import plan_scout as scout  # noqa: E402
+import test_plan_rows_forever as plan_rows  # noqa: E402
 from test_plan_rows_forever import apply_migration  # noqa: E402
 
 
 PLAN = 'blackfathom_deeps'
+# The trial was written against the 25 December route; later plan edits must not change its replay.
+FIXED_AS_OF = '2026_12_25_13_tortoisebots_plan_blackfathom_deeps_route_1225.sql'
 APPLY = Path(scout.DATA) / 'tries' / f'route-{PLAN}.sql'
 UNDO = APPLY.with_name(f'route-{PLAN}-undo.sql')
 REORDER = {44: 46, 45: 44, 46: 48, 48: 49, 49: 45}
@@ -28,8 +31,27 @@ def unit_key(unit):
 class BlackfathomDeepsTrial(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        _, cls.map_id, steps, units = scout.load_plan_migrations(PLAN)
-        cls.before = steps, sorted(units, key=unit_key)
+        _, cls.map_id = plan_rows.shipped()[PLAN]
+        rows, units = plan_rows.final_plan(PLAN, upto=FIXED_AS_OF)
+        steps = {}
+        for key, row in rows.items():
+            row = dict(row)
+            for column in ('leg', 'seq', 'entry', 'item', 'param', 'flags', 'timeout_s'):
+                if column in row:
+                    row[column] = scout.parse_int(row[column])
+            for column in ('x', 'y', 'z', 'radius'):
+                if column in row:
+                    row[column] = scout.parse_float(row[column])
+            steps[(int(key[0]), int(key[1]))] = row
+        clean_units = []
+        for unit in units:
+            unit = dict(unit)
+            for column in ('leg', 'seq', 'idx', 'entry'):
+                unit[column] = scout.parse_int(unit[column])
+            for column in ('x', 'y', 'z'):
+                unit[column] = scout.parse_float(unit[column])
+            clean_units.append(unit)
+        cls.before = steps, sorted(clean_units, key=unit_key)
         cls.spawns = scout.read_spawns_tsv(scout.DATA, cls.map_id)
         cls.paths = scout.read_paths_tsv(scout.DATA, cls.map_id)
         cls.formations = scout.read_formations_tsv(scout.DATA, cls.map_id)

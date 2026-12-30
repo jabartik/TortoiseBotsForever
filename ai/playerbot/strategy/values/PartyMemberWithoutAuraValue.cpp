@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/GroupBuffPolicy.h"
+#include <utility>
 #include "playerbot/ForceRebuffPolicy.h"
 
 #include "PartyMemberWithoutAuraValue.h"
@@ -100,8 +101,9 @@ namespace ai
 class PlayerWithoutAuraPredicate : public FindPlayerPredicate, public PlayerbotAIAware
 {
 public:
-    PlayerWithoutAuraPredicate(PlayerbotAI* ai, std::string aura, bool playersOnly = false) :
-        PlayerbotAIAware(ai), FindPlayerPredicate(), auras(split(aura, ',')), playersOnly(playersOnly) {}
+    PlayerWithoutAuraPredicate(PlayerbotAI* ai, std::string aura, bool playersOnly = false, std::string groupAura = {}) :
+        PlayerbotAIAware(ai), FindPlayerPredicate(), auras(split(aura, ',')), playersOnly(playersOnly),
+        groupAura(std::move(groupAura)) {}
 
 public:
     virtual bool Check(Unit* unit) override
@@ -112,6 +114,7 @@ public:
 
         if (!sServerFacade.IsAlive(unit)) return false;
         if (ai::BuffTargetPassedOver(ai, unit)) return false;
+        if (!groupAura.empty() && ai->HasAura(groupAura, unit)) return false;
 
         for (std::vector<std::string>::iterator i = auras.begin(); i != auras.end(); ++i)
         {
@@ -152,6 +155,7 @@ public:
 private:
     std::vector<std::string> auras;
     bool playersOnly;
+    std::string groupAura;
 };
 
 Unit* FriendlyUnitWithoutAuraValue::Calculate()
@@ -190,7 +194,10 @@ Unit* PartyMemberWithoutAuraValue::Calculate()
         ignoreTank = std::stoi(params);
     }
 
-    PlayerWithoutAuraPredicate predicate(ai, auras, playersOnly);
+    std::string groupAura;
+    if (!bot->IsInCombat() && ai::IsPrimaryPartyBuff(auras))
+        groupAura = ai::GroupBuffVariantFor(auras);
+    PlayerWithoutAuraPredicate predicate(ai, auras, playersOnly, std::move(groupAura));
     return FindPartyMember(predicate, true, ignoreTank);
 }
 

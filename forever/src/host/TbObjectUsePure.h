@@ -97,12 +97,15 @@ struct FillFacts
     std::uint32_t recordedUsers = 0; // real players who clicked it and are still within kScriptedUserYd
     std::uint32_t heldBotsUsed = 0;  // held bots whose use has gone in
     std::uint32_t walking = 0;       // held bots still walking or standing and not yet used
+    std::uint32_t refusedUses = 0;  // portal slots already tried, without a new participant
 };
 
 // The users the object has. The core's counter wins where it counts (a plain ritual); the recorded clicks win on a scripted altar,
 // where the counter never moves, and there they also cover the bots this fill already sent.
 inline std::uint32_t Users(FillFacts const& facts)
 {
+    if (facts.ownedRitual)
+        return facts.uniqueUses;
     return std::max(facts.uniqueUses, facts.recordedUsers + facts.heldBotsUsed);
 }
 
@@ -115,7 +118,7 @@ inline std::uint32_t MissingUsers(FillFacts const& facts)
         return 0;
     if (facts.ownedRitual && !facts.ownerChanneling)
         return 0;
-    std::uint32_t const taken = Users(facts) + facts.walking;
+    std::uint32_t const taken = Users(facts) + facts.walking + facts.refusedUses;
     return taken >= facts.casters ? 0 : facts.casters - taken;
 }
 

@@ -44,6 +44,8 @@ Commands fall into three tiers. The same permissions apply to words typed direct
 
 Ownership is the Battle.net account, read fresh on every line: two game accounts of one Battle.net account own the same bots. An unknown word fails closed to Owner or GM.
 
+If `AiPlayerbot.CommandPrefix` is set, a whisper without that prefix gets no reply.
+
 A line from someone the bot may not receive is dropped without a reply. An admitted line that fails its tier answers in chat (`Only this bot's owner (or a GameMaster) may do that.`); a GM-only word from a non-GM answers `That command is restricted to GameMasters.` An admitted whisper that matches no word answers `I do not understand that command.` Other chat kinds stay silent.
 
 ## Chaining with `\\`
@@ -91,10 +93,10 @@ The rest of this page is the Forever word list, grouped the way the bot's own co
 
 | Word | Parameters | Tier | What it does |
 | :--- | :--- | :--- | :--- |
-| `c` / `items` / `inv` / `inventory` | none | Group member | Lists equipped and carried items. |
+| `c` / `items` / `inv` / `inventory` | `[inventory\|equip\|all\|bank\|buyback\|<item link or name>]` | Group member | With no parameter, lists carried items. Use `equip` for worn items, `all` for all items, `bank` or `buyback` for those lists, or an item link or name to look up an item. |
 | `e` / `equip` | `<item link or name>` | Owner or GM | Equips the item from the bags. |
 | `ue` | `<slot>` | Owner or GM | Unequips the item in that slot. |
-| `u` / `use` | `<item link or name>` | Owner or GM | Uses an item from the bags. |
+| `u` / `use` | `<item link or name>` `[target item link]` | Owner or GM | Uses the item from the bags. With two item links, uses the first item on the second. |
 | `destroy` | `<item link or name>` | Owner or GM | Destroys that item and every stack of it in the bags. Answers `I don't have <item> in my inventory` when the bags hold none. |
 | `outfit` | `[?\|list]` | Owner or GM | Lists the saved gear sets. |
 | `outfit` | `<name> <item links>` | Owner or GM | Adds the linked items to the named set, or saves a new one. |
@@ -104,8 +106,8 @@ The rest of this page is the Forever word list, grouped the way the bot's own co
 | `outfit` | `<name> update` | Owner or GM | Replaces the set with the items the bot is wearing now. |
 | `outfit` | `<name> reset` | Owner or GM | Forgets the named set. |
 | `keep` | `[none\|keep\|equip\|bag\|greed\|need\|?] <item link or name>` | Owner or GM | Pins what the bot must do with the item (see [below](#pinning-an-item)); `keep ?` lists the pins. |
-| `loot` / `add all loot` | none | Owner or GM | Loots nearby corpses, nodes and chests. |
-| `ll` | `[?\|clear\|<item link or name>]` | Owner or GM | `?` shows the loot strategy and the always/skip lists; an item adds it to the always list, `!item` skips it, `-item` clears it, `?item` asks whether the bot would loot it, `clear` empties the lists, and anything else sets the loot strategy. |
+| `loot` / `add all loot` | `[<object links>]` | Owner or GM | Loots nearby corpses, nodes and chests. Object links select which objects to loot. |
+| `ll` | `[?\|clear\|<item or object link>\|<strategy>]` | Owner or GM | `?` shows the strategy and item and object lists. `clear` empties the item lists. An item link adds it to the always list, `!<link>` skips it, `-<link>` clears it, and `?<link>` checks whether the bot would loot it. Use `!<object link>` to skip an object. |
 
 <a id="pinning-an-item"></a>
 #### Pinning an item
@@ -129,7 +131,7 @@ The item is a link, a name from the bags or bank, or a bag/bank search; a bare `
 | Word | Parameters | Tier | What it does |
 | :--- | :--- | :--- | :--- |
 | `s` | `[gray\|all\|<item>]` | Owner or GM | Sells junk (`s gray`), everything sellable (`s all`) or the named item at an open vendor. |
-| `b` | `<item link or name>` | Owner or GM | Buys the item from the open vendor. |
+| `b` | `vendor\|<item link or ID>` | Owner or GM | Buys the item from a nearby vendor. `vendor` buys useful upgrades and supplies. |
 | `bb` | `<item link or name>` | Owner or GM | Buys back an item sold by mistake. |
 | `t` / `nt` | `[<item link or name>] [count]` | Owner or GM | Opens a trade with you (or with the player whose link you sent) and hands over the named items and any typed money. |
 | `trade` | `<money>` | Owner or GM | Opens a trade with the bot and puts the money on its side; it refuses more than the bot carries. |
@@ -139,6 +141,8 @@ The item is a link, a name from the bags or bank, or a bag/bank search; a bare `
 | `ah` | `[vendor\|itemlink money]` | Owner or GM | Auctions items at a nearby auction house. |
 | `ah bid` | `[itemlink money]` | Owner or GM | Bids on an auction within the budget. |
 | `ah cancel` | `[itemlink\|all]` | Owner or GM | Cancels the bot's own auctions. |
+
+For `sendmail` and `trade`, enter a copper count or use each unit once in descending order, as in `2g5s3c`.
 
 If a trade or auction filter matches both your bot's own items and kit items it must keep, the bot confirms any trade or listing it made and mentions the kit refusal in the same reply.
 
@@ -166,7 +170,7 @@ In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`
 | `q` | `<quest id or title>` | Owner or GM | One quest from the bot's log: status and per-objective progress. An item link instead asks what the bot would do with that item and which quest needs it. |
 | `talk` | `[<option number>]` | Owner or GM | Greets your selected NPC and lists its gossip options; a number picks that option. |
 | `doquest` | `[<quest id>]` or `?` | Owner or GM | Focuses the bot's travel on the named quests (`?` lists them). An invalid quest number or quest link keeps the present choice. |
-| `accept` | none | Owner or GM | Accepts the quest offered by the target NPC. |
+| `accept` | `<quest ID>\|*` | Owner or GM | Looks for a quest giver nearby and accepts the quest with that ID. `*` checks nearby quest givers within reach, including objects. |
 | `share` | none | Owner or GM | Shares eligible quests with the party. |
 | `drop` | `<quest link or name>` | Owner or GM | Abandons the quest. |
 | `quest reward` | `[auto\|list\|ask\|reset\|?]` | Owner or GM | Sets or shows how the bot picks the reward of a quest it turns in: `auto` picks for it, `list` posts the choices, `ask` waits for the owner's pick, `reset` follows the server setting, `?` shows the current mode. |
@@ -176,7 +180,7 @@ In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`
 
 | Word | Parameters | Tier | What it does |
 | :--- | :--- | :--- | :--- |
-| `trainer` | none | Owner or GM | Learns every class spell and rank it can afford from the selected trainer. |
+| `trainer` | `[learn] [<spell link or ID>]` | Owner or GM | Checks a nearby trainer. `learn` asks the bot to learn affordable spells, and a spell link or ID limits the check to that spell. |
 | `talents` | `[reset]` | Owner or GM | Spends the bot's free talent points along the build of the spec it plays; `reset` wipes the points spent in the active combat configuration and re-spends the whole build (a respec). |
 | `spells` | `[filter]` | Group member | Lists up to 150 active spells with a link first on each row. Class and racial spells come first, then secondary skills and other spells, then profession recipes. When more spells are available, `<n> more...` appears last. |
 | `spell` | `<spell link or name>` | Owner or GM | Describes one spell. |
@@ -211,12 +215,12 @@ Use `spells tailoring` to list tailoring spells. For crafted items, `spells 5-` 
 | `save mana` | `[on\|off]` | Group member | Trades damage for mana. |
 | `pull` | none | Group member | Pulls your target. |
 | `end pull` | none | Owner or GM | Cancels the pull. |
-| `attack rti` | `<mark>` | Group member | Attacks the enemy with that raid mark. |
+| `attack rti` | none | Group member | Attacks the enemy marked with the bot's current raid mark. |
 | `rti` | `<mark>` | Group member | Sets the raid mark the bot works on. |
 | `formation` | `[style]` | Group member | Sets or shows the follow formation. |
 | `position` | none | Group member | Reports the bot's coordinates and facing. |
-| `los` | none | Group member | Reports line of sight to the current target. |
-| `range` | `[distance]` | Owner or GM | Sets or shows the engagement range. |
+| `los` | `[targets\|npcs\|corpses\|gos\|players]` | Group member | Lists nearby targets, NPCs, corpses, objects or friendly players. Use [`.tb los`](los-query.md) to check line of sight. |
+| `range` | `[?\|<kind> ?\|<kind> <yards>]` | Owner or GM | Shows all ranges, shows one range or sets it in yards. A bare number gets no reply. |
 | `attackers` | none | Group member | Lists what is attacking the bot. |
 | `possible attack targets` | none | Group member | Lists hostile targets the bot can reach. |
 | `jump` | none | Group member | Jumps. |
@@ -228,9 +232,9 @@ Use `spells tailoring` to list tailoring spells. For crafted items, `spells 5-` 
 | `warning` | none | Group member | Answers a combat warning the same way: retreats towards you. |
 | `pullback` | `[seconds]` | Owner or GM | A tank pulls your target and walks back with it, joining the fight after the optional delay. |
 | `pull back` | none | Group member | Pulls your target and returns to the spot. |
-| `pull rti` | `<mark>` | Group member | A tank pulls the enemy with that raid mark. |
+| `pull rti` | none | Group member | The pull uses the bot's current raid mark. |
 | `stance` | `[stance]` | Group member | Shows or sets the combat stance (near, tank, turnback, behind). |
-| `wait for attack time` | `<seconds>` | Group member | Sets how long the bot holds its attacks for the tank's swing timer (1-99). When the dungeon run's runner guard is on, the bot can still slow a runner. |
+| `wait for attack time` | `<seconds>` | Group member | Sets how long the bot holds its attacks for the tank's swing timer (0-99). When the dungeon run's runner guard is on, the bot can still slow a runner. |
 | `buff` | none | Owner or GM | Lists the buff items the bot carries (elixirs, flasks, scrolls, food, enchants). |
 | `emote` | `[emote name]` | Group member | Plays an emote at your selected target, or a random one. |
 | `chat` | `[channel]` | Owner or GM | Shows or sets the channel the bot chats in. |
@@ -384,26 +388,39 @@ Now and then — about one whisper in five — it answers with a buy offer at it
 
 The module answers these words itself, before the bot's AI command list, once a server turns them on with `TortoiseBots.ObjectUse.Commands = 1`. The key is off by default (`0`); while it is `0` the words fall through to the bot's own list (its `use <item>` included), as before. Whisper `use`, `ritual` and `soulstone`; party and raid chat carry `use` and the movement orders only. The sender must be the bot's master or its commander, the same rule `ritual` and `soulstone` state below.
 
-Two settings decide what happens, and they are independent:
+`TortoiseBots.ObjectUse.Commands` turns on the words themselves and the holds they start: `use` walks one bot to
+the object, `ritual` casts and holds the bots that click the portal. These holds are not released because the fill
+is off; the fill has its own settings, below, and the two are independent.
 
-| Setting | Default | What it turns on |
-| :--- | :--- | :--- |
-| `TortoiseBots.ObjectUse.Commands` | `0` | The words themselves, and the holds they start: `use` walks one bot to the object, `ritual` casts and holds the bots that click the portal. These holds are not released because the fill is off. |
-
-With `TortoiseBots.RitualFill.Enable` on, your bots join multi-user objects you use. Turning it off releases the
+By default, your bots join multi-user objects you use. Turning off `TortoiseBots.RitualFill.Enable` releases the
 automatic holds. Holds started by a command continue until their usual release conditions are met.
 
 A bot's owner saying `follow`, `stay` or `attack` to it — by whisper or in party chat, and `.bot follow`/`stay`/`attack` too — always frees it, whichever hold it is in and whichever setting is on.
 
 ### Filling an object you use
 
-When you use an object that wants several people at once — the Altar of Archaedas and the Altar of the Keepers in Uldaman, a Ritual of Summoning portal, the scripted Blackrock Altar in UBRS — your own bots in your group within 30 yards of the object walk to it, use it once and stand still. Another player's bots are never taken, even in the same party. Only the missing users are sent; damage dealers go first and your tanks and healers last. Each bot whispers `using <object name>` when it is sent.
+When you use an altar that needs several people, such as either Uldaman altar or the Blackrock Altar in UBRS, your own group
+bots within 30 yards can join. Each bot whispers `using <object name>` when it is sent to an altar. The fill sends only as many
+bots as needed and uses tanks and healers only if there are too few damage dealers. Altar walks wait for a clear route past
+doors and idle enemies. Automatic help gives priority to dungeon runs and player orders, including `stay`.
 
-A filled bot lets go when the object is done, gone or no longer ready, the bot is out of the fill's range, the summoner stops channeling, the bot fights, dies or changes map, you leave the group or the map or log out, you are no longer the bot's owner, or the hold runs out. The scripted Blackrock Altar never counts its users in the game core, so the module counts the real players still standing at it plus the bots it sent. A hold that `use` or `ritual` started ends on the same list, and also when you order the bot `follow`, `stay` or `attack`.
+- A summoning portal excludes the group member chosen when the ritual began.
+- Helpers must already be within the portal's interaction reach and the configured range.
+- The game counts the participants, and helpers attempt only the missing number of clicks.
+- A bot tries the portal once even if the click is refused. The portal sends at most one `using <object name>` whisper.
+
+Help ends when the ritual casts its final spell, the object becomes unusable, enough users have joined, or any member of
+the group enters combat. Bots stop walking to the object and return to their usual actions. An altar needs another player
+click to get help again. A finished portal is left alone.
+
+An individual bot also lets go if it leaves the fill's range, the summoner stops channeling, the bot dies or changes map,
+you leave the group or the map or log out, you are no longer the bot's owner, or the hold runs out. For the scripted Blackrock
+Altar, the module counts the real players still standing at it and the bots that have used it. Commanded holds also end
+when you order the bot `follow`, `stay` or `attack`.
 
 | Setting | Default | What it does |
 | :--- | :--- | :--- |
-| `TortoiseBots.RitualFill.Enable` | `0` | The fill itself, off by default. `0` records no use and picks no bot for the fill; `Range` is not read, and a hold a word started still reads `HoldSeconds`. |
+| `TortoiseBots.RitualFill.Enable` | `1` | Enables automatic help with rituals. Set `0` to turn it off. |
 | `TortoiseBots.RitualFill.Range` | `30` | How far from the object a bot may be picked, in yards (1-100). |
 | `TortoiseBots.RitualFill.HoldSeconds` | `120` | The longest any hold lasts, the fill's and `use`'s alike, in seconds (1-600). |
 
@@ -414,6 +431,7 @@ A filled bot lets go when the object is done, gone or no longer ready, the bot i
 - `not-yours` is the answer to anyone who is neither the bot's master nor its commander, a party member included.
 - `in-run` is the answer while a dungeon run drives the bot: the run owns its next move, so it is not held.
 - An object that already has all its users answers `the <object> has all its users`.
+- A summoning portal can only be used by a helper already in reach. An ineligible helper answers `busy`.
 - No object within 30 yards answers `no '<word>' within 30 yards of me`, unless the bot carries an item of that name: then the line is the bot's own `use <item>` word.
 - The bot walks there, uses it once and stands still until an order frees it — you say `follow`, `stay` or `attack` to it by whisper or in party chat, or send it a `.bot follow`/`stay`/`attack` (the hold ends once the order is queued) — or until the object is done, gone or no longer ready, it drifts more than 30 yards from the object, it fights, dies or changes map, you leave the group or the map or log out, you are no longer its owner, or the hold runs out. `busy` means it is already held for another object or by a commander order.
 

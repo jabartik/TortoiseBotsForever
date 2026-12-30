@@ -39,12 +39,14 @@ This guide covers the living side of Stratholme (map 329). The `stratholme_live`
 - Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
 - Bring the Scarlet Key or Lockpicking 175. In the streets, pull the walking ghoul on its own and take the nearby
   pack before the Patchwork Horror. Watch for Timmy the Cruel after the Crimson Guardsman dies.
+- In the first yard on the living side, 8 to 10 enemies come in one pull, including two casters who stand still.
+  Start with full mana, shoot from far away and step back out of the casters' sight.
 - Open the *Bastion Door*. Let the healer drink before each pull of guards in the middle hall. Be ready for both
   pairs to come together. Farther down the hall, let a patrol walk past or fight it on its own. Only a run led by a bot
   drinks Invisibility Potions there; the bots you lead don't.
 - Pull the four guards outside the *Hall of the High Command door*. Open it and pull the two inside. Give the
   healer time to drink before Archivist Galford and interrupt Burning Winds if you can.
-- Rest after Galford. Fight Grand Crusader Dathrohan, who turns into Balnazzar. Interrupt Sleep if you can.
+- Rest after Galford. Fight Grand Crusader Dathrohan, who turns into Balnazzar. Balnazzar stuns everyone within 10 yards.
 - Go back through the hall toward the courtyard and open the *Hoard Door*. Pull the courtyard packs separately.
   Focus on Cannon Master Willey and watch for Knock Away. Pull his remaining riflemen after he dies. The bots won't
   open those doors for you.
@@ -59,13 +61,14 @@ See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
 ## How to start the run
 
-The run leader is a Game Master tool. `<LeadBot>` is your tank bot, which leads the party. `<Commander>` is your Game
+A player who leads the party can start the run too: bring the party into the instance and type `.bot run start stratholme_live`. The party needs a bot that can tank. GameMasters can also start the plan. `<LeadBot>` is your tank bot, which leads the party. `<Commander>` is your Game
 Master character, which gives the orders.
 
 1. Make a party of five bots and get them ready: repaired, fed, with ammunition for the hunter.
 2. Check that every bot has 12 free slots for ordinary loot. The run clears spare junk first and refuses if that
    still leaves too few.
-3. Bring the party into the dungeon near the first step (3392.800 -3364.400 143.000) and wait until everybody arrives.
+3. Bring the party into the dungeon near the first step (3400 -3379 142.7) and wait until everybody arrives.
+   When you enter, do not step back into the portal behind you.
 4. Let the bots finish their buffs, then type:
 
 ```text

@@ -12,6 +12,7 @@
     } \
 } while (0)
 
+using ai::CountsEscortAttacker;
 using ai::GroupMemberAttackersInRange;
 using ai::GroupMemberAttackersRange;
 using ai::HealTargetPickRange;
@@ -31,6 +32,19 @@ int main()
     CHECK(!LeaderFightJoinAllowed(false, true));
     CHECK(!LeaderFightJoinAllowed(true, true));
     std::cout << "  [PASS] stay and passive orders forbid joining\n";
+
+    auto const escort = [](bool dungeonCreature, std::optional<float> distance, bool botLed)
+    {
+        return CountsEscortAttacker(dungeonCreature, [=] { return distance; }, [=] { return botLed; });
+    };
+    CHECK(escort(true, 2.0f, false));            // active friendly escort on map 43
+    CHECK(escort(true, 25.0f, false));           // active friendly escort on map 47 at the limit
+    CHECK(!escort(true, 26.0f, false));
+    CHECK(!escort(true, 40.0f, false));
+    CHECK(!escort(true, std::nullopt, false));   // inactive escort or another NPC
+    CHECK(!escort(true, 2.0f, true));             // bot-led run
+    CHECK(!CountsEscortAttacker(false, []() -> std::optional<float> { std::abort(); }, [] { return false; }));
+    CHECK(!CountsEscortAttacker(true, [] { return std::optional<float>{26.0f}; }, []() -> bool { std::abort(); }));
 
     // Leader/master/tank in combat: attackers count out to ReactDistance,
     // not only SightDistance, on the same map and instance.

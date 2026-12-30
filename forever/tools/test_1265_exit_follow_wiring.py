@@ -4,6 +4,7 @@
 Run: python3 -m unittest forever/tools/test_1265_exit_follow_wiring.py
 """
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -11,6 +12,11 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 def read(path):
     return (ROOT / path).read_text()
+
+
+def function(source, signature):
+    start = source.index(signature)
+    return source[start:source.index("\n}\n", start)]
 
 
 STRATEGY = read("ai/playerbot/strategy/generic/FollowMasterStrategy.cpp")
@@ -46,12 +52,57 @@ class ExitFollowWiring(unittest.TestCase):
         self.assertNotIn("FollowTouchesExit", FORMATIONS)
 
     def test_both_launches_judge_the_final_path_before_the_bot_moves(self):
-        self.assertEqual(MOVES.count("ai::PathCrossesExit(bot, "), 2)
-        for path in ("pointPath", "points"):
-            at = MOVES.index("ai::PathCrossesExit(bot, " + path + ")")
-            spline = MOVES.index("init.MovebyPath(" + path + ");", at)
-            self.assertIn("new DispatchedPathPointGenerator(", MOVES[at:spline])
-            self.assertLess(spline, MOVES.index("init.Launch()", at))
+        for name, path in (("DispatchMovement", "pointPath"), ("LaunchLandWalk", "points")):
+            move = function(MOVES, f"bool MovementAction::{name}(")
+            call = f"ai::PathCrossesExit(bot, {path})"
+            spline = move.index(f"init.MovebyPath({path});")
+            final_line = move.index("= std::move(*replacement);")
+            if path == "pointPath":
+                final_line = move.index("pointPath.swap(doorPrefix);", final_line)
+            generator = move.index("new DispatchedPathPointGenerator(", final_line)
+            self.assertRegex(move[final_line:generator], re.escape(call) + r"[^{};]*\s*\{?\s*"
+                             r"(?:[^{}]*?\s+)?return false;")
+            self.assertLess(generator, spline)
+            self.assertLess(spline, move.index("init.Launch()"))
+
+    def test_a_door_approach_is_judged_on_the_prefix_it_walks(self):
+        dispatch = function(MOVES, "bool MovementAction::DispatchMovement(")
+        prefix = dispatch.index("pointPath.swap(doorPrefix);")
+        door = "ai::RunWalkDoorVetoed(ai, bot, pointPath,"
+        self.assertIn(door, dispatch[:prefix])
+        for guard in ("ai::StandLeashFallbackLandingAllowed", "ai::StandLeashRouteVetoed",
+                      "ai::LedgeHoldRouteRefused(ai, bot, pointPath)", "ai::LedgeHoldStepOutRefused(ai, bot, pointPath",
+                      "ai::SideRoomRouteRefused(ai, bot, pointPath)", "CloudWalkVerdict(clouds, pointPath.back().x",
+                      "!launchGuard(pointPath)", "ai::PathCrossesExit(bot, pointPath)"):
+            self.assertIn(guard, dispatch[prefix:dispatch.index("init.MovebyPath(pointPath);")])
+
+    def test_both_kinds_of_follow_replacement_pass_the_exit_rule(self):
+        helper = function(MOVES, "static std::optional<Movement::PointsArray> FollowDetourReplacement(")
+        route = function(MOVES, "static bool FollowRouteClear(")
+        self.assertRegex(route, r"return !ai::PathCrossesExit\(bot, line\) &&")
+        self.assertIn("FollowRouteClear(ai, bot, line, nullptr, {}, !checkFloor) &&", helper)
+        self.assertRegex(helper, r"if \(routeClear\(line\)\)\s*return line;")
+        self.assertIn("return routeClear(line, checkFloor);", helper)
+        timed = function(MOVES, "static bool SwapFollowDetour(")
+        self.assertLess(timed.index("FollowDetourReplacement("), timed.index("init.MovebyPath(*replacement)"))
+        self.assertIn('!ai::RunWalkDoorVetoed(ai, bot, line, "follow", false)', route)
+        off_mesh = function(MOVES, "bool MovementAction::TryFollowFromOffMesh(")
+        self.assertIn("if (ai::PathCrossesExit(bot, line) || ai::PlayerDungeonFollowRouteBlocked(ai, bot, line, spot))\n"
+                      "            return false;", off_mesh)
+        self.assertRegex(off_mesh, r"MoveTo2\(end,[^;]+&leg,")
+        self.assertIn(") && safeRoute(line);", off_mesh[off_mesh.index("return ai::FollowIslandRimClear("):])
+
+    def test_a_detour_after_a_ground_brake_waits_for_a_new_path(self):
+        for name, owner, start in (("static bool SwapFollowDetour(", "ai", "start"),
+                                   ("bool MovementAction::LaunchLandWalk(", "botAi", "botPos.getVector3()")):
+            move = function(MOVES, name)
+            self.assertNotIn("BrakePlayerGroundWalk(", move)
+            self.assertNotRegex(move, r"StopMoving\([^)]+\)")
+            stopped = move.rindex(f"{owner}->StopMoving();")
+            launch = move.index("init.MovebyPath(", stopped)
+            self.assertRegex(move[stopped:launch],
+                             re.escape(f"WalkStartLeft(bot, {start}))")
+                             + r"\s*return false;")
 
     def test_a_master_who_left_is_followed(self):
         start = FORMATIONS.index("bool ai::PathCrossesExit(")

@@ -43,6 +43,7 @@ read from both files, depending on how the summon starts.
 | [`AiPlayerbot.OwnedBotSummonWhenGroup`](#aiplayerbotownedbotsummonwhengroup) | `0` | Summons an owned bot to you when it accepts your invite. |
 | [`AiPlayerbot.SummonAtInnkeepersEnabled`](#aiplayerbotsummonatinnkeepersenabled) | `1` | An innkeeper lets a bot summon you there (and come to you). |
 | [`AiPlayerbot.NonGmFreeSummon`](#aiplayerbotnongmfreesummon) | `0` | Instant summon from a summoning object without a stone or innkeeper. |
+| [`TortoiseBots.RitualFill.Enable`](#tortoisebotsritualfillenable) | `1` | Your own group bots help with multi-user altars and summoning rituals. |
 | [`AiPlayerbot.PlayerGotoOwnBot`](#aiplayerbotplayergotoownbot) | `0` | Enables `.bot goto`. |
 | [`AiPlayerbot.PlayerGotoOwnBotCooldown`](#aiplayerbotplayergotoownbotcooldown) | `0` | Seconds between two `.bot goto` trips by one character. |
 | [`AiPlayerbot.PlayerGotoOwnBotCostCopper`](#aiplayerbotplayergotoownbotcostcopper) | `0` | Copper charged for one `.bot goto` trip. |
@@ -55,6 +56,11 @@ read from both files, depending on how the summon starts.
 ## Owned bots
 
 A player logs one of their own characters in as a bot with `.bot add <name>`. It joins their party and follows them; `.bot logout <name>` sends it away. Both characters must be on the same Battle.net account, the player must lead the group (and the party must have room), and one player may run only a few at once (`TortoiseBots.Player.MaxBots`, default 4). See [Roster and character commands](../../play/commands/roster-and-hiring.md).
+
+### `TortoiseBots.RitualFill.Enable`
+
+Your own group bots join either Uldaman altar when you start it. The fill is on by default. On update, a config
+with the key keeps its value. A missing key uses `1`. Set `0` and use `.reload config` to turn it off.
 
 ### `AiPlayerbot.SyncAltLevelToMaster`
 Levels a bot in your group up to your level.
@@ -446,13 +452,15 @@ Only a party with a real player in the world hears anything; a bots-only group i
 
 | Rule | Line (English) | Limits |
 | :--- | :--- | :--- |
-| A healer bot out of combat under 30 % mana starts to drink | `Drinking, 20% mana, wait for me please.` | Once per bot per 60 s; nothing while the player beside it is drinking |
+| A healer bot out of combat under 30 % mana starts to drink | `Drinking, %mana mana, wait for me please.` | Once per bot per 60 s; nothing while the player beside it is drinking |
 | A healer bot in combat under 10 % mana | `I am almost out of mana.` | Once per bot per 60 s |
-| Another mana user starts to drink out of combat under 30 % mana | `Drinking, 20% mana, wait for me please.` | Only while the player is more than 30 yd away or moving away; once per bot per 60 s |
+| Another mana user starts to drink out of combat under 30 % mana | `Drinking, %mana mana, wait for me please.` | Only while the player is more than 30 yd away or moving away; once per bot per 60 s |
 | The last drinking healer that had spoken is over 80 % mana | `Ready.` | Once, when every tracked healer is over 80 % |
 | A party member died and a living bot can raise them | `<name> is down.` | Once per death; the raiser is a living bot on the dead member's map that knows its out-of-combat resurrection (or carries a resurrection item), a healer first |
 | A party member died and no living party member can raise them | `<name> is down and nobody here can raise them.` | Once per death; a real player counts only if his class and spell book know a raise spell (or he carries a resurrection item) |
 | A bot takes a quest-starting/quest-serving or dungeon-key item from a chest, barrel, object or corpse | `I took <item link>. If it is used on an object, type '.bot use <BotName>' and I will use it.` | With `TortoiseBots.PartyChat.LeaveQuestItems = 1` (off by default) the bot leaves it for a real player of the party within 60 yd that can really take that item now (same map, line of sight, loot right for the slot, free bag slot, quest/key he may hold); an explicit loot order, a free-for-all copy or a won roll is never left; left at most 60 s, then taken and said. Once per bot per 60 s, only when the item reached the bags |
+
+In the drink lines, `%mana` is replaced with the bot's current mana percentage.
 
 The same `TortoiseBots.PartyChat.Enable` switch also keeps the existing release line sensible: inside a dungeon a bot says `I will come back from the entrance.` instead of `Meet me at the graveyard` when the release returns to the dungeon entrance (not in a battleground, not on a home-bind fallback), a conjured food or water hand-out is announced once instead of once per receiver, and `Nowhere to flee` goes to the debug trace rather than a whisper. With the switch at `0` those texts are not sent (the release falls back to `Meet me at the graveyard`). The item-leaving rule is not a text and keeps running with the bots' loot rules (`loot` behaviour).
 

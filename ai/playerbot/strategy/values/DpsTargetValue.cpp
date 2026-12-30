@@ -148,6 +148,8 @@ namespace
         if (!ai || !bot || !target || !bot->GetGroup() || PlayerbotAI::IsTank(bot) || PlayerbotAI::IsHeal(bot) ||
             ai->IsRanged(bot))
             return false;
+        if (PlayerChaseCandidate(target) && PlayerChaseLeader(ai, bot))
+            return false;
         Map* const map = bot->FindMap();
         if (!map || !map->IsDungeon() || map->IsRaid())
             return false;
@@ -1007,11 +1009,42 @@ char const* ai::DamageDealerRefusal(PlayerbotAI* ai, Player* bot, Unit* unit)
     return KillWakesPack(ai, bot, unit) ? "wakes-pack" : nullptr;
 }
 
+static Unit* PlayerChaseRangedTarget(PlayerbotAI* ai, Player* bot)
+{
+    if (!PlayerChaseLeader(ai, bot) || !ai->IsRanged(bot) || PlayerbotAI::IsHeal(bot) || PlayerbotAI::IsTank(bot))
+        return nullptr;
+    auto* const context = ai->GetAiObjectContext();
+    CcGuard cc(ai);
+    for (ObjectGuid const& guid : context->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get())
+    {
+        Unit* const target = ai->GetUnit(guid);
+        if (!PlayerChaseCandidate(target) || !target->IsAlive() || bot->GetDistance(target) > ai->GetRange("spell") ||
+            !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS) || HeldDpsTarget(ai, bot, target) ||
+            AttackersValue::IsKeepoutSetAside(target, bot) ||
+            cc.IsHeldCcMark(target) || PossibleAttackTargetsValue::LeftAsImmune(target, bot) ||
+            FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target))
+            continue;
+        if (AttackersValue::IsRunningMob(target))
+            return target;
+        for (Player* member : LiveGroupMembers(bot->GetGroup()))
+            if (member != bot && member->IsAlive() && member->FindMap() == bot->FindMap())
+                if (PlayerbotAI* const memberAi = PlayerbotAIStorage::Instance().GetAI(member);
+                    memberAi && PlayerChaseHeld(memberAi, member, target))
+                    return target;
+    }
+    return nullptr;
+}
+
 Unit* DpsTargetValue::Calculate()
 {
     g_packSafeBudget = ai::kPackSafeSightBudget;
     auto const pick = [&](Unit* unit, targetchange::TargetPick rule) -> Unit*
     {
+        if (Unit* const standIn = PlayerChaseStandIn(ai, bot, unit))
+        {
+            unit = standIn;
+            rule = targetchange::TargetPick::Tournament;
+        }
         if (unit)
             NoteTargetPick(ai, lastTargetPick, unit, rule);
         return unit;
@@ -1097,6 +1130,7 @@ Unit* DpsTargetValue::Calculate()
     Player* assistedTank = nullptr;
     Unit* tankTarget = tankTargetRead ? GetGroupTankTarget(ai, &assistedTank) : nullptr;
     bool const skullDefers = tankTargetRead &&
+        !(rti && PlayerChaseMarked(bot, rti) && (PlayerChaseLeader(ai, bot) || PlayerKillFirstBoss(ai, bot))) &&
         SkullDefersToTank(ai, dpsGroup, skullGuid, tankTarget, assistedTank);
     bool const rtiIsSkull = rti && !skullGuid.IsEmpty() && rti->GetGUID() == skullGuid;
 
@@ -1107,7 +1141,13 @@ Unit* DpsTargetValue::Calculate()
     if (Unit* fankriss = GetFankrissSpawnTarget(ai))
         return pick(fankriss, targetchange::TargetPick::FankrissSpawn);
 
+    if (Unit* const runner = PlayerChaseReturnedRunner(ai, bot))
+        return pick(runner, targetchange::TargetPick::Runner);
+
     GeneralDpsStrategy ccProbe(ai, 0.0f);
+
+    if (Unit* const target = PlayerChaseRangedTarget(ai, bot))
+        return pick(target, targetchange::TargetPick::Tournament);
 
     // A nearly dead mob running from the fight comes before the tank's victim:
     // left alone it fetches help or leaves an event wave unfinished.

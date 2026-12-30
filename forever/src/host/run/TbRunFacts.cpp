@@ -68,6 +68,7 @@
 #include "Spell.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "TemporarySummon.h"
 #include "Player.h"
 #include "WorldSession.h"
 #include "PathGenerator.h"
@@ -84,6 +85,7 @@
 #include "host/TbUnitHelpers.h"
 #include "host/TbGridHelpers.h"
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/PullAggroEstimatePolicy.h"
@@ -213,6 +215,7 @@ struct Ctx
     FactsReport& R() { return report ? *report : local; }
     bool autoCc = false;            // AiPlayerbot.DungeonRunAutoCc this tick: the families the run reads beyond Polymorph
     std::unordered_set<ObjectGuid> partyGuids;      // all group members (bots and humans) and their pets
+    std::vector<std::uint64_t> waterHarmParty;
     std::vector<Player*> partyPlayers;              // living group members in the world on the lead's map
     std::vector<Player*> bots;                      // living bots in the world on the lead's map (lead first)
     fx::LeadObs lo;                                 // the lead's own facts, written by ReadLead and ReadGuard, applied once
@@ -598,6 +601,16 @@ struct RunnerPackObs
     bool evading = false; // running home: no aggro on the way, and none to hold a body with
 };
 
+bool PulledBodyOrSummon(Creature const* creature, ObjectGuid const& body)
+{
+    if (!creature || body.IsEmpty())
+        return false;
+    if (creature->GetGUID() == body || creature->GetOwnerGUID() == body || creature->GetCreatorGUID() == body)
+        return true;
+    TempSummon const* const summon = creature->ToTempSummon();
+    return summon && summon->GetSummonerGUID() == body;
+}
+
 bool ReadRunnerPacksImpl(Player* lead, ObjectGuid skip, float x, float y, float z, float range,
     std::vector<RunnerPackObs>& out, std::string* gaveUp = nullptr)
 {
@@ -965,7 +978,7 @@ bool KnowsPolymorph(Player const* bot)
 }
 
 // The run cc families a bot's class knows besides Polymorph: the pure half maps the class (fx::KnownRunCcForClass), this reads the spell book at most
-// once per 5 s a bot. Only with AiPlayerbot.DungeonRunAutoCc.
+// once per 5 s a bot.
 uint32 KnownRunCc(Player* bot, Ctx& c)
 {
     CcKnownRead& read = c.state->ccKnown[bot->GetGUID()];
@@ -1754,13 +1767,14 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
     perfguard::ScopedWork perfParty("pass", "run", "party");
     Player* const lead = c.lead;
     f.unreadMemberSlots = 0;
-    bool const raidRun = c.rec->raid && lead->GetGroup() && lead->GetGroup()->isRaidGroup();
+    Group* const group = lead->GetGroup();
+    bool const raidRun = c.rec->raid && group && group->isRaidGroup();
     std::vector<fx::PartyEntry> party;
     std::vector<ObjectGuid> order;
     std::vector<std::string> names;
     order.push_back(lead->GetGUID());
     names.push_back(lead->GetName());
-    if (Group* group = lead->GetGroup())
+    if (group)
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
             if (slot.guid != lead->GetGUID() && order.size() < fx::kMaxMembers)
             {
@@ -1769,6 +1783,8 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
             }
     ai::DungeonPlan const* plan = c.rec->run.plan;
     auto const* step = DungeonRun::Current(c.rec->run);
+    bool const planSap = !f.autoCc && DungeonRun::PlanFightBackCc(
+        c.rec->run, order.size(), c.rec->raid || (group && group->isRaidGroup()));
     auto const* crossing = step && step->kind == ai::PlanStepKind::Portal ? step : nullptr;
     if (crossing && (crossing->flags & (ai::kPlanFlagLandingOnly | ai::kPlanFlagPartyBring)))
     {
@@ -2060,19 +2076,18 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         m.healerSight = bot == lead || raidRun || (e.healer && sameMap && IsWithinLOSInMapCompat(bot, lead));
         m.core = m.tank || m.healer;
         m.level = bot->GetLevel();
-        // G8: the mage's Polymorph, and with AiPlayerbot.DungeonRunAutoCc the families every class carries: a priest's Shackle Undead, a warlock's Banish
-        // and Fear, a rogue's Sap, a druid's Hibernate, a hunter's Freezing Trap and Scare Beast, a paladin's Repentance. A rogue's pre-pull Sap trigger
-        // also needs a real player master, which a bot-led run does not have (canSap stays false there).
         m.polymorph = cls == CLASS_MAGE && KnowsPolymorph(bot);
         if (f.autoCc)
         {
             m.cc = KnownRunCc(bot, c);
-            m.canSap = (m.cc & DungeonRun::CcBit(DungeonRun::CcFamily::Sap)) && memberAi && memberAi->HasRealPlayerMaster() &&
-                !memberAi->HasStrategy("no sap", BotState::BOT_STATE_NON_COMBAT);
             Pet* const pet = cls == CLASS_WARLOCK ? bot->GetPet() : nullptr;
             CreatureTemplate const* const petTemplate = pet ? pet->GetCreatureTemplate() : nullptr;
             m.succubus = petTemplate && pet->IsAlive() && pet->IsInWorld() && petTemplate->family == CREATURE_FAMILY_SUCCUBUS;
         }
+        else if (planSap && cls == CLASS_ROGUE)
+            m.cc = KnownRunCc(bot, c);
+        m.canSap = (m.cc & DungeonRun::CcBit(DungeonRun::CcFamily::Sap)) && memberAi &&
+            (planSap || memberAi->HasRealPlayerMaster()) && !memberAi->HasStrategy("no sap", BotState::BOT_STATE_NON_COMBAT);
         m.offPlanMap = plan && bot->GetMapId() != plan->map;
         m.otherCopy = bot->GetMapId() == lead->GetMapId() && bot->GetInstanceId() != lead->GetInstanceId();
         m.offMapReturnable = false;         // no return teleports on ForeverCore (GM power, forced off): "not returnable" is the do-less answer
@@ -2138,6 +2153,49 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         c.rec->raidRoles = std::move(roles);
         fx::RollUpRaid(f, party, cfg);
     }
+}
+
+void ReadRunSwimFollowers(Ctx& c, Facts& f)
+{
+    RunRec& rec = *c.rec;
+    auto& followers = rec.swimFollowers;
+    bool const fresh = ai::RunSwimTrailFresh(rec.stalledSwimTrail, c.nowMs);
+    if (!fresh && followers.empty())
+        return;
+    Player* const lead = c.lead;
+    Group* const group = lead->GetGroup();
+    bool const ready = fresh && rec.run.state == DungeonRun::State::Running && !IsPlayerLed(rec) && !rec.raid &&
+        group && !group->isRaidGroup() && group->IsLeader(rec.leader) && c.map->IsNonRaidDungeon() &&
+        f.players.empty() && f.unreadMemberSlots == 0 && !f.anyInCombat && !lead->IsInCombat() && !lead->IsUnderWater();
+    ai::ApproachPoint const goal{lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()};
+    for (Player* bot : c.bots)
+    {
+        if (bot == lead)
+            continue;
+        auto const guid = bot->GetGUID();
+        auto const known = followers.find(guid);
+        bool const live = known != followers.end() && known->second.spline == bot->movespline->GetId() &&
+            !bot->movespline->Finalized();
+        bool const surfaced = known != followers.end() && known->second.surfaced;
+        auto const member = std::find_if(f.members.begin(), f.members.end(),
+            [&](DungeonRun::MemberFact const& fact) { return fact.name == bot->GetName(); });
+        bool const canFollow = ready && member != f.members.end() && !member->held && !member->frozen &&
+            !member->inCombat && !member->attackers && !member->staying && !bot->IsBeingTeleported();
+        if (!canFollow && live)
+            bot->StopMoving();
+        if (!canFollow || (!live && ((!surfaced && (!member->inWater || !DungeonRun::OutOfGather(*member))) ||
+            !ai::InSwimmableWater(bot, true))))
+        {
+            followers.erase(guid);
+            continue;
+        }
+        ai::RunSwimFollowWatch& watch = followers[guid];
+        watch.Observe(c.nowMs, {member->x, member->y, member->z}, goal);
+        member->swimFollowWindow = watch.HoldBring(c.nowMs, rec.run.farBringDue.count(member->name) != 0);
+    }
+    for (auto it = followers.begin(); it != followers.end();)
+        it = std::any_of(c.bots.begin(), c.bots.end(), [&](Player* bot) { return bot->GetGUID() == it->first; }) ?
+            std::next(it) : followers.erase(it);
 }
 
 // Both objects stand on the SAME Map object (the same instance of the same map): a null map (not placed, teleporting) is never "the same". GetMapId() alone
@@ -2269,7 +2327,7 @@ void AddEngaged(Ctx& c, Unit* other, std::unordered_set<ObjectGuid>& seen, std::
     if (Creature const* creature = other->ToCreature())
     {
         e.formOf = creature->GetGUID().GetEntry();
-        e.heldFromStart = AvoidHeldTarget(*c.rec, *creature);
+        e.heldFromStart = AvoidHeldTarget(*c.rec, *creature, false);
         e.coreBoss = creature->IsDungeonBoss() || creature->isWorldBoss();
     }
     e.aquatic = other->IsCreature() && static_cast<Creature const*>(other)->IsAquatic();
@@ -2287,6 +2345,23 @@ void AddEngaged(Ctx& c, Unit* other, std::unordered_set<ObjectGuid>& seen, std::
     e.spawnId = other->IsCreature() ? static_cast<Creature*>(other)->GetSpawnId() : 0;
     e.health = other->GetHealth();
     e.maxHealth = other->GetMaxHealth();
+    auto const& policy = c.rec->run;
+    auto const water = policy.calmWater.find(e.handle);
+    // The first water read starts the watch; it takes more reads before the policy can leave a resetting enemy alone.
+    if (water != policy.calmWater.end() && !water->second.hurt)
+    {
+        if (c.waterHarmParty.empty())
+            for (ObjectGuid const& member : c.partyGuids)
+                if (member.IsPlayer())
+                    c.waterHarmParty.push_back(GuidKeyCompat(member));
+        e.seriousWaterHarm = run::hurtlog::SeriousHarm(c.lead->GetInstanceId(), GuidKeyCompat(other->GetGUID()),
+            GameTime::GetGameTimeMS(), c.waterHarmParty);
+    }
+    if (policy.plan && c.map && e.spawnId && water != policy.calmWater.end() && water->second.jumps == 1 &&
+        water->second.hpRead && DungeonRun::HealthReset(water->second.low, e.health, e.maxHealth))
+        if (auto const plan = CheckPlanOnMap(policy.plan->name, c.map, false))
+            e.resetWaterPlanSpawn = std::any_of(plan->units.begin(), plan->units.end(), [&](const UnitCheck& u)
+                { return u.result == UnitResult::Matched && u.spawnId == e.spawnId; });
     if (auto const hit = victims.find(other->GetGUID()); hit != victims.end())
     {
         e.partyHits = true;
@@ -2319,6 +2394,7 @@ void AddEngaged(Ctx& c, Unit* other, std::unordered_set<ObjectGuid>& seen, std::
         }
     // Or it hurt the party in the last kHurtPartyWindowMs: the instant casts (a creature's Shoot or Throw) never show as a current spell.
     bool const hurtRecently = run::hurtlog::Within(c.lead->GetInstanceId(), GuidKeyCompat(other->GetGUID()), GameTime::GetGameTimeMS());
+    e.hurtPartyRecently = hurtRecently;
     e.reachesTarget = fx::UnitReachesTarget(inMeleeReach, castsAtParty, hurtRecently);
     e.hitting = inMeleeReach || castsAtParty;
     // Its contact is a cast or a ranged hit, never melee reach of its victim (the cast-only add the guard and the
@@ -2961,7 +3037,9 @@ fx::LeadGround ReadLeadGroundOf(Player* lead, Map* map, float leadZ)
         g.mmapLoaded = feet.isMmapLoaded(lead->GetInstanceId());
     }
     g.onTransport = lead->GetTransport() != nullptr;
-    g.inWater = lead->IsInWater() || IsUnderwaterCompat(lead);
+    // The breath hold can sit just above the liquid, with both core water flags clear.
+    g.inWater = lead->IsInWater() || IsUnderwaterCompat(lead) ||
+        ai::SurfacingForBreath(PlayerbotAIStorage::Instance().GetAI(lead));
     return g;
 }
 
@@ -3084,21 +3162,17 @@ void ReadLead(Ctx& c, Facts& f)
                 f.pullDeadZoneCanWait = ReadCreatureRandomMoves(unit) && ReadCreatureHomeYd(unit) > 0.0f;
             }
         }
-    // The lead bot's swing at the unit of its pull (Facts::pullSwung). An attack the core refuses sets no victim: the
-    // pull's own target then. A unit running home (evade) cannot be hit for that while only: not read.
-    if (c.rec && c.rec->run.phase == DungeonRun::Phase::AwaitPull && c.rec->run.pullGuid != 0)
+    if (auto* session = dynamic_cast<BotSession*>(lead->GetSession()); session && session->WatchingPullSwing())
     {
-        Unit* unit = lead->GetVictim();
-        if (!unit || c.H(unit->GetGUID()) != c.rec->run.pullGuid)
+        if (c.rec && c.rec->run.phase == DungeonRun::Phase::AwaitPull && c.rec->run.pullGuid)
         {
-            PlayerbotAI* const pullAi = PlayerbotAIStorage::Instance().GetAI(lead);
-            ai::PullStrategy* const pull = pullAi ? ai::PullStrategy::Get(pullAi) : nullptr;
-            unit = pull ? pull->GetTarget() : nullptr;
+            ObjectGuid target;
+            if (ResolveHandle(c.rec->leader, c.rec->run.pullGuid, target))
+                if (Creature* creature = ObjectAccessor::GetCreature(*lead, target))
+                    f.pullSwung = session->TakePullSwing(target) && !creature->IsInEvadeMode();
         }
-        Creature const* const creature = unit ? unit->ToCreature() : nullptr;
-        if (creature && !creature->IsInEvadeMode() && c.H(unit->GetGUID()) == c.rec->run.pullGuid &&
-            lead->IsWithinMeleeRange(unit) && lead->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS))
-            f.pullSwung = lead->GetVictim() == unit || !lead->IsValidAttackTarget(unit);
+        else
+            session->WatchPullSwing(ObjectGuid());
     }
 }
 
@@ -3992,19 +4066,6 @@ public:
         bool const routeOk = fx::AwayRoutePathOk(path, x, y, z);
         if (!routeOk)
             return true;
-        // The route scan must cover every waking reach plus the clearance margin and the sampling half-gap. The core's
-        // Creature::GetAttackDistance is capped at 45 * Rate.Creature.Aggro before the rate is applied again (max
-        // 45 * rate^2); m_CombatDistance plus both combat reaches is bounded at 60 yd for the supported dungeon
-        // creatures. When the resulting radius exceeds the supported coverage, refuse the route (never a blind walk).
-        constexpr float kAwayAggroCapYd = 45.0f;
-        constexpr float kAwayCombatOtherYd = 60.0f;
-        constexpr float kAwaySampleStepYd = 10.0f;
-        constexpr float kAwayScanMaxYd = 240.0f;
-        float const aggroRate = sWorld ? std::max(0.0f, sWorld->getRate(RATE_CREATURE_AGGRO)) : 1.0f;
-        float const scanYd = kAwayAggroCapYd * aggroRate * aggroRate + kAwayCombatOtherYd +
-            DungeonRun::kLiveHostileMarginYd + kAwaySampleStepYd * 0.5f;
-        if (scanYd > kAwayScanMaxYd)
-            return true;
         std::vector<std::vector<DungeonRun::PathPoint>> routes;
         routes.push_back(path.points);
         // The route the tank actually walks (the firing-position walk or the moving target's queued route, and any
@@ -4034,6 +4095,32 @@ public:
             for (std::uint32_t member : FormationMembers(leaderSpawnId))
                 addSpawn(member);
         };
+        auto const& run = _c.rec->run;
+        if (DungeonRun::StandPullMissingRouteRequested(run) ||
+            (run.standPullStill.failed && run.standPullStill.guid == bodyHandle &&
+                ((!run.standPullStill.tried && run.standPullStill.ms >= DungeonRun::kStandPullStillMs) ||
+                    DungeonRun::StandPullStillPullActive(run))))
+        {
+            Creature* const target = ObjectAccessor::GetCreature(*_c.lead, body);
+            if (!target || !target->IsAlive())
+                return false;
+            routes.front().push_back({x, y, z});
+            for (auto const& points : routes)
+            {
+                if (liquid::PathRefused(points, points.size(), [this](float px, float py, float pz)
+                    { return liquid::WadePointOnMap(_c.map, px, py, pz) == liquid::WadeWay::Refused; }))
+                    return true;
+                std::vector<WorldPosition> route;
+                for (auto const& p : points)
+                    route.emplace_back(_c.lead->GetMapId(), p.x, p.y, p.z);
+                if (ai::RouteCrossesShutDoor(_c.lead, route, route.back()))
+                    return true;
+            }
+            if (CreatureGroup* const group = target->GetFormation())
+                addFormation(group->GetLeaderSpawnId());
+            own.insert(GuidKeyCompat(body));
+            return ScanPullRoutes(_c.lead, body, routes, own, out, true);
+        }
         for (std::uint32_t spawnId : _f.standPullOwnSpawns)
         {
             addSpawn(spawnId);
@@ -4049,13 +4136,32 @@ public:
                 own.insert(GuidKeyCompat(guid));
         }
         own.insert(GuidKeyCompat(body));
+        return ScanPullRoutes(_c.lead, body, routes, own, out);
+    }
+
+    static bool ScanPullRoutes(Player* lead, ObjectGuid body, std::vector<std::vector<DungeonRun::PathPoint>> const& routes,
+        std::unordered_set<uint64> const& own, fx::AwayRouteObs& out, bool allowBodySummons = false)
+    {
+        // The route scan must cover every waking reach plus the clearance margin and the sampling half-gap. The core's
+        // Creature::GetAttackDistance is capped at 45 * Rate.Creature.Aggro before the rate is applied again (max
+        // 45 * rate^2); m_CombatDistance plus both combat reaches is bounded at 60 yd for the supported dungeon
+        // creatures. When the resulting radius exceeds the supported coverage, refuse the route (never a blind walk).
+        constexpr float kAwayAggroCapYd = 45.0f;
+        constexpr float kAwayCombatOtherYd = 60.0f;
+        constexpr float kAwaySampleStepYd = 10.0f;
+        constexpr float kAwayScanMaxYd = 240.0f;
+        float const aggroRate = sWorld ? std::max(0.0f, sWorld->getRate(RATE_CREATURE_AGGRO)) : 1.0f;
+        float const scanYd = kAwayAggroCapYd * aggroRate * aggroRate + kAwayCombatOtherYd +
+            DungeonRun::kLiveHostileMarginYd + kAwaySampleStepYd * 0.5f;
+        if (scanYd > kAwayScanMaxYd)
+            return true;
         struct Pack { std::uint64_t guid; std::uint32_t entry; float x, y, z, reachYd; };
         std::vector<Pack> active;
         std::unordered_set<std::uint64_t> seen;
         auto addAt = [&](float cx, float cy, float cz) -> bool
         {
             std::vector<RunnerPackObs> packs;
-            if (!ReadRunnerPacksImpl(_c.lead, body, cx, cy, cz, scanYd, packs))
+            if (!ReadRunnerPacksImpl(lead, body, cx, cy, cz, scanYd, packs))
                 return false;
             for (RunnerPackObs const& p : packs)
             {
@@ -4063,6 +4169,8 @@ public:
                     continue;
                 std::uint64_t const key = GuidKeyCompat(p.guid);
                 if (own.count(key) || !seen.insert(key).second)
+                    continue;
+                if (allowBodySummons && PulledBodyOrSummon(ObjectAccessor::GetCreature(*lead, p.guid), body))
                     continue;
                 active.push_back(Pack{key, p.entry, p.x, p.y, p.z, p.reachYd});
             }
@@ -4150,6 +4258,11 @@ public:
             return true;
         out.pathOk = true;
         out.points = path.points;
+        return ScanRestWalkRoute(_c.lead, out, requireComplete);
+    }
+
+    static bool ScanRestWalkRoute(Player* walker, fx::RestWalkRouteObs& out, bool requireComplete, bool load = false)
+    {
         // The route scan must cover every waking reach plus the clearance margin and the sampling half-gap. The core's
         // Creature::GetAttackDistance is capped at 45 * Rate.Creature.Aggro before the rate is applied again (max
         // 45 * rate^2); m_CombatDistance plus both combat reaches is bounded at 60 yd for the supported dungeon
@@ -4186,7 +4299,8 @@ public:
             lastZ = pz;
             haveLast = true;
             std::vector<RunnerPackObs> packs;
-            if (!ReadRunnerPacksImpl(_c.lead, ObjectGuid(), px, py, pz, scanYd, packs))
+            if (load) walker->GetMap()->LoadGridsInRange(px, py, scanYd);
+            if (!ReadRunnerPacksImpl(walker, ObjectGuid(), px, py, pz, scanYd, packs))
                 return false;
             for (RunnerPackObs const& p : packs)
             {
@@ -4199,7 +4313,7 @@ public:
             }
             return true;
         };
-        std::vector<DungeonRun::PathPoint> const& pts = path.points;
+        std::vector<DungeonRun::PathPoint> const& pts = out.points;
         haveLast = false;
         if (!readAt(pts.front().x, pts.front().y, pts.front().z) ||
             !readAt(pts.back().x, pts.back().y, pts.back().z))
@@ -5451,6 +5565,48 @@ void ReadStep(Ctx& c, Facts& f)
 }
 }   // namespace
 
+void ReadBodyRetryRoute(RunRec& rec, Player* lead, Facts& f, std::uint32_t dt)
+{
+    auto& run = rec.run;
+    if (run.farBodyRetryRead || !DungeonRun::FarBodyRetryDue(run, f, run.phaseMs + dt))
+        return;
+    ObjectGuid guid;
+    if (!ResolveHandle(rec.leader, run.pullGuid, guid))
+        return;
+    Unit* const target = ObjectAccessor::GetUnit(*lead, guid);
+    Creature* const creature = target ? target->ToCreature() : nullptr;
+    if (!target || !target->IsAlive() || !lead->IsValidAttackTarget(target) || (creature && creature->IsInEvadeMode()))
+        return;
+    float const yd = lead->GetDistance(target);
+    if (yd <= DungeonRun::kClosePullRetryYd || yd > DungeonRun::kFarBodyRetryYd ||
+        !lead->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+        return;
+    Ctx c;
+    c.map = lead->GetMap();
+    run.farBodyRetryRead = true;
+    float const x = target->GetPositionX(), y = target->GetPositionY(), z = target->GetPositionZ();
+    fx::PathObs path = QueryPath(c, lead, x, y, z);
+    if (!fx::AwayRoutePathOk(path, x, y, z))
+        return;
+    path.points.push_back({x, y, z});
+    if (liquid::PathRefused(path.points, path.points.size(), [&c](float px, float py, float pz)
+        { return liquid::WadePointOnMap(c.map, px, py, pz) == liquid::WadeWay::Refused; }))
+        return;
+    std::vector<WorldPosition> route;
+    for (auto const& p : path.points)
+        route.emplace_back(lead->GetMapId(), p.x, p.y, p.z);
+    if (ai::RouteCrossesShutDoor(lead, route, WorldPosition(target)))
+        return;
+    std::unordered_set<uint64> own;
+    if (CreatureGroup* formation = creature ? creature->GetFormation() : nullptr)
+        for (std::uint32_t spawnId : FormationMembers(std::uint32_t(formation->GetLeaderSpawnId())))
+            if (Creature* member = c.map->GetCreatureBySpawnId(spawnId))
+                own.insert(GuidKeyCompat(member->GetGUID()));
+    fx::AwayRouteObs read;
+    CoreStepWorld::ScanPullRoutes(lead, guid, {path.points}, own, read);
+    f.farBodyRetryClear = read.pathOk && !read.blocked;
+}
+
 LeadFloorNow ReadLeadFloorNow(Player* lead)
 {
     LeadFloorNow out;
@@ -5584,6 +5740,17 @@ bool ReadRunnerPacks(Player* lead, ObjectGuid skip, float x, float y, float z, s
         out.push_back(fact);
     }
     return true;
+}
+
+std::string ReviveWalkWhy(Player* walker, const std::vector<G3D::Vector3>& path)
+{
+    fx::RestWalkRouteObs route;
+    for (auto const& p : path) route.points.push_back({p.x, p.y, p.z});
+    route.pathOk = CoreStepWorld::ScanRestWalkRoute(walker, route, true, true);
+    DungeonRun::Facts f;
+    SetReturnGateReader(walker, f);
+    fx::NoteRaisedWalk(f, 0, true, route);
+    return DungeonRun::RaisedWayWhy(f);
 }
 
 void ReadDoorPackFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs)
@@ -6030,6 +6197,7 @@ void ReadTankFetch(Ctx& c, DungeonRun::Facts& f)
     DungeonRun::Run const& run = c.rec->run;
     if (!c.state || !DungeonRun::TankFetchCanRead(run, f))
         return;
+    std::uint64_t const mopUp = DungeonRun::TankFetchMopUpTarget(run, f);
     auto const* const stand = DungeonRun::StandPullRowStand(run);
     Map* const map = c.lead->GetMap();
     DungeonRun::UnitFact const* nearest = nullptr;
@@ -6051,7 +6219,9 @@ void ReadTankFetch(Ctx& c, DungeonRun::Facts& f)
         if (!unit || !unit->IsAlive() || !own.insert(GuidKeyCompat(guid)).second ||
             u.polymorphed || !DungeonRun::Pullable(run, f, u))
             return false;
-        if (u.stepOffKnown)
+        if (mopUp && (u.guid != mopUp || unit->isMoving()))
+            return true;
+        if (u.stepOffKnown && !mopUp)
             return true;
         float const standYd = ai::PlanDistance(stand->x, stand->y, stand->z, u.x, u.y, u.z);
         if (standYd >= minYd && standYd <= maxYd)
@@ -6151,6 +6321,12 @@ void ReadTankFetch(Ctx& c, DungeonRun::Facts& f)
                 ai::PlanDistance(f.leadX, f.leadY, f.leadZ, pack.x, pack.y, pack.z) <=
                     radius - DungeonRun::kFleeScanYd + pack.reachYd + DungeonRun::kBodyPullIdleMarginYd &&
                 !BodyPullPackReachable(c.lead, end.x, end.y, end.z, pack.x, pack.y, pack.z);
+            if (mopUp && !otherFloor && ai::PlanDistance(goal.x, goal.y, goal.z, pack.x, pack.y, pack.z) <=
+                    pack.reachYd + DungeonRun::kBodyPullIdleMarginYd)
+            {
+                f.tankFetchBlocked = true;
+                return;
+            }
             packs.push_back({pack.x, pack.y, pack.z, pack.reachYd, otherFloor});
         }
         if (orders::BodyWalkRoutePackVeto(*path, packs, DungeonRun::kBodyPullIdleMarginYd))
@@ -6260,6 +6436,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     run::hurtlog::Watch(c.lead->GetInstanceId(), nowMs);
     bool playerInGroup = false;
     ReadParty(c, f, playerInGroup, cfg);
+    ReadRunSwimFollowers(c, f);
     if (f.dead > 0)
         ReadRezRoster(c, f);
     ReadLead(c, f);
@@ -6320,6 +6497,8 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     else if (rec.run.raiseReturn.wanted != static_cast<std::size_t>(-1))
         SetReturnGateReader(c.lead, f);
     f.raisedWalkHost = !IsPlayerLed(rec);
+    f.reviveWalkHost = f.raisedWalkHost && c.map->IsDungeon() && !c.map->IsRaid() &&
+        c.lead->GetGroup() && !c.lead->GetGroup()->isRaidGroup();
     ReadStep(c, f);
     // The units a pull row passed over and left alive: their guids read back every tick, report only (Run::passedLeftAlive).
     ReadPassedLeftAliveUnits(c, f.passedLeftAliveUnits);
@@ -6728,6 +6907,12 @@ bool ResolveHandle(ObjectGuid leader, uint64 handle, ObjectGuid& out)
     return it != States().end() && it->second.handles.Resolve(handle, out);
 }
 
+uint64 FindHandle(ObjectGuid leader, ObjectGuid guid)
+{
+    auto const it = States().find(leader);
+    return it == States().end() ? 0 : it->second.handles.Find(guid);
+}
+
 void PublishChaseRowOwn(RunRec& rec)
 {
     ObjectGuid const leader = rec.leader;
@@ -6783,8 +6968,7 @@ bool StandPullAwayPullLead(Player* member)
     {
         if (!rec || Ended(*rec) || rec->run.state != DungeonRun::State::Running || rec->leader != guid)
             continue;
-        return rec->run.standPullAwayPullGuid != 0 && rec->run.pullGuid == rec->run.standPullAwayPullGuid &&
-            DungeonRun::Tuning().standPullAwayLocate;
+        return DungeonRun::StandPullAwayPullActive(rec->run);
     }
     return false;
 }
@@ -6801,6 +6985,17 @@ bool StandPullAwayOwnUnit(Player* member, Unit* unit)
     {
         if (!rec || Ended(*rec) || rec->run.state != DungeonRun::State::Running || rec->leader != guid)
             continue;
+        if (DungeonRun::StandPullStillPullActive(rec->run))
+        {
+            ObjectGuid targetGuid;
+            if (!ResolveHandle(guid, rec->run.standPullAwayPullGuid, targetGuid))
+                return false;
+            Creature* const target = ObjectAccessor::GetCreature(*member, targetGuid);
+            CreatureGroup* const formation = target ? target->GetFormation() : nullptr;
+            bool const matchesPulledBody = PulledBodyOrSummon(creature, targetGuid) ||
+                (formation && creature->GetFormation() == formation);
+            return DungeonRun::StandPullAwayOwnUnitFor(rec->run, 0, 0, matchesPulledBody);
+        }
         std::uint32_t const spawnId = creature->GetSpawnId();
         CreatureGroup* const group = creature->GetFormation();
         std::uint32_t const formationSpawnId = group ? std::uint32_t(group->GetLeaderSpawnId()) : 0;

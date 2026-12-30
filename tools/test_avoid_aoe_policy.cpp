@@ -56,6 +56,7 @@ using ai::MeleeAoeLandingInRange;
 using ai::RangedAoeCandidates;
 using ai::RangedAoeLandingInRange;
 using ai::TrapHazardRadius;
+using ai::HarmlessTrapForMelee;
 using ai::TriggerSpellMarksSpinHazard;
 using ai::TriggerSpellMarksGroundHazard;
 using ai::TankDragFitsCap;
@@ -102,6 +103,15 @@ static void TestCloudWalk()
     ai::AoeAuraClock clock;
     ai::AoeFloorCircle(padded.front(), clock, true, 8.5f, 0.0f, 1000);
     CHECK(ai::CloudWalkEnters(true, padded, {8.5f, 0, 0}, inside));
+
+    AoeHazardCircle corpse{20, 0, 0, 8};
+    corpse.corpseCloud = true;
+    corpse.landOutYd = 1.5f;
+    std::vector<AoeHazardCircle> const adjacent{clouds.front(), corpse};
+    CHECK(ai::CorpseCloudWalkEnters(adjacent, inside, {11, 0, 0}));
+    CHECK(!ai::CorpseCloudWalkEnters(adjacent, {20, 0, 0}, {21, 0, 0}));
+    CHECK(!ai::CorpseCloudWalkEnters(adjacent, {20, 0, 0}, outside));
+    CHECK(!ai::CorpseCloudWalkEnters(adjacent, outside, inside));
 
     int reads = 0;
     AoePoint landing;
@@ -760,6 +770,69 @@ static void TestKeepLanding()
     std::cout << "  [PASS] a kept walk is judged by its own route and margin, stopped when unsafe, released when clear\n";
 }
 
+static void TestKeepCreatureLanding()
+{
+    AoePoint const start{774.4f, -173.0f, -56.3f};
+    AoePoint const places[] = {{766.1f, -177.0f, -57.8f}, {782.5f, -169.3f, -56.0f}};
+    std::array<std::uint32_t, 14> const times{47474, 47573, 47674, 47774, 47873, 47974, 48071, 48172,
+        48274, 48375, 48478, 48577, 48677, 48783};
+    auto const* row = ai::FindCreatureAuraKeepout(349, 12222);
+    CHECK(row);
+    std::vector<AoeHazardCircle> const pulses{
+        ai::CreaturePulseCircle(773.1f, -168.4f, -55.8f, row->pulseRadius, 1.5f),
+        ai::CreaturePulseCircle(777.1f, -167.0f, -55.5f, row->pulseRadius, 1.5f),
+        ai::CreaturePulseCircle(777.0f, -167.0f, -55.5f, row->pulseRadius, 1.5f),
+        ai::CreaturePulseCircle(775.6f, -167.4f, -55.6f, row->pulseRadius, 1.5f)};
+    for (bool playerLed : {false, true})
+    {
+        bool const enabled = ai::AoeKeepLandingOn(false, false, !playerLed, false, playerLed);
+        CHECK(enabled);
+        CHECK(!ai::AoeKeepLandingOn(false, true, !playerLed, false, playerLed));
+        CHECK(!ai::AoeKeepLandingOn(false, false, !playerLed, true, playerLed));
+        ai::AoeKeptStep step;
+        int orders = 0;
+        for (std::size_t i = 0; i < times.size(); ++i)
+        {
+            float const t = float(times[i] - times.front()) / float(times.back() - times.front());
+            AoePoint const bot{start.x + (places[0].x - start.x) * t, start.y + (places[0].y - start.y) * t,
+                start.z + (places[0].z - start.z) * t};
+            if (i && enabled)
+            {
+                bool const walking = i + 1 < times.size();
+                auto const verdict = ai::AoeKeptJudge(step, walking, bot, times[i], {}, NoPack, false, pulses);
+                if (!walking)
+                {
+                    CHECK(verdict == ai::AoeKeptVerdict::Over);
+                    break;
+                }
+                if (verdict == ai::AoeKeptVerdict::Keep)
+                    continue;
+            }
+            step = ai::AoeKeptStep{std::uint32_t(++orders), places[i % 2], bot, times[i]};
+            step.keepout = true;
+        }
+        CHECK(orders == 1 && step.landing.x == places[0].x);
+
+        ai::AoeKeptStep blocked{1, places[0], start, times[0]};
+        blocked.keepout = true;
+        CHECK(ai::AoeKeptJudge(blocked, true, start, 48478, {}, NoPack, false, pulses) == ai::AoeKeptVerdict::Stop);
+        ai::AoeKeptStep covered = blocked;
+        auto const movedPulse = ai::CreaturePulseCircle(places[0].x, places[0].y, places[0].z, row->pulseRadius, 1.5f);
+        CHECK(ai::AoeKeptJudge(covered, true, start, times[1], {}, NoPack, false, {movedPulse}) == ai::AoeKeptVerdict::Stop);
+    }
+
+    AoeHazardCircle const cloud{0, 0, 0, 6.5f};
+    AoeLanding const slope[] = {{8, 0, 3}, {8, 0, 5.1f}};
+    auto pulse = ai::CreaturePulseCircle(20, 0, 0, row->pulseRadius, 1.5f);
+    CHECK(ChooseClearAoeLanding({pulse}, cloud, slope, 2) == 0);
+    ai::AoeKeptStep cloudStep{1, {8, 0, 3}, {0, 0, 0}, 100};
+    CHECK(ai::AoeKeptJudge(cloudStep, true, {1, 0, 0}, 200, {cloud}, NoPack, false, {pulse}) == ai::AoeKeptVerdict::Keep);
+
+    pulse.x = 14;
+    CHECK(ChooseClearAoeLanding({pulse}, cloud, slope, 2) == 1);
+    CHECK(ai::AoeKeptJudge(cloudStep, true, {2, 0, 0}, 300, {cloud}, NoPack, false, {pulse}) == ai::AoeKeptVerdict::Stop);
+}
+
 // The core reaches a unit whose centre is within the effect's radius plus its own combat reach (IsInRange2d): measured on a
 // ghoul cloud (radius 5.0), the tank stood 16.5 s at 5.0 yd and the rogue lost health at 5.8 yd while the run called them
 // clear. With AvoidAoeKeepLanding the circle carries the bot's reach (1.5 yd for a player).
@@ -769,6 +842,27 @@ static void TestBodyReach()
     CHECK(ai::InsideAoeHazard(cloud, 5.0f, 0.0f, 0.0f)); // the tank
     CHECK(ai::InsideAoeHazard(cloud, 5.8f, 0.0f, 0.0f)); // the rogue
     CHECK(!ai::InsideAoeHazard(cloud, 6.6f, 0.0f, 0.0f));
+    bool const playerLed = ai::AoeKeepLandingOn(false, false, false, false, true);
+    AoeHazardCircle ordinaryCloud{0, 0, 0, ai::AoeCircleRadius(5.0f, 1.5f, playerLed)};
+    ai::AoeAuraClock clock;
+    ai::AoeFloorCircle(ordinaryCloud, clock, false, 0, 0, 100);
+    AoeLanding const tooClose[] = {{6, 0, 0}, {6, 0, 3}};
+    CHECK(ChooseClearAoeLanding({}, ordinaryCloud, tooClose, 2) == -1);
+    ai::AoeKeptStep unsafeCloudStep{1, {6, 0, 3}, {0, 0, 0}, 100};
+    CHECK(ai::AoeKeptJudge(unsafeCloudStep, true, {1, 0, 0}, 200, {ordinaryCloud}, NoPack) == ai::AoeKeptVerdict::Stop);
+
+    AoeHazardCircle wideCloud{0, 0, 0, ai::AoeCircleRadius(8.0f, 1.5f, true)};
+    wideCloud.flatDzYd = 8.0f;
+    ai::AoeFloorCircle(wideCloud, clock, false, 0, 0, 100);
+    CHECK(InsideAoeHazard(wideCloud, 4, 0, 6));
+    CHECK(LandingInsideHazard({wideCloud}, 4, 0, 6));
+
+    AoeHazardCircle narrowCloud{0, 0, 0, ai::AoeCircleRadius(4.0f, 1.5f, true)};
+    narrowCloud.flatDzYd = 4.0f;
+    ai::AoeFloorCircle(narrowCloud, clock, false, 0, 0, 100);
+    CHECK(!InsideAoeHazard(narrowCloud, 1, 0, 5));
+    CHECK(!LandingInsideHazard({narrowCloud}, 1, 0, 5));
+
     // The same circle judges the landing, and the release asks its margin past it: trigger and release never flip.
     CHECK(LandingInsideHazard({cloud}, 6.4f, 0.0f, 0.0f));
     ai::AoeKeptStep step{1, {12.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 1000};
@@ -784,7 +878,7 @@ static void TestBodyReach()
     CHECK(ai::InsideAoeEffect(AoeHazardCircle{0.0f, 0.0f, 0.0f, 7.0f}, 6.0f, 0.0f, 0.0f)); // a trap's circle is its own
     // Without the key: the effect's radius alone, as every dungeon passed so far.
     CHECK(ai::AoeCircleRadius(5.0f, 1.5f, false) == 5.0f);
-    // AiPlayerbot.AvoidAoeKeepLanding without a config line: on in a five-man dungeon run only (1.0).
+    // The existing radius rule defaults on in five-player runs.
     CHECK(ai::AoeKeepLandingOn(false, false, true, false));    // five-man run
     CHECK(!ai::AoeKeepLandingOn(false, false, true, true));    // raid run
     CHECK(!ai::AoeKeepLandingOn(false, false, false, true));   // raid
@@ -1153,6 +1247,11 @@ int main()
     CHECK(TrapHazardRadius(5.0f, 10.0f) < 10.0f);
     CHECK(TrapHazardRadius(0.0f, 10.0f) == 10.0f);
     CHECK(TrapHazardRadius(-1.0f, 10.0f) == 10.0f);
+    // Willey's cannonball: no danger for tank and melee, still a no-go zone for healers and casters; other traps count for all.
+    CHECK(HarmlessTrapForMelee(176211, true));
+    CHECK(!HarmlessTrapForMelee(176211, false));
+    CHECK(!HarmlessTrapForMelee(177764, true));
+    CHECK(!HarmlessTrapForMelee(0, true));
     CHECK(kAoeAtSourceTargetA == 22); // CASTER_SRC
     CHECK(kAoeAtSourceTargetB == 15); // ENEMY_AOE_AT_SRC_LOC
     std::cout << "  [PASS] trap hazard radius is the spell's circle\n";
@@ -1402,6 +1501,14 @@ int main()
     CHECK(!ai::WalkEntersAoeHazard(m, -20.0f, 0.0f, 0.0f, -15.0f, 0.0f, 0.0f));  // stops short of the ring
     CHECK(!ai::WalkEntersAoeHazard(m, -20.0f, 0.0f, 0.0f, -20.0f, 0.0f, 0.0f)); // no walk at all
     CHECK(!ai::WalkEntersAoeHazard(AoeHazardCircle{}, -20.0f, 0.0f, 0.0f, 20.0f, 0.0f, 0.0f)); // no radius
+
+    AoeHazardCircle flatCloud{0.0f, 0.0f, 0.0f, 4.0f};
+    flatCloud.flat = true;
+    CHECK(ai::RouteEntersAoeHazard(flatCloud, {{-5.0f, 3.99f, 0.0f}, {5.0f, 3.99f, 5.0f}}));
+    CHECK(ai::RouteEntersAoeHazard(flatCloud, {{-8.0f, 0.0f, 2.0f}, {8.0f, 0.0f, 10.0f}}));
+    CHECK(!ai::RouteEntersAoeHazard(flatCloud, {{-8.0f, 0.0f, 6.0f}, {8.0f, 0.0f, 10.0f}}));
+    CHECK(!ai::RouteEntersAoeHazard(flatCloud, {{0.0f, 0.0f, 0.0f}, {5.0f, 0.0f, 0.0f}}));
+
     // A mine's step-out is scored on the route it walks: it must leave the ring within one ring radius of ground
     // (the lead time's travel at run speed) and never come back in. Bends toward the mine are the escape itself
     // while inside; outside, only a leg that comes within the ring is a return.
@@ -1602,6 +1709,7 @@ int main()
 
     TestPackGuard();
     TestKeepLanding();
+    TestKeepCreatureLanding();
     TestBodyReach();
     TestPackLaunch();
     TestPackLastResort();

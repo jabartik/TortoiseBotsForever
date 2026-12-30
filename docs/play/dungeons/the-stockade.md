@@ -2,7 +2,7 @@
 id: play-dungeons-the-stockade
 title: "The Stockade Guide"
 category: play
-summary: "The The Stockade route for the run leader on map 34, with its level-28 party, five legs, 96 steps, 34 pulls, five boss steps, the run keys, the weak spots and the run."
+summary: "The Stockade route for the run leader on map 34, with its level-28 party, five legs, 96 steps, 34 pulls, five boss steps, the run keys, the weak spots and the run."
 tags: [guide, dungeon, the-stockade, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -47,7 +47,7 @@ See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
 
 ## Before you start
 
-The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
+A player who leads the party can start the run too: bring the party into the instance and type `.bot run start stormwind_stockade`. The party needs a bot that can tank. GameMasters can also start the plan. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
 GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind
 it, then start the plan:
 

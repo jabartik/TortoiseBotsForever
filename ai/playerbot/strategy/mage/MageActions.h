@@ -34,9 +34,8 @@ namespace ai
     // fires, and PlayerbotAI::CastSpell simulates the same point. A mage that
     // just cast at its target faces it, so a plain Blink jumps into the pack.
     // Ported from mod-playerbots CastBlinkBackAction (MageActions.cpp, 79bd428):
-    // turn away from the current target, then cast. With TortoiseBots.Run.HoldClearOfIdle a bot-led dungeon run's
-    // blink back is not useful while its straight way away from the target or its landing would wake a sleeping pack,
-    // refused for 2 s. The plain "blink" (root and stun escape) keeps the current facing. With
+    // turn away from the current target, then cast. Idle-pack avoidance can defer Blink Back for 2 s.
+    // The plain "blink" (root and stun escape) keeps the current facing. With
     // TortoiseBots.Run.BlinkMindsLanding (BlinkLandingPolicy.h) the landing point decides for both, and either may turn.
     class CastBlinkBackAction : public CastBlinkAction
     {

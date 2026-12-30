@@ -1,10 +1,13 @@
 """Run the production dungeon healer decisions with fake combat state."""
+import os
+import sys
 import pathlib
 import shutil
 import subprocess
 import tempfile
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_healer_wand_sleep_wiring import CLASS_STRATEGY, PRIEST_TRIG, ROOT, TRIGGERS, body
 
 

@@ -28,6 +28,8 @@ have no shipped boss rows.
 - **Kill first**: damage dealers switch to the listed add while it is engaged; explicit orders still win. An add more
   than 40 yards away is not worth the run, and of two adds at the same priority the one chewing on a healer comes first.
   In Zul'Farrak, damage dealers outside a dungeon run focus visible Greater Healing Wards from the party's fight.
+  In five-player dungeons you lead, the tank keeps the kill-first boss between casts while you have it selected and are
+  fighting it. Attacking another enemy, marking a target or giving an order can change the tank's target.
 - **Stay behind**: a non-tank outside melee leaves the boss's front cone/marked radius.
 - **Avoid cast**: a bot inside a listed blast's radius walks out of it while the cast runs. A tank the caster is on
   holds position unless `AiPlayerbot.DungeonRunAvoidCastAll` is on, which sends every role out.
@@ -78,7 +80,7 @@ have no shipped boss rows.
 | Zul'Farrak | 209 | 9 | 9 |
 | Blackrock Depths | 230 | 17 | — |
 | Scholomance | 289 | 11 | 30 |
-| Stratholme | 329 | 9 | 19 |
+| Stratholme | 329 | 8 | 19 |
 | Dire Maul | 429 | 6 | — |
 | Hall of Thanes | 3065 | 4 (not run: map 3065 is not a boss-tactics map) | — |
 | Ahn'Qiraj Temple | 531 | 7 | 28 |
@@ -192,7 +194,7 @@ A plan can only hold something back: it never turns on something your party has 
 
 A change or a reset works at once, also in combat. If the preferred target cannot be attacked, the bot picks its usual target instead of standing idle. Bots do not announce the plan in chat.
 
-**Where to set it.** In the addon, the Boss plans entry in the left menu works also outside an instance, so you can prepare before a raid. In chat, `.bot tactics` shows the bosses you changed in your instance, `.bot tactics <boss>` shows one, and `.bot tactics <boss> adds-first|boss-first|default-order|no-aoe|default-aoe|no-fear|default-fear|no-cc|default-cc|tank-here|default-spot|reset` changes it; `.bot tactics reset all` clears every plan you made. The boss is part of its name (any case; the instance you are in is searched first), its entry number, or `target`. A custom kill order can be set in the addon only. The server switch is `TortoiseBots.Player.BossPlans` (on by default); off, no plan is applied, the plans you made are kept, and the addon hides the entry.
+**Where to set it.** In the addon, the Boss plans entry in the left menu works also outside an instance, so you can prepare before a raid. In chat, `.bot tactics` shows the bosses you changed in your instance, `.bot tactics <boss>` shows one, and `.bot tactics <boss> adds-first|boss-first|default-order|no-aoe|default-aoe|no-fear|default-fear|no-cc|default-cc|tank-here|default-spot|reset` changes it; `.bot tactics reset all` clears every plan you made. The boss is part of its name (any case; the instance you are in is searched first), its entry number, or `target`. A custom kill order can be set in the addon only. Boss plans are off by default. Set `TortoiseBots.Player.BossPlans = 1` to apply, edit or reset them. While off, your plans stay saved and the addon hides the entry.
 
 ## Raids
 

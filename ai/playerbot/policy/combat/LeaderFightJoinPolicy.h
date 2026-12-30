@@ -17,6 +17,13 @@ namespace ai
         return !stayOrdered && !passiveOrdered;
     }
 
+    template <class EscortDistance, class BotLedRun>
+    inline bool CountsEscortAttacker(bool dungeonCreature, EscortDistance&& escortDistance, BotLedRun&& botLedRun)
+    {
+        auto const distance = dungeonCreature ? escortDistance() : std::nullopt;
+        return distance && *distance <= 25.0f && !botLedRun();
+    }
+
     // Reach for a group member's attackers: sight distance normally; when the
     // member is the bot's master, its group leader or a tank, is in combat,
     // shares the bot's map and instance and the bot's order allows joining,

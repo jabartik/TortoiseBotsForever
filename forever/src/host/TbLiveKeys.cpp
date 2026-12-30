@@ -58,7 +58,7 @@ void LoadConfig()
     k.blinkMindsLanding = flag("TortoiseBots.Run.BlinkMindsLanding", true);
     k.ownStepsShutDoors = flag("TortoiseBots.Run.OwnStepsShutDoors", true);
     k.ownStepsShutDoorsRaid = flag("TortoiseBots.Run.OwnStepsShutDoorsRaid", false);
-    k.playerKeepClearOfIdle = flag("TortoiseBots.Player.KeepClearOfIdle", false);
+    k.playerKeepClearOfIdle = flag("TortoiseBots.Player.KeepClearOfIdle", true);
     k.playerHunterDeadZone = flag("TortoiseBots.Player.HunterDeadZone", false);
     k.engineByDefault = flag("TortoiseBots.Slice.EngineByDefault", false);
     k.restHealthPct = std::clamp(number("TortoiseBots.Slice.RestHealthPct", 90), 0, 100);
@@ -72,7 +72,7 @@ void LoadConfig()
     k.worldAuction = flag("TortoiseBots.World.Auction", true);
     k.tacticalOrders = flag("TortoiseBots.Orders.Tactical", true);
     k.objectUseCommands = flag("TortoiseBots.ObjectUse.Commands", false);
-    k.ritualFill = flag("TortoiseBots.RitualFill.Enable", false);
+    k.ritualFill = flag("TortoiseBots.RitualFill.Enable", true);
     k.ritualFillRangeYd = std::clamp(number("TortoiseBots.RitualFill.Range", 30), 1, 100);
     k.ritualFillHoldSeconds = std::clamp(number("TortoiseBots.RitualFill.HoldSeconds", 120), 1, 600);
     k.poolClientPairs = flag("TortoiseBots.Pool.ClientPairs", false);
@@ -81,7 +81,7 @@ void LoadConfig()
     k.scatterMinLevel = TortoiseBots::NormalizeScatterMinLevel(
         number("TortoiseBots.Pool.ScatterMinLevel", std::int32_t(TortoiseBots::kScatterMinLevel)));
     k.testAccounts = sConfigMgr->GetStringDefault("TortoiseBots.Create.TestAccounts", "", true);
-    k.returnBotsMinutes = std::clamp(number("TortoiseBots.Player.ReturnBotsMinutes", 10), 0, 1440);
+    k.returnBotsMinutes = std::clamp(number("TortoiseBots.Player.ReturnBotsMinutes", 0), 0, 1440);
     k.dashboardEnable = flag("TortoiseBots.Dashboard.Enable", true);
     k.dashboardLiveHits = flag("TortoiseBots.Dashboard.LiveHits", true);
     k.dashboardHttpPort = number("TortoiseBots.Dashboard.HttpPort", 0);

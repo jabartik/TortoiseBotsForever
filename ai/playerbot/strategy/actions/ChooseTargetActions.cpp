@@ -1,6 +1,7 @@
 #include "host/TbCoreGlue.h"
 #include "playerbot/strategy/Action.h"
 #include "host/TbGuidKey.h"
+#include "host/TbAoeKeepLanding.h"
 #include "host/TbPetHelpers.h"
 #include "ChooseTargetActions.h"
 #include "MovementGenerator.h"
@@ -16,6 +17,8 @@
 #include "playerbot/strategy/actions/ReachTargetActions.h"
 #include "playerbot/strategy/values/GrindTargetValue.h"
 #include "playerbot/GuildOrderSources.h"
+#include "playerbot/DungeonPlanMgr.h"
+#include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/values/WorldPvpSeekChecks.h"
 #include "playerbot/strategy/values/WorldPvpSeekLog.h"
 #include "playerbot/strategy/warrior/WarriorGapCloser.h"
@@ -745,12 +748,25 @@ bool SelectNewTargetAction::Execute(Event& event)
         // here never found one: the action cleared the target and returned, and a bot in combat
         // with a live attacker (an add after the target died, the gray mob it was ordered to
         // attack) stood targetless for as long as the attacker lived.
-        if (ai->HasStrategy("dps assist", BotState::BOT_STATE_COMBAT))
+        bool const guard = !event.IsPlayerOrder() && TortoiseBots::aoe::PlayerLedDungeon(bot);
+        auto const mayAssist = [&](Unit* candidate) {
+            if (!candidate)
+                return false;
+            if (IsBossUnit(candidate) || StandPullPlayerOrdered(ai, candidate) || PlayerChaseMarked(bot, candidate))
+                return true;
+            for (Player* member : LiveGroupMembers(bot->GetGroup()))
+                if (candidate->IsInCombatWith(member) || (ai->IsRealPlayer(member) && member->GetVictim() == candidate))
+                    return true;
+            return candidate->IsInCombat() && CcGuard(ai).FightsGroup(candidate);
+        };
+        if (ai->HasStrategy("dps assist", BotState::BOT_STATE_COMBAT) &&
+            (!guard || mayAssist(AI_VALUE(Unit*, "dps target"))))
         {
             moreAttackers = true;
             return ai->DoSpecificAction("dps assist", event, true);
         }
-        else if (ai->HasStrategy("tank assist", BotState::BOT_STATE_COMBAT))
+        else if (ai->HasStrategy("tank assist", BotState::BOT_STATE_COMBAT) &&
+            (!guard || mayAssist(AI_VALUE(Unit*, "tank target"))))
         {
             moreAttackers = true;
             return ai->DoSpecificAction("tank assist", event, true);

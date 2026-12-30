@@ -17,6 +17,13 @@ namespace ai
     FormationStationShutDoors RunFormationStationShutDoors(Player* bot);
     bool RunFormationStationRouteClear(Player* bot, LastMovement const& memory, float leaderZ,
         float x, float y, float z, unsigned int& searchesLeft);
+    bool GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target, bool takeRetry = false);
+    Player* DungeonFormationLeader(PlayerbotAI* ai, Player* bot, Unit* followed, bool ledge = false);
+    bool DungeonFollowFloorReaches(PlayerbotAI* ai, Player* bot, G3D::Vector3 const& from, Player* leader,
+        bool station = false, bool exact = true);
+    bool FormationSpotRiseAllowed(PlayerbotAI* ai, Player* bot, Player* leader, float x, float y, float z);
+    FormationSlotRead PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bot, Unit* followed, WorldPosition& goal,
+        bool atLanding = false);
 
     // Raid/dungeon follow wedge (AiPlayerbot.RaidFollowWedge, RaidFollowWedgePolicy.h):
     // a group inside an instance follows in the near formation behind the leader.

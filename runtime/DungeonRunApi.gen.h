@@ -66,6 +66,8 @@ bool DirectJoinWanted(const Run& r, float& x, float& y, float& z);
 
 bool DirectJoinWanted(const Run& r);
 
+bool RunFollowJoinSightAllows(bool lowClear, bool highClear);
+
 float PlanNearestYd(const Run& r, float x, float y, float z);
 
 float LeadFloorZ(float mapFloorZ, bool probeFound, float probeZ);
@@ -74,6 +76,8 @@ bool LeadOffFloorRead(float leadZ, bool mmapLoaded, float mapFloorZ, bool probeF
     bool onTransport, bool surfaceFound, float surfaceZ);
 
 bool HasActiveSummonWalk(const Run& r, const std::string& name);
+
+bool OutOfGather(const MemberFact& m);
 
 std::string WaitNote(const Run& r, const Facts& f);
 
@@ -163,6 +167,8 @@ bool PlayerHoldBackWhilePaused(Run& r, const Facts& f, std::uint32_t dt);
 
 void PausePlayer(Run& r, const std::string& why);
 
+bool DoorWalkRow(const PlanStep& s);
+
 const ai::PlanLegNeed* LegDoorNeed(const Run& r, std::uint32_t object = 0);
 
 std::vector<std::uint32_t> LegWatchedDoors(const Run& r);
@@ -205,6 +211,8 @@ bool WipeSkip(const Run& r);
 void ClearPlayerLedWalkCover(Run& r);
 
 std::size_t CrossingRow(const Run& r);
+
+bool HopChainHoldsFollow(const Run& r);
 
 std::size_t DirectStartRow(const DungeonPlan* plan, std::size_t row);
 
@@ -255,6 +263,8 @@ bool HopLandingPathWanted(const Run& r, const std::string& name, float botZ, flo
 bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool direct, std::uint32_t dt,
     std::string& order, float arriveYd = kArriveYd, bool tankOnly = false);
 
+bool ActiveRowPull(const Run& r, std::uint64_t guid);
+
 std::uint32_t LiveHealthPct(float pct);
 
 bool Pullable(const Run& r, const Facts& f, const UnitFact& u);
@@ -264,6 +274,8 @@ void CcOrderTaken(Run& r, std::string const& order, bool accepted);
 bool OwnSpawnIsTheBoss(std::uint32_t currentEntry, std::uint32_t changedFrom, std::uint32_t stepEntry,
     float spawnFromSpotYd = 0.0f);
 
+bool PlanFightBackCc(const Run& r, std::size_t partySize, bool raid);
+
 std::vector<std::pair<int, std::uint64_t>> CcIconsToClear(const Run& r);
 
 const PlanStep* StandPullStand(const Run& r, const PlanStep& s);
@@ -271,6 +283,8 @@ const PlanStep* StandPullStand(const Run& r, const PlanStep& s);
 const PlanStep* StandPullFightPoint(const Run& r, const PlanStep& s);
 
 const PlanStep* StandPullRowStand(const Run& r);
+
+std::uint64_t TankFetchMopUpTarget(const Run& r, const Facts& f);
 
 bool TankFetchCanRead(const Run& r, const Facts& f);
 
@@ -324,7 +338,14 @@ ai::StandChaseVeto StandChaseVetoFor(const Run& r);
 bool StandChaseVetoedUnit(const ai::StandChaseVeto& v, const Run& r, std::uint32_t spawnId,
     std::uint32_t formationSpawnId, bool rowSurvivor, float tx, float ty, float tz);
 
-bool StandPullAwayOwnUnitFor(const Run& r, std::uint32_t spawnId, std::uint32_t formationSpawnId);
+bool StandPullStillPullActive(const Run& r);
+
+bool StandPullAwayPullActive(const Run& r);
+
+bool StandPullMissingRouteRequested(const Run& r);
+
+bool StandPullAwayOwnUnitFor(const Run& r, std::uint32_t spawnId, std::uint32_t formationSpawnId,
+    bool matchesPulledBody = false);
 
 bool AuthoredStandStep(const Run& r);
 
@@ -333,6 +354,8 @@ std::uint64_t KillFirstBossInFight(const Run& r, const Facts& f);
 PullHoldSpot PullHoldHealer(bool keyOn, float ydToTank, bool sightToTank, float healerX, float healerY, float healerZ);
 
 bool PullHoldHealerKeep(float ydToTank, bool sightToTank, bool pullLanded);
+
+bool FarBodyRetryDue(const Run& r, const Facts& f, std::uint32_t phaseMs);
 
 float ApproachStandMinRing(const PlanStep& s);
 
@@ -395,6 +418,8 @@ std::vector<std::string> TakeWipeReturnRefusals(Run& r);
 
 const PlanStep* WipeOwnPack(const Run& r);
 
+std::string RaisedWayWhy(const Facts& f);
+
 bool SpawnOwned(const PullReadIn& in, float radius);
 
 bool AirborneFloorAsked(const PullReadIn& in, float radius, float marginYd);
@@ -431,6 +456,10 @@ bool StepFightUnitRan(Run const& r, std::uint64_t guid);
 
 void FillStepFightFormation(OwnUnitFact& u, bool standPull, bool inGroup, std::uint64_t handle,
     std::uint32_t leaderSpawn);
+
+bool HealthReset(std::uint64_t low, std::uint64_t health, std::uint64_t maxHealth);
+
+bool AvoidResetWaterTarget(const Run& r, std::uint64_t guid);
 
 bool StepFightUnitOutOfReach(Run const& r, Facts const& f, OwnUnitFact const& u);
 
@@ -503,6 +532,10 @@ bool AvoidHeldTarget(const Run& r, std::uint32_t entry, std::uint32_t originalEn
 
 bool CannotDieNow(const Run& r, std::uint64_t guid);
 
+std::unordered_set<std::uint64_t> WaterTargetsToAvoid(const Run& r, const Facts& f);
+
+bool StandPullStillCombatQuiet(const Run& r, const Facts& f);
+
 bool CombatLetGo(const Run& r);
 
 bool CombatLetGoAllowsSkip(const Run& r, bool fighting);
@@ -531,7 +564,11 @@ void EndLosPull(Run& r);
 
 std::vector<Run::EventNote> TakeRunEvents(Run& r);
 
+void GateTrailNote(std::vector<ai::ApproachPoint>& trail, float x, float y, float z);
+
 void GateTrailNote(Run& r, float x, float y, float z);
+
+bool ClickGateRecoveryDue(const Run& r, const Facts& f);
 
 std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs, const RestLines& lines = Tuning().restLines);
 
@@ -606,6 +643,8 @@ int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::size_t& ne
     std::uint32_t nowMs, bool inside, std::uint32_t insideMs, const std::function<bool(std::size_t)>& read,
     const std::function<void(std::size_t)>& recheck, bool& pending, bool& checkOwed, const float* lineHereClearYd,
     float hereClearYd = 0.0f, const std::function<void()>& addDoorEdge = nullptr);
+
+bool HazardPullOut(const Run& r);
 
 std::string PhaseText(const Run& r);
 

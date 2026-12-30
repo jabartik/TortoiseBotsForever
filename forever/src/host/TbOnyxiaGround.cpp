@@ -23,6 +23,7 @@
 #include "playerbot/strategy/actions/AttackAction.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/policy/combat/AoeOffPolicy.h"
 #include "playerbot/ServerFacade.h"
 #include <algorithm>
@@ -186,6 +187,8 @@ public:
             std::vector<Point> points;
             for (auto const& p:path.GetPath()) points.push_back({p.x,p.y,p.z});
             if (points.empty() || Distance(points.back(),goal)>1.5f || !Safe(points,boss,*state)) continue;
+            if (ai::PlayerGroundRouteBlocked(ai, bot, path.GetPath()))
+                continue;
             Movement::MoveSplineInit movement(bot);
             movement.MovebyPath(path.GetPath());
             movement.SetWalk(false);

@@ -5,6 +5,8 @@ The build and install leave SQL application to the server operator.
 
 1. With worldserver stopped, copy all three folders from `forever/sql/` into
    `<SourceDirectory>/sql/tortoisebots/`. Use the `SourceDirectory` from worldserver's configuration.
+   If your world database has another name, remove the `world` schema prefix from the three copied files
+   listed in the [install guide](../../docs/server/install.md#applying-a-file-by-hand). Repeat after every copy.
 2. Add one row to each database's `updates_include` table if the row is missing. In the path, `$` is `SourceDirectory`.
 
    | Database | Path | State |
@@ -43,7 +45,21 @@ When the guard does not hold the file changes nothing, and later guarded files f
 
 | File | What | Rows |
 |---|---|---|
+| `world/2026_12_30_07_tortoisebots_plan_razorfen_kraul_standing_sages.sql` | Razorfen Kraul leg 3 gives the two standing Sages their own pull from a spot with a clear line of sight. Preserves edited routes. | 534 to 536 steps, 123 to 124 pulls, 196 unit rows |
+| `world/2026_12_30_06_tortoisebots_plan_stratholme_live_core_0145.sql` | Moves the first Stratholme Live step clear of the new exit portal in ForeverCore 0.1.45. Preserves edited rows. | 1 walk row updated |
+| `world/2026_12_30_05_tortoisebots_boss_tactics_core_0145.sql` | Removes the old Sleep interrupt for Balnazzar in ForeverCore 0.1.45. Preserves edited rows. | 1 tactic row removed |
+| `world/2026_12_30_04_tortoisebots_plan_kroldok_stronghold_core_0145.sql` | Krol'dok Stronghold follows the ForeverCore 0.1.45 camps and patrols and returns by the earlier climb while Krol'dok Gate is shut. Guarded and safe to rerun. | Map 3039, 6 legs, 137 steps, 67 pull groups, 189 unit rows |
+| `world/2026_12_30_03_tortoisebots_plan_deadmines_core_0145.sql` | Deadmines follows the ForeverCore 0.1.45 spawn layout. The route picks up moved patrols in their new rooms, handles either enemy at random spots, and uses the new boss locations. Guarded and safe to rerun. | 184 steps, 122 to 121 pull groups, 171 to 176 unit rows |
+| `world/2026_12_30_02_tortoisebots_plan_wailing_caverns_core_0145.sql` | Wailing Caverns walks past the empty ramp and waits for the moved patrols on ForeverCore 0.1.45. | 303 steps, 87 to 86 pull groups, 193 to 195 unit rows |
+| `world/2026_12_30_01_tortoisebots_plan_gnomeregan_core_0145.sql` | Gnomeregan meets Viscous Fallout on its new patrol and waits for either walker on ForeverCore 0.1.45. | 184 steps, 81 pull groups, 168 to 169 unit rows |
+| `world/2026_12_30_00_tortoisebots_plan_ragefire_chasm_core_0145.sql` | Ragefire Chasm waits for the patrols on ForeverCore 0.1.45 and drops the summoned imps from the planned pulls. | 78 steps, 50 pull groups, 103 to 96 unit rows |
+| `world/2026_12_29_02_tortoisebots_plan_razorfen_kraul_thorn_bridge.sql` | Razorfen Kraul leg 0: the terrace walk crosses the gap on a chain of exact hops, pulls the packs beyond it and crosses back; rows 25-98 replace the shipped leg 0 rows from seq 25 on. One guard covers the leg 0 step and unit rows; safe to rerun. | 486 to 534 steps, 108 to 123 pull groups, 178 to 196 unit rows |
+| `world/2026_12_29_01_tortoisebots_plan_the_shapers_terrace_walks_to_pulls.sql` | The Shaper's Terrace removes the tar-pit packs of legs 1 and 2 and adds four via walk points. One guard covers every step and unit row; safe to rerun. | 204 to 197 steps, 172 to 168 pull groups, 341 to 336 unit rows |
+| `world/2026_12_29_00_tortoisebots_plan_blackfathom_deeps_lake_shore.sql` | Blackfathom Deeps stays on the shore at step 212 and leaves the lake-floor enemy alone. Guarded and safe to rerun. | 394 steps, 142 to 141 pull groups, 196 to 195 unit rows |
+| `world/2026_12_28_05_tortoisebots_plan_the_shapers_terrace_tar_crawler_approaches.sql` | The Shaper's Terrace uses dry ground to pull Tar Crawlers in legs 1 and 2. One guard covers both legs. | 197 to 204 steps, 172 pull groups, 341 unit rows |
 | `world/2026_12_28_13_tortoisebots_plan_sunken_temple_route_1228.sql` | Sunken Temple: leg 2 pulls the group 7 pack on its own middle floor (the pull row and its seven unit rows move to seq 97), walks the west stairs way after the west protectors on foot and pulls the 8318 wanderer at the stair point with radius 15, leg 3 step 1989 and the long floor moves of legs 3 to 5 use existing stair and ring route points. One guarded transaction, safe to rerun. | 4357 to 4446 steps, 101 to 102 pull groups, 343 unit rows |
+| `world/2026_12_28_14_tortoisebots_plan_sunken_temple_stairs_detour.sql` | Sunken Temple adds 18 walk points along the leg 5 stairs detour. One guarded transaction, safe to rerun. | 4446 to 4464 steps, 102 pull groups, 343 unit rows |
+| `world/2026_12_28_14_tortoisebots_plan_dire_maul_north_reaver_room.sql` | Dire Maul North calls for a full rest, crowd control on Reavers and a fight back at the rest point with active Reavers first. Safe to rerun. | 1 plan row and 1 pull row |
 | `world/2026_12_28_00_tortoisebots_plan_uldaman_keepers_north_stand.sql` | Uldaman uses the closer stand for both pulls by the Keepers' door. Guarded and safe to rerun. | 1 walk row updated |
 | `world/2026_12_28_00_tortoisebots_plan_wailing_caverns_back_way.sql` | Wailing Caverns: leg 20 walks to 34.8 473.7 -66.3 before the long point at -151.1 414.4 -72.6, so the party walks round on foot instead of the approach cap skipping it. Guarded and safe to rerun. | 302 to 303 steps, 87 pull groups, 193 unit rows |
 | `world/2026_12_27_03_tortoisebots_plan_shadowfang_keep_yard_door.sql` | Shadowfang Keep uses each faction's cell lever and prisoner to open the yard door, pulls from solid paving and leaves rats out of four pulls. Safe to rerun. | 309 to 324 steps, 61 to 62 pulls, 135 to 131 unit rows |
@@ -407,6 +423,8 @@ When the guard does not hold the file changes nothing, and later guarded files f
 | `world/2026_12_25_03_tortoisebots_plan_blackfathom_deeps_doors.sql` | Blackfathom Deeps (TBF #1265): leg 5 rows 33-38 (pull groups 16-19 behind the Portal of Aku'Mai 21117) move behind the wait for the portal (leg 5 seq 45-50). Counts unchanged, guarded and idempotent | 384 steps, 142 pull groups, 196 unit rows |
 | `world/2026_12_25_04_tortoisebots_plan_gnomeregan_doors.sql` | Gnomeregan (TBF #1265): the click rows for The Final Chamber 142207 before the leg 4 crossing (before old row 179). Guarded on the old rows and counts, idempotent | 180 -> 182 steps, 79 pull groups, 168 unit rows |
 | `world/2026_12_25_05_tortoisebots_plan_dire_maul_west_doors.sql` | Dire Maul West (TBF #1265): a stand move before Door 177211 and its open and wait rows right before the crossing; the door closes by itself. Guarded on the old rows and counts, idempotent | 464 -> 467 steps, 89 pull groups, 238 unit rows |
+| `world/2026_12_28_01_tortoisebots_plan_the_drowned_city_lower_stand.sql` | The Drowned City (TBF #1319): leg 2 gets a stand on the party's floor before the pull of 259987, because the tank had no shot from the ramp and followed a partial path up to the deck; the later rows of the leg move by one. The same enemies are killed. The update checks the contents of the leg's step and unit rows and records a skip if they differ. |
+| `world/2026_12_28_04_tortoisebots_plan_city_of_dalaran_circle_ramp_return.sql` | City of Dalaran puts the first Circle firing stand on the dry ramp so the party can head there after a fight below the bridge. | 1 guarded move row, 175 steps, 34 pull groups, 137 unit rows |
 
 ## Applying one file BY HAND on the build VM's test server (a server without the `updates_include` row) (`$HOME/forever-run`, the database container)
 
@@ -416,7 +434,7 @@ docker exec -i forever-db mysql -utrinity -p"$(cat $HOME/forever-run/.db_pass)" 
 
 (Run on the build VM, from the module folder. The user `trinity` and the password in `$HOME/forever-run/.db_pass` are the ones `$HOME/forever-run/setup.sh` writes into `WorldDatabaseInfo` (`forever-db;3306;trinity;<password>;world`): use the file, never type or print the password. The command above names the Ragefire Chasm plan; any file of the table goes the same way.)
 Then restart the worldserver where the table is read at start (the trainer table, the plan loader) and check the rows (`.tb plan ragefire_chasm check <bot>`, `.tb train <bot>`).
-No file here names its database (no `` `world`. `` prefix): the updater connects to the database of the folder it reads, and a file can be piped into a client already connected to the server's MySQL.
+Most files use the selected database. The three files noted above name `world` directly. The updater connects to the database of the folder it reads, and a file can be piped into a client already connected to the server's MySQL.
 
 `world/2026_11_21_30_tortoisebots_boss_tactics_rfc.sql` creates the guarded
 boss-stand table and seeds six verified RFC tactic rows plus one tank stand.
