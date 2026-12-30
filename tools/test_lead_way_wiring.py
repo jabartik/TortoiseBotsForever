@@ -68,12 +68,14 @@ class MemberSide(unittest.TestCase):
         for needle in ("RunRoleOf(bot) == ai::OwnerRunRole::BotLed", "BotInRunningRun(bot)", "IsRaid()",
                        "ai->IsRealPlayer()", "PlayerbotAI::IsTank(bot", "bot->IsInCombat()",
                        "BotLedRunLeadOfParty(bot)", "LeadWayBefore(", "LeadWayWaitWanted(", "PathLengthCompat(",
-                       "FirstShutDoorOnRoute(", "LeadWayRefuse(", "LeadWayGiveUp(", "StopLeadWayWalk(ai, bot)",
+                       "FirstShutDoorOnRoute(", "LeadWayRefuse(", "LeadWayGiveUp(",
                        "wait = {};"):
             self.assertIn(needle, body)
+        self.assertEqual(body.count("StopLeadWayWalk(ai);"), 2)
+        self.assertRegex(body, r"if \(step == LeadWayStep::Stand\)\s*\{\s*StopLeadWayWalk\(ai\);\s*return true;")
+        self.assertRegex(body, r"LeadWayRefuse\([^\n]+\);\s*StopLeadWayWalk\(ai\);\s*return true;")
         stop = function_body(reach, r"void StopLeadWayWalk\(")
-        self.assertIn("bot->StopMoving()", stop)
-        self.assertIn("ai->StopMoving()", stop)
+        self.assertIn("ai::StopPlayerGroundWalk(ai);\n    ai->StopMoving();", stop)
 
     def test_follow_and_reach_leader_walks_ask(self):
         moves = read(MOVES)

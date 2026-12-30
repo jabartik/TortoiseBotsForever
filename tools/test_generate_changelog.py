@@ -64,6 +64,24 @@ class GenerateChangelogTest(unittest.TestCase):
         self.assertEqual(self.changelog.read_text(encoding="utf-8"), INTRO + released + MR_LINE + "\n\n" + HISTORY)
         self.assertEqual(page.read_text(encoding="utf-8"), PAGE)
 
+    def test_pre_release_uses_series_page_and_section_and_final_release_follows(self):
+        self.write_page("1.0")
+        self.changelog.write_text(INTRO + DRAFT + HISTORY, encoding="utf-8")
+
+        self.run_release(tag="v1.0.0-beta")
+
+        self.assertEqual(self.notes.read_text(encoding="utf-8"),
+                         f"# Release notes\n\nUpdate instructions.\n\n## Merged changes\n\n{MR_LINE}\n")
+        beta = self.changelog.read_text(encoding="utf-8")
+        self.assertIn("## v1.0.0-beta (2026-12-26)\n\n### Dungeons", beta)
+        self.assertNotIn("Unreleased (1.0)", beta)
+
+        self.run_release(prs=(dict(MR, number=43),))
+
+        final = self.changelog.read_text(encoding="utf-8")
+        self.assertLess(final.index("## v1.0.0 (2026-12-26)"), final.index("## v1.0.0-beta (2026-12-26)"))
+        self.assertTrue(final.endswith(beta[len(INTRO):]))
+
     def test_patch_without_page_keeps_generated_notes_and_prepends(self):
         self.changelog.write_text(INTRO + DRAFT + HISTORY, encoding="utf-8")
 

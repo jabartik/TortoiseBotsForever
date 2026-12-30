@@ -7,6 +7,7 @@
 #include "playerbot/playerbot.h"
 #include "host/TbSpellHelpers.h"
 #include "CheckMountStateAction.h"
+#include "FollowActions.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/MountValues.h"
@@ -90,6 +91,9 @@ bool CheckMountStateAction::Decide(Player* requester)
 
         return UnMount();
     }
+
+    if (ai::RunFollowRequiresFoot(ai, bot))
+        return UnMount();
 
     bool hasAttackers = AI_VALUE(bool, "has attackers");
     bool hasEnemy = AI_VALUE(bool, "has enemy player targets") || AI_VALUE(Unit*, "dps target");
@@ -605,6 +609,8 @@ bool CheckMountStateAction::Mount(Player* requester, bool limitSpeedToGroup)
 
         if (didMount)
         {
+            if (auto* follow = dynamic_cast<FollowAction*>(ai->GetAiObjectContext()->GetAction("follow")))
+                follow->RestartRunTrackStall();
             if (DebugMount())
                 ai->TellPlayerNoFacing(requester, "Mounting.");
 

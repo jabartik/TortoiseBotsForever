@@ -17,6 +17,7 @@
 #include "host/run/TbRunPlan.h"
 #include "ObjectAccessor.h"
 
+#include <algorithm>
 #include <shared_mutex>
 
 using namespace ai;
@@ -257,7 +258,9 @@ bool PullEndTrigger::IsActive()
     // leg (and its bounded clock) never arms, and the tank stays pinned at the
     // camp for the approach cap. Landing here hands the fight over through the
     // return leg like any other pullback - the cap bounds it even under fire.
-    if (pullback && !strategy->HasPullActionCompleted() && !bot->getAttackers().empty())
+    auto const& attackers = bot->getAttackers();
+    if (pullback && !strategy->HasPullActionCompleted() &&
+        std::any_of(attackers.begin(), attackers.end(), [&](Unit* attacker) { return !ai->AvoidsHeldTarget(attacker); }))
     {
         const_cast<PullStrategy*>(strategy)->OnPullActionCompleted();
         return false;

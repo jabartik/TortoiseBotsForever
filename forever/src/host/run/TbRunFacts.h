@@ -19,6 +19,7 @@
 
 class Player;
 class Unit;
+namespace G3D { class Vector3; }
 
 class Map;
 
@@ -65,6 +66,7 @@ struct FactsReport
 // Reads the facts of `rec`'s run into `out` (reset first). `nowMs` is the run tick's clock (GameTime::GetGameTimeMS). Returns false when the leader is
 // not a player in the world: `out` is then `Facts()` with leadAlive=false and the caller pauses the run (spec: "Lead off map").
 bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& out, FactsReport* report = nullptr);
+void ReadBodyRetryRoute(RunRec& rec, Player* lead, DungeonRun::Facts& f, std::uint32_t dt);
 
 // The live, not evading hostile packs around the run's leg door (Facts::doorReach/doorReachRead), read from the lead
 // within kRescueScanYd of the door when the door is found closed near it. Maps to run handles (HandleFor).
@@ -89,6 +91,7 @@ LeadFloorNow ReadLeadFloorNow(Player* lead);
 // the facts carried back into the guid (false: unknown or dropped). Both are per run (the leader's guid).
 uint64 HandleFor(ObjectGuid leader, ObjectGuid guid, uint32 nowMs);
 bool ResolveHandle(ObjectGuid leader, uint64 handle, ObjectGuid& out);
+uint64 FindHandle(ObjectGuid leader, ObjectGuid guid);
 
 // The current row's own units (Run::stepOwnFought, the units its fight took, and Run::joinerPack, the pack its pull took) as
 // full guids for the map threads' chase veto (RunRec::chaseRowOwn): both records keep the read's handles, which a map thread
@@ -146,6 +149,7 @@ struct RunnerPackFact
 bool WaitWalkerStillVetted(Player* lead, Unit* walker);
 
 bool ReadRunnerPacks(Player* lead, ObjectGuid skip, float x, float y, float z, std::vector<RunnerPackFact>& out);
+std::string ReviveWalkWhy(Player* walker, const std::vector<G3D::Vector3>& path);
 
 // TortoiseBots.Run.BodyPullFloorFilter: whether a live unit at (x,y,z) is reached from a body pull's scanned step-off
 // point (scanX/Y/Z): a direct sight line from the point, or a navmesh route from the lead bot to it. The facts read and

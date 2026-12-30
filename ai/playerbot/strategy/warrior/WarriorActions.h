@@ -413,6 +413,8 @@ namespace ai
         CastInterceptOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "intercept") {}
         bool isUseful() override
         {
+            if (PlayerChaseHeld(ai, bot, GetTarget(), 0.0f))
+                return false;
             if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "intercept") || PlayerDungeonLeapShut(ai, bot, GetTarget()))
                 return false;
             if (IdleClearReachHeld(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance, true))
@@ -446,6 +448,8 @@ namespace ai
         {
             Unit* target = nullptr;
             if (DecideWarriorGapCloser(ai, &target) != kind || !target)
+                return false;
+            if (PlayerChaseHeld(ai, bot, target, 0.0f))
                 return false;
             if (IdleClearReachHeld(ai, bot, target, sPlayerbotAIConfig.meleeDistance, true))
                 return false;
@@ -517,6 +521,8 @@ namespace ai
         CastInterceptOnSnareTargetAction(PlayerbotAI* ai) : CastSnareSpellAction(ai, "intercept") {}
         bool isUseful() override
         {
+            if (PlayerChaseHeld(ai, bot, GetTarget(), 0.0f))
+                return false;
             if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "intercept") || PlayerDungeonLeapShut(ai, bot, GetTarget()))
                 return false;
             if (IdleClearReachHeld(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance, true))

@@ -343,7 +343,7 @@ def main():
 
     changelog = Path(CHANGELOG_PATH)
     content = changelog.read_text(encoding="utf-8") if changelog.exists() else ""
-    version = re.fullmatch(r"v(\d+\.\d+)\.\d+", args.tag or "")
+    version = re.fullmatch(r"v(\d+\.\d+)\.\d+(?:-[0-9A-Za-z.]+)?", args.tag or "")
     series = version[1] if version else None
     released, unreleased = None, None
     if series:

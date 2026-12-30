@@ -41,6 +41,8 @@ struct Unit
     ObjectGuid guid;
     float x = 0.0f;
     bool friendly = false;
+    bool inCombat = true;
+    bool escortAttacker = false;
     Unit* victim = nullptr;
     std::list<Unit*> attackers;
     ObjectGuid GetGUID() const { return guid; }
@@ -110,9 +112,12 @@ struct AttackersValue
     static bool FriendlyQuestGiverBlocked(Unit*, Player*) { return false; }
     static bool CharmedAllyOffLimits(Unit*, Player*) { return false; }
     static bool CharmedAllyDamageBreakOpen(Unit*, Player*) { return false; }
-    static bool InCombat(Unit*, Player*, bool) { return true; }
+    static bool InCombat(Unit* target, Player*, bool) { return target->inCombat; }
     static bool IgnoreTarget(Unit*, Player*) { return false; }
 };
+
+static bool SideRoomPlayerGuardian(PlayerbotAI*, Player*, Unit*) { return false; }
+static bool AttacksPartyEscort(Unit* target, Player*) { return target->escortAttacker; }
 
 @MACRO@
 @DUEL@
@@ -192,6 +197,13 @@ int main()
     mob.guid.pet = false;
     mob.friendly = true;
     Expect("friendly creature on the bot", AttackersValue::IsValid(&mob, &tank, &tank), false);
+    // A creature attacking the party's escort is a valid target even when it does not fight the bot.
+    mob.friendly = false;
+    mob.victim = nullptr;
+    mob.inCombat = false;
+    Expect("creature out of combat", AttackersValue::IsValid(&mob, &tank, &tank), false);
+    mob.escortAttacker = true;
+    Expect("escort attacker", AttackersValue::IsValid(&mob, &tank, &tank), true);
     return failures ? 1 : 0;
 }
 """
@@ -245,8 +257,16 @@ class FriendlyPlayerNoAttacker(unittest.TestCase):
 
     def test_the_chase_still_takes_the_patient_as_its_target(self):
         movement = read(MOVEMENT)
-        self.assertIn("bot->Attack(chased, false)", movement)
-        self.assertIn("bot->Attack((Unit*)obj, false)", movement)
+        magma = function(movement, "bool MovementAction::HoldMeleeChaseOutOfMagma(")
+        self.assertRegex(magma, r"bot->SetSelection\(chased->GetGUID\(\)\);\s*"
+                         r"bot->Attack\(chased, false\);\s*return GuardedChase\(chased,")
+        chase = function(movement, "bool MovementAction::ChaseNearTarget(Unit* chased,")
+        self.assertIn("WorldObject* const obj = chased;", chase)
+        self.assertRegex(chase, r"if \(!ai->IsOrderedRogueTarget\(chased\) \|\| bot->GetVictim\(\) != chased \|\|\s*"
+                         r"!bot->HasUnitState\(UNIT_STATE_MELEE_ATTACKING\)\)\s*bot->Attack\(chased, false\);")
+        self.assertRegex(chase, r"sServerFacade.GetChaseTarget\(bot\) != obj\)\s*return false;\s*keepChaseVictim\(\);")
+        self.assertEqual(chase.count("keepChaseVictim();"), 2)
+        self.assertLess(chase.rindex("keepChaseVictim();"), chase.index("if (!GuardedChase(chased,"))
 
 
 if __name__ == "__main__":

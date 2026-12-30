@@ -49,6 +49,7 @@ struct Player
     bool HasAuraType(int) const { return silenced; }
     bool HasUnitFlag(int) const { return pacified; }
     bool IsMounted() const { return false; }
+    void SetInFront(Unit const*) {}
     void Attack(Unit*, bool) {}
     void SetSelection(ObjectGuid) {}
     ObjectGuid GetGUID() const { return {}; }
@@ -84,6 +85,7 @@ struct AiObjectContext
 namespace ai { using Event = ::Event; }
 
 enum class PullRangedBlocker { None, NoAmmo, TooClose };
+enum class DeadZonePull { None, Here };
 struct PlayerbotAI;
 struct PullStrategy
 {
@@ -108,6 +110,7 @@ struct PullStrategy
     void RequestPull(Unit*, bool) {}
     float GetRange() const { return 30.0f; }
     PullRangedBlocker GetRangedBlocker(float = -1.0f) const { return blocker; }
+    DeadZonePull GetDeadZonePull(Unit*) const { return DeadZonePull::None; }
     // As the real one: a blocked shot is a body pull.
     std::string GetPullActionName() const { return blocker == PullRangedBlocker::None ? "shoot" : "reach pull"; }
     std::string GetSpellName() const { return blocker == PullRangedBlocker::None ? "shoot bow" : ""; }
@@ -158,6 +161,8 @@ namespace run
 {
 inline bool AvoidHeldTarget(Player*, Unit*) { return false; }
 inline bool BotRunPullShotStop(Player*) { return g_rowFlag; }
+inline bool CloseRunPull(Player*, Unit const*) { return false; }
+inline bool ActiveRunPull(PlayerbotAI*) { return false; }
 inline bool WaitWalkerStillVetted(Player*, Unit*) { return true; }
 }
 namespace DungeonRun

@@ -61,10 +61,28 @@ class HazardWalkFirmWiring(unittest.TestCase):
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
         step = moves[moves.index("bool AvoidAoeAction::StrafeToSafety("):]
         step = step[:step.index("bool FleeWithPetAction::Execute(")]
-        self.assertLess(step.index("ai::AoeRingSearch("), step.index("AoeLineExitPick(spots"))
-        self.assertLess(step.index("AoeLineExitPick(spots"), step.index("*outcome = AoeStepOutcome::LedgeHeld;"))
-        self.assertIn("spot.free = spot.free && !wakesPack(wayTo(route)) && !doorVetoed(x, y, z);", step)
+        ring = step.index("bool found = !anchorFailed && searchRing();")
+        last_resort = step.index("AoeLastResortRun(")
+        ledge = step.index("AoeLineExitPick(spots")
+        self.assertLess(step.index("return AoeRingSearch("), ring)
+        self.assertLess(ring, last_resort)
+        self.assertLess(last_resort, ledge)
+        self.assertLess(ledge, step.index("*outcome = AoeStepOutcome::LedgeHeld;"))
         self.assertIn("if (!packGuard)\n            readSleepers();", step)
+
+    def test_the_ledge_cloud_exit_checks_candidates_and_the_launched_route(self):
+        moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        step = moves[moves.index("bool AvoidAoeAction::StrafeToSafety("):moves.index("bool FleeWithPetAction::Execute(")]
+        ledge = step[step.index("if (ledgeLeftOut && !hazardIsMine"):]
+        self.assertRegex(ledge, r"if \(wakesPack\(way\) \|\| crossesCloud\(way\) \|\| doorVetoed\(x, y, z\)\)\s*continue;")
+        self.assertLess(ledge.index("crossesCloud(way)"), ledge.index("spots.push_back(spot);"))
+
+        guard = step[step.index("LaunchGuard const exitAllowed"):step.index("auto guardedMove =")]
+        self.assertIn("AoeLaunchAllowed(", guard)
+        self.assertIn("return wakesPack(way) || crossesCloud(way);", guard)
+        self.assertRegex(ledge, r"LaunchLandWalk\([^;]+&exitAllowed,[^;]+LedgeHoldGate::None")
+        self.assertLess(ledge.index("LaunchLandWalk("), ledge.index("bot->InterruptNonMeleeSpells(false);"))
+        self.assertRegex(ledge, r"\.free = false;\s*pick = AoeLineExitPick\(spots, botPos.getZ\(\)\);\s*continue;")
 
     def test_no_meal_drink_or_bandage_inside_a_cloud(self):
         use = text("ai/playerbot/strategy/actions/UseItemAction.h")
@@ -98,11 +116,12 @@ class HazardWalkFirmWiring(unittest.TestCase):
     def test_a_ground_cloud_is_judged_on_the_floor_by_its_aura_and_the_tank_wakes_nobody(self):
         near = text("ai/playerbot/strategy/values/NearestGameObjects.cpp")
         self.assertIn("bot->HasAura(dyn->GetSpellId(), dyn->GetCasterGUID())", near)
-        self.assertIn("hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot))\n    {\n        static thread_local", near)
+        self.assertIn("hazardWalkOutFirm && keepLanding)\n"
+                      "    {\n        static thread_local", near)
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
         self.assertIn("outRadius = circle.radius + circle.landOutYd;", moves)
         self.assertIn("hazardCircle.flat = hazardFlat;", moves)
-        self.assertIn("sPlayerbotAIConfig.avoidAoePackGuard || runRule, hazardIsMine,", moves)
+        self.assertIn("sPlayerbotAIConfig.avoidAoePackGuard || runRule || corpseCloud,", moves)
         self.assertIn("AoeEndNearSleeper(sleepers, way.front(), way.back(), sleeperEndYd)", moves)
         self.assertIn("if (StandsInGroundCloud(ai, bot))", text("ai/playerbot/strategy/actions/LootAction.cpp"))
         self.assertIn("float const dist = ai::AoeHazardDistance(circle,", text("forever/src/host/run/TbRunFacts.cpp"))
@@ -129,7 +148,7 @@ class HazardWalkFirmWiring(unittest.TestCase):
         self.assertIn("free, crosses, walk)) >= 0)", moves)
         self.assertIn("reads.NextTry();", moves)
         self.assertIn("spots[static_cast<std::size_t>(pick)].free = false; // the launch refused it", moves)
-        self.assertIn("if (!anchorFailed && ai::AoeRingSearch(", moves)
+        self.assertIn("bool found = !anchorFailed && searchRing();", moves)
         run = text("forever/src/host/run/TbRun.cpp")
         self.assertIn("x = at ? at->x : rec->pullAtX;", run)
         self.assertIn("rec.pullAtKnown = true;", run)

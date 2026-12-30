@@ -253,6 +253,8 @@ namespace ai
         TransitionTracker transitions;
         float failX = 0.0f, failY = 0.0f, failZ = 0.0f;
         uint32_t failMoney = 0, failHealth = 0, failMana = 0;
+        uint64_t meleeUselessTarget = 0;
+        uint32_t meleeUselessMs = 0;
 
     public:
         bool initMode = true;

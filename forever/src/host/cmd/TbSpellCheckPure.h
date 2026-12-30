@@ -2,6 +2,8 @@
 // SKIP, the command's arguments and the `[SPELLCHECK]` lines. No core header; tested by forever/tools/test_spell_check_pure.cpp.
 #pragma once
 
+#include "ai/playerbot/HunterHawkPolicy.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -18,7 +20,6 @@ namespace spellcheck
 constexpr std::uint32_t kDefaultCasts = 5;
 constexpr std::uint32_t kMaxCasts = 60;
 constexpr std::uint32_t kDotCasts = 2;          // a tick has no dice: two applications are enough
-constexpr double kCritTickOverHi = 1.25;        // a tick this far over the highest normal tick was a crit (they have no hit roll)
 constexpr double kZFail = 3.02;                 // two-sided 0.25 %: hit and dot together stay under 0.5 % false FAIL per spell
 constexpr double kZCatch = 1.645;               // a halved coefficient is caught in 95 %
 constexpr double kFloor = 0.5;                  // a weapon hit: at least half of weapon damage plus the flat part
@@ -114,15 +115,50 @@ struct Range
 inline Range Scale(Range r, double factor) { return Range{ r.lo * factor, r.mean * factor, r.hi * factor }; }
 inline Range Add(Range a, Range b) { return Range{ a.lo + b.lo, a.mean + b.mean, a.hi + b.hi }; }
 
+inline bool IsRupture(std::uint32_t spell)
+{
+    switch (spell)
+    {
+        case 1943: case 8639: case 8640: case 11273: case 11274: case 11275: return true;
+        default: return false;
+    }
+}
+
+inline bool IsArcaneWrath(std::uint32_t spell)
+{
+    return spell >= 1326079 && spell <= 1326082;
+}
+
+// These shares are applied by spell scripts and are absent from the damage effect's AP coefficient.
+inline double ScriptedMeleeBonus(std::uint32_t spell, double meleeAp, std::uint32_t comboPoints)
+{
+    switch (spell)
+    {
+        case 11574: return 0.02 * meleeAp;
+        case 11581: return 0.07 * meleeAp;
+        default: return IsRupture(spell) ? 0.0118 * std::min(comboPoints, 3u) * meleeAp : 0.0;
+    }
+}
+
+inline double ManaDamageBonus(double maxMana, float percent, float coefficient)
+{
+    return std::trunc((float(maxMana) * percent / 100.0f) * coefficient);
+}
+
+inline std::uint32_t DotTicks(std::uint32_t durationMs, std::uint32_t periodMs, bool initialTick)
+{
+    return periodMs ? durationMs / periodMs + std::uint32_t(initialTick) : 0;
+}
+
 // The data's own sum: the base roll plus spell power and attack power at their coefficients, then the caster's percent bonus.
 struct Bonus
 {
-    double coeff = 0.0, power = 0.0, apCoeff = 0.0, ap = 0.0, pct = 1.0;
+    double coeff = 0.0, power = 0.0, apCoeff = 0.0, ap = 0.0, pct = 1.0, extra = 0.0;
 };
 
 inline Range WithBonus(Range base, Bonus const& b)
 {
-    double const flat = b.coeff * b.power + b.apCoeff * b.ap;
+    double const flat = b.coeff * b.power + b.apCoeff * b.ap + b.extra;
     return Scale(Range{ base.lo + flat, base.mean + flat, base.hi + flat }, b.pct);
 }
 
@@ -139,6 +175,7 @@ struct SpellResult
 {
     bool direct = false;            // the spell has a direct hit
     bool dot = false;               // and / or damage over time
+    bool groundTicks = false;       // the ground effect can report damage under the direct hit's spell ID
     bool heal = false;              // the expected hit and tick are healing (no armour or resist)
     bool floor = false;             // a weapon hit: held to its floor only
     Range hit, tick;                // expected non-crit hit and tick
@@ -147,16 +184,41 @@ struct SpellResult
     double tickShare = 1.0;         // and the part of it a tick rolls
     double hitBonus = 0.0;          // the coefficient's part of the expected hit, and of a tick
     double tickBonus = 0.0;
+    double tickBaseAp = 0.0, tickApPerPoint = 0.0, tickAdjustment = 0.0;
     double coeff = 0.0, power = 0.0;
     double critMult = 1.5;
     Tally hits, applications;
     std::uint32_t casts = 0, misses = 0, crits = 0, resets = 0;
 };
 
-// One tick as part of an application's total.
-inline double NormalTick(double damage, SpellResult const& r)
+// The ramp changes the expected tick before the critical multiplier is applied.
+inline double TickStage(std::uint32_t spell, std::uint32_t tick)
 {
-    return damage > r.tick.hi * kCritTickOverHi ? damage / r.critMult : damage;
+    switch (spell)
+    {
+        case 980: case 1014: case 6217: case 11711: case 11712: case 11713:
+            return tick <= 4 ? 0.5 : tick <= 8 ? 1.0 : 1.5;
+        default: return 1.0;
+    }
+}
+
+inline double NormalTick(double damage, SpellResult const& r, double stage = 1.0, double adjustment = 0.0)
+{
+    double const normalHi = (r.tick.hi + adjustment) * stage;
+    double const critLo = (r.tick.lo + adjustment) * stage * r.critMult;
+    double const critHi = normalHi * r.critMult;
+    return damage > normalHi + 1.0 && damage >= critLo - 1.0 && damage <= critHi + 1.0 ? damage / r.critMult : damage;
+}
+
+enum class DamageUse : std::uint8_t { DirectHit, Tick, Ignore };
+
+inline DamageUse ClassifyDamage(SpellResult const& r, bool fromCast, bool hitRolled)
+{
+    if (!fromCast || !r.direct)
+        return DamageUse::Tick;
+    if (r.groundTicks && !hitRolled)
+        return DamageUse::Ignore;
+    return hitRolled || !r.dot ? DamageUse::DirectHit : DamageUse::Tick;
 }
 
 // What one cast did. A dummy reset takes the debuffs off, so a dot cast it happens to is void; the others stand.
@@ -164,6 +226,8 @@ struct Attempt
 {
     bool hit = false, crit = false, missed = false, reset = false;      // hit: a direct hit that did not crit
     double application = 0.0;
+    double tickAdjustment = 0.0;
+    std::uint32_t ticksSeen = 0;
 };
 
 inline std::uint64_t CastHealth(std::uint64_t full, bool heal)
@@ -220,7 +284,10 @@ inline bool Record(SpellResult& r, Attempt const& a)
     if (a.crit)
         ++r.crits;                  // counted only
     if (a.application > 0.0)
+    {
         r.applications.Add(a.application);
+        r.tickAdjustment += a.tickAdjustment;
+    }
     return a.hit || a.application > 0.0;
 }
 
@@ -231,9 +298,14 @@ inline double HitSigma(SpellResult const& r)
     double const dice = (r.hit.hi - r.hit.lo) / std::sqrt(12.0), steps = ResistSigma(r.resist) * r.hit.mean;
     return std::sqrt(dice * dice + steps * steps);
 }
+inline double DotMean(SpellResult const& r)
+{
+    return r.tick.mean * r.ticks + (r.applications.n ? r.tickAdjustment / r.applications.n : 0.0);
+}
+
 inline double DotSigma(SpellResult const& r)
 {
-    return ResistSigma(r.resist * r.tickShare) * r.tick.mean * std::sqrt(double(r.ticks));
+    return r.ticks ? ResistSigma(r.resist * r.tickShare) * DotMean(r) / std::sqrt(double(r.ticks)) : 0.0;
 }
 inline double Tolerance(double mean) { return 0.01 * mean + 1.0; }      // the core's rounding
 
@@ -273,7 +345,7 @@ inline Verdict Judge(SpellResult const& r, std::string& why)
     };
     if (r.hits.n && (r.floor ? r.hits.Avg() < kFloor * r.hit.mean - 1.0 : off(r.hits, r.hit.mean, HitSigma(r))))
         flag("hit");
-    if (r.dot && r.applications.n && off(r.applications, r.tick.mean * r.ticks, DotSigma(r)))
+    if (r.dot && r.applications.n && off(r.applications, DotMean(r), DotSigma(r)))
         flag("dot");
     if (r.dot && !r.applications.n && r.hits.n && !r.resets)
         flag("dot");                // the hit landed, its damage over time never ticked
@@ -292,7 +364,15 @@ struct Facts
     bool healDirect = false, healPeriodic = false;
     bool triggered = false;         // its damage is another spell's
     bool groundArea = false, comboPoints = false, stealth = false, pet = false;
+    bool groundTicks = false;
 };
+
+inline char const* KnownCoreFault(std::uint32_t spell)
+{
+    if (ai::IsHunterHawkSpell(spell))
+        return "server-core-fault";
+    return nullptr;
+}
 
 // nullptr: the bench casts it.
 inline char const* SkipReason(Facts const& f)
@@ -321,6 +401,11 @@ struct Args
     std::string spell;              // lower case name; empty: every key spell of the class
     std::uint32_t casts = kDefaultCasts;
 };
+
+inline double PriestRankShare(std::uint32_t maxLevel, std::uint32_t casterLevel)
+{
+    return maxLevel ? std::clamp((32.0 + maxLevel - casterLevel) / 20.0, 0.1, 1.0) : 1.0;
+}
 
 // A self-heal's floor: the base roll plus healing power at the data's coefficient, then its percent bonus.
 inline Range HealExpected(Range base, double coeff, double healingPower, double pct = 1.0)
@@ -516,7 +601,7 @@ inline std::string ResultLine(std::string const& bot, std::uint32_t spellId, std
             Fixed(r.floor ? kFloor * r.hit.mean : r.hit.mean) + " range=" + Fixed(r.hit.lo) + "-" + Fixed(r.hit.hi);
     if (r.dot)
         line += " dots=" + std::to_string(r.applications.n) + " dotavg=" + Fixed(r.applications.Avg()) +
-            " dotexpect=" + Fixed(r.tick.mean * r.ticks) + " ticks=" + std::to_string(r.ticks);
+            " dotexpect=" + Fixed(DotMean(r)) + " ticks=" + std::to_string(r.ticks);
     line += " coef=" + Fixed(r.coeff, 3) + " power=" + Fixed(r.power, 0);
     return v == Verdict::Fail ? line + " off=" + why : line;
 }

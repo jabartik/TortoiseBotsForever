@@ -274,6 +274,7 @@ static bool OwnStepDoorGate(bool enabled, bool) { return enabled; }
 static LastMovement* FollowDoorMemoryOf(PlayerbotAI* ai) { return &ai->movement; }
 static bool FollowDoorShut(GameObject* go) { return go && g_world.shut; }
 static GameObject* FollowDoorObject(Player*, DoorWatch::NearDoor const&) { return g_world.door ? &g_door : nullptr; }
+namespace ai { bool IgnoreBrdFakeDoor(Player*, GameObject*) { return false; } }
 
 static DoorWatch::NearDoor const* FirstShutDoorOnRoute(Player*, std::vector<DoorWatch::NearDoor> const* gates,
     std::vector<WorldPosition> const& route, WorldPosition const* = nullptr, ObjectGuid except = ObjectGuid(),
@@ -328,7 +329,7 @@ namespace ai
     static void FightTetherWalkHeld(Player*) {}
     bool PlayerDungeonFollowRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,
         WorldPosition const& goal);
-    Player* PlayerDungeonRealPlayer(PlayerbotAI* ai, Player* bot);
+    Player* PlayerDungeonRealPlayer(PlayerbotAI* ai, Player* bot, bool leaderOnly = false);
     bool PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, std::uint32_t* revision = nullptr,
         Unit* followed = nullptr);
     bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
@@ -489,6 +490,7 @@ static void TheLeaderHereCountsWhenTheMasterIsAway()
         CHECK(s.Refused(s.behind));
         other.map = &g_map;
         CHECK(ai::PlayerDungeonRealPlayer(&s.ai, &s.bot) == &other);
+        CHECK(ai::PlayerDungeonRealPlayer(&s.ai, &s.bot, true) == &s.leader);
     }
     Stage s;
     Player away;

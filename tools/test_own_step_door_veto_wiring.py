@@ -385,7 +385,7 @@ class OwnStepsAsk(unittest.TestCase):
 
     def test_shore_swim_launch_checks_player_dungeon_doors(self):
         swim = function_body(read(FOLLOW), r"bool FollowAction::FollowPlayerSwim\(")
-        self.assertIn('TrySwimLeg(end, "move_follow", true, true, fromShore)', swim)
+        self.assertIn('TrySwimLeg(end, "move_follow", false, true, fromShore, recorded, joining)', swim)
         leg = function_body(self.moves, r"std::optional<bool> MovementAction::TrySwimLeg\(")
         self.assertIn("MoveTo2(end, false, false, true, false, nullptr, site, &leg,", leg)
         move = function_body(self.moves, r"bool MovementAction::MoveTo2\(const WorldPosition&")
@@ -437,8 +437,13 @@ class OwnStepsAsk(unittest.TestCase):
     def test_raise_walk_refusal_precedes_all_reach_movement(self):
         raise_action = function_body(self.reach_h, r"class ReachPartyMemberToResurrectAction : public ReachTargetAction")
         execute = function_body(raise_action, r"bool ExecuteReach\(")
-        self.assertIn('body->GetPositionZ(), "raise walk"))\n                return false;', execute)
-        self.assertLess(execute.index("OwnStepShutDoorPathVetoed("), execute.index("ReachTargetAction::ExecuteReach(event)"))
+        self.assertIn("WorldObject* const body = ai->PartyRaiseBody(target);", execute)
+        veto = re.search(r"if \(body && !target->IsAlive\(\) && ai::OwnStepShutDoorPathVetoed\(ai, bot,\s*"
+                         r'body->GetPositionX\(\), body->GetPositionY\(\), body->GetPositionZ\(\), "raise walk"\)\)'
+                         r"\s*\{\s*ai->PartyRaiseNoteWalkRefused\(target\);\s*return false;\s*\}", execute)
+        self.assertIsNotNone(veto)
+        for movement in ("MoveIntoRange(target, range)", "ReachTargetAction::ExecuteReach(event)"):
+            self.assertLess(veto.end(), execute.index(movement))
 
 
 class OpenGateVeto(unittest.TestCase):

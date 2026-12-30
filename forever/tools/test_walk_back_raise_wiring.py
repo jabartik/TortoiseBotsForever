@@ -32,6 +32,12 @@ class WalkBackRaiseWiringTest(unittest.TestCase):
         self.assertIn('bool const read = w.RestWalkRoute(back.x, back.y, back.z, route);\n'
                       '        NoteRaisedWalk(f, run.raiseReturn.wanted, read, route);', pure)
 
+    def test_partial_revive_checks_both_walks_before_bring(self):
+        orders = read('forever', 'src', 'host', 'run', 'TbRunOrders.cpp')
+        for name in ('DoMove', 'DoWalk'):
+            body = orders.split(f'OrderAnswer {name}(', 1)[1].split('\n}\n', 1)[0]
+            self.assertIn('CheckReviveWalk(', body)
+
 
 if __name__ == '__main__':
     unittest.main()

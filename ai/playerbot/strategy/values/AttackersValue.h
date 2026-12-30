@@ -39,6 +39,7 @@ namespace ai
         static bool IgnoresTrainingDummy(Unit* target, Player* bot);
         static bool PlayerLedCharmedAlly(Unit* target, Player* bot);
         static Unit* PlayerLedEnemyCharmer(PlayerbotAI* ai, Player* bot);
+        static std::list<ObjectGuid> NearbyTargets(PlayerbotAI* ai, bool cachedOnly = false);
         // AiPlayerbot.DungeonRunCharmYield: true while `target` is a member of `player`'s group/raid that a creature
         // currently charms (Hakkar's Cause Insanity 24327). Every pick and attack path asks this before it takes the
         // member: the charm makes it hostile, and the raid killed its own charmed damage dealers in 3-7 s without it.

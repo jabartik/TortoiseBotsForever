@@ -1580,7 +1580,7 @@ bool PlayerbotAIConfig::Initialize(void (*beforeWorldData)())
     warriorTankKeptRage = config.GetBoolDefault("AiPlayerbot.WarriorTankKeptRage", false);
     hunterViperOnLowMana = config.GetBoolDefault("AiPlayerbot.HunterViperOnLowMana", true);
     hunterCarveInReachOnly = config.GetBoolDefault("AiPlayerbot.HunterCarveInReachOnly", false);
-    hunterSummonHawk = config.GetBoolDefault("AiPlayerbot.HunterSummonHawk", false);
+    hunterSummonHawk = config.GetBoolDefault("AiPlayerbot.HunterSummonHawk", true);
     paladinJudgementUpkeep = config.GetBoolDefault("AiPlayerbot.PaladinJudgementUpkeep", true);
     protPaladinDungeonWisdom = config.GetBoolDefault("AiPlayerbot.ProtPaladinDungeonWisdom", true);
     holyPaladinMeleeWeave = config.GetBoolDefault("AiPlayerbot.HolyPaladinMeleeWeave", true);
@@ -1593,14 +1593,14 @@ bool PlayerbotAIConfig::Initialize(void (*beforeWorldData)())
     LoadDungeonRunKeys();
     avoidCreatureAuras = config.GetBoolDefault("AiPlayerbot.AvoidCreatureAuras", true);
     avoidAoePackGuard = config.GetBoolDefault("AiPlayerbot.AvoidAoePackGuard", false);
-    avoidAoeKeepLanding = config.GetBoolDefault("AiPlayerbot.AvoidAoeKeepLanding", false); avoidAoeKeepLandingSet = !config.GetStringDefault("AiPlayerbot.AvoidAoeKeepLanding", "").empty();  // no line: on in a five-man run only (AoeKeepLandingOn)
+    avoidAoeKeepLanding = config.GetBoolDefault("AiPlayerbot.AvoidAoeKeepLanding", false);
+    avoidAoeKeepLandingSet = !config.GetStringDefault("AiPlayerbot.AvoidAoeKeepLanding", "").empty();
     allowRepairedTaxiPaths = config.GetBoolDefault("AiPlayerbot.AllowRepairedTaxiPaths", false);
     botInstantFlight = config.GetBoolDefault("AiPlayerbot.BotInstantFlight", false);
     turnInRpg = config.GetBoolDefault("AiPlayerbot.TurnInRpg", false);
     shareTargets = config.GetBoolDefault("AiPlayerbot.ShareTargets", true);
     globalSoundEffects = config.GetBoolDefault("AiPlayerbot.GlobalSoundEffects", false);
     nonGmFreeSummon = config.GetBoolDefault("AiPlayerbot.NonGmFreeSummon", false);
-
     //SPP automation
     autoPickReward = config.GetStringDefault("AiPlayerbot.AutoPickReward", "yes");
     autoEquipUpgradeLoot = config.GetBoolDefault("AiPlayerbot.AutoEquipUpgradeLoot", true);
@@ -1620,7 +1620,7 @@ bool PlayerbotAIConfig::Initialize(void (*beforeWorldData)())
     petAutoTrainAlts = config.GetBoolDefault("AiPlayerbot.PetAutoTrainAlts", false);
     autoDoQuests = config.GetBoolDefault("AiPlayerbot.AutoDoQuests", true);
     autoShareConjuredOnTrade = config.GetBoolDefault("AiPlayerbot.AutoShareConjuredOnTrade", true);
-    partyHealthstones = config.GetBoolDefault("AiPlayerbot.PartyHealthstones", true);
+    partyHealthstones = config.GetBoolDefault("AiPlayerbot.PartyHealthstones", false);
     generateTravelNodes = config.GetBoolDefault("AiPlayerbot.GenerateTravelNodes", true);
     upgradeStoredShipRoutes = config.GetBoolDefault("AiPlayerbot.UpgradeStoredShipRoutes", false);
     travelGraphBuildPause = static_cast<uint32>(std::min(1000, std::max(0, config.GetIntDefault("AiPlayerbot.TravelGraphBuildPause", 5))));

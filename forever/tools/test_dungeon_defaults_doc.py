@@ -10,7 +10,6 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 HEADER = ROOT / "forever/src/host/TbDungeonDefaults.h"
 INSTALL = ROOT / "docs/server/install.md"
-NOTE_LINE = 391
 OLD_WORDING = "key, your value, tested value"
 
 
@@ -36,21 +35,25 @@ def literal(body, pattern):
 
 
 class InstallLogTemplate(unittest.TestCase):
+    def setUp(self):
+        page = INSTALL.read_text(encoding="utf-8")
+        review = page.split("**Review your settings.**", 1)[1].split("### Defaults that changed", 1)[0]
+        example = re.search(r"`(TortoiseBots: N [^`]+)`,\s+with `([^`]+)` between settings", review)
+        self.assertIsNotNone(example, "the settings review must quote the startup message and its separator")
+        self.example, self.separator = example.groups()
+
     def test_install_page_matches_difflogline_literals_in_order(self):
         body = function_body(HEADER.read_text(encoding="utf-8"), "inline std::string DiffLogLine(")
+        lead = literal(body, r'std::string line = "([^"]+)"\s*\+ std::to_string\(diffs.size\(\)\)')
         prefix = literal(body, r'"([^"]*dungeon settings in your file differ from the tested defaults: [^"]*)"')
         your = literal(body, r'diffs\[i\]\.key\s*\+\s*"([^"]*)"')
         tested = literal(body, r'diffs\[i\]\.yours\s*\+\s*"([^"]*)"')
         join = literal(body, r'if\s*\(\s*i\s*\)\s*line\s*\+=\s*"([^"]*)"')
-        line = INSTALL.read_text(encoding="utf-8").splitlines()[NOTE_LINE - 1]
-        parts = [prefix, your, tested, join]
-        positions = [line.find(part) for part in parts]
-        self.assertNotIn(-1, positions, msg="install.md:%d lacks a DiffLogLine literal in %r: %r" % (NOTE_LINE, line, parts))
-        self.assertEqual(positions, sorted(positions), msg="install.md:%d orders DiffLogLine literals wrongly" % NOTE_LINE)
+        self.assertEqual(self.example, f"{lead}N{prefix}<key>{your}<value>{tested}<tested value>")
+        self.assertEqual(self.separator, join)
 
     def test_install_page_drops_the_old_placeholder_wording(self):
-        line = INSTALL.read_text(encoding="utf-8").splitlines()[NOTE_LINE - 1]
-        self.assertNotIn(OLD_WORDING, line)
+        self.assertNotIn(OLD_WORDING, self.example)
 
 
 if __name__ == "__main__":

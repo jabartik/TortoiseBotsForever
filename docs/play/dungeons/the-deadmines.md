@@ -2,7 +2,7 @@
 id: play-dungeons-the-deadmines
 title: "The Deadmines Guide"
 category: play
-summary: "The The Deadmines route for the run leader on map 36, with its level-22 party, 15 legs, 184 steps, 122 pulls, six boss steps, the run keys, the weak spots and the run."
+summary: "The Deadmines route for the run leader on map 36, with its level-22 party, 15 legs, 184 steps, 122 pulls, six boss steps, the run keys, the weak spots and the run."
 tags: [guide, dungeon, the-deadmines, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -46,6 +46,7 @@ The `deadmines` plan has been run end to end at level 22 with its doors, the gun
   Door or Foundry Door shuts behind you, its lever is just past it on the far side.
 - Loot the Defias Gunpowder near the cannon yourself. Kill the Defias Overseer that comes when you take it. Let the healer
   drink, then fire the Defias Cannon with the powder to open the **Iron Clad Door**. The bots won't fire it on their own.
+  When you lead the party, bots leave the gunpowder in the crate unless you order them to loot it.
 - At the dock, fight **Mr. Smite**. Keep the healer and ranged fighters back before his Stomp at 66% and 33% health.
 - Climb the ship to **Captain Greenskin**, then **Edwin VanCleef**. Interrupt Greenskin's Poisoned Harpoon if you can.
   Kill the Defias Blackguards first when VanCleef calls them at half health.
@@ -54,7 +55,7 @@ See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
 
 ## Before you start
 
-The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
+A player who leads the party can start the run too: bring the party into the instance and type `.bot run start deadmines`. The party needs a bot that can tank. GameMasters can also start the plan. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
 GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind
 it, then start the plan:
 
@@ -102,8 +103,10 @@ The plan is 15 legs, and the run plays them in order. Steps and pulls are the pl
 
 ## The bosses
 
-The plan carries six boss steps. Cookie has no boss step. The shipped boss-tactic SQL carries tactics or seats for Sneed's
-Shredder, Gilnid, Mr. Smite, Captain Greenskin, Edwin VanCleef and Cookie.
+The plan carries six boss steps. Cookie has no boss step. The dungeon has tactics or standing positions for Rhahk'Zor (standing positions),
+Sneed's Shredder (interrupt Terrify), Sneed (interrupt Disarm), Gilnid (interrupt Molten Metal), Mr. Smite (standing
+positions), Captain Greenskin (interrupt Poisoned Harpoon), Edwin VanCleef (kill Defias Blackguards first) and
+Cookie (interrupt Cookie's Cooking).
 
 | Boss | Leg / step | What the group does |
 | :--- | :---: | :--- |

@@ -122,7 +122,7 @@ def render(reasons, values):
         if key == "AiPlayerbot.DungeonRunMaxMinutes":
             change = "Set `180` for the previous three-hour limit."
         elif key == "AiPlayerbot.HunterSummonHawk":
-            change = "Leave at `0` until the fix is tested."
+            change = "Leave at `0` on older cores because the server can stop."
         elif key == "TortoiseBots.Run.CastPushbackBound":
             change = "Set a positive count and number of seconds, separated by a comma."
         elif key == "AiPlayerbot.PoolBotTradeMode":
@@ -159,9 +159,10 @@ def main():
     try:
         reasons = read_reasons(args.root)
         for key, (group, _, _, notice, why) in read_player_switches(args.root).items():
-            if key in reasons:
-                raise ValueError(f"{PLAYER_SWITCHES}: {key} is already listed in {REASONS}")
-            reasons[key] = (group, notice, why)
+            row = (group, notice, why)
+            if key in reasons and reasons[key] != row:
+                raise ValueError(f"{PLAYER_SWITCHES}: {key} differs from {REASONS}")
+            reasons[key] = row
         generated = render(reasons, read_values(args.root, reasons.keys())).encode("utf-8")
         output = args.root / PAGE
         if args.check:

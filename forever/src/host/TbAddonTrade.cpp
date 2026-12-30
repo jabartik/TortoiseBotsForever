@@ -536,6 +536,7 @@ public:
         if (!BotMgr::Instance().Enabled())
         {
             g_tradeStates.clear();
+            g_warlockTrade.clear();
             return;
         }
 
@@ -668,7 +669,9 @@ public:
             // Once the bot's side of the window is open, a real player gets the
             // bot's conjured service. Another bot's window is not a player's to
             // receive, and the window-emptiness gate inside keeps placed items.
-            if (decision.nextState.lastBegunSerial == in.serial && in.hasPartnerTrade && in.traderAllowed &&
+            myTrade = bot->GetTradeData();
+            if (myTrade && myTrade->GetSerial() == in.serial &&
+                decision.nextState.lastBegunSerial == in.serial && in.hasPartnerTrade && in.traderAllowed &&
                 botMayGive && trader)
             {
                 AutoShareConjured(bot, trader, myTrade, g_tradeStates[key], in.serial);

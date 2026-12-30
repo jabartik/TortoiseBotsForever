@@ -299,7 +299,9 @@ bool ReactionEngine::ListenAndExecute(Action* action, Event& event)
         G3D::Vector3 const to = bot->movespline->FinalDestination();
         std::ostringstream detail;
         detail << std::fixed << std::setprecision(1) << "to " << to.x << ' ' << to.y << ' ' << to.z;
-        TortoiseBots::RunTraceService::Instance().NoteReactionStep(ai, action->getName(), detail.str());
+        auto const* avoid = dynamic_cast<AvoidAoeAction const*>(action);
+        TortoiseBots::RunTraceService::Instance().NoteReactionStep(ai, action->getName(), detail.str(),
+            avoid ? avoid->ReactionHazardTrace() : std::string{});
     }
 
     if (ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))

@@ -131,8 +131,7 @@ class PolicyWiring(unittest.TestCase):
     def setUp(self):
         self.policy = text("runtime/DungeonRunPolicy.h")
         # the definition (the header's forward declaration ends in ';', not in a brace)
-        self.tick = function_body(self.policy, r"inline std::string TickBody\(Run& r, const Facts& f, std::uint32_t dt,"
-                                  r" const RestLines& lines, bool combatForRounds\)\n\{")
+        self.tick = function_body(self.policy, r"inline std::string TickBody\([^;{}]+\)\s*\{")
 
     def test_promotion_runs_before_the_loot_ahead_tick(self):
         promote = self.tick.index("PromoteLootAheadDeath(r, f)")

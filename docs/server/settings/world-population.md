@@ -303,7 +303,11 @@ Off leaves the grind and travel kit in place but no questing, and stops the guil
 Enables quest-log triage for pool bots: drop what a solo pool bot can never finish, keep what it can. An owned alt, a hired companion and a bot with a player master keep the normal rules.
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
 
-Failed quests, quests more than three levels over, elite, dungeon, raid and group quests, and quests belonging to another zone are dropped when slots run low. Finished quests are never dropped, grey quests that cannot progress are, and war-effort material turn-ins are refused at accept. A pool bot also hands finished quests in at one instead of five and buys a vendor weapon or shield upgrade when it can afford one; an owned alt, a hire and a bot with a player master do neither.
+The bot drops failed quests, grey quests it can no longer advance, and finished quests it cannot turn in. It
+keeps finished quests it can turn in and finished quests with a payment it cannot yet afford. When fewer
+than two slots are free, a separate check can drop incomplete quests that are more than three levels above
+the bot, require a group, or belong to another zone. This cleanup skips quests with a class restriction.
+The bot refuses war-effort material turn-ins when offered. A pool bot also hands finished quests in at one instead of five and buys a vendor weapon or shield upgrade when it can afford one; an owned alt, a hire and a bot with a player master do neither.
 
 ### `AiPlayerbot.AutoPickReward`
 How a bot picks its reward when a quest offers a choice.
@@ -575,7 +579,7 @@ the camp features standing round it. Nothing of the TortoiseBots (Turtle) camp k
 | `AiPlayerbot.CampRoadsideEnabled` | `0` | Also light a fire where the bot sat down to eat or drink on the road: outdoors, out of towns, no hostile creature within 40 yd. |
 | `AiPlayerbot.CampJoinChancePct` | `30` | Chance to sit down at a fire within 30 yd that someone else lit. Not while the bot still has Camp Benefits, and only when the fire has a full minute left. |
 | `AiPlayerbot.CampJoinMinSec` / `CampJoinMaxSec` | `60` / `180` | How long a bot sits at another's fire (never under 60 s, one full rest). |
-| `AiPlayerbot.CampGreetChancePct` / `CampGreetCooldownSec` | `15` / `120` | A camping bot waves at a real player within 10 yd, and says a line by this chance. |
+| `AiPlayerbot.CampGreetChancePct` / `CampGreetCooldownSec` | `15` / `120` | A camping bot waves at a real player within 10 yd and says a line by this chance, at most once per this many seconds. |
 
 GameMasters manage the spots with `.tb camp` (see [Admin commands](../admin-commands.md)).
 

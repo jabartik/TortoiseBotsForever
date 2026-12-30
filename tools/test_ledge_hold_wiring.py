@@ -14,6 +14,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 KEY = "TortoiseBots.Run.LedgeHold"
+DISPATCH = (r"bool MovementAction::DispatchMovement\(TravelPath movePath, WorldPosition const& requested, "
+            r"bool generatePath,\s*bool masterWalking, bool exactRoute")
 
 
 def text(rel):
@@ -255,12 +257,26 @@ class ChaseOnlyWiring(unittest.TestCase):
             body_text = text(rel)
             for symbol in ("LedgeHold", "ledgeExempt", "ledge-hold", "MOVE_FAIL_LEDGE_HOLD"):
                 self.assertNotIn(symbol, body_text, f"{rel}: {symbol}")
-        # Ledge hold v3 B.1 (lead decision 2026-12-22, second live try): DispatchMovement now carries the ONE route test, so
-        # MovementActions.cpp may name the glue; the v1 per-source hooks and fail code stay out of it.
+        # Check ordinary dispatch and the replacement route used by the direct player-follow launch.
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
         for symbol in ("ledgeExempt", "MOVE_FAIL_LEDGE_HOLD", "LedgeHoldPointAllowed", "LedgeHoldRouteAllowed", "LedgeHoldDestinationHeld"):
             self.assertNotIn(symbol, moves, f"MovementActions.cpp: {symbol}")
-        self.assertEqual(moves.count("LedgeHoldRouteRefused("), 1)
+        dispatch = body(moves, r"bool MovementAction::DispatchMovement\(")
+        detour = body(moves, r"static std::optional<Movement::PointsArray> FollowDetourReplacement\(")
+        final_line = dispatch[dispatch.index("pointPath.swap(doorPrefix);"):dispatch.index("init.MovebyPath(pointPath);")]
+        self.assertRegex(final_line, r"ledgeGate == ai::LedgeHoldGate::Route &&\s*"
+                                     r"ai::LedgeHoldRouteRefused\(ai, bot, pointPath\)")
+        land = body(moves, r"bool MovementAction::LaunchLandWalk\(")
+        final_land = land[land.index("points = std::move(*replacement);"):land.index("init.MovebyPath(points);")]
+        self.assertIn("if (LandWalkRouteRefused(botAi, bot, points, ledgeGate, checkCloud))", final_land)
+        land_rules = body(moves, r"static bool LandWalkRouteRefused\(")
+        self.assertIn("ai::LedgeHoldRouteRefused(botAi, bot, points)", land_rules)
+        self.assertIn("ai::LedgeHoldStepOutRefused(botAi, bot, points, true)", land_rules)
+        self.assertIn("ai::SideRoomRouteRefused(botAi, bot, points)", land_rules)
+        common = body(moves, r"static bool FollowRouteClear\([^)]*\)\s*\{")
+        self.assertIn("!ai::LedgeHoldRouteRefused(ai, bot, line)", common)
+        self.assertRegex(detour, r"if \(routeClear\(line\)\)\s*return line;")
+        self.assertIn("return routeClear(line, checkFloor);", detour)
 
     def test_cpp_tests_and_generated_headers(self):
         tests = text("tools/test_dungeon_run_policy.cpp")
@@ -282,7 +298,7 @@ class HazardStepOut(unittest.TestCase):
     MOVES = "ai/playerbot/strategy/actions/MovementActions.cpp"
 
     def test_the_dispatch_tests_the_step_strictly_before_both_launches(self):
-        dispatch = body(text(self.MOVES), r"bool MovementAction::DispatchMovement\(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute")
+        dispatch = body(text(self.MOVES), DISPATCH)
         lone = dispatch.index("ai::LedgeHoldStepOutWalkRefused(ai, bot, movePosition.getX()")
         self.assertLess(lone, dispatch.index("ai::RunDoorPoint(ai, bot, movePosition.GetMapId(),"))
         self.assertLess(lone, dispatch.index("WalkChecked(movePosition"))
@@ -303,15 +319,17 @@ class HazardStepOut(unittest.TestCase):
         wide_at = strafe.index("float headings[kAoeFallbackHeadings]")
         normal, wide = strafe[:wide_at], strafe[wide_at:]
         self.assertLess(normal.index("routeOverLedge(route)"), normal.index("rememberMineExit(route, out, mineExitYd)"))
-        self.assertLess(normal.index("stepOverLedge(out)"), normal.index("MoveTo(bot->GetMapId(), out.getX()"))
-        self.assertLess(normal.index("!stepOverLedge(away)"), normal.index("MoveTo(bot->GetMapId(), away.getX()"))
+        self.assertLess(normal.index("stepOverLedge(out)"), normal.index("moveToLanding(out)"))
+        self.assertLess(normal.index("!stepOverLedge(away)"), normal.index("moveToLanding(away)"))
         self.assertLess(wide.index("routeOverLedge(route)"), wide.index("rememberMineExit(route, cand, exitYd)"))
         for filtered in ("routeOverLedge(route)", "stepOverLedge(cand)"):
             self.assertLess(wide.index(filtered), wide.index("landings.push_back("))
-        self.assertLess(wide.index("landings.push_back("),
-                        wide.index("ai::AoeRingSearch(damagingHazards, current, steps, ledgeLeftOut, collect, dispatch)"))
+        ring_search = re.search(r"AoeRingSearch\(damagingHazards, hazardCircle, corpseCloud \? corpseSteps : steps,\s*"
+                                r"ledgeLeftOut, collect, dispatch\)", wide)
+        self.assertIsNotNone(ring_search)
+        self.assertLess(wide.index("landings.push_back("), ring_search.start())
         self.assertIn("if (refusedOverLedge(out.x, out.y, out.z))", wide)
-        self.assertIn("return dispatchLaunched ? ai::AoeDispatch::Refused : ai::AoeDispatch::NotLaunched;", wide)
+        self.assertIn("return dispatchLaunched && !packGuard ? ai::AoeDispatch::Refused : ai::AoeDispatch::NotLaunched;", wide)
         self.assertIn("AoeStepOutcome::LedgeHeld", wide)
 
     def test_the_glue_reads_the_row_and_its_exemptions(self):
@@ -326,7 +344,7 @@ class HazardStepOut(unittest.TestCase):
         self.assertIn('NoteLedgeHold(bot, "hazard", 0, ', body(impl, r"void ai::LedgeHoldStepOutNote\("))
         moves = text(self.MOVES)
         self.assertIn("ai::LedgeHoldStepOutNote(bot, ledgeStayX", body(moves, r"void AvoidAoeAction::LogLedgeStay\(\)"))
-        dispatch = body(moves, r"bool MovementAction::DispatchMovement\(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute")
+        dispatch = body(moves, DISPATCH)
         for needle in ("ledgeStepRefused |= stepOverLine;", "ledgeStepRefused |= stepRouteOverLine;"):
             self.assertIn(needle, dispatch)
         for sig in (r"bool ai::LedgeHoldStepOutRefused\(", r"bool ai::LedgeHoldStepOutWalkRefused\("):
@@ -356,14 +374,14 @@ class HazardStepOut(unittest.TestCase):
         self.assertIn("*launchMsOut = bot->movespline->Duration();", land)   # the walk under way that is kept
         checked = body(moves, r"bool MovementAction::WalkChecked\(")
         self.assertIn("dispatchLaunched = launchMs > 0;", checked)
-        dispatch = body(moves, r"bool MovementAction::DispatchMovement\(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute")
+        dispatch = body(moves, DISPATCH)
         self.assertIn("dispatchLaunched = true;", dispatch)
         self.assertLess(dispatch.index("int32 const launchMs = init.Launch();"), dispatch.index("dispatchLaunched = launchMs > 0;"))
         move = body(moves, r"bool MovementAction::MoveTo2\(")
-        veto = move.index("if ((swimLeg || ledgeStep || launchGuard) && !dispatchLaunched)")
+        veto = move.index("if (!dispatchLaunched &&")
         self.assertLess(move.index("if (!DispatchMovement("), veto)
         self.assertLess(veto, move.index("if (castCutWaits && dispatchLaunched && bot == mover"))
-        self.assertIn("return false;", move[veto:veto + 250])
+        self.assertIn("return false;", move[veto:move.index("if (dispatchLaunched &&", veto)])
         self.assertIn("ai::AoeDispatch::NotLaunched", body(moves, r"bool AvoidAoeAction::StrafeToSafety\("))
 
     def test_a_held_step_and_a_reaction_step_are_named_in_the_trace(self):
@@ -382,7 +400,7 @@ class HazardStepOut(unittest.TestCase):
             self.assertIn(needle, note)
         route = body(text("runtime/RunTrace.cpp"), r"void RunTraceService::NoteReactionStep\(")
         self.assertIn("SessionForBot(guid)", route)
-        self.assertIn("session->NoteReactionStep(ai, action, detail)", route)
+        self.assertIn("session->NoteReactionStep(ai, action, detail, aoe)", route)
 
 
 class HazardRestKeepsTheLine(unittest.TestCase):
@@ -471,7 +489,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
 
     def test_b1_route_test_sits_in_dispatch_movement_before_the_spline(self):
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
-        dispatch = body(moves, r"bool MovementAction::DispatchMovement\(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute")
+        dispatch = body(moves, DISPATCH)
         hook = dispatch.index("ai::LedgeHoldRouteRefused(ai, bot, pointPath)")
         self.assertLess(hook, dispatch.index("mm.Add(new DispatchedPathPointGenerator("))
         self.assertIn("ledgeGate == ai::LedgeHoldGate::Route", dispatch[dispatch.rindex("if (", 0, hook):hook])
@@ -538,7 +556,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
 
     def test_r2_the_lone_point_branch_is_tested_too(self):
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
-        dispatch = body(moves, r"bool MovementAction::DispatchMovement\(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute")
+        dispatch = body(moves, DISPATCH)
         hook = dispatch.index("ai::LedgeHoldWalkRefused(ai, bot, movePosition.getX()")
         self.assertLess(hook, dispatch.index("ai::RunDoorPoint(ai, bot, movePosition.GetMapId(),"))
         self.assertLess(hook, dispatch.index("WalkChecked(movePosition"))
@@ -609,7 +627,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
 
     def test_r4_the_lone_point_test_serves_the_no_path_caller_too(self):
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
-        dispatch = body(moves, r"bool MovementAction::DispatchMovement\(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute")
+        dispatch = body(moves, DISPATCH)
         hook = dispatch.index("ai::LedgeHoldWalkRefused(ai, bot, movePosition.getX()")
         self.assertLess(hook, dispatch.index("if (!generatePath)"))    # the generatePath=false MovePoint is behind the test
         glue = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")

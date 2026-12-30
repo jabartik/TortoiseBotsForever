@@ -604,6 +604,32 @@ uint64_t BotSession::CastFailureSerial() const
     return _spellFailureSerial;
 }
 
+void BotSession::WatchPullSwing(ObjectGuid target)
+{
+    std::lock_guard<std::mutex> lock(_pullSwingLock);
+    _pullSwingTarget = target;
+    _pullSwingSeen = false;
+    _watchPullSwing.store(!target.IsEmpty(), std::memory_order_relaxed);
+}
+
+void BotSession::NotePullSwing(ObjectGuid target)
+{
+    if (!_watchPullSwing.load(std::memory_order_relaxed))
+        return;
+    std::lock_guard<std::mutex> lock(_pullSwingLock);
+    if (_pullSwingTarget == target)
+        _pullSwingSeen = true;
+}
+
+bool BotSession::TakePullSwing(ObjectGuid target)
+{
+    std::lock_guard<std::mutex> lock(_pullSwingLock);
+    if (_pullSwingTarget != target || !_pullSwingSeen)
+        return false;
+    _pullSwingSeen = false;
+    return true;
+}
+
 bool BotSession::TakeSpellFailure(uint32 spellId, uint64 afterSerial, CastResult& out)
 {
     std::lock_guard<std::mutex> lock(_castResultLock);

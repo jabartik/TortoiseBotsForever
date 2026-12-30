@@ -5,11 +5,14 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 namespace TortoiseBots
 {
 namespace run
 {
+namespace facts { struct PartyDamage; }
+
 namespace hurtlog
 {
 
@@ -17,11 +20,14 @@ namespace hurtlog
 void Watch(std::uint32_t instance, std::uint32_t nowMs);
 // Some instance is armed (lock-free). The hook returns before anything else when it is false.
 bool Active(std::uint32_t nowMs);
-void Note(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs);
+void Note(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs, facts::PartyDamage const& damage);
 bool Within(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs);
+bool SeriousHarm(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs,
+    std::vector<std::uint64_t> const& party);
 
 // The player-tank guide: its player's first hit on each creature (TbRunGuidePure.h HitLog). Armed by the guide's tick.
 void WatchPlayer(std::uint64_t player, std::uint32_t nowMs);
+void PrunePlayerWatches(std::uint32_t nowMs);
 bool PlayersWatched(std::uint32_t nowMs);
 void NotePlayerHit(std::uint64_t player, std::uint64_t enemy, std::uint32_t nowMs);
 bool PlayerHitSince(std::uint64_t player, std::uint64_t enemy, std::uint32_t nowMs, std::uint32_t& sinceMs);

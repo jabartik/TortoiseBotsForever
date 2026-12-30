@@ -46,7 +46,7 @@ struct Keys
     bool ownStepsShutDoors = true;          // TortoiseBots.Run.OwnStepsShutDoors
     bool ownStepsShutDoorsRaid = false;     // TortoiseBots.Run.OwnStepsShutDoorsRaid
     // The bots' world and orders.
-    bool playerKeepClearOfIdle = false;    // TortoiseBots.Player.KeepClearOfIdle
+    bool playerKeepClearOfIdle = true;     // TortoiseBots.Player.KeepClearOfIdle
     bool playerHunterDeadZone = false;     // TortoiseBots.Player.HunterDeadZone
     bool engineByDefault = false;           // TortoiseBots.Slice.EngineByDefault, as written (the dashboard shows it)
     std::int32_t restHealthPct = 90;        // TortoiseBots.Slice.RestHealthPct, 0..100
@@ -60,7 +60,7 @@ struct Keys
     bool worldAuction = true;               // TortoiseBots.World.Auction
     bool tacticalOrders = true;             // TortoiseBots.Orders.Tactical
     bool objectUseCommands = false;         // TortoiseBots.ObjectUse.Commands
-    bool ritualFill = false;                // TortoiseBots.RitualFill.Enable
+    bool ritualFill = true;                 // TortoiseBots.RitualFill.Enable
     std::int32_t ritualFillRangeYd = 30;    // TortoiseBots.RitualFill.Range, 1..100
     std::int32_t ritualFillHoldSeconds = 120; // TortoiseBots.RitualFill.HoldSeconds, 1..600
     bool poolClientPairs = false;           // TortoiseBots.Pool.ClientPairs
@@ -68,7 +68,7 @@ struct Keys
     bool surnames = true;                   // TortoiseBots.Names.Surnames
     std::uint32_t scatterMinLevel = 10;     // TortoiseBots.Pool.ScatterMinLevel, normalised
     std::string testAccounts;               // TortoiseBots.Create.TestAccounts
-    std::int32_t returnBotsMinutes = 10;    // TortoiseBots.Player.ReturnBotsMinutes, 0..1440
+    std::int32_t returnBotsMinutes = 0;    // TortoiseBots.Player.ReturnBotsMinutes, 0..1440
     bool dashboardEnable = true;            // TortoiseBots.Dashboard.Enable
     bool dashboardLiveHits = true;          // TortoiseBots.Dashboard.LiveHits
     std::int32_t dashboardHttpPort = 0;     // TortoiseBots.Dashboard.HttpPort; 0: not set (the launcher's default)

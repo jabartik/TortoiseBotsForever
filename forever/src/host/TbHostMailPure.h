@@ -27,8 +27,7 @@ inline std::string_view TrimWide(std::string_view text)
 }
 
 // `10g`, `10g5s`, `5s20c` or a bare copper count. Only the last money token is read: the
-// caller passes the token it means. A malformed tail or an amount the core cannot hold is
-// not money.
+// caller passes the token it means. Units must descend and each number needs a unit when units are used.
 inline bool ParseMoney(std::string_view text, std::uint64_t& copper)
 {
     text = TrimWide(text);
@@ -38,6 +37,7 @@ inline bool ParseMoney(std::string_view text, std::uint64_t& copper)
 
     std::uint64_t total = 0;
     std::uint64_t part = 0;
+    std::uint64_t previousUnit = 0;
     bool sawDigit = false;
     bool sawUnit = false;
     for (char c : text)
@@ -61,15 +61,20 @@ inline bool ParseMoney(std::string_view text, std::uint64_t& copper)
             return false;
         if (!sawDigit)
             return false;
+        if (sawUnit && unit >= previousUnit)
+            return false;
         total += part * unit;
         if (total > kMaxCopper)
             return false;
         part = 0;
         sawDigit = false;
         sawUnit = true;
+        previousUnit = unit;
     }
 
     if (!sawDigit && !sawUnit)
+        return false;
+    if (sawUnit && sawDigit)
         return false;
     if (sawDigit)
         total += part;

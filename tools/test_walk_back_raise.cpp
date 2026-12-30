@@ -501,22 +501,20 @@ static void TestAFullWipeIsUnchanged()
     CHECK(log.leadNote.find("the lead bot is stranded at ") == 0);
 }
 
-// A stand return with no death (a resume's regroup) is the old teleport: no way is asked for and everybody moves.
-static void TestNoDeathIsUnchanged()
+// A regroup that saw no death (a resume) owes no stand return: nobody is teleported and no way is asked for.
+static void TestNoDeathMovesNobody()
 {
     DungeonPlan const plan = Plan();
     Run r = Begin(plan);
     BeginRegroup(r);
     r.walkBackDue = true;
     Facts up = Party(kLeadX, kLeadY, kLeadZ);
-    for (int i = 0; i < 10 && !r.strandDue; ++i)
+    for (int i = 0; i < 10; ++i)
         Tick(r, up);
-    CHECK(r.strandDue && r.wipeReturnStandRow && !r.raiseReturn.walk);
+    CHECK(!r.strandDue && !r.wipeReturnStandRow && !r.raiseReturn.walk);
     Log log;
     Run_(r, up, Way{}, 60, log);
-    CHECK(log.moves.empty() && log.rescues.size() == 5);
-    CHECK(log.leadNote == "the lead bot is stranded at 536.2 492.0 29.5 with no way back: teleporting it to the last "
-        "reached point (step 2)");
+    CHECK(log.rescues.empty());
 }
 
 // A glue that answers no walk back (the replay of an old capture): the return teleports at once, as before.
@@ -665,8 +663,28 @@ static void TestTheHostReadOfTheWay()
     CHECK(h.raisedWalkRead && !h.raisedWalkPathOk);
 }
 
+static void TestEntranceReviveUsesTheClearedWay()
+{
+    DungeonPlan plan = Plan();
+    plan.steps[0].y = kLeadY - 100;
+    Run r = Start(&plan, 2);
+    Facts f = Party(kLeadX, kLeadY, kLeadZ);
+    f.leadIsTank = f.reviveRouteReturn = f.reviveWalkHost = true;
+    f.members[0].healer = true;
+    f.members[0].y = kLeadY - 209.0f;
+    f.members[0].yd = 209;
+    r.deadCorpse.insert(f.members[0].name);
+    std::string order;
+    CHECK(ReviveBringTick(r, f, 1000, order) && order == "stay");
+    CHECK(ReviveBringTick(r, f, 1000, order) && order == "rest");
+    CHECK(ReviveBringTick(r, f, 1000, order) && order == WalkOrder(f.members[0].name, kStandX, kLeadY - 100, kStandZ));
+    f.members[0].yd = 15;
+    CHECK(!ReviveBringTick(r, f, 1000, order) && r.reviveBring.empty());
+}
+
 int main()
 {
+    TestEntranceReviveUsesTheClearedWay();
     TestTheFarLiveCaseWalks();
     TestTheLiveCaseWalks();
     TestNoWayTeleports();
@@ -678,7 +696,7 @@ int main()
     TestAWayTurnedBadStopsTheWalkFirst();
     TestTheWalkWaitsForHealth();
     TestAFullWipeIsUnchanged();
-    TestNoDeathIsUnchanged();
+    TestNoDeathMovesNobody();
     TestNoHostReadIsUnchanged();
     TestAFarLeadIsTeleportedAtOnce();
     TestTheTimeFitsTheWay();

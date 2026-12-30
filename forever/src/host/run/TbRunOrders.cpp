@@ -51,6 +51,7 @@
 #include "Unit.h"
 
 #include "TbBotMgr.h"
+#include "TbBotSession.h"
 #include "host/TbUnitHelpers.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
@@ -233,6 +234,14 @@ struct MoveCheck
     // the run's own pack read, since the policy's straight-line test cannot see a stair or corridor detour.
     std::vector<G3D::Vector3> way;
 };
+
+std::string CheckReviveWalk(Player* bot, const MoveCheck& check)
+{
+    if (check.liquidOnWay) return "the way crosses liquid";
+    if (!check.pathRead || !od::BodyWalkPathUsable(check.facts.pathType) || check.way.size() < 2 ||
+        check.facts.endOffset > DungeonRun::kArriveYd) return "no complete path reaches the rejoin point";
+    return ReviveWalkWhy(bot, check.way);
+}
 
 // The one line every liquid refusal writes: the core's sampled depth, status and position at the point the move was
 // refused on (the wade rule's kept sample, or the RFC rule's first wet-after-dry point), with the order's own point.
@@ -1144,13 +1153,17 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     // #1265: the walk back to a dead player is judged on the path it really walks: short, and past no live pack.
     bool const raiseWalk = ctx.fromRun && ctx.runRec && !ctx.runRec->run.playerRaiseOrder.empty() &&
         order.rfind(ctx.runRec->run.playerRaiseOrder, 0) == 0;
-    bool const straightSwim = swim && !gather && !raiseWalk && !exitOrder &&
+    bool const rejoin = ctx.fromRun && ctx.runRec && order == ctx.runRec->run.reviveWalkOrder;
+    bool const straightSwim = swim && !gather && !raiseWalk && !exitOrder && !rejoin &&
         ShortRowSwim(ctx.runRec->run, lead, wanted, order);
     MoveCheck check;
     if (straightSwim)
         check.point = wanted;
     else
-        check = CheckLeadMove(lead, wanted, ctx.fromRun, gather, wade, swim, raiseWalk, exitOrder);
+        check = CheckLeadMove(lead, wanted, ctx.fromRun, gather, wade && !rejoin, swim && !rejoin,
+            raiseWalk || rejoin, exitOrder);
+    if (rejoin)
+        if (auto why = CheckReviveWalk(lead, check); !why.empty()) return Refuse("unreachable", why);
     if (raiseWalk)
     {
         float yd = 0.0f;
@@ -1395,7 +1408,11 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         std::fabs(p.x - walkRun->walkX) <= 0.5f && std::fabs(p.y - walkRun->walkY) <= 0.5f &&
         (std::fabs(p.z - walkRun->walkZ) <= 0.5f || std::fabs(p.z - walkRun->walkGoalZ) <= 0.5f);
     bool const exitOrder = ctx.fromRun && ctx.runRec && DungeonRun::IsLiquidExitOrder(ctx.runRec->run, order); // #1265: see DoMove
-    MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade, swim, corpseWalk || bodyWalk || sneakGatherWalk, exitOrder);
+    bool const rejoin = ctx.fromRun && walkRun && order == walkRun->reviveWalkOrder;
+    MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade && !rejoin, swim && !rejoin,
+        corpseWalk || bodyWalk || sneakGatherWalk || rejoin, exitOrder);
+    if (rejoin)
+        if (auto why = CheckReviveWalk(bot, check); !why.empty()) return Refuse("unreachable", why);
     od::Judged const judged = od::JudgeMove(check.facts);
     if (!judged.ok)
         return Refuse(judged);
@@ -1819,6 +1836,8 @@ OrderAnswer DoRescue(Party const& ctx, ResolvedParty const& party, od::Parsed co
     // other state is refused here, whatever the policy read a tick earlier.
     if (ctx.runRec && ctx.runRec->run.strandOffFloor && !p.skip)
     {
+        if (ai::SurfacingForBreath(ai))
+            return Refuse("not-off-floor", "The lead bot is surfacing for breath.");
         float const leadZ = lead->GetPositionZ();
         float const surface = GetHeightCompat(map, lead->GetPositionX(), lead->GetPositionY(), leadZ + 0.5f);
         bool const surfaceFound = surface > INVALID_HEIGHT + 1.0f;
@@ -1931,8 +1950,11 @@ OrderAnswer DoPull(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     Unit* target = ResolveUnit(ctx, party, p.handle, p.targetToken, guid, judged);
     if (!target)
         return Refuse(judged.ok ? od::Refused("invalid-target", "No unit with that GUID is on the group's map and instance.") : judged);
+    // The run's longer body retry keeps the original pullback's return to the party.
+    bool const pullback = p.verb == od::Verb::Pullback || (ctx.fromRun && ctx.runRec &&
+        ctx.runRec->run.farBodyRetry && ctx.runRec->run.bodyPullOrder == order);
     Batch batch(ctx.fromRun);
-    batch.Add(lead, p.verb == od::Verb::Pullback ? "pullback" : "pull", true, true);
+    batch.Add(lead, pullback ? "pullback" : "pull", true, true);
     batch.Back().unit = guid;
     batch.Back().arg = p.pullOption;
     OrderAnswer refusal;
@@ -1940,7 +1962,13 @@ OrderAnswer DoPull(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         return refusal;
     OrderAnswer answer;
     if (Commit(ctx, order, nowMs, batch, answer))
+    {
+        if (ctx.fromRun && ctx.runRec && ctx.runRec->run.phase == DungeonRun::Phase::AwaitPull &&
+            p.handle && p.handle == ctx.runRec->run.pullGuid)
+            if (auto* session = dynamic_cast<BotSession*>(lead->GetSession()))
+                session->WatchPullSwing(guid);
         SetPersistentSkull(ctx, party, target);
+    }
     return Accept(answer, "bot:" + NameOf(lead), 1);
 }
 
@@ -2162,6 +2190,9 @@ OrderAnswer DoPartyWide(Party const& ctx, ResolvedParty const& party, std::strin
         // keeps that hold (the run's own `stay` there still reaches it).
         if (verb == "follow" && IsRouteOrWalkOwned(ctx, bot))
             continue;
+        if (verb == "rest" && ctx.fromRun && ctx.runRec)
+            if (auto it = ctx.runRec->run.reviveBring.find(NameOf(bot));
+                it != ctx.runRec->run.reviveBring.end() && it->second.walk) continue;
         if (verb == "follow" && h3::CommanderGuid(bot->GetGUID()) != party.expectedCommander)
             return Refuse("not-bound", NameOf(bot) + " is not bound to the lead bot as its commander (`.tb master`): it would not follow.");
         batch.Add(bot, verb, true, false);

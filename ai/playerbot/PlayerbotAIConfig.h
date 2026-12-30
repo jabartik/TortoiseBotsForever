@@ -1176,8 +1176,7 @@ public:
     // The bot stops where it can cast (default off).
     bool rangedChaseOwnSide = false;
     bool chaseKeepsSide = false;
-    // On a dungeon run a healer whose hurt friend is in spell range but out of sight walks until he sees him
-    // (HealSightWalkPolicy.h). Outside a run nothing changes.
+    // Enables checked walks into healing range and sight, including urgent help in player-led five-player dungeons.
     bool healerSightWalk = true;
     // The airborne-boss wand row yields to the class nuke rows for damage-dealing wand casters (Onyxia P2: mage,
     // warlock and non-healer priest; their class rows already wand only when the nuke cannot go out). Hunters,

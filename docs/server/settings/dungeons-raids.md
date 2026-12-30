@@ -18,11 +18,13 @@ These settings shape how bots behave in dungeons and how the run leader paces a 
 
 The dungeon-run keys (`DungeonRun*`, except `DungeonRunFightTetherYd` and `DungeonRunBetweenRunsVendor`), `DungeonSelfClear` and some others are read again by `.reload config`; the other values are read when the bot engine starts, so a change needs a server restart. See the [key census](../config-keys.md) for keys outside this page.
 
+In a dungeon you lead, your own bots join the altar rituals you start by default. See [Ritual fill](party.md#tortoisebotsritualfillenable).
+
 ## Summary
 
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
-| [`AiPlayerbot.AvoidAoeKeepLanding`](#aiplayerbotavoidaoekeeplanding) | *(unset)* | A bot stepping out of a fire or cloud finishes the step instead of changing its mind every moment. |
+| [`AiPlayerbot.AvoidAoeKeepLanding`](#aiplayerbotavoidaoekeeplanding) | *(unset)* | A bot keeps the spot it chose when stepping out of a fire, cloud, trap or listed creature aura. |
 | [`AiPlayerbot.AvoidAoePackGuard`](#aiplayerbotavoidaoepackguard) | `0` | A bot never steps out of a fire or cloud into another group of enemies. |
 | [`AiPlayerbot.AvoidCreatureAuras`](#aiplayerbotavoidcreatureauras) | `1` | Bots keep out of permanent damaging creature auras and hazardous monsters. |
 | [`AiPlayerbot.BombRunoutDistance`](#aiplayerbotbombrunoutdistance) | `30` | Yards a bomb carrier must be clear of the group before its debuff may be cured. |
@@ -48,7 +50,7 @@ The dungeon-run keys (`DungeonRun*`, except `DungeonRunFightTetherYd` and `Dunge
 | [`AiPlayerbot.DungeonRunNearWipeStopMinutes`](#aiplayerbotdungeonrunnearwipestopminutes) | `10` | The near-wipe stop's window, in minutes of running time. |
 | [`AiPlayerbot.DungeonRunNearWipeStopParty`](#aiplayerbotdungeonrunnearwipestopparty) | `0` | `1`: a party run gets the near-wipe stop too; `0`: it never happens. |
 | [`AiPlayerbot.DungeonRunPackClearMarginYd`](#aiplayerbotdungeonrunpackclearmarginyd) | `10` | The band around a pull step's radius in which a living unit still counts. |
-| [`AiPlayerbot.DungeonRunPackClearRepulls`](#aiplayerbotdungeonrunpackclearrepulls) | `3` | Residue pulls a pull step may send before it pauses for a human. |
+| [`AiPlayerbot.DungeonRunPackClearRepulls`](#aiplayerbotdungeonrunpackclearrepulls) | `3` | Re-pulls without a pack kill before a bot-led five-player dungeon pauses. |
 | [`AiPlayerbot.DungeonRunPlaceUnstick`](#aiplayerbotdungeonrunplaceunstick) | `0` | A bot whose path is cut off is put beside its master instead of staying stuck. |
 | [`AiPlayerbot.DungeonRunPlayerLed`](#aiplayerbotdungeonrunplayerled) | `1` | Lets a player who leads his own party start a player-led run. |
 | [`AiPlayerbot.DungeonRunPlayerLedAwayMinutes`](#aiplayerbotdungeonrunplayerledawayminutes) | `10` | How long the leading player may be away before the run stops. |
@@ -87,18 +89,22 @@ The dungeon-run keys (`DungeonRun*`, except `DungeonRunFightTetherYd` and `Dunge
 ## Settings
 
 ### `AiPlayerbot.AvoidAoeKeepLanding`
-A bot stepping out of a ground effect walks to the spot it chose.
+A bot stepping out of a ground effect or a listed creature aura walks to the spot it chose.
 **Default:** unset · **Values:** `0` off, `1` on · **Restart:** needed
 
-Without a line in the config file it is on in a five-man dungeon run (a paused run too) and off everywhere else: raid runs, raids,
-battlegrounds, a player's own party and bot-only groups outside a run. A line with `0` or `1` rules everywhere.
+The escape hold defaults on in five-player runs, including paused runs, and in five-player dungeons led by a player.
+An explicit `0` or `1` overrides the default everywhere.
 
 <details>
 <summary>How it works in detail</summary>
 
-A ground effect is read as wide as the server hits with it (its radius plus the bot's own reach, about 1.5 yards for a player). A step out of a cloud or a trap is not ordered again and not interrupted until the bot himself is clear of them (by 2 yards); the walk then goes on to its spot like any other, and his heals, taunts and reactions come back. The walk is stopped and a new spot chosen when an effect covers its end, when the bot has not moved for a second or, with `AiPlayerbot.AvoidAoePackGuard`, when the rest of the way would now wake an enemy. Another movement (a player's command, a run order, a teleport) takes over at once. A bot without a target looks for a clear spot all round, the near ones first. Steps away from a creature (a spinning boss, a mine, a damaging aura) are chosen again as before.
+In five-player runs or with an explicit `1`, ground effect checks include the bot's reach and a bot without a target tries nearby spots on all sides.
+A step out of a cloud or trap stays active while the bot is within two yards of danger. Once clear, the walk continues and normal actions resume.
+A step out of a listed creature aura stays active until arrival, an unsafe destination or the end of the walk's time limit.
+An effect covering the destination or a stall of one second can stop the walk. With `AiPlayerbot.AvoidAoePackGuard`, waking an enemy can also stop it.
+A player order, run order or teleport can take over the walk.
 
-With the key on (and `TortoiseBots.Run.HazardWalkOutFirm`), a flee (to a member, along the leader's trail or a step away) never takes a walk that enters such an effect, or goes deeper into one; with no other walk the bot stays and fights.
+In five-player runs or with an explicit `1`, `TortoiseBots.Run.HazardWalkOutFirm` also keeps flee walks from entering a ground effect or going deeper into it.
 
 Off: the step is chosen again about ten times a second.
 
@@ -507,14 +513,16 @@ A pull step is done only when none of its creatures stands within the step's rad
 </details>
 
 ### `AiPlayerbot.DungeonRunPackClearRepulls`
-How many residue pulls a pull step may send before it pauses for a human.
+In bot-led five-player dungeons, only re-pulls without a kill of the step's pack count toward this setting.
+Each step has a hard limit of 12 re-pulls. The pause names the limit reached.
+In raids and player-led runs, every re-pull counts toward this setting.
 **Default:** `3` · **Values:** `1`-`10` pulls · **Restart:** not needed (`.reload config`)
 
 Read on every pull step: the row's own 40 yd rule holds with [`AiPlayerbot.DungeonRunPackClearMarginYd`](#aiplayerbotdungeonrunpackclearmarginyd) at `0` too. The same budget covers a survivor of the step's own fight that the pull read no longer lists (one that leashed home): each re-pull goes to it where it stands, and at the cap the run pauses naming its entry, handle and health. A re-pull of it refused as unreachable is a residue pull refused: the unit is left for the step (named in the clear note), the pull is given back, and the row clears as it would without the hold.
 
 ### `TortoiseBots.Run.LeaveFarPatroller`
 
-This setting defaults to `0`. When enabled, a run can advance after waiting for a lone patrol more than 20 yards beyond
+Set this in `tortoisebots.conf` for bot-led runs. It defaults to `0`. When enabled, a run can advance after waiting for a lone patrol more than 20 yards beyond
 its waking range, leaving the pull uncleared. Before enabling it, run `python3 forever/tools/plan_far_walkers.py --all --core DIR`
 or use `--plan NAME` for one plan. The read-only report shows walking spawns, their farthest waypoint distances, and why
 each is kept or flagged. Another spawn in the row gives no evidence that it will still be alive when the wait ends.

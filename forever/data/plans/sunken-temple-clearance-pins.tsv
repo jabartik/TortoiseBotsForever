@@ -1,0 +1,13 @@
+# The recorded detour crosses the leg 5 boss's patrol route. The 28 December trace records the kill before step 4038.
+# The lower crossing passes spawn positions even though both stops are clear. Check respawns on the live walk.
+leg	seq	kind	id	floor_yd	class	reason
+5	315	lane	803009970	0.0	cleared	The leg 5 boss (5721) was already dead when the tank crossed this patrol lane.
+5	316	lane	803009970	0.0	cleared	The leg 5 boss (5721) was already dead when the tank crossed this patrol lane.
+5	317	lane	803009970	0.3	cleared	The leg 5 boss (5721) was already dead when the tank passed this patrol lane.
+5	329	pack	1090112	7.3	deferred	The measured crossing passes a spawn position of the pack cleared on leg 2.
+5	329	pack	1090124	6.6	deferred	The measured crossing passes this wanderer's spawn position.
+5	329	pack	1090125	6.2	deferred	The measured crossing passes this wanderer's spawn position.
+5	329	pack	9101580	7.3	deferred	The measured crossing passes a spawn position of the pack cleared on leg 2.
+5	329	pack	20033624	8.1	deferred	The measured crossing passes a spawn position of the pack cleared on leg 2.
+5	329	pack	20033625	3.6	deferred	The measured crossing passes a spawn position of the pack cleared on leg 2.
+5	329	pack	20033627	0.7	deferred	The measured crossing passes a spawn position of the pack cleared on leg 2.

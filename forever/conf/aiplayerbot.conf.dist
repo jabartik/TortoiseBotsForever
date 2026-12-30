@@ -266,6 +266,7 @@ AiPlayerbot.DungeonRunAggroWalkRing = 0
 AiPlayerbot.DungeonRunPackClearMarginYd = 10.0
 
 # AiPlayerbot.DungeonRunPackClearRepulls  (int, PlayerbotAIConfig.cpp:245)
+#   Only re-pulls without a kill of the pack count in bot-led five-player dungeons, up to 12 re-pulls per step.
 #   Re-read on .reload config.
 AiPlayerbot.DungeonRunPackClearRepulls = 3
 
@@ -2138,8 +2139,8 @@ AiPlayerbot.HunterViperOnLowMana = 1
 AiPlayerbot.HunterCarveInReachOnly = 0
 
 # AiPlayerbot.HunterSummonHawk  (bool, PlayerbotAIConfig.cpp:1583)
-#   off until the core checks that the hawk's target is still in the world; it can stop the server.
-AiPlayerbot.HunterSummonHawk = 0
+#   On by default. Requires ForeverCore 0.1.45 or newer. Leave at 0 on older cores because the server can stop.
+AiPlayerbot.HunterSummonHawk = 1
 
 # AiPlayerbot.PaladinJudgementUpkeep  (bool, PlayerbotAIConfig.cpp:1584)
 AiPlayerbot.PaladinJudgementUpkeep = 1
@@ -2166,26 +2167,27 @@ AiPlayerbot.AvoidCreatureAuras = 1
 AiPlayerbot.AvoidAoePackGuard = 0
 
 # AiPlayerbot.AvoidAoeKeepLanding  (bool, PlayerbotAIConfig.cpp:1596)
-#   default is computed in the code: on in a five-man dungeon run, off everywhere else; a line here (0 or 1) rules everywhere
+#   default is computed in the code: escape hold on in five-player runs and player-led five-player dungeons. Explicit 0 or 1
+#   applies everywhere
 # AiPlayerbot.AvoidAoeKeepLanding =
 
-# AiPlayerbot.AllowRepairedTaxiPaths  (bool, PlayerbotAIConfig.cpp:1597)
+# AiPlayerbot.AllowRepairedTaxiPaths  (bool, PlayerbotAIConfig.cpp:1598)
 AiPlayerbot.AllowRepairedTaxiPaths = 0
 
-# AiPlayerbot.BotInstantFlight  (bool, PlayerbotAIConfig.cpp:1598)
+# AiPlayerbot.BotInstantFlight  (bool, PlayerbotAIConfig.cpp:1599)
 #   TBF: no effect on ForeverCore: the instant-arrival hook leaves the bot on its normal flight.
 AiPlayerbot.BotInstantFlight = 0
 
-# AiPlayerbot.TurnInRpg  (bool, PlayerbotAIConfig.cpp:1599)
+# AiPlayerbot.TurnInRpg  (bool, PlayerbotAIConfig.cpp:1600)
 AiPlayerbot.TurnInRpg = 0
 
-# AiPlayerbot.ShareTargets  (bool, PlayerbotAIConfig.cpp:1600)
+# AiPlayerbot.ShareTargets  (bool, PlayerbotAIConfig.cpp:1601)
 AiPlayerbot.ShareTargets = 1
 
-# AiPlayerbot.GlobalSoundEffects  (bool, PlayerbotAIConfig.cpp:1601)
+# AiPlayerbot.GlobalSoundEffects  (bool, PlayerbotAIConfig.cpp:1602)
 AiPlayerbot.GlobalSoundEffects = 0
 
-# AiPlayerbot.NonGmFreeSummon  (bool, PlayerbotAIConfig.cpp:1602)
+# AiPlayerbot.NonGmFreeSummon  (bool, PlayerbotAIConfig.cpp:1603)
 AiPlayerbot.NonGmFreeSummon = 0
 
 # AiPlayerbot.AutoPickReward  (string, PlayerbotAIConfig.cpp:1605)
@@ -2240,7 +2242,7 @@ AiPlayerbot.AutoDoQuests = 1
 AiPlayerbot.AutoShareConjuredOnTrade = 1
 
 # AiPlayerbot.PartyHealthstones  (bool, PlayerbotAIConfig.cpp:1623)
-AiPlayerbot.PartyHealthstones = 1
+AiPlayerbot.PartyHealthstones = 0
 
 # AiPlayerbot.GenerateTravelNodes  (bool, PlayerbotAIConfig.cpp:1624)
 AiPlayerbot.GenerateTravelNodes = 1

@@ -1,6 +1,7 @@
 """Check the priest Holy Nova and combat party buff wiring."""
 
 import pathlib
+import re
 import unittest
 
 
@@ -40,14 +41,15 @@ class PriestCombatWiringTest(unittest.TestCase):
     def test_only_the_two_party_buffs_use_the_combat_gate(self):
         combat = body(STRATEGY, "void PriestBuffStrategy::InitCombatTriggers")
         rest = body(STRATEGY, "void PriestBuffStrategy::InitNonCombatTriggers")
-        for spell, trigger, action in (
-            ("power word: fortitude", "PowerWordFortitudeOnPartyTrigger", "CastPowerWordFortitudeOnPartyAction"),
-            ("divine spirit", "DivineSpiritOnPartyTrigger", "CastDivineSpiritOnPartyAction"),
+        for spell, trigger, action, rest_bonus in (
+            ("power word: fortitude", "PowerWordFortitudeOnPartyTrigger", "CastPowerWordFortitudeOnPartyAction", "3.5f"),
+            ("divine spirit", "DivineSpiritOnPartyTrigger", "CastDivineSpiritOnPartyAction", "2"),
         ):
             with self.subTest(spell=spell):
                 key = f"{spell} on party"
                 self.assertRegex(combat, rf'"{key}",\s+NextAction::array\(0, new NextAction\("{key}", ACTION_DEFAULT\)')
-                self.assertIn(f'new NextAction("{key}", ACTION_NORMAL + 2)', rest)
+                self.assertRegex(rest, rf'"{key}",\s+NextAction::array\(0, new NextAction\("{key}", '
+                                       rf'ACTION_NORMAL \+ {re.escape(rest_bonus)}\)')
                 self.assertRegex(CONTEXT, rf'creators\["{key}"\].*new {trigger}\(ai\)')
                 self.assertRegex(CONTEXT, rf'creators\["{key}"\].*{action}')
                 self.assertIn(f"class {action} : public PriestPartyBuffAction", ACTION_HEADER)

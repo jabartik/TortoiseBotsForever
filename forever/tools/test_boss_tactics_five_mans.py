@@ -14,8 +14,12 @@ import pathlib
 import re
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from test_route_guard import Replay
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SQL_DIR = ROOT / "forever/sql/world"
@@ -23,6 +27,7 @@ NEW_SQL = SQL_DIR / "2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql"
 EVENT_STANDS = SQL_DIR / "2026_12_05_91_tortoisebots_stratholme_event_stands.sql"
 GANDLING_SQL = SQL_DIR / "2026_12_25_00_tortoisebots_boss_tactics_gandling.sql"
 ZF_WARD_SQL = SQL_DIR / "2026_12_25_18_tortoisebots_boss_tactics_zulfarrak_ward.sql"
+CORE_0145_SQL = SQL_DIR / "2026_12_30_05_tortoisebots_boss_tactics_core_0145.sql"
 ZF_GUIDE = ROOT / "docs/play/dungeons/zulfarrak.md"
 ARCHAEDAS_SQL = SQL_DIR / "2026_12_10_00_tortoisebots_uldaman_archaedas.sql"
 SPELLS = ROOT / "forever/data/waterys/tactic-spells.csv"
@@ -249,24 +254,15 @@ BOSS_TACTICS_DOC = ROOT / "docs/play/boss-tactics.md"
 
 
 def replay_tactic_counts(maps):
-    """Row counts per map after replaying every shipped `ai_boss_tactic` INSERT/DELETE in file-name order."""
-    db = sqlite3.connect(":memory:")
+    """Row counts per map after replaying the shipped migrations in file-name order."""
+    replay = Replay()
     try:
-        db.execute(TACTIC_DDL)
         for path in sorted(SQL_DIR.glob("*.sql")):
-            for statement in sql_statements(path.read_text()):
-                sql = statement.strip()
-                if not re.match(r"(?is)^(?:INSERT(?:\s+IGNORE)?\s+INTO|DELETE\s+FROM)\s+"
-                                r"`ai_boss_tactic`(?:\s|\()", sql):
-                    continue
-                if "@" in sql or re.search(r"\bFROM\s+DUAL\b", sql, re.I):
-                    continue
-                sql = re.sub(r"(?i)\bINSERT\s+IGNORE\s+INTO\b", "INSERT OR IGNORE INTO", sql)
-                db.execute(sql)
-        return {map_id: db.execute("SELECT count(*) FROM ai_boss_tactic WHERE map = ?",
-                                   (map_id,)).fetchone()[0] for map_id in maps}
+            replay.apply_path(path)
+        return {map_id: replay.db.execute("SELECT count(*) FROM ai_boss_tactic WHERE map = ?",
+                                          (map_id,)).fetchone()[0] for map_id in maps}
     finally:
-        db.close()
+        replay.db.close()
 
 
 def boss_tactics_table():
@@ -616,13 +612,43 @@ class FiveManRows(unittest.TestCase):
             self.assertEqual(have, (ax, ay, ar), "anchor %s disagrees with its first row" % (key,))
 
 
+class Core0145TacticRows(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.execute(TACTIC_DDL)
+        for sql in sql_statements(NEW_SQL.read_text()):
+            if sql.strip().startswith("INSERT INTO `ai_boss_tactic`"):
+                self.db.execute(sql)
+
+    def rows(self):
+        return set(self.db.execute("SELECT * FROM ai_boss_tactic"))
+
+    def test_removes_only_the_shipped_balnazzar_interrupt_on_each_apply(self):
+        self.db.execute("INSERT INTO ai_boss_tactic (map, boss_entry, kind, spell_id) VALUES "
+                        "(329, 10813, 'interrupt', 1326114), (329, 10813, 'dispel_priority', 12098)")
+        obsolete = self.db.execute("SELECT * FROM ai_boss_tactic WHERE map = 329 AND boss_entry = 10813 "
+                                   "AND kind = 'interrupt' AND spell_id = 12098").fetchone()
+        before = self.rows()
+        self.assertIn(obsolete, before)
+        for _ in range(2):
+            self.db.executescript(CORE_0145_SQL.read_text())
+            self.assertEqual(self.rows(), before - {obsolete})
+
+    def test_preserves_edited_balnazzar_interrupt(self):
+        self.db.execute("UPDATE ai_boss_tactic SET priority = 1 WHERE map = 329 AND boss_entry = 10813")
+        before = self.rows()
+        self.db.executescript(CORE_0145_SQL.read_text())
+        self.assertEqual(self.rows(), before)
+
+
 class BossTacticsTableDocs(unittest.TestCase):
     def test_tactic_row_counts_match_the_sql_replay(self):
-        counts = replay_tactic_counts((36, 70, 429))
+        counts = replay_tactic_counts((36, 70, 329, 429))
+        self.assertEqual(counts, {36: 6, 70: 18, 329: 8, 429: 6})
         table = boss_tactics_table()
         self.assertEqual({map_id: table[map_id][2] for map_id in counts},
                          {map_id: str(count) for map_id, count in counts.items()})
-        self.assertEqual(counts, {36: 6, 70: 18, 429: 6})
 
     def test_hall_of_thanes_rows_are_marked_not_run_and_map_3065_is_not_armed(self):
         cell = boss_tactics_table()[3065][2]

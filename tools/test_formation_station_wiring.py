@@ -22,6 +22,43 @@ def body(text, start, end):
 
 
 class FormationStationWiringTest(unittest.TestCase):
+    def test_floor_proofs_carry_the_current_transition(self):
+        guide = body(TRIGGERS, "FormationStationLeader const floorGuide", "if (floorLeader")
+        floor = body(FOLLOW, "memory.floorChecks.Refresh({", "auto const checkFloor")
+        for source in (guide, floor):
+            self.assertIn("doorRevision, {}, ai->GetTransitionGeneration()", " ".join(source.split()))
+
+    def test_direct_follower_spline_clears_this_ticks_station_verdict(self):
+        station = body(TRIGGERS, "class FormationStationTrigger", "if (ai->IsStateActive(BotState::BOT_STATE_COMBAT))")
+        self.assertEqual(station.count("== lastMove.directFollowerSplineId"), 1)
+        self.assertLess(station.index("memory.wantWalk = false"), station.index("if (lastMove.directFollowerSplineId"))
+
+    def test_player_station_checks_the_final_slot_has_a_complete_return(self):
+        station = body(TRIGGERS, "FormationStationTick(memory, formation->GetSerial()", "memory.doorRevision")
+        self.assertLess(station.index("readSlot("), station.index("memory.floorSlot = {x, y, z}"))
+        self.assertLess(station.index("PlayerDungeonFollowSpot(ai, bot, spot, true)"),
+                        station.index("memory.floorChecks.Refused("))
+        self.assertIn("z = spot.z;", station)
+        action = body(FOLLOW, "bool FormationStationAction::Execute(", "\n}\n")
+        self.assertIn("checkFloor(points.back())", action)
+        self.assertIn("FormationSlotRead::NoSpot", action)
+
+    def test_return_uses_the_slot_as_its_start_and_caches_the_answer(self):
+        spot = body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFormationSpot(", "\n}\n")
+        scope = body(REACH, "Player* ai::DungeonFormationLeader(", "\n}\n")
+        self.assertIn("GroundFollowLeader(ai, bot, followed, ledge)", scope)
+        self.assertIn("IsNonRaidDungeon()", scope)
+        self.assertIn("movement.followReturn", spot)
+        self.assertLess(spot.index("goal.distance(player) <= 0.1f"), spot.index("read.Reaches("))
+        self.assertIn("DungeonFollowFloorReaches(ai, bot, goal.getVector3(), leader, true)", spot)
+        self.assertNotIn("read.checks.clear()", spot)
+        path = body(MOVEMENT, "bool ai::DungeonFollowFloorReaches(", "\n}\n")
+        self.assertIn("path.CalculatePath(from.x, from.y, from.z, goal.x, goal.y, goal.z, false)", path)
+        self.assertIn("path.GetPathType() != PATHFIND_NORMAL", path)
+        self.assertIn("FormationStationReturnShort(", path)
+        self.assertIn("GroundWalkBlockedAt(bot, nullptr, 1, count, point, &startFeet)", path)
+        self.assertIn("goal = player;", spot)
+
     def test_player_dungeon_formation_looks_from_the_slot_toward_the_player(self):
         station = TRIGGERS[TRIGGERS.index("class FormationStationTrigger"):]
         self.assertIn("PlayerDungeonFollowSpot(ai, bot, spot, true)", station)
@@ -90,8 +127,12 @@ class FormationStationWiringTest(unittest.TestCase):
     def test_door_dispatch_does_not_disable_the_place_unstick_check(self):
         walk = body(MOVEMENT, "bool MovementAction::MoveTo2(", "\n}\n")
         self.assertNotIn("fixedSpline = true;", walk)
-        self.assertIn("fixedSpline || playerDungeonDoor, swimLeg)", walk)
-        self.assertIn("if (!fixedSpline)\n            TryPlaceUnstick(lastMove);", walk)
+        dispatch = walk[walk.index("if (!DispatchMovement("):]
+        self.assertRegex(dispatch, r"fixedSpline \|\| playerDungeonDoor, swimLeg,\s*"
+                                   r"readDetour \? followLeader : nullptr, followTarget, "
+                                   r"allowShortDetour\)\)")
+        self.assertIn("if (!fixedSpline && !(followWalk && ai::GroundFollowLeader(ai, bot, followTarget)))\n"
+                      "            TryPlaceUnstick(lastMove);", dispatch)
 
     def test_a_sight_wait_does_not_become_a_checked_place(self):
         current = body(POLICY, "inline bool FormationStationCheckCurrent(", "\n    }\n")
@@ -166,7 +207,9 @@ class FormationStationWiringTest(unittest.TestCase):
         self.assertIn("PlayerLedFormationStop(ai, bot, followTarget, formation)", block)
         self.assertIn("FOLLOW_MOTION_TYPE", block)
         execute = body(FOLLOW, "bool FollowAction::ExecuteFollow(Unit* followTarget)", "\n}\n")
-        self.assertIn("bool const stationStop = PlayerLedFormationStop(ai, bot, followTarget, formation);", execute)
+        self.assertIn("bool const retryHeld = ai::GroundFollowCatchUpNeeded(ai, bot, followTarget);", execute)
+        self.assertIn("stationStop = !retryHeld && PlayerLedFormationStop(ai, bot, followTarget, formation);", execute)
+        self.assertLess(execute.index("bool const retryHeld ="), execute.index("stationStop ="))
         self.assertLess(execute.index("FormationStationStandsForFollow("),
                         execute.index("SetStandState(UNIT_STAND_STATE_STAND)"))
         self.assertIn("if (ai::FormationStationStandsForFollow(stationStop,", execute)
@@ -182,10 +225,11 @@ class FormationStationWiringTest(unittest.TestCase):
         station = TRIGGERS[TRIGGERS.index("class FormationStationTrigger"):]
         self.assertIn("FinalizeFollowSpot(bot, bot->GetMap(), leaderX, leaderY, leaderZ, fx, fy, fz)", station)
         self.assertIn("ExitRefusesSpot(bot, bot->GetMap(), fx, fy, fz)", station)
-        self.assertIn("HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), fx, fy, fz), nullptr)", station)
+        self.assertIn("HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), fx, fy, fz), nullptr, true)", station)
         self.assertIn("FormationStationBackSpot(leaderX, leaderY, leaderZ, memory.stableLeaderFacing", station)
         self.assertIn("FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ", station)
-        self.assertIn("FormationSlotRead::NoSpot || !playerLed", station)
+        self.assertIn("if (!memory.trackRefused && (!leaderStands || read != FormationSlotRead::NoSpot || "
+                      "!playerLed))", station)
 
     def test_the_removed_round_one_files_stay_gone(self):
         self.assertFalse((ROOT / "ai/playerbot/FormationSlotClearPolicy.h").exists())

@@ -308,13 +308,15 @@ namespace partyraise
     // with a path that arrives on it and is short.
     inline constexpr float kBlindNearYd = 5.0f;
     inline constexpr float kBlindWayYd = 12.0f;
+    inline constexpr float kPlayerPartyDetourYd = 80.0f;
 
-    inline bool RaiseWayReaches(bool seesNow, bool arrives, bool seesFromEnd, float straightYd, float wayYd)
+    inline bool RaiseWayReaches(bool seesNow, bool arrives, bool seesFromEnd, float straightYd, float wayYd,
+        float blindWayYd = kBlindWayYd)
     {
         if (seesNow)
             return true;
         if (arrives)
-            return straightYd > kBlindNearYd || wayYd <= kBlindWayYd;
+            return straightYd > kBlindNearYd || wayYd <= blindWayYd;
         return seesFromEnd;
     }
 

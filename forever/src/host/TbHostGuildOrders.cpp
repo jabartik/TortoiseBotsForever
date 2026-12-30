@@ -732,7 +732,8 @@ uint32_t MailItemCount(Player* bot, uint32_t itemId)
     for (tbhost::town::MailView const& mail : tbhost::town::GetMails(bot))
         for (auto const& entry : mail.items)
             if (tbhost::guild_order_supply::MailOffersOrderItem(mail.state, mail.cod, entry.second, itemId))
-                ++total;
+                if (Item* item = tbhost::town::GetMailItem(bot, entry.first))
+                    total = SaturatingAdd(total, item->GetCount());
     return total;
 }
 
@@ -4317,14 +4318,16 @@ void DetachForFinalDelivery(OrderRecord& row)
 // row write failed.
 bool CancelBranchRow(OrderRecord const& row, std::string& outAction)
 {
-    // A cancelled row is usually a refund stub the pass is done with. A
-    // cancelled delivery is not: it still carries the stock, so a second
-    // cancel must leave the hand-over running instead of deleting it.
     if (row.cancelled)
     {
         if (CancelledDeliveryRuns(row.cancelled, row.state))
         {
             outAction = "delivering";
+            return true;
+        }
+        if (row.guildGoldHeld > 0)
+        {
+            outAction = "refund-stub";
             return true;
         }
         outAction = "removed";

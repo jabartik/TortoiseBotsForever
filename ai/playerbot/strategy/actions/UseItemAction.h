@@ -7,6 +7,7 @@
 #include "playerbot/policy/combat/MealGatePolicy.h"
 #include "playerbot/policy/combat/NamedCombatItemPolicy.h"
 #include "GenericActions.h"
+#include "MovementActions.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/strategy/values/TargetValue.h"
@@ -863,7 +864,8 @@ namespace ai
 
         bool isUseful() override
         {
-            if (!UseAction::isUseful() || !AI_VALUE(bool, "should drink") || GroupIsFighting(ai))
+            if (!UseAction::isUseful() || !AI_VALUE(bool, "should drink") || GroupIsFighting(ai) ||
+                RunFollowDefersMeal(ai, bot))
                 return false;
 
             // The last ration is consumed when the meal starts: while the
@@ -995,7 +997,8 @@ namespace ai
 
         bool isUseful() override
         {
-            if (!UseAction::isUseful() || !AI_VALUE(bool, "should eat") || GroupIsFighting(ai))
+            if (!UseAction::isUseful() || !AI_VALUE(bool, "should eat") || GroupIsFighting(ai) ||
+                RunFollowDefersMeal(ai, bot))
                 return false;
 
             // A CC bot whose mark is alive and in sight does not sit down to

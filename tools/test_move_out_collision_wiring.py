@@ -75,11 +75,12 @@ class PolicyWiring(unittest.TestCase):
         self.assertIn("wakeRetrySet = false;", self.execute)
 
     def test_both_ways_through_execute_check_the_idle_packs(self):
-        # The 9 random tries (first MoveTo) and the old-style one (second MoveTo) both ask wakesPack first.
-        self.assertEqual(self.execute.count("MoveTo(bot->GetMapId("), 2)
+        # The 9 random tries (first moveAside) and the old-style one (second moveAside) both ask wakesPack first.
+        self.assertEqual(self.execute.count("if (moveAside("), 2)
+        self.assertEqual(self.execute.count("MoveTo(bot->GetMapId("), 1)
         self.assertEqual(self.execute.count("wakesPack("), 2)
-        first_move = self.execute.index("MoveTo(bot->GetMapId(")
-        second_move = self.execute.index("MoveTo(bot->GetMapId(", first_move + 1)
+        first_move = self.execute.index("if (moveAside(")
+        second_move = self.execute.index("if (moveAside(", first_move + 1)
         first_check = self.execute.index("wakesPack(")
         second_check = self.execute.index("wakesPack(", first_check + 1)
         self.assertLess(first_check, first_move)
@@ -98,9 +99,14 @@ class PolicyWiring(unittest.TestCase):
         ):
             with self.subTest(point=point):
                 guard = f"if (behindDoor({point}))"
-                before_move, _ = branch.split(f"if (MoveTo(bot->GetMapId(), {point}))", 1)
+                before_move, _ = branch.split(f"if (moveAside({point}))", 1)
                 self.assertIn(guard, before_move)
                 self.assertEqual(before_move.split(guard, 1)[1].strip(), refusal)
+
+    def test_a_side_step_checks_the_place_it_really_ends_at(self):
+        aside = self.execute[self.execute.index("auto const moveAside"):]
+        self.assertLess(aside.index("FormationSpotRiseAllowed("), aside.index("MoveTo(bot->GetMapId(), x, y, z)"))
+        self.assertLess(aside.index("MoveTo(bot->GetMapId(), x, y, z)"), aside.index("launchGuard = {};"))
 
     def test_follow_hold_reports_the_shut_door_without_a_move_attempt(self):
         follow = braces(MOVEMENT_CPP, "bool MovementAction::GuardedFollow(")

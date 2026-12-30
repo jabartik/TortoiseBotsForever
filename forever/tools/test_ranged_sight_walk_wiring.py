@@ -58,7 +58,9 @@ class RangedSightWalkWiringTest(unittest.TestCase):
 
     def test_the_walk_ends_on_sight_and_a_cast_probe_does_not_stop_it(self):
         fn = body(REACH_CPP, "void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)")
-        self.assertIn("if (lm.reachWalkSight && lm.reachWalkHostile)", fn)
+        self.assertIn("if (lm.reachWalkSight)", fn)
+        self.assertIn("hostile ? SightCastSees(bot, target)", fn)
+        self.assertIn("HealSightWalkEnds(!urgent && pick != target, needs, inView, left)", fn)
         self.assertLess(CASTS.index("if (rangedSight || ledgeSight)"),
                         CASTS.index("LastMovement const& walk ="))
         self.assertIn("walk.reachWalkLedge ? ledgeSight : rangedSight", CASTS)

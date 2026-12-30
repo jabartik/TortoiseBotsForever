@@ -29,7 +29,7 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertIn('avoidAoePackGuard = config.GetBoolDefault("AiPlayerbot.AvoidAoePackGuard", false);',
                       text("ai/playerbot/PlayerbotAIConfig.cpp"))
         self.assertIn("AiPlayerbot.AvoidAoePackGuard = 0", text("forever/conf/aiplayerbot.conf.dist"))
-        self.assertIn("AoePackGuardOn(sPlayerbotAIConfig.avoidAoePackGuard || runRule, hazardIsMine, !keepoutSource.IsEmpty())",
+        self.assertIn("AoePackGuardOn(sPlayerbotAIConfig.avoidAoePackGuard || runRule || corpseCloud,",
                       body(MOVE, "bool AvoidAoeAction::PackGuardOn() const"))
         self.assertIn("bool const packGuard = PackGuardOn();", STEP)
 
@@ -45,8 +45,9 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertIn("CREATURE_Z_ATTACK_RANGE + creature->m_CombatDistance + creature->GetCombatReach() + bot->GetCombatReach()", SLEEPERS)
 
     def test_every_guarded_walk_is_judged_again_at_its_launch(self):
-        launch = STEP[STEP.index("auto guardedMove = ["):STEP.index("#1265 ledge hold: a landing")]
+        launch = STEP[STEP.index("LaunchGuard const exitAllowed"):STEP.index("#1265 ledge hold: a landing")]
         self.assertIn("launchGuard = [&](std::vector<G3D::Vector3> const& vertices)", launch)
+        self.assertIn("launched = exitAllowed(vertices);", launch)
         self.assertIn("AoeLaunchAllowed(", launch)
         self.assertIn("CollectDamagingTrapHazardsAt(ai, bot, end.x, end.y, end.z,", launch)
         self.assertIn("CollectDamagingDynObjHazardsAt(ai, bot, end.x, end.y, end.z,", launch)
@@ -55,10 +56,21 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         # anchored, ordinary, ring, member and trail all walk through it
         self.assertEqual(STEP.count("guardedMove("), 5)
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
-        self.assertEqual(dispatch.count("!launchGuard("), 1)
         self.assertIn("!launchGuard && !movePath.GetPath().empty()", dispatch)
+        self.assertEqual(dispatch.count("!launchGuard(pointPath)"), 1)
+        final_guard = dispatch.index("if (launchGuard && !launchGuard(pointPath))")
+        self.assertLess(dispatch.index("pointPath.swap(doorPrefix)"), final_guard)
+        self.assertLess(final_guard, dispatch.index("if (fixedSpline || approachingDoor || groundLeader)"))
+        self.assertRegex(dispatch, r"if \(launchGuard && !launchGuard\(pointPath\)\)[^{]*\{[^}]*return false;")
         land = body(MOVE, "bool MovementAction::LaunchLandWalk(")
-        self.assertLess(land.index("!(*launchGuard)(judged)"), land.index("bot->GetMotionMaster()->Add("))
+        land_guard = land.index("if (launchGuard && !(*launchGuard)(points))")
+        self.assertEqual(land.count("!(*launchGuard)(points)"), 1)
+        self.assertLess(land.index("points = std::move(*replacement);"), land_guard)
+        self.assertLess(land_guard, land.index("bot->GetMotionMaster()->Add("))
+        self.assertLess(land_guard, land.index("init.MovebyPath(points);"))
+        self.assertRegex(land, r"if \(launchGuard && !\(\*launchGuard\)\(points\)\)\s*return false;")
+        escape = body(MOVE, "std::optional<bool> MeshHoleEscape(")
+        self.assertLess(escape.index("!(*launchGuard)(points)"), escape.index("init.MovebyPath(points);"))
 
     def test_a_member_far_off_is_read_for_the_effects_round_him(self):
         member = STEP[STEP.index("auto toMember = [&]()"):STEP.index("auto noMargin = [&]()")]
@@ -79,21 +91,25 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertNotIn("fixedSpline", launch)
         self.assertIn("bool fixedSpline = false", text("ai/playerbot/strategy/actions/MovementActions.h"))
         move = body(MOVE, "bool MovementAction::MoveTo2(")
-        self.assertIn("clouds, leadTrackPath, fixedSpline || playerDungeonDoor, swimLeg)", move)
+        self.assertRegex(move, r"DispatchMovement\([^;]+clouds, leadTrackPath, "
+                               r"fixedSpline \|\| playerDungeonDoor, swimLeg,\s*"
+                               r"readDetour \? followLeader : nullptr, followTarget, allowShortDetour\)")
         self.assertIn("if (!fixedSpline && !playerDungeonDoor && FlyDirect(", move)
-        self.assertIn("if (!fixedSpline)\n            TryPlaceUnstick(lastMove);", move)
+        self.assertIn("if (!fixedSpline && !(followWalk && ai::GroundFollowLeader(ai, bot, followTarget)))\n"
+                      "            TryPlaceUnstick(lastMove);", move)
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
         self.assertIn("if (path.size() < 2 && (!singlePointMove || fixedSpline))", dispatch)
         exit_check = dispatch.index("if (ai::PathCrossesExit(bot, pointPath)")
+        self.assertLess(dispatch.index("pointPath.swap(doorPrefix)"), exit_check)
         branch = dispatch[exit_check:dispatch.index("init.MovebyPath(pointPath);", exit_check)]
-        self.assertRegex(branch, r"if \(fixedSpline \|\| approachingDoor\)\s*\{[\s\S]+?mm\.MoveIdle\(\);[\s\S]+?else\s+\{[^}]+"
+        self.assertRegex(branch, r"if \(fixedSpline \|\| approachingDoor \|\| groundLeader\)\s*\{[\s\S]+?mm\.MoveIdle\(\);[\s\S]+?else\s+\{[^}]+"
                                  r"mm\.Add\(new DispatchedPathPointGenerator\(")
 
     def test_a_guarded_walk_breaks_a_cast_only_once_it_launched(self):
         move = body(MOVE, "bool MovementAction::MoveTo2(")
         self.assertIn("bool const castCutWaits = supportWalkRouteGuard || ledgeStep || "
                       "static_cast<bool>(launchGuard) || clouds || swimLeg;", move)
-        self.assertIn("if ((swimLeg || ledgeStep || launchGuard) && !dispatchLaunched)", move)
+        self.assertRegex(move, r"if \(!dispatchLaunched &&\s+\(swimLeg \|\| ledgeStep \|\| launchGuard \|\|")
         self.assertIn("if (castCutWaits && dispatchLaunched && bot == mover", move)
 
     def test_the_trail_is_tried_before_it_stays_and_every_branch_is_named(self):

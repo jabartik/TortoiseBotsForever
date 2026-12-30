@@ -83,13 +83,28 @@ class Wiring(unittest.TestCase):
 
     def test_load_config_reads_the_four_keys_with_their_fallbacks(self):
         load = function_body(self.dungeon_cpp, r"void LoadConfig\(\)\s*\{")
-        self.assertIn('GetBoolDefault("TortoiseBots.Player.DungeonTeleport", true, true)', load)
+        self.assertIn('GetBoolDefault("TortoiseBots.Player.DungeonTeleport", false, true)', load)
         self.assertIn('GetIntDefault("TortoiseBots.Player.DungeonTeleportCooldown", 60, true)', load)
         self.assertIn('GetIntDefault("TortoiseBots.Player.DungeonTeleportMinGroup", 5, true)', load)
         self.assertIn('GetBoolDefault("TortoiseBots.Player.DungeonTeleportRequireRoles", true, true)', load)
         self.assertIn("dtele::kCooldownCapS", load)
         self.assertIn("GetIntDefault(\"TortoiseBots.Player.DungeonTeleportMinGroup\", 5, true), 0, 40", load)
         self.assertIn("inline constexpr std::uint32_t kCooldownCapS = 3600;", self.pure)
+
+    def test_old_cooldowns_expire_even_without_an_open_trip(self):
+        tick = function_body(self.dungeon_cpp, r"void Tick\(\)\s*\{")
+        self.assertIn("PruneCooldowns(nowMs);", tick)
+        self.assertLess(tick.index("PruneCooldowns(nowMs);"), tick.index("if (s_trips.empty())"))
+        prune = function_body(self.dungeon_cpp, r"void PruneCooldowns\(std::uint64_t nowMs\)\s*\{")
+        self.assertIn("if (nowMs < nextPruneMs)", prune)
+        self.assertIn("CooldownLeft(nowMs, it->second, dtele::kCooldownCapS)", prune)
+        self.assertIn("it = s_lastUseMs.erase(it);", prune)
+
+    def test_dungeon_summon_uses_the_normal_raid_subgroup_rule(self):
+        guard = function_body(self.cpp, r"bool MaySummonFromParty\(Player\* requester, Player\* bot\)\s*\{")
+        self.assertIn("InCallersOwnParty(group && bot->GetGroup() == group,", guard)
+        self.assertIn("group && group->isRaidGroup(), group && group->SameSubGroup(requester, bot)", guard)
+        self.assertIn("DecideSummon(caller, FactsOf(requester, bot, scope), inCallersParty)", guard)
 
     def test_addon_verb_registered_and_passthrough(self):
         self.assertIn('void HandleDungeon(Player* requester, std::string_view args) { RunVerb("dungeon", requester, args); }',
@@ -107,11 +122,11 @@ class Wiring(unittest.TestCase):
         self.assertRegex(caps, r'if \(player::dungeontele::Enabled\(\)\)\s*caps\.push_back\("dungeon-teleport"\);')
 
     def test_feature_row_present(self):
-        self.assertIn('{ "dungeon-teleport", "TortoiseBots.Player.DungeonTeleport", true, 1, "Dungeon teleport" }',
+        self.assertIn('{ "dungeon-teleport", "TortoiseBots.Player.DungeonTeleport", true, 0, "Dungeon teleport" }',
                       self.info_cpp)
 
     def test_conf_dist_lists_the_keys_with_the_same_defaults(self):
-        for line in ("TortoiseBots.Player.DungeonTeleport = 1",
+        for line in ("TortoiseBots.Player.DungeonTeleport = 0",
                      "TortoiseBots.Player.DungeonTeleportCooldown = 60",
                      "TortoiseBots.Player.DungeonTeleportMinGroup = 5",
                      "TortoiseBots.Player.DungeonTeleportRequireRoles = 1"):

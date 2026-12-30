@@ -55,8 +55,8 @@ relates_to:
 | --- | --- | --- | --- | --- | --- |
 | `pull` | The executor accepted a pull or pullback order. | Empty. | Current | Plan entry | Normal |
 | `repull` | A pull row with no direct spawn match was allowed to pull shared spawns. | Spawn count and the earlier owner rows. | Pull row | Plan entry | Normal |
-| `pull-cancelled` | The tank cancelled a pull inside the weapon's minimum range. | Row, target, sight and melee checks, and the limit that blocked the approach. A pack blocker includes its entry, spawn, distance and guard range. | Current | Plan entry | Look at it |
-| `pull-no-answer` | A pull drew no answer before its wait ran out. | Row, target or pull location, and the wait result. | Current | Plan entry | Look at it |
+| `pull-cancelled` | The tank cancelled a pull that needed a closer approach. | Row, target, sight and melee checks, and the limit that blocked the approach. A pack blocker includes its entry, spawn, distance and guard range. | Current | Plan entry | Look at it |
+| `pull-no-answer` | A pull drew no answer before its wait ran out. | Row, target or pull location, and the wait result. A swing or shot is reported only after the game records it. | Current | Plan entry | Look at it |
 | `pull-skipped` | A unit passed over after pull attempts still looked alive at clear time. | Enemy entry, cleared row, and distance. | Current | Plan entry | Look at it |
 | `pull-step-cap` | The pull row reached its time limit and paused. | Pull row, seconds since the first pull, kills, and units still open. | Current | Plan entry | Look at it |
 | `kill-order` | The run chose a target from the plan's kill order. | Row, focus entry and spawn, and the priority selection. | Current | Plan entry | Normal |
@@ -164,7 +164,7 @@ A stand is the point where the party gathers to pull a pack and fight it.
 
 | Kind | What happened | `why` | `step` | `unit` | How to read it |
 | --- | --- | --- | --- | --- | --- |
-| `open` | Open task ended or gate confirmed open. | Outcome or reason. | Current | Object entry | Check failures |
+| `open` | Open task ended or gate confirmed open. | Outcome or reason. A keyed gate opened during a walk names the door and opener. | Current | Object entry | Check failures |
 | `object` | A row finished after an object state check. | Entry and observed state. | Finished row | Object or door entry | Normal |
 | `item` | A wait-for-item row found the item in a member's bags. | Item ID and holder. | Finished row | Plan row's entry | Normal |
 | `gossip` | An NPC conversation task ended or was cancelled. | `done`, `failed`, or `cancelled`, with task detail. | Current | Target entry | Look at it if failed or cancelled |

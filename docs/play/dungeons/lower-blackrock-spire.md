@@ -58,12 +58,14 @@ Lower Blackrock Spire is a tall orc, troll and spider fortress inside Blackrock 
 - Pull the three enemies at the far end of the plank bridge before crossing. Their summoner can pull you to him.
   Clear the last room packs separately and rest before Overlord Wyrmthalak. He can knock the tank down a floor,
   then cast Blast Wave. Lead the crossings yourself. The bots won't take the route on their own.
+- When you drop down the two ledges, a bot sometimes stays at the top. Type `.bot summon <bot>` when you are down and out
+  of combat.
 
 See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
 ## Before you start
 
-The commands below are for GameMasters. `<LeadBot>` is the party's tank bot, which leads the party. `<Commander>` is your
+A player who leads the party can start the run too: bring the party into the instance and type `.bot run start lower_blackrock_spire`. The party needs a bot that can tank. GameMasters can also start the plan. `<LeadBot>` is the party's tank bot, which leads the party. `<Commander>` is your
 GameMaster character, which gives the orders.
 
 1. Make a party of five bots and get them ready: repaired, fed, with ammunition for the hunter.
@@ -214,7 +216,7 @@ must stay on (it is on as shipped), `TortoiseBots.Run.LedgeHold` is on as shippe
 - **Gizrul can be missing.** He is summoned by Halycon and has no spawn row. If the run says he was not found, he may
   already be dead; check `.tb run status <LeadBot>`, then resume. A skipped boss is not a kill.
 - **Falls from walkways and balconies can happen.** The last fight can be close, and the tank may drop low on health.
-- **Only the lower part of the spire is covered.** Upper Blackrock Spire has its own plan.
+- **Only the lower part of the spire is covered.** Upper Blackrock Spire has no plan yet.
 
 ## If the run stops
 

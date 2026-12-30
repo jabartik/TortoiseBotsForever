@@ -20,6 +20,26 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
 - **The bot engine is a build option.** With `TORTOISEBOTS_SLICE1=OFF` the module has the session, the pool and the `.tb` commands, but no bot brain: `.bot` is unknown to the core and every engine command answers that the engine is not built in.
 - **Player orders can be turned off.** `TortoiseBots.Player.Commands = 0` turns them off. Game Masters can still give orders. Players can still use `.bot version` and its aliases, `.bot features`, `.bot offers`, `.bot language` and `.bot raidchat`.
 
+## Water
+
+- **A bot can stay behind when you swim or wade.** In dungeons with water, such as Blackfathom Deeps, Wailing Caverns
+  and Maraudon, a bot in your party sometimes stops at a rock or a bank while you go on. Wait a few seconds, then type
+  `.bot summon <bot>` with its name to bring it to you. Before a hard fight near water, check that everybody is with you.
+- **Fights under water are risky.** Bots swim up for air and can stay at the surface while you still fight below.
+  Fight near the surface or on land where you can, and swim up when they do.
+  After a fight deep under water, a bot can also stay down there and drown. Swim up at once and type `.bot summon <bot>`.
+- We are working on this for the final 1.0.
+
+## Hard places when you lead the party
+
+- **Stratholme, undead side, Slaughter Square.** The abominations keep coming before the healer can drink, so the party
+  often dies here, and Baron Rivendare is just as hard. Bring level 60 bots in good gear and plenty of mana and healing
+  potions. A party of five bots that leads itself clears both.
+- **A dead healer on the way back.** After a death the healer walks back from the entrance alone. When enemies are still
+  alive on that way, the healer stops there or dies again. Type `.bot summon <bot>` when you are out of combat.
+- **The tank picks another enemy first.** In a big pack the tank can need ten seconds before he goes for your target. Give
+  him time before you attack.
+
 ## Features that are not on ForeverCore yet
 
 | Missing | What to do instead |
@@ -40,8 +60,8 @@ The `not ported yet` list also covers internals with no player-visible switch: t
 
 | Situation | What happens | What to do |
 | :--- | :--- | :--- |
-| You log out or lose your connection | After a lost connection your own `.bot add` bots that were in your party are added again when you log back in on the same character within `TortoiseBots.Player.ReturnBotsMinutes` (default 10; `0` switches it off). A logout brings none back. Either way your own characters that you brought in with `.bot add` log out with you at once and leave the party; a bot-led run they made ends. A hired companion waits `TortoiseBots.Slice.MasterGraceSeconds` (300 s; `AiPlayerbot.HireDisconnectGracePeriod` when that is shorter) for you to come back; `0` sends it away at once. | After a logout, or a longer absence, `.bot add <Name>` for each bot, then `.bot summon <Name>` for a bot that is elsewhere. `.bot run start <plan> from step <N>` to go on with a run. |
-| The server stops normally while you are in a dungeon with your bots | After the restart you have no party; each `.bot add` joins a bot that can stand in its own copy of the same dungeon or later at the entrance outside, and the chat line says so. `.bot summon <Name>` is refused (`already-on-map`) while it stands in another copy of the same map; about 30 to 55 seconds after `.bot add` the bot leaves that copy by itself and stands outside in the nearest town. After a crash the party is kept and `.bot add` alone brings your bots back beside you. | Wait for the bot to stand outside, then `.bot summon <Name>` brings it to you; walking into another dungeon brings your bots along. |
+| You log out or lose your connection | Automatic return of your own `.bot add` bots is off by default. A positive `TortoiseBots.Player.ReturnBotsMinutes` allows your own party bots to rejoin after a lost connection if you log back in on the same character within that many minutes. Either way your own characters that you brought in with `.bot add` log out with you at once and leave the party; a bot-led run they made ends. A hired companion waits `TortoiseBots.Slice.MasterGraceSeconds` (300 s; `AiPlayerbot.HireDisconnectGracePeriod` when that is shorter) for you to come back; `0` sends it away at once. | If your bots are offline, use `.bot add <Name>` for each bot, then `.bot summon <Name>` for a bot that is elsewhere. `.bot run start <plan> from step <N>` to go on with a run. |
+| The server stops normally while you are in a dungeon with your bots | After the restart you have no party; each `.bot add` joins a bot that can stand in its own copy of the same dungeon or later at the entrance outside, and the chat line says so. `.bot summon <Name>` is refused (`already-on-map`) while it stands in another copy of the same map. After a crash the party is kept and `.bot add` alone brings your bots back beside you. | The bot must leave that copy before `.bot summon <Name>` can bring it to you; walking into another dungeon brings your bots along. |
 | A pool or autonomous bot is left alone in a dungeon or raid | After `AiPlayerbot.AbandonedInstanceGraceSec` (90 s; `0` disables) it leaves its bot-only party, is revived if dead, and returns to its home bind. A party with no real player is disbanded over the same grace, except bot-only parties formed explicitly with `.tb party` (kept until disbanded or a real player joins or leaves). A bot stays with a real player who is online. If the player logs out, the bot waits for the longer of the instance grace and the logout grace. | Nothing; the instance copy is freed. |
 | You walk into a dungeon ahead of your bots | Followers more than 40 yards from the outside entrance stay outside on ordinary entry. After combat, a system message names eligible followers that are still outside. | Use `.bot summon` to list up to eight of your online alts or hires who are away. Use `.bot summon <Name>` to bring one bot. |
 | You walk out of a dungeon with bots still inside | Your owned bots follow you out on their own. A remotely commanded bot stays in the instance, and a run's party stays with the run. | `.bot summon <bot>` remains the manual fallback. |
@@ -66,7 +86,6 @@ The `not ported yet` list also covers internals with no player-visible switch: t
 - Share player control of a player-tank guide. Guide messages and player controls belong to the tank.
   The server console and scripts keep their usual controls.
 - Start a player-tank guide with bots commanded by another player. The refusal names their commander.
-- Hunter **Summon Hawk** is off by default (`AiPlayerbot.HunterSummonHawk = 0`) because it can crash the server.
 - In a dungeon or raid, bots can follow across up to 15 yards of magma if the route ends on dry ground and they have enough health. Otherwise they can wait at the edge.
 - Turn the character **you are playing** into a bot. Bots are separate sessions on your account or free bots the server runs.
 - Hold a conversation with a player. Bots answer orders and known questions, and can send short calls and suggestions when enabled.

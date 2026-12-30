@@ -13,6 +13,7 @@
 #include "playerbot/policy/dungeon/LedgeStepDownPolicy.h"
 #include "playerbot/policy/combat/SetBehindPolicy.h"
 #include "playerbot/policy/combat/MeleeFacingPolicy.h"
+#include "playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "playerbot/MagmaHazardPolicy.h"
 #include "playerbot/JumpSearchPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
@@ -31,10 +32,30 @@ class Pet;
 
 namespace ai
 {
+    Player* GroundFollowLeader(PlayerbotAI* ai, Player* bot, Unit* target = nullptr, bool ledge = false);
+    Player* GroundDropLeader(PlayerbotAI* ai, Player* bot);
+    bool GroundFollowRetryDue(PlayerbotAI* ai, Player* bot, Unit* target);
+    bool GroundFollowTrailDue(PlayerbotAI* ai, Player* bot, Unit* target);
+    bool RunFollowRequiresFoot(PlayerbotAI* ai, Player* bot, Unit* target = nullptr);
+    bool RunFollowDefersMeal(PlayerbotAI* ai, Player* bot);
+    bool UpdatePlayerFollowWalk(PlayerbotAI* ai);
+    bool BrakePlayerGroundWalk(PlayerbotAI* ai, bool keepPrefix);
+    void StopPlayerGroundWalk(PlayerbotAI* ai);
+    void RememberPlayerGroundWalk(PlayerbotAI* ai);
+    bool RestorePlayerGroundWalk(PlayerbotAI* ai);
+    bool PlayerGroundRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points);
+    bool GroundFightHeld(PlayerbotAI* ai, Unit* target);
+    bool GroundFightApproachBlocked(PlayerbotAI* ai, Unit* target, bool checkGap = false);
+    bool GroundReachHeld(PlayerbotAI* ai, Unit* target);
+    void NoteGroundReachRefused(PlayerbotAI* ai, Unit* target);
+    void NoteGroundReachSpline(PlayerbotAI* ai, Unit* target, uint32 spline);
+    Unit* GroundReachSplineTarget(PlayerbotAI* ai, uint32 spline);
     class MovementAction;
     struct BossAnchorCircle;
     bool InWaterForApproach(Unit* unit);
     bool InSwimmableWater(Unit* unit, bool allowAboveSurface = false);
+    bool FollowLedgeWading(Player* player);
+    bool PlayerSwimInLiquid(Unit* unit);
     class IdleMobVeto;
 
     // The move body of a carrier's escape (DungeonActions.cpp): the universal bomb runout and the flee_on_aura row
@@ -50,7 +71,7 @@ namespace ai
     // The liquid under the bot's own point, as the core reads it for the bot's own IsUnderWater (vmap liquid, then the map grid):
     // `level` is the surface, `floorZ` the liquid's floor, `hazard` is true for lava or slime. False when there is no water at the
     // bot's point or it stands above it. It does not need a loaded map grid, so it holds in model-only dungeons (Blackfathom Deeps).
-    bool BotLiquidRead(Player* bot, float& level, float& floorZ, bool& hazard);
+    bool BotLiquidRead(Player* bot, float& level, float& floorZ, bool& hazard, bool combinedStatus = false);
 
     // A bot left standing in deep water is settled onto its swim z (BotSwimPolicy.h ShouldSettle): the navmesh holds deep water on
     // its surface and a goal's ground probe finds the lake floor, so an idle bot stands on the water or under it until it drowns.
@@ -97,13 +118,16 @@ namespace ai
         ObjectGuid const& servedTarget = ObjectGuid());
     // HealSightWalkPolicy.h: whether a healer's walk into sight (or ledge step) to `spot` wakes an idle pack; `launched`: the
     // vertices to be walked, else the path to the spot is read.
-    bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot, std::vector<G3D::Vector3> const* launched);
+    bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot,
+        std::vector<G3D::Vector3> const* launched, bool followWalk = false);
     // MoveOutCollisionPolicy.h: the idle enemies a crowd sidestep is refused toward (ReachTargetActions.cpp), the leash's own
     // read, once per action tick.
     void CollisionIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
+    bool DropWakesPack(PlayerbotAI* ai, Player* bot, WorldPosition const& from, WorldPosition const& landing);
     // TortoiseBots.Run.HoldClearOfIdle: whether a bot-led dungeon run (never a raid) holds its side steps, pet orders and
     // stand-leash facts clear of sleeping packs (the key first).
     bool ClearOfIdleStepsOn(Player* bot);
+    bool GapCloserWakesIdlePack(PlayerbotAI* ai, Player* bot, Unit* target, bool behind = false);
     bool PlayerLeashPositioningApplies(PlayerbotAI* ai, Player* bot, Unit* target);
     void TellPlayerLeashHeld(PlayerbotAI* ai, Player* bot);
     // Whether the walk from `from` to `to` (the navmesh route, straight where none) enters an idle pack's waking range plus 2 yd.
@@ -111,12 +135,18 @@ namespace ai
         std::vector<StandPullIdlePack> const& packs);
     bool WalkWakesIdlePack(Player* bot, std::vector<StandPullWalkPoint> const& route,
         std::vector<StandPullIdlePack> const& packs);
+    bool WalkWakesPlayerDungeonIdlePack(Player* bot, std::vector<StandPullWalkPoint> const& route,
+        std::vector<StandPullIdlePack> const& packs);
     // The hold-clear-of-idle refusal line: one per bot per 5 s.
     void IdleStepRefusedLog(Player* bot, char const* action);
     // TortoiseBots.Run.HoldClearOfIdle: a formation-place walk in a fight asks WalkWakesIdlePack first; a waking place
     // or way leaves the bot where it stands and asks again after 2 s.
     bool FormationWalkGuardOn(PlayerbotAI* ai, Player* bot);
     bool FormationWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z);
+    Player* DungeonFollowGuardLeader(PlayerbotAI* ai, Player* bot, Unit* target = nullptr);
+    bool HoldRefusedDungeonFormation(PlayerbotAI* ai, Player* bot, Unit* target);
+    bool DungeonFollowPointRefused(Player* leader, WorldPosition const& point, bool standing,
+        std::vector<StandPullIdlePack> const& packs);
     // #1319 (LeaderFloorPolicy.h), for a real player's party: the walk to `leader` when the bot is on another floor
     // than he is, else 0.
     float LeaderFloorApartYd(PlayerbotAI* ai, Player* bot, Unit* leader);
@@ -226,9 +256,19 @@ namespace ai
     bool ExitLatchBlocks(PlayerbotAI* ai, Player* bot);
     // The same liquid at a point (contact only, no slack above the surface): the stay walk is not due toward a stay point in it.
     bool DamagingLiquidAtPoint(Player* bot, float x, float y, float z);
+    // A running underwater climb-out owns the bot for at most 10 s: a station walk, loot or a new follow order waits.
+    bool UnderwaterClimbHolds(PlayerbotAI* ai, Player* bot);
 
     class MovementAction : public Action
     {
+        friend class ::PlayerbotAI;
+        friend bool UpdatePlayerFollowWalk(PlayerbotAI* ai);
+        friend bool RunFollowRequiresFoot(PlayerbotAI* ai, Player* bot, Unit* target);
+        bool LaunchTrackedShore(Player* guide, TrackedShoreExit const& track, char const*& why);
+        bool LaunchTrackedDive(Player* guide, TrackedShoreEntry const& track, bool early, bool& approaching,
+            char const*& why);
+        bool trackedShoreDispatch = false;
+
     public:
         MovementAction(PlayerbotAI* ai, std::string name) : Action(ai, name) {}
 
@@ -318,10 +358,19 @@ namespace ai
         // reads and resets both when it writes the BOTPERF line.
         // Asked with the vertices about to be launched (the mover's first), right before the launch; false: no launch.
         using LaunchGuard = std::function<bool(std::vector<G3D::Vector3> const&)>;
+        struct RunFollowLaunch
+        {
+            void Record(std::vector<G3D::Vector3> const& path, int32 ms);
+            std::size_t points = 0;
+            float length = 0;
+            int32 launchMs = -1;
+        };
         // `launchMsOut`: what Launch() returned (0 = the core dropped the walk), or the duration of the walk under way that is kept.
         static bool LaunchLandWalk(Player* bot, const WorldPosition& endPos, bool walk = false, uint32* pathTypeOut = nullptr,
             char const* actionName = "land walk", int32* launchMsOut = nullptr, LaunchGuard const* launchGuard = nullptr,
-            bool meshHoleChecked = false);
+            bool meshHoleChecked = false, Player* followLeader = nullptr, Unit* fightTarget = nullptr,
+            bool allowShortDetour = true, LedgeHoldGate ledgeGate = LedgeHoldGate::Route, bool checkCloud = true,
+            WorldObject* dropTarget = nullptr, RunFollowLaunch* followLaunch = nullptr);
         static std::atomic<uint32_t> routeReuseCount;
         static std::atomic<uint32_t> routeRebuildCount;
     protected:
@@ -390,10 +439,12 @@ namespace ai
         // height-clamped), behind the bot's own start, before the launch: a support walk that would cross an idle pack is no
         // walk at all. `exactRoute`: the caller's points are the checked route, so the hazard rewrite and the stored-leg
         // replay (which both re-path it) are skipped.
-        bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute = false,
+        bool DispatchMovement(TravelPath movePath, WorldPosition const& requested, bool generatePath, bool masterWalking,
+            bool exactRoute = false,
             bool supportWalkRouteGuard = false, bool travelDispatch = false, bool walkStartRestored = false,
             std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false, bool fixedSpline = false,
-            bool swimLeg = false);
+            bool swimLeg = false, Player* followLeader = nullptr, Unit* followTarget = nullptr,
+            bool allowShortDetour = true);
         std::vector<AoeHazardCircle> const* CloudsForWalk();
         CloudWalk CloudWalkVerdict(std::vector<AoeHazardCircle> const* clouds, float x, float y, float z,
             Unit* target = nullptr);
@@ -406,6 +457,10 @@ namespace ai
         bool ledgeStepRefused = false;
         // Set by DispatchMovement: false when the core dropped the walk it was to launch (Launch() returned 0).
         bool dispatchLaunched = false;
+        bool recordRunFollowLaunch = false;
+        bool runUnstickPointWalk = false;
+        bool followLanding = false, followRim = false, followIsland = false;
+        RunFollowLaunch runFollowLaunch;
         ObjectGuid waterMovementTarget;
         uint32 waterMovementSplineId = 0;
         bool WaterMovementLive(Unit* target, bool following = false);
@@ -414,12 +469,16 @@ namespace ai
         std::optional<bool> TrySwimApproach(Unit* target, float stopYd, char const* site, bool following = false,
             std::function<bool(WorldPosition const&)> const& clear = {}, bool preferDirect = false);
         bool SwimLegClear(WorldPosition const& start, WorldPosition const& end, bool allowAboveSurface, bool playerSwim,
-            bool fromShore = false);
+            bool fromShore = false, bool toShore = false, bool recorded = false, char const** refusal = nullptr,
+            bool joining = false);
         std::optional<bool> TrySwimLeg(WorldPosition const& end, char const* site, bool allowAboveSurface = false,
-            bool playerSwim = false, bool fromShore = false);
-        // Set by the pack guard of `avoid aoe` round its own walks: DispatchMovement asks it, a walk with it keeps no spline
-        // under way and breaks a cast only once launched.
+            bool playerSwim = false, bool fromShore = false, bool recorded = false, bool joining = false);
+        bool TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint = 0);
+        std::optional<bool> PlayerSwimShortcut(Unit* target, WorldPosition const& start,
+            std::vector<WorldPosition> const& path, char const* site, float stopYd = 0.0f);
+        // Guarded walks check the path at launch, bypass spline reuse and break a cast only once launched.
         LaunchGuard launchGuard;
+        bool creatureEscape = false;
         // The navmesh-island unstick (AiPlayerbot.DungeonRunPlaceUnstick, PlaceUnstickPolicy.h): feeds a
         // failed MoveTo2 dispatch into the NOPATH clock and teleports the bot to its master once the
         // policy says so. True when the bot was teleported.
@@ -452,7 +511,11 @@ namespace ai
             bool ignoreEnemyTargets = false, PackHoldResult* packHold = nullptr, const char* castCancelSite = nullptr,
             std::vector<WorldPosition> const* exactRoute = nullptr, bool supportWalkRouteGuard = false,
             bool keepWalkStart = false, Unit* followTarget = nullptr, bool fixedSpline = false, bool swimLeg = false,
-            bool meshHoleChecked = false);
+            bool meshHoleChecked = false, bool recordedRunFollow = false);
+        bool WalkRunFollowUnstick(Unit* target, std::optional<RunFollowUnstickWatch::Point>& retryPoint);
+        std::string RunFollowStallState() const;
+        void NoteRunFollowStall(Unit* target, WorldPosition const& point, char const* event, char const* reason,
+            std::string state = {}, RunFollowLaunch const* prior = nullptr);
 
         bool MoveTo(uint32 mapId, float x, float y, float z, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr, bool supportWalkRouteGuard = false, bool keepWalkStart = false);
         bool WalkPartyRaiseLeg(std::vector<WorldPosition> const& route, std::vector<ObjectGuid>* blockers = nullptr,
@@ -469,6 +532,29 @@ namespace ai
         // shortcut and not-using-path refuse. In water, on a transport, flying
         // or dead the checked walk does not apply (false, the caller decides).
         bool GuardedFollow(Unit* target, float distance, float angle);
+        bool PacesGroundReach()
+        {
+            return getName() == "reach melee" || getName() == "reach spell" ||
+                getName() == "reach party member to heal" || getName() == "ranged sight walk";
+        }
+        Unit* groundFightTarget = nullptr;
+        bool RefusedFollowWalkPending(Unit* target);
+        bool TryFollowGroundTrail(Player* leader, std::optional<bool>& floorReaches, bool recoverFooting = false);
+        bool TryFollowRescueDrop(Unit* target);
+        bool TryFollowFromOffMesh(Unit* target, bool stalled = false);
+        bool TryFollowDetour(Player* leader, Movement::PointsArray const& way);
+        bool LaunchFollowRecovery(Player* leader, std::vector<G3D::Vector3> const& points, char const* reason);
+        bool TryFollowStartAside(Player* leader);
+        bool CorrectRunFollowGoal(Unit* target, float& x, float& y, float& z) const;
+        std::optional<bool> WalkStalledRunFollow(Unit* target, bool probeOnly = false);
+        bool SwimStalledRunFollow(Unit* target, bool probeOnly = false);
+        bool RetryRunFollowAfterMagma(Unit* target, WorldPosition const& refusedGoal);
+        bool TryPlayerFollowGapHop(Player* leader);
+        bool TryGroundGapHop(Player* leader, Unit* target);
+        bool AttackGroundFightTarget(Player* leader, Unit* target);
+        bool RecoverGroundFight(Player* leader, Unit* target);
+        std::optional<bool> RecoverPlayerFollow(Unit* target, WorldPosition const* retryDestination = nullptr,
+            bool refusedWalkRescue = false);
         bool GuardedChase(Unit* target, float distance, float angle, bool behind = false);
         virtual float MeshHoleSpellRange() const { return 0.0f; }
         std::optional<bool> MeshHoleUnitWalk(Unit* target, float stopDistance, float spellRange, bool follow = false,
@@ -477,11 +563,14 @@ namespace ai
             bool playerOrdered, BossAnchorCircle const* activeAnchor);
         ObjectGuid behindChaseTarget;
         bool WalkChecked(const WorldPosition& endPos, bool walk = false, bool checkCloud = true,
-            bool meshHoleChecked = false);
+            bool meshHoleChecked = false, Player* followLeader = nullptr, bool allowShortDetour = true,
+            bool supportWalkRouteGuard = false, Unit* followTarget = nullptr);
         float GetFollowAngle();
         float GetBehindChaseAngle() const;
         bool Follow(Unit* target, float distance = 0);
         bool Follow(Unit* target, float distance, float angle);
+        // The one climb-out entry every rejoin move asks first (UnderwaterShorePolicy.h).
+        bool FollowClimbOut(Unit* followTarget);
         bool FollowOutsideCloud(Unit* target, float x, float y, float z);
         std::vector<WorldPosition> FindCloudFollowRoute(std::vector<AoeHazardCircle> const& clouds,
             Unit* target, WorldPosition const& destination);
@@ -714,6 +803,7 @@ namespace ai
         virtual bool isUseful() override;
         bool isPossible() override { return ai->CanMove(false, PlayerbotAI::MovePurpose::Hazard); }
         bool OwnsHazardWalk() const;
+        std::string ReactionHazardTrace() const;
         // With a ledge line, or AiPlayerbot.AvoidAoePackGuard, the step may be refused: the cast is broken by the launched
         // step, not by the pick.
         virtual bool ReactionDefersCastBreak() const override;
@@ -725,13 +815,21 @@ namespace ai
         virtual bool ReactionEndsEarly() const override;
 
     private:
+        struct
+        {
+            char const* kind = nullptr;
+            uint32 spellId = 0;
+            float x = 0.0f, y = 0.0f, z = 0.0f, radius = 0.0f;
+        } traceHazard;
+
         // How a step-out ended, for the proximity mine's decision log.
         enum class AoeStepOutcome { None, Moved, LastResort, LedgeHeld };
 
         bool AvoidAuraWithDynamicObj(float& outRadius, WorldPosition& outCenter);
         bool AvoidDamagingTrap(float& outRadius, WorldPosition& outCenter);
         bool AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter);
-        bool StrafeToSafety(const WorldPosition& hazardCenter, float radius, AoeStepOutcome* outcome = nullptr);
+        bool StrafeToSafety(const WorldPosition& center, float radius, bool heldWalk, bool playerLedDungeon,
+            AoeStepOutcome* outcome);
         void RecallPetFromHazard(float radius, const WorldPosition& center);
         void LogMineStep(AoeStepOutcome outcome, bool moved);
         // The ledge hold left no step out of the ground effect: the member stays, one trace line per 2 s.
@@ -760,6 +858,8 @@ namespace ai
         mutable AoeKeptStep keptStep;
         mutable bool ledgeStepExempt = false; // the walk under way is the step over a ledge line, exempt from its net
         bool hazardFlat = false;               // the cloud being stepped out of is judged on the floor (AoeHazardCircle::flat)
+        float hazardFlatDzYd = kAoeFlatDzYd;
+        bool corpseCloud = false;
         bool stepFromCloud = false; // #1281: the last read found a ground cloud (reaction metrics only)
         uint32 ledgeHealMs = 0;                // since when an urgent heal has held that step back (one cast's time)
         bool PackGuardOn() const;        // for the effect isUseful last found

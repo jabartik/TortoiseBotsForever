@@ -91,7 +91,8 @@ class FollowOwnerStepsWiringTest(unittest.TestCase):
         self.assertNotIn("FindSpotBeside", step)
         # the movement modes: the catch-up does not need the follow mode, only that the player has not parked the bot
         self.assertIn("OwnerCatchUpModeOk(HasStrategy(\"stay\", BotState::BOT_STATE_NON_COMBAT)", step)
-        self.assertNotIn("HasStrategy(\"follow\", BotState::BOT_STATE_NON_COMBAT) ||", step)
+        # the walkway guard and the way back need his steps in every mode, in fights too
+        self.assertIn("bool const recordSteps = stepsOn || gapTrail;", step)
         self.assertIn("OwnerStepsModeOk(HasStrategy(\"follow\", BotState::BOT_STATE_NON_COMBAT))", step)
         self.assertIn('HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT), HasStrategy("free", BotState::BOT_STATE_NON_COMBAT),\n        HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT));', step)
         # the core's near-point result is only ever used inside the sanity check

@@ -108,6 +108,7 @@ namespace ai
     bool LedgeSightWalkWanted(PlayerbotAI* ai, Player* bot, Unit* target, LedgeHold& ledge);
     // HealSightWalkPolicy.h: the facts of this member's walk into sight of `target`, a friendly unit, within `range`.
     HealSightFacts HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range);
+    bool PlayerDungeonHealer(PlayerbotAI* ai, Player* bot);
     // Whether the way to a party member passes an idle pack, on a path kept for a second (PartyWayPolicy.h).
     bool PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal);
     // R1: one checked leg of the walk to a dead party member's stopping point (no step that wakes an idle pack).
@@ -128,12 +129,16 @@ namespace ai
     };
     // `packs`: the creatures that blocked this way before, read again wherever they stand; on a blocked way, all that block it.
     RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs = nullptr,
-        std::size_t keepSearches = 0);
+        std::size_t keepSearches = 0, bool completeFollow = false);
     std::vector<WorldPosition> RaiseCompanyLegFor(PlayerbotAI* ai, Player* bot, Player* healer);
 
     inline bool ReachTargetInRange(PlayerbotAI* ai, Player* bot, Unit* target, std::string const& spellName,
         float range, bool meleeFallback = false, bool* belowMinRange = nullptr)
     {
+        if (belowMinRange)
+            *belowMinRange = false;
+        if (meleeFallback)
+            return bot->IsWithinMeleeRange(target);
         if (!spellName.empty())
         {
             uint32 const spellId = ai->GetAiObjectContext()->GetValue<uint32>("spell id", spellName)->Get();
@@ -141,9 +146,7 @@ namespace ai
             if (info)
                 return SpellInCastReach(ai, bot, target, spellName, range, info, belowMinRange);
         }
-        if (belowMinRange)
-            *belowMinRange = false;
-        return meleeFallback ? bot->IsWithinMeleeRange(target) : bot->GetDistance(target) <= range;
+        return bot->GetDistance(target) <= range;
     }
 
     class ReachTargetAction : public MovementAction, public Qualified
@@ -198,7 +201,7 @@ namespace ai
         // One BossReachHover row per bot per 5 s (see MoveIntoRangeUnderHover).
         uint32 lastHoverLogMs = 0;
         static uint32 const kHoverLogMs = 5000;
-        uint32 healSightFailMs = 0;   // a sight walk that found no spot or was refused is not searched again for a second
+        uint32 healSightFailMs = 0;   // Urgent detours use the per-target retry so a refusal only delays that patient.
 
         static uint32 const kNoHeadwayMs = 15000;
         static uint32 const kNoMoveMs = 10000;
@@ -256,16 +259,56 @@ namespace ai
         bool Execute(Event& event) final
         {
             Unit* const target = GetTarget();
-            if (!InWaterForApproach(bot) && !InWaterForApproach(target))
-                return ExecuteReach(event);
-            if (SurfacingForBreath(ai))
+            if (!playerOrder && BossBeforeRangedAdd(ai, bot, target))
                 return false;
+            bool const paced = PacesGroundReach();
+            if (paced && GroundReachHeld(ai, target))
+                return false;
+            if (GroundFightApproachBlocked(ai, target))
+            {
+                if (paced)
+                    NoteGroundReachRefused(ai, target);
+                return RecoverRefusedMelee(target);
+            }
+            bool const water = InWaterForApproach(bot) || InWaterForApproach(target);
+            if (water && SurfacingForBreath(ai))
+                return false;
+            if (!water)
+                RememberPlayerGroundWalk(ai);
             uint32 const splineBefore = bot->movespline->GetId();
+            groundFightTarget = target;
             bool const moved = ExecuteReach(event);
-            return WaterMovementResult(moved, splineBefore, target);
+            groundFightTarget = nullptr;
+            uint32 const splineAfter = bot->movespline->GetId();
+            if (!water && !moved)
+            {
+                if (bot->movespline->Finalized())
+                    RestorePlayerGroundWalk(ai);
+                if (paced)
+                    NoteGroundReachRefused(ai, target);
+                if (RecoverRefusedMelee(target))
+                    return true;
+            }
+            else if (paced && moved && splineBefore != splineAfter && !bot->movespline->Finalized())
+                NoteGroundReachSpline(ai, target, splineAfter);
+            if (target && splineBefore != splineAfter && bot->IsValidAttackTarget(target) &&
+                (bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid()))
+            {
+                auto& wait = AI_VALUE(LastMovement&, "last movement").playerChaseWait;
+                if (wait.splineId != splineAfter)
+                {
+                    wait.reachTarget = target->GetGUID();
+                    wait.reachSplineId = splineAfter;
+                    wait.reachPlayerOrdered = playerOrder;
+                }
+            }
+            return water ? WaterMovementResult(moved, splineBefore, target) : moved;
         }
 
     protected:
+        bool WaitNearPlayer(Unit* target);
+        bool RecoverRefusedMelee(Unit* target);
+
         virtual bool ExecuteReach(Event& event)
         {
             Unit* target = GetTarget();
@@ -311,6 +354,9 @@ namespace ai
                 // movement (a step-down, a near point, a path walk or a chase) is dispatched; a friendly reach stays.
                 if (!isFriend && LedgeHoldReachHeld(ai, bot, target))
                     return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
+                if (!isFriend && PlayerChaseHeld(ai, bot, target, -1.0f, nullptr, true))
+                    return getName() == "reach melee" ? NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE)
+                                                     : WaitNearPlayer(target);
                 // A player's dungeon group: no walk to an enemy through a shut door.
                 if (!isFriend && ai::PlayerDungeonEnemyBehindDoor(ai, bot, target, false, range))
                     return NoteReachHeld(ai, MOVE_FAIL_HELD_SHUT_DOOR);
@@ -1127,7 +1173,8 @@ namespace ai
         }
 
         // Walk the navmesh to a spot with sight. A ledge walk can begin inside a hunter's minimum range.
-        bool WalkIntoSight(Unit* target, bool hostile, LedgeHold const* ledge = nullptr)
+        bool WalkIntoSight(Unit* target, bool hostile, LedgeHold const* ledge = nullptr,
+            bool playerDetour = false, bool urgent = false)
         {
             Map* map = bot->GetMap();
             if (!map || bot->GetTransport())
@@ -1137,9 +1184,10 @@ namespace ai
                 return true;
 
             uint32 const nowMs = WorldTimer::getMSTime();
-            if (!ai->CanMove() || !ai->IsSafe(target) || (healSightFailMs && nowMs - healSightFailMs < kRangedLosSearchCooldownMs))
+            if (!ai->CanMove() || !ai->IsSafe(target) ||
+                (!urgent && healSightFailMs && nowMs - healSightFailMs < kRangedLosSearchCooldownMs))
                 return false;
-            healSightFailMs = nowMs;
+            healSightFailMs = urgent ? 0 : nowMs;
 
             WorldPosition const botPosition(bot);
             WorldPosition const targetPosition(target);
@@ -1217,7 +1265,8 @@ namespace ai
                     if (LedgeHoldBeyond(*ledge, point.x, point.y) || !RangedSightInRange(dist, shotMin, range))
                         return false;
                 }
-                if (dx * dx + dy * dy > maxDist * maxDist ||
+                float const dz = playerDetour ? point.z - target->GetPositionZ() : 0.0f;
+                if (dx * dx + dy * dy + dz * dz > maxDist * maxDist ||
                     !map->isInLineOfSight(bot->GetPhaseShift(), point.x, point.y, point.z + eye, target->GetPositionX(),
                         target->GetPositionY(), target->GetPositionZ() + friendEye, LINEOFSIGHT_ALL_CHECKS,
                         VMAP::ModelIgnoreFlags::Nothing))
@@ -1261,6 +1310,8 @@ namespace ai
 
             auto const clearOfSleepers = [&](ApproachPoint const& point)
             {
+                if (playerDetour)
+                    return true; // The checked prefix below is the only route to this spot.
                 if (ledge)
                 {
                     float const minWalk = sPlayerbotAIConfig.targetPosRecalcDistance;
@@ -1271,8 +1322,10 @@ namespace ai
             };
 
             std::size_t nearestSegment = 0;
+            float const walkLimit = playerDetour ? TortoiseBots::partyraise::kPlayerPartyDetourYd :
+                (hostile ? kRangedSightMaxWalkYd : kHealSightMaxWalkYd);
             RangedApproachChoice const choice = SelectHealSightPoint(points, sees, stepOk, clearOfSleepers,
-                hostile ? kRangedSightMaxWalkYd : kHealSightMaxWalkYd, ledge ? &nearestSegment : nullptr);
+                walkLimit, ledge || playerDetour ? &nearestSegment : nullptr);
             if (!choice.valid)
                 return false;
 
@@ -1304,13 +1357,13 @@ namespace ai
                 return !HealSightWalkWakes(ai, bot, landing, &vertices);
             };
             std::vector<WorldPosition> route;
-            if (ledge)
+            if (ledge || playerDetour)
             {
                 route.push_back(botPosition);
                 route.insert(route.end(), path.begin(), path.begin() + (nearestSegment - 1));
                 route.push_back(spot);
             }
-            bool const moved = ledge ?
+            bool const moved = ledge || playerDetour ?
                 MoveTo2(spot, false, false, false, false, nullptr, "move_reach", &route, false, false, nullptr, true) :
                 MoveTo(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z, false, false, false, false,
                     "move_reach");
@@ -1327,7 +1380,8 @@ namespace ai
                 lm.reachWalkSight = true;
                 lm.reachWalkHostile = hostile;
                 lm.reachWalkLedge = ledge != nullptr;
-                lm.reachWalkHealPick = !hostile && AI_VALUE(Unit*, "party member to heal") == target;
+                lm.reachWalkHealPick = !hostile && AI_VALUE(Unit*, "party member to heal") == target ?
+                    LastMovement::HealPick::Triage : urgent ? LastMovement::HealPick::Urgent : LastMovement::HealPick::None;
                 lm.reachWalkEndX = choice.point.x;
                 lm.reachWalkEndY = choice.point.y;
                 lm.reachWalkEndZ = choice.point.z;
@@ -1747,6 +1801,9 @@ namespace ai
             // Do not move if stay strategy is set
             if (!ai->HasStrategy("stay", ai->GetState()))
             {
+            Unit* const target = GetTarget();
+            if (OpeningHoldFor(ai, bot, target, playerOrder) || (PacesGroundReach() && GroundReachHeld(ai, target)))
+                return false;
             // A step-out owns a bot that stands inside a hostile ground ring:
             // reaching for a target would cancel the escape mid-step or walk
             // back into the fire. The walk resumes once the bot is clear.
@@ -1758,13 +1815,11 @@ namespace ai
                     return false;
                 // The target itself stands covered: walking in anyway is
                 // walking back in. The walk resumes when the ring is gone.
-                if (Unit* reachTarget = GetTarget())
-                    if (InsideAoeEffect(ring, reachTarget->GetPositionX(), reachTarget->GetPositionY(),
-                        reachTarget->GetPositionZ()))
-                        return false;
+                if (target && InsideAoeEffect(ring, target->GetPositionX(), target->GetPositionY(),
+                        target->GetPositionZ()))
+                    return false;
             }
 
-                Unit* target = GetTarget();
                 if (target)
                 {
                     // A target that can never legally be attacked (friendly, wrong
@@ -1817,7 +1872,7 @@ namespace ai
                             IsBuffReachTarget(Qualified::getMultiQualifierStr(qualifier, 1, "::")) &&
                             (ai->PartyRaiseOwnsWalk() || BuffWalkRefused(ai, bot, target)))
                             return false;
-                        return walks;
+                        return walks && (playerOrder || !BossBeforeRangedAdd(ai, bot, target));
                     }
                 }
             }
@@ -1876,6 +1931,8 @@ namespace ai
 
 		virtual bool isUseful() override
 		{
+            if (OpeningHoldFor(ai, bot, GetTarget(), playerOrder) || PlayerChaseHeld(ai, bot, GetTarget(), 0.0f))
+                return false;
             if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "reach-spell"))
                 return false;
             // TortoiseBots.Run.RestChaseClear: at rest or gather, no gap closer lands inside a seen sleeping pack's range.
@@ -1923,6 +1980,12 @@ namespace ai
         ReachMeleeAction(PlayerbotAI* ai) : ReachTargetAction(ai, "reach melee") {}
         bool RequiresAttackableTarget() const override { return true; }
         ObjectGuid ArrivalTarget() const override { return arrivalTarget; }
+        void Qualify(const std::string& qualifier) override
+        {
+            ReachTargetAction::Qualify(qualifier);
+            // The spell qualifier still supplies the target and cast check, but its listed range is not a chase offset.
+            range = 0.0f;
+        }
 
         // The boss movement owner first (MeleeReachHeld): this reach is also run directly, past the multipliers, by
         // AttackAction::Attack (kill-first, assist) and the target choosers.
@@ -2135,12 +2198,15 @@ namespace ai
             if (ai->HasStrategy("stay", ai->GetState()) ||
                 ai::MoveBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true), false))
                 return false;
+            Unit* const target = GetTarget();
+            if (!target || OpeningHoldFor(ai, bot, target, playerOrder) || GroundReachHeld(ai, target))
+                return false;
             std::vector<AoeHazardCircle> rings;
             CollectDamagingDynObjHazards(ai, bot, rings, true);
             for (AoeHazardCircle const& ring : rings)
                 if (InsideAoeHazard(ring, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
                     return false; // the step out of the cloud goes first
-            return GetTarget() != nullptr;
+            return true;
         }
 
         bool ExecuteReach(Event& event) override
@@ -2246,13 +2312,15 @@ namespace ai
             // A dead-zone pull made from where he stands needs no walk (DeadZonePullPolicy.h).
             PullStrategy* strategy = PullStrategy::Get(ai);
             Unit* target = GetTarget();
-            if (strategy && target && !strategy->IsCommandStationary())
+            if (strategy && target && !strategy->IsCommandStationary() && !OpeningHoldFor(ai, bot, target, playerOrder))
             {
                 DeadZonePull const deadZone = strategy->GetDeadZonePull(target);
                 if (deadZone == DeadZonePull::Here)
                     return false;
                 if (deadZone == DeadZonePull::Cancel)
                     return true; // Execute drops the pull
+                if (deadZone == DeadZonePull::StepIn && TortoiseBots::run::CloseRunPull(bot, target))
+                    return true;
             }
             return ReachTargetAction::isUseful();
         }
@@ -2445,6 +2513,7 @@ namespace ai
     public:
         ReachPartyMemberToHealAction(PlayerbotAI* ai) : ReachTargetAction(ai, "reach party member to heal", ai->GetRange("heal")) {}
         virtual std::string GetTargetName() override { return "party member to heal"; }
+        Unit* GetTarget() override { return qualifier.empty() ? HealSightTarget(ai, bot) : ReachTargetAction::GetTarget(); }
 
         // The boss movement owner first, before the base Execute's ledge step or spline stop (HealReachHeld).
         bool ExecuteReach(Event& event) override
@@ -2462,7 +2531,16 @@ namespace ai
         {
             if (FindBossStand(ai, bot).valid && !BossHealerHeldOnPost(ai, bot))
                 return false;
+            if (PlayerDetour(target))
+                return !HealSightHeldByPull(HealSightFactsOf(ai, bot, target, range)) &&
+                    WalkIntoSight(target, false, nullptr, true,
+                        qualifier.empty() && target != AI_VALUE(Unit*, "party member to heal"));
             return ReachTargetAction::MoveIntoRange(target, distance);
+        }
+
+        bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false, bool clearSpellReach = false) override
+        {
+            return !PlayerDetour(target) && ReachTargetAction::StepDownOffLedge(target, clearOfSleepers, clearSpellReach);
         }
 
         // Every heal on "party member to heal" queues this action as its walk-up
@@ -2471,16 +2549,21 @@ namespace ai
         // (issue #904, HealReachPolicy.h); with no covering healer it stays.
         virtual bool isUseful() override
         {
-            if (BossOwnerHoldsHealReach(ai, bot, GetTarget()))
+            Unit* const target = GetTarget();
+            if (BossOwnerHoldsHealReach(ai, bot, target) ||
+                (!bot->GetPower(POWER_MANA) && PlayerDungeonHealer(ai, bot)) || !ReachTargetAction::isUseful())
                 return false;
-            if (!ReachTargetAction::isUseful())
-                return false;
+            return !ai->IsStateActive(BotState::BOT_STATE_COMBAT) || !target ||
+                !AnotherHealerCoversAlly(ai, target, HealReachLimit(ai));
+        }
 
-            if (!ai->IsStateActive(BotState::BOT_STATE_COMBAT))
-                return true;
-
-            Unit* target = GetTarget();
-            return !target || !AnotherHealerCoversAlly(ai, target, HealReachLimit(ai));
+    private:
+        bool PlayerDetour(Unit* target)
+        {
+            return sPlayerbotAIConfig.healerSightWalk && target && target->IsAlive() &&
+                !InWaterForApproach(bot) && !InWaterForApproach(target) &&
+                (ai->InPlayerLedDungeon() || (bot->GetMap()->IsNonRaidDungeon() && ai::GroundFollowLeader(ai, bot)) ||
+                    HealSightTarget(ai, bot, true) == target);
         }
     };
 
@@ -2494,13 +2577,22 @@ namespace ai
         bool ExecuteReach(Event& event) override
         {
             Unit* const target = GetTarget();
+            if (ai->PartyRaiseWalkRetryHeld(target) || ai->PartyRaiseDropMoving(target))
+                return false;
             WorldObject* const body = ai->PartyRaiseBody(target);
             if (body && !target->IsAlive() && ai::OwnStepShutDoorPathVetoed(ai, bot,
                 body->GetPositionX(), body->GetPositionY(), body->GetPositionZ(), "raise walk"))
+            {
+                ai->PartyRaiseNoteWalkRefused(target);
                 return false;
+            }
             if (ai->UsesPartyRaiseRoute(target))
                 return MoveIntoRange(target, range);
-            return ReachTargetAction::ExecuteReach(event);
+            uint32 const tries = AI_VALUE(LastMovement&, "last movement").moveTries;
+            bool const moved = ReachTargetAction::ExecuteReach(event);
+            if (!moved && tries != AI_VALUE(LastMovement&, "last movement").moveTries)
+                ai->PartyRaiseNoteWalkRefused(target);
+            return moved;
         }
 
         // Check the available route before walking any leg. A refusal holds until the scene changes or the next read is due.
@@ -2508,7 +2600,7 @@ namespace ai
         {
             Unit* const target = GetTarget();
             WorldObject* const body = ai->PartyRaiseBody(target);
-            if (!body)
+            if (!body || ai->PartyRaiseWalkRetryHeld(target) || ai->PartyRaiseDropMoving(target))
                 return false;
             bool const released = body != target;
             if (released && (bot->IsInCombat() || ai->HasStrategy("stay", ai->GetState()) ||
@@ -2666,12 +2758,16 @@ namespace ai
                     ai->NotePartyRaiseWalkGoal(goal);
                     SetDuration(sPlayerbotAIConfig.reactDelay);
                 }
-                else if (!blockers.empty())
+                else if (!moved)
                 {
-                    float const rangeYd = std::max(RangedApproachStopDistance(range) - sPlayerbotAIConfig.contactDistance,
-                        0.0f);
-                    ai->PartyRaiseNoteBlocked(target, rangeYd, blockers, false);
-                    ai->PartyRaiseSayEnemiesOnce(target, blockers);
+                    if (!blockers.empty())
+                    {
+                        float const rangeYd = std::max(
+                            RangedApproachStopDistance(range) - sPlayerbotAIConfig.contactDistance, 0.0f);
+                        ai->PartyRaiseNoteBlocked(target, rangeYd, blockers, false);
+                        ai->PartyRaiseSayEnemiesOnce(target, blockers);
+                    }
+                    ai->PartyRaiseNoteWalkRefused(target);
                 }
                 return moved;
             }

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Cloud landing checks on ordinary movement entry points."""
 
+import re
 import unittest
 from pathlib import Path
 
@@ -15,14 +16,16 @@ def body(signature, source=MOVE):
 
 class CloudWalkWiringTest(unittest.TestCase):
     def test_turn_cache_and_existing_switches(self):
-        clouds = body("MovementAction::CloudsForWalk(")
+        walk = body("MovementAction::CloudsForWalk(")
+        self.assertIn("return GroundWalkClouds(ai, bot);", walk)
+        clouds = body("static std::vector<AoeHazardCircle> const* GroundWalkClouds(")
         self.assertIn("hazardWalkOutFirm", clouds)
         self.assertIn("KeepLandingOn(bot)", clouds)
-        self.assertIn("StandLeashSource::Hazard", clouds)
-        self.assertIn("IsReaction()", clouds)
-        self.assertIn('ai->RunHoldActive() && getName() == "return to stay position"', clouds)
-        self.assertIn('!AI_VALUE(LastMovement&, "last movement").stayWalk.reached', clouds)
-        self.assertIn("CreatureGroundCloudsThisTurn(ai, bot)", clouds)
+        self.assertIn("StandLeashSource::Hazard", walk)
+        self.assertIn("IsReaction()", walk)
+        self.assertIn('ai->RunHoldActive() && getName() == "return to stay position"', walk)
+        self.assertIn('!AI_VALUE(LastMovement&, "last movement").stayWalk.reached', walk)
+        self.assertIn("CreatureGroundCloudsThisTurn(ai, bot, !firmClouds)", clouds)
         near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
         cache = body("::CreatureGroundCloudsThisTurn(", near)
         self.assertLess(cache.index("UpdateTick()"), cache.index("ReadDamagingDynObjHazards("))
@@ -72,9 +75,28 @@ class CloudWalkWiringTest(unittest.TestCase):
         for sensor in ("NearestDynamicObjects::Calculate(", "NearestAreaTriggers::Calculate("):
             self.assertIn("GroundEffectScanRange(bot, range)", body(sensor, near))
 
-    def test_healers_use_base_movement_before_any_new_cloud_read(self):
+    def test_patient_at_29_yards_uses_the_margin_to_read_the_cloud_at_35(self):
+        reach = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
+        target = body("Unit* ai::HealSightTarget(", reach)
+        check = target[target.index("auto const clearOfClouds"):target.index("Player* best")]
+        self.assertIn("CollectDamagingDynObjHazardsAt(ai, bot, x, y, z,", check)
+        self.assertNotIn("kTrapScanRangeYd", check)
+        self.assertIn("InsideAoeEffect(ring, x, y, z)", check)
+        near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
+        collect = body("void ai::CollectDamagingDynObjHazardsAt(", near)
+        self.assertIn("cachedYd = kTrapScanRangeYd - kTrapDestMarginYd", collect)
+        self.assertIn("VisitGridObjectsAt(x, y, map,", collect)
+        policy = (ROOT / "ai/playerbot/AvoidAoePolicy.h").read_text()
+        scan = float(re.search(r"kTrapScanRangeYd = ([0-9.]+)f", policy)[1])
+        margin = float(re.search(r"kTrapDestMarginYd = ([0-9.]+)f", near)[1])
+        self.assertLessEqual(29, scan)
+        self.assertGreater(29, scan - margin)
+        self.assertGreater(35, scan)
+        self.assertLess(35 - 29, 10)
+
+    def test_healers_use_corpse_cloud_checks_only(self):
         gate = "CloudWalkAppliesTo(PlayerbotAI::IsHeal(bot, true))"
-        clouds = body("MovementAction::CloudsForWalk(")
+        clouds = body("static std::vector<AoeHazardCircle> const* GroundWalkClouds(")
         self.assertIn(gate, clouds)
         self.assertLess(clouds.index(gate), clouds.index("CreatureGroundCloudsThisTurn("))
         verdict = body("CloudWalk MovementAction::CloudWalkVerdict(")
@@ -87,8 +109,8 @@ class CloudWalkWiringTest(unittest.TestCase):
         self.assertIn(gate, body("void ai::CollectDamagingDynObjHazards(", near))
 
         follow = body("bool MovementAction::Follow(Unit* target, float distance, float angle)")
-        fallback = follow[follow.index("float const destX = slotSameFloor"):]
-        self.assertIn(f"if (!{gate})\n                    return MoveTo(target->GetMapId(),", fallback)
+        fallback = follow[follow.index("float destX = slotSameFloor"):]
+        self.assertIn(f"if (!{gate} && !clouds)\n                    return MoveTo(target->GetMapId(),", fallback)
 
 
 if __name__ == "__main__":

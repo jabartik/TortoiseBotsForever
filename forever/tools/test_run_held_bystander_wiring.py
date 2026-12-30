@@ -38,6 +38,7 @@ AVOID_HELD_HARNESS = r"""
 #include "runtime/DungeonRunPolicy.h"
 #include <cassert>
 using namespace TortoiseBots;
+using uint64 = std::uint64_t;
 constexpr unsigned CREATURE_STATIC_FLAG_UNKILLABLE = 1;
 struct Map { int GetDifficultyID() const { return 0; } };
 struct Guid { unsigned GetEntry() const { return 4444; } };
@@ -79,7 +80,15 @@ struct Creature : Unit
     bool isWorldBoss() const { return false; }
 };
 Creature const* Unit::ToCreature() const { return static_cast<Creature const*>(this); }
-struct RunRec { DungeonRun::Run run; unsigned instanceId = 1; };
+struct RunRec
+{
+    DungeonRun::Run run;
+    Guid leader;
+    unsigned instanceId = 1;
+    std::unordered_set<std::uint64_t> waterTargets;
+};
+std::uint64_t FindHandle(Guid, Guid) { return 7; }
+bool AvoidHeldTarget(RunRec const&, Unit const&, bool includeWater = true);
 
 @AVOID@
 
@@ -112,6 +121,18 @@ int main()
     step.entries = {4444};
     plan.steps = {step};
     assert(!AvoidHeldTarget(rec, prisoner));
+
+    rec.run.state = DungeonRun::State::Running;
+    rec.run.calmWater[7].resetCalm = true;
+    assert(AvoidHeldTarget(rec, prisoner));
+    rec.run.state = DungeonRun::State::Paused;
+    assert(!AvoidHeldTarget(rec, prisoner));
+    rec.run.calmWater.clear();
+    rec.waterTargets.insert(7);
+    assert(!AvoidHeldTarget(rec, prisoner));
+    rec.run.state = DungeonRun::State::Running;
+    assert(AvoidHeldTarget(rec, prisoner));
+    assert(!AvoidHeldTarget(rec, prisoner, false));
 }
 """
 
@@ -247,6 +268,21 @@ int main()
 
 
 class HeldBystanderWiring(unittest.TestCase):
+    def test_paused_reset_water_leaves_defence_and_attack_orders_available(self):
+        avoid = source(RUN, "bool AvoidHeldTarget(RunRec const&")
+        drop = source(RUN, "bool ResetWaterDropBlocked(Player* bot)")
+        with self.subTest(gate="target"):
+            self.assertRegex(avoid, r"includeWater && rec\.run\.state == (?:DungeonRun::)?State::Running &&")
+            self.assertIn("AvoidResetWaterTarget(rec.run,", avoid)
+        with self.subTest(gate="combat drop"):
+            self.assertIn("rec->run.state == State::Running && rec->run.resetWaterDropBlocked", drop)
+        self.assertIn("AvoidHeldTarget(*rec, *target)", source(RUN, "bool AvoidHeldTarget(Player* bot,"))
+        ai = "ai/playerbot/PlayerbotAI.cpp"
+        self.assertIn("WalkIgnoresUnattackable(attacker)", source(ai, "Unit* PlayerbotAI::SelfDefenceTarget()"))
+        self.assertIn("AvoidHeldTarget(bot, target)", source(ai, "bool PlayerbotAI::WalkIgnoresUnattackable("))
+        attack = "ai/playerbot/strategy/actions/AttackAction.cpp"
+        self.assertIn("AvoidHeldTarget(bot, target)", source(attack, "bool AttackAction::IsTargetValid("))
+
     @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
     def test_the_prisoner_can_be_attacked_until_the_script_holds_him(self):
         avoid = source(RUN, "bool AvoidHeldTarget(RunRec const&") + "\n}"

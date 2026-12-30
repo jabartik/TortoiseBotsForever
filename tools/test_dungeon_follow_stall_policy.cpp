@@ -1,4 +1,7 @@
 #include "../ai/playerbot/DungeonFollowStallPolicy.h"
+#include "../ai/playerbot/FormationStationPolicy.h"
+#include "../ai/playerbot/RouteReplayPolicy.h"
+#include "../ai/playerbot/policy/move/WalkRefusalRetry.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -31,6 +34,74 @@ int main()
 {
     std::cout << "Starting TortoiseBots dungeon follow stall policy tests...\n";
 
+    {
+        ai::RunFollowUnstickWatch watch;
+        watch.Observe(1000, 0, 0, 0);
+        for (int i = 0; i < 4; ++i)
+            watch.NoteSuccess(1000);
+        CHECK(!watch.TakeAttempt(9000));
+        watch.NoteSuccess(9000);
+        watch.Observe(9000, 0, 0, 0.99f);
+        CHECK(watch.TakeAttempt(9000));
+        CHECK(!watch.TakeAttempt(9000));
+        for (uint32_t t : {10000u, 20000u, 30000u})
+        {
+            watch.Observe(t, 0, 0, 0);
+            for (int i = 0; i < 5; ++i)
+                watch.NoteSuccess(t);
+            CHECK(!watch.TakeAttempt(t + 7999));
+            CHECK(watch.TakeAttempt(t + 8000) == (t != 30000u));
+        }
+    }
+
+    {
+        ai::RunFollowUnstickWatch watch;
+        watch.Observe(1000, 0, 0, 0);
+        for (int i = 0; i < 5; ++i)
+            watch.NoteSuccess(1000);
+        watch.Observe(9000, 1, 0, 0);
+        CHECK(!watch.TakeAttempt(9000));
+        for (int i = 0; i < 5; ++i)
+            watch.NoteSuccess(9000);
+        watch.ResetWindow();
+        CHECK(!watch.TakeAttempt(17000));
+    }
+
+    for (float gap : {55.0f, 41.0f})
+    {
+        ai::RunFollowUnstickWatch watch;
+        watch.Observe(1000, 0, 0, 0);
+        for (uint32_t t : {1000u, 2500u, 4000u, 5500u, 7000u})
+        {
+            CHECK(!ai::RunFollowUnstickPause(gap, t >= 4000, false, false));
+            watch.NoteSuccess(t);
+        }
+        auto const recover = [&](bool leadMoving, bool seatedMeal)
+        {
+            return !ai::RunFollowUnstickPause(gap, true, leadMoving, seatedMeal) && watch.TakeAttempt(9000);
+        };
+        CHECK(!recover(true, false));
+        CHECK(!recover(false, true));
+        CHECK(watch.TakeStallReport(9000, true));
+        CHECK(!watch.TakeStallReport(10000, true));
+        CHECK(recover(false, false));
+        CHECK(ai::RunFollowUnstickPause(15.0f, true, false, false));
+    }
+
+    {
+        ai::RunFollowUnstickWatch watch;
+        CHECK(watch.Bind(1, 2, 3));
+        for (uint32_t t : {1000u, 11000u, 21000u, 31000u})
+        {
+            watch.Observe(t, static_cast<float>(t), 0, 0);
+            CHECK(watch.TakeStallReport(t + 8000, false) == (t != 31000u));
+        }
+        CHECK(!watch.Bind(1, 2, 3));
+        CHECK(watch.Bind(2, 2, 3));
+        watch.Observe(41000, 0, 0, 0);
+        CHECK(watch.TakeStallReport(49000, false));
+    }
+
     // Gate: dungeon and out of combat only.
     {
         CHECK(UseDungeonFollowWatch(true, false));
@@ -47,6 +118,91 @@ int main()
         CHECK(StandStill(watch, 12000, 12000, -257.1f, 95.5f, 35.0f));
         CHECK(watch.rescuing);
         std::cout << "  [PASS] stall: 2 s still while 35 yd behind\n";
+    }
+
+    {
+        // Razorfen Kraul entrance. The slot is 3.7 yd below the player.
+        float const direct = std::hypot(std::hypot(1959.0f - 1956.5f, 1588.0f - 1589.3f), 78.4f - 82.1f);
+        CHECK(!ai::FormationStationSameFloor(82.1f, 78.4f));
+        CHECK(!ai::FormationStationReturnShort(false, direct, 6.0f, 0.0f, 11.4f));
+        CHECK(!ai::FormationStationReturnShort(false, direct, 6.0f, 0.0f, 0.4f));
+        CHECK(!ai::FormationStationReturnShort(true, direct, 6.0f, 0.0f, 11.4f));
+        CHECK(!ai::FormationStationReturnShort(true, direct, 6.0f, 2.0f, 0.0f));
+        CHECK(!ai::FormationStationReturnShort(true, direct, 15.0f, 0.0f, 0.0f));
+        // A connected ramp with the same endpoints and a short walk is a safe station.
+        CHECK(ai::FormationStationReturnShort(true, direct, 6.0f, 0.2f, 0.3f));
+
+        struct Point { float x, y, z; };
+        Point const start{1956.5f, 1589.3f, 82.1f}, player{1956.5f, 1589.3f, 82.4f};
+        Point const slot{1959.0f, 1588.0f, 78.4f}, lower{1959.0f, 1588.0f, 73.9f};
+        CHECK(!ai::GroundDropAllowed(start, slot, player, 2.8f, 0.0f, true, true));
+        CHECK(!ai::GroundDropAllowed(start, lower, player, 2.8f, 0.0f, true, true));
+
+        DungeonFollowStallWatch watch;
+        CHECK(!watch.ObserveGround(82500, 12.2f, 71.9f - 82.4f, false));
+        CHECK(watch.ObserveGround(85500, 12.2f, 71.9f - 82.4f, false));
+        CHECK(!watch.ObserveGround(220366, 12.9f, 77.1f - 82.4f, false));
+    }
+
+    {
+        using Retry = ai::WalkRefusalRetry;
+        Retry const retry{10000, {2128.0f, 1555.0f, 81.6f}, {2144.0f, 1546.0f, 76.1f}};
+        CHECK(!retry.Due(11999, retry.mover, retry.target));
+        CHECK(retry.Due(12000, retry.mover, retry.target));
+        CHECK(!retry.Due(10001, {2129.9f, 1555.0f, 81.6f}, retry.target));
+        CHECK(retry.Due(10001, {2130.0f, 1555.0f, 81.6f}, retry.target));
+        CHECK(retry.Due(10001, retry.mover, {2144.0f, 1546.0f, 78.1f}));
+    }
+
+    {
+        float const dx = 772.8f - 783.3f, dy = -170.7f - (-192.0f), dz = -56.7f - (-75.4f);
+        float const distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        CHECK(ai::GroundFollowSeparated(distance, 0.0f));
+        CHECK(ai::GroundFollowSeparated(dz, dz));
+        CHECK(ai::GroundFollowSeparated(dz, -dz));
+        CHECK(!ai::GroundFollowSeparated(20.0f, 6.0f));
+
+        ai::FormationStationMemory station;
+        station.formation = 1;
+        station.slotFresh = station.walking = true;
+        DungeonFollowStallWatch formationWatch;
+        auto const formationKeeps = [&](uint32_t now, float yards, float height) {
+            return !formationWatch.ObserveGround(now, yards, height, false) && ai::FormationStationOwns(station, 1);
+        };
+        for (float const yards : {5.0f, 12.0f})
+        {
+            CHECK(!formationWatch.ObserveGround(0, yards, 0.0f, false));
+            CHECK(!formationWatch.ObserveGround(3000, yards, 0.0f, false));
+            CHECK(ai::FollowInPlace(yards, 0.0f, true, kRange));
+        }
+        // The ramp starts 8 yd below the leader. Every 2 yd closer gives the formation walk another three seconds.
+        CHECK(formationKeeps(0, 18.0f, -8.0f));
+        CHECK(formationKeeps(2500, 16.0f, -8.0f));
+        CHECK(formationKeeps(5000, 14.0f, -7.0f));
+        CHECK(formationKeeps(7500, 12.0f, -6.0f));
+        CHECK(!formationWatch.ground);
+
+        DungeonFollowStallWatch watch;
+        for (uint32_t t = 0; t <= 21000; t += 100)
+        {
+            bool const stalled = watch.ObserveGround(t, distance, dz, false);
+            CHECK(stalled == (t >= 3000));
+        }
+        watch.Reset();
+        CHECK(!watch.ObserveGround(23000, distance, dz, false));
+        CHECK(!watch.ObserveGround(26000, distance, dz, true));
+        CHECK(!watch.ObserveGround(28999, distance, dz, false));
+        CHECK(watch.ObserveGround(29000, distance, dz, false));
+
+        // A leader who runs ahead at the same speed: the distance stays, but the bot reaches where they were.
+        watch.Reset();
+        for (uint32_t t = 0; t <= 21000; t += 500)
+            CHECK(!watch.ObserveGround(t, 25.0f, 0.0f, false, 3.5f));
+        // Steps to and fro do not bring it nearer: stalled as before.
+        watch.Reset();
+        CHECK(!watch.ObserveGround(0, 25.0f, 0.0f, false, 0.0f));
+        CHECK(!watch.ObserveGround(1500, 25.0f, 0.0f, false, 1.5f));
+        CHECK(watch.ObserveGround(3000, 25.0f, 0.0f, false, -1.0f));
     }
 
     // A bot that keeps walking behind its leader is not stalled.

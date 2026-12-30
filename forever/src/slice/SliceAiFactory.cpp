@@ -87,6 +87,7 @@
 #include "playerbot/MovementModePolicy.h"
 #include "runtime/HireLifecycle.h"
 #include "Group.h"
+#include "ObjectAccessor.h"
 #include "LFG.h"
 #include "DB2Stores.h"
 #include "TraitMgr.h"
@@ -124,12 +125,24 @@ namespace TortoiseBots
 {
 namespace aoe
 {
-bool KeepLandingOn(Player* bot)
+bool PlayerLedDungeon(Player* bot)
 {
-    Group* const group = bot->GetGroup();
-    bool const raid = (bot->GetMap() && bot->GetMap()->IsRaid()) || (group && group->isRaidGroup());
+    Group const* const group = bot->GetGroup();
+    Map const* const map = bot->GetMap();
+    if (!map || !map->IsNonRaidDungeon() || !group || group->isRaidGroup() || group->GetMembersCount() > 5 ||
+        !TortoiseBots::run::BotLedRunLeadOfParty(bot).IsEmpty())
+        return false;
+    Player* const leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+    return IsRealPlayer_Helper(leader);
+}
+
+bool KeepLandingOn(Player* bot, bool playerLedDungeon)
+{
+    Group const* const group = bot->GetGroup();
+    Map const* const map = bot->GetMap();
+    bool const raid = (map && map->IsRaid()) || (group && group->isRaidGroup());
     return ai::AoeKeepLandingOn(sPlayerbotAIConfig.avoidAoeKeepLanding, sPlayerbotAIConfig.avoidAoeKeepLandingSet,
-        TortoiseBots::run::BotInLiveRun(bot), raid); // paused too: a fight goes on through a pause
+        TortoiseBots::run::BotInLiveRun(bot), raid, playerLedDungeon);
 }
 }
 

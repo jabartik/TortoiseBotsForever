@@ -76,6 +76,7 @@ PRIVACY_ALLOW = {
     "keyNpcInCombat": "planNpc",
     "keyNpcGoneMs": "planNpc",
     "victimKey": "npcVictim",
+    "clickGateMissingKey": "a message naming the game item or lockpicking skill required to open a dungeon gate",
 }
 
 PRIVACY = re.compile(r"pass|secret|token|cred|auth|key|account|ip(addr)?\b|email|pwd|pw\b|session|salt",

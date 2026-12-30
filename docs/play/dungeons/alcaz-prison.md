@@ -56,7 +56,7 @@ See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
 ## Before you start
 
-The commands below are for GameMasters. Bind the party to its tank first, then start the plan:
+A player who leads the party can start the run too: bring the party into the instance and type `.bot run start alcaz_prison`. The party needs a bot that can tank. GameMasters can bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>

@@ -14,7 +14,7 @@
 
 int main()
 {
-    // Off (the shipped default): the ranks, the talent and every spell they trigger are held.
+    // Disabling the setting holds the ranks, the talent and every spell they trigger.
     for (std::uint32_t spell : { 1293241u, 1293525u, 1293526u, 1293527u, 1312639u, 1293248u, 1312637u })
     {
         CHECK(ai::HunterHawkHeld(spell, false));

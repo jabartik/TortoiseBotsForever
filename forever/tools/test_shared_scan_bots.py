@@ -43,6 +43,7 @@ WORLD = r"""
 #include "ai/playerbot/PlayerSwimFollowPolicy.h"
 #include "ai/playerbot/policy/death/PartyRaisePolicy.h"
 #include "ai/playerbot/strategy/ValueRefreshPolicy.h"
+#include "ai/playerbot/policy/combat/StandPullLeashPolicy.h"
 
 #include <algorithm>
 #include <cmath>
@@ -51,7 +52,10 @@ WORLD = r"""
 #include <ctime>
 #include <iostream>
 #include <list>
+#include <map>
+#include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace ai;
@@ -133,9 +137,13 @@ struct PlayerbotAI
     uint32 aiUpdateTick = 1;
     uint32 m_enemyScanFullRateUpdate = UINT32_MAX;
     std::uint64_t transitionGeneration = 0;
+    std::optional<int> deferredFollow;
+    std::optional<int> playerChasePackTick;
     ai::PlayerSwimTrail playerSwimTrail;
+    struct { struct { int ground = 0; } trail; } ownerSteps; // the teleport drops the remembered ground track
     ai::OwnerShoreTrail ownerShore;
     EnemyScanStore m_enemyScan;
+    std::tuple<std::optional<uint32>, std::vector<ai::StandPullIdlePack>, std::map<ObjectGuid, bool>> openingRead;
 
     explicit PlayerbotAI(Player* b) : bot(b) {}
     EnemyScanStore& EnemyScan() { return m_enemyScan; }
@@ -296,7 +304,9 @@ static void TeleportThrowsTheScanAway()
     PossibleTargetsValue list(&bot);
     CHECK(Ids(list) == V{ 1 }, "before the teleport");
     a.x = 495.0f;
+    bot.ownerSteps.trail.ground = 7;
     bot.NoteTeleportAcked();
+    CHECK(bot.ownerSteps.trail.ground == 0, "the remembered ground track is gone");
     a.teleporting = true; // the next teleport is already on its way
     gNowMs += 100;
     ++bot.aiUpdateTick;

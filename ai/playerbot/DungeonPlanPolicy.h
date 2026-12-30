@@ -1417,7 +1417,7 @@ namespace ai
                     });
                 for (const PlanStep& step : steps)
                     if (step.kind == PlanStepKind::Boss && step.entry)
-                        bossEntries_.insert(BossKey(entry.second.map, step.entry));
+                        bossEntries_[BossKey(entry.second.map, step.entry)] |= (step.flags & kPlanFlagKillOrder) != 0;
                 // TBF #1032: a map whose plan flags a row as deep water (kPlanFlagSwimOk) is a map the swim mode serves.
                 for (const PlanStep& step : steps)
                     if ((step.flags & kPlanFlagSwimOk) != 0)
@@ -1538,7 +1538,7 @@ namespace ai
         {
             if (Sealed() || map == 0 || entry == 0)
                 return false;
-            return bossEntries_.insert(BossKey(map, entry)).second;
+            return bossEntries_.emplace(BossKey(map, entry), false).second;
         }
 
         // The (map, entry) keys of the bosses: the rows plus, after the seal,
@@ -1547,12 +1547,13 @@ namespace ai
 
         // Whether a creature of `entry` on `map` is a boss: an `ai_dungeon_boss`
         // row, or the boss of a plan's boss step (its `entry`, not the adds of
-        // its `entries`). The steps join at the seal; false before it.
-        bool IsBossEntry(std::uint32_t map, std::uint32_t entry) const
+        // its `entries`). The optional filter requires a boss step with the kill order flag.
+        bool IsBossEntry(std::uint32_t map, std::uint32_t entry, bool requiresKillOrder = false) const
         {
             if (!Sealed() || !entry)
                 return false;
-            return bossEntries_.count(BossKey(map, entry)) != 0;
+            auto const boss = bossEntries_.find(BossKey(map, entry));
+            return boss != bossEntries_.end() && (!requiresKillOrder || boss->second);
         }
 
         // The boss entries of one map (the same set IsBossEntry answers from), sorted. Empty before the seal.
@@ -1561,9 +1562,9 @@ namespace ai
             std::vector<std::uint32_t> out;
             if (!Sealed())
                 return out;
-            for (std::uint64_t key : bossEntries_)
-                if (static_cast<std::uint32_t>(key >> 32) == map)
-                    out.push_back(static_cast<std::uint32_t>(key & 0xFFFFFFFFu));
+            for (auto const& boss : bossEntries_)
+                if (static_cast<std::uint32_t>(boss.first >> 32) == map)
+                    out.push_back(static_cast<std::uint32_t>(boss.first & 0xFFFFFFFFu));
             std::sort(out.begin(), out.end());
             return out;
         }
@@ -1574,7 +1575,7 @@ namespace ai
             return (static_cast<std::uint64_t>(map) << 32) | entry;
         }
 
-        std::unordered_set<std::uint64_t> bossEntries_;
+        std::unordered_map<std::uint64_t, bool> bossEntries_;
         std::unordered_set<std::uint32_t> swimMaps_;   // maps with a swim-flagged row, set by the seal
         std::unordered_map<std::string, DungeonPlan> plans_;
         std::unordered_map<std::string, std::unordered_set<std::uint32_t>> stepKeys_;

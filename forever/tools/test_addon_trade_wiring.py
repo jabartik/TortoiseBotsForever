@@ -39,6 +39,16 @@ def check(mutate: bool = False) -> None:
     ):
         assert token in cpp, f"TbAddonTrade.cpp missing {token}"
 
+    tick = cpp.split("switch (decision.action)", 1)[1].split("for (auto it = g_tradeStates", 1)[0]
+    post_accept = tick.split("HandleAcceptTradeOpcode(accept);", 1)[1]
+    assert "myTrade = bot->GetTradeData();" in post_accept, (
+        "trade services must refresh the window after core handlers")
+    do_service = post_accept.split("myTrade = bot->GetTradeData();", 1)[1]
+    assert do_service.index("if (myTrade && myTrade->GetSerial() == in.serial") < do_service.index("AutoShareConjured("), (
+        "trade services must use the same still-open window")
+    disabled = cpp.split("if (!BotMgr::Instance().Enabled())", 1)[1].split("return;", 1)[0]
+    assert "g_warlockTrade.clear();" in disabled, "disabling bots must clear the conjured trade state"
+
     # A hire: the player who hired it may trade, nobody once it is leaving, and the bot's side is asked again at the settle.
     for token in (
         "hiretrade::TradingHirer(",

@@ -162,7 +162,8 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
     std::vector<AttackerOfNonTankCandidate> candidates;
     std::vector<Unit*> units;
     // A kill-first boss on this tank: no taunt and no charge for an enemy that does not need him.
-    Unit* const heldBoss = HeldKillFirstBoss(ai, bot);
+    Unit* blockedBoss = nullptr;
+    Unit* const heldBoss = HeldKillFirstBoss(ai, bot, &blockedBoss);
     auto const consider = [&](Unit* unit, AttackerOfNonTankCandidate candidate)
     {
         for (Unit* have : units)
@@ -174,7 +175,7 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
     for (ObjectGuid guid : attackers)
     {
         Unit* unit = ai->GetUnit(guid);
-        if (!unit || unit->IsPlayer())
+        if (!unit || unit == blockedBoss || unit->IsPlayer())
             continue;
         // A needs_aura subject (the Shade of Jin'do) is no pick for either user, the tank's taunt or the warrior gap
         // closer's Charge, unless this bot has the aura (a cursed tank can hurt it): DungeonRunTauntGate, off = every

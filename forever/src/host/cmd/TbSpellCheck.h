@@ -28,7 +28,7 @@ std::string Export(Player* bot, Args const& args);
 bool Step(Session& session, Player* bot, Creature* dummy, uint32 diff);
 // The hit roll and the damage of the bot's own spells on the dummy (the arena's hooks).
 void OnHit(Session& session, uint32 spellId, uint8 outcome);
-void OnDamage(Session& session, uint32 spellId, uint32 damage);
+void OnDamage(Session& session, Player* bot, uint32 spellId, uint32 damage);
 void OnHeal(Session& session, uint32 spellId, uint32 raw);
 // Drops the auras the checked spells left on the bot, so nothing it cast stays on it.
 void Cleanup(Session& session, Player* bot);

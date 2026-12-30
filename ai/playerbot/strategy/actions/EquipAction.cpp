@@ -668,9 +668,7 @@ bool EquipUpgradesAction::Execute(Event& event)
     // blow - so without this gate a level-up rewrites the loadout in the middle
     // of a fight, which is the #336 world-mob evade regression. The periodic
     // "equipment audit" node picks the same upgrade up out of combat instead.
-    // PlayerbotAI's "attacked while fishing" wake-up is the one deliberate
-    // in-combat call and labels its event so it still lands.
-    if (sServerFacade.IsInCombat(bot) && event.getSource() != "fishing pole recovery")
+    if (sServerFacade.IsInCombat(bot))
         return false;
 
     if (event.getSource() == "trade status")

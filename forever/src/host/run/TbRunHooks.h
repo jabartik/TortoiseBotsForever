@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -12,11 +13,12 @@
 #include "ObjectGuid.h"
 
 class Player;
+class PlayerbotAI;
 class Group;
 class Unit;
 class GameObject;
 
-namespace ai { struct DungeonPlan; struct ApproachPoint; }
+namespace ai { struct DungeonPlan; struct ApproachPoint; struct RunFollowTrail; struct RunSwimFollowWatch; }
 
 namespace TortoiseBots
 {
@@ -53,6 +55,9 @@ bool BotRunDoorApproachClear(Player* lead, GameObject* door, std::vector<ai::App
 bool BotInLiveRun(Player* bot);                                 // a run that has not ended, paused included (the ranged swap judgement)
 bool AvoidHeldTarget(Player* bot, Unit const* target);
 bool WalkingPastHeldFight(Player* bot);
+bool ActiveRunPull(PlayerbotAI* ai);
+bool CloseRunPull(Player* bot, Unit const* target);
+bool ResetWaterDropBlocked(Player* bot);
 // The owner a bot had before a live run bound it to its tank: a run's binding is not a change of owner (the party ammo
 // rule's owner check). Without a live binding it is BotMgr::MasterOf(bot).
 ObjectGuid OwnerBeforeRun(ObjectGuid bot);
@@ -61,6 +66,7 @@ bool BotInRunWalk(Player* bot);
 bool BotRunTankInInstance(Player* bot);                         // BotCommands::IsRunTankInInstance (the run's IsTankMember, on the plan's map, in the run's instance)
 bool BotRunKillFirst(Player* bot, uint32_t entry);              // BotCommands::IsRunKillFirst (the plan's kill_first list)
 bool BotRunNoDrink(Player* bot, uint32_t manaPct);              // DungeonRun::GatherNoDrink for the bot's run
+bool BotRunPullOut(Player* bot);
 bool BotRunPullShotStop(Player* bot);                           // the running run's current row is a `pull` with kPlanFlagPullShotStop
 std::vector<uint32_t> const* BotRunArmedTriggers(Player* bot);  // BotCommands::RunArmedAreaTriggers (null: none armed)
 void BotRunNoteTriggerFired(Player* bot, uint32_t id);          // BotCommands::NoteRunAreaTriggerFired (the run disarms it for good)
@@ -79,6 +85,10 @@ std::vector<DoorWatch::NearDoor> const* BotRunNearShutDoors(Player* bot);
 std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot, bool allowPaused = false);
 // BotCommands::RunLeadTrail: the run's recorded way of its lead bot (null: none).
 std::vector<ai::ApproachPoint> const* BotRunLeadTrail(Player* bot);
+ai::RunFollowTrail const* BotRunStalledFollowTrail(Player* bot);
+std::optional<uint32> BotRunFollowUnstickId(Player* bot, Unit* lead, bool& waiting, char const*& block);
+ai::RunFollowTrail const* BotRunStalledSwimTrail(Player* bot, Unit* lead, ai::RunSwimFollowWatch*& watch);
+bool BotRunSwimFollowDue(Player* bot, Unit* lead);
 // BotCommands::NoteDoorVeto: queues a rate-limited `door-veto` event for the member's run.
 void BotRunNoteDoorVeto(Player* member, std::uint32_t door, std::string const& action, float yd);
 // TortoiseBots.Run.ChaseSlotFloor fired: queues one `chase-floor` event for the member's run (once per member, target and fight).

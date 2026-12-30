@@ -53,7 +53,7 @@ See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.
 ## Before you start
 
 Bring the party into the instance near the first step (-350.933 13.867 -152.070).
-With a bot tank in your party, start the run in game chat:
+A player who leads the party can start the run too: bring the party into the instance and type `.bot run start gnomeregan`. The party needs a bot that can tank. In game chat:
 
 ```text
 .bot run start gnomeregan

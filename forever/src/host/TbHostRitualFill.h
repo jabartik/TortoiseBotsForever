@@ -16,6 +16,7 @@
 
 class Player;
 class GameObject;
+class Spell;
 class WorldPacket;
 class WorldSession;
 
@@ -27,7 +28,10 @@ namespace ritualfill
 // A bot's own use is ignored; the object is re-read (and type-checked) on the world thread.
 void OnPacket(WorldSession* session, WorldPacket& packet);
 
-// BotMgr::Update (world thread): the fill runs once a second, `diffMs` only drives that clock.
+// PlayerScript::OnSpellCast may run on a map thread. Copy cast and summon target GUIDs for the world thread.
+void NoteSpellCast(Player* player, Spell const* spell);
+
+// BotMgr::Update (world thread): release fighting groups each update and step the fill once a second.
 void Tick(std::uint32_t diffMs);
 
 // PlayerScript::OnLogout: forgets the bot's hold (a later character reusing the guid must not inherit it) and the targets the
@@ -46,7 +50,7 @@ bool OwnedBy(Player* bot, Player* player);
 // bot cannot take the hold now (already held for another object, or held by another system). World thread.
 bool HoldNamed(Player* bot, GameObject* go, Player* initiator, std::uint32_t casters);
 
-// Whether a type-18 object still has room for one more user, by the fill's own count (clicks, held bots, walking). `casters`
+// Whether a type-18 object still has room for one more attempt, including places reserved for held bots. `casters`
 // is the object template's ritual.casters. World thread.
 bool HasRoomForUser(GameObject* go, std::uint32_t casters);
 

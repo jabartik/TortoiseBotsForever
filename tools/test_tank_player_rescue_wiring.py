@@ -7,6 +7,14 @@ STRATEGY = pathlib.Path(__file__).resolve().parents[1] / "ai/playerbot/strategy"
 
 
 class TankPlayerRescueWiringTest(unittest.TestCase):
+    def test_chase_guard_does_not_promote_marks_over_loose_adds(self):
+        source = (STRATEGY / "values/TankTargetValue.cpp").read_text()
+        pick = source.split("Unit* TankTargetValue::Calculate()", 1)[1]
+        ordinary_pick = pick[pick.index("if (Unit* const runner = PlayerChaseReturnedRunner") :]
+        before_peel = ordinary_pick[:ordinary_pick.index("OffTankPeelsToAdds(")]
+        self.assertNotIn("return pickMark(rti)", before_peel)
+        self.assertNotIn("PlayerChaseMarked(bot, rti)", ordinary_pick)
+
     def test_pick_checks_the_party_boss_and_way_before_the_opening(self):
         source = (STRATEGY / "values/TankTargetValue.cpp").read_text()
         self.assertTrue("BotLedRunLeadOfParty(bot)" in source)

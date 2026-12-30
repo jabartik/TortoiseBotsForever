@@ -61,6 +61,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_ROOT = os.path.dirname(os.path.dirname(HERE))
 DOOR_HALF_YD = 3.0            # fallback 6 yd wide line when no display box
+DOOR_CENTRE_SCAN_YD = 6.0     # kDoorPassYd also covers models whose origin is beside the walk
 DOOR_HEIGHT_YD = 3.0          # crossing must be within 3 yd of the door spawn
 SAME_FLOOR_YD = 8.0           # a walk between floors is not a straight walk
 MOVE_KINDS = ('move', 'move_direct', 'move_hop_exact')
@@ -121,6 +122,17 @@ def seg_cross(a, b, c, d):
     u = ((cx - ax) * ry - (cy - ay) * rx) / den
     if -1e-9 <= t <= 1 + 1e-9 and -1e-9 <= u <= 1 + 1e-9:
         return max(0.0, min(1.0, t)), max(0.0, min(1.0, u))
+    return None
+
+
+def centre_cross(a, b, door):
+    """Estimate a crossing when the spawn export has no door orientation or box."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    x, y = door['x'] - a[0], door['y'] - a[1]
+    span = dx * dx + dy * dy
+    t = (x * dx + y * dy) / span
+    if 0 < t < 1 and math.hypot(x - t * dx, y - t * dy) <= DOOR_CENTRE_SCAN_YD:
+        return t, None
     return None
 
 
@@ -313,7 +325,8 @@ def load_leg_needs(root, plan):
         if not path.endswith('.sql'):
             continue
         try:
-            text = open(os.path.join(sql_dir, path), encoding='utf-8', errors='replace').read()
+            with open(os.path.join(sql_dir, path), encoding='utf-8', errors='replace') as source:
+                text = source.read()
         except OSError:
             continue
         if 'ai_dungeon_leg_need' not in text or plan not in text:
@@ -326,6 +339,15 @@ def load_leg_needs(root, plan):
                 continue
             vals = _parse_leg_need_stmt(stmt, plan)
             needs.extend(vals)
+        for update in re.finditer(r"UPDATE `ai_dungeon_leg_need` SET `how` = CONCAT\(`how`, ' \| doors: ([\d, ]+)'\)"
+                                  r"[^;]*`plan` = '([^']+)' AND `leg` = (\d+) AND `item` = (\d+)"
+                                  r" AND `object` = (\d+)", text):
+            extra, owner, leg, item, obj = update.groups()
+            if owner != plan:
+                continue
+            for need in list(needs):
+                if (need['leg'], need['item'], need['object']) == (int(leg), int(item), int(obj)):
+                    needs.extend(dict(need, object=int(entry)) for entry in extra.split(','))
     return needs
 
 
@@ -993,7 +1015,7 @@ def evaluate_points(plan, map_id, points, doors, boxes=None, locks=None, script_
 
 
 def evaluate_plan(plan, map_id, steps, doors, units=(), boxes=None, locks=None, script_openers=None,
-                  leg_needs=(), loot=None, item_names=None, hops=None, *, opening_gaps=False, start=None):
+                  leg_needs=(), loot=None, item_names=None, hops=None, *, opening_gaps=False, start=None, audit=False):
     """All shut-door crossing findings for one plan.
 
     steps is {(leg, seq): row}; doors is the plan map's door list; returns
@@ -1008,9 +1030,11 @@ def evaluate_plan(plan, map_id, steps, doors, units=(), boxes=None, locks=None, 
     # A Door leg-need row opens its door on that leg; key doors have no auto-close, so the same door is
     # covered on every later leg too (no second row is needed for a re-crossing).
     need_from_leg = {}
+    need_on_leg = set()
     for n in leg_needs or ():
         if parse_int(n.get('mode')) == 2 and parse_int(n.get('object')):
             obj, leg = parse_int(n.get('object')), parse_int(n.get('leg'))
+            need_on_leg.add((leg, obj))
             if obj not in need_from_leg or leg < need_from_leg[obj]:
                 need_from_leg[obj] = leg
     doors_map = [d for d in doors if int(d.get('type', 0)) == 0]
@@ -1028,7 +1052,7 @@ def evaluate_plan(plan, map_id, steps, doors, units=(), boxes=None, locks=None, 
         here = (float(r.get('x', 0.0)), float(r.get('y', 0.0)), float(r.get('z', 0.0)))
         if kind in ('open', 'use_on') and entry:
             opened.add(entry)
-        if kind in ('wait_object', 'open_proof') and entry:
+        if not audit and kind in ('wait_object', 'open_proof') and entry:
             waited.add(entry)
         if kind in ('open', 'use_on', 'ritual', 'loot') and entry:
             used_objects.add(entry)
@@ -1072,14 +1096,15 @@ def evaluate_plan(plan, map_id, steps, doors, units=(), boxes=None, locks=None, 
                         continue
                     if d.get('entry') in opened or d.get('entry') in waited:
                         continue
-                    keyed = d.get('entry') in need_from_leg and key[0] >= need_from_leg[d['entry']]
+                    keyed = ((key[0], d['entry']) in need_on_leg if audit else
+                             d['entry'] in need_from_leg and key[0] >= need_from_leg[d['entry']])
                     if keyed and not opening_gaps:
                         continue
                     line = door_line(d, boxes.get(d.get('display')))
                     gap_key = (key, d.get('guid'), d.get('entry'))
                     if opening_gaps and (gap_key in reported_gaps or not opposite_sides(pos, here, line)):
                         continue
-                    cr = seg_cross(a, b, line[0], line[1])
+                    cr = centre_cross(a, b, d) if d.get('centre_only') else seg_cross(a, b, line[0], line[1])
                     if not cr:
                         continue
                     t, u = cr

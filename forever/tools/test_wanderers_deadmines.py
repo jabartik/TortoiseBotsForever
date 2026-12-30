@@ -12,6 +12,7 @@ from wanderers_trial_checks import assert_patrol  # noqa: E402
 
 
 PLAN = 'deadmines'
+TRIAL_BASE = '2026_12_23_59_tortoisebots_plan_deadmines_stair_lip.sql'
 DATA = Path(S.DATA)
 PACKS = {(0, 12): 2, (6, 9): 1}
 PULLS = {(0, 13): ('634', 41, [20079189]),
@@ -28,7 +29,7 @@ def unit_order(unit):
 class DeadminesTrial(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        _, cls.map_id, cls.steps, cls.units = S.load_plan_migrations(PLAN)
+        _, cls.map_id, cls.steps, cls.units = S.load_plan_migrations(PLAN, upto=TRIAL_BASE)
 
     def run_sql(self, undo=False, steps=None, units=None):
         suffix = '-undo' if undo else ''

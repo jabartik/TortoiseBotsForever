@@ -57,7 +57,7 @@ See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
 ## How to start the run
 
-Use a Game Master character (`<Commander>`) to bind the party to its tank (`<LeadBot>`) and start the plan.
+A player who leads the party can start the run too: bring the party into the instance and type `.bot run start dire_maul_north`. The party needs a bot that can tank. GameMasters bind the party to its tank (`<LeadBot>`) with `<Commander>` and start the plan.
 Keep `AiPlayerbot.DungeonSelfClear` on (the default).
 
 ```text
@@ -100,7 +100,7 @@ and the Gordok Warlock (11448); the other bosses are fought by the party's class
 | King Gordok (11501) with Cho'Rush the Observer (14324) | 4 / seq 9 | The boss row lists Cho'Rush as its first unit; the two are pulled together by a 2.5 s link check in both directions. Cho'Rush keeps one random kit per run (mage, shaman or priest) with that kit's spells; King Gordok casts Sunder Armor (15572), Mortal Strike (15708), War Stomp (16727, AoE) and Berserker Charge (22886, random target that skips the top threat). No map 429 tactic rows for either: class AI fights them. | Cho'Rush's kit is random per run; his healing and Bloodlust go to the King within 30 yd. |
 
 Guard Slip'kik (14323) has no boss step: he cannot be attacked on this core (his spawn flags hold him) and the plan
-leaves him alone. The plan's crowd-control priority list is `11448,11444,11445`; its `kill_first` list names the Wandering Eye (14386),
+leaves him alone. The plan's crowd-control priority list is `11450,11448,11444,11445`; its `kill_first` list names the Wandering Eye (14386),
 and
 the map 429 tactic rows add the Gordok Warlock (11448) as kill-first for the Warlock's ranged casts, the Gordok
 Mage-Lord's interrupt rows for Polymorph (13323) and Flamestrike (16102), and a dispel-priority row for Polymorph.
@@ -117,6 +117,8 @@ Mage-Lord's interrupt rows for Polymorph (13323) and Flamestrike (16102), and a 
   run continued from the same step.
 - **Captain Kromcrush's floor (leg 3).** The plan calls for full rests before the two three-elite pulls and before
   the Captain.
+- **The Reaver room (leg 3 seq 22, step 183).** The plan asks for full health and mana, Sap and Polymorph on separate
+  Reavers, and a fight back at the earlier rest point. The party focuses active Reavers before the Warlock.
 - **The inner court (leg 4).** The route pulls the first ogres before giving the three nearby wanderers their own pull.
 
 ## Known limits

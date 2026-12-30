@@ -67,7 +67,7 @@ Every line is a flat JSON object with the same five leading fields: `"v":1` (sch
 | `party` | per scoped bot, when first seen (also a bot that joins later) | `g`, `name`, `class`, `role` (`tank`/`heal`/`dps`), `level`. |
 | `mobs` | per hostile, the first time a bot sees it (registry, at most 1024 per run) | `g`, `entry`, `name`, `level`, `rank` (0 normal, 1 elite, 2 rare elite, 3 world boss, 4 rare), `boss`. |
 | `frame` | every interval | `bots`: array of bot samples; `mobs`: array of hostile samples. |
-| `event` | on change | `ev`, and when set `a`, `b`, `n`, `s`, `s2`. |
+| `event` | on change | `ev`, and when set `a`, `b`, `n`, `s`, `s2`, `aoe`. |
 | `action` | an action the engine took out of its queue | `g`, `name`, `res`, `rel`, and when set `src_trigger`, `n`, `tl`. |
 | `end` | once, last | `reason`, `counters`. |
 
@@ -78,8 +78,51 @@ Living bots have `speed_boost: true` when mounted or when their run speed exceed
 **Hostile sample** (in `frame.mobs`): `g`, `hp` (% of max), `x`, `y`, `z`, `cb`, and when set `tg`, `cs`, `ev` (evading), `cc` (controlled), `thr` (top three threat entries). Hostiles are what the bots fight, target or are attacked by (at most 24 per frame).
 
 **Events** (`ev`): `death`, `boss_kill`, `combat_on`, `combat_off`, `loot`, `cast_interrupted`, `action_loop` (the same action failed more than 8 times in 10 s), `hunter_step_out` (a hunter's dead-zone step attempt: `s` the target distance, `s2` the same fields as its bot_events row, including `moved`, `attempt` and the per-check refusal counters `idlePack`, `sight`, `path`, `tether`, `floor`, `tooNear`, `door`, `move`, `tooFar`, and `melee`, with `ring=1` if it searched around the target), `hunter_step_out_blocked` (`s` the target distance, `s2` the movement blocker in `reason`), `follow_place` (`a` the bot, `s` why the place was chosen: `station`, `station-other-floor` (the one followed is on another floor), `station-back-spot`, `station-refused`, `walk-to-player` (the slot failed from another floor), `follow`, `follow-trail`, `follow-rescue`, `follow-hold`; `s2` `to x y z player x y z`; at most once a second per bot and reason), `reaction_step` (an action of the reaction engine, such as `avoid aoe`, started a walk of bot `a`, or could not: `s` the action, `s2` `to x y z` or why the bot stays, `b` the bot's victim). Reaction actions have no `action` records.
+Water entry and swim leg refusals share a two-second limit per bot in `follow_place`.
+`follow-unsupported-walk: gap at x y z` gives the failed sample and reason.
+`mesh gap` or `mesh step height` marks a later failed sample after the complete-path check confirmed more of the walk. `follow-supported-prefix` gives the end of the checked part when it launches.
+All reasons for this refusal share the same one-second limit per bot.
+For player-led dungeon swims, leg refusals distinguish sight, liquid and hazards from door and pack checks.
+
+For an `avoid aoe` reaction with a detected hazard, `aoe` gives `kind spell x y z radius` in one string. The kind is `ground`
+for a ground object or ring, `creature` for a creature's periodic effect, `trap` for a trap or mine, or `list` for a listed
+creature aura. The spell is a numeric ID (`0` if unknown, or the arming spell for a mine). The position is the hazard's centre
+and the radius is in yards.
 
 `area_refused` records one refusal at most every two seconds for each bot. The event gives the bot in `a`, the area spell in `s`, and one reason in `s2`, such as `control`, `idle`, `loose`, `mana`, or `threat`.
+
+`follow-rescue-lead` marks a walk to the lead after magma blocked the original catch-up walk in a bot-led dungeon.
+`follow-from-off-mesh` records a landing back on the walking map. In five-player dungeons led by a player, it must lead to that player.
+`follow-ground-trail` records the end of a checked trail section of up to seven yards when no complete route reaches
+the player, when a walk has been refused for missing floor support, or when a follower continues along the trail.
+`follow-ground-trail-end` gives a single reason when the trail ends or a section is refused, at most once a second per bot.
+`segment: join floor`, `join sight`, `door`, `cloud`, `liquid` and `hazard` report the failed sample or leg in `to`.
+`follow-island-step` records a stalled follower's launched step or hop from isolated floor in a dungeon led by a player.
+`follow-island-no-floor` records a probe that found no safe, connected landing. The `to` fields give the bot's position.
+`station-floor-refused` records a formation walk refused because its landing had no complete route back to the leader.
+`follow-unstick` records a short recovery attempt, including a point-generator retry. `follow-stall` gives the reason a
+stationary follower could not try, once per stall after eight seconds and at most three times per bot per run.
+Both give movement flags, stand state, spline finalization, control states and speeds. `points` and `length` describe the
+route handed to the core before it adjusts the vertices. `launchMs` is the launch duration, with `0` for a failed launch
+and `-1` when no launch was recorded. `priorFollow` gives the previous follow launch on a recovery row.
+`follow-run-track` marks a launched walk on the bot lead's recorded path.
+`follow-floor-points` marks a launched player-follow walk that added floor points. The `to` fields give the first added point.
+`follow-map-link` marks a short connection used by a launched player-follow walk. The `to` fields give the far end.
+`follow-map-link-refused` marks such a connection that was found but has no floor at an end or no clear sight.
+`follow-no-land-query` marks a checked follow walk that failed before its path query returned flags.
+`follow-retry-refused` marks a failed rescue attempt before follow tries other routes.
+`follow-return-pack` marks a return held by idle enemies on the available route.
+`follow-raise-stalled` marks a stalled resurrection attempt that yields to follow.
+`run-track-refused` reports the first refusal of a fresh track in `s2` as `check <reason>`.
+`link` reports a break in the trail with both recorded heights (`from-z`, `to-z`)
+and the gap in yards and milliseconds (`gap-yd`, `gap-ms`).
+`too-long` means the walk exceeded 80 yards including the join.
+`no-floor` means the trail ran out before a supported point, a dry point near the lead, an eligible stop or a shallow end.
+`join-wall` means static geometry blocked both sight lines, one and three yards above each end of the step onto the track.
+`drop-blocked` means a wall, object or shut door obstructed the step down.
+`drop-far` means no fresh linked point was within drop range.
+Each bot can write one refusal every five seconds.
+`follow-run-swim-track` marks a stalled swimmer taking its lead's recorded route or rising to the surface to join it.
 
 `mesh-hole` gives the bot in `a`, the decision in `s`, and the gap number in `s2`. Repeated decisions can each appear.
 

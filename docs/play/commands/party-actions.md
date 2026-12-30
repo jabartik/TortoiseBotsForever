@@ -17,7 +17,7 @@ You do not micromanage abilities: you give an order and the bots carry it out wi
 
 | Surface | Who | What it covers |
 | :--- | :--- | :--- |
-| `.bot <verb> <bot>` chat | a player who owns, masters or commands the bot, or leads its party as a real player | `follow`, `stay`, `attack`, `flee`, `guard`, `free`, `interrupt`, plus the scope-wide `pullback`, `repair`, `sell`, `rest`, `formation`, `strategy`, `use` and `trade` |
+| `.bot <verb> <bot>` chat | a player who owns, masters or commands the bot, or leads its party as a real player | `follow`, `stay`, `attack`, `flee`, `guard`, `free`, `interrupt`, plus the scope-wide `pullback`, `repair`, `sell`, `rest`, `formation`, `strategy`, `use`, `trade` and `downtime` (owned alts, when enabled) |
 | `.bot action <intent>` chat and the addon buttons (`action <intent>` over the addon channel) | the same players | TB's party orders: the combat and upkeep buttons of the TortoiseBotsForeverManager party and actions panels, and the same intents typed in chat |
 | `.tb cmd ...`, `.tb cc ...`, `.tb strategy ...` | GameMaster (chat or console) | Party orders, crowd control, strategies and object tasks. Party leaders, masters and commanders can give tactical `.tb order` commands, including repair. They can also give other orders to unowned bots. Other orders to owned bots require the owner, hirer, guild controller or a GameMaster. |
 
@@ -110,11 +110,17 @@ The party and actions panels send `action <intent>` to the server over the addon
 | `raid tankface` | The tank the boss is attacking steps one pull straight away from the raid's centre, so the boss's front turns off the raid. One ACK with the acting bots. |
 | `raid douse` | A bot standing within 5 yards of a rune uses the Eternal (then Aqual) Quintessence from its bags on it. One ACK with the acting bots. |
 
-`follow`, `come` and the other movement orders act at once, also on a bot that is eating, drinking or waiting out a pause: `follow` and `come` stand a seated bot up (its meal ends), `stay` and `hold` let a meal go on. In a party you lead, a healer below 60% mana who is already drinking (or another mana user below 40%) finishes the drink while you stay within 60 yd (including height) in the same map and instance, nobody fights and nobody is below 60% health; walking past 60 yd, a fight or a wounded member ends it at once and the bot runs after the group, while reaching 90% ends the hold without standing the bot up. An explicit follow, come, summon, attack or tank attack order from you breaks the hold at once and holds off every drink and food for 20 seconds unless the bot has arrived within 10 yd, you have stood still for 5 seconds and nobody fights; rest, drink, eat or stay clears that order at once, and so does a rest your dungeon run orders. Bot-led runs and raids keep their rules.
+`follow`, `come` and the other movement orders act at once, also on a bot that is eating, drinking or waiting out a pause: `follow` and `come` stand a seated bot up (its meal ends), `stay` and `hold` let a meal go on. In a party you lead, a healer below 60% mana who is already drinking (or another mana user below 40%) finishes the drink while you stay within 60 yd (including height) in the same map and instance, nobody fights and nobody is below 60% health. Walking past 60 yd, a fight or a wounded member ends it at once and the bot runs after the group, while reaching 90% ends the hold without standing the bot up. An explicit follow, come, summon, attack or tank attack order from you breaks the hold at once and holds off every drink and food for 20 seconds unless the bot has arrived within 10 yd, you have stood still for 5 seconds and nobody fights; rest, drink, eat or stay clears that order at once, and so does a rest your dungeon run orders. Bot-led runs and raids keep their rules.
+
+Between fights in a five-player dungeon you lead, a bot following you stands up from a meal after 4 continuous seconds more than 25 yards away, or as soon as you are more than 35 yards away. Stay, guard, following someone else and an active meal order take priority over this distance rule.
+
+A bot following you waits until it is within 25 yards before starting a meal on its own, even if you stop moving. The four seconds start over when you return within 25 yards, the bot changes leaders, combat starts, or more than 2 seconds pass between distance checks.
 
 The scope is your selected bot when it is a live bot you may order, otherwise the bots of your party you may order, or, when you are ungrouped, the bots you master. Refusals come back as `TBM:ACTION_ERR|<intent>|<code>|<message>`; success as `TBM:ACTION_ACK|<intent>|<scope>|<count>|<detail>`.
 
-The server advertises one token per intent in its list (`action:<intent>`), plus the `pull-seconds`, `flee` and `engage` capabilities. An intent the build refuses answers `TBM:ACTION_ERR`.
+The server advertises `action:<intent>` for each available intent and `action:cc <mark>` for each crowd-control
+mark (star, circle, diamond, triangle, moon, square and cross). It also advertises the `pull-seconds`, `flee`,
+`engage` and `use-object` capabilities. An intent the build refuses answers `TBM:ACTION_ERR`.
 
 ## Campfire
 

@@ -25,10 +25,10 @@ These settings configure class-specific artificial intelligence behaviors, abili
 | [`AiPlayerbot.EnableOffSpecStrategies`](#aiplayerbotenableoffspecstrategies) | `1` | Adds the hybrid off-spec kit by default: healers attack when the group is stable, damage specs spot-heal a low ally. |
 | [`AiPlayerbot.HolyPaladinMeleeWeave`](#aiplayerbotholypaladinmeleeweave) | `1` | Grouped Holy paladins walk into melee of non-raid targets to weave Holy Strike and Seal of Wisdom when no urgent heal is needed. |
 | [`AiPlayerbot.HunterCarveInReachOnly`](#aiplayerbothuntercarveinreachonly) | `0` | Survival hunters cast Carve only on a target already in melee reach, never walking in for it. |
-| [`AiPlayerbot.HunterSummonHawk`](#aiplayerbothuntersummonhawk) | `0` | Lets hunters cast Summon Hawk. Off for now: a fault in the server core could stop the server. |
+| [`AiPlayerbot.HunterSummonHawk`](#aiplayerbothuntersummonhawk) | `1` | Lets hunters cast Summon Hawk on ForeverCore 0.1.45 or newer. |
 | [`AiPlayerbot.HunterViperOnLowMana`](#aiplayerbothunterviperonlowmana) | `1` | Switches hunters to Aspect of the Viper when low on mana; on ForeverCore only a hunter granted spell 415423 can switch. |
 | [`AiPlayerbot.PaladinJudgementUpkeep`](#aiplayerbotpaladinjudgementupkeep) | `1` | Assigns paladins to maintain Judgements of Wisdom and Light on bosses. |
-| [`AiPlayerbot.PartyHealthstones`](#aiplayerbotpartyhealthstones) | `1` | A party warlock hands its own Healthstone to party bots that have none and keeps extra Soul Shards for them. |
+| [`AiPlayerbot.PartyHealthstones`](#aiplayerbotpartyhealthstones) | `0` | A party warlock hands its own Healthstone to party bots that have none and keeps extra Soul Shards for them. |
 | [`AiPlayerbot.ProtPaladinDungeonWisdom`](#aiplayerbotprotpaladindungeonwisdom) | `1` | Keeps Seal of Wisdom on Protection paladin tanks for 5-man trash and backfills Judgement of Wisdom. |
 | [`AiPlayerbot.RogueDungeonThreatDrops`](#aiplayerbotroguedungeonthreatdrops) | `1` | Causes dungeon rogues to cast Feint and Vanish when pulling high threat. |
 | [`AiPlayerbot.SapApproachAvoidPack`](#aiplayerbotsapapproachavoidpack) | `0` | Makes rogues sneak round a pack to Sap the marked mob, or skip the Sap when there is no safe way in. |
@@ -73,14 +73,15 @@ With `1`, Carve is cast only when the target is within 5 yards edge to edge. A m
 </details>
 
 ### `AiPlayerbot.HunterSummonHawk`
-Lets hunter bots cast *Summon Hawk* (Beast Mastery). It is off until the core checks that the hawk's target is still in the world; it can stop the server. With `0` no bot casts it on its own, and a bot told to cast it says why it does not.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+Beast Mastery hunter bots cast *Summon Hawk* by default. It requires ForeverCore 0.1.45 or newer.
+Leave it at `0` on older cores because the server can stop.
+
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
 
-- The fault is in the server core's script for the summoned hawk: it can ask an enemy that already left the world whether the hawk may attack it, and the server stops.
-- With `0` the rotation goes on with its other shots; nothing waits for the hawk.
+- With `0`, bots continue their usual shots and explain the refusal if asked to cast Summon Hawk.
 - A real player's own Summon Hawk is not touched by this setting.
 
 </details>
@@ -134,8 +135,8 @@ When set to `0`, paladins use their default individual rotations without group c
 </details>
 
 ### `AiPlayerbot.PartyHealthstones`
-A warlock in a party gives its Healthstone to each party bot that has none, then makes its own again, so the bots can use one at low health in a fight.
-**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
+When enabled, a warlock in a party gives its Healthstone to each party bot that has none, then makes its own again, so the bots can use one at low health in a fight.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>

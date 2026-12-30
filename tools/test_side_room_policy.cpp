@@ -1,4 +1,6 @@
 #include "../ai/playerbot/policy/combat/SideRoomPolicy.h"
+#include "../ai/playerbot/WandPolicy.h"
+#include "../forever/src/host/TbDungeonReleaseWaitPolicy.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -108,6 +110,60 @@ int main()
         CHECK(SideRoomTankIgnoreInRange(true, 46.0f, 40.0f));
         CHECK(!SideRoomTankIgnoreInRange(false, 46.0f, 40.0f));
         CHECK(SideRoomTankIgnoreInRange(false, 39.0f, 40.0f));
+    }
+
+    // A trapped bot sees two idle guardians 24 yards away, even when the leader is also inside.
+    {
+        SideRoomXYZ const healer{251, 1, 73}, tank{251, 2, 73}, leader{248, 1, 73};
+        std::vector<SideRoomXYZ> const guardians{{227, 1, 73}, {227, 2, 73}};
+        XPlaneDoor const door{220, 72, 77};
+        for (SideRoomXYZ const& bot : {healer, tank})
+        {
+            CHECK(!SideRoomRouteCrosses({bot, leader}, door));
+            bool const shut = SideRoomRouteCrosses({bot, kSideRoomChamber}, door);
+            bool const cutOffWithDoorOpen =
+                SideRoomRouteCrosses({bot, kSideRoomChamber}, [](auto const&, auto const&) { return false; });
+            CHECK(shut && !cutOffWithDoorOpen);
+            std::size_t picks = 0, picksAfterGuardiansDie = 0;
+            for (SideRoomXYZ const& guardian : guardians)
+            {
+                bool const seen = !SideRoomRouteCrosses({bot, guardian}, door);
+                CHECK(guardian.x + 24.0f == bot.x);
+                picks += SideRoomPlayerGuardianAllowed(true, shut, true, seen);
+                CHECK(!SideRoomPlayerGuardianAllowed(true, cutOffWithDoorOpen, true, seen));
+                picksAfterGuardiansDie += SideRoomPlayerGuardianAllowed(true, shut, false, seen);
+            }
+            CHECK(picks == 2);
+            CHECK(picksAfterGuardiansDie == 0);
+            CHECK(!SideRoomPlayerGuardianAllowed(true, shut, true, false));
+            CHECK(!SideRoomPlayerGuardianAllowed(false, shut, true, true));
+        }
+
+        HealerWandGate wand;
+        wand.groupedHealer = true;
+        wand.aloneNear = false;
+        wand.noMana = WandLowMana(true, 0, true, 15, 15);
+        CHECK(WandShouldStartShoot(wand.noMana, true, false));
+        bool const seen = !SideRoomRouteCrosses({healer, guardians.front()}, door);
+        bool const shut = SideRoomRouteCrosses({healer, kSideRoomChamber}, door);
+
+        // The player released outside with one idle guardian left and the gate still shut.
+        tbhost::dungeonwait::Wait wait;
+        wait.Start({289, 1});
+        CHECK(SideRoomPlayerGuardianAllowed(wait.HoldsLivingBot(true, 289, 1), shut, true, seen));
+        CHECK(!SideRoomPlayerGuardianAllowed(wait.HoldsLivingBot(true, 289, 2), shut, true, seen));
+
+        wand.targetEngaged = SideRoomPlayerGuardianAllowed(true, shut, true, seen);
+        CHECK(HealerMayWand(wand));
+        wand.noMana = false;
+        wand.memberNeedsHeal = true;
+        CHECK(!HealerMayWand(wand));
+        wand.noMana = true;
+        wand.memberNeedsHeal = false;
+        bool const cutOffWithDoorOpen =
+            SideRoomRouteCrosses({healer, kSideRoomChamber}, [](auto const&, auto const&) { return false; });
+        wand.targetEngaged = SideRoomPlayerGuardianAllowed(true, cutOffWithDoorOpen, true, seen);
+        CHECK(!HealerMayWand(wand));
     }
 
     std::cout << "RESULT: PASS\n";

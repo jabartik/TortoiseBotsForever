@@ -15,12 +15,15 @@ namespace ai
 		virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
         virtual bool CanDeadFollow(Unit* target);
+        bool RunTrackStalled(Unit const* target) const;
+        void RestartRunTrackStall();
 
     private:
         bool ExecuteFollow(Unit* followTarget);
+        bool ExecuteDryFollow(Unit* target, bool observeOnly = false);
         bool FollowOwnerShore(Unit* followTarget);
         bool FollowWaterDepth(Unit* followTarget, OwnerShoreTrail& shore, uint32 now);
-        bool FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, bool continuingSwim);
+        bool FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, bool continuingSwim, bool playerLedDungeon);
 
         // Lead-trail catch-up (AiPlayerbot.RaidFollowWedge): a far follower
         // walks the leader's recorded positions (PlayerbotAI::GetLeadTrail)
@@ -30,8 +33,6 @@ namespace ai
         // The player's own way where the navmesh has no route (AiPlayerbot.FollowOwnerSteps): PlayerbotAI::UpdateOwnerSteps
         // starts the walk; this runs it, a step at a time, and makes his jumps (OwnerTrailPolicy.h).
         bool FollowOwnerSteps(Unit* followTarget, bool& moved);
-        // A far follower in a player's own dungeon copy walks to the living player in checked legs, the raise walk's
-        // search and guards, when one path query is too long.
         bool FollowOwnerLegs(Unit* followTarget, bool& moved);
 
         // Dungeon "hold before a pack" follow (AiPlayerbot.DungeonFollowHoldBeforePacks).
@@ -40,11 +41,14 @@ namespace ai
 
         // Dungeon rescue of a core follow that stands still (DungeonFollowStallPolicy.h).
         bool ObserveDungeonFollowStall(Unit* followTarget);
-        bool RescueStalledDungeonFollow(Unit* followTarget, bool& moved);
+        bool RescueStalledDungeonFollow(Unit* followTarget, bool& moved, bool retryHeld = false);
         bool ArmFarDungeonFollowRescue(Unit* followTarget);
         // Stair span the mesh does not link (OpenFollowStepPolicy.h dungeon step).
-        bool StepUpToLeaderInDungeon(Unit* followTarget, bool& moved);
+        bool StepUpToLeaderInDungeon(Unit* followTarget, bool& moved, DungeonFollowStallWatch& watch);
         DungeonFollowStallWatch followStallWatch;
+        ObjectGuid followStallTarget;
+        uint32 followStallInstance = 0;
+        DungeonRescueSwimWatch rescueSwim;
         uint32 dungeonStepCheckedMs = 0;
         // Open-world rescue of a core follow that stands still on a navmesh
         // gap (OpenFollowStepPolicy.h): short straight steps toward a seen

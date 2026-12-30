@@ -1579,7 +1579,48 @@ void TestAnExistingCharacterIsNeverAdoptedWithoutItsOwnClaim()
     CHECK(pool::Characters().empty());
 }
 
-// Review finding 3: prune finishes unfinished creations first and never touches an account that still has a `creating` claim.
+void TestPrunePreviewLeavesPendingRowsAlone()
+{
+    Reset();
+    SeedAccount("TBPOOL0001", 3, kStamp, "ready");
+    SeedRow("Pending", 3, "creating");
+    SeedDatabaseCharacter("Pending", 800, 3);
+    SeedRow("Failed", 3, "failed");
+    CHECK(pool::Enabled());
+    fakePoolEvents.clear();
+
+    pool::PruneReport const preview = pool::Prune(false);
+    CHECK(preview.enabled && !preview.applied && preview.rows == 1);
+    CHECK(fakePoolEvents.empty());
+    CHECK(CharacterDatabase.characters.size() == 2);
+    CHECK(At(CharacterDatabase.characters, 0).state == "creating");
+    CHECK(At(CharacterDatabase.characters, 1).state == "failed");
+
+    pool::PruneReport const confirmed = pool::Prune(true);
+    CHECK(confirmed.applied && confirmed.rows == 1);
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(At(CharacterDatabase.characters, 0).state == "ready");
+}
+
+void TestFirstPrunePreviewDoesNotChangeSchema()
+{
+    Reset();
+    CharacterDatabase.haveAccountTable = false;
+    CharacterDatabase.haveCharacterTable = false;
+    pool::Prune(false);
+    CHECK(CharacterDatabase.creates == 0);
+
+    Reset();
+    CharacterDatabase.characterColumns.erase("lineage_parent");
+    CharacterDatabase.characterColumns.erase("lineage_founder");
+    pool::Prune(false);
+    CHECK(CharacterDatabase.characterColumns.count("lineage_parent") == 0);
+    CHECK(CharacterDatabase.characterColumns.count("lineage_founder") == 0);
+    CHECK(pool::Enabled());
+    CHECK(CharacterDatabase.characterColumns.count("lineage_founder") == 1);
+}
+
+// Prune confirms pending creations first and keeps an account that still has a `creating` claim.
 void TestPruneReconcilesFirstAndKeepsAnAccountWithAClaim()
 {
     // (a) the claim's character has landed: Reconcile makes it a ready row before prune looks, so the account stays.
@@ -2178,6 +2219,8 @@ int main()
     TestSqlTextIsEscaped();
     TestAnExistingCharacterIsNeverAdoptedWithoutItsOwnClaim();
     TestPruneReconcilesFirstAndKeepsAnAccountWithAClaim();
+    TestPrunePreviewLeavesPendingRowsAlone();
+    TestFirstPrunePreviewDoesNotChangeSchema();
     TestStaleAccountRowsDoNotBlockANewAccountAndAFailedReadIsUnknown();
     TestAHalfFailedAccountLookupIsNeverAStaleMark();
     TestARowIsNotReadyUntilTheLoginCommitRan();

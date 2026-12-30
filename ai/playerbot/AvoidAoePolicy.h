@@ -58,6 +58,14 @@ namespace ai
         return spellRadiusYd > 0.0f ? spellRadiusYd + kTrapHazardMarginYd : trapRadius;
     }
 
+    // A trap object that casts without a break and hurts nobody: 176211 Cannonball (spell 17278 Cannon Fire) among Cannon Master
+    // Willey's riflemen in Stratholme, 1580 casts without a hit (30 December 2026). Tank and melee fight the riflemen there, so they
+    // do not step out of its circle: with the stepping the riflemen lived for minutes and the healer ran dry. For healers and casters
+    // it stays a no-go zone, because it lies in the riflemen's crossfire.
+    inline bool HarmlessTrapForMelee(std::uint32_t entry, bool melee) { return melee && entry == 176211; }
+
+    constexpr float kAoeFlatDzYd = 5.0f; // a flat circle more than this above or below is another floor's
+
     // A damaging ground effect as plain numbers (a trap GO's spell circle, a
     // damaging dynamic object). Centre to centre in 3D; `flat`: on the floor, the core's measure for a ground cloud.
     struct AoeHazardCircle
@@ -66,8 +74,7 @@ namespace ai
         float y = 0.0f;
         float z = 0.0f;
         float radius = 0.0f;
-        // The spell that lays it (a dynamic object's or ring's own spell id), 0 when the reader does not know it.
-        // Only the run's hazard rest names it in its event; no circle test reads it.
+        // The spell that lays the hazard, or 0 when unknown.
         unsigned spellId = 0;
         // Its caster is a friend of the reader (a dynamic object or ring a friendly creature or player laid). Only the run's hazard rest
         // reads it (an own side's effect never holds a rest); no circle test does.
@@ -79,15 +86,17 @@ namespace ai
         bool flat = false;
         float landOutYd = 0.0f;
         float contactRadius = 0.0f; // The landing margin can expand radius while the aura lingers.
+        bool corpseCloud = false;
+        bool affectsBot = false;
+        float flatDzYd = kAoeFlatDzYd;
     };
 
-    constexpr float kAoeFlatDzYd = 5.0f; // a flat circle more than this above or below is another floor's
     inline float AoeHazardDistance(const AoeHazardCircle& hazard, float x, float y, float z)
     {
         float const dx = hazard.x - x, dy = hazard.y - y, dz = hazard.z - z;
         if (!hazard.flat)
             return std::sqrt(dx * dx + dy * dy + dz * dz);
-        return std::fabs(dz) > kAoeFlatDzYd ? 1000.0f : std::sqrt(dx * dx + dy * dy);
+        return std::fabs(dz) > hazard.flatDzYd ? 1000.0f : std::sqrt(dx * dx + dy * dy);
     }
 
     // #1265 the aura is the truth (Scholomance 2026-12-24: two stood poisoned 20 s at a spot the circle called clear). While the bot
@@ -132,12 +141,10 @@ namespace ai
     constexpr int kAoeAtSourceTargetA = 22;
     constexpr int kAoeAtSourceTargetB = 15;
 
-    // AiPlayerbot.AvoidAoeKeepLanding as it applies to one bot. A config line (`lineSet`) rules everywhere; without one it is on
-    // in a five-man dungeon run (`run`: not ended, paused included; and no `raid`) and off everywhere else: raids, and a party
-    // outside a run.
-    inline bool AoeKeepLandingOn(bool value, bool lineSet, bool run, bool raid)
+    // The escape hold also applies in a player-led dungeon. A config line overrides the default everywhere.
+    inline bool AoeKeepLandingOn(bool value, bool lineSet, bool run, bool raid, bool playerLedDungeon = false)
     {
-        return lineSet ? value : run && !raid;
+        return lineSet ? value : (run || playerLedDungeon) && !raid;
     }
 
     // The core's area test (WorldObjectSpellAreaTargetCheck -> IsInRange2d) reaches a unit whose centre is within the effect's
@@ -145,6 +152,14 @@ namespace ai
     inline float AoeCircleRadius(float effectRadiusYd, float combatReachYd, bool bodyReach)
     {
         return bodyReach ? effectRadiusYd + combatReachYd : effectRadiusYd;
+    }
+
+    inline AoeHazardCircle CreaturePulseCircle(float x, float y, float z, float radius, float combatReach)
+    {
+        AoeHazardCircle circle{x, y, z, AoeCircleRadius(radius, combatReach, true)};
+        circle.flat = true;
+        circle.flatDzYd = radius;
+        return circle;
     }
 
     inline bool InsideAoeHazard(const AoeHazardCircle& hazard, float x, float y, float z)
@@ -344,6 +359,7 @@ namespace ai
         std::size_t route = 0;      // the caller's index of the route scored for it (a mine's)
         float exitYd = 0.0f;        // the walk to leave the effect (AvoidAoePackGuard); 0 for every landing without it
         bool nearIdle = false;      // within aggro range of an enemy nobody has pulled (read without AvoidAoePackGuard)
+        bool skipCreatureGuard = false;
     };
 
     // A step-out's landing must clear every damaging circle, not only the one it
@@ -379,6 +395,18 @@ namespace ai
                 return !cloud.friendlyCaster &&
                     AoeHazardDistance(cloud, from.x, from.y, from.z) < CloudContactRadius(cloud);
             });
+    }
+
+    inline bool CorpseCloudWalkEnters(std::vector<AoeHazardCircle> const& clouds, AoePoint from, AoePoint to)
+    {
+        return std::any_of(clouds.begin(), clouds.end(), [&](AoeHazardCircle cloud)
+        {
+            if (!cloud.corpseCloud || cloud.friendlyCaster ||
+                AoeHazardDistance(cloud, from.x, from.y, from.z) < CloudContactRadius(cloud))
+                return false;
+            cloud.radius += cloud.landOutYd;
+            return InsideAoeHazard(cloud, to.x, to.y, to.z);
+        });
     }
 
     inline CloudWalk CloudWalkFor(bool enters, bool tankFighting,
@@ -491,7 +519,7 @@ namespace ai
 
     // How a picked landing's dispatch ended: OverLine = refused by a ledge line (the path the launch got was rewritten across it);
     // NotLaunched = the core dropped the walk (Launch() returned 0) where only a launched step counts.
-    enum class AoeDispatch { Moved, Refused, OverLine, NotLaunched };
+    enum class AoeDispatch { Moved, Refused, OverLine, NotLaunched, Postponed };
     constexpr float kAoeLineShortStepsYd[2] = { 3.0f, 6.0f };
     constexpr int kAoeLineDispatchTries = 3;            // picks of one ring refused over the line before it is given up
     constexpr int kAoeLineRefusedTries = 5;             // with a line: picks the move refused outright before the search gives up
@@ -509,6 +537,7 @@ namespace ai
         bool& lineLeftOut, Collect collect, Dispatch dispatch)
     {
         std::vector<AoeLanding> landings;
+        std::optional<AoeLanding> postponed;
         int refused = 0;
         for (int ring = 0; ring < 2; ++ring)
         {
@@ -544,11 +573,16 @@ namespace ai
                 }
                 if (result == AoeDispatch::OverLine)
                     lineLeftOut = true;
+                if (result == AoeDispatch::Postponed && !postponed)
+                    postponed = landings[pick];
                 landings.erase(landings.begin() + pick);
-                ++tries;
+                tries += result != AoeDispatch::Postponed;
             }
         }
-        return false;
+        if (!postponed)
+            return false;
+        postponed->skipCreatureGuard = true;
+        return dispatch(*postponed) == AoeDispatch::Moved;
     }
 
     // The trap hold (the avoid_cast CastHoldsMove shape): a move whose destination
@@ -860,6 +894,7 @@ namespace ai
         std::uint32_t movedMs = 0;
         std::vector<AoePoint> way; // as launched and judged by the pack guard; empty without it
         float marginYd = kAoePackMarginYd; // ... and the margin it was judged with
+        bool keepout = false;
     };
 
     // The part of a walk still ahead: from the bot on, past the corners behind the segment he is nearest to.
@@ -896,7 +931,8 @@ namespace ai
     // waiting for the engine (`commandWaits`) ends the hold only after an unsafe walk is stopped.
     template <class Wakes>
     inline AoeKeptVerdict AoeKeptJudge(AoeKeptStep& step, bool walking, AoePoint const& bot, std::uint32_t nowMs,
-        std::vector<AoeHazardCircle> const& hazards, Wakes wakes, bool commandWaits = false)
+        std::vector<AoeHazardCircle> const& hazards, Wakes wakes, bool commandWaits = false,
+        std::vector<AoeHazardCircle> const& creaturePulses = {})
     {
         if (!walking)
             return AoeKeptVerdict::Over;
@@ -908,14 +944,17 @@ namespace ai
             step.movedMs = nowMs;
         }
         if (LandingInsideHazard(hazards, step.landing.x, step.landing.y, step.landing.z) ||
+            LandingInsideHazard(creaturePulses, step.landing.x, step.landing.y, step.landing.z) ||
             std::uint32_t(nowMs - step.movedMs) >= kAoeKeepStallMs || wakes(AoeRemainingWay(step.way, bot), step.marginYd))
             return AoeKeptVerdict::Stop;
         if (commandWaits)
             return AoeKeptVerdict::Release;
+        if (step.keepout)
+            return AoeKeptVerdict::Keep;
         for (AoeHazardCircle circle : hazards)
         {
             circle.radius += kTrapHazardMarginYd; // the usual margin
-            if (InsideAoeHazard(circle, bot.x, bot.y, bot.z))
+            if (circle.affectsBot || InsideAoeHazard(circle, bot.x, bot.y, bot.z))
                 return AoeKeptVerdict::Keep;
         }
         return AoeKeptVerdict::Release;
@@ -1228,10 +1267,8 @@ namespace ai
         return ProximityMineRingYd(mine, mineReach, botReach) + kProximityMineHazardMarginYd;
     }
 
-    // Whether a straight walk from A to B goes into the hazard's ring: it ends inside it, or it starts outside and passes
-    // within the radius on the way (the closest point of the segment, centre to centre in 3D). A walk that starts inside
-    // and ends outside is a way out and is not refused. A mine armed on the route blows on the first player in range, so
-    // an endpoint check alone (Codex review of #1083) would let a leash walk cross it.
+    // A walk enters the hazard if it ends inside or crosses the ring from outside. An exit from inside is allowed.
+    // A mine armed on the route can blow even when both endpoints are clear.
     inline bool WalkEntersAoeHazard(const AoeHazardCircle& hazard, float ax, float ay, float az, float bx, float by, float bz)
     {
         if (hazard.radius <= 0.0f)
@@ -1241,6 +1278,23 @@ namespace ai
         if (InsideAoeHazard(hazard, ax, ay, az))
             return false;
         float const dx = bx - ax, dy = by - ay, dz = bz - az;
+        if (hazard.flat)
+        {
+            float const zLow = hazard.z - hazard.flatDzYd, zHigh = hazard.z + hazard.flatDzYd;
+            if (std::max(az, bz) < zLow || std::min(az, bz) > zHigh)
+                return false;
+            float first = 0.0f, last = 1.0f;
+            if (dz != 0.0f)
+            {
+                float const atLow = (zLow - az) / dz, atHigh = (zHigh - az) / dz;
+                first = std::max(first, std::min(atLow, atHigh));
+                last = std::min(last, std::max(atLow, atHigh));
+            }
+            float const horizontalSq = dx * dx + dy * dy;
+            float const closest = horizontalSq > 0.0f ? ((hazard.x - ax) * dx + (hazard.y - ay) * dy) / horizontalSq : 0.0f;
+            float const t = std::clamp(closest, first, last);
+            return std::hypot(ax + dx * t - hazard.x, ay + dy * t - hazard.y) < hazard.radius;
+        }
         float const len2 = dx * dx + dy * dy + dz * dz;
         float t = 0.0f;
         if (len2 > 0.0f)

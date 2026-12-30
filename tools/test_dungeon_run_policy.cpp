@@ -7689,8 +7689,8 @@ static void TestHurtLogIsKeyedOnTheInstanceAndNeedsAWatch()
     CHECK(full.Note(7, 50, 100700) && full.Size() == fx::kHurtLogKeep);
     CHECK(full.Note(7, 99999, 100701) && full.Within(7, 50, 100702) && !full.Within(7, 51, 100702));
     // The window passed: the timer prune drops the old hits from the old end.
-    full.Watch(7, 107000);
-    CHECK(full.Note(7, 9999, 107000 + fx::kHurtPartyWindowMs + 100) && full.Size() == 1);
+    full.Watch(7, 101000 + fx::kSeriousHarmWindowMs);
+    CHECK(full.Note(7, 9999, 101001 + fx::kSeriousHarmWindowMs) && full.Size() == 1);
 }
 
 // r17: with no dungeon run armed the damage hook does nothing, so it takes no lock and touches no map (a hit costs one atomic load);
@@ -32837,7 +32837,7 @@ static MemberFact CcMem(const std::string& name, CcFamily family, bool inCombat 
         m.polymorph = true;
     else
         m.cc = CcBit(family);
-    m.canSap = family == CcFamily::Sap; // a live client master (HasRealPlayerMaster)
+    m.canSap = family == CcFamily::Sap;
     m.inCombat = inCombat;
     return m;
 }
@@ -33019,6 +33019,49 @@ static void TestRogueSapsBeforeThePull()
     CHECK(PickCc(c, g, 0) == nullptr);
     g.members[0].inCombat = false;
     CHECK(PickCc(c, g, 0) != nullptr);
+}
+
+static void TestPlannedFightBackCcWithAutoCcOff()
+{
+    DungeonPlan plan = CcPlan({11450, 11448});
+    plan.ccAlways = {11450};
+    plan.steps[0].flags = ai::kPlanFlagStandPull | ai::kPlanFlagStandPullFightBack;
+    plan.steps[0].entries = {11450, 11448};
+    plan.steps.insert(plan.steps.begin(), {Step(PlanStepKind::Rest, 1.0f, 0.0f, 0.0f),
+        Step(PlanStepKind::Move, 37.7f, 0.0f, 0.0f)});
+    Run r = Start(&plan, 2);
+    Facts f = Party(0);
+    f.total = 5;
+    f.autoCc = false;
+    f.members = {CcMem("mage", CcFamily::Polymorph), CcMem("rogue", CcFamily::Sap)};
+    f.units = {Typed(1, 11450, 23, kCreatureHumanoid), Typed(2, 11450, 25, kCreatureHumanoid),
+        Typed(3, 11450, 26, kCreatureHumanoid), Typed(4, 11448, 31, kCreatureHumanoid)};
+    CHECK(!PlanFightBackCc(r, f.total, false));
+    plan.steps[2].flags |= ai::kPlanFlagKillOrder;
+    CHECK(PlanFightBackCc(r, f.total, false));
+    CHECK(!PlanFightBackCc(r, 40, true));
+    r.playerLed = true;
+    CHECK(!PlanFightBackCc(r, f.total, false));
+    r.playerLed = false;
+
+    CcPick const sheep = PickCcOrder(r, f, 1);
+    CHECK(sheep.unit && sheep.unit->guid == 2 && sheep.family == CcFamily::Polymorph);
+    RegisterCcOrder(r, sheep, 2);
+    CcPick const sap = PickCcOrder(r, f, 1);
+    CHECK(sap.unit && sap.unit->guid == 3 && sap.family == CcFamily::Sap);
+    RegisterCcOrder(r, sap, 3);
+    CHECK(!PickCcOrder(r, f, 1).unit);
+    f.units[2].polymorphed = true;
+    f.anyInCombat = true;
+    f.raidIconsRead = true;
+    f.raidIcons[CcMarkIcon(sheep.mark)] = 2;
+    f.raidIcons[CcMarkIcon(sap.mark)] = 3;
+    r.ccOpenDue = true;
+    r.ccOpenPrepull = {2, 3};
+    std::string order;
+    CHECK(RunAutoCcPrePullOpenTick(r, f, kTickMs, order));
+    CHECK(order == "cc moon 2 mage polymorph" && r.ccAutoPending.order.empty());
+    CHECK(!RunAutoCcPrePullOpenTick(r, f, kTickMs, order));
 }
 
 static void TestSapThatNeverLandsLetsThePullGo()
@@ -33269,8 +33312,7 @@ static void TestRefusedCcClearKeepsTheIconForTheRunsEnd()
     CHECK(k.ccIcons.count(4));
 }
 
-// The rogue's pre-pull Sap trigger runs only for a bot with a live client
-// master (HasRealPlayerMaster): without one no Sap is ordered (no 15 s lost).
+// Without a ready rogue no Sap is ordered.
 static void TestNoSapWithoutALiveMaster()
 {
     DungeonPlan plan = CcPlan({100});
@@ -45478,6 +45520,58 @@ static void TestHopLeadAcrossFightBeforeTheRecordNeverGoesBack()
     }
 }
 
+static void TestHopChainHoldsFollow()
+{
+    DungeonPlan plan;
+    plan.steps.resize(9);
+    for (std::size_t i = 0; i < plan.steps.size(); ++i)
+    {
+        float const x = static_cast<float>((i + 1) / 2) * 4.0f;
+        plan.steps[i] = i % 2 ? DirectExact(x, 1, 5) : ExactStep(x, 1, 5);
+    }
+    Run r;
+    r.plan = &plan;
+    r.state = State::Running;
+    CHECK(!HopChainHoldsFollow(r)); // the initial gather can use follow
+    r.step = 1;
+    CHECK(HopChainHoldsFollow(r)); // waiting on the launch
+    r.hopOrderedRow = 1;
+    r.hopCrossed.insert("Follower");
+    CHECK(HopChainHoldsFollow(r)); // landed, with other members still crossing
+    NoteCheckpoint(r, 1);
+    NextStep(r, "arrived");
+    CHECK(r.step == 2 && HopChainHoldsFollow(r)); // proving the next gathering point
+    r.fighting = true;
+    CHECK(!HopChainHoldsFollow(r));
+    r.fighting = false;
+    r.playerLed = true;
+    CHECK(!HopChainHoldsFollow(r));
+    r.playerLed = false;
+    r.step = 7;
+    CHECK(HopChainHoldsFollow(r)); // the last hop needs no later hop
+    r.state = State::Paused;
+    CHECK(!HopChainHoldsFollow(r));
+    CHECK(Skip(r) && r.step == 8 && !HopChainHoldsFollow(r));
+    NoteCheckpoint(r, 7);
+    CHECK(HopChainHoldsFollow(r)); // the final gather after a completed hop
+    plan.steps[8].flags = 0;
+    CHECK(!HopChainHoldsFollow(r)); // an ordinary move can use follow
+    plan.steps[8].flags = ai::kPlanFlagExact;
+    NextStep(r, "gathered");
+    CHECK(!HopChainHoldsFollow(r));
+
+    r.state = State::Running;
+    r.step = 1;
+    plan.steps[4].flags = 0;
+    CHECK(!HopChainHoldsFollow(r)); // an ordinary move limits this group to two hops
+    plan.steps[4].flags = ai::kPlanFlagExact;
+    for (std::size_t i = 4; i < plan.steps.size(); ++i)
+        plan.steps[i].leg = 1;
+    CHECK(!HopChainHoldsFollow(r)); // a different leg cannot supply the third hop
+    plan.steps[2].flags = 0;
+    CHECK(!HopChainHoldsFollow(r)); // a single hop
+}
+
 // A straggler walked back to the launch holds a stay. Its entry is kept when the crossing order goes out (the host may still refuse
 // it); every end of the row hands the stay to the host to lift: done, a wipe; a pause keeps it for the host's release.
 static void TestHopStaysEndWithTheRowNotWithAnOrderSent()
@@ -51959,7 +52053,7 @@ static void TestPlayerHoldPauseResumesByItself()
         CHECK(!PlayerHoldBackWhilePaused(r, fight, 10000) && r.state == State::Paused);
         CHECK(!PlayerHoldBackWhilePaused(r, back, 5000) && PlayerHoldBackWhilePaused(r, back, 1));
     }
-    // Near but a floor below, offline, not up, a member slot unread, or nobody to read: not back.
+    // Near but a floor below, offline, not up, or a member slot unread: not back.
     {
         Run r = held(away);
         Facts below = back;
@@ -51970,7 +52064,7 @@ static void TestPlayerHoldPauseResumesByItself()
         dead.players.front().alive = false;
         Facts unread = back;
         unread.unreadMemberSlots = 1;
-        for (const Facts& f : {below, offline, dead, unread, Facts()})
+        for (const Facts& f : {below, offline, dead, unread})
             CHECK(!PlayerHoldBackWhilePaused(r, f, 60000) && r.state == State::Paused);
     }
     // Two players, one still away.
@@ -51981,6 +52075,16 @@ static void TestPlayerHoldPauseResumesByItself()
         CHECK(!PlayerHoldBackWhilePaused(r, two, 60000) && r.state == State::Paused);
         two.players.front().yd = 6.0f;
         CHECK(!PlayerHoldBackWhilePaused(r, two, 5000) && PlayerHoldBackWhilePaused(r, two, 1));
+    }
+    // The player left the party while the run was paused.
+    {
+        Run r = held(away);
+        Facts remaining;
+        remaining.unreadMemberSlots = 1;
+        CHECK(!PlayerHoldBackWhilePaused(r, remaining, 6000) && r.state == State::Paused);
+        remaining.unreadMemberSlots = 0;
+        CHECK(!PlayerHoldBackWhilePaused(r, remaining, 5000) && PlayerHoldBackWhilePaused(r, remaining, 1));
+        CHECK(r.state == State::Running && r.regroup);
     }
     // A pause for another reason at the same time: a dead or ghost player in the same hold, or any other pause after it.
     {
@@ -52887,7 +52991,7 @@ static void TestResidueOutOfReachUnitNeverHolds()
     Tick(r, f);
     CHECK(r.step == 1 && r.state == State::Running);
     CHECK(Has(r.note, "pack cleared") && Has(r.note, "out of the party's reach (6212 0x0000000000000103"));
-    CHECK(Has(r.note, "flying, 3 re-pulls did not bring it down"));
+    CHECK(Has(r.note, "flying, 3 re-pulls without a kill"));
 }
 
 // The hold's own pull refused unreachable (PullbackRefusedUnreachable): the survivor is marked for the step and the row
@@ -58646,8 +58750,92 @@ static void TestPackResidueCapPauses()
     CHECK(Tick(r, f).empty());
     CHECK(r.state == State::Paused);
     CHECK(r.note == "pack left alive: 11368 hp not read 0x000000000000c001 23.2 yd, 11368 hp not read "
-        "0x000000000000bfff 24.0 yd (2 left within 40.0 yd of the pull centre; 3 re-pulls did not clear it): "
+        "0x000000000000bfff 24.0 yd (2 left within 40.0 yd of the pull centre; 3 re-pulls without a kill): "
         "clear it, then .bot run resume, or .bot run skip");
+}
+
+static void TestPackRepullProgressAndHardLimit()
+{
+    DungeonPlan plan;
+    PlanStep pull = PullStep(100.0f, {246600, 246664, 246890, 247003});
+    pull.radius = 18.2f;
+    plan.steps = {pull, Step(PlanStepKind::Move, 110.0f)};
+    Facts f = Party(100.0f);
+    f.packClearRepulls = 3;
+    f.packClearMarginYd = 10.0f;
+    f.minHealthPct = 96;
+    f.packResidue = {Residue(1000, 246890, 21.5f, 21.5f, 121.5f, 0.0f, 0.0f),
+                     Residue(1001, 246890, 25.4f, 25.4f, 125.4f, 0.0f, 0.0f)};
+
+    auto fight = [&](Run& r, const std::vector<UnitFact>& killed)
+    {
+        Facts in = f;
+        in.packResidue.clear();
+        in.anyInCombat = in.engagedRead = true;
+        in.engagedUnits = killed;
+        Tick(r, in);
+        CHECK(r.fighting);
+        Facts after = f;
+        for (UnitFact& u : after.packResidue)
+            u.stealthed = true; // Leave the next dispatch to the test's explicit re-pull tick.
+        after.ownFightRead = after.stepFightRead = true;
+        for (const UnitFact& u : killed)
+        {
+            OwnUnitFact dead = Held(u.guid, u.entry, 0, OwnUnitState::Dead);
+            dead.x = u.x;
+            dead.y = u.y;
+            dead.z = u.z;
+            after.ownFightUnits.push_back(dead);
+            after.stepFightUnits.push_back(dead);
+        }
+        Tick(r, after);
+        CHECK(!r.fighting && r.fightShape.kills == killed.size());
+        r.restDue = false;
+        r.phase = Phase::Begin;
+    };
+
+    auto repull = [&](Run& r, const std::vector<UnitFact>& killed)
+    {
+        Facts read = f;
+        read.packResidue = killed;
+        std::string order;
+        CHECK(PackResidueTick(r, read, pull, kTickMs, order));
+        CHECK(r.state == State::Running && Has(order, "pullback "));
+        CHECK(r.packRepulls == 1);
+        fight(r, killed);
+        CHECK(r.packRepulls == 0);
+    };
+
+    {
+        Run r = Start(&plan);
+        fight(r, {Residue(1002, 246664, 12.0f, 12.0f, 112.0f, 0.0f, 0.0f)});
+        std::uint64_t guid = 1003;
+        for (int kills : {1, 2, 1, 3})
+        {
+            std::vector<UnitFact> group;
+            for (int i = 0; i < kills; ++i)
+                group.push_back(Residue(guid++, 246890, 20.0f + i, 20.0f + i, 120.0f + i, 0.0f, 0.0f));
+            repull(r, group);
+        }
+        repull(r, f.packResidue);
+        Facts cleared = f;
+        cleared.packResidue.clear();
+        Tick(r, cleared);
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.packRepullsTotal == 0);
+    }
+    {
+        Run r = Start(&plan);
+        for (std::uint64_t guid = 1100; guid < 1112; ++guid)
+            repull(r, {Residue(guid, 246890, 21.5f, 21.5f, 121.5f, 0.0f, 0.0f)});
+        f.packResidue = {Residue(1112, 246890, 25.4f, 25.4f, 125.4f, 0.0f, 0.0f)};
+        std::string order;
+        CHECK(PackResidueTick(r, f, pull, kTickMs, order));
+        CHECK(order.empty() && r.state == State::Paused && Has(r.note, "12 re-pulls in this step"));
+        CHECK(Resume(r));
+        CHECK(PackResidueTick(r, f, pull, kTickMs, order));
+        CHECK(order.empty() && r.state == State::Paused && Has(r.note, "12 re-pulls in this step"));
+    }
 }
 
 // --- Zul'Gurub walk 5 (2026-10-30, run.log 352-367 and 592-614): Bloodseeker Bats (11368) hovering over the centre's
@@ -58749,7 +58937,7 @@ static void TestAloftResidueAtTheCapIsLeftNotPaused()
     CHECK(Tick(r, f).empty());
     CHECK(r.state == State::Running && r.step == 1);
     CHECK(r.note == "pack cleared; 1 left within 30.5 yd out of the party's reach (11368 0x000000000000c001: "
-                    "flying, 3 re-pulls did not bring it down)");
+                    "flying, 3 re-pulls without a kill)");
     // With a ground unit left too, the cap pauses for the ground unit only.
     {
         Run m = Start(&plan);
@@ -58764,7 +58952,7 @@ static void TestAloftResidueAtTheCapIsLeftNotPaused()
         CHECK(Tick(m, mf).empty());
         CHECK(m.state == State::Paused);
         CHECK(m.note == "pack left alive: 11368 hp not read 0x000000000000bfff 24.0 yd (1 left within 40.0 yd of the "
-            "pull centre; 3 re-pulls did not clear it): clear it, then .bot run resume, or .bot run skip");
+            "pull centre; 3 re-pulls without a kill): clear it, then .bot run resume, or .bot run skip");
     }
     // Two fliers: the nearest takes all three re-pulls; the other, never pulled, is not waived: the cap pauses for
     // it (Codex review of the walk 5 fix).
@@ -58780,7 +58968,7 @@ static void TestAloftResidueAtTheCapIsLeftNotPaused()
         CHECK(Tick(m, mf).empty());
         CHECK(m.state == State::Paused);
         CHECK(m.note == "pack left alive: 11368 hp not read 0x000000000000c004 22.0 yd (1 left within 40.0 yd of the "
-            "pull centre; 3 re-pulls did not clear it): clear it, then .bot run resume, or .bot run skip");
+            "pull centre; 3 re-pulls without a kill): clear it, then .bot run resume, or .bot run skip");
         CHECK(m.residueOutOfReach.count(0xc001) && !m.residueOutOfReach.count(0xc004));
     }
 }
@@ -59335,7 +59523,7 @@ static void TestPullRowLeftAliveBlocksTheStep()
     CHECK(Tick(r, f).empty());
     CHECK(r.state == State::Paused);
     CHECK(r.note == "pack left alive: 11368 13% 0x000000000000abc1 35.0 yd (1 left within 40.0 yd of the pull centre; "
-        "3 re-pulls did not clear it): clear it, then .bot run resume, or .bot run skip");
+        "3 re-pulls without a kill): clear it, then .bot run resume, or .bot run skip");
 }
 
 // An earlier row's survivor, damaged and dragged out of its own row's radius: the plan's ownership is its spawn's,
@@ -62527,6 +62715,114 @@ static void TestUnengagedFightDropsTheBotsCombat()
     q.fightMs = kPullNoFightMs + 5 * kTickMs;
     Tick(q, withPlayer);
     CHECK(q.fighting && !q.unengagedFight && q.combatDrops.empty());
+}
+
+static void TestReturningSpectreCombatDrop()
+{
+    DungeonPlan plan;
+    PlanStep pull = PullStep(-86.787f, {11483});
+    pull.y = 430.229f;
+    pull.z = 28.686f;
+    pull.radius = 5.0f;
+    plan.steps = {pull, Step(PlanStepKind::Rest, -104.5f, 446.5f, 28.6f)};
+    plan.steps.back().flags = ai::kPlanFlagRestFull;
+    Facts f = Party(-96.72f);
+    f.leadY = 437.42f;
+    f.leadZ = 29.48f;
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.minHealthPct = 90;
+    f.minHealerManaPct = 80;
+    f.minManaPct = 67;
+    f.members = {
+        MemberAt("Tank", -96.72f, 437.42f, 29.48f, 0.0f),
+        MemberAt("Healer", -106.88f, 439.74f, 28.60f, 7.46f),
+        MemberAt("Melee", -98.84f, 442.36f, 29.48f, 2.37f),
+        MemberAt("Ranged", -100.13f, 445.04f, 29.48f, 5.35f),
+        MemberAt("Hunter", -99.82f, 443.39f, 29.48f, 3.73f),
+    };
+    f.carrier = f.members.front().name;
+    f.maxMemberYd = 7.46f;
+    f.members[0].tank = true;
+    f.members[1].healer = true;
+    f.members.back().inCombat = true;
+    f.members.back().engagedRead = true;
+    UnitFact spectre = Engaged(Unit(180, 11473, 35.81f));
+    spectre.spawnId = 20084320;
+    spectre.attackable = false;
+    spectre.health = spectre.maxHealth = 11265;
+    f.engagedUnits = {spectre};
+    struct Sample
+    {
+        float x, y, z, distance, home;
+        std::uint32_t dt;
+    };
+    Sample const samples[] = {
+        {-90.48f, 398.73f, 29.56f, 35.81f, 20.60f, 1001},
+        {-90.25f, 395.95f, 29.59f, 38.60f, 19.21f, 1000},
+        {-88.66f, 394.16f, 29.58f, 40.63f, 17.11f, 1000},
+        {-86.11f, 393.02f, 29.55f, 42.27f, 14.34f, 1001},
+        {-83.57f, 391.90f, 29.58f, 44.01f, 11.59f, 1000},
+        {-80.87f, 391.31f, 29.60f, 45.38f, 8.83f, 1000},
+    };
+    Run r = Start(&plan);
+    r.phase = Phase::AwaitPull;
+    r.fighting = true;
+    r.fightMs = 20007;
+    for (Sample const& s : samples)
+    {
+        UnitFact& u = f.engagedUnits.front();
+        u.x = s.x;
+        u.y = s.y;
+        u.z = s.z;
+        u.distLead = s.distance;
+        u.homeYd = s.home;
+        Tick(r, f, s.dt);
+        CHECK(r.state == State::Running && r.combatDrops.empty() && !r.heldCombatDue);
+    }
+    CHECK(r.unengagedFight && r.unattackableMs == 6002);
+
+    Run resolved = r;
+    Facts clear = f;
+    clear.anyInCombat = false;
+    clear.engagedUnits.clear();
+    clear.members.back().inCombat = false;
+    Tick(resolved, f, 3000);
+    CHECK(resolved.state == State::Running && resolved.combatDrops.empty());
+    Tick(resolved, clear);
+    CHECK(resolved.state == State::Running && resolved.combatDrops.empty() && !resolved.fighting);
+
+    Tick(r, f, 3997);
+    CHECK(r.state == State::Running && r.combatDrops.empty());
+    Tick(r, f, 1);
+    CHECK(r.state == State::Running && DropCombatNames(r, f) == std::vector<std::string>{"Hunter"});
+    CHECK(DropKindOf(r, "Hunter") == Run::CombatDropKind::Unengaged);
+
+    Facts raid = f;
+    raid.total = raid.alive = 40;
+    raid.raid.on = true;
+    for (std::size_t i = raid.members.size(); i < raid.total; ++i)
+    {
+        MemberFact m = Mem("Bot" + std::to_string(i), 5);
+        m.tank = i < 8;
+        m.healer = i >= 8 && i < 17;
+        raid.members.push_back(m);
+    }
+    raid.engagedUnits.front().evading = true;
+    Run raidRun = Start(&plan);
+    raidRun.unattackableMs = 6002;
+    CHECK(!ReturningCombatTick(raidRun, raid));
+
+    UnitFact& scene = f.engagedUnits.front();
+    scene.entry = 10000;
+    scene.guid = 181;
+    scene.spawnId = 1;
+    scene.homeYd = 0.0f;
+    Run stationary = Start(&plan);
+    stationary.fighting = true;
+    stationary.fightMs = kPullNoFightMs;
+    Tick(stationary, f);
+    CHECK(stationary.state == State::Running && DropCombatNames(stationary, f) == std::vector<std::string>{"Hunter"});
 }
 
 // The guard of CombatDropTick: a bot held only by units the group cannot attack keeps its combat while one of
@@ -75522,6 +75818,121 @@ static void AwaitPullFor(Run& r, Facts const& f, std::uint32_t ms)
     }
 }
 
+static void TestBlackfathom57ClosePullRetriesBeforeItCanSkip()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].flags = 0;
+    plan.steps[1].entry = 4822;
+    plan.steps[1].entries = {4822};
+    Facts f = Party(0);
+    f.leadX = -570.8f;
+    f.leadY = 234.6f;
+    f.leadZ = -55.8f;
+    UnitFact crab = Unit(9, 4822, 4.2f);
+    crab.hostile = crab.attackable = true;
+    crab.spawnId = 20026132;
+    crab.x = -569.8f;
+    crab.y = 238.65f;
+    crab.z = -55.6f;
+    f.units = {crab};
+
+    for (bool swung : {false, true})
+    {
+        Run r = UnansweredPull(plan);
+        std::string order;
+        r.phaseMs = 9000;
+        r.pullSwung = swung;
+        r.pullSwungMs = swung ? 4000 : 0;
+        CHECK(PullNoAnswerTick(r, f, &order) == swung);
+        CHECK(r.step == 1 && r.notCleared.empty() && r.runEvents.empty());
+        if (!swung)
+        {
+            r.phaseMs = kPullNoFightMs;
+            CHECK(PullNoAnswerTick(r, f, &order));
+        }
+        CHECK(order == "pull 9 body" && r.closePullRetry && r.pullGuid == 9 && r.pullTries[9] == 2);
+        CHECK(r.phaseMs == 0 && !r.pullSwung && !r.passed.count(9));
+        for (char const* answer : {"invalid-target", "unreachable"})
+        {
+            Run refused = r;
+            OrderRefused(refused, order, answer);
+            CHECK(refused.state == State::Running);
+        }
+
+        order.clear();
+        r.phaseMs = kPullNoFightMs;
+        CHECK(!PullNoAnswerTick(r, f, &order) && order.empty());
+        AwaitPull(r, f);
+        CHECK(r.passed.count(9) && r.phase == Phase::Begin);
+        CHECK(r.runEvents.size() == 1 && r.runEvents.front().name == "pull-no-answer");
+        std::string const& why = r.runEvents.front().why;
+        CHECK(Has(why, "spawn 20026132") && Has(why, "no swing or shot was recorded"));
+        CHECK(!Has(why, "cannot be hit"));
+    }
+}
+
+static void TestBlackfathom56BodyRetryRequiresAClearWay()
+{
+    Facts f = Party(-555.3f);
+    f.leadY = 224.4f;
+    f.leadZ = -55.0f;
+    UnitFact crab = Unit(9, 4822, 14.3f);
+    crab.hostile = crab.attackable = crab.losLead = true;
+    crab.x = -571.8f;
+    crab.y = 219.9f;
+    crab.z = -52.9f;
+    f.units = {crab};
+    DungeonPlan plan = PatrolPullPlan();
+    PlanStep& step = plan.steps[1];
+    step = PullStep(crab.x, {4822}, ai::kPlanFlagSwimOk);
+    step.y = crab.y;
+    step.z = crab.z;
+
+    f.farBodyRetryClear = true;
+    Run first = Start(&plan, 1);
+    std::string order;
+    FightStep(first, f, step, {}, kTickMs, order);
+    CHECK(order == "pullback 9" && first.pullTries[9] == 1);
+
+    Run clear = first;
+    clear.phaseMs = kPullNoFightMs - 1;
+    order.clear();
+    CHECK(!PullNoAnswerTick(clear, f, &order) && order.empty());
+    ++clear.phaseMs;
+    CHECK(PullNoAnswerTick(clear, f, &order) && order == "pull 9 body");
+    CHECK(clear.farBodyRetry && !clear.closePullRetry && clear.bodyPullOrder == order && clear.pullTries[9] == 2);
+    CHECK(clear.phase == Phase::AwaitPull && clear.phaseMs == 0 && !clear.passed.count(9));
+    for (char const* answer : {"invalid-target", "unreachable", "fail:pullback"})
+    {
+        Run refused = clear;
+        OrderRefused(refused, order, answer);
+        CHECK(refused.state == State::Running && refused.phaseMs == kPullNoFightMs);
+        AwaitPull(refused, f);
+        CHECK(refused.passed.count(9) && refused.pullTries[9] == 2);
+    }
+
+    Facts farther = f;
+    farther.units.front().distLead = 20.1f;
+    farther.units.front().x -= 6.0f;
+    Run outOfRange = first;
+    outOfRange.phaseMs = kPullNoFightMs;
+    order.clear();
+    CHECK(!PullNoAnswerTick(outOfRange, farther, &order) && order.empty());
+
+    UnitFact other = Unit(10, 4807, 9.0f);
+    other.x = -563.5f;
+    other.y = 223.2f;
+    other.z = -54.0f;
+    float const gap = ai::StandPullSegmentDistanceYd({f.leadX, f.leadY, f.leadZ}, {crab.x, crab.y, crab.z},
+        {other.x, other.y, other.z});
+    f.farBodyRetryClear = gap > 8.0f + kLiveHostileMarginYd;
+    Run blocked = first;
+    blocked.phaseMs = kPullNoFightMs;
+    order.clear();
+    FightStep(blocked, f, step, {}, kTickMs, order);
+    CHECK(!f.farBodyRetryClear && order == "pullback 9" && blocked.pullTries[9] == 2);
+}
+
 // A pull target that cannot be hit or never fights back is passed after one try: kPullNoAnswerMs after the first swing.
 static void TestAPullThatNeverAnswersIsPassedAfterOneTry()
 {
@@ -75636,7 +76047,7 @@ static void TestAPassedLivingUnitIsASkippedRowNotACleared()
     {
         DungeonPlan p = plan();
         Run r = Start(&p);
-        Facts f = factsWith({unit(7, 10.0f)});
+        Facts f = factsWith({unit(7, 10.0f, 10.0f)});
         r.runEvents.clear();
         int pulls = 0;
         for (std::uint32_t ms = 0; ms < 2 * kPullNoFightMs + 10 * kTickMs && r.step == 0 && r.state == State::Running; ms += kTickMs)
@@ -75667,7 +76078,7 @@ static void TestAPassedLivingUnitIsASkippedRowNotACleared()
         r.runEvents.clear();
         CHECK(Tick(r, f) == "pullback 7");
         f.pullSwung = true;
-        for (std::uint32_t ms = 0; ms < kPullNoAnswerMs + 3 * kTickMs && !r.passed.count(7); ms += kTickMs)
+        for (std::uint32_t ms = 0; ms < 2 * kPullNoAnswerMs + 3 * kTickMs && !r.passed.count(7); ms += kTickMs)
             Tick(r, f, kTickMs);
         CHECK(r.passed.count(7) && r.step == 0);
         f.pullSwung = false;
@@ -113569,6 +113980,314 @@ static void TestWalkCoverRequiresSentMovementAndKeepsLiquidExit()
     CHECK(Tuning() == BeforeOnePointOh()); // restored
 }
 
+static void TestStandPullStillPack()
+{
+    TuningGuard guard;
+    SetTuning(RunTuning{});
+    for (int variant = 0; variant < 11; ++variant)
+    {
+        bool const moves = variant == 1;
+        bool const blocked = variant == 2;
+        bool const noWalk = variant == 3;
+        bool const incomplete = variant == 4;
+        bool const stale = variant >= 6 && variant <= 7;
+        bool const fighting = variant == 7 || variant == 10;
+        bool const calmWater = variant == 8;
+        bool const standingEngaged = variant == 9 || variant == 10;
+        DungeonPlan plan = PatrolPullPlan();
+        plan.steps[0].x = -816.0f;
+        plan.steps[0].y = -86.0f;
+        plan.steps[0].z = -26.3f;
+        PlanStep& row = plan.steps[1];
+        row.x = -815.87f;
+        row.y = -103.77f;
+        row.z = -25.73f;
+        row.radius = 8.0f;
+        row.entries = {4813, 4814};
+        if (noWalk)
+            row.flags |= ai::kPlanFlagStandPullNoWalk;
+
+        Facts f = PatrolPullFacts(22.0f);
+        f.leadX = plan.steps[0].x;
+        f.leadY = plan.steps[0].y;
+        f.leadZ = plan.steps[0].z;
+        f.pullStand = false;
+        f.units.clear();
+        f.standPatrols.clear();
+        f.standPullOwnRead = f.standPullOwnAlive = {0x20};
+        StandPullOwnBody body;
+        body.formation = 0x20;
+        body.guid = 99;
+        body.entry = 4814;
+        body.x = -818.654f;
+        body.y = -108.217f;
+        body.z = -25.787f;
+        body.attackable = true;
+        f.standPullOwnBodies = {body};
+        if (!moves && !noWalk)
+        {
+            UnitFact u = PatrolUnit(body.guid, body.entry, 22.0f, body.formation, false);
+            u.patrols = false;
+            u.x = body.x;
+            u.y = body.y;
+            u.z = body.z;
+            f.units = {u};
+        }
+
+        Run r = Start(&plan, 1);
+        r.phase = Phase::AwaitPull;
+        r.standHoldStep = r.step;
+        r.pullGuid = body.guid;
+        r.pullEntry = body.entry;
+        std::uint32_t const priorTries = variant == 5 || stale ? 2 : 1;
+        r.pullTries[body.guid] = priorTries;
+        r.pulls = 1 + r.pullTries[body.guid];
+        if (stale || calmWater || standingEngaged)
+        {
+            f.anyInCombat = f.leadInCombat = f.engagedRead = true;
+            f.members.resize(f.alive);
+            for (MemberFact& member : f.members)
+            {
+                member.x = f.leadX;
+                member.y = f.leadY;
+                member.z = f.leadZ;
+                member.inCombat = member.engagedRead = true;
+            }
+            f.staleCombat = stale && !fighting;
+        }
+        if (calmWater)
+        {
+            UnitFact fish = Unit(27, 4827, 45.0f);
+            fish.x = f.leadX + 45.0f;
+            fish.y = f.leadY;
+            fish.z = -32.0f;
+            fish.hostile = true;
+            fish.maxHealth = fish.health = 100;
+            fish.engaged = true;
+            f.pointLiquidSurfaceZ = [](float, float, float) { return -32.0f; };
+            f.engagedUnits = {fish};
+            r.calmWater[fish.guid].ms = kCalmWaterMs;
+        }
+        if (standingEngaged || fighting)
+        {
+            UnitFact enemy = standingEngaged ? f.units.front() : Unit(28, 4813, 5.0f);
+            enemy.hitsParty = true;
+            enemy.hitting = fighting;
+            enemy.maxHealth = enemy.health = 100;
+            enemy.engaged = true;
+            f.engagedUnits.push_back(enemy);
+        }
+        std::string order;
+        std::uint32_t const limit = kPullNoFightMs + (stale ? kStaleCombatGraceMs : 0) + 8 * kTickMs;
+        for (std::uint32_t ms = 0; ms < limit && (order.empty() || fighting); ms += kTickMs)
+        {
+            if (moves)
+                f.standPullOwnBodies.front().x += 1.0f;
+            f.standPullAwayLocateFor = r.standPullAwayLocateWanted;
+            f.standPullAwayLocateRead = f.standPullAwayLocateFor != 0;
+            f.standPullAwayLocatePathOk = !incomplete;
+            f.standPullAwayLocateBlocked = blocked;
+            order = Tick(r, f);
+            if (!fighting && ms + kTickMs < kPullNoFightMs)
+                CHECK(order.empty() && r.standPullAwayLocateWanted == 0);
+            if (moves || noWalk || fighting)
+                CHECK(r.standPullAwayLocateWanted == 0);
+            else if (r.standPullAwayLocateWanted && !f.standPullAwayLocateRead)
+                CHECK(r.standPullMs > 0);
+            if (fighting)
+                CHECK(order != "pull 99 body" && !r.standPullAwayPullGuid);
+        }
+        if (fighting)
+            continue;
+        if (variant == 0 || variant == 5 || stale || calmWater || standingEngaged)
+        {
+            CHECK(order == "pull 99 body");
+            CHECK(r.pullGuid == body.guid && r.pullTries.at(body.guid) == priorTries + 1);
+            CHECK(Tick(r, f).empty() && r.standPullAwayLocateWanted == body.formation);
+            if (stale)
+            {
+                CHECK(r.staleRunMs > kStaleCombatGraceMs);
+                CHECK(Tick(r, f).empty() && r.standPullAwayPullGuid == body.guid);
+                CHECK(Tick(r, f).empty() && r.standPullAwayLocateWanted == body.formation);
+                UnitFact enemy = PatrolUnit(28, 4813, 5.0f, body.formation);
+                enemy.hitsParty = enemy.hitting = true;
+                f.staleCombat = false;
+                f.engagedUnits = {enemy};
+                CHECK(Tick(r, f) != "pull 99 body");
+                CHECK(!r.standPullAwayPullGuid && !r.standPullAwayLocateWanted);
+                continue;
+            }
+            f.standPullAwayLocateBlocked = true;
+            CHECK(Tick(r, f).empty());
+            CHECK(r.state == State::Paused && r.step == 1);
+            CHECK(r.note.find("a live pack holds the way now") != std::string::npos);
+            continue;
+        }
+        CHECK(order.empty() && r.state == State::Running);
+        r.standPullMs = kStandPullWaitMs - kTickMs;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused && r.step == 1);
+    }
+}
+
+static void TestStandPullStandingBodyTimeout()
+{
+    TuningGuard guard;
+    SetTuning(RunTuning{});
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[0].x = 512.0f;
+    plan.steps[0].y = 559.0f;
+    plan.steps[0].z = 28.0f;
+    plan.steps[1].x = 477.0f;
+    plan.steps[1].y = 566.0f;
+    plan.steps[1].z = 28.0f;
+    plan.steps[1].entries = {11448};
+    for (int variant = 0; variant < 6; ++variant)
+    {
+        Run r = Start(&plan, 1);
+        r.phase = Phase::AwaitPull;
+        r.phaseMs = r.runMs = kPullNoFightMs;
+        r.pullGuid = r.standPullAwayPullGuid = r.standPullAwayPullFor = 3;
+        r.pullEntry = 11448;
+        r.pullTries[3] = 2;
+        r.standPullStill.guid = 3;
+        r.standPullStill.x = 477.0f;
+        r.standPullStill.y = 566.0f;
+        r.standPullStill.z = 28.0f;
+        r.standPullStill.ms = kStandPullStillMs;
+        r.standPullStill.lastReadMs = r.runMs - kTickMs;
+        r.standPullStill.failed = r.standPullStill.tried = true;
+
+        Facts f = PatrolPullFacts(31.0f);
+        f.leadX = 512.0f;
+        f.leadY = 559.0f;
+        f.leadZ = 28.0f;
+        f.units.clear();
+        f.standPatrols.clear();
+        f.standPullOwnRead = f.standPullOwnAlive = {3};
+        StandPullOwnBody body{3, 3, 11448, 477.0f, 566.0f, 28.0f, true};
+        if (variant == 1)
+            body.x += 4.0f;
+        if (variant == 2)
+        {
+            f.raid.on = true;
+            f.total = f.alive = 40;
+            f.raid.tanksTotal = 4;
+            f.raid.healersTotal = 10;
+        }
+        if (variant == 3)
+            f.players = {PlayerFact()};
+        if (variant == 4)
+            r.pullTries[3] = 1;
+        if (variant == 5)
+            f.units = {PatrolUnit(body.guid, body.entry, 31.0f, body.formation, false)};
+        f.standPullOwnBodies = {body};
+
+        std::string order;
+        FightStep(r, f, plan.steps[1], {}, kTickMs, order);
+        if (variant == 0)
+        {
+            CHECK(r.state == State::Paused && r.step == 1 && order.empty());
+            CHECK(r.note.find("the tank does not reach it") != std::string::npos);
+            CHECK(r.standPullMs == 0 && !r.pullGuid);
+        }
+        else
+            CHECK(r.state == State::Running);
+    }
+}
+
+static void TestStandPullRetriesMissingFormationOnACheckedRoute()
+{
+    TuningGuard guard;
+    SetTuning(RunTuning{});
+    for (int variant = 0; variant < 6; ++variant)
+    {
+        bool const blocked = variant == 1;
+        bool const incomplete = variant == 2;
+        bool const returns = variant == 3;
+        bool const raid = variant == 4;
+        bool const withPlayer = variant == 5;
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(22.0f);
+        UnitFact const target = f.units.front();
+        f.standPullOwnRead = f.standPullOwnAlive = {target.formation};
+        r.pulls = 1; // The other formation was pulled and killed on this row.
+        if (variant == 0)
+            r.pullTries[target.guid] = 1; // The checked recovery can spend the last try after a failed stand pull.
+        CHECK(Tick(r, f) == "pullback 9");
+        f.units.clear();
+        f.standPatrols.clear();
+        for (std::uint32_t ms = 0; r.phase == Phase::AwaitPull && ms <= kPullNoFightMs; ms += kTickMs)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.standPullStill.failed);
+        f.raid.on = raid;
+        if (raid)
+        {
+            f.total = f.alive = 40;
+            f.raid.tanksTotal = 4;
+            f.raid.healersTotal = 10;
+        }
+        if (withPlayer)
+            f.players = {PlayerFact()};
+        StandPullOwnBody body;
+        body.formation = target.formation;
+        body.guid = target.guid;
+        body.entry = target.entry;
+        body.x = -12285.6f;
+        body.y = f.leadY;
+        body.z = f.leadZ;
+        body.attackable = true;
+        f.standPullOwnBodies = {body};
+        for (std::uint32_t ms = 0; ms < 58000; ms += kTickMs)
+        {
+            f.standPullOwnBodies.front().x = body.x + ((ms / kTickMs) % 2 ? 4.0f : 0.0f);
+            CHECK(Tick(r, f).empty());
+            CHECK(!r.standPullAwayLocateWanted);
+        }
+        if (returns)
+        {
+            f.units = f.standPatrols = {target};
+            CHECK(Tick(r, f) == "pullback 9");
+            CHECK(!r.standPullAwayLocateWanted);
+            continue;
+        }
+        std::string order;
+        bool requested = false;
+        for (std::uint32_t ms = 0; ms < kStandPullWaitMs && r.state == State::Running && order.empty(); ms += kTickMs)
+        {
+            f.standPullOwnBodies.front().x = body.x + ((ms / kTickMs) % 2 ? 4.0f : 0.0f);
+            f.standPullAwayLocateFor = r.standPullAwayLocateWanted;
+            f.standPullAwayLocateRead = f.standPullAwayLocateFor != 0;
+            f.standPullAwayLocatePathOk = !incomplete;
+            f.standPullAwayLocateBlocked = blocked;
+            if (raid || withPlayer)
+                CHECK(!f.standPullAwayLocateRead);
+            if (f.standPullAwayLocateRead)
+                CHECK(StandPullMissingRouteRequested(r));
+            requested = requested || f.standPullAwayLocateRead;
+            order = Tick(r, f);
+        }
+        CHECK(requested == (!raid && !withPlayer));
+        if (variant == 0)
+        {
+            CHECK(order == "pull 9 body");
+            CHECK(r.standPullMs < 65000 && r.state == State::Running && r.step == 1);
+            CHECK(StandPullAwayPullActive(r) && r.pullTries.at(target.guid) == 3);
+            CHECK(Tick(r, f, kAwayPullRecheckMs).empty());
+            CHECK(r.standPullAwayLocateWanted == target.formation);
+            CHECK(StandPullMissingRouteRequested(r));
+            f.standPullAwayLocateBlocked = true;
+            CHECK(Tick(r, f) == "stay");
+            CHECK(r.state == State::Running && r.step == 1 && !StandPullAwayPullActive(r));
+            continue;
+        }
+        CHECK(order.empty() && r.state == State::Paused && r.step == 1);
+        CHECK(r.note == "patrol pull: the pack's formation 0x0000000000000064 is alive but did not come within sight "
+            "of the stand in 600 s: pull it, then .bot run resume, or .bot run skip");
+    }
+}
+
 // TortoiseBots.Run.StandPullAwayLocate: an own formation alive out of sight at its wait's end is located by its body
 // and pulled where it is when the way is safe; otherwise the row is passed (skipped, not cleared), never paused. Key off
 // keeps today's pause, and a NoWalk row follows the key.
@@ -114212,6 +114931,28 @@ static void TestStandPullAwayLocateReview()
         r.step = 1;
         SetTuning(BeforeOnePointOh());
         CHECK(!StandPullAwayOwnUnitFor(r, 4477, 0)); // key off
+    }
+    // A summon beside the target can wake on the walked route even without an authored spawn or formation.
+    {
+        TuningGuard guard;
+        SetTuning(RunTuning{});
+        Run r;
+        r.pullGuid = r.standPullAwayPullGuid = r.standPullStill.guid = 3;
+        r.standPullStill.tried = true;
+        ai::StandPullWalkPoint const route[] = {{512.0f, 559.0f, 28.0f}, {477.0f, 566.0f, 28.0f}};
+        ai::StandPullIdlePack const pack{480.3f, 565.4f, 10.0f, 27.9f};
+        bool const crosses = ai::StandPullSupportWalkPassesIdlePack(route, 2, pack);
+        CHECK(crosses);
+        ai::StandPullLeash leash;
+        ai::StandLeashMoveFacts move;
+        move.isLead = move.offLapPull = move.routeStated = true;
+        move.source = ai::StandLeashSource::HostileReach;
+        move.routeCrossesIdlePack = crosses && !StandPullAwayOwnUnitFor(r, 0, 0, true);
+        CHECK(!ai::StandLeashRouteHeld(leash, move));
+        move.routeCrossesIdlePack = crosses && !StandPullAwayOwnUnitFor(r, 0, 0, false);
+        CHECK(ai::StandLeashRouteHeld(leash, move));
+        r.pullGuid = 0;
+        CHECK(!StandPullAwayOwnUnitFor(r, 0, 0, true));
     }
 }
 
@@ -114895,7 +115636,7 @@ static void TestPullWipeOffStandTable_1248()
     CHECK(!PullWipeOffStand(q, h, false));
 }
 
-// Issue #1248 (b): a regroup that ends at a pull or boss row with the party at the row's own spot but off the stand
+// A regroup that saw a death and ends at a pull or boss row with the party at the row's own spot but off the stand
 // before it owes the stand return. A party away from the row (a revive at the entrance) walks back as before, and a
 // stand already refused, a real player, a raid, the rescue off or a dead lead keeps today's way.
 static void TestPullReturnToStandDueTable_1248()
@@ -114905,6 +115646,8 @@ static void TestPullReturnToStandDueTable_1248()
     Run r = Start(&plan, 0);
     r.step = 2;
     Facts f = Party(120.0f); // at the pull's own point, 20 yd off the stand
+    CHECK(!PullReturnToStandDue(r, f));
+    r.wipeDeadSeen = true;
     CHECK(PullReturnToStandDue(r, f));
     f.leadX = 105.0f; // 15 yd off the row, 5 from the stand
     CHECK(!PullReturnToStandDue(r, f));
@@ -114934,10 +115677,7 @@ static void TestPullReturnToStandDueTable_1248()
     CHECK(!PullReturnToStandDue(r, f)); // no pull or boss row
 }
 
-// Issue #1248 (b): `.tb run resume` at a pull row with the party beside the pack moves it back to the stand before the
-// rest and the next pull: the regroup ends with the stand-row return, the party is teleported there and the run goes on
-// from the stand.
-static void TestResumeAtAPullReturnsToTheStand_1248()
+static void TestResumeAtAPullWithADeathReturnsToTheStand()
 {
     DungeonPlan plan;
     plan.steps = {Step(PlanStepKind::Move, 10.0f), Step(PlanStepKind::Move, 50.0f), PullStep(80.0f, {1})};
@@ -114952,6 +115692,13 @@ static void TestResumeAtAPullReturnsToTheStand_1248()
     f.maxMemberYd = 2;
     f.pointLiquid = [](float, float, float) { return false; };
     f.pointFloorZ = [](float, float, float z) { return z; };
+    Facts down = f;
+    down.dead = 1;
+    down.alive = 4;
+    down.deadNames = {"Ann"};
+    down.members.erase(down.members.begin());
+    Tick(r, down);
+    CHECK(r.regroup && r.wipeDeadSeen);
     CHECK(Tick(r, f).empty()); // the regroup ends: the stand return arms
     CHECK(r.strandDue && r.strandWipe && r.wipeReturnStandRow && r.strandIdx == 1);
     CHECK(r.note.find("the wipe on the pull of step 3: every bot is teleported to the last reached stand point "
@@ -123105,6 +123852,138 @@ static void TestWanderWaitCeilingPausesWithTheWaitNamed()
     CHECK(r.note.find("after a 30 s wait for it to wander back") != std::string::npos); // and it still says so
 }
 
+static DungeonPlan CircleSecondPullPlan()
+{
+    DungeonPlan plan;
+    plan.steps = {
+        Step(PlanStepKind::Move, 240.333f, 237.000f, 65.824f), // 29
+        Step(PlanStepKind::Move, 230.267f, 198.200f, 62.757f), // 36, fight point
+        Step(PlanStepKind::Move, 226.289f, 183.378f, 60.250f), // 37, firing stand
+        PullStep(222.0f, {255066, 255068, 255072, 269134},
+            ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack),
+    };
+    plan.steps.back().y = 170.0f;
+    plan.steps.back().z = 59.0f;
+    plan.steps.back().radius = 18.48f;
+    for (auto& step : plan.steps)
+        step.leg = 1;
+    plan.steps[0].seq = 12;
+    plan.steps[1].seq = 20;
+    plan.steps[2].seq = 21;
+    plan.steps[3].seq = 22;
+    return plan;
+}
+
+static Facts CircleSecondPullFacts()
+{
+    Facts f = WanderFacts(20.5f);
+    f.leadIsTank = true;
+    f.leadShotYd = 29.5f;
+    f.leadX = 226.3f;
+    f.leadY = 183.4f;
+    f.leadZ = 59.4f;
+    UnitFact& shadow = f.units.front();
+    shadow.guid = 0x5b;
+    shadow.entry = 255068;
+    shadow.spawnId = 25506803;
+    shadow.spawnX = 212.471f;
+    shadow.spawnY = 174.393f;
+    shadow.spawnZ = 58.530f;
+    // The distance is to the living creature, whose exact position is absent from the capture.
+    shadow.x = 208.0f;
+    shadow.y = 174.393f;
+    shadow.z = 58.530f;
+    shadow.homeYd = shadow.spawnX - shadow.x;
+    shadow.losLead = false;
+    shadow.losStandKnown = true;
+    shadow.losStand = false;
+    return f;
+}
+
+static void TestCircleSecondPullFetchesTheLastShadow()
+{
+    MopUpTuningGuard guard(true);
+    SetWanderWait(20);
+    DungeonPlan plan = CircleSecondPullPlan();
+    Run stationary = Start(&plan, 3);
+    Facts still = CircleSecondPullFacts();
+    still.units.front().randomMoves = false;
+    CHECK(TankFetchCanRead(stationary, still));
+    stationary.playerLed = true;
+    CHECK(!TankFetchCanRead(stationary, still));
+    for (int way = 0; way < 3; ++way)
+    {
+        Run r = Start(&plan, 3);
+        Facts f = CircleSecondPullFacts();
+        auto const& fight = plan.steps[1];
+        for (std::uint32_t ms = 0; ms < 20000; ms += kTickMs)
+            CHECK(Tick(r, f).empty() && r.state == State::Running);
+        ai::ApproachPoint const here{f.leadX, f.leadY, f.leadZ};
+        ai::ApproachPoint const sight{220.0f, 179.0f, 59.0f};
+        ai::ApproachPoint const home{fight.x, fight.y, fight.z};
+        if (way == 0)
+            f.tankFetchRoute = {0x5b, {here, sight}, {here, home}, 7.7f, home};
+        else if (way == 1)
+            f.tankFetchBlocked = true; // another pack
+        else
+            f.tankFetchPlain = 0x5b; // no safe route (closed door or no path)
+        if (way != 0)
+        {
+            CHECK(Tick(r, f).empty() && r.state == State::Paused);
+            CHECK(Has(r.note, "after a 20 s wait for it to wander back"));
+            continue;
+        }
+        CHECK(Tick(r, f) == "tank-fetch-walk" && TankFetchActive(r));
+        f.leadX = sight.x;
+        f.leadY = sight.y;
+        f.leadZ = sight.z;
+        CHECK(Tick(r, f) == "tank-fetch-shot");
+        CHECK(Tick(r, f) == "tank-fetch-walk" && r.tankFetch.returning);
+        CHECK(r.tankFetch.walk.back().x == home.x);
+        f.leadX = home.x;
+        f.leadY = home.y;
+        f.leadZ = home.z;
+        f.anyInCombat = true;
+        f.leadInCombat = true;
+        f.engagedRead = true;
+        f.engagedUnits = f.units;
+        f.engagedUnits.front().x = home.x;
+        f.engagedUnits.front().y = home.y;
+        f.engagedUnits.front().z = home.z;
+        Tick(r, f);
+        CHECK(!TankFetchActive(r) && (r.pullGuid == 0x5b || r.fighting));
+    }
+}
+
+static void TestCircleSecondPullResumeKeepsTheLivingPartyAtTheStand()
+{
+    TuningGuard guard;
+    SetWanderWait(20);
+    DungeonPlan plan = CircleSecondPullPlan();
+    Run r = Start(&plan);
+    r.step = 3;
+    NoteCheckpoint(r, 2);
+    Facts f = CircleSecondPullFacts();
+    f.members = {Mem("one", 2), Mem("two", 2), Mem("three", 2), Mem("four", 2)};
+    f.maxMemberYd = 2.0f;
+    for (MemberFact& m : f.members)
+    {
+        m.x = f.leadX;
+        m.y = f.leadY;
+        m.z = f.leadZ;
+    }
+    CHECK(WanderTicks(r, f, 1 + 20000 / kTickMs).state == State::Paused);
+    CHECK(Has(r.note, "cannot be shot from the stand"));
+    CHECK(!WipeReturnInFlight(r));
+    CHECK(Resume(r));
+    CHECK(!PullReturnToStandDue(r, f));
+    for (int i = 0; i < 3 && r.state == State::Running; ++i)
+    {
+        CHECK(Tick(r, f).empty());
+        CHECK(!WipeReturnInFlight(r) && !r.strandDue && !r.walkBack && r.step == 3);
+    }
+}
+
 // 4. A pending stall (one idle fight-end, 200 s ago): the wait holds over it (no body pull), and the ceiling pauses the row, the
 // stall recovery does not re-pull on that tick.
 static void TestWanderWaitHoldsOverTheStallRecovery()
@@ -126538,6 +127417,14 @@ static void TestHazardRestRouteSlackAndShortWalks()
     }
 }
 
+static void TestRunFollowJoinSight()
+{
+    CHECK(RunFollowJoinSightAllows(true, false));
+    CHECK(RunFollowJoinSightAllows(true, true));
+    CHECK(RunFollowJoinSightAllows(false, true));
+    CHECK(!RunFollowJoinSightAllows(false, false));
+}
+
 static void TestHazardRestShortestOutAndFallbackStayOutsideTheFlagDistance()
 {
     std::vector<HazardRestCandidate> c = {HazardPoint(2.9f, 30.0f), HazardPoint(3.0f, 30.0f)};
@@ -126715,6 +127602,7 @@ static void TestBrdLyceumDeferredOpenReturnsAtAnyStep()
         r.restDue = false;
         r.pulls = 2;
         r.packRepulls = 1;
+        r.packRepullsTotal = 5;
         r.fruitlessPulls = 1;
         r.pullTries[9] = 2;
         r.stepDeadSpawns[77] = 5;
@@ -126745,6 +127633,7 @@ static void TestBrdLyceumDeferredOpenReturnsAtAnyStep()
         NextStep(r, "open 174744: done");
         CHECK(r.step == 2 && !r.deferredOpen.active);
         CHECK(r.pulls == 2 && r.packRepulls == 1 && r.fruitlessPulls == 1 && r.pullTries.count(9) && r.pullTries[9] == 2);
+        CHECK(r.packRepullsTotal == 5);
         CHECK(r.stepDeadSpawns.count(77) == 1 && r.pullCapStartMs != 0);
         CHECK(BrdHasEvent(r, "deferred-open-done"));
     }
@@ -129711,7 +130600,7 @@ static void TestCalmWaterFishIsNoFightAfter20s()
         CHECK(r.state == State::Running && r.step == 0 && !r.unattackableFight);
         Tick(r, f);
         CHECK(r.state == State::Running && r.step == 1 && r.unattackableFight);
-        CHECK(Has(r.note, "pack cleared") && Has(r.note, "4827") && Has(r.note, "a fish in the water that hurts nobody"));
+        CHECK(Has(r.note, "pack cleared") && Has(r.note, "4827") && Has(r.note, "a calm enemy in the water"));
         for (int i = 0; i < 4; ++i)
             Tick(r, f);
         CHECK(r.state == State::Running && r.step == 1 && !r.ceilingPaused);
@@ -129889,6 +130778,565 @@ static void TestCalmWaterMixedGroupWaitsTheGrace()
     }
     Tick(r, f);
     CHECK(r.state == State::Running && r.unattackableFight);
+}
+
+static void TestCalmWaterAfterTwoHealthJumps()
+{
+    DungeonPlan plan = CalmFishPlan();
+    Facts f = CalmFishFacts();
+    Run r = Start(&plan);
+    UnitFact& fish = f.engagedUnits[0];
+    unsigned const health[] = {100, 86, 100, 83, 100, 91, 78};
+    for (std::size_t i = 0; i < std::size(health); ++i)
+    {
+        fish.health = f.stepFightUnits[0].health = health[i];
+        Tick(r, f);
+        CHECK(CalmWaterFish(r, f, fish) == (i >= 4));
+        CHECK(AvoidResetWaterTarget(r, fish.guid) == (i >= 4));
+        CHECK(r.step == (i < 4 ? 0u : 1u));
+        CHECK(r.combatDrops.empty() && !r.heldCombatDue && !Has(r.note, "dropped combat"));
+        if (i == 4)
+            CHECK(Has(r.note, "pack cleared"));
+    }
+}
+
+static void TestResetWaterEnemyBesideTheRowPack()
+{
+    DungeonPlan plan = CalmFishPlan({4811, 4809});
+    Facts f = CalmFishFacts();
+    UnitFact own = Unit(8, 4811, 3.0f);
+    own.z = -29.3f;
+    own.health = 93;
+    own.maxHealth = 100;
+    own.hostile = own.attackable = own.engaged = true;
+    f.engagedUnits.push_back(own);
+    f.units = {own};
+    Run r = Start(&plan);
+    UnitFact& fish = f.engagedUnits[0];
+    fish.spawnId = 8601;
+    fish.reachesTarget = fish.hitting = fish.hurtPartyRecently = true;
+    std::pair<unsigned, unsigned> const readings[] = {{175003, 94}, {175500, 100}, {193003, 92}, {193501, 100}};
+    for (auto const& [ms, health] : readings)
+    {
+        r.runMs = ms;
+        f.leadZ = ms < 193003u ? -29.5f : -29.7f;
+        fish.health = health;
+        CalmWaterTick(r, f, kTickMs);
+        CHECK(AvoidResetWaterTarget(r, fish.guid) == (ms == 193501u));
+    }
+    Facts view;
+    CHECK(CannotDieView(r, f, view));
+    CHECK(!view.engagedUnits[0].attackable && view.engagedUnits[1].attackable);
+    CHECK(!WalkPastHeldFight(r, f) && !AvoidResetWaterTarget(r, own.guid));
+
+    UnitFact const saved = fish;
+    f.engagedUnits = {own};
+    CalmWaterTick(r, f, kTickMs);
+    CHECK(AvoidResetWaterTarget(r, saved.guid));
+    f.engagedUnits = {saved};
+    UnitFact& returned = f.engagedUnits[0];
+    f.units.clear();
+    returned.z = -29.9f;
+    CalmWaterTick(r, f, kTickMs);
+    CHECK(WalkPastHeldFight(r, f));
+    returned.seriousWaterHarm = true;
+    CalmWaterTick(r, f, kTickMs);
+    CHECK(!AvoidResetWaterTarget(r, returned.guid) && !WalkPastHeldFight(r, f));
+}
+
+// Tries 1 and 2 of 28 December: the reads after a reset were 94, 95, 97 and 98 %, never 100.
+static void TestAHealthResetIsReadBelowFull()
+{
+    CHECK(HealthReset(88, 94, 100) && HealthReset(90, 95, 100) && HealthReset(86, 97, 100) && HealthReset(83, 98, 100));
+    CHECK(HealthReset(98, 100, 100));
+    CHECK(!HealthReset(90, 94, 100) && !HealthReset(94, 91, 100) && !HealthReset(100, 100, 100) && !HealthReset(0, 0, 0));
+}
+
+static void TestWaterTargetsBetweenBlackfathomPulls()
+{
+    DungeonPlan plan = CalmFishPlan({4811});
+    PlanStep next = Step(PlanStepKind::Pull, -814.0f, -56.0f, -29.7f);
+    next.entries = {4812};
+    ai::NormalizePlanStep(next);
+    plan.steps[1] = next;
+    Facts f = CalmFishFacts();
+    f.stepFightUnits.clear();
+    f.leadX = -809.9f;
+    f.leadY = -56.1f;
+    f.leadZ = -28.8f;
+    f.pointLiquidSurfaceZ = [](float, float y, float)
+    { return y > -50.0f ? -31.8f : std::numeric_limits<float>::quiet_NaN(); };
+    f.engagedUnits.reserve(2);
+    UnitFact& fish = f.engagedUnits.front();
+    fish.x = -819.6f;
+    fish.y = -41.4f;
+    Run r = Start(&plan);
+    std::pair<unsigned, unsigned> const readings[] = {{181, 100}, {185, 98}, {186, 93}, {188, 100},
+        {189, 91}, {190, 100}};
+    for (auto const& [second, health] : readings)
+    {
+        r.runMs = second * kTickMs;
+        fish.health = health;
+        CalmWaterTick(r, f, kTickMs);
+        CHECK(WaterTargetsToAvoid(r, f).count(fish.guid) == (second == 190));
+    }
+    r.step = 1;
+    f.leadX = next.x;
+    f.leadY = next.y;
+    f.leadZ = next.z;
+    UnitFact pack = Unit(8, 4812, 16.5f);
+    pack.x = -818.0f;
+    pack.y = -75.0f;
+    pack.z = next.z;
+    pack.hostile = pack.attackable = true;
+    f.units = {pack};
+    r.runMs = 196000;
+    for (std::uint32_t second = 197; second <= 300; ++second)
+    {
+        r.runMs += kTickMs;
+        CalmWaterTick(r, f, kTickMs);
+        CHECK(WalkPastHeldFight(r, f));
+        CHECK(f.leadInCombat && f.anyInCombat);
+        auto const avoid = WaterTargetsToAvoid(r, f);
+        CHECK(avoid.count(fish.guid) == 1 && avoid.count(pack.guid) == 0);
+    }
+    pack.engaged = pack.hitsParty = pack.hitting = pack.reachesTarget = true;
+    f.engagedUnits.push_back(pack);
+    CHECK(WaterTargetsToAvoid(r, f).size() == 1 && !WalkPastHeldFight(r, f));
+    f.engagedUnits.pop_back();
+    fish.hitting = fish.reachesTarget = fish.seriousWaterHarm = true;
+    CalmWaterTick(r, f, kTickMs);
+    CHECK(WaterTargetsToAvoid(r, f).empty() && !WalkPastHeldFight(r, f));
+    r.calmWater.clear();
+    fish.hitting = fish.reachesTarget = fish.seriousWaterHarm = false;
+    fish.z = -38.0f;
+    CHECK(WaterTargetsToAvoid(r, f).count(fish.guid) == 1);
+    r.playerLed = true;
+    CHECK(WaterTargetsToAvoid(r, f).empty());
+}
+
+static void TestWaterTargetsRequireCompleteTrashRead()
+{
+    DungeonPlan plan = CalmFishPlan({4811});
+    Run r = Start(&plan);
+    Facts f = CalmFishFacts(4827, -38.0f);
+    auto& enemies = f.engagedUnits;
+    CHECK(WaterTargetsToAvoid(r, f).count(enemies.front().guid) == 1);
+
+    f.engagedRead = false;
+    CHECK(WaterTargetsToAvoid(r, f).empty());
+    f.engagedRead = true;
+
+    enemies.front().engagedCoreBoss = true;
+    CHECK(WaterTargetsToAvoid(r, f).empty());
+    enemies.front().engagedCoreBoss = false;
+
+    UnitFact boss = Unit(8, 9999, 10.0f);
+    boss.hostile = boss.coreBoss = boss.engaged = boss.reachesTarget = true;
+    enemies.push_back(boss);
+    CHECK(WaterTargetsToAvoid(r, f).empty());
+    enemies.pop_back();
+    CHECK(WaterTargetsToAvoid(r, f).count(enemies.front().guid) == 1);
+}
+
+static void TestBlackfathom57PullIgnoresAnEarlierWaterRelease()
+{
+    DungeonPlan plan = CalmFishPlan({4822});
+    Run r = Start(&plan);
+    Facts f = CalmFishFacts(4822, -34.0f);
+    UnitFact& crab = f.engagedUnits.front();
+    crab.spawnId = 20026132;
+    crab.guid = 9;
+    r.calmWater[9].resetCalm = true;
+    r.waterReleased[9] = Run::WaterRelease{};
+    CHECK(AvoidResetWaterTarget(r, 9) && WaterTargetsToAvoid(r, f).count(9));
+    CHECK(WaterReleasedUnit(r, f, crab));
+    r.pullGuid = 9;
+    EnterPhase(r, Phase::AwaitPull);
+    CHECK(!AvoidResetWaterTarget(r, 9) && !WaterTargetsToAvoid(r, f).count(9));
+    CHECK(!WaterReleasedUnit(r, f, crab));
+    crab.z = -38.0f;
+    CHECK(WaterTargetsToAvoid(r, f).count(9));
+}
+
+static void TestBlackfathom346StandingPackAfterFailedPull()
+{
+    TuningGuard guard;
+    SetTuning(RunTuning{});
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[0] = Step(PlanStepKind::Move, -816.0f, -86.0f, -26.3f);
+    plan.steps[1] = PullStep(-815.87f, {4813, 4814}, ai::kPlanFlagStandPull);
+    plan.steps[1].y = -103.77f;
+    plan.steps[1].z = -25.73f;
+    plan.steps[1].radius = 8.0f;
+    Facts f = CalmFishFacts();
+    f.leadZ = -26.7f;
+    f.stepFightUnits.clear();
+    f.pointLiquidSurfaceZ = [](float, float, float) { return -31.8f; };
+    UnitFact& fish = f.engagedUnits.front();
+    fish.guid = 25;
+    fish.x = -816.96f;
+    fish.y = -91.32f;
+    fish.z = -30.93f;
+    fish.health = 100;
+    fish.hitsParty = false;
+    f.standPullOwnRead = f.standPullOwnAlive = {22};
+    StandPullOwnBody body;
+    body.formation = body.guid = 22;
+    body.entry = 4814;
+    body.x = -818.65f;
+    body.y = -108.22f;
+    body.z = -25.79f;
+    body.attackable = true;
+    body.health = body.maxHealth = 2925;
+    f.standPullOwnBodies = {body};
+    UnitFact survivor = PatrolUnit(body.guid, body.entry, 22.4f, body.formation, false);
+    survivor.x = body.x;
+    survivor.y = body.y;
+    survivor.z = body.z;
+    survivor.patrols = false;
+    f.units = {survivor};
+
+    // Row 346: 4813 dies at t=142 and the stand pull for 4814 goes out at t=148.
+    Run r = Start(&plan, 1);
+    r.runMs = 148000;
+    r.phase = Phase::AwaitPull;
+    r.standHoldStep = r.step;
+    r.pullGuid = body.guid;
+    r.pullEntry = body.entry;
+    r.pullTries[body.guid] = r.pulls = 1;
+    auto& calm = r.calmWater[fish.guid];
+    calm.resetCalm = true;
+    calm.dropAtMs = r.runMs + kResetWaterDropMs;
+    for (unsigned second = 149; second <= 173; ++second)
+    {
+        CHECK(Tick(r, f).empty());
+        CHECK((r.standPullAwayLocateWanted == body.formation) == (second == 173));
+    }
+
+    f.standPullAwayLocateRead = f.standPullAwayLocatePathOk = f.standPullAwayLocateBlocked = true;
+    f.standPullAwayLocateFor = body.formation;
+    f.standPullAwayLocateBlockEntry = 4813;
+    f.standPullAwayLocateBlockYd = 21.086f;
+    f.standPullAwayLocateBlockReachYd = 13.5f;
+    CHECK(Tick(r, f).empty()); // t=174: the route was complete but another 4813 held it.
+    CHECK(r.state == State::Running && r.step == 1 && !r.standPullAwayPullGuid);
+
+    f.standPullAwayLocateRead = false;
+    while (!r.standPullAwayLocateWanted && r.runMs < 180000)
+        CHECK(Tick(r, f).empty());
+    CHECK(r.standPullAwayLocateWanted == body.formation);
+
+    f.standPullAwayLocateRead = true;
+    f.standPullAwayLocateBlocked = false;
+    Run clearRoute = r;
+    CHECK(Tick(clearRoute, f) == "pull 22 body");
+
+    // On a clear route, also accept a fish that is deep and unreachable without a health reset.
+    r.calmWater.clear();
+    fish.z = -38.0f;
+    CHECK(StandPullStillCombatQuiet(r, f));
+    fish.reachesTarget = true;
+    CHECK(!StandPullStillCombatQuiet(r, f));
+    fish.reachesTarget = false;
+    CHECK(Tick(r, f) == "pull 22 body");
+    CHECK(f.leadInCombat && f.anyInCombat && r.standPullAwayPullGuid == body.guid);
+}
+
+static void TestResetWaterPlaceAboveTheSurface()
+{
+    Facts f = CalmFishFacts();
+    f.pointLiquidSurfaceZ = [](float, float, float z)
+    { return z <= -31.8f ? -31.8f : std::numeric_limits<float>::quiet_NaN(); };
+    UnitFact& fish = f.engagedUnits[0];
+    CHECK(ResetWaterPlace(f, fish));
+    fish.z = -31.8f + kSurfaceBandYd;
+    CHECK(ResetWaterPlace(f, fish));
+    fish.z += 0.01f;
+    CHECK(!ResetWaterPlace(f, fish));
+    fish.z = -31.4f;
+    f.pointFloorZ = [](float, float, float) { return -31.5f; };
+    CHECK(!ResetWaterPlace(f, fish));
+}
+
+static void TestCalmWaterBitesAndHarm()
+{
+    namespace fx = TortoiseBots::run::facts;
+    std::uint32_t const instance = 1;
+    std::uint64_t const tank = 11, healer = 12;
+    std::vector<std::uint64_t> const party = {tank, healer};
+    for (unsigned kind = 0; kind < 6; ++kind)
+    {
+        DungeonPlan plan = CalmFishPlan();
+        Facts f = CalmFishFacts();
+        Run r = Start(&plan);
+        UnitFact& fish = f.engagedUnits[0];
+        fx::HurtLog log;
+        auto const bite = [&](std::uint32_t ms, std::uint32_t amount, std::uint64_t member = 11,
+                              std::uint32_t health = 2400, bool player = false)
+        {
+            log.Watch(instance, ms);
+            CHECK(log.Note(instance, fish.guid, ms, {member, amount, health, 2400, player}));
+        };
+        auto const read = [&](std::uint32_t ms, unsigned hp)
+        {
+            fish.health = f.stepFightUnits[0].health = hp;
+            fish.hurtPartyRecently = fish.reachesTarget = log.Within(instance, fish.guid, ms);
+            fish.seriousWaterHarm = log.SeriousHarm(instance, fish.guid, ms, party);
+            Tick(r, f);
+        };
+        if (kind == 0)
+            bite(266000, 74);
+        if (kind == 1)
+            bite(207000, 166); // exactly 10% with the bite at the inclusive 60-second boundary
+        if (kind == 2 || kind == 5)
+            bite(240000, 80);
+        read(263000, 100);
+        read(264000, 86);
+        read(265000, 100);
+        read(266000, 83);
+        if (kind == 1)
+        {
+            bite(267000, 74, healer);
+            CHECK(!log.SeriousHarm(instance, fish.guid, 267000, party));
+            bite(267000, 74);
+        }
+        else if (kind == 2 || kind == 5)
+        {
+            bite(265000, 79);
+            bite(267000, kind == 2 ? 81 : 80);
+        }
+        else if (kind == 3)
+        {
+            bite(267000, 1, tank, 1200);
+            CHECK(!log.SeriousHarm(instance, fish.guid, 267000, party));
+            bite(267000, 1, tank, 1199);
+        }
+        else if (kind == 4)
+            bite(267000, 1, healer, 2400, true);
+        read(267000, 100);
+        bool const calm = kind == 0 || kind == 5;
+        CHECK(AvoidResetWaterTarget(r, fish.guid) == calm);
+        CHECK(r.step == (calm ? 1u : 0u));
+        if (kind == 0)
+        {
+            for (std::uint32_t ms : {327000u, 386000u, 448000u})
+            {
+                bite(ms, 74);
+                read(ms, 100);
+                CHECK(r.state == State::Running && AvoidResetWaterTarget(r, fish.guid));
+                CHECK(r.combatDrops.empty() && r.resetWaterDropBlocked);
+            }
+        }
+        if (kind == 5)
+        {
+            bite(268000, 1);
+            f.engagedRead = false;
+            read(268000, 100);
+            CHECK(!AvoidResetWaterTarget(r, fish.guid) && r.calmWater.at(fish.guid).hurt);
+            f.engagedRead = true;
+            read(329000, 100);
+            CHECK(!CalmWaterFish(r, f, fish) && !WalkPastHeldFight(r, f));
+        }
+    }
+}
+
+static void TestCalmWaterStartsFreshAfterPause()
+{
+    DungeonPlan plan = CalmFishPlan();
+    plan.steps[1].x = -700.0f;
+    Facts f = CalmFishFacts();
+    Run r = Start(&plan);
+    UnitFact& fish = f.engagedUnits[0];
+    for (unsigned hp : {100u, 86u, 100u, 83u, 100u})
+    {
+        fish.health = f.stepFightUnits[0].health = hp;
+        Tick(r, f);
+    }
+    CHECK(AvoidResetWaterTarget(r, fish.guid) && r.resetWaterDropBlocked);
+
+    Pause(r, "player order");
+    fish.seriousWaterHarm = fish.hurtPartyRecently = fish.reachesTarget = true;
+    CHECK(r.state == State::Paused && !AvoidResetWaterTarget(r, fish.guid) && !r.resetWaterDropBlocked);
+
+    CHECK(Resume(r));
+    CHECK(!AvoidResetWaterTarget(r, fish.guid) && !r.resetWaterDropBlocked);
+    Tick(r, f);
+    CHECK(r.calmWater.at(fish.guid).hurt && !AvoidResetWaterTarget(r, fish.guid) && !r.resetWaterDropBlocked);
+}
+
+static void TestCalmWaterRemembersDamageFromACutRead()
+{
+    DungeonPlan plan = CalmFishPlan();
+    Facts f = CalmFishFacts();
+    Run r = Start(&plan);
+    UnitFact& fish = f.engagedUnits[0];
+    for (unsigned hp : {100u, 86u, 100u, 83u, 100u})
+    {
+        fish.health = hp;
+        CalmWaterTick(r, f, kTickMs);
+    }
+    CHECK(AvoidResetWaterTarget(r, fish.guid));
+    f.engagedRead = false;
+    fish.seriousWaterHarm = fish.hurtPartyRecently = fish.reachesTarget = true;
+    CalmWaterTick(r, f, kTickMs);
+    CHECK(r.calmWater.at(fish.guid).hurt && !AvoidResetWaterTarget(r, fish.guid));
+
+    f.engagedRead = true;
+    fish.seriousWaterHarm = fish.hurtPartyRecently = fish.reachesTarget = false;
+    CalmWaterTick(r, f, kCalmWaterMs);
+    CHECK(!CalmWaterFish(r, f, fish));
+}
+
+static void TestCalmWaterHealthJumpsKeepTheFightWhenUnsafe()
+{
+    for (int kind = 0; kind < 5; ++kind)
+    {
+        DungeonPlan plan = CalmFishPlan(kind == 2 ? std::vector<std::uint32_t>{4813, 4827}
+                                                 : std::vector<std::uint32_t>{4813, 4814});
+        Facts f = CalmFishFacts();
+        Run r = Start(&plan);
+        UnitFact& fish = f.engagedUnits[0];
+        fish.resetWaterPlanSpawn = kind == 4;
+        unsigned const health[] = {100, 86, 100, 83, 100, 79, 84};
+        for (std::size_t i = 0; i < std::size(health); ++i)
+        {
+            fish.health = f.stepFightUnits[0].health = kind == 3 && i == 4 ? 87 : health[i];
+            fish.seriousWaterHarm = fish.hurtPartyRecently = fish.reachesTarget = kind == 0 && i == 0;
+            if (kind == 1 && i == 4)
+            {
+                PlayerFact player;
+                player.alive = player.inCombat = true;
+                f.players = {player};
+            }
+            Tick(r, f);
+            CHECK(CalmWaterFish(r, f, fish) == (kind == 3 && i == 6));
+            CHECK(!r.heldCombatDue && r.combatDrops.empty());
+        }
+        if (kind == 3)
+        {
+            fish.health = f.stepFightUnits[0].health = 100;
+            Tick(r, f);
+            CHECK(AvoidResetWaterTarget(r, fish.guid));
+        }
+        if (kind == 0)
+        {
+            for (int i = 0; i < 20; ++i)
+                Tick(r, f);
+            CHECK(r.step == 0 && !CalmWaterFish(r, f, fish));
+        }
+    }
+}
+
+static void TestCalmWaterResetDropWaitsForTimeAndDistance()
+{
+    DungeonPlan plan = CalmFishPlan();
+    plan.steps[1].x = -700.0f;
+    Facts f = CalmFishFacts();
+    MemberFact tank = MemberAt("Tanky", f.leadX, f.leadY, f.leadZ, 0.0f);
+    tank.inCombat = tank.engagedRead = true;
+    f.members = {tank};
+    Run r = Start(&plan);
+    unsigned const health[] = {100, 86, 100, 83, 100};
+    for (std::size_t i = 0; i < std::size(health); ++i)
+    {
+        f.engagedUnits[0].health = f.stepFightUnits[0].health = health[i];
+        f.members[0].engaged = f.engagedUnits;
+        Tick(r, f, i == 4 ? 1750 : kTickMs);
+    }
+    CHECK(r.step == 1 && r.combatDrops.empty() && !r.heldCombatDue);
+    std::uint64_t const resetAt = r.runMs;
+    UnitFact const& fish = f.engagedUnits[0];
+    f.leadY = tank.y = fish.y;
+    f.leadZ = tank.z = fish.z + 6.0f;
+    f.leadX = tank.x = fish.x + 50.0f;
+    f.members[0] = tank;
+    r.runMs = resetAt + 59399;
+    Tick(r, f, 600);
+    CHECK(r.combatDrops.empty() && !r.heldCombatDue && !Has(r.note, "dropped combat"));
+
+    tank.x = fish.x + 40.0f;
+    tank.z = fish.z;
+    f.members[0] = tank;
+    r.runMs = resetAt + 60000;
+    Tick(r, f);
+    CHECK(r.combatDrops.empty() && !r.heldCombatDue && !Has(r.note, "dropped combat"));
+
+    f.members[0].x = f.leadX;
+    Tick(r, f);
+    CHECK(HeldCombatSweepNames(r, f) == std::vector<std::string>{"Tanky"});
+}
+
+static void TestCalmWaterResetDropWaitsForASecondCalmEnemy()
+{
+    DungeonPlan plan = CalmFishPlan();
+    Facts f = CalmFishFacts();
+    f.pointLiquidSurfaceZ = [](float, float, float) { return -31.8f; };
+    Run r = Start(&plan);
+    auto const read = [&]
+    {
+        CalmWaterTick(r, f, kTickMs);
+        r.runMs += kTickMs;
+    };
+    for (unsigned hp : {100u, 86u, 100u, 83u, 100u})
+    {
+        f.engagedUnits[0].health = hp;
+        read();
+    }
+    CHECK(AvoidResetWaterTarget(r, 7));
+    std::uint64_t const resetAt = r.runMs;
+    UnitFact other = f.engagedUnits[0];
+    other.guid = 8;
+    other.x += 50.0f;
+    f.engagedUnits.push_back(other);
+    for (std::uint32_t ms = 0; ms < kCalmWaterMs; ms += kTickMs)
+        read();
+    CHECK(!AvoidResetWaterTarget(r, other.guid) && CalmWaterFish(r, f, other));
+    std::uint64_t const calmAt = r.runMs;
+
+    f.members = {MemberAt("tank", other.x + 50.0f, f.leadY, f.leadZ, 0.0f)};
+    MemberFact& tank = f.members[0];
+    tank.inCombat = tank.engagedRead = true;
+    tank.engaged = f.engagedUnits;
+    f.leadX = tank.x;
+    r.runMs = resetAt + kResetWaterDropMs - kTickMs;
+    read();
+    CHECK(WalkPastHeldFight(r, f) && r.resetWaterDropBlocked);
+    CHECK(!HeldCombatDropTick(r, f, kTickMs));
+
+    r.runMs = calmAt + kResetWaterDropMs - kTickMs;
+    f.leadX = tank.x = other.x + 5.0f;
+    read();
+    CHECK(r.resetWaterDropBlocked && !HeldCombatDropTick(r, f, kTickMs));
+
+    f.leadX = tank.x = other.x + 50.0f;
+    read();
+    r.walkPastHeld = WalkPastHeldFight(r, f);
+    CHECK(!r.resetWaterDropBlocked && HeldCombatDropTick(r, f, kTickMs));
+    CHECK(HeldCombatSweepNames(r, f) == std::vector<std::string>{"tank"});
+}
+
+static void TestCalmWaterResetRestWaitsForPeace()
+{
+    DungeonPlan plan = CalmFishPlan();
+    plan.steps.insert(plan.steps.begin() + 1, Step(PlanStepKind::Rest));
+    Facts f = CalmFishFacts();
+    Run r = Start(&plan);
+    for (unsigned hp : {100u, 86u, 100u, 83u, 100u})
+    {
+        f.engagedUnits[0].health = f.stepFightUnits[0].health = hp;
+        Tick(r, f);
+    }
+    CHECK(r.step == 1 && Tick(r, f).empty() && r.phase != Phase::Rest);
+
+    Run quiet = r;
+    Facts peace = f;
+    peace.anyInCombat = peace.leadInCombat = false;
+    peace.engagedUnits.clear();
+    CHECK(Tick(quiet, peace) == "rest" && quiet.phase == Phase::Rest);
+
+    r.runMs += 60000;
+    CHECK(Tick(r, f).empty() && r.step == 2 && r.restDue && r.resetWaterDropBlocked);
 }
 
 // The values 1.0 ships, tried together: the rest of this suite runs on BeforeOnePointOh(). Each scenario here runs a whole
@@ -131872,6 +133320,21 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestCalmWaterFishIsNoFightAfter20s)
     RUN_CASE(TestCalmWaterStopsForALivingPlayerInCombat)
     RUN_CASE(TestCalmWaterMixedGroupWaitsTheGrace)
+    RUN_CASE(TestCalmWaterAfterTwoHealthJumps)
+    RUN_CASE(TestResetWaterEnemyBesideTheRowPack)
+    RUN_CASE(TestResetWaterPlaceAboveTheSurface)
+    RUN_CASE(TestAHealthResetIsReadBelowFull)
+    RUN_CASE(TestWaterTargetsBetweenBlackfathomPulls)
+    RUN_CASE(TestWaterTargetsRequireCompleteTrashRead)
+    RUN_CASE(TestBlackfathom57PullIgnoresAnEarlierWaterRelease)
+    RUN_CASE(TestBlackfathom346StandingPackAfterFailedPull)
+    RUN_CASE(TestCalmWaterBitesAndHarm)
+    RUN_CASE(TestCalmWaterStartsFreshAfterPause)
+    RUN_CASE(TestCalmWaterRemembersDamageFromACutRead)
+    RUN_CASE(TestCalmWaterHealthJumpsKeepTheFightWhenUnsafe)
+    RUN_CASE(TestCalmWaterResetDropWaitsForTimeAndDistance)
+    RUN_CASE(TestCalmWaterResetDropWaitsForASecondCalmEnemy)
+    RUN_CASE(TestCalmWaterResetRestWaitsForPeace)
     RUN_CASE(TestFinalBossWithFallenMember)
     RUN_CASE(TestBossReadingNotTakenFromTheLeftRow)
     RUN_CASE(TestSelfAdjustW1PolicyTags)
@@ -131893,6 +133356,8 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestWanderWaitKeyZeroIsTodaysPause)
     RUN_CASE(TestWanderWaitReleasesWhenTheUnitComesIntoShot)
     RUN_CASE(TestWanderWaitCeilingPausesWithTheWaitNamed)
+    RUN_CASE(TestCircleSecondPullFetchesTheLastShadow)
+    RUN_CASE(TestCircleSecondPullResumeKeepsTheLivingPartyAtTheStand)
     RUN_CASE(TestWanderWaitHoldsOverTheStallRecovery)
     RUN_CASE(TestWanderWaitBodyPullRowIsTodaysPath)
     RUN_CASE(TestWanderWaitSpawnBeyondTheShotIsTodaysPause)
@@ -131950,6 +133415,9 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestRunTuningRescueArrivalCancel)
     RUN_CASE(TestRunTuningReplanWalkToStand)
     RUN_CASE(TestRunTuningReviveStandRead)
+    RUN_CASE(TestStandPullStillPack)
+    RUN_CASE(TestStandPullStandingBodyTimeout)
+    RUN_CASE(TestStandPullRetriesMissingFormationOnACheckedRoute)
     RUN_CASE(TestStandPullAwayLocate)
     RUN_CASE(TestStandPullAwayLocateFixes)
     RUN_CASE(TestStandPullAwayLocateReview)
@@ -132206,6 +133674,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestPackResidueIsPulledBeforePackCleared)
     RUN_CASE(TestGatherTicksAreNoRepulls)
     RUN_CASE(TestPackResidueCapPauses)
+    RUN_CASE(TestPackRepullProgressAndHardLimit)
     RUN_CASE(TestRefusedResidueFlierIsLeftNotPaused)
     RUN_CASE(TestStepUnitRefusalAfterResiduePullKeepsTheApproach)
     RUN_CASE(TestAloftResidueAtTheCapIsLeftNotPaused)
@@ -132364,6 +133833,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestHopCrossedLeadBelowTheLandingNeedsAPath)
     RUN_CASE(TestHopLeadBelowTheRampDoesNotEndTheRow)
     RUN_CASE(TestHopLeadAcrossFightBeforeTheRecordNeverGoesBack)
+    RUN_CASE(TestHopChainHoldsFollow)
     RUN_CASE(TestHopStaysEndWithTheRowNotWithAnOrderSent)
     RUN_CASE(TestHopLeadDroppedSinceTheKeptReadIsNotAcross)
     RUN_CASE(TestHopKeptReadIsAskedFreshAndGoesStaleWithTheDrop)
@@ -132754,7 +134224,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestStrandedTargetTable_1248)
     RUN_CASE(TestStrandedTakesTheLastStandRow_1248)
     RUN_CASE(TestOtherPartUsesTheLastStandRow_1248)
-    RUN_CASE(TestResumeAtAPullReturnsToTheStand_1248)
+    RUN_CASE(TestResumeAtAPullWithADeathReturnsToTheStand)
     RUN_CASE(TestStandPullWipeOnTheStandOwesNothing_1104)
     RUN_CASE(TestStandPullWipeWithAPlayerWalksToTheStand_1104)
     RUN_CASE(TestStandPullRefusedReturnWalksBack_1104)
@@ -132959,6 +134429,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestImmuneTypeIsNeverPicked)
     RUN_CASE(TestCcPriorityOrderComesBeforeTheSpell)
     RUN_CASE(TestRogueSapsBeforeThePull)
+    RUN_CASE(TestPlannedFightBackCcWithAutoCcOff)
     RUN_CASE(TestSapThatNeverLandsLetsThePullGo)
     RUN_CASE(TestCcResendUsesItsOwnMark)
     RUN_CASE(TestSapTimeoutClearsTheRogueBeforeTheGather)
@@ -133440,6 +134911,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestUnattackableUnitIsNeverPulledOrPickedUp)
     RUN_CASE(TestBotHeldByUnattackableDropsCombat)
     RUN_CASE(TestUnengagedFightDropsTheBotsCombat)
+    RUN_CASE(TestReturningSpectreCombatDrop)
     RUN_CASE(TestEngageOnArrivalLeavesCcMarkToItsCcBot)
     RUN_CASE(TestEngageTakesCcMarkOfAGoneCcBot)
     RUN_CASE(TestCheckCcDropsAFearHoldThatLostItsRoom)
@@ -134506,6 +135978,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestHazardRestCapCountsPerStepAndAClearDoesNotResetIt)
     RUN_CASE(TestHazardRestPendingReadHoldsTheRestWithoutAWalk)
     RUN_CASE(TestHazardRestShortestOutAndFallbackStayOutsideTheFlagDistance)
+    RUN_CASE(TestRunFollowJoinSight)
     RUN_CASE(TestHazardRestNoHoldDuringAHopOrAWalkBackAndTheClockRuns)
     RUN_CASE(TestHazardRestMemberInsideWalksOnTheFirstTick)
     RUN_CASE(TestHazardRestNobodyRestsInsideAnEffectAndTheRunPausesAfterTwentyFiveSeconds)
@@ -134574,6 +136047,8 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestDeadZonePullCancelledSkipsATrashRowAfterTwo)
     RUN_CASE(TestUldamanScorpidDeadZoneRetries)
     RUN_CASE(TestAPullThatNeverAnswersIsPassedAfterOneTry)
+    RUN_CASE(TestBlackfathom57ClosePullRetriesBeforeItCanSkip)
+    RUN_CASE(TestBlackfathom56BodyRetryRequiresAClearWay)
     RUN_CASE(TestAPassedLivingUnitIsASkippedRowNotACleared)
     RUN_CASE(TestAPackPassedForNoAnswerPlaysTheNextRowOnce)
     RUN_CASE(TestPullNoDeferRowPausesForNoAnswer)

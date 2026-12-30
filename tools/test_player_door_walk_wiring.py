@@ -19,6 +19,7 @@ ACTIONS = read("ai/playerbot/strategy/actions/ReachTargetActions.h")
 MOVEMENT = read("ai/playerbot/strategy/actions/MovementActions.cpp")
 POSSIBLE = read("ai/playerbot/strategy/values/PossibleAttackTargetsValue.cpp")
 AI = read("ai/playerbot/PlayerbotAI.cpp")
+GROUND = read("forever/src/host/TbGroundFollowWalk.h")
 CHOOSE = read("ai/playerbot/strategy/actions/ChooseTargetActions.cpp")
 
 
@@ -33,6 +34,21 @@ def body(text, start, end="\n}\n"):
 
 
 class PlayerDoorWalkWiringTest(unittest.TestCase):
+    def test_blackrock_depths_return_uses_the_same_door_rule_at_each_check(self):
+        leg = body(REACH, "ai::RaiseWalkLeg ai::RaiseWalkLegFor(")
+        self.assertLess(leg.index("PlayerDungeonShutDoorOnWay(ai, bot, prefix)"), leg.index("out.hasLeg = true"))
+        for signature in ("bool HasNearbyShutDoor(Player* bot,", "DoorWatch::NearDoor const* FirstShutDoorOnRoute(",
+                          "std::vector<DoorWatch::NearDoor> const* PlayerDungeonGates(",
+                          "bool ai::FollowFindClosedDoorOnSegment("):
+            with self.subTest(signature=signature):
+                self.assertIn("IgnoreBrdFakeDoor(", body(REACH, signature))
+        for source, signature in ((GROUND, "inline bool GroundDropLine("),
+                                  (GROUND, "bool GroundCrossingLineClear("),
+                                  (MOVEMENT, "static bool FollowGroundLineClear("),
+                                  (MOVEMENT, "bool MovementAction::TryFollowRescueDrop(")):
+            with self.subTest(signature=signature):
+                self.assertIn("FollowFindClosedDoorOnSegment(", body(source, signature))
+
     def test_no_shut_door_near_means_no_search(self):
         way = body(REACH, "bool ai::PlayerDungeonShutDoorOnWay(")
         self.assertLess(way.index("PlayerDungeonHasShutDoor("), way.index("FirstShutDoorOnRoute("))

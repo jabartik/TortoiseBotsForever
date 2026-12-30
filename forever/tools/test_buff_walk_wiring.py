@@ -41,6 +41,15 @@ class BuffWalkGlue(unittest.TestCase):
         self.assertIn("StandLeashIdlePacksOf(ai, bot, packs);", body)
         self.assertIn("ai::BuffWalkHeld(", body)
 
+    def test_new_path_reads_retire_expired_notes_for_former_members(self):
+        body = REACH.split("bool ai::BuffWalkRefused(", 1)[1].split("\n}", 1)[0]
+        self.assertRegex(body, r"if \(cached != notes.end\(\) && !ai::BuffWalkReadDue\(cached->second, now\)\)"
+                               r"\s+return cached->second.held;")
+        self.assertIn("for (auto it = notes.begin(); it != notes.end();)", body)
+        self.assertRegex(body, r"if \(ai::BuffWalkReadDue\(it->second, now\) && !ai::BuffWalkPassedOver\(it->second, now\)\)"
+                               r"\s+it = notes.erase\(it\);")
+        self.assertLess(body.index("it = notes.erase(it)"), body.index("notes[targetGuid]"))
+
 
 class SpiritOfRedemptionIsADeath(unittest.TestCase):
     def test_the_facts_read_the_spirit(self):

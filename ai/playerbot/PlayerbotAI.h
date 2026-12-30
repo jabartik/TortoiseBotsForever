@@ -11,14 +11,17 @@
 #include "host/TbBotGiftPure.h"
 #include <optional>
 #include <queue>
+#include <set>
 #include <stack>
 #include <string_view>
+#include <tuple>
 #include <vector>
 #include "strategy/IterateItemsMask.h"
 #include "BotDiagnostics.h"
 #include "HealerDiagnostics.h"
 #include "playerbot/DeathClusterPolicy.h"
 #include "playerbot/policy/combat/StaleCombatMobPolicy.h"
+#include "playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
 #include "playerbot/JumpSearchPolicy.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
@@ -34,6 +37,7 @@
 #include "playerbot/ThreatCapPolicy.h"
 #include "playerbot/BotAreaTriggerPolicy.h"
 #include "playerbot/FollowTrailPolicy.h"
+#include "playerbot/DungeonFollowStallPolicy.h"
 #include "playerbot/PlayerSwimFollowPolicy.h"
 #include "playerbot/policy/move/OwnerShorePolicy.h"
 #include "../../runtime/PublicNotePolicy.h"
@@ -41,6 +45,7 @@
 #include "playerbot/ReactionMetricsPolicy.h"
 #include "playerbot/SharedEnemyScanPolicy.h"
 #include "playerbot/policy/death/PartyRaisePolicy.h"
+#include "playerbot/policy/move/WalkRefusalRetry.h"
 #include "playerbot/policy/death/PartyReturnPolicy.h"
 #include "playerbot/policy/death/PartyGhostPolicy.h"
 #include "playerbot/policy/death/ReclaimMovementPolicy.h"
@@ -388,6 +393,8 @@ public:
     // The bot's own steps, oldest first; kept only with AiPlayerbot.AvoidAoePackGuard.
     std::vector<FollowTrailPoint> const& GetOwnTrail() const { return ownTrail; }
 
+    ai::OwnerTrail const* GetRecentFollowTrail() const;
+
     void HandleCommands();
     bool CheckQueuedChatCommand(Player& sender, std::string const& command, uint32 type);
     // Chat commands waiting for the next reaction pass (HandleCommands drains them).
@@ -484,6 +491,7 @@ public:
     // included, chat or `.tb order`).
     bool RunHoldActive() const { return runHoldActive_; }
     void SetRunHoldActive(bool on) { runHoldActive_ = on; }
+    ai::RunFollowUnstickWatch& RunFollowUnstick() { return runFollowUnstick_; }
     // Lift the run's hold: drop "stay" from every engine. restoreDefault puts the bot's own movement mode back when that leaves none. A lift in a fight of a run that is still going passes false,
     // because the default (`follow` of a real player master) runs in the reaction engine in combat and would walk the lead toward its commander mid-pull.
     // The hold's position entry stays; only the rooting goes. A player's own stay was never marked, so this never reaches it. The pull's anchor hold
@@ -917,7 +925,10 @@ public:
     bool PartyRaiseManaHoldActive(Unit* target);
     void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs, bool stoppedWalk);
     TortoiseBots::partyraise::RaiseScene PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs);
-    void ForgetPartyRaiseBlocks() { raiseBlocks_.Clear(); }
+    void ForgetPartyRaiseBlocks() { raiseBlocks_.Clear(); raiseWalkRefusals_.clear(); }
+    void PartyRaiseNoteWalkRefused(Unit* target);
+    bool PartyRaiseWalkRetryHeld(Unit* target);
+    bool PartyRaiseDropMoving(Unit* target);
     TortoiseBots::partyraise::Ways& PartyWays() { return partyWays_; }
     bool PartyRaiseBlocked(Unit* target);
     std::uint32_t PartyRaiseUnreadMs(Unit* target); // since its refused way was last read; never judged: the largest
@@ -951,7 +962,12 @@ public:
     bool PartyRaiseWalkPaused(Unit* target);
     bool PartyRaiseOwnsWalk();
     ObjectGuid PartyRaiseWalkGoal() const { return partyRaiseWalkGoal_; }
-    void NotePartyRaiseWalkGoal(ObjectGuid target) { partyRaiseWalkGoal_ = target; }
+    void NotePartyRaiseWalkGoal(ObjectGuid target)
+    {
+        if (partyRaiseWalkGoal_ != target)
+            raiseWalkProgress_ = {};
+        partyRaiseWalkGoal_ = target;
+    }
     void ClearPartyRaiseWalkGoal();
     bool PartyRaiseLegDue() const;
     bool PartyReturnMarkActive();
@@ -1023,6 +1039,7 @@ public:
     // An explicit order of the real player who leads holds drinks and food off
     // for 20 s (FollowDrinkHoldPolicy.h). NotePlayerOrder stamps or clears it.
     bool IsFollowDrinkHoldOrderOff() const { return followDrinkHoldOrderOff; }
+    bool IsDungeonFollowMealBlocked(bool drink) const { return followDrinkHoldFarSinceMs && !HasSeatedMeal(drink); }
     void NotePlayerOrder(std::string const& verb);
 
     // Cache master's GUID alongside the raw pointer so we can revalidate
@@ -1043,6 +1060,7 @@ public:
             addonBagState.recipient.Clear();
             orderedMs = 0;
             followDrinkHoldOrderOff = false;
+            followDrinkHoldFarSinceMs.reset();
             masterStillSeen = false;
             masterStillGuid = ObjectGuid();
             masterStillSinceMs = 0;
@@ -1111,7 +1129,8 @@ public:
     // A dungeon run is bringing this bot back (or it was revived far from the run): it stands still
     // (ai::ReturnHoldPolicy, the run leader's mark "return hold until ms").
     bool ReturnHeld();
-    void StopMoving();
+    void StopMoving(bool checkGround = true);
+    bool RunFollowSplineRunning() const;
     // Before a cast on a game object (Opening, Mining, Herb Gathering): a bot
     // still moving - by its movement flags or by a server spline its flags do
     // not show - is stopped and true comes back; the caller casts on a later
@@ -1161,6 +1180,10 @@ public:
 
     void OnCombatStarted();
     void OnCombatEnded();
+    bool IsOrderedRogueTarget(Unit const* target) const;
+    bool OrderedRogueTargetInReach(Unit* target) const;
+    void BeginOrderedRogueOpener(ObjectGuid const& target);
+    bool OrderedRogueOpenerExpired(ObjectGuid const& target) const;
     void OnDeath();
     void OnResurrected();
     uint32 DeathSerial() const { return deathSerial_; }
@@ -1299,6 +1322,13 @@ public:
     // resurrect with the killer. The same hook also keeps the short self-defence
     // memory below, so a hit is answered even after the attacker scan drops it.
     void NoteDamager(Unit* damager);
+    void NotePlayerChaseHit(ObjectGuid target, ObjectGuid member);
+    Player* RecentPlayerChaseVictim(Unit const* target);
+    std::vector<ai::StandPullIdlePack> const& PlayerChaseIdlePacks();
+    struct { std::optional<uint32> startedMs; bool ended = false; } openingFight;
+    std::tuple<std::optional<uint32>, std::vector<ai::StandPullIdlePack>, std::map<ObjectGuid, bool>> openingRead;
+    bool HoldPlayerRunner(ObjectGuid target, bool fleeing, float targetYd, float endYd);
+    bool WasPlayerRunnerHeld(ObjectGuid target) const { return playerChaseRunners.count(target) != 0; }
     void NotePlayerPull(Player* leader, Unit* target);
     void NotePlayerPullHit(Unit* target);
     Unit* PlayerPullTarget();
@@ -1359,12 +1389,14 @@ public:
     // Player-led party death rules (design 24 Dec): R1 blocked bodies, mana hold and
     // one-line-per-body notes; R3 the entrance return mark.
     TortoiseBots::partyraise::RaiseBlocks<ObjectGuid> raiseBlocks_;
+    std::map<TortoiseBots::partyraise::RaiseTargetKey, ai::WalkRefusalRetry> raiseWalkRefusals_;
     TortoiseBots::partyraise::Ways partyWays_;
     std::map<uint64, uint32> raiseUnreachableUntilMs_;
     TortoiseBots::partyraise::RaiseManaHold raiseManaHold_;
     std::map<TortoiseBots::partyraise::RaiseTargetKey, uint8> raiseLinesSaid_;
     std::map<uint64, uint32> partyMemberDeadSinceMs_;
     TortoiseBots::partyraise::RaiseFollowClock raiseFollow_;
+    ai::FollowProgress raiseWalkProgress_;
     TortoiseBots::partyraise::RaiseTargetKey raiseCompanyBody_{}, raiseCompanyOrder_{}, raiseEnemyLineDeath_{};
     std::optional<std::pair<uint32, uint32>> raiseClaimLocation_;
     // Her way to the player was refused: no claim. The others follow her only while nobody holds one.
@@ -1438,6 +1470,8 @@ public:
     bool followDrinkHoldSeat = false;
     uint32 followDrinkHoldDrinkSeenMs = 0;
     bool followDrinkHoldOrderOff = false;
+    std::optional<std::uint32_t> followDrinkHoldFarSinceMs;
+    std::uint32_t followDrinkHoldFarSeenMs = 0;
     // WorldTimer ms of the newest explicit order of the real player who leads; 0 = none or
     // taken away by rest, drink, eat or stay (FollowDrinkHoldPolicy.h).
     uint32 orderedMs = 0;
@@ -1538,16 +1572,37 @@ public:
     // The player's way with his jumps and this bot's walk on it (FollowAction::FollowOwnerSteps drives it).
     OwnerStepsState& GetOwnerSteps() { return ownerSteps; }
     bool OwnerStepsWalking() const { return ownerSteps.walk.active; }
-    ai::PlayerSwimTrail* GetPlayerSwimTrail(Unit* target);
+    bool PlayerDungeonSwimFollow(Unit* target);
+    ai::PlayerSwimTrail* GetPlayerSwimTrail(Unit* target, bool active = false);
+    bool KeepTrackedShore();
+    bool TrackedShoreRunning() const;
+    void DeferFollow(Event const& event) { deferredFollow.emplace(event); }
     bool OwnerShoreReady() const { return ownerShore.ready; }
     ai::OwnerShoreTrail& GetOwnerShoreTrail() { return ownerShore; }
 private:
+    bool TrackedDiveFighting(Player* guide);
+    bool TrackedDiveFinishing();
     std::vector<FollowTrailPoint> leadTrail;
     std::vector<FollowTrailPoint> ownTrail;
     uint32 ownTrailInstance = 0, ownTrailMap = 0;
+    ai::OwnerTrail recentFollowTrail;
+    Map const* recentFollowMap = nullptr;
+    ObjectGuid recentFollowGroup;
+    ObjectGuid recentFollowLeader;
+    std::optional<uint32> recentFollowSampleMs;
     OwnerStepsState ownerSteps;
     ai::PlayerSwimTrail playerSwimTrail;
     ai::OwnerShoreTrail ownerShore;
+    ai::TrackedShoreExit trackedShore;
+    std::optional<Event> deferredFollow;
+    ai::TrackedShoreEntry trackedDive;
+    bool trackedShoreDiving = false;
+    bool trackedDiveApproaching = false;
+    bool trackedDivePastEdge = false;
+    uint32 trackedGroundMs = 0;
+    uint32 trackedShoreMap = 0, trackedShoreInstance = 0;
+    ObjectGuid trackedShoreGuide;
+    char const* trackedShoreWhy = nullptr;
     std::optional<uint32> liquidEscapeSpline;
     Map const* ownerShoreMap = nullptr;
     ObjectGuid ownerShorePlayer;
@@ -1622,6 +1677,9 @@ protected:
     bool playerPullChanged_ = false;
     void UpdatePlayerPull();
     void StartPlayerPullSwing();
+    void UpdateOrderedRogueOpener();
+    ObjectGuid orderedRogueOpenerTarget_;
+    uint32 orderedRogueOpenerStartedMs_ = 0;
     // #1296: the channel WaitForSpellCast put the AI to sleep for (0: no channel wait). The sleep is the channel's full
     // duration; once the channel slot is empty (the target died, the channel was broken or cancelled) the AI wakes.
     uint32 channelWaitSpellId = 0;
@@ -1711,6 +1769,10 @@ protected:
     };
     static constexpr uint8 kRecentDamagerSlots = 4;
     RecentDamager recentDamagers_[kRecentDamagerSlots];
+    std::map<ObjectGuid, std::pair<ObjectGuid, uint32>> playerChaseHits;
+    std::set<ObjectGuid> playerChaseRunners;
+    std::optional<uint32> playerChasePackTick;
+    std::vector<ai::StandPullIdlePack> playerChasePacks;
     uint8 recentDamagerNext_ = 0;
     void ClearRecentDamagers();
     // `NoAnswer` row throttle and the sustained-hit watchdog that writes it.
@@ -1724,6 +1786,7 @@ protected:
     // StaleCombatFlagDropDue). DoNextAction ends the flag past the window.
     uint32 staleCombatSinceMs_ = 0;
     uint32 unfightableCombatSinceMs_ = 0;   // UnfightableCombatDropDue (CombatIdlePolicy.h)
+    uint32 idleTankSinceMs_ = 0;
     void UpdateSelfDefenceProbe();
     bool deathHandled_ = false; // this death was logged and counted; cleared when the bot is seen alive again
     uint32 deathSerial_ = 0;    // the number of this death (OnDeath): a rule that runs only while dead tells a new death by it
@@ -1734,6 +1797,7 @@ protected:
     bool kitPending_ = false;
     bool kitAdoptionPending_ = false;
     bool runHoldActive_ = false;    // see RunHoldActive/LiftRunHold
+    ai::RunFollowUnstickWatch runFollowUnstick_;
     bool stayStopOnAdd_ = true;     // false while a sight pull's straggler hold writes "stay" (ChangeStrategyWithoutStayStop)
     enum class SightHoldState : uint8 { None, Installed, Owed };
     SightHoldState sightHold_ = SightHoldState::None;   // see SightHoldInstalled

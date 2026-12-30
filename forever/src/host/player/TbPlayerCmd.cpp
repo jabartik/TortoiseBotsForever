@@ -2456,8 +2456,9 @@ bool MaySummonFromParty(Player* requester, Player* bot)
     caller.account = scope.bnet;
     caller.guid = requester->GetGUID().GetCounter();
     Group* const group = requester->GetGroup();
-    bool const sameGroup = group && bot->GetGroup() == group;
-    return DecideSummon(caller, FactsOf(requester, bot, scope), sameGroup).verdict == Verdict::Allowed;
+    bool const inCallersParty = InCallersOwnParty(group && bot->GetGroup() == group,
+        group && group->isRaidGroup(), group && group->SameSubGroup(requester, bot));
+    return DecideSummon(caller, FactsOf(requester, bot, scope), inCallersParty).verdict == Verdict::Allowed;
 }
 
 bool SummonBarredByBattleground(Player* requester, Player* bot)

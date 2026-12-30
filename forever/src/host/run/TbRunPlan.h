@@ -79,6 +79,7 @@ bool StandLeashOfMember(Player* member, ai::StandPullLeash& leash, bool& tankFig
 std::vector<std::uint32_t> const& DeadZonePullRowSpawns(Player* tank);
 
 bool BossDoorGatherHoldsMember(Player* member);
+bool HopChainHoldsFollow(Player* bot);
 
 // The live run + step + step pass this member is bound to (the clock key for per-bot/target clocks: it changes on a step
 // change and a wipe return; false and key 0 outside a run). Same lock-free read as StandLeashOfMember.

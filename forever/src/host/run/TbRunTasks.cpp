@@ -1555,11 +1555,11 @@ std::uint32_t LockpickingNeeded(Player* bot, GameObject* go)
     return facts.skillId == SKILL_LOCKPICKING ? facts.reqSkill : 0;
 }
 
-bool ClickHeldGate(Player* bot, GameObject* door, Player* runLead)
+bool ClickHeldGate(Player* bot, GameObject* door, Player* runLead, bool keyed)
 {
     PlayerbotAI* const ai = AiOf(bot);
     std::string why;
-    if (!ai || !PlainClickGate(door) || door->GetGoState() != GO_STATE_READY ||
+    if (!ai || (!keyed && !PlainClickGate(door)) || door->GetGoState() != GO_STATE_READY ||
         door->getLootState() != GO_READY || bot->GetGameObjectIfCanInteractWith(door->GetGUID()) != door ||
         bot->HasUnitState(UNIT_STATE_LOST_CONTROL) || ai->IsJumping() || !bot->getAttackers().empty() ||
         (runLead && !LeadGroupLoot(runLead, why)) || HoldForAct(ai, bot))

@@ -67,10 +67,15 @@ std::list<ObjectGuid> PossibleTargetsValue::Calculate()
     }
 
     float rangeCheck = range;
-    bool const raiseRoute = qualifier == "raise route";
+    bool const extendedRaiseRoute = qualifier.rfind("raise route:", 0) == 0;
+    bool const raiseRoute = qualifier == "raise route" || extendedRaiseRoute;
     bool shouldIgnoreValidate = raiseRoute;
     if (raiseRoute)
+    {
         rangeCheck = std::max(range, TortoiseBots::partyraise::kMaxWakeYd + TortoiseBots::partyraise::kMinLegYd);
+        if (extendedRaiseRoute)
+            rangeCheck = std::max(rangeCheck, static_cast<float>(Qualified::getMultiQualifierInt(qualifier, 1, ":")));
+    }
     else if (!qualifier.empty())
     {
         rangeCheck = Qualified::getMultiQualifierInt(qualifier, 0, ":");

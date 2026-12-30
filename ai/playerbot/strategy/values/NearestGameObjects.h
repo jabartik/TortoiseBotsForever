@@ -92,7 +92,7 @@ namespace ai
     // against players unchanged.
     // #1265 TortoiseBots.Run.HazardWalkOutFirm: the bot stands inside a creature's ground cloud: no meal, drink or bandage starts.
     bool StandsInGroundCloud(PlayerbotAI* ai, Player* bot);
-    std::vector<AoeHazardCircle> const& CreatureGroundCloudsThisTurn(PlayerbotAI* ai, Player* bot);
+    std::vector<AoeHazardCircle> const& CreatureGroundCloudsThisTurn(PlayerbotAI* ai, Player* bot, bool corpseOnly = false);
     void CollectDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<AoeHazardCircle>& out,
         bool creatureCastersOnly = false);
 

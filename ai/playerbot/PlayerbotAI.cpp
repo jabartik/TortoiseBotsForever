@@ -23,6 +23,7 @@
 #include "playerbot/policy/dungeon/ReturnHoldPolicy.h"
 #include "playerbot/playerbot.h"
 #include "Corpse.h"
+#include "host/TbAoeKeepLanding.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbOnyxiaGround.h"
 #include "host/TbPerfGuard.h"
@@ -35,6 +36,7 @@
 #include "host/TbSpellTargetingPure.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbGridHelpers.h"
+#include "host/TbHostIdleTank.h"
 #include "host/TbIdCheck.h"
 #include "playerbot/policy/combat/CombatIdlePolicy.h"
 #include "playerbot/policy/combat/PetHoldPolicy.h"
@@ -80,6 +82,7 @@
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "CellImpl.h"
+#include "strategy/values/Formations.h"
 #include "strategy/values/LastMovementValue.h"
 #include "strategy/actions/ChooseTargetActions.h"
 #include "strategy/actions/LogLevelAction.h"
@@ -107,6 +110,9 @@
 #include "PathGenerator.h"
 // The portal walk's verdict (UpdatePortalFollow below).
 #include "playerbot/strategy/actions/MovementActions.h"
+#include "playerbot/policy/move/BotSwimPolicy.h"
+#include "host/TbHostTransport.h"
+#include "host/TbGroundFollowWalk.h"
 #include "playerbot/strategy/actions/UseMeetingStoneAction.h"
 #include "host/TbFreeAmmo.h"
 #include "host/run/TbRunPlan.h"
@@ -125,8 +131,10 @@
 #include "strategy/values/PositionValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/TravelMgr.h"
-#include "playerbot/strategy/actions/FishAction.h"
+#include "host/TbHostFishing.h"
+#include "playerbot/policy/combat/StealthOpenerPolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/SeekWalkoutPolicy.h"
 #include "playerbot/DeathClusterPolicy.h"
 #include "playerbot/SurvivePolicy.h"
@@ -805,30 +813,32 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         }
         bool const seatedMeal = bot && bot->IsInWorld() && bot->IsSitState() &&
             (HasSeatedMeal(true) || HasSeatedMeal(false));
-        bool newHold = false;
-        bool breakHold = false;
-        bool seatKeep = false;
-        bool orderStand = false;
+        ai::FollowDrinkHoldInput in;
+        bool lostMaster = false;
         bool const validMaster = master && master != bot;
         bool const orderMaybe = orderedMs != 0 && nowMs - orderedMs < ai::kDrinkHoldOrderGapMs;
-        followDrinkHoldOrderOff = false;
-        if (bot && bot->IsInWorld() && (followDrinkHold || seatedMeal || orderMaybe))
+        bool const watchMeal = followDrinkHold || seatedMeal || orderMaybe;
+        Map* const map = bot && bot->IsInWorld() ? bot->FindMap() : nullptr;
+        bool const dungeon = map && map->IsNonRaidDungeon();
+        in.masterOnSameMap = (watchMeal || dungeon) && validMaster && map && master->IsInWorld() &&
+            master->IsAlive() && master->GetMap() == map;
+        in.masterDistanceYd = in.masterOnSameMap ? bot->GetDistance(master) : 0.0f;
+        in.followingDungeonMaster = dungeon && in.masterDistanceYd > ai::kDrinkHoldNearYd && context &&
+            HasStrategy("follow", BOT_STATE_NON_COMBAT) && !HasStrategy("stay", BOT_STATE_NON_COMBAT) &&
+            !HasStrategy("guard", BOT_STATE_NON_COMBAT) && AI_VALUE(Unit*, "follow target") == master;
+        if (bot && bot->IsInWorld() && (watchMeal || in.followingDungeonMaster))
         {
-            bool const playerLed = validMaster && ai::FollowDrinkHoldPlayerLed(HasRealPlayerMaster(),
+            in.playerLed = validMaster && ai::FollowDrinkHoldPlayerLed(HasRealPlayerMaster(),
                 TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed);
-            if (playerLed)
+            if (in.playerLed)
             {
                 Group* const group = bot->GetGroup();
-                Map* const map = bot->FindMap();
-                bool const raid = (group && group->isRaidGroup()) || (map && map->IsRaid());
-                if (!raid)
+                in.raid = (group && group->isRaidGroup()) || (map && map->IsRaid());
+                if (!in.raid)
                 {
                     bool const drinkingNow = bot->IsSitState() && HasSeatedMeal(true);
                     if (drinkingNow)
                         followDrinkHoldDrinkSeenMs = nowMs ? nowMs : 1;
-                    ai::FollowDrinkHoldInput in;
-                    in.playerLed = playerLed;
-                    in.raid = raid;
                     in.usesMana = bot->GetMaxPower(POWER_MANA) > 0;
                     in.drinkingNow = drinkingNow;
                     in.msSinceDrinkAura = drinkingNow ? 0 :
@@ -837,62 +847,43 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                     in.healer = ContainsStrategy(STRATEGY_TYPE_HEAL);
                     in.restToFull = context && AI_VALUE(bool, "rest to full");
                     in.manaPct = GetManaPercent();
-                    bool fighting = sServerFacade.IsInCombat(bot) || IsGroupMemberNearInCombat();
-                    if (!fighting && group)
+                    in.anyoneInCombat = sServerFacade.IsInCombat(bot) || IsGroupMemberNearInCombat();
+                    in.anyoneBelowHealth = bot->GetHealthPct() < ai::kDrinkHoldMemberHealthPct;
+                    if (group && (!in.anyoneInCombat || !in.anyoneBelowHealth))
                         for (Player* member : LiveGroupMembers(group))
                         {
-                            if (member && member != bot && member->IsInWorld() && member->IsAlive() &&
-                                member->GetMapId() == bot->GetMapId() && sServerFacade.IsInCombat(member) &&
-                                (member->GetVictim() || !member->getAttackers().empty()))
-                            {
-                                fighting = true;
+                            if (!member || member == bot || !member->IsInWorld() || !member->IsAlive() ||
+                                member->GetMapId() != bot->GetMapId())
+                                continue;
+                            in.anyoneInCombat = in.anyoneInCombat || (sServerFacade.IsInCombat(member) &&
+                                (member->GetVictim() || !member->getAttackers().empty()));
+                            in.anyoneBelowHealth = in.anyoneBelowHealth ||
+                                member->GetHealthPct() < ai::kDrinkHoldMemberHealthPct;
+                            if (in.anyoneInCombat && in.anyoneBelowHealth)
                                 break;
-                            }
                         }
-                    in.anyoneInCombat = fighting;
-                    bool wounded = bot->GetHealthPct() < ai::kDrinkHoldMemberHealthPct;
-                    if (!wounded && group)
-                        for (Player* member : LiveGroupMembers(group))
-                        {
-                            if (member && member != bot && member->IsInWorld() && member->IsAlive() &&
-                                member->GetMapId() == bot->GetMapId() &&
-                                member->GetHealthPct() < ai::kDrinkHoldMemberHealthPct)
-                            {
-                                wounded = true;
-                                break;
-                            }
-                        }
-                    in.anyoneBelowHealth = wounded;
-                    in.masterOnSameMap = master->IsInWorld() && master->IsAlive() &&
-                        master->GetMap() == bot->GetMap();
-                    in.masterDistanceYd = in.masterOnSameMap ? bot->GetDistance(master) : 0.0f;
                     in.msSincePlayerOrder = orderedMs ? nowMs - orderedMs : ai::kDrinkHoldOrderGapMs + 1;
                     in.msPlayerStill = masterStillSeen ? nowMs - masterStillSinceMs : 0;
-                    newHold = ai::FollowDrinkHoldNext(followDrinkHold, in);
-                    breakHold = ai::FollowDrinkHoldBreaks(in);
-                    orderStand = ai::FollowDrinkHoldOrderBlocks(in);
-                    followDrinkHoldOrderOff = orderStand;
-                    seatKeep = ai::FollowDrinkHoldStaysSeated(in.playerLed, in.raid, seatedMeal,
-                        newHold, breakHold);
                 }
             }
             else if (followDrinkHold && (!validMaster || !master->IsInWorld() || !master->IsAlive()))
-                breakHold = true;
+                lostMaster = true;
         }
-        if (followDrinkHold && breakHold && bot && bot->IsSitState() &&
-            (HasSeatedMeal(true) || HasSeatedMeal(false)))
+        in.msPlayerFar = ai::FollowDrinkHoldFarMs(in, nowMs, followDrinkHoldFarSinceMs, followDrinkHoldFarSeenMs);
+        bool const newHold = ai::FollowDrinkHoldNext(followDrinkHold, in);
+        bool const breakHold = lostMaster || ai::FollowDrinkHoldBreaks(in);
+        followDrinkHoldOrderOff = ai::FollowDrinkHoldOrderBlocks(in);
+        bool const healNow = seatedMeal && HasSeatedMeal(true) && !isWaiting && !HasStrategy("stay", GetState()) &&
+            ai::HealSightTarget(this, bot, true);
+        if (seatedMeal && (healNow || ai::FollowDrinkHoldDungeonBreak(in) || (followDrinkHold && breakHold) ||
+            followDrinkHoldOrderOff))
         {
             bot->SetStandState(UNIT_STAND_STATE_STAND);
             ResetAIInternalUpdateDelay();
         }
-        else if (orderStand && bot && bot->IsSitState() &&
-            (HasSeatedMeal(true) || HasSeatedMeal(false)))
-        {
-            bot->SetStandState(UNIT_STAND_STATE_STAND);
-            ResetAIInternalUpdateDelay();
-        }
-        followDrinkHold = newHold;
-        followDrinkHoldSeat = seatKeep;
+        followDrinkHold = newHold && !healNow;
+        followDrinkHoldSeat = !healNow &&
+            ai::FollowDrinkHoldStaysSeated(in.playerLed, in.raid, seatedMeal, newHold, breakHold);
     }
 
     // Sample the leader's path on every AI tick, because the follow action is
@@ -901,13 +892,23 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     UpdateLeadTrail();
     UpdatePlayerSwimTrail();
     UpdateOwnerShoreTrail();
+    bool const trackedShoreWalking = KeepTrackedShore();
+    if (deferredFollow && !ai::UnderwaterClimbHolds(this, bot))
+    {
+        Event const event = *deferredFollow;
+        deferredFollow.reset();
+        if (bot->IsInWorld() && bot->IsAlive() && !bot->IsBeingTeleported() && !bot->IsInFlight())
+            DoSpecificAction("follow chat shortcut", event, true);
+    }
     UpdateOwnTrail();
     // The player's own way, his jumps included, and the catch-up that brings a bot beside him when it still cannot follow
     // (AiPlayerbot.FollowOwnerSteps, AiPlayerbot.CatchUpToOwner).
-    if (OwnerShoreReady())
+    if (trackedShoreWalking || OwnerShoreReady())
         ownerSteps.ResetWalk();
     else
         UpdateOwnerSteps();
+    if (ai::UpdatePlayerFollowWalk(this))
+        ResetAIInternalUpdateDelay();
 
     if(aiInternalUpdateDelay > elapsed)
     {
@@ -996,28 +997,8 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     bool isCasting = bot->IsNonMeleeSpellCast(true);
     if (sServerFacade.IsInCombat(bot))
     {
-        // Attacked while fishing: the Fishing channel has no damage interrupt flag, so the bot
-        // stood channelling for up to twenty seconds while it was hit, and afterwards fought
-        // with the fishing pole in hand (23 % of all deaths, warriors first). The moment combat
-        // starts the channel is dropped and the weapon comes back before anything else.
-        if (!inCombat)
-        {
-            if (Spell* channel = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
-                if (channel->m_spellInfo && std::string(TbSpellHelpers::SpellName(channel->m_spellInfo)).find("Fishing") == 0)
-                {
-                    ai::LogCastCancel(this, "fishing", CURRENT_CHANNELED_SPELL);
-                    bot->InterruptSpell(CURRENT_CHANNELED_SPELL);
-                    isCasting = bot->IsNonMeleeSpellCast(true);
-                }
-            if (Item* mainHand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND))
-                if (ItemTemplate const* tpl = mainHand->GetTemplate())
-                    if (tpl->GetClass() == ITEM_CLASS_WEAPON && tpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_FISHING_POLE)
-                        DoSpecificAction("equip upgrades", Event("fishing pole recovery"), true);
-            // Combat ends any open-water fishing session at once: the spot is
-            // dropped (no walk-back after the fight) and the hourly cooldown
-            // starts now, so the bot levels instead of re-casting.
-            ai::EndFishingSession(this, "combat");
-        }
+        if (!inCombat && tbhost::fishing::StopForCombat(this))
+            isCasting = bot->IsNonMeleeSpellCast(true);
         if (!inCombat && !isCasting && !isWaiting)
         {
             ResetAIInternalUpdateDelay();
@@ -1402,6 +1383,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 
     UpdatePlayerPull();
     StartPlayerPullSwing();
+    UpdateOrderedRogueOpener();
     bool doMinimalReaction = minimal || !AllowActivity(REACT_ACTIVITY);
 
 #ifdef PLAYERBOT_ELUNA
@@ -1412,7 +1394,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 
     // Only update the internal ai when no reaction is running and the internal ai can be updated
     SC_PHASE("UpdateAI.UpdateAIReaction", bot ? bot->GetName().c_str() : "(null)");
-    if(!UpdateAIReaction(elapsed, doMinimalReaction, bot->IsInFlight()) && CanUpdateAIInternal())
+    if (!UpdateAIReaction(elapsed, doMinimalReaction, bot->IsInFlight()) && !trackedShoreWalking && CanUpdateAIInternal())
     {
         // Update the delay with the spell cast time
         Spell* currentSpell = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
@@ -1565,10 +1547,14 @@ void PlayerbotAI::UpdateLeadTrail()
         FollowTrailRecord(leadTrail, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
 }
 
-ai::PlayerSwimTrail* PlayerbotAI::GetPlayerSwimTrail(Unit* target)
+ai::PlayerSwimTrail* PlayerbotAI::GetPlayerSwimTrail(Unit* target, bool active)
 {
     if (!target || playerSwimTarget != target->GetGUID() || playerSwimMap != bot->GetMapId() ||
-        playerSwimInstance != bot->GetInstanceId())
+        playerSwimInstance != bot->GetInstanceId() ||
+        (active && (!PlayerDungeonSwimFollow(target) || (!ai::PlayerSwimInLiquid(target) &&
+            TortoiseBots::aoe::PlayerLedDungeon(bot) && !playerSwimTrail.HasPendingWet() &&
+            !playerSwimTrail.swimWaypoint && !playerSwimTrail.breathReturn &&
+            playerSwimTrail.swimSpline != bot->movespline->GetId()))))
         return nullptr;
     return &playerSwimTrail;
 }
@@ -1588,9 +1574,14 @@ void PlayerbotAI::UpdatePlayerSwimTrail()
 
     Unit* const target = aiObjectContext->GetValue<Unit*>("follow target")->Get();
     Player* const leader = target && target != bot && IsRealPlayer(target) ? target->ToPlayer() : nullptr;
+    bool const mixed = leader && TortoiseBots::aoe::PlayerLedDungeon(bot);
+    bool const wet = ai::PlayerSwimInLiquid(leader);
     if (!leader || !bot->IsAlive() || !leader->IsAlive() || !leader->IsInWorld() || leader->GetVehicle() ||
+        (mixed && (leader->GetTransport() || leader->IsFlying() || leader->IsInFlight())) ||
         bot->IsBeingTeleported() || leader->IsBeingTeleported() || bot->FindMap() != leader->FindMap() ||
-        !ai::InSwimmableWater(leader) || TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed)
+        (mixed ? !wet && !GetPlayerSwimTrail(leader) :
+            !ai::InSwimmableWater(leader) && !(GetPlayerSwimTrail(leader) && InWaterForApproach(leader))) ||
+        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed)
     {
         playerSwimTrail.Clear();
         playerSwimTarget = ObjectGuid();
@@ -1604,14 +1595,301 @@ void PlayerbotAI::UpdatePlayerSwimTrail()
         playerSwimMap = bot->GetMapId();
         playerSwimInstance = bot->GetInstanceId();
     }
-    playerSwimTrail.Record({leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ()});
+    if (mixed && playerSwimTrail.Last() && bot->movespline->Finalized() && !playerSwimTrail.breathReturn &&
+        bot->GetExactDist(leader) <= GetRange("follow") + bot->GetCombatReach() + leader->GetCombatReach() &&
+        bot->IsWithinLOSInMap(leader, LINEOFSIGHT_ALL_CHECKS))
+    {
+        auto const shortcut = playerSwimTrail.directSwimStart;
+        auto const spline = playerSwimTrail.swimSpline;
+        playerSwimTrail.Clear();
+        if (!wet)
+        {
+            // A swimmer whose shortcut just ended still needs it for the way ashore to a player who waits on the bank.
+            if (shortcut && ai::InSwimmableWater(bot))
+            {
+                playerSwimTrail.directSwimStart = shortcut;
+                playerSwimTrail.swimSpline = spline;
+            }
+            return;
+        }
+    }
+    playerSwimTrail.Record({leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ()},
+        WorldTimer::getMSTime(), !mixed || wet, mixed);
+    if (auto const& p = playerSwimTrail.breathReturn;
+        p && bot->GetExactDist(p->x, p->y, p->z) > ai::kPlayerSwimBreathReturnYd)
+        playerSwimTrail.breathReturn.reset();
     // A shore leg owns its spline before the bot reaches swimmable water.
     if (playerSwimTrail.failedSince &&
-        (bot->IsInCombat() || IsStateActive(BotState::BOT_STATE_COMBAT) || leader->IsInCombat() ||
+        (bot->IsInCombat() || IsStateActive(BotState::BOT_STATE_COMBAT) ||
             HasStrategy("stay", GetState()) || !CanMove() ||
             (!ai::InSwimmableWater(bot, true) && !bot->movespline->Finalized() &&
                 playerSwimTrail.swimSpline != bot->movespline->GetId())))
         playerSwimTrail.ResetProgress();
+}
+
+bool PlayerbotAI::TrackedShoreRunning() const
+{
+    return trackedShore.spline && !bot->movespline->Finalized() && *trackedShore.spline == bot->movespline->GetId();
+}
+
+bool PlayerbotAI::TrackedDiveFighting(Player* guide)
+{
+    if (RecentHostileDamager())
+        return true;
+    auto const inReach = [&](Unit* target)
+    {
+        return target && target->IsAlive() && target->FindMap() == bot->FindMap() && bot->IsValidAttackTarget(target) &&
+            (bot->IsWithinMeleeRange(target) || (IsRanged(bot) && bot->GetDistance(target) <= GetRange("spell"))) &&
+            bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+    };
+    auto const& attackers = bot->getAttackers();
+    return inReach(bot->GetVictim()) || inReach(aiObjectContext->GetValue<Unit*>("current target")->Get()) ||
+        (guide && inReach(guide->GetVictim())) || std::any_of(attackers.begin(), attackers.end(), inReach);
+}
+
+bool PlayerbotAI::TrackedDiveFinishing()
+{
+    Map* const map = bot->FindMap();
+    if (!trackedShoreDiving || trackedDiveApproaching || !TrackedShoreRunning() || !map ||
+        bot->GetMapId() != trackedShoreMap || bot->GetInstanceId() != trackedShoreInstance ||
+        !bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported())
+        return false;
+
+    if (!trackedDivePastEdge)
+    {
+        float const z = bot->GetPositionZ();
+        float const floor = map->GetHeight(bot->GetPhaseShift(), bot->GetPositionX(), bot->GetPositionY(),
+            z + 0.5f, true, 2.5f);
+        trackedDivePastEdge = floor <= INVALID_HEIGHT || floor > z + 0.5f || z - floor > 2.0f;
+    }
+    return trackedDivePastEdge;
+}
+
+bool PlayerbotAI::KeepTrackedShore()
+{
+    auto const release = [&]
+    {
+        if (TrackedShoreRunning())
+            StopMoving();
+        if (trackedShore.spline)
+            ResetAIInternalUpdateDelay();
+        trackedShore.spline.reset();
+        trackedShore.accepted = false;
+        trackedShoreDiving = false;
+        trackedDiveApproaching = false;
+        trackedDivePastEdge = false;
+        return false;
+    };
+    if (trackedShoreDiving && trackedShoreGuide.IsEmpty())
+        return TrackedDiveFinishing() || release();
+
+    auto const canTrack = [](Player* player)
+    {
+        return player && player->IsInWorld() && player->IsAlive() && !player->IsBeingTeleported() &&
+            !player->GetTransport() && !player->GetVehicle() && !player->IsInFlight() && !player->IsFlying();
+    };
+    char const* const anchor = HasStrategy("stay", BOT_STATE_NON_COMBAT) ? "stay" :
+        (HasStrategy("guard", BOT_STATE_NON_COMBAT) ? "guard" : nullptr);
+    Group* const group = bot->GetGroup();
+    Player* guide = group ? GetLiveMaster() : nullptr;
+    if (group && (!guide || guide->GetGroup() != group || !IsRealPlayer(guide)))
+        guide = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+    Map* const map = bot->FindMap();
+    bool const stopTracking = (!anchor && !HasStrategy("follow", BOT_STATE_NON_COMBAT)) ||
+        HasStrategy("wander", BOT_STATE_NON_COMBAT) || HasStrategy("runaway", BOT_STATE_NON_COMBAT) ||
+        !group || !canTrack(bot) || !canTrack(guide) || !map || guide->FindMap() != map ||
+        guide == bot || guide->GetGroup() != group || !IsRealPlayer(guide) || IsRealPlayer();
+    if (stopTracking || trackedShoreMap != bot->GetMapId() || trackedShoreInstance != bot->GetInstanceId() ||
+        trackedShoreGuide != guide->GetGUID())
+    {
+        trackedShore.lastWet.reset();
+        trackedShore.firstDry.reset();
+        trackedDive = {};
+        trackedShoreWhy = nullptr;
+        trackedShoreGuide.Clear();
+        if (TrackedDiveFinishing())
+            return true;
+        release();
+        if (stopTracking)
+            return false;
+
+        trackedShoreMap = bot->GetMapId();
+        trackedShoreInstance = bot->GetInstanceId();
+        trackedShoreGuide = guide->GetGUID();
+    }
+
+    bool const dungeon = map->IsDungeon() && !map->IsRaid();
+    Unit* const followTarget = dungeon ? aiObjectContext->GetValue<Unit*>("follow target")->Get() : nullptr;
+    bool const followingOther = followTarget && followTarget != guide;
+    if (followingOther)
+    {
+        trackedDive = {};
+        if (trackedShoreDiving)
+            return TrackedDiveFinishing() || release(); // the new order starts when he has landed
+    }
+
+    uint32 const now = WorldTimer::getMSTime();
+    FollowTrailPoint const lead{guide->GetPositionX(), guide->GetPositionY(), guide->GetPositionZ()};
+    auto const* swimTrail = followTarget == guide && TortoiseBots::aoe::PlayerLedDungeon(bot) ?
+        GetPlayerSwimTrail(guide, true) : nullptr;
+    bool const guideSwimming = swimTrail && ai::PlayerSwimInLiquid(guide);
+    bool const guideWet = guideSwimming || ai::InWaterForApproach(guide);
+    bool const guideInLiquid = guideSwimming || guide->IsInWater() || guide->IsUnderWater() ||
+        (trackedDive.firstWet && ai::InSwimmableWater(guide));
+    // Above the surface is not ashore yet: the way out ends where he has ground under his feet.
+    // Looked at every tick while he climbs out, else four times a second (his last dry point is what a dive starts from).
+    bool const climbingOut = trackedShore.AwaitingDry(now);
+    bool const lookAtGround = climbingOut || (dungeon && now - trackedGroundMs >= 250);
+    bool const grounded = lookAtGround && !guideInLiquid && !guide->IsFalling() && [&]
+    {
+        trackedGroundMs = now;
+        float const ground = map->GetHeight(guide->GetPhaseShift(), lead.x, lead.y, lead.z + 2.0f, true, 4.0f);
+        if (ground <= INVALID_HEIGHT || std::fabs(ground - lead.z) > 1.0f)
+            return false;
+        LiquidData liquid{};
+        bool const hasLiquid = map->GetLiquidStatus(guide->GetPhaseShift(), lead.x, lead.y, ground, {}, &liquid) !=
+            LIQUID_MAP_NO_WATER;
+        return ai::TrackedShoreEntry::DryFloor(ground, hasLiquid ? std::optional<float>{liquid.level} : std::nullopt);
+    }();
+    if ((!guideInLiquid && trackedDive.firstWet) || (guideWet && !trackedDive.firstWet))
+        trackedShoreWhy = nullptr;
+    if (dungeon && !followingOther && (guideInLiquid || grounded))
+        trackedDive.Record(lead, guideInLiquid, now);
+    bool const diving = guideInLiquid && trackedDive.firstWet;
+    bool const ashore = !guideWet && !guide->IsFalling() && (grounded || trackedShore.firstDry);
+    if (guideWet || ashore)
+        trackedShore.Record(lead, guideWet, now);
+    else
+        trackedShore.RecordAir(lead, now);
+    if (swimTrail && ((guideSwimming && ai::PlayerSwimInLiquid(bot)) ||
+        (swimTrail->swimSpline == bot->movespline->GetId() && !bot->movespline->Finalized())))
+        return release();
+    bool const finishedApproach = trackedDiveApproaching && bot->movespline->Finalized() &&
+        trackedShore.spline == bot->movespline->GetId();
+    if (trackedShoreDiving)
+    {
+        if (!TrackedShoreRunning() && !trackedDiveApproaching)
+            return release();
+        if (finishedApproach)
+            trackedDive.lastCheck.reset();
+        // Stopping the spline over open water leaves the bot in midair.
+        if (TrackedDiveFinishing())
+            return true;
+    }
+    if (trackedShore.spline && diving != trackedShoreDiving)
+        release();
+    bool const underwater = bot->IsUnderWater();
+    bool const wet = underwater || ai::InWaterForApproach(bot);
+    auto const& shore = diving ? trackedDive.lastDry : trackedShore.firstDry;
+    if (!shore)
+        return release();
+    if (!TrackedShoreRunning())
+    {
+        if (diving ? (!trackedDive.Recent(now) || bot->IsInWater() || underwater || ai::InSwimmableWater(bot)) :
+                (!wet || !trackedShore.Recent(now)))
+            return release();
+    }
+    auto const refuse = [&](char const* why)
+    {
+        if (why && trackedShoreWhy != why)
+            ai::NoteFollowPlace(bot, guide, shore->x, shore->y, shore->z, why);
+        trackedShoreWhy = why;
+        return release();
+    };
+    FollowTrailPoint const here{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+    bool const early = diving && trackedDive.Early(now, here) && ai::InSwimmableWater(guide);
+    // Asked at the launch only: he walks on while the last bots still climb out behind him.
+    if (!early && !TrackedShoreRunning() && !(diving ? trackedDive.Nearby(here, lead) : trackedShore.Nearby(here, lead)))
+        return refuse(diving ? "dive refused: far" : "shore refused: far");
+    if (diving && !bot->movespline->Finalized())
+    {
+        auto const* avoid = dynamic_cast<AvoidAoeAction*>(aiObjectContext->GetAction("avoid aoe"));
+        if (avoid && avoid->OwnsHazardWalk())
+            return release();
+    }
+    if (diving ? TrackedDiveFighting(guide) : (bot->IsInCombat() || guide->IsInCombat() || IsStateActive(BOT_STATE_COMBAT)))
+        return refuse(diving ? "dive refused: combat" : "shore refused: combat");
+    if (ai::SurfacingForBreath(this) || LiquidEscapeRunning())
+        return refuse(diving ? "dive refused: surfacing or escaping" : "shore refused: surfacing or escaping");
+    if (!ai::OwnerFollowRoleAllowed(TortoiseBots::run::RunRoleOf(bot)) || tbhost::ride::HoldsMovement(bot) ||
+        IsJumping() || !CanMove() || PartyHoldFollow(guide) || ai::StandLeashHoldsMember(this, bot) ||
+        !aiObjectContext->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty())
+        return refuse(diving ? "dive refused: held" : "shore refused: held");
+
+    if (diving && HasStrategy("stay", BOT_STATE_NON_COMBAT))
+        return refuse("dive refused: stay");
+    if (anchor)
+    {
+        auto const& positions = aiObjectContext->GetValue<PositionMap&>("position")->Get();
+        auto const at = positions.find(anchor);
+        if (at == positions.end() || !at->second.valueSet || at->second.mapId != bot->GetMapId())
+            return diving ? refuse("dive refused: held") : release();
+        FollowTrailPoint const goal{at->second.x, at->second.y, at->second.z};
+        if (TrackedShoreExit::Distance(here, goal) <= GetRange("follow") ||
+            TrackedShoreExit::Distance(lead, goal) > TrackedShoreExit::kGuideDriftYd)
+            return diving ? refuse("dive refused: held") : release();
+    }
+
+    LastMovement const& movement = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
+    bool const reachedDiveEdge = finishedApproach && movement.plannedRouteEndFull;
+    int32 const breath = bot->GetMirrorTimerLeft(BREATH_TIMER);
+    if (ai::DungeonRunSwimOn(bot->GetMapId()) && HasStrategy("dungeon", BOT_STATE_NON_COMBAT) &&
+        !(breath < 0 && bot->HasAuraType(SPELL_AURA_WATER_BREATHING)) &&
+        BotSwimPolicy::BreathWatchDue(underwater, breath, now, movement.breathUnderwaterSinceMs,
+            movement.breathSurfaceSinceMs, movement.breathRetrySinceMs))
+        return refuse(diving ? "dive refused: breath" : "shore refused: breath");
+    if (TrackedShoreRunning())
+        return true;
+    // Another step (a hazard, a dodge) took the swim's place: it is not ours to stop.
+    if (trackedShore.spline && *trackedShore.spline != bot->movespline->GetId())
+        trackedShore.accepted = false;
+    trackedShore.spline.reset();
+    if (diving)
+    {
+        auto const holdEdge = [&]
+        {
+            if (!early)
+                return false;
+            if (!bot->movespline->Finalized() ||
+                bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+                StopMoving(false);
+            return true;
+        };
+        if (!trackedDive.Try(now, early && trackedDive.PastEdge(lead)))
+            return holdEdge();
+        MovementAction dive(this, "follow tracked dive");
+        char const* why = nullptr;
+        bool approaching = false;
+        if (!dive.LaunchTrackedDive(guide, trackedDive, early || reachedDiveEdge, approaching, why))
+        {
+            refuse(why);
+            return holdEdge();
+        }
+        trackedShoreWhy = nullptr;
+        trackedShoreDiving = true;
+        trackedDiveApproaching = approaching;
+        trackedShore.spline = bot->movespline->GetId();
+        ResetAIInternalUpdateDelay();
+        return true;
+    }
+    if (!trackedShore.Try(wet, now))
+    {
+        if (trackedShore.accepted && !bot->movespline->Finalized())
+            StopMoving();
+        return trackedShore.accepted;
+    }
+
+    MovementAction climb(this, "follow tracked shore");
+    char const* why = nullptr;
+    trackedShore.accepted = climb.LaunchTrackedShore(guide, trackedShore, why);
+    if (!trackedShore.accepted && why && trackedShoreWhy != why)
+        ai::NoteFollowPlace(bot, guide, trackedShore.firstDry->x, trackedShore.firstDry->y, trackedShore.firstDry->z, why);
+    trackedShoreWhy = why;
+    if (!trackedShore.accepted)
+        return false;
+    trackedShore.spline = bot->movespline->GetId();
+    ResetAIInternalUpdateDelay();
+    return true;
 }
 
 void PlayerbotAI::UpdateOwnerShoreTrail()
@@ -1703,10 +1981,56 @@ void PlayerbotAI::UpdateOwnerShoreTrail()
         ownerShore.UpdateStall(now, position);
 }
 
+ai::OwnerTrail const* PlayerbotAI::GetRecentFollowTrail() const
+{
+    auto const& steps = recentFollowTrail.steps;
+    auto* const group = bot->GetGroup();
+    if (steps.size() < 2 || WorldTimer::getMSTime() - steps.front().ms > 10000u || !group ||
+        group->GetLeaderGUID() != recentFollowLeader || group->GetGUID() != recentFollowGroup ||
+        bot->FindMap() != recentFollowMap)
+        return nullptr;
+    return &recentFollowTrail;
+}
+
 // The bot's own recent steps: the way back for a step out of a ground effect when no heading is free of packs
 // (AiPlayerbot.AvoidAoePackGuard). A leader records no lead trail, so his own is the only one. Nothing with the key off.
 void PlayerbotAI::UpdateOwnTrail()
 {
+    auto const* map = bot ? bot->FindMap() : nullptr;
+    auto* const group = bot ? bot->GetGroup() : nullptr;
+    if (map && map->IsNonRaidDungeon() && group)
+    {
+        uint32 const now = WorldTimer::getMSTime();
+        if (!recentFollowSampleMs || now - *recentFollowSampleMs >= 250u)
+        {
+            recentFollowSampleMs = now;
+            Player* const leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+            if (leader && leader != bot && IsRealPlayer(leader) && leader->FindMap() == map &&
+                ai::GroundFollowOnFoot(bot) && !bot->IsInCombat() &&
+                TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+            {
+                if (map != recentFollowMap || group->GetGUID() != recentFollowGroup ||
+                    group->GetLeaderGUID() != recentFollowLeader)
+                    recentFollowTrail.Clear();
+                recentFollowMap = map;
+                recentFollowGroup = group->GetGUID();
+                recentFollowLeader = group->GetLeaderGUID();
+                auto& steps = recentFollowTrail.steps;
+                while (!steps.empty() && now - steps.front().ms > 10000u)
+                    steps.pop_front();
+                TrailRecord(recentFollowTrail, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                    bot->IsFalling(), true, now);
+            }
+            else
+                recentFollowTrail.Clear();
+        }
+    }
+    else if (recentFollowSampleMs)
+    {
+        recentFollowTrail.Clear();
+        recentFollowSampleMs.reset();
+    }
+
     if (!sPlayerbotAIConfig.avoidAoePackGuard || !bot || !bot->FindMap() || !bot->IsAlive() || bot->GetTransport())
     {
         ownTrail.clear();
@@ -1736,9 +2060,11 @@ void PlayerbotAI::UpdateOwnerSteps()
     Group* group = bot ? bot->GetGroup() : nullptr;
     // With the dungeon's hold-before-packs follow on, neither half may carry a bot past the pack it holds the bot short of.
     bool const inDungeon = map && map->IsDungeon();
+    bool const gapTrail = map && (map->IsDungeon() || map->IsRaid());
     bool stepsOn = OwnerStepsWanted(sPlayerbotAIConfig.followOwnerSteps, sPlayerbotAIConfig.dungeonFollowHoldBeforePacks, inDungeon);
     bool catchUpOn = OwnerCatchUpWanted(sPlayerbotAIConfig.catchUpToOwner, sPlayerbotAIConfig.dungeonFollowHoldBeforePacks, inDungeon);
-    if ((!stepsOn && !catchUpOn) || !map || !group || !aiObjectContext || !bot->IsInWorld() || bot->InBattleground())
+    if ((!gapTrail && !stepsOn && !catchUpOn) ||
+        !map || !group || !aiObjectContext || !bot->IsInWorld() || bot->InBattleground())
     {
         ownerSteps.Reset();
         return;
@@ -1754,6 +2080,9 @@ void PlayerbotAI::UpdateOwnerSteps()
         bool const ordered = aiObjectContext->GetValue<GuidPosition>("manual follow target")->Get().GetUnit(bot->GetInstanceId()) != nullptr;
         Player* const master = ordered ? nullptr : GetMaster();
         owner = master && master != bot && IsRealPlayer(master) ? master : nullptr;
+        if (!owner && !ordered && gapTrail)
+            if (Player* const lead = ObjectAccessor::FindPlayer(group->GetLeaderGUID()); lead && IsRealPlayer(lead))
+                owner = lead;
     }
     if (!owner || !owner->IsInWorld() || owner->GetGroup() != group || owner->FindMap() != map ||
         !OwnerFollowRoleAllowed(runRole = TortoiseBots::run::RunRoleOf(bot)))
@@ -1763,10 +2092,11 @@ void PlayerbotAI::UpdateOwnerSteps()
     }
     // The modes: the steps need the follow mode, the catch-up only that the player has not parked or freed the bot (stay, guard, free).
     stepsOn = stepsOn && OwnerStepsModeOk(HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT));
+    bool const recordSteps = stepsOn || gapTrail;
     catchUpOn = catchUpOn && OwnerCatchUpModeOk(HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT),
         HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT), HasStrategy("free", BotState::BOT_STATE_NON_COMBAT),
         HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT));
-    if (!stepsOn && !catchUpOn)
+    if (!recordSteps && !catchUpOn)
     {
         ownerSteps.Reset();
         return;
@@ -1776,6 +2106,11 @@ void PlayerbotAI::UpdateOwnerSteps()
     uint64 const ownerKey = owner->GetGUID().GetCounter();
     if (ownerSteps.ownerKey != ownerKey || ownerSteps.mapId != map->GetId() || ownerSteps.instanceId != map->GetInstanceId())
     {
+        if (gapTrail)
+        {
+            auto& move = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
+            move.ClearFollowRefusal();
+        }
         ownerSteps.Reset();
         ownerSteps.ownerKey = ownerKey;
         ownerSteps.mapId = map->GetId();
@@ -1787,22 +2122,35 @@ void PlayerbotAI::UpdateOwnerSteps()
     if (owner->GetTransport())
         ownerSteps.lastAboardMs = nowMs;
 
-    // Only a player on his own two feet leaves a way worth copying. Anything else (a ride, a vehicle, water, the air, a teleport in
-    // progress, death) puts him in the "carried" class below and his recorded way is dropped.
+    // Water breaks the foot trail unless the swim trail records that part of the same player's route.
     auto const carried = [](Player* p)
     {
         return p->IsInFlight() || p->GetTransport() || p->GetVehicle() || p->IsBeingTeleported() || p->IsInWater() || p->IsFlying();
     };
     bool const ownerGone = !owner->IsAlive() || owner->HasPlayerFlag(PLAYER_FLAGS_GHOST);
     bool const ownerUsable = !ownerGone && !carried(owner);
-    if (stepsOn)
-        TrailRecord(ownerSteps.trail, owner->GetPositionX(), owner->GetPositionY(), owner->GetPositionZ(), owner->IsFalling(), ownerUsable, nowMs);
+    float const gap = bot->GetDistance(owner);
+    if (gapTrail && ownerUsable && gap <= GetRange("follow"))
+    {
+        auto& move = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
+        if (!move.gapFloorBlocked || move.gapBlocked != owner->GetGUID())
+            move.ClearFollowRefusal();
+    }
+    if (recordSteps && !ownerUsable && !ownerGone && ai::PlayerSwimInLiquid(owner) &&
+        GetPlayerSwimTrail(owner) && TortoiseBots::aoe::PlayerLedDungeon(bot))
+        ownerSteps.trail.has_last = ownerSteps.trail.has_ground = ownerSteps.trail.falling = false;
+    else if (recordSteps)
+    {
+        auto const x = owner->GetPositionX(), y = owner->GetPositionY(), z = owner->GetPositionZ();
+        TrailRecord(ownerSteps.trail, x, y, z, owner->IsFalling(), ownerUsable, nowMs);
+        if (!sPlayerbotAIConfig.followOwnerSteps && !owner->IsFalling())
+            TrimOwnerGapTrail(ownerSteps.trail, x, y, z);
+    }
     else
         ownerSteps.trail.Clear();
 
     bool const botFree = bot->IsAlive() && !bot->IsInCombat() && !bot->IsInFlight() && !bot->GetTransport() && !bot->IsBeingTeleported() &&
         !bot->IsFalling() && !bot->IsInWater();
-    float const gap = bot->GetDistance(owner);
 
     // The walk: it ends when he is in a fight or off his feet, or the bot is in one or something else carries it (its own jump is no reason).
     bool const botCarried = !bot->IsAlive() || bot->IsInCombat() || bot->IsInFlight() || bot->GetTransport() || bot->IsBeingTeleported();
@@ -1874,7 +2222,8 @@ void PlayerbotAI::UpdateOwnerSteps()
     if (catchUpOn)
     {
         bool const ownerSettled = !ownerGone && !carried(owner) && !owner->IsInCombat() && !owner->IsFalling();
-        bool eligible = ownerSettled && bot->IsAlive() && !bot->IsInCombat() && !bot->IsInFlight() && !bot->GetTransport() &&
+        bool eligible = ownerSettled && bot->IsAlive() &&
+            !bot->IsInCombat() && !bot->IsInFlight() && !bot->GetTransport() &&
             !bot->IsFalling() && !bot->IsBeingTeleported() && !bot->GetVehicle() && !IsJumping() &&
             // A movement ban (a run's revive hold, a root, a stun, a fear) means someone else owns the bot: no looks count.
             CanMove();
@@ -2448,9 +2797,65 @@ void PlayerbotAI::StartPlayerPullSwing()
     aiObjectContext->GetValue<bool>("invalid target", "current target")->Reset();
 }
 
+bool PlayerbotAI::IsOrderedRogueTarget(Unit const* target) const
+{
+    return bot->GetClass() == CLASS_ROGUE && target &&
+        aiObjectContext->GetValue<ObjectGuid>("explicit attack target")->Get() == target->GetGUID();
+}
+
+bool PlayerbotAI::OrderedRogueTargetInReach(Unit* target) const
+{
+    return IsOrderedRogueTarget(target) && bot->IsValidAttackTarget(target) && bot->IsWithinMeleeRange(target) &&
+        bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+}
+
+void PlayerbotAI::BeginOrderedRogueOpener(ObjectGuid const& target)
+{
+    if (orderedRogueOpenerTarget_ == target)
+        return;
+    orderedRogueOpenerTarget_ = target;
+    orderedRogueOpenerStartedMs_ = WorldTimer::getMSTime();
+}
+
+bool PlayerbotAI::OrderedRogueOpenerExpired(ObjectGuid const& target) const
+{
+    return !target.IsEmpty() && orderedRogueOpenerTarget_ == target &&
+        WorldTimer::getMSTime() - orderedRogueOpenerStartedMs_ >= ai::kStealthHoldTimeoutMs;
+}
+
+void PlayerbotAI::UpdateOrderedRogueOpener()
+{
+    if (orderedRogueOpenerTarget_.IsEmpty())
+        return;
+
+    Unit* const target = aiObjectContext->GetValue<Unit*>("current target")->Get();
+    if (!IsOrderedRogueTarget(target) || target->GetGUID() != orderedRogueOpenerTarget_ || !bot->IsAlive() ||
+        (bot->GetVictim() == target && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING)))
+    {
+        orderedRogueOpenerTarget_.Clear();
+        return;
+    }
+    // The ordinary melee row can be filtered out by the stealthed strategy or delayed by a positioning move.
+    if (!OrderedRogueOpenerExpired(target->GetGUID()) || WaitForAttackStrategy::ShouldWait(this) ||
+        ai::GuideHoldsTarget(this) || ai::ThreatWipeHolds(bot, target) ||
+        aiObjectContext->GetValue<bool>("invalid target", "current target")->Get())
+        return;
+
+    MeleeAction attack(this);
+    if (HasStrategy("threat", BotState::BOT_STATE_COMBAT) && ThreatMultiplier(this).GetValue(&attack) == 0.0f)
+        return;
+    Event event("ordered rogue opener timeout");
+    if (attack.isPossible() && attack.Execute(event) && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
+    {
+        orderedRogueOpenerTarget_.Clear();
+        ClearActionClock();
+    }
+}
+
 void PlayerbotAI::OnCombatStarted()
 {
-    if (TortoiseBots::run::WalkingPastHeldFight(bot) && !SelfDefenceTarget())
+    if (TortoiseBots::run::WalkingPastHeldFight(bot) && !TortoiseBots::run::ActiveRunPull(this) &&
+        !SelfDefenceTarget())
         return;
     AbandonCamp("combat");
     if(!IsStateActive(BotState::BOT_STATE_COMBAT))
@@ -2469,7 +2874,12 @@ void PlayerbotAI::OnCombatStarted()
 
         // Stop follow movement on combat start
         if (!(HasStrategy("follow", BotState::BOT_STATE_COMBAT) || HasStrategy("wander", BotState::BOT_STATE_COMBAT)) &&
-            (HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) || HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT)))
+            (HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) ||
+                HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT)) &&
+            !(RunFollowSplineRunning() && !bot->IsInCombat()) &&
+            !TrackedDiveFinishing() &&
+            !(trackedShoreDiving && TrackedShoreRunning() &&
+                !TrackedDiveFighting(ObjectAccessor::FindPlayer(trackedShoreGuide))))
         {
             StopMoving();
         }
@@ -2537,7 +2947,10 @@ void PlayerbotAI::StartFightStartHold()
 
 void PlayerbotAI::OnCombatEnded()
 {
+    orderedRogueOpenerTarget_.Clear();
     recoveringPets.clear();
+    playerChaseHits.clear();
+    playerChaseRunners.clear();
     if (!IsStateActive(BotState::BOT_STATE_NON_COMBAT))
     {
         // The command-only priority is scoped to one combat engagement. The
@@ -2557,6 +2970,7 @@ void PlayerbotAI::OnCombatEnded()
 
         // Failure evidence belongs to this engagement only.
         LastMovement& movement = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
+        movement.playerChaseWait = {};
         movement.fleeFailures.Clear();
         movement.spreadFailures.Clear();
 
@@ -2987,6 +3401,31 @@ static bool IdleRunBoss(Player* bot, Unit* unit)
     {
         return s.kind == ai::PlanStepKind::Boss && s.entry == entry;
     });
+}
+
+void PlayerbotAI::NotePlayerChaseHit(ObjectGuid target, ObjectGuid member)
+{
+    playerChaseHits[target] = {member, WorldTimer::getMSTime()};
+}
+
+Player* PlayerbotAI::RecentPlayerChaseVictim(Unit const* target)
+{
+    auto const hit = playerChaseHits.find(target->GetGUID());
+    if (hit == playerChaseHits.end() || WorldTimer::getMSTime() - hit->second.second > 5000)
+        return nullptr;
+    return ObjectAccessor::FindPlayer(hit->second.first);
+}
+
+bool PlayerbotAI::HoldPlayerRunner(ObjectGuid target, bool fleeing, float targetYd, float endYd)
+{
+    if (ai::PlayerChaseHoldsRunner(playerChaseRunners.count(target) != 0, fleeing, targetYd, endYd))
+    {
+        playerChaseRunners.insert(target);
+        return true;
+    }
+    if (targetYd <= ai::kPlayerRunnerReturnYd && bot->GetVictim() && bot->GetVictim()->GetGUID() == target)
+        playerChaseRunners.erase(target);
+    return false;
 }
 
 bool PlayerbotAI::WasRecentlyDamagedBy(Unit* unit)
@@ -3976,6 +4415,10 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
 void PlayerbotAI::NoteTeleportAcked()
 {
     ++transitionGeneration;
+    ownerSteps.trail.ground = {};
+    deferredFollow.reset();
+    playerChasePackTick.reset();
+    openingRead = {};
     playerSwimTrail.Clear();
     ownerShore = {};
     // A stay a teleport breaks off is not counted: it is neither a walk out nor an ended effect; an exit already
@@ -4085,6 +4528,7 @@ void PlayerbotAI::ForgetStoredRoute()
 
 void PlayerbotAI::Reset(bool full)
 {
+    deferredFollow.reset();
     recoveringPets.clear();
     TortoiseBots::perfguard::ScopedStep perfStep("reset");
     AiObjectContext* context = aiObjectContext;
@@ -4100,7 +4544,9 @@ void PlayerbotAI::Reset(bool full)
     if (!bot->GetTransport() && !bot->m_movementInfo.transport.guid.IsEmpty())
         bot->m_movementInfo.transport.Reset();
 
-    if (!HasActivePlayerMaster() && currentEngine == engines[(uint8)BotState::BOT_STATE_COMBAT] && sServerFacade.IsInCombat(bot) && time(0) - AI_VALUE(time_t,"combat start time") > 5 * MINUTE)
+    if (!HasActivePlayerMaster() && currentEngine == engines[(uint8)BotState::BOT_STATE_COMBAT] &&
+        sServerFacade.IsInCombat(bot) && time(0) - AI_VALUE(time_t,"combat start time") > 5 * MINUTE &&
+        !TortoiseBots::run::ResetWaterDropBlocked(bot))
     {
         bot->CombatStop();
     }
@@ -4133,6 +4579,7 @@ void PlayerbotAI::Reset(bool full)
     context->GetValue<Unit*>("pull target")->Set(nullptr);
     context->GetValue<ObjectGuid>("attack target")->Set(ObjectGuid());
     context->GetValue<ObjectGuid>("explicit attack target")->Set(ObjectGuid());
+    orderedRogueOpenerTarget_.Clear();
     RESET_AI_VALUE(GuidPosition,"rpg target");
     RESET_AI_VALUE(LootObject,"loot target");
     RESET_AI_VALUE(time_t,"combat start time");
@@ -4773,6 +5220,12 @@ void PlayerbotAI::ChangeEngine(BotState type)
 
     if (currentEngine != engine)
     {
+        if (type == BotState::BOT_STATE_COMBAT || type == BotState::BOT_STATE_DEAD)
+        {
+            runFollowUnstick_.ResetWindow();
+            auto& stand = aiObjectContext->GetValue<LastMovement&>("last movement")->Get().formationStand;
+            stand.placed = stand.steppedAside = false;
+        }
         currentEngine = engine;
         currentState = type;
         ReInitCurrentEngine();
@@ -4837,7 +5290,7 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
     // if in combat but stuck with old data - clear targets
     SC_PHASE("DoNextAction.staleTargetCheck", bot ? bot->GetName().c_str() : "(null)");
     if (currentEngine == engines[(uint8)BotState::BOT_STATE_NON_COMBAT] && sServerFacade.IsInCombat(bot) &&
-        !TortoiseBots::run::WalkingPastHeldFight(bot))
+        !TortoiseBots::run::WalkingPastHeldFight(bot) && !TortoiseBots::run::ResetWaterDropBlocked(bot))
     {
         if (aiObjectContext->GetValue<Unit*>("current target")->Get() != NULL ||
             aiObjectContext->GetValue<ObjectGuid>("attack target")->Get() != ObjectGuid() ||
@@ -4963,6 +5416,7 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
     else
         currentEngine->DoNextAction(NULL, 0, (minimal || min), bot->IsInFlight());
     SC_PHASE("DoNextAction.afterEngine", bot ? bot->GetName().c_str() : "(null)");
+    idleTankSinceMs_ = (minimal || min || !bot->IsInWorld()) ? 0 : tbhost::WalkIdleTank(this, idleTankSinceMs_);
 
     if (!bot->IsInWorld()) //Teleport out of bg
     {
@@ -5629,6 +6083,7 @@ void PlayerbotAI::ChangeStrategy(const std::string& names, BotState type)
     bool const namesMovementMode = ai::StrategyListNamesMovementMode(edit);
     if (namesMovementMode)
     {
+        deferredFollow.reset();
         runHoldActive_ = false;
         ++movementEpoch_;   // a newer owner of the bot's movement: a deferred cleanup that read an older epoch is not its to run (MovementEpoch)
         // The engines a hold's owed movement lives in: an edit of the combat engine alone leaves that debt standing (a player's `co +stay` is no word on
@@ -7929,6 +8384,7 @@ void PlayerbotAI::UpdateCharmedAllyAttackHold()
 
 size_t PlayerbotAI::DropQueuedMovementOrders()
 {
+    deferredFollow.reset();
     size_t const dropped = TortoiseBots::DropQueuedMovementOrders(chatCommands,
         [](ChatCommandHolder& holder) { return holder.GetCommand(); });
     // HandleCommands may already have turned a queued order into a pending
@@ -8512,7 +8968,14 @@ bool PlayerbotAI::StopForObjectCast()
     return true;
 }
 
-void PlayerbotAI::StopMoving()
+bool PlayerbotAI::RunFollowSplineRunning() const
+{
+    return bot && aiObjectContext && bot->movespline && bot->movespline->Initialized() &&
+        !bot->movespline->Finalized() && bot->movespline->GetId() != 0 &&
+        aiObjectContext->GetValue<LastMovement&>("last movement")->Get().runFollowSplineId == bot->movespline->GetId();
+}
+
+void PlayerbotAI::StopMoving(bool checkGround)
 {
     if (bot->IsInFlight())
         return;
@@ -8520,12 +8983,20 @@ void PlayerbotAI::StopMoving()
     if (bot->IsBeingTeleportedFar())
         return;
 
-    bot->StopMoving();
+    if (checkGround && ai::BrakePlayerGroundWalk(this, false))
+        return;
+
+    if (checkGround)
+        ai::StopPlayerGroundWalk(this);
+    else
+        bot->StopMoving();
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType())
     {
         bot->GetMotionMaster()->Clear();
         bot->GetMotionMaster()->Clear(MOTION_SLOT_DEFAULT);
         bot->GetMotionMaster()->MoveIdle();
+        if (checkGround)
+            ai::RestorePlayerGroundWalk(this);
     }
 }
 
@@ -8717,6 +9188,53 @@ void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector
     }
 }
 
+static ai::WalkRefusalRetry::Point RaiseRetryPoint(WorldObject const* object)
+{
+    return {object->GetPositionX(), object->GetPositionY(), object->GetPositionZ()};
+}
+
+void PlayerbotAI::PartyRaiseNoteWalkRefused(Unit* target)
+{
+    if (!target || target->IsAlive() || !ai::GroundDropLeader(this, bot))
+        return;
+    WorldObject const* const body = PartyRaiseBody(target);
+    if (!body)
+        return;
+    if (raiseWalkRefusals_.size() >= 64)
+        raiseWalkRefusals_.clear();
+    raiseWalkRefusals_[PartyRaiseDeathKey(target)] =
+        {WorldTimer::getMSTime(), RaiseRetryPoint(bot), RaiseRetryPoint(body)};
+    if (partyRaiseWalkGoal_ == target->GetGUID())
+        ClearPartyRaiseWalkGoal();
+    if (target == PartyRaiseCompanyPlayer())
+    {
+        raiseCompanyBody_ = PartyRaiseDeathKey(target);
+        raiseClaimLocation_ = std::make_pair(bot->GetMapId(), bot->GetInstanceId());
+        raiseCompanyRefused_ = true;
+    }
+}
+
+bool PlayerbotAI::PartyRaiseWalkRetryHeld(Unit* target)
+{
+    if (raiseWalkRefusals_.empty() || !target || target->IsAlive() || !ai::GroundDropLeader(this, bot))
+        return false;
+    auto const refusal = raiseWalkRefusals_.find(PartyRaiseDeathKey(target));
+    if (refusal == raiseWalkRefusals_.end())
+        return false;
+    WorldObject const* const body = PartyRaiseBody(target);
+    if (body && !refusal->second.Due(WorldTimer::getMSTime(), RaiseRetryPoint(bot), RaiseRetryPoint(body)))
+        return true;
+    raiseWalkRefusals_.erase(refusal);
+    return false;
+}
+
+bool PlayerbotAI::PartyRaiseDropMoving(Unit* target)
+{
+    return target && partyRaiseWalkGoal_ == target->GetGUID() && partyRaiseSpline_ &&
+        !bot->movespline->Finalized() && bot->movespline->GetId() == partyRaiseSpline_ &&
+        GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().gapDropSpline == partyRaiseSpline_;
+}
+
 TortoiseBots::partyraise::RaiseScene PlayerbotAI::PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs)
 {
     TortoiseBots::partyraise::RaiseScene scene;
@@ -8741,6 +9259,8 @@ bool PlayerbotAI::PartyRaiseBlocked(Unit* target)
     WorldObject* const body = bot ? PartyRaiseBody(target) : nullptr;
     if (!body)
         return false;
+    if (PartyRaiseWalkRetryHeld(target))
+        return true;
     auto const scope = target == PartyRaiseCompanyPlayer() ? TortoiseBots::partyraise::RaiseScope::Dungeon
                                                            : TortoiseBots::partyraise::RaiseScope::None;
     uint32 const retryMs = TortoiseBots::partyraise::RaiseRetryMs(scope);
@@ -8934,7 +9454,8 @@ bool PlayerbotAI::PartyRaiseShouldSuppressFollow()
     };
     if (!bot || !bot->IsAlive() || bot->IsInCombat())
         return pause();
-    if (!InPlayerLedDungeon() && !InPlayerLedOutdoors())
+    bool const dungeon = InPlayerLedDungeon();
+    if (!dungeon && !InPlayerLedOutdoors())
         return pause();
     if (!PartyRaiseCanRaise() || !aiObjectContext)
         return pause();
@@ -8950,6 +9471,24 @@ bool PlayerbotAI::PartyRaiseShouldSuppressFollow()
     bool const manaShort = PartyRaiseManaShort(target);
     if (!manaShort)
         raiseManaHold_.Reset();
+    Unit* const followTarget = !manaShort && dungeon && HasStrategy("follow", GetState()) ?
+        aiObjectContext->GetValue<Unit*>("follow target")->Get() : nullptr;
+    if (followTarget && TortoiseBots::partyraise::RaiseWalkPaused(raiseFollow_, key, now))
+        return false;
+    WorldObject const* const body = partyRaiseWalkGoal_ == target->GetGUID() ? PartyRaiseBody(target) : nullptr;
+    Spell const* const cast = body ? bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) : nullptr;
+    bool const raising = cast && cast->m_spellInfo && cast->m_targets.GetUnitTargetGUID() == target->GetGUID() &&
+        cast->m_spellInfo->Id == aiObjectContext->GetValue<uint32>("spell id", PartyRaiseSpellFor(bot))->Get();
+    if (followTarget && (body ? raiseWalkProgress_.Stalled(now, bot->GetExactDist(body), raising) :
+        ai::GroundFollowCatchUpNeeded(this, bot, followTarget)))
+    {
+        TortoiseBots::partyraise::RaiseFollowHold(raiseFollow_, key, now, false);
+        EndPartyRaiseFollowHold();
+        ClearPartyRaiseWalkGoal();
+        ai::NoteFollowPlace(bot, followTarget, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+            "follow-raise-stalled");
+        return false;
+    }
     bool const want = manaShort ? PartyRaiseManaHoldActive(target) : true;
     bool const capped = TortoiseBots::partyraise::RaiseFollowCapped(manaShort, PartyRaiseUnreachable(target));
     return TortoiseBots::partyraise::RaiseFollowHold(raiseFollow_, key, now, want, capped);
@@ -9292,8 +9831,9 @@ bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)
         partyReturnY_ = bot->GetPositionY();
         partyReturnZ_ = bot->GetPositionZ();
     }
-    bool hold = !partyRaiseWalkGoal_.IsEmpty() || PartyRaiseCompanyHealer() || PartyRaiseShouldSuppressFollow() ||
-        PartyReturnHoldsMovement() ||
+    bool const hopChain = TortoiseBots::run::HopChainHoldsFollow(bot);
+    bool hold = hopChain || PartyRaiseCompanyHealer() ||
+        PartyRaiseShouldSuppressFollow() || !partyRaiseWalkGoal_.IsEmpty() || PartyReturnHoldsMovement() ||
         (bot && followTarget && followTarget->FindMap() != bot->FindMap() && bot->FindMap() &&
             TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot));
     if (!hold && bot && bot->IsAlive() && InPlayerLedDungeon() && followTarget && followTarget->IsPlayer() &&
@@ -9302,8 +9842,9 @@ bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)
         bool const wayWakes = PartyReturnWayWakes(followTarget);
         hold = !TortoiseBots::partyreturn::MayFollowDeadPlayer(PartyReturnWaitMarked(), true, wayWakes);
     }
-    if (hold && bot && bot->IsAlive() &&
-        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+    if (hold && bot && bot->IsAlive() && (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE ||
+        (hopChain && !bot->movespline->Finalized() && bot->movespline->GetId() ==
+            aiObjectContext->GetValue<LastMovement&>("last movement")->Get().followShutDoor.pointSplineId)))
         StopMoving();
     return hold;
 }
@@ -9350,6 +9891,7 @@ bool PlayerbotAI::PartyReturnHoldsMovement(bool withRaiser)
     bool const wayFree = !PartyReturnWayWakes(master);
     if (!TortoiseBots::partyreturn::Hold(true, true, wayFree))
         return false;
+    ai::NoteFollowPlace(bot, master, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), "follow-return-pack");
     uint32 const now = WorldTimer::getMSTime();
     if (TortoiseBots::partyreturn::MessageDue(now, partyReturnToldMs_))
     {

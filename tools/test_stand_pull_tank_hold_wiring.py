@@ -54,7 +54,9 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertLess(pull.index("ArmStandLeash(r, f,"), pull.index("ArmStandTankHold(r, f,"))
         self.assertIn("StandPullNoLosCheck(r, f, u, hop, body, dt, order)", pull)
         self.assertLess(pull.index("StandPullNoLosCheck("), pull.index("HoldForShot(r, f, u, dt, order, hop)"))
-        self.assertLess(pull.index("StandPullNoLosCheck("), pull.index('order = body ? "pull "'))
+        shot = pull.index('order = body || plain ? "pull "')
+        self.assertLess(pull.index("StandPullNoLosCheck("), shot)
+        self.assertLess(shot, pull.index("ArmStandLeash(r, f,"))
         # #1057: the run walks the tank to the point the stand's sight needs itself, and only the pause is remembered: the sight is
         # read on every attempt, never skipped from an earlier one's answer (a deferred pull judged on the read that goes out).
         check = body(POLICY, "inline bool StandPullNoLosCheck(", "\n}\n\nTB_RUN_FN ai::StandPullLeash StandLeashFor(")

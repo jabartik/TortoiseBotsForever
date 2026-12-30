@@ -17,10 +17,13 @@
 // tools/test_follow_owner_steps.cpp.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <optional>
+#include <type_traits>
 
 namespace ai
 {
@@ -48,6 +51,7 @@ constexpr float    kTrailJumpMaxYd   = 25.0f;     // nor one longer (a fall off 
 struct OwnerTrail
 {
     std::deque<TrailStep> steps;
+    struct { std::optional<uint32_t> reached, end; } ground;
     bool falling = false;
     bool has_ground = false;
     float gx = 0.f, gy = 0.f, gz = 0.f;          // where he last stood on the ground
@@ -58,6 +62,7 @@ struct OwnerTrail
     void Clear()
     {
         steps.clear();
+        ground = {};
         falling = false;
         has_ground = false;
         has_last = false;
@@ -67,6 +72,239 @@ struct OwnerTrail
 inline float TrailDist(float ax, float ay, float az, float bx, float by, float bz)
 {
     return std::sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by) + (az - bz) * (az - bz));
+}
+
+constexpr float kOwnerGapHopYd = 15.0f;
+constexpr float kOwnerGapHeightYd = 6.0f;
+constexpr float kFollowGroundTrailPieceYd = 7.0f;
+constexpr float kFollowGroundTrailResumeYd = 0.5f;
+constexpr float kFollowTrailLeaderYd = 80.0f;
+constexpr float kFollowTrailJoinYd = 10.0f;
+constexpr float kFollowTrailDetourRatio = 2.0f;
+constexpr float kOwnerGapTrailYd = kFollowTrailLeaderYd;
+constexpr float kGroundTrailHeightYd = 1.5f;
+
+inline TrailStep const* GroundTrailSupport(OwnerTrail const* trail, TrailStep const& point)
+{
+    if (!trail)
+        return nullptr;
+    auto const found = std::find_if(trail->steps.rbegin(), trail->steps.rend(), [&](TrailStep const& step)
+    {
+        return !step.jump && std::fabs(step.z - point.z) <= kGroundTrailHeightYd &&
+            std::hypot(step.x - point.x, step.y - point.y) <= kTrailStepYd;
+    });
+    return found != trail->steps.rend() ? &*found : nullptr;
+}
+
+inline bool GroundTrailSupports(OwnerTrail const* trail, TrailStep const& point)
+{
+    return GroundTrailSupport(trail, point) != nullptr;
+}
+
+template <typename Reachable>
+int FollowTrailDetourJoin(OwnerTrail const& trail, TrailStep const& bot, TrailStep const& leader, float walked,
+    Reachable reachable, bool refused = false)
+{
+    float const gap = TrailDist(bot.x, bot.y, bot.z, leader.x, leader.y, leader.z);
+    if (trail.falling || gap > kFollowTrailLeaderYd || walked <= kFollowTrailDetourRatio * gap)
+        return -1;
+
+    int join = -1;
+    float nearest = kFollowTrailJoinYd;
+    for (int i = int(trail.steps.size()) - (refused ? 2 : 1); i >= 0; --i)
+    {
+        auto const& step = trail.steps[i];
+        float const distance = TrailDist(bot.x, bot.y, bot.z, step.x, step.y, step.z);
+        if (distance <= nearest && (join < 0 || distance < nearest) && reachable(step))
+        {
+            join = i;
+            nearest = distance;
+        }
+    }
+    if (join < 0 || std::size_t(join) + 1 == trail.steps.size())
+        return -1;
+
+    float length = nearest;
+    for (std::size_t i = join + 1; i < trail.steps.size(); ++i)
+    {
+        auto const& from = trail.steps[i - 1];
+        auto const& to = trail.steps[i];
+        if (to.jump)
+            return -1;
+        length += TrailDist(from.x, from.y, from.z, to.x, to.y, to.z);
+    }
+    auto const& last = trail.steps.back();
+    length += TrailDist(last.x, last.y, last.z, leader.x, leader.y, leader.z);
+    return walked > kFollowTrailDetourRatio * length ? join : -1;
+}
+
+struct GroundTrailPiece
+{
+    std::size_t nextJoin = 0;
+    std::optional<uint32_t> reached;
+};
+
+template <typename Clear, typename Append>
+bool FollowGroundTrailWalk(OwnerTrail const& trail, TrailStep from, TrailStep const& leader, Clear clear, Append append,
+    bool continuing = false, GroundTrailPiece* piece = nullptr)
+{
+    auto const distance = [](auto const& a, auto const& b) { return TrailDist(a.x, a.y, a.z, b.x, b.y, b.z); };
+    auto const between = [](auto const& a, auto const& b, float t)
+    { return TrailStep{a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.z + t * (b.z - a.z)}; };
+    if (trail.steps.empty() || trail.falling || distance(from, leader) > kFollowTrailLeaderYd)
+        return false;
+    auto const step = [&](std::size_t i) -> TrailStep const& { return i < trail.steps.size() ? trail.steps[i] : leader; };
+    std::size_t first = trail.steps.size() + 1;
+    float nearest = kFollowTrailLeaderYd;
+    bool nearestIsJump = false;
+    bool recordedJoin = false;
+    TrailStep join;
+    auto const firstJump = std::find_if(trail.steps.begin(), trail.steps.end(), [](auto const& p) { return p.jump; });
+    auto const clearLeg = [&](TrailStep const& to, bool recorded, bool afterJump)
+    {
+        if constexpr (std::is_invocable_v<Clear, TrailStep const&, TrailStep const&, bool, bool>)
+            return clear(from, to, recorded, afterJump);
+        else
+            return clear(from, to, recorded);
+    };
+    auto const latest = trail.steps.back().ms;
+    bool const longTail = distance(trail.steps.back(), leader) > kTrailStepYd;
+    for (std::size_t i = trail.steps.size(); i > (piece ? piece->nextJoin : 0); --i)
+    {
+        auto const &a = step(i - 1), &b = step(i);
+        if (trail.ground.reached && latest - a.ms > latest - *trail.ground.reached)
+            break;
+        float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        float const lengthSquared = dx * dx + dy * dy + dz * dz;
+        float const dot = (from.x - a.x) * dx + (from.y - a.y) * dy + (from.z - a.z) * dz;
+        auto const point = lengthSquared > 0.0f ? between(a, b, std::clamp(dot / lengthSquared, 0.f, 1.f)) : a;
+        float const gap = distance(from, point);
+        bool const pastTakeoff = b.jump && dot > 0.0f;
+        bool const afterJump = (longTail && i == trail.steps.size()) || trail.steps.begin() + (i - 1) >= firstJump;
+        bool const resume = (continuing || trail.ground.reached) && gap <= kFollowGroundTrailResumeYd &&
+            !afterJump && !b.jump;
+        if (gap >= nearest || gap > kOwnerGapHopYd)
+            continue;
+        if (!pastTakeoff && gap > 0.001f && !clearLeg(point, resume, afterJump))
+            continue;
+        nearest = gap;
+        nearestIsJump = pastTakeoff;
+        // The jump chord can place the bot past takeoff, but only a later walk can be joined from it.
+        if (nearestIsJump)
+            continue;
+        join = point;
+        recordedJoin = resume;
+        first = i - 1;
+    }
+    if (!nearestIsJump && nearest > kFollowTrailJoinYd)
+        return false;
+    float remaining = kFollowGroundTrailPieceYd;
+    for (std::size_t i = first; i <= trail.steps.size() && remaining > 0.001f; ++i)
+    {
+        if (i != first && step(i).jump)
+            break;
+        auto const& end = i == first ? join : step(i);
+        float const length = distance(from, end);
+        bool const live = i == trail.steps.size();
+        bool const unrecorded = longTail && (live || (i == first && i + 1 == trail.steps.size()));
+        bool const needsOwnFloor = unrecorded || (i == first && trail.steps.begin() + first >= firstJump);
+        auto const to = length <= remaining ? end : between(from, end, remaining / length);
+        if (length > 0.001f && !clearLeg(to, !unrecorded && (i != first || recordedJoin), needsOwnFloor))
+        {
+            if (piece && i != first && !live)
+                piece->nextJoin = i;
+            return false;
+        }
+        if (piece && !live && length <= remaining)
+            piece->reached = step(i).ms;
+        if (length <= 0.001f)
+            continue;
+        append(to, live && (!longTail || length <= remaining));
+        from = to;
+        remaining -= std::min(remaining, length);
+    }
+    return remaining < kFollowGroundTrailPieceYd;
+}
+
+inline bool FollowFallbackTooLow(float fromZ, float leaderZ, float endZ, bool hasTrail)
+{
+    constexpr float maxDrop = 4.0f;
+    return std::min(fromZ, leaderZ) - endZ > maxDrop && (hasTrail || std::fabs(fromZ - leaderZ) <= maxDrop);
+}
+
+inline void TrimOwnerGapTrail(OwnerTrail& trail, float x, float y, float z)
+{
+    float length = 0.0f;
+    for (std::size_t i = trail.steps.size(); i > 0; --i)
+    {
+        auto const& step = trail.steps[i - 1];
+        length += TrailDist(x, y, z, step.x, step.y, step.z);
+        if (length > kOwnerGapTrailYd)
+        {
+            trail.steps.erase(trail.steps.begin(), trail.steps.begin() + i);
+            if (trail.steps.empty())
+                trail.ground = {};
+            break;
+        }
+        x = step.x;
+        y = step.y;
+        z = step.z;
+    }
+}
+
+inline bool OwnerTrailFollowsDrop(OwnerTrail const& trail, TrailStep const& from, TrailStep const& to)
+{
+    if (trail.falling || from.z - to.z <= kOwnerGapHeightYd)
+        return false;
+    auto const closeToStep = [](TrailStep const& a, TrailStep const& b) {
+        return std::fabs(a.z - b.z) <= kTrailArriveDz && TrailDist(a.x, a.y, b.z, b.x, b.y, b.z) <= kTrailJoinYd;
+    };
+    for (std::size_t i = trail.steps.size(); i > 1; --i)
+    {
+        auto const& landing = trail.steps[i - 1];
+        auto const& takeoff = trail.steps[i - 2];
+        if (landing.jump && takeoff.z - landing.z > kOwnerGapHeightYd)
+            return closeToStep(from, takeoff) && closeToStep(to, landing);
+    }
+    return false;
+}
+
+inline bool FollowLedgeLandingTooLow(OwnerTrail const* trail, TrailStep const& from, float leaderZ, TrailStep const& landing)
+{
+    return FollowFallbackTooLow(from.z, leaderZ, landing.z, trail && !trail->falling && trail->steps.size() >= 2) &&
+        (!trail || !OwnerTrailFollowsDrop(*trail, from, landing));
+}
+
+template <typename Safe>
+TrailStep const* OwnerGapLanding(OwnerTrail const& trail, TrailStep const& bot, TrailStep const& owner, Safe safe)
+{
+    float const gap = TrailDist(bot.x, bot.y, bot.z, owner.x, owner.y, owner.z);
+    if (trail.falling || std::fabs(owner.z - bot.z) > kOwnerGapHeightYd)
+        return nullptr;
+    for (std::size_t i = trail.steps.size(); i > 1; --i)
+    {
+        TrailStep const& to = trail.steps[i - 1];
+        float const distance = TrailDist(bot.x, bot.y, bot.z, to.x, to.y, to.z);
+        if (distance < kTrailStepYd || distance > kOwnerGapHopYd || std::fabs(to.z - bot.z) > kOwnerGapHeightYd ||
+            TrailDist(to.x, to.y, to.z, owner.x, owner.y, owner.z) + kTrailStepYd > gap)
+            continue;
+        for (std::size_t j = i - 1; j > 0; --j)
+        {
+            TrailStep const& from = trail.steps[j - 1];
+            if (std::fabs(from.z - bot.z) > kTrailArriveDz ||
+                TrailDist(from.x, from.y, from.z, to.x, to.y, to.z) > kOwnerGapHopYd)
+                break;
+            if (TrailDist(bot.x, bot.y, bot.z, from.x, from.y, from.z) <= kTrailJoinYd)
+            {
+                if (safe(to))
+                    return &to;
+                break;
+            }
+            if (trail.steps[j].jump)
+                break;
+        }
+    }
+    return nullptr;
 }
 
 inline void TrailPush(OwnerTrail& t, float x, float y, float z, uint32_t now_ms, bool jump, uint32_t air_ms)
@@ -82,6 +320,8 @@ inline void TrailRecord(OwnerTrail& t, float x, float y, float z, bool falling, 
 {
     while (!t.steps.empty() && now_ms - t.steps.front().ms > kTrailKeepMs)
         t.steps.pop_front();
+    if (t.steps.empty())
+        t.ground = {};
     if (!usable || (t.has_last && TrailDist(x, y, z, t.lx, t.ly, t.lz) > kTrailTeleportYd))
     {
         t.Clear();
@@ -113,7 +353,10 @@ inline void TrailRecord(OwnerTrail& t, float x, float y, float z, bool falling, 
         if (from_takeoff && len >= kTrailJumpMinYd && len <= kTrailJumpMaxYd)
             TrailPush(t, x, y, z, now_ms, true, now_ms - t.fall_start_ms);
         else if (from_takeoff && len > kTrailJumpMaxYd)
+        {
             t.steps.clear();   // not a jump to copy: the way before it does not lead on
+            t.ground = {};
+        }
         t.has_ground = true;
         t.gx = x; t.gy = y; t.gz = z;
         return;

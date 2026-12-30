@@ -7,6 +7,7 @@ before the cast, the guard declaration, the shipped conf default, and the docs r
 
 No compiler is needed: `python3 -m unittest tools/test_blink_idle_guard_wiring.py`
 """
+import re
 import unittest
 from pathlib import Path
 
@@ -105,6 +106,28 @@ class ActionWiring(unittest.TestCase):
         self.assertIn('ai->HasStrategy("hold position", BotState::BOT_STATE_COMBAT)', useful)
         header = text("ai/playerbot/strategy/mage/MageActions.h")
         self.assertIn("bool isUseful() override;", header)
+
+    def test_player_led_blink_back_checks_the_real_landing_and_the_key(self):
+        useful = function_body(text("ai/playerbot/strategy/mage/MageActions.cpp"), "bool CastBlinkBackAction::isUseful()")
+        policy = text("ai/playerbot/policy/combat/MoveOutCollisionPolicy.h")
+        margin = float(re.search(r"kMoveOutCollisionWakeMarginYd = ([\d.]+)f", policy)[1])
+        actual = "ReadBlinkDestination(bot, GetSpellID(), heading, land)" in useful
+        for pack, key, allowed in ((17, True, True), (10, True, False), (10, False, True)):
+            with self.subTest(pack=pack, key=key):
+                end = 10 if actual else 20
+                wakes = pack <= end + 1 + margin
+                if not key and "playerKeepClearOfIdle" in useful:
+                    wakes = False
+                self.assertEqual(not wakes, allowed)
+        self.assertLess(useful.index("bot->GetAbsoluteAngle(threat) + M_PI_F"),
+                        useful.index("ReadBlinkDestination("))
+        self.assertIn("TortoiseBots::aoe::PlayerLedDungeon(bot)", useful)
+
+    def test_player_order_skips_the_player_led_blink_back_guard_and_pause(self):
+        useful = function_body(text("ai/playerbot/strategy/mage/MageActions.cpp"), "bool CastBlinkBackAction::isUseful()")
+        self.assertRegex(useful.split("ai::FleeClearBackedOff", 1)[0],
+                         r"if \(playerLed \? playerOrder \|\| !tbhost::livekeys::Get\(\).playerKeepClearOfIdle"
+                         r" : !ai::ClearOfIdleStepsOn\(bot\)\)\s*return true;")
 
     def test_guard_is_declared_for_the_action(self):
         header = text("ai/playerbot/strategy/actions/MovementActions.h")

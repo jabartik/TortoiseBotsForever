@@ -487,7 +487,7 @@ void PriestBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers
 
     triggers.push_back(new TriggerNode(
         "prayer of fortitude on party",
-        NextAction::array(0, new NextAction("prayer of fortitude on party", ACTION_NORMAL + 3), NULL)));
+        NextAction::array(0, new NextAction("prayer of fortitude on party", ACTION_NORMAL + 4), NULL)));
 
     triggers.push_back(new TriggerNode(
         "prayer of spirit on party",
@@ -499,7 +499,7 @@ void PriestBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers
 
     triggers.push_back(new TriggerNode(
         "power word: fortitude on party",
-        NextAction::array(0, new NextAction("power word: fortitude on party", ACTION_NORMAL + 2), NULL)));
+        NextAction::array(0, new NextAction("power word: fortitude on party", ACTION_NORMAL + 3.5f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "divine spirit on party",
@@ -511,7 +511,7 @@ void PriestBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers
 
     triggers.push_back(new TriggerNode(
         "power word: fortitude",
-        NextAction::array(0, new NextAction("power word: fortitude", ACTION_NORMAL + 1), NULL)));
+        NextAction::array(0, new NextAction("power word: fortitude", ACTION_NORMAL + 3.25f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "divine spirit",

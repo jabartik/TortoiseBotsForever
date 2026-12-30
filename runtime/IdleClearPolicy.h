@@ -26,6 +26,23 @@ constexpr float kIdleClearClimbRouteSlackYd = 10.0f; // ... plus this
 constexpr std::uint32_t kIdleClearClimbMs = 8000;   // the first 8 s the target is in combat with the party
 constexpr std::size_t kIdleClearClimbClocks = 32;   // targets remembered per party
 
+constexpr float kPlayerChaseLimitYd = 20.0f;
+constexpr float kPlayerRunnerReturnYd = 15.0f;
+constexpr std::uint32_t kOpeningHoldMs = 6000;
+
+inline bool PlayerChaseChecksPacks(float botYd, float endYd)
+{
+    return endYd > kPlayerChaseLimitYd && endYd > botYd;
+}
+inline bool OpeningHold(float tankYd, float playerYd, float sleeperYd, float wakeYd, bool ended, std::uint32_t ageMs) {
+    return ageMs < kOpeningHoldMs && tankYd > 8.f && playerYd > 8.f && !ended && wakeYd > 0.f && sleeperYd <= wakeYd + 5.f;
+}
+
+inline bool PlayerChaseHoldsRunner(bool held, bool fleeing, float targetYd, float endYd)
+{
+    return targetYd > kPlayerRunnerReturnYd && (held || (fleeing && endYd > kPlayerChaseLimitYd));
+}
+
 // Only those who walk up to the enemy are held. A ranged member or a healer is left alone.
 inline bool IdleClearHolds(bool tank, bool ranged, bool healer)
 {

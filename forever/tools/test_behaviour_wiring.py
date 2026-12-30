@@ -196,7 +196,7 @@ class Hooks(unittest.TestCase):
         unit = unit[:unit.index("\n};")]
         # The unit script must not include the AI itself: TbScripts compiles in both builds and the AI exists only in the
         # slice build. The feed is a slice host call like the alt-bot death hook beside it.
-        for want in ("tbhost::botai::NoteDamager(victim, attacker);", "tbhost::botai::NoteKiller(victim, killer);"):
+        for want in ("tbhost::botai::NoteDamager(victim, attacker, damage);", "tbhost::botai::NoteKiller(victim, killer);"):
             self.assertEqual(unit.count(want), 1, f"TbScripts.cpp: {want}")
             before = unit[:unit.index(want)]
             self.assertIn("TORTOISEBOTS_SLICE1", before[before.rindex("#if"):],

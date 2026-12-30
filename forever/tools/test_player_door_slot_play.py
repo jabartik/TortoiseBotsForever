@@ -17,9 +17,10 @@ SCENARIOS = ROOT / "forever/tools/player_door_slot_fakes/scenarios.cpp"
 ACTION_CPP = "ai/playerbot/strategy/actions/ReachTargetActions.cpp"
 MOVEMENT_CPP = "ai/playerbot/strategy/actions/MovementActions.cpp"
 MEMORY_H = "ai/playerbot/strategy/values/LastMovementValue.h"
+GROUND_H = "forever/src/host/TbGroundFollowWalk.h"
 
 HELPERS = ("HasNearbyShutDoor", "WalkCrossesShutDoor", "FirstShutDoorOnRoute", "FollowDoorObject", "FollowDoorShut",
-           "PlayerDungeonRealPlayer", "PlayerDungeonFollowLeader", "PlayerDungeonGates")
+           "PlayerDungeonRealPlayer", "PlayerDungeonFollowLeader", "PlayerDungeonGates", "FollowFindClosedDoorOnSegment")
 SPOTS = ("PlayerDungeonHasShutDoor", "PlayerDungeonFollowSpot", "PlayerDungeonFollowRouteBlocked",
          "PlayerDungeonShutDoorOnWay")
 
@@ -56,7 +57,8 @@ def cuts():
     cpp = text(ACTION_CPP)
     doors = re.search(r"^ *struct PlayerDungeonDoors\n.*?\} playerDungeonDoors;$", text(MEMORY_H), re.M | re.S)
     retry = re.search(r"^constexpr uint32 kPlayerDungeonDoorRetryMs = \d+;$", cpp, re.M)
-    if not doors or not retry:
+    exception = definition(text(GROUND_H), "IgnoreBrdFakeDoor")
+    if not doors or not retry or not exception:
         raise AssertionError("the door memory or its retry time was not found")
     found = {name: definition(cpp, name) for name in HELPERS + SPOTS}
     sidestep = "MoveOutOfCollisionAction::Execute"
@@ -66,7 +68,8 @@ def cuts():
         raise AssertionError(f"not found: {missing}")
     return {
         "doors.inc": doors.group(0) + "\n",
-        "helpers.inc": retry.group(0) + "\n" + "\n".join(found[name] for name in HELPERS),
+        "helpers.inc": "namespace ai {\n" + exception + "}\n" + retry.group(0) + "\n" +
+        "\n".join(found[name] for name in HELPERS),
         "spots.inc": "\n".join(found[name] for name in SPOTS),
         "sidestep.inc": found[sidestep],
     }

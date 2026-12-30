@@ -1469,7 +1469,7 @@ std::string ListedNames(std::vector<std::string> const& names)
 PruneReport Prune(bool confirm)
 {
     PruneReport report;
-    if (!Enabled())
+    if (!KeyOn() || (confirm && !Enabled()))
     {
         report.lines.push_back("the pool is off: TortoiseBots.Pool.Enable = 0, or its tables are missing (see the error line)");
         return report;
@@ -1482,10 +1482,9 @@ PruneReport Prune(bool confirm)
         return report;
     }
 
-    // An unfinished creation is finished (or marked) first: a claim whose character has landed is a ready row by now, and what is
-    // still a `creating` row after it is kept below.
     Rows rows;
-    if (!ReconcileRegistry(rows))
+    bool const read = confirm ? ReconcileRegistry(rows) : ReadRows(rows, false);
+    if (!read)
     {
         report.lines.push_back("the pool registry read was incomplete; try again");
         return report;
@@ -1561,7 +1560,7 @@ PruneReport Prune(bool confirm)
             names.push_back(character.name);
             Character registryRow;
             bool complete = false;
-            bool const registered = FindCharacterRow(character.name, registryRow, &complete);
+            bool const registered = FindCharacterRow(character.name, registryRow, &complete, confirm);
             if (!complete)
             {
                 facts.answered = false;

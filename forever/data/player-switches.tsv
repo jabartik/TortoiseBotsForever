@@ -76,7 +76,7 @@ AiPlayerbot.HireGearAllQuestsAvailable	group	0.4.1	0	All gear-tier contracts are
 AiPlayerbot.HireGearUnlockAccountWide	group	0.4.1	0	Gear tiers unlock account-wide.	Normally per character.
 AiPlayerbot.HireLoot	group	0.4.1	0	Hired bots can roll on group loot.	Leaves loot for players.
 AiPlayerbot.HunterCarveInReachOnly	group	0.4.1	0	Hunters use Carve only once in melee range.	Opt-in.
-AiPlayerbot.HunterSummonHawk	group	1.0	0	Hunter bots can summon a hawk to help in combat.	A core fault can stop the server.
+AiPlayerbot.HunterSummonHawk	group	1.0	1	Hunter bots can summon a hawk to help in combat.	approved: Requires ForeverCore 0.1.45 or newer.
 AiPlayerbot.InterruptAllowStun	group	0.4.1	0	Bots can use stuns as interrupts.	Opt-in.
 AiPlayerbot.InterruptIgnoresThreat	group	0.4.1	0	Bots interrupt even at high threat.	Keeps threat checks for interrupts.
 AiPlayerbot.InterruptKeepForListed	group	1.0	0	Bots save interrupts for listed enemy spells.	Opt-in.
@@ -92,7 +92,7 @@ AiPlayerbot.OwnedBotSummonAllowMasterDead	group	0.4.1	0	An invite can summon a b
 AiPlayerbot.OwnedBotSummonRepair	group	0.4.1	0	A bot repairs when summoned after an invite.	Opt-in.
 AiPlayerbot.OwnedBotSummonRevive	group	0.4.1	0	A dead bot revives when summoned after an invite.	Opt-in.
 AiPlayerbot.OwnedBotSummonWhenGroup	group	0.4.1	0	A bot teleports to you when it accepts an invite.	Opt-in.
-AiPlayerbot.PartyHealthstones	group	1.0	1	Warlock bots hand Healthstones to other bots.	open: The default for 1.0 is under review.
+AiPlayerbot.PartyHealthstones	group	1.0	0	Warlock bots hand Healthstones to other bots.	approved: This feature is optional in 1.0.
 AiPlayerbot.PlayerAutogearForAll	group	0.4.1	0	Players can use autogear on themselves.	Normally reserved for admins.
 AiPlayerbot.PlayerGotoOwnBot	group	0.4.1	0	You can teleport to one of your own bots.	Teleporting is opt-in.
 AiPlayerbot.PlayerGraveyardRevive	group	1.0	0	Stranded party bots can revive at a spirit healer.	Opt-in.
@@ -134,7 +134,7 @@ AiPlayerbot.WarriorTankKeptRage	group	1.0	0	Warrior tanks use talents to judge r
 AiPlayerbot.WorldBuffsKeepInRaids	group	0.4.1	0	Bots can keep configured world buffs in raids.	Opt-in.
 AiPlayerbot.WorldDayRhythm	world	0.4.1	0	Free bots change their routines by time of day.	Opt-in.
 TortoiseBots.Bg.Autonomous	world	0.4.1	0	Bots can start battlegrounds without players waiting.	Opt-in.
-TortoiseBots.Bg.MakeRoomForPlayers	world	1.0	1	Free bots make room for players in full matches.	open: The default for 1.0 is under review.
+TortoiseBots.Bg.MakeRoomForPlayers	world	1.0	0	Free bots make room for players in full matches.	approved: This feature is optional in 1.0.
 TortoiseBots.BotTexts.Enable	world	0.4.1	0	Bots use the optional reply text for orders and actions.	Opt-in.
 TortoiseBots.Chat.Rpg	world	0.4.1	0	Bots say role-play lines near players.	Keeps chat quiet.
 TortoiseBots.Chat.Say	world	0.4.1	0	Bots call out danger or low supplies in say chat.	Keeps chat quiet.
@@ -144,12 +144,12 @@ TortoiseBots.ObjectUse.Commands	group	0.4.1	0	You can order object use, ritual s
 TortoiseBots.PartyChat.Enable	group	1.0	0	Bots report drinks, readiness, deaths and items in party chat.	Keeps chat quiet.
 TortoiseBots.PartyChat.LeaveQuestItems	group	1.0	0	Bots leave quest items and keys for players.	Bots normally loot at once.
 TortoiseBots.Player.AddonHint	world	0.4.1	0	Players without the addon get a one-time hint about it.	Opt-in.
-TortoiseBots.Player.BossPlans	group	1.0	1	You can set how your bots fight a boss.	open: The default for 1.0 is under review.
-TortoiseBots.Player.DungeonTeleport	group	1.0	1	You can take your bots to a dungeon entrance.	open: The default for 1.0 is under review.
-TortoiseBots.Player.DungeonTeleportRequireRoles	group	1.0	1	Dungeon teleport checks your party roles.	open: The default for 1.0 is under review.
+TortoiseBots.Player.BossPlans	group	1.0	0	You can set how your bots fight a boss.	approved: This feature is optional in 1.0.
+TortoiseBots.Player.DungeonTeleport	group	1.0	0	You can take your bots to a dungeon entrance.	approved: This feature is optional in 1.0.
+TortoiseBots.Player.DungeonTeleportRequireRoles	group	1.0	1	Dungeon teleport checks your party roles.	approved: It only counts when dungeon teleport is on, and that ships off.
 TortoiseBots.Player.HunterDeadZone	group	1.0	0	Trial: in five-player dungeons you lead, hunter bots too close to shoot try more ways out, or use melee.	Opt-in.
-TortoiseBots.Player.KeepClearOfIdle	group	1.0	0	In five-player dungeons you lead, ranged bots and healers avoid sleeping enemies when they step away.	Opt-in.
-TortoiseBots.Player.ReturnBotsMinutes	group	1.0	10	Bots rejoin if you return after a disconnect.	open: The default for 1.0 is under review.
+TortoiseBots.Player.KeepClearOfIdle	group	1.0	1	In five-player dungeons you lead, bots avoid waking idle enemies when they reposition or chase. Tanks and melee bots stop chasing runners past 20 yards from you.	approved: Bots avoid starting extra fights by accident when they move with you.
+TortoiseBots.Player.ReturnBotsMinutes	group	1.0	0	Bots rejoin if you return after a disconnect.	approved: This feature is optional in 1.0.
 TortoiseBots.Player.ReturnThroughPortal	group	1.0	0	Bots follow you through portals from farther away.	Opt-in.
 TortoiseBots.Player.RunnerGuard	group	1.0	0	Bots hold back when chasing could pull another pack.	Keeps the usual chase rules.
 TortoiseBots.Raid.Enable	group	0.4.1	0	You can add bots to a raid.	Opt-in.
@@ -158,7 +158,7 @@ TortoiseBots.RaidConsumables	group	0.4.1	0	Bots use raid food, flasks and weapon
 TortoiseBots.RaidConsumables.Dungeons	group	0.4.1	0	Bots use raid consumables in five-player dungeons too.	Opt-in.
 TortoiseBots.RaidConsumables.FreeForOwned	group	0.4.1	0	Owned bots can get free raid consumable buffs.	Opt-in.
 TortoiseBots.RaidResistGear.Enable	group	0.4.1	0	Bots swap to gear that resists a nearby raid boss.	Opt-in.
-TortoiseBots.RitualFill.Enable	group	0.4.1	0	Bots click multi-user objects you use.	Opt-in.
+TortoiseBots.RitualFill.Enable	group	0.4.1	1	Bots help your party use multi-user altars and summoning rituals.	approved: Helpers let your party finish altars and summoning rituals that need several players.
 TortoiseBots.Run.AmmoForeverCrafted	group	1.0	0	Bots can refill with stronger crafted ammo.	Opt-in.
 TortoiseBots.Run.BlinkIdleGuard	group	1.0	0	Mages in runs avoid Blinking into unpulled packs.	Opt-in.
 TortoiseBots.Run.CastPushbackBound	group	1.0	0	Bots can cancel casts delayed by repeated hits.	Opt-in.

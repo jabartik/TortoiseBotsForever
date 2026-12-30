@@ -169,7 +169,37 @@ class PlayerTankGuide(unittest.TestCase):
         finish = func(RUN_CPP, "uint32 Finish(RunRec& rec, uint32 nowMs")
         self.assertIn("if (rec.pl.guide)\n        rec.endFight = false;", finish)
         drops = func(RUN_CPP, "void ApplyStopCombatDrops(")
-        self.assertLess(drops.index("if (rec.pl.guide)"), drops.index("rec.endFight"))
+        self.assertLess(drops.index("if (rec.pl.guide ||"), drops.index("rec.endFight"))
+
+
+class GuideCombatHistory(unittest.TestCase):
+    def test_unseen_attackers_expire_even_after_the_last_guide_ends(self):
+        tick = func(RUN_CPP, "void Update(uint32 diffMs)")
+        self.assertLess(tick.index("PruneGuideWeakClocks("), tick.index("if (Table().empty())"))
+        prune = func(RUN_CPP, "void PruneGuideWeakClocks(")
+        self.assertIn("std::erase_if(GuideWeakClocks()", prune)
+        self.assertIn("nowMs - entry.second.seen > guide::kWeakSampleGapMs", prune)
+        self.assertIn("GuideWeakClocks()", func(RUN_CPP, "std::uint32_t GuideOnWeakMs("))
+
+    def test_player_watches_and_hits_expire_when_the_guide_stops_ticking(self):
+        tick = func(RUN_CPP, "void Update(uint32 diffMs)")
+        self.assertLess(tick.index("hurtlog::PrunePlayerWatches("), tick.index("if (Table().empty())"))
+        log = (RUN / "TbRunHurtLog.cpp").read_text()
+        self.assertIn("Players()[player] = nowMs", func(log, "void WatchPlayer("))
+        note = func(log, "void NotePlayerHit(")
+        self.assertIn("nowMs - found->second < facts::kHurtWatchMs", note)
+        prune = func(log, "void PrunePlayerWatches(")
+        self.assertIn("std::lock_guard<std::mutex> lock(LogMutex())", prune)
+        self.assertIn("nowMs - entry.second < facts::kHurtWatchMs", prune)
+        self.assertIn("PlayerHits().ForgetAll(entry.first)", prune)
+        self.assertIn("std::erase_if(Players()", prune)
+
+    def test_a_guide_ending_after_lead_logout_is_removed(self):
+        tick = func(RUN_CPP, "void Update(uint32 diffMs)")
+        live = tick[tick.index("ForEachStillRegistered(live, findRec,"):]
+        self.assertRegex(live, r"TickRun\(\*rec, nowMs\);\s+if \(Find\(leader\) == rec\)")
+        self.assertRegex(live, r"rec->pl.guide && stoppolicy::RemoveOnLeaderLogout\(Ended\(\*rec\), rec->releasePending\)")
+        self.assertRegex(live, r"!ObjectAccessor::FindConnectedPlayer\(leader\)\)\s+Remove\(leader\);")
 
 
 class GuideCompanions(unittest.TestCase):

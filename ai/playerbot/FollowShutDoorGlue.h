@@ -24,6 +24,7 @@ namespace ai
     bool RunWalkDoorGate(PlayerbotAI* ai, Player* bot, char const* action);
     bool RunWalkDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,
         char const* action, bool recover = true, std::vector<G3D::Vector3>* approach = nullptr);
+    bool RunFollowTrailCrossesShutDoor(Player* bot, std::vector<WorldPosition> const& route);
     bool RunTargetWalkCrossesShutDoor(PlayerbotAI* ai, Player* bot, float x, float y, float z, char const* action);
     void RunWalkDoorNet(Player* bot);
     bool WalkHeldGate(Player* bot, TortoiseBots::DoorWatch::Spot const& point,
@@ -38,7 +39,7 @@ namespace ai
     bool RouteCrossesShutDoor(Player* bot, std::vector<WorldPosition> const& route, WorldPosition const& to);
     // The real player of this bot's five-man group in this copy of the map: its master, else the group's leader;
     // nullptr when neither is a real player here. Alive or dead. The door rules and the tank's rescue ask this one.
-    Player* PlayerDungeonRealPlayer(PlayerbotAI* ai, Player* bot);
+    Player* PlayerDungeonRealPlayer(PlayerbotAI* ai, Player* bot, bool leaderOnly = false);
     bool PlayerDungeonHasShutDoor(PlayerbotAI* ai, Player* bot, std::uint32_t* revision = nullptr, Unit* followed = nullptr);
     // A player's dungeon group: whether these points cross a shut door. False without a shut door near.
     bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,

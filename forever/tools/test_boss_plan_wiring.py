@@ -42,7 +42,7 @@ class Wiring(unittest.TestCase):
         self.info = read(HOST / "TbAddonInfo.cpp")
 
     def test_switch_default_and_flip(self):
-        self.assertIn(f'GetBoolDefault("{KEY}", true, true)', self.store)
+        self.assertIn(f'GetBoolDefault("{KEY}", false, true)', self.store)
         self.assertRegex(self.store, r"Bump\(\)")
         self.assertIn("bossplan::LoadConfig();", self.player)
         self.assertIn("bossplan::LoadPlans();", self.scripts)
@@ -76,11 +76,11 @@ class Wiring(unittest.TestCase):
         self.assertLess(tactics.index("!Enabled()"), tactics.index("ParseTactics"))
 
     def test_feature_row(self):
-        self.assertIn('{ "boss-plans", "TortoiseBots.Player.BossPlans", true, 1, "Boss plans" }', self.info)
+        self.assertIn('{ "boss-plans", "TortoiseBots.Player.BossPlans", true, 0, "Boss plans" }', self.info)
 
     def test_shipped_configuration_and_docs(self):
         conf = read(ROOT / "forever" / "conf" / "tortoisebots.conf.dist")
-        self.assertIn(f"{KEY} = 1", conf)
+        self.assertIn(f"{KEY} = 0", conf)
         self.assertIn(KEY, read(ROOT / "docs" / "server" / "configuration.md"))
         self.assertIn(KEY, read(ROOT / "docs" / "play" / "features.md"))
         commands = read(ROOT / "docs" / "play" / "commands" / "README.md")

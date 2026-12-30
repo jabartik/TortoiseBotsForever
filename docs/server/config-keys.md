@@ -22,7 +22,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 
 **Gear progression table.** `AiPlayerbot.GearProgressionSystem.<phase>.<class>.<spec>.<slot>` and the per-phase `MinItemLevel`/`MaxItemLevel` keys are read through a computed key, so the census cannot list them one by one. They ship at the end of `forever/conf/aiplayerbot.conf.dist`, generated from `forever/data/gear/progression.csv`; `GearProgressionSystem.Enable` is the switch (default off).
 
-**Notable keys.** `AiPlayerbot.SubstituteTank`: 1 (default) lets a party with no warrior tank and another healer give the tank role to a paladin or druid with no tank talents; 0 reads only a talented tank from its Righteous Fury / Bear Form (a protection paladin, a druid in Bear Form), so a retribution or holy paladin wearing the aura is not the tank. `AiPlayerbot.PlayerGraveyardRevive`: off by default; 1 lets a bot in a real player's group outdoors, with no spot free of enemies at its body, come back at the spirit healer once the player is alive at that graveyard. It costs 25 % durability on everything the bot wears and carries; resurrection sickness only with `TortoiseBots.World.BotResurrectionSickness = 1`. `AiPlayerbot.XPRate`: a free pool bot's kill earns this multiple of the server's experience (`3.0` by default); a hire, an owned alt, an autonomous alt and a bot with a player master stay at the server rate, and `1` turns it off. `AiPlayerbot.DungeonRunBetweenRunsVendor`: off by default; 1 lets a bot sell grey and unneeded gear to a vendor between dungeon runs, but never the copies a quest in its log still awaits a turn-in for (unfinished or ready to turn in, counted per stack), a quest-starting item, soulbound gear, or stock the other keep rules protect.
+**Notable keys.** `AiPlayerbot.SubstituteTank`: 1 (default) lets a party with no warrior tank and another healer give the tank role to a paladin or druid with no tank talents; 0 reads only a talented tank from its Righteous Fury / Bear Form (a protection paladin, a druid in Bear Form), so a retribution or holy paladin wearing the aura is not the tank. `AiPlayerbot.DungeonRunPackClearRepulls`: Only re-pulls without a kill of the pack count in bot-led five-player dungeons, up to 12 re-pulls per step. `AiPlayerbot.PlayerGraveyardRevive`: off by default; 1 lets a bot in a real player's group outdoors, with no spot free of enemies at its body, come back at the spirit healer once the player is alive at that graveyard. It costs 25 % durability on everything the bot wears and carries; resurrection sickness only with `TortoiseBots.World.BotResurrectionSickness = 1`. `AiPlayerbot.XPRate`: a free pool bot's kill earns this multiple of the server's experience (`3.0` by default); a hire, an owned alt, an autonomous alt and a bot with a player master stay at the server rate, and `1` turns it off. `AiPlayerbot.DungeonRunBetweenRunsVendor`: off by default; 1 lets a bot sell grey and unneeded gear to a vendor between dungeon runs, but never the copies a quest in its log still awaits a turn-in for (unfinished or ready to turn in, counted per stack), a quest-starting item, soulbound gear, or stock the other keep rules protect.
 
 ## Every advertised key
 
@@ -104,7 +104,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.RangedReachHoverTarget` | `0` | bool | yes | `ai/playerbot/strategy/actions/ReachTargetActions.h` |
 | `AiPlayerbot.RangedChaseOwnSide` | `0` | bool | yes | `ai/playerbot/strategy/actions/MovementActions.cpp` |
 | `AiPlayerbot.ChaseKeepsSide` | `0` | bool | yes | `ai/playerbot/strategy/actions/ReachTargetActions.h` |
-| `AiPlayerbot.HealerSightWalk` | `1` | bool | yes | `ai/playerbot/strategy/actions/ReachTargetActions.cpp`, `ai/playerbot/strategy/values/PartyMemberToHeal.cpp` |
+| `AiPlayerbot.HealerSightWalk` | `1` | bool | yes | `ai/playerbot/strategy/actions/ReachTargetActions.cpp`, `ai/playerbot/strategy/actions/ReachTargetActions.h`, `ai/playerbot/strategy/values/PartyMemberToHeal.cpp` |
 | `AiPlayerbot.AirborneWandYieldsToNukes` | `0` | bool | yes | `ai/playerbot/strategy/actions/GenericSpellActions.cpp` |
 | `AiPlayerbot.HoverCastHoldsSpread` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunGateHold` | `0` | bool | yes | `ai/playerbot/strategy/values/DpsTargetValue.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
@@ -340,7 +340,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.AhBot.DisabledCustomItemIDs` | *(empty)* | string | yes | `forever/src/host/TbHostAhBotPool.cpp` |
 | `AiPlayerbot.AhBot.ListProportion.ListMultipliedItemIDs` | `2589:10,2592:10,4306:10,4338:10,14047:10,2318:10,2319:10,4234:10,4304:10,8170:10,2770:10,2771:10,2772:10,2775:10,2776:10,3858:10,7911:10,10620:10,2835:10,2836:10,2838:10,12365:10,7912:10,765:10,785:10,2447:10,2449:10,2450:10,2452:10,2453:10,3355:10,3356:10,3357:10,3358:10,3369:10,3818:10,3819:10,3820:10,3821:10,4625:10,8153:10,8831:10,8836:10,8838:10,8839:10,8845:10,8846:10,13463:10,13464:10,13465:10,13466:10,13467:10,13468:10,10938:10,10939:10,10940:10,10978:10,10998:10,11082:10,11084:10,11128:10,11134:10,11135:10,11138:10,11139:10,11174:10,11175:10,11177:10,11178:10,14343:10,16202:10,16203:10,16204:10,774:10,818:10,1206:10,1210:10,1529:10,1705:10,3864:10,7909:10,7910:10,12361:10,12364:10,12799:10,12800:10,118:5,858:5,929:5,2455:5,2456:5,3827:5,3928:5,6149:5,13443:5,13446:5,18253:5` | string | yes | `forever/src/host/TbHostAhBotPool.cpp` |
 | `AiPlayerbot.AhBot.RespectContentPhase` | `1` | bool | yes | `forever/src/host/TbHostAhBotPool.cpp` |
-| `AiPlayerbot.Enabled` | `1` | bool | yes | `ai/playerbot/BotInstantFlightPolicy.h`, `ai/playerbot/DungeonFollowHoldPolicy.h`, `ai/playerbot/HunterHawkPolicy.h` +91 more |
+| `AiPlayerbot.Enabled` | `1` | bool | yes | `ai/playerbot/BotInstantFlightPolicy.h`, `ai/playerbot/DungeonFollowHoldPolicy.h`, `ai/playerbot/HunterHawkPolicy.h` +92 more |
 | `AiPlayerbot.ShowProgressBars` | `1` | bool | yes | `PlayerbotAIConfig.cpp:738` |
 | `AiPlayerbot.GlobalCooldown` | `1500` | int | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIBase.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp` +9 more |
 | `AiPlayerbot.MaxWaitForMove` | `3000` | int | yes | `ai/playerbot/PlayerbotAIBase.cpp`, `ai/playerbot/TravelMgr.cpp`, `ai/playerbot/strategy/actions/MoveToTravelTargetAction.cpp` +2 more |
@@ -372,7 +372,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.FleeDistance` | `8.0` | float | yes | `ai/playerbot/AvoidAoePolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp` +2 more |
 | `AiPlayerbot.TooCloseDistance` | `5.0` | float | yes | `ai/playerbot/AvoidAoePolicy.h`, `ai/playerbot/FleeManager.cpp`, `ai/playerbot/TravelNode.cpp` +9 more |
 | `AiPlayerbot.MeleeDistance` | `1.5` | float | yes | `ai/playerbot/strategy/actions/AttackAction.cpp`, `ai/playerbot/strategy/actions/MovementActions.cpp`, `ai/playerbot/strategy/actions/ReachTargetActions.cpp` +8 more |
-| `AiPlayerbot.FollowDistance` | `1.5` | float | yes | `ai/playerbot/FleeManager.cpp`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/actions/MovementActions.cpp` +2 more |
+| `AiPlayerbot.FollowDistance` | `1.5` | float | yes | `ai/playerbot/FleeManager.cpp`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/actions/MovementActions.cpp` +3 more |
 | `AiPlayerbot.RaidFollowDistance` | `4.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/values/Formations.cpp`, `ai/playerbot/strategy/values/MaintenanceValues.h` +1 more |
 | `AiPlayerbot.WanderMinDistance` | `5.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.WanderMaxDistance` | `50.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp` |
@@ -627,7 +627,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.RemoteCommander` | `0` | bool | yes | `forever/src/host/TbEngineBrain.cpp`, `forever/src/host/TbOrders.cpp`, `runtime/RemoteCommanderPolicy.h` |
 | `AiPlayerbot.RemoteCommanderViewMs` | `static_cast<int>(TortoiseBots::RemoteCommander::View::kDefaultIntervalMs)` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/cmd/TbCmdFeeds.cpp` |
 | `AiPlayerbot.RaidEntryByCommander` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
-| `AiPlayerbot.RunTrace.Enabled` | `0` | bool | yes | `forever/src/host/cmd/TbCmdTrace.cpp`, `runtime/RunTrace.cpp` |
+| `AiPlayerbot.RunTrace.Enabled` | `0` | bool | yes | `ai/playerbot/strategy/actions/MovementActions.cpp`, `forever/src/host/cmd/TbCmdTrace.cpp`, `runtime/RunTrace.cpp` |
 | `AiPlayerbot.RunTrace.IntervalMs` | `static_cast<int>(TortoiseBots::RunTrace::kDefaultIntervalMs)` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `runtime/RunTrace.cpp` |
 | `AiPlayerbot.RunTrace.Dir` | `traces` | string | yes | `runtime/RunTrace.cpp` |
 | `AiPlayerbot.RunTrace.GmOnly` | `1` | bool | no | **not wired** — nothing in the Forever build reads it |
@@ -738,7 +738,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.FollowOwnerSteps` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/actions/FollowActions.cpp` |
 | `AiPlayerbot.FollowPlayerWaterTrack` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.CatchUpToOwner` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp` |
-| `AiPlayerbot.DungeonFollowHoldBeforePacks` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/actions/FollowActions.cpp` |
+| `AiPlayerbot.DungeonFollowHoldBeforePacks` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/actions/FollowActions.cpp`, `ai/playerbot/strategy/actions/MovementActions.cpp` |
 | `AiPlayerbot.WarlockPetBySpec` | `1` | bool | yes | `ai/playerbot/strategy/warlock/WarlockStrategy.cpp`, `ai/playerbot/strategy/warlock/WarlockTriggers.cpp` |
 | `AiPlayerbot.WarlockRaidRotation` | `0` | bool | yes | `ai/playerbot/strategy/warlock/WarlockSpreadTargeting.h`, `ai/playerbot/strategy/warlock/WarlockStrategy.cpp`, `ai/playerbot/strategy/warlock/WarlockTriggers.cpp` |
 | `AiPlayerbot.RogueDungeonThreatDrops` | `1` | bool | yes | `ai/playerbot/strategy/rogue/RogueStrategy.cpp`, `ai/playerbot/strategy/rogue/RogueTriggers.cpp` |
@@ -748,7 +748,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.WarriorTankKeptRage` | `0` | bool | yes | `ai/playerbot/strategy/values/InterruptTargetValue.cpp`, `ai/playerbot/strategy/warrior/WarriorGapCloser.cpp` |
 | `AiPlayerbot.HunterViperOnLowMana` | `1` | bool | yes | `ai/playerbot/strategy/hunter/HunterStrategy.cpp`, `ai/playerbot/strategy/hunter/HunterTriggers.cpp` |
 | `AiPlayerbot.HunterCarveInReachOnly` | `0` | bool | yes | `ai/playerbot/strategy/hunter/HunterTriggers.h` |
-| `AiPlayerbot.HunterSummonHawk` | `0` | bool | yes | `ai/playerbot/PlayerbotAISpells.cpp`, `ai/playerbot/strategy/actions/CastCustomSpellAction.cpp` |
+| `AiPlayerbot.HunterSummonHawk` | `1` | bool | yes | `ai/playerbot/PlayerbotAISpells.cpp`, `ai/playerbot/strategy/actions/CastCustomSpellAction.cpp` |
 | `AiPlayerbot.PaladinJudgementUpkeep` | `1` | bool | yes | `ai/playerbot/strategy/paladin/PaladinStrategy.cpp`, `ai/playerbot/strategy/paladin/PaladinTriggers.cpp` |
 | `AiPlayerbot.ProtPaladinDungeonWisdom` | `1` | bool | yes | `ai/playerbot/strategy/paladin/PaladinTriggers.cpp` |
 | `AiPlayerbot.HolyPaladinMeleeWeave` | `1` | bool | yes | `ai/playerbot/strategy/paladin/HolyPaladinStrategy.cpp`, `ai/playerbot/strategy/paladin/PaladinTriggers.cpp`, `ai/playerbot/strategy/triggers/RangeTriggers.h` |
@@ -758,7 +758,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.MagmaChaseRouteGuard` | `0` | bool | yes | `ai/playerbot/strategy/actions/MovementActions.cpp` |
 | `AiPlayerbot.AvoidCreatureAuras` | `1` | bool | yes | `ai/playerbot/strategy/actions/MovementActions.cpp`, `ai/playerbot/strategy/actions/ReachTargetActions.cpp`, `ai/playerbot/strategy/actions/ReachTargetActions.h` +4 more |
 | `AiPlayerbot.AvoidAoePackGuard` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/actions/MovementActions.cpp` |
-| `AiPlayerbot.AvoidAoeKeepLanding` | `on in a five-man dungeon run, off everywhere else; a line here (0 or 1) rules everywhere` | bool | yes | `forever/src/slice/SliceAiFactory.cpp` |
+| `AiPlayerbot.AvoidAoeKeepLanding` | `escape hold on in five-player runs and player-led five-player dungeons. Explicit 0 or 1 applies everywhere` | bool | yes | `forever/src/slice/SliceAiFactory.cpp` |
 | `AiPlayerbot.AllowRepairedTaxiPaths` | `0` | bool | yes | `ai/playerbot/TaxiRouteGuard.h` |
 | `AiPlayerbot.BotInstantFlight` | `0` | bool | no effect | **no effect** — the instant-arrival hook leaves the bot on its normal flight |
 | `AiPlayerbot.TurnInRpg` | `0` | bool | yes | `ai/playerbot/strategy/actions/RpgSubActions.cpp` |
@@ -783,7 +783,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.PetAutoTrainAlts` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.AutoDoQuests` | `1` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbEngineBrain.cpp`, `forever/src/slice/SliceAiFactory.cpp` |
 | `AiPlayerbot.AutoShareConjuredOnTrade` | `1` | bool | yes | `forever/src/host/TbAddonTrade.cpp` |
-| `AiPlayerbot.PartyHealthstones` | `1` | bool | yes | `ai/playerbot/strategy/warlock/WarlockActions.h`, `ai/playerbot/strategy/warlock/WarlockTriggers.cpp` |
+| `AiPlayerbot.PartyHealthstones` | `0` | bool | yes | `ai/playerbot/strategy/warlock/WarlockActions.h`, `ai/playerbot/strategy/warlock/WarlockTriggers.cpp` |
 | `AiPlayerbot.GenerateTravelNodes` | `1` | bool | yes | `ai/playerbot/TravelNode.cpp`, `forever/src/host/TbTravelHelpers.cpp`, `forever/src/host/travel/TbTravelCore.cpp` |
 | `AiPlayerbot.UpgradeStoredShipRoutes` | `0` | bool | yes | `ai/playerbot/TravelNode.cpp` |
 | `AiPlayerbot.TravelGraphBuildPause` | `5` | int | yes | `ai/playerbot/TravelNode.cpp` |

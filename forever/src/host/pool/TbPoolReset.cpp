@@ -310,7 +310,10 @@ bool Drain(State& s, std::string& why, bool& busy)
     {
         if (s.mode == State::Mode::StartupReset)
         {
-            std::string const leaveOut = LeaveOutReason(s, ObjectGuid::Create<HighGuid::Player>(std::uint32_t(target.guid)));
+            if (s.leftOut.count(target.guid))
+                continue;
+            auto const guid = ObjectGuid::Create<HighGuid::Player>(std::uint32_t(target.guid));
+            std::string const leaveOut = LeaveOutReason(s, guid);
             if (!leaveOut.empty())
             {
                 NoteLeftOut(s, target, leaveOut);
@@ -674,12 +677,12 @@ bool ReadSavedGroupsWithPlayers(std::set<std::uint64_t>& members)
     return true;
 }
 
-// A pool bot a player is playing with is not the nightly reset's: it sits in a saved or current party with a real player,
-// or has a real master (an owned bot or a bot with a master). Empty when nothing of that holds.
 std::string LeaveOutReason(State const& s, ObjectGuid guid)
 {
     if (BotMgr::Instance().IsOwnedBot(guid) || !BotMgr::Instance().MasterOf(guid).IsEmpty())
         return "has a real master";
+    if (ClaimLifecycle::Instance().MayBeClaimed(guid.GetCounter()))
+        return "is a guild bot";
     if (s.savedWithPlayer.count(guid.GetCounter()))
         return "is in a saved group with a player";
     if (GroupedWithRealPlayer(guid))
@@ -942,6 +945,12 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
             return Step::Stop;
     }
 
+    if (s.mode == State::Mode::StartupReset && ClaimLifecycle::Instance().MayBeClaimed(guid.GetCounter()))
+    {
+        NoteLeftOut(s, target, "is a guild bot");
+        ++s.next;
+        return Step::Skipped;
+    }
     Player::DeleteFromDB(guid, target.accountId, true, true);
     gear::ForgetGearMode(target.guid);
     if (!pool::DeleteCharacterRow(target.guid))

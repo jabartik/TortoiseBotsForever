@@ -5,11 +5,12 @@ TestPullReturnToStandDueTable_1248, TestPlainPullWipeReturnsToTheStand_1248, Tes
 TestStrandedTargetTable_1248, TestStrandedTakesTheLastStandRow_1248, TestOtherPartUsesTheLastStandRow_1248,
 TestReturnTargetDecisionTable_1248, TestFullWipeKeepsTheSelectedStand_1248, the refused-stand rows). These pins
 keep the wiring a standalone policy test does not reach: the wipe regroup decides the stand return, the regroup's end
-arms the same return for a resume, a released party may leave the entrance fight, and the stranded/other-part rescues
-target the stand row.
+arms a stand return when a death leaves one due, a released party may leave the entrance fight, and the
+stranded/other-part rescues target the stand row.
 
 Run: python3 -m unittest forever/tools/test_1248_revive_return_wiring.py
 """
+import re
 import unittest
 from pathlib import Path
 
@@ -26,15 +27,21 @@ class ReviveReturnWiring(unittest.TestCase):
         self.assertIn("DecideReturnFor(r, f, fullWipeReturn, deathSpotKnown, false).to == ReturnTo::Stand", policy)
         self.assertNotIn("StandPullWipeOffStand(", policy)
 
-    def test_the_regroups_end_arms_the_stand_return_for_a_resume(self):
+    def test_the_regroups_end_arms_the_stand_return_when_it_is_owed(self):
         policy = text("runtime/DungeonRunPolicy.h")
-        at = policy.index("        // A regroup that ends at a pull or boss row with the party off the stand before it")
-        arm = policy[at:policy.index("bool const standRowReturn = wipeReturn && r.wipeReturnStandRow;", at)]
-        self.assertIn("if (r.walkBackDue && !WipeReturnDecided(r) && PullReturnToStandDue(r, f))", arm)
-        self.assertIn("r.wipeReturnDue = true;\n            r.wipeReturnOwed = true;\n            r.wipeReturnStandRow = true;", arm)
-        # ... and the return is read after the arming, so the rescue below sees it.
-        self.assertIn("bool const wipeReturn = WipeReturnDecided(r); // a wipe's or a resume's stand return",
-                      policy)
+        gate = "if (r.walkBackDue && !WipeReturnDecided(r) && PullReturnToStandDue(r, f))"
+        at = policy.index('r.note = "regrouped";')
+        end = policy.index("bool const standRowReturn = wipeReturn && r.wipeReturnStandRow;", at)
+        arm = policy[at:end]
+        regroup_end = policy.rindex("        r.regroup = false;", 0, at)
+        self.assertNotIn("\n    }", policy[regroup_end:end])
+        self.assertRegex(arm, re.escape(gate) + r"\s*\{\s*r\.wipeReturnDue = true;\s*"
+                         r"r\.wipeReturnOwed = true;\s*r\.wipeReturnStandRow = true;\s*\}")
+        self.assertLess(arm.index("r.wipeReturnStandRow = true;"),
+                        arm.index("bool const wipeReturn = WipeReturnDecided(r);"))
+        due = policy[policy.index("inline bool PullReturnToStandDue("):]
+        self.assertIn("return r.wipeDeadSeen && WipeReturnApplies(f) && PullOffStandAtRow(r, f);",
+                      due[:due.index("\n}")])
 
     def test_a_released_near_wipe_return_leaves_the_entrance_fight(self):
         policy = text("runtime/DungeonRunPolicy.h")
@@ -77,7 +84,6 @@ class ReviveReturnWiring(unittest.TestCase):
         self.assertIn("const PlanStep& stand = r.plan->steps[refusedStandIdx];", policy)
 
     def test_every_way_to_a_pull_goes_through_the_refused_stand_gate(self):
-        import re
         policy = text("runtime/DungeonRunPolicy.h")
         # one refusal gate (callers: WalkBack's arrival and the pull guard), one arrival gate (caller: the pull guard), and
         # the pull guard itself, called only by TickBody's pull or boss row dispatch
@@ -109,7 +115,14 @@ class ReviveReturnWiring(unittest.TestCase):
         # MopUpPull (TortoiseBots.Run.PackMopUp) runs only from WaitForPatroller, which FightStep reaches behind that guard.
         pulls = {enclosing(m.start()) for m in re.finditer(r"PullUnit\(r, f,", policy)}
         self.assertEqual(pulls, {"WalkBack", "PackResidueTick", "StandPullAwayWait", "StepFightHoldTick", "FightStep",
-                                 "MoveStep", "HoldStep", "TickBody", "MopUpPull"})
+                                 "MoveStep", "HoldStep", "TickBody", "MopUpPull", "StandPullAwayDispatch"})
+        away_calls = list(re.finditer(r"StandPullAwayDispatch\(r, f,", policy))
+        self.assertEqual([enclosing(call.start()) for call in away_calls],
+                         ["StandPullMissingRetryTick", "StandPullAwayWait", "StandPullAwayWait"])
+        retry_calls = list(re.finditer(r"&& StandPullMissingRetryTick\(r, f,", policy))
+        self.assertEqual([enclosing(call.start()) for call in retry_calls], ["StandPullAwayWait"])
+        wait_calls = list(re.finditer(r"StandPullAwayWait\(r, f,", policy))
+        self.assertEqual([enclosing(call.start()) for call in wait_calls], ["FightStep"] * 3)
 
     def test_the_stand_arrival_is_owed_without_the_teleport_return(self):
         policy = text("runtime/DungeonRunPolicy.h")
