@@ -14,9 +14,11 @@ import pathlib
 import re
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from test_route_guard import Replay
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]

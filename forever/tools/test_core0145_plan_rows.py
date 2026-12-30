@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Replay the small 0.1.45 route repairs and check entrance clearance."""
 import math
+import sys
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_plan_rows_forever import ROOT, apply_migration, final_plan, shipped
 
 

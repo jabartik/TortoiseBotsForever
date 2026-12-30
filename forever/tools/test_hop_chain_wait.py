@@ -1,7 +1,9 @@
 """Check the shipped route data and the shared follow and station hold."""
 from pathlib import Path
+import sys
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_plan_rows_forever as plans
 
 
