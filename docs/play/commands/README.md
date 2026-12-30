@@ -69,9 +69,9 @@ They follow again when you move more than 1.5 yards. A fight, hazard escape or m
 When no route is found, bots can wait up to a second before checking again.
 In a five-player dungeon you lead, a follower first tries nearby entries on your recorded swim.
 One clear sight line is enough for the short entry. The follower then checks each leg in order, up to 12 yards at a time.
-When the follower can swim directly to you, it checks the whole line before moving.
-A swimming follower waits if a leg is refused. After 10 seconds without 2 yards of progress, it tries a checked
-straight swim to you, then the nearest reachable point past the blocked leg, then a water entry.
+Once on your route, a follower can rejoin at the next reachable swim point if it drifts away.
+It checks a straight swim to you when you are in sight or there are no swim points left ahead.
+After 10 seconds without 2 yards of progress, it can retry past a blocked leg or try a water entry.
 A follower joining your recorded swim in several legs uses the same entry checks until it reaches the point it chose.
 If those checks fail, the follower can try a later point and drops the refused point if the retry finds no way forward.
 The wait still counts while you fight if the bot is out of combat and has an active swim track.

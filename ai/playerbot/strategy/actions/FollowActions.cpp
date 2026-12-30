@@ -870,7 +870,9 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     }
     float const stop = ai->GetRange("follow") + bot->GetCombatReach() + followTarget->GetCombatReach();
     float const distance = start.distance(goal);
-    if (distance <= stop && bot->IsWithinLOSInMap(followTarget, LINEOFSIGHT_ALL_CHECKS))
+    bool const inSight = (playerLedDungeon || distance <= stop) &&
+        bot->IsWithinLOSInMap(followTarget, LINEOFSIGHT_ALL_CHECKS);
+    if (distance <= stop && inSight)
     {
         if (playerLedDungeon && TryPlayerSwimEntry(followTarget))
             return true;
@@ -915,8 +917,13 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
 
     float const fraction = SwimApproachFraction(distance, stop, maxLeg);
     WorldPosition const end = start + (goal - start) * fraction;
-    if (retryHeld && clear(goal) && swim(end))
+    bool const wetAhead = playerLedDungeon && trail.HasPendingWet();
+    bool const resumeWetTrack = wetAhead && trail.reached;
+    if ((retryHeld || (resumeWetTrack && !trail.failedSince)) && (!wetAhead || inSight) && clear(goal) && swim(end))
+    {
+        trail.swimWaypoint.reset();
         return true;
+    }
 
     std::size_t first = trail.Begin();
     if (retryHeld && previousWaypoint && *previousWaypoint >= first)
@@ -930,15 +937,19 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     if (playerLedDungeon && (!trail.swimWaypoint || *trail.swimWaypoint < trail.Begin()))
     {
         std::size_t index = 0;
-        auto const* point = trail.Waypoint(here, 0.0f, [&](FollowTrailPoint const& p) {
-            return SwimTrailDistanceSq(here, p) <= arrival * arrival || swimJoin(position(p), retryHeld);
-        }, nullptr, &index, retryHeld ? kSwimMaxLineYd : kPlayerSwimJoinYd, first);
+        auto const* refusedPoint = first > trail.Begin() ? &trail.At(first - 1) : nullptr;
+        bool const wideJoin = retryHeld || resumeWetTrack;
+        auto const* point = trail.Waypoint(here, 0.0f, [&](PlayerSwimTrail::Sample const& p) {
+            return (!resumeWetTrack || (p.wet && trail.reached != p.ms && &p != refusedPoint)) &&
+                (SwimTrailDistanceSq(here, p) <= arrival * arrival || swimJoin(position(p), wideJoin));
+        }, nullptr, &index, wideJoin ? kSwimMaxLineYd : kPlayerSwimJoinYd, resumeWetTrack ? trail.Begin() : first,
+            resumeWetTrack);
         if (point)
         {
             trail.swimWaypoint = index;
             float const gapSq = SwimTrailDistanceSq(here, *point);
             trail.swimOnTrail = gapSq <= arrival * arrival;
-            if (retryHeld && !trail.swimOnTrail && gapSq > maxLeg * maxLeg)
+            if (wideJoin && !trail.swimOnTrail && gapSq > maxLeg * maxLeg)
                 trail.swimJoin = index;
             if (!trail.swimOnTrail)
                 return true;
@@ -946,7 +957,7 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     }
     bool const pending = playerLedDungeon && trail.swimWaypoint && *trail.swimWaypoint < trail.end &&
         (*trail.swimWaypoint + 1 < trail.end || SwimTrailDistanceSq(here, *trail.Last()) > arrival * arrival);
-    if (!retryHeld && !pending && clear(goal) && swim(end))
+    if (!retryHeld && !pending && (!wetAhead || inSight) && clear(goal) && swim(end))
     {
         trail.swimWaypoint.reset();
         return true;

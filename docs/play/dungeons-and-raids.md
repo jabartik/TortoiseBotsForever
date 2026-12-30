@@ -94,11 +94,10 @@ With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), 
 - With no ground route, bots swim toward allies in water, checking the line for walls, shut doors and ledges.
 - In a five-player dungeon you lead, a follower outside combat joins the nearest reachable point within 5 yards
   of your recorded swim, including from a wet ledge.
-- One clear sight line is enough for the short entry. The follower checks each recorded leg in order or checks the
-  whole line before a direct swim of up to 12 yards.
+- One clear sight line is enough for the short entry. The follower can rejoin the next reachable recorded swim point.
+  It checks the whole line before swimming directly to you when you are in sight or there are no swim points left ahead.
 - Walls, shut doors, exits, hazards and idle enemies can block a leg. After 10 seconds without 2 yards of progress,
-  the follower checks a straight swim to you first, then the nearest reachable point past the blocked leg,
-  then a water entry.
+  the follower can retry past the blocked leg or try a water entry.
 - The retry timer keeps counting while you fight if the follower is out of combat and has an active swim track.
 - A follower within follow range and in sight stops beside you. It tries an entry there only if you are in water deep enough
   to swim and the follower still needs to enter it.

@@ -929,6 +929,66 @@ static void TestW3MeasuredArch(std::string_view replay)
     }
 }
 
+static void TestW3Ag21()
+{
+    FollowTrailPoint const aim{-446.7f, 262.9f, -57.4f}, next{-444.9f, 267.7f, -57.6f};
+    FollowTrailPoint const rise{-448.1f, 262.1f, -55.6f}, farSide{-438.0f, 286.4f, -63.2f};
+    Map map;
+    map.id = 48;
+    map.terrain.surface = -55.97f;
+    map.sight = [&](float x, float y, float, float toY) {
+        return toY >= y && toY - y <= 12.0f && (x != rise.x || toY > aim.y);
+    };
+    map.rim = [&](float x, float z, float, float) { return x != rise.x || z < -55.0f; };
+    Unit bot{&map, rise.x, rise.y, rise.z}, player{&map, -412.7f, 318.4f, -66.2f};
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    auto& trail = brain.swimTrail;
+    uint32 ms = 610000;
+    for (FollowTrailPoint const& point : {aim, next, {-444.0f, 270.1f, -58.3f},
+        {-442.2f, 274.9f, -59.7f}, {-440.5f, 279.5f, -61.1f}, farSide, {player.x, player.y, player.z}})
+    {
+        trail.Record(point, ms, true, true);
+        ms += 500;
+    }
+    trail.reached = trail.At(0).ms - 500;
+    FollowAction follow(&brain, &bot, &player);
+    Event event;
+    for (WorldTimer::now = 622200; WorldTimer::now < 630000 && bot.y < farSide.y; WorldTimer::now += 1000)
+    {
+        assert(follow.Execute(event) && !bot.spline.finalized);
+        assert(bot.spline.end.y > bot.y && bot.spline.end.y <= farSide.y);
+        if (WorldTimer::now == 622200)
+            assert(SwimTrailDistanceSq(bot.spline.end, next) < 0.01f);
+        bot.x = bot.spline.end.x;
+        bot.y = bot.spline.end.y;
+        bot.z = bot.spline.end.z;
+        bot.spline.finalized = true;
+    }
+    assert(SwimTrailDistanceSq({bot.x, bot.y, bot.z}, farSide) < 0.01f);
+}
+
+static void TestDirectPlayerSwim(bool pending)
+{
+    Map map;
+    Unit bot{&map, 0, 0, -57}, player{&map, 20, 0, -57};
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    auto& trail = brain.swimTrail;
+    trail.Record({0, 0, -57}, 1000, true, true);
+    trail.reached = 1000;
+    trail.swimWaypoint = 0;
+    trail.swimOnTrail = true;
+    if (pending)
+        trail.Record({0, 10, -57}, 2000, true, true);
+    FollowAction follow(&brain, &bot, &player);
+    Event event;
+    WorldTimer::now = 3000;
+    assert(follow.Execute(event) && SwimTrailDistanceSq(bot.spline.end, {12, 0, -57}) < 0.01f);
+}
+
 static void TestW3Ag15(std::string_view replay)
 {
     FollowTrailPoint const bank{-453.0f, 248.0f, -54.7f}, stalled{-453.7f, 246.4f, -54.6f};
@@ -2259,6 +2319,10 @@ int main(int argc, char** argv)
             TestW3MeasuredArch(replay);
         else if (replay.substr(0, 8) == "w3-ag15-")
             TestW3Ag15(replay);
+        else if (replay == "w3-ag21-arch")
+            TestW3Ag21();
+        else if (replay == "swim-visible" || replay == "swim-no-points-left")
+            TestDirectPlayerSwim(replay == "swim-visible");
         else if (replay == "mixed-retry-next")
             TestMixedRetryNext();
         else if (replay == "pending-swim-bound")
@@ -2395,6 +2459,16 @@ int main(int argc, char** argv)
 
 
 class WaterFollowReplay(unittest.TestCase):
+    def test_swim_handoff_keeps_a_route_when_the_player_is_out_of_sight(self):
+        swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
+        handoff = swim[swim.index("WorldPosition const end = start"):swim.index("std::optional<float> const forwardArrival")]
+        self.assertRegex(handoff, r"wetAhead = playerLedDungeon && trail.HasPendingWet\(\)")
+        self.assertIn("resumeWetTrack = wetAhead && trail.reached", handoff)
+        self.assertIn("wideJoin = retryHeld || resumeWetTrack", handoff)
+        self.assertIn("wideJoin ? kSwimMaxLineYd", handoff)
+        self.assertIn("resumeWetTrack ? trail.Begin() : first", handoff)
+        self.assertEqual(handoff.count("(!wetAhead || inSight) && clear(goal)"), 2)
+
     def test_mixed_progress_survives_retry_until_the_track_changes(self):
         policy = (ROOT / "ai/playerbot/PlayerSwimFollowPolicy.h").read_text()
         self.assertNotIn("reached.reset()", body(policy, "void ResetProgress()"))
@@ -2473,7 +2547,7 @@ class WaterFollowReplay(unittest.TestCase):
     def test_w1_joins_the_recorded_point_before_trying_a_shortcut(self):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
         self.assertIn("kPlayerSwimJoinYd", swim)
-        self.assertLess(swim.index("trail.Waypoint("), swim.index("!retryHeld && !pending && clear(goal)"))
+        self.assertLess(swim.index("trail.Waypoint("), swim.index("if (!retryHeld && !pending &&"))
         leg = body(MOVE, "bool MovementAction::SwimLegClear(")
         self.assertIn("sees(bodyHeight * 0.5f)", leg)
 
@@ -2490,8 +2564,9 @@ class WaterFollowReplay(unittest.TestCase):
 
     def test_timed_retry_checks_full_line_before_rejoining(self):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
-        self.assertRegex(swim, r"if \(retryHeld && clear\(goal\) && swim\(end\)\)\s+return true;")
-        self.assertLess(swim.index("retryHeld && clear(goal)"), swim.index("trail.Waypoint("))
+        direct = swim[swim.index("if ((retryHeld ||"):swim.index("trail.Waypoint(")]
+        self.assertIn("(!wetAhead || inSight) && clear(goal) && swim(end)", direct)
+        self.assertIn("return true;", direct)
 
     def test_cut_join_reuses_join_checks_before_skipping(self):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
@@ -2582,7 +2657,7 @@ class WaterFollowReplay(unittest.TestCase):
     def test_first_swim_checks_the_full_line_after_breath(self):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
         self.assertIn("end = start + (goal - start) * fraction;", swim)
-        self.assertIn("if (!retryHeld && !pending && clear(goal) && swim(end))", swim)
+        self.assertIn("if (!retryHeld && !pending && (!wetAhead || inSight) && clear(goal) && swim(end))", swim)
         clear = body(MOVE, "bool MovementAction::SwimLegClear(")
         self.assertIn("ShoreSwimLine(start, end, shoreAt, phased ? kSwimMaxLineYd : kShoreSwimMaxLineYd)", clear)
         policy = (ROOT / "ai/playerbot/PlayerSwimFollowPolicy.h").read_text()
@@ -2838,7 +2913,8 @@ class WaterFollowReplay(unittest.TestCase):
                 [os.environ.get("CXX", "c++"), "-std=c++17", "-I", str(ROOT), str(fixture), "-o", str(executable)],
                 check=True,
             )
-            for replay in ("corner-dry", "corner-swim", "corner-shallow", "w3-measured-direct",
+            for replay in ("w3-ag21-arch", "swim-visible", "swim-no-points-left",
+                           "corner-dry", "corner-swim", "corner-shallow", "w3-measured-direct",
                            None, "shallows", "wall", "w1-swimmer", "w1-half-height", "w1-ledge", "w1-rock",
                            "water-retry", "retry-direct", "retry-fighting", "wading-stop", "swim-return",
                            "arch-18", "arch-25", "arch-40", "arch-closed",

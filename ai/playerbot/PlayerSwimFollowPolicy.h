@@ -151,7 +151,8 @@ namespace ai
         }
         template<class ClearLine>
         FollowTrailPoint const* Waypoint(FollowTrailPoint const& bot, float arrival, ClearLine clearLine,
-            bool* replay = nullptr, std::size_t* index = nullptr, float joinRadius = 0.0f, std::size_t first = 0) const
+            bool* replay = nullptr, std::size_t* index = nullptr, float joinRadius = 0.0f, std::size_t first = 0,
+            bool forward = false) const
         {
             float const arrivalSq = arrival * arrival;
             auto const begin = std::max(Begin(), first);
@@ -179,7 +180,9 @@ namespace ai
                     break;
                 *last++ = {distanceSq, i - 1};
             }
-            std::sort(candidates.begin(), last, [](auto const& a, auto const& b) {
+            std::sort(candidates.begin(), last, [forward](auto const& a, auto const& b) {
+                if (forward)
+                    return a.second < b.second;
                 return a.first == b.first ? a.second > b.second : a.first < b.first;
             });
             for (auto it = candidates.begin(); it != last; ++it)
