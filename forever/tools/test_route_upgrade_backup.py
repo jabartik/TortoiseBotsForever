@@ -2,8 +2,12 @@
 """Check the route backup across the world updater's release boundaries."""
 
 from contextlib import ExitStack, closing
+from pathlib import Path
 import re
+import sys
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from gen_route_upgrade_backup import CHECK, EXPECTED, NOTES, REPORT, SAVE, SNAPSHOT, generate
 from test_query_column_names import LITERAL, QUERY
@@ -96,6 +100,9 @@ class RouteUpgradeBackup(unittest.TestCase):
                 self.assertEqual(saved, original if backup_expected else {}, table)
             self.assertEqual(difference(self.shipped.db, case.db), {})
 
+    def test_published_prerelease_plan_count(self):
+        self.assertEqual(self.shipped.db.execute('SELECT COUNT(*) FROM ai_dungeon_plan').fetchone()[0], 41)
+
     def test_install_guide_restores_shipped_routes(self):
         guide = (WORLD.parents[2] / 'docs/server/install.md').read_text(encoding='utf-8')
         procedure = guide.split('**Going back to the shipped rows.**', 1)[1].split('```bash\n', 1)[1].split('```', 1)[0]
@@ -103,21 +110,17 @@ class RouteUpgradeBackup(unittest.TestCase):
         pattern = re.search(r"grep -lE '([^']+)'", procedure)[1]
         world_files = sorted(WORLD.glob('*.sql'))
         route_files = [path for path in world_files if re.search(pattern, path.read_text(encoding='utf-8'))]
-        for starting in ('fresh install', 'update'):
+        installed = self.replay(path.name for path in world_files)
+        for starting, case in (
+            ('fresh install', self.replay(source=installed)),
+            ('update', self.replay((path.name for path in world_files if path.name not in self.release), source=self.old)),
+        ):
             with self.subTest(starting=starting):
-                if starting == 'fresh install':
-                    case = self.replay(path.name for path in world_files)
-                else:
-                    case = self.replay((path.name for path in world_files if path.name not in self.release),
-                                       source=self.old)
-                installed = self.replay(source=case)
                 for table in tables:
                     case.db.execute(f'DELETE FROM `{table}`')
                 for path in route_files:
                     case.apply_path(path)
-                self.assertEqual(case.db.execute('SELECT COUNT(*) FROM ai_dungeon_plan').fetchone()[0], 41)
                 self.assertEqual(difference(installed.db, case.db), {})
-                self.assertEqual(difference(self.shipped.db, case.db), {})
 
     def test_later_plan_and_boss_keys_are_reported_when_the_owner_used_them(self):
         case = self.replay(source=self.old)
@@ -147,6 +150,8 @@ class RouteUpgradeBackup(unittest.TestCase):
                          r'if \(!Log::instance\(\)->ShouldLog\("server.loading", LOG_LEVEL_WARN\)\)\s+return;')
         self.assertLess(startup.index(reads[0].split(' FROM ')[0]), warning)
         self.assertLess(warning, startup.index(marks[0]))
+        self.assertRegex(startup, r'if \(plan\.empty\(\) && map == 0 && boss == 0\)\s+Log::instance\(\)->OutMessage')
+        self.assertIn('The route backup left your saved routes alone', startup)
         message = re.search(r'OutMessage\("server\.loading", LOG_LEVEL_WARN,\s*"([^"]+)"\s*"([^"]+)"', startup)
         self.assertEqual(message.group(1) + message.group(2),
                          'Your own changes to {} before the update are saved in the tables ai_route_upgrade_*. '
@@ -179,6 +184,28 @@ class RouteUpgradeBackup(unittest.TestCase):
             self.assertEqual(self.note_rows(case), set())
             self.assertFalse(case.db.execute(f'SELECT 1 FROM {SNAPSHOT}').fetchone())
             self.assertEqual(difference(edited.db, case.db, include=G.COLUMNS.keys()), {})
+
+    def test_prerelease_columns_prevent_backup_and_reset_with_release_history(self):
+        for source in (self.old, self.shipped):
+            with self.subTest(full_prerelease=source is self.shipped):
+                case = self.replay(source=source)
+                case.db.executemany('DELETE FROM updates WHERE name = ?', ((name,) for name in self.pending))
+                if source is self.old:
+                    case.db.execute('ALTER TABLE ai_dungeon_step ADD COLUMN ledge TEXT DEFAULT NULL')
+                    column, edit = 'ledge', 'owner ledge'
+                else:
+                    column, edit = 'stand_leash_yd', 12.0
+                case.db.execute(f"UPDATE ai_dungeon_step SET {column} = ? WHERE plan = 'razorfen_kraul' "
+                                'AND leg = 0 AND seq = 2', (edit,))
+                edited = self.replay(source=case)
+                self.apply(case, [SAVE, REPORT])
+                self.assertEqual(difference(edited.db, case.db), {})
+                for table in G.COLUMNS:
+                    self.assertEqual(rows(case.db, f'ai_route_upgrade_{table}')[1], {}, table)
+                self.assertEqual(self.note_rows(case), {('', 0, 0)})
+                case.db.execute(f'UPDATE {NOTES} SET shown = 1')
+                self.apply(case, [SAVE, REPORT])
+                self.assertEqual(list(map(tuple, case.db.execute(f'SELECT * FROM {NOTES}'))), [('', 0, 0, 1)])
 
     def test_dump_rounding_leaves_the_shipped_routes_in_use(self):
         case = self.replay(source=self.old)

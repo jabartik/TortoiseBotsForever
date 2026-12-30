@@ -33,7 +33,8 @@ Give each migration a unique `YYYY_MM_DD_NN_<what>.sql` name and end it with a s
 The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was removed at integration batch 3: it taught Defensive Stance, Taunt and Sunder Armor as trainer rows, which is wrong in Classic (they come from the level-10 warrior quest chain, Path of Defense 8121), and the module teaches them with `.tb learn` / the class skill-line pass of `.tb train` instead (forever/docs/SLICE4-M-NOTES.md section 2, forever/docs/SLICE9-K9-NOTES.md).
 
 **New guarded route updates** check the contents of the committed dungeon plan rows before applying the new route.
-Direct updates from 0.4.1 copy all eight route tables and restore the 0.4.1 shipped rows before the pending files run.
+Direct updates from 0.4.1 with the original route schema copy all eight route tables and reset the shipped rows
+before the pending files run. If the route tables already have newer columns, the backup step records a skip notice.
 See [Dungeon routes you changed](../../docs/server/install.md#dungeon-routes-you-changed).
 The checksum pattern is in [`forever/tools/route_guard.py`](../tools/route_guard.py).
 

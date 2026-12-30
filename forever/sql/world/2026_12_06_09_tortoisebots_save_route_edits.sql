@@ -348,7 +348,15 @@ SET @route_upgrade := EXISTS (SELECT 1 FROM `updates` WHERE `name` =
   '2026_12_30_02_tortoisebots_plan_wailing_caverns_core_0145.sql', '2026_12_30_03_tortoisebots_plan_deadmines_core_0145.sql',
   '2026_12_30_04_tortoisebots_plan_kroldok_stronghold_core_0145.sql',
   '2026_12_30_05_tortoisebots_boss_tactics_core_0145.sql', '2026_12_30_06_tortoisebots_plan_stratholme_live_core_0145.sql',
-  '2026_12_30_07_tortoisebots_plan_razorfen_kraul_standing_sages.sql'));
+  '2026_12_30_07_tortoisebots_plan_razorfen_kraul_standing_sages.sql'))
+    AND NOT EXISTS (SELECT 1 FROM `ai_route_upgrade_snapshot`);
+SET @route_new_columns := EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'ai_dungeon_step' AND COLUMN_NAME IN (
+        'stand_leash_yd', 'step_off_yd', 'patrol_wait_s', 'patrol_clear_yd', 'pull_no_healer', 'rest_hp_pct',
+        'rest_mana_pct', 'hook', 'vendor', 'vendor_item', 'vendor_count', 'object_state', 'ledge'));
+-- A skip marker lets the final migration report mixed updater and manual history without a snapshot.
+INSERT IGNORE INTO `ai_route_upgrade_snapshot` (`id`) SELECT 2 FROM DUAL WHERE @route_upgrade AND @route_new_columns;
+SET @route_upgrade := @route_upgrade AND NOT @route_new_columns;
 -- Force the updater to stop if it cannot roll back the backup and reset together.
 SET @route_upgrade_innodb := (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()
     AND TABLE_NAME IN ('ai_dungeon_leg', 'ai_dungeon_leg_need', 'ai_dungeon_step', 'ai_dungeon_step_unit', 'ai_dungeon_plan',

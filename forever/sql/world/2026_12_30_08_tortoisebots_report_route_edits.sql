@@ -8,7 +8,9 @@ CREATE TABLE IF NOT EXISTS `ai_route_upgrade_note` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 START TRANSACTION;
-SET @route_report := EXISTS (SELECT 1 FROM `ai_route_upgrade_snapshot`);
+INSERT IGNORE INTO `ai_route_upgrade_note` (`plan`, `map`, `boss_entry`)
+SELECT '', 0, 0 FROM `ai_route_upgrade_snapshot` WHERE `id` = 2;
+SET @route_report := EXISTS (SELECT 1 FROM `ai_route_upgrade_snapshot` WHERE `id` = 1);
 CREATE TEMPORARY TABLE `ai_route_upgrade_expected` LIKE `ai_route_upgrade_ai_dungeon_leg`;
 INSERT INTO `ai_route_upgrade_expected` (`plan`, `leg`, `name`, `comment`) VALUES
 ('blackfathom_deeps', 0, 'ghamoo-ra', ''),

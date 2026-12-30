@@ -346,7 +346,7 @@ Auction, vendor, repair and trainer charges use the same guild order spending ch
 
 Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.
-When the startup logger accepts warnings, the host logs each route backup notice and marks it as shown.
+The host submits pending route backup and skip notices to the startup logger and then marks them as shown.
 
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |

@@ -258,7 +258,15 @@ CREATE TEMPORARY TABLE `{CHECK}` (
 
 START TRANSACTION;
 SET @route_upgrade := EXISTS (SELECT 1 FROM `updates` WHERE `name` = {sql_value(max(release))})
-    AND NOT EXISTS (SELECT 1 FROM `updates` WHERE `name` IN ({newer_routes}));
+    AND NOT EXISTS (SELECT 1 FROM `updates` WHERE `name` IN ({newer_routes}))
+    AND NOT EXISTS (SELECT 1 FROM `{SNAPSHOT}`);
+SET @route_new_columns := EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'ai_dungeon_step' AND COLUMN_NAME IN (
+        'stand_leash_yd', 'step_off_yd', 'patrol_wait_s', 'patrol_clear_yd', 'pull_no_healer', 'rest_hp_pct',
+        'rest_mana_pct', 'hook', 'vendor', 'vendor_item', 'vendor_count', 'object_state', 'ledge'));
+-- A skip marker lets the final migration report mixed updater and manual history without a snapshot.
+INSERT IGNORE INTO `{SNAPSHOT}` (`id`) SELECT 2 FROM DUAL WHERE @route_upgrade AND @route_new_columns;
+SET @route_upgrade := @route_upgrade AND NOT @route_new_columns;
 -- Force the updater to stop if it cannot roll back the backup and reset together.
 SET @route_upgrade_innodb := (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()
     AND TABLE_NAME IN ({engines}) AND ENGINE = 'InnoDB') = {len(backups) * 2 + 1};
@@ -287,7 +295,9 @@ CREATE TABLE IF NOT EXISTS `{NOTES}` (
 ) {COLLATION};
 
 START TRANSACTION;
-SET @route_report := EXISTS (SELECT 1 FROM `{SNAPSHOT}`);
+INSERT IGNORE INTO `{NOTES}` (`plan`, `map`, `boss_entry`)
+SELECT '', 0, 0 FROM `{SNAPSHOT}` WHERE `id` = 2;
+SET @route_report := EXISTS (SELECT 1 FROM `{SNAPSHOT}` WHERE `id` = 1);
 {reports}
 COMMIT;
 """

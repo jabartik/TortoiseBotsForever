@@ -37,8 +37,9 @@ relates_to:
   ForeverCore 0.1.45 at the [required revision](../../forever/PINNED_CORE), and the core database files together.
 - With the server and database on one machine, allow at least 12 GB of RAM. The guide recommends 16 GB.
 - The database updater applies pending world, characters and hotfixes SQL automatically on first start when enabled.
-  For direct updates from 0.4.1, this one update saves and switches off all your edits to shipped routes and boss rules.
-  The startup log says for each changed plan or boss: "Your own changes to <name> before the update are saved in
+  For direct updates from 0.4.1 with the original route tables, this update saves and switches off all your edits to
+  shipped routes and boss rules. If the tables already have newer columns, the backup step leaves those routes alone.
+  The update queues a warning for each changed plan or boss. "Your own changes to <name> before the update are saved in
   the tables ai_route_upgrade_*. Compare them with the rows in use now and put back only what is missing."
   For manual updates or recovery after 1.0.0-pre.1, see [Dungeon routes you changed](install.md#dungeon-routes-you-changed).
 - Compare your settings with the new templates. Existing values stay in effect. Remove an old line to use the new
