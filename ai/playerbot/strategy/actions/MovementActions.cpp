@@ -7249,6 +7249,34 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
             ((!wading && (join(true) || enter(goal, true))) || join(false) || enter(goal, false)));
     };
     bool entriesLeft = false;
+    auto const laterEntry = [&](bool onTrack, bool onlyIfPassed = false)
+    {
+        if (!wetTarget || trail->breathReturn || trail->swimJoin)
+            return false;
+        auto firstWet = trail->Begin();
+        for (; firstWet < trail->end; ++firstWet)
+            if (auto const& p = trail->At(firstWet); p.wet && trail->NotBehind(p.ms) && trail->reached != p.ms)
+                break;
+        if (firstWet == trail->end)
+            return false;
+        float const firstGap = std::sqrt(SwimTrailDistanceSq({start.x, start.y, start.z}, trail->At(firstWet)));
+        for (auto i = trail->end; i > firstWet + 1; --i)
+        {
+            auto const& p = trail->At(i - 1);
+            WorldPosition const end(start.GetMapId(), p.x, p.y, p.z);
+            float const gap = start.sqDistance(end);
+            if (&p != refusedSample && trail->NotBehind(p.ms) && trail->reached != p.ms &&
+                gap > kTrailArriveYd * kTrailArriveYd && gap <= 8.0f * 8.0f &&
+                (!onlyIfPassed || std::sqrt(gap) + 3.0f < firstGap) &&
+                (walk(end) || (!onTrack && p.wet && enter(end, true, true))))
+            {
+                trail->swimWaypoint = i - 1;
+                trail->swimOnTrail = false;
+                return true;
+            }
+        }
+        return false;
+    };
     auto const mixedTrack = [&]
     {
         if (!trail->Last() || !ai->CanMove() || ai::ExitLatchBlocks(ai, bot) || ai->HasStrategy("guard", ai->GetState()) ||
@@ -7298,8 +7326,10 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
         if (onTrack && !entryAhead)
             trail->reached = nearest->ms;
         onTrack |= nearest != candidates.rend() && trail->reached == nearest->ms && start.sqDistance(*nearest) <= 9.0f;
+        if (laterEntry(onTrack, true))
+            return true;
         entriesLeft = onTrack && !trail->breathReturn && !trail->swimJoin;
-        if (!onTrack || trail->breathReturn || trail->swimJoin)
+        if (!entriesLeft)
         {
             if (tryEntry())
                 return true;
@@ -7370,6 +7400,8 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
         // The recorded way is refused here: the older ways into the water still count, and the note names the recorded point.
         auto const why = refusal;
         entered = tryEntry();
+        if (!entered)
+            entered = laterEntry(true);
         refusal = why;
     }
     if (!entered)
