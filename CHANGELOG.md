@@ -15,6 +15,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - In five-player dungeons you lead, followers can walk to your route and continue across shallows and dry islands.
 - Followers beside your recorded route aim for the next point toward you.
 - Followers check floor and water at the height you crossed, including below low rock.
+- Followers avoid cutting through deep water between dry steps and swim through deep water when your recorded step ends in water.
 - Followers can enter shallow or deep water from a recorded step just above the surface.
 - Movement traces show which recorded point was refused and why.
 - In five-player dungeons you lead, followers standing in shallow water can take a checked entry into deeper water.
@@ -63,7 +64,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 
 - In five-player dungeons you lead, tanks stay on the kill-first boss you have selected while you fight it.
-- Tanks and melee companions stay with a living boss and can approach distant shooters after it dies.
+- Only a boss they can damage holds melee companions. Tanks can go after a shooter targeting a party healer below 35% health.
 - In five-player dungeons you lead, bots focus bosses the dungeon plan says to kill first. The tank takes one melee attacker off the healer at a time and can switch targets if the boss is out of reach.
 - In five-player dungeons you lead, followers joining your trail after a jump check the floor along the whole join.
 - A swimmer that gets stuck short of a recorded point retries the swim after ten seconds without getting two yards nearer.

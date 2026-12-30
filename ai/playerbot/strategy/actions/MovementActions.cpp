@@ -7161,14 +7161,19 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
             return tryEntry();
         uint32 const now = WorldTimer::getMSTime();
         auto const first = std::max({firstWaypoint, trail->Begin(), trail->swimWaypoint.value_or(0)});
-        std::vector<WorldPosition> candidates;
-        auto const offer = [&](auto const& p) { candidates.emplace_back(start.GetMapId(), p.x, p.y, p.z); };
+        struct TrackPoint : WorldPosition
+        {
+            TrackPoint(WorldPosition const& p, bool isWet) : WorldPosition(p), wet(isWet) {}
+            bool wet;
+        };
+        std::vector<TrackPoint> candidates;
+        auto const offer = [&](auto const& p, bool wet) { candidates.emplace_back(WorldPosition(start.GetMapId(), p.x, p.y, p.z), wet); };
         if (auto const* owner = FollowWalkTrail(ai, bot, target->ToPlayer()); owner && first == trail->Begin())
             for (auto const& p : owner->steps)
                 if (!p.jump && now - p.ms <= kTrailKeepMs && int32(p.ms - trail->At(first).ms) < 0)
-                    offer(p);
+                    offer(p, false);
         for (auto i = first; i < trail->end; ++i)
-            offer(trail->At(i));
+            offer(trail->At(i), trail->At(i).wet);
         auto const nearer = [&](auto const& a, auto const& b) { return start.sqDistance(a) < start.sqDistance(b); };
         auto const nearest = std::min_element(candidates.rbegin(), candidates.rend(), nearer);
         Map* const map = bot->GetMap();
@@ -7194,7 +7199,7 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
         refusal = "follow-mixed-track refused: no later point in range";
         for (auto point = nearest.base(); point != candidates.end(); ++point)
         {
-            auto const& end = *point;
+            WorldPosition const& end = *point;
             if (start.distance(end) > std::min(sPlayerbotAIConfig.reactDistance, kSwimMaxLineYd))
                 continue;
             refusalPoint = end;
@@ -7205,7 +7210,7 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
                 ai::NoteFollowPlace(bot, target, end.x, end.y, end.z, refusal);
                 continue;
             }
-            bool swim = false;
+            bool deep = false;
             // The bot can stand higher than the recorded line on the walking mesh.
             float const lengthSq = nearest->sqDistance2d(end);
             float const fraction = lengthSq == 0.0f ? 0.0f : std::clamp(
@@ -7216,7 +7221,7 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
             {
                 LiquidData water{};
                 auto const status = map->GetLiquidStatus(bot->GetPhaseShift(), x, y, z, {}, &water);
-                swim = (status & kSwimWetStatus) && z <= water.level;
+                deep |= (status & kSwimLiquidStatus) && BotSwimPolicy::IsDeep(water.level, water.depth_level, height);
                 if (!(status & kSwimLiquidStatus) && map->GetHeight(phase, x, y, z + 0.5f, true, 2.5f) <= INVALID_HEIGHT)
                 {
                     refusal = "follow-mixed-track refused: floor";
@@ -7226,6 +7231,13 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
             };
             if (TortoiseBots::run::liquid::SegmentRefused(start.x, start.y, trackZ, end.x, end.y, end.z, unsafe))
                 return false;
+            // Never a walk over deep water: only a piece that ends where the player swam is swum.
+            if (deep && !point->wet)
+            {
+                refusal = "follow-mixed-track refused: deep water beside the track";
+                return false;
+            }
+            bool const swim = deep;
             refusal = "follow-mixed-track refused: hazard";
             if (RunLeadLineBlocked(ai, bot, false, start, end) || !launch({start, end}, swim, !swim, true))
                 return false;
