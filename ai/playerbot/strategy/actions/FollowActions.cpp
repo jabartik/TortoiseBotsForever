@@ -73,7 +73,8 @@ namespace
             return false;
         FormationStationMemory const& station =
             ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().formationStation;
-        if (station.slotRead != FormationSlotRead::NoSpot || station.formation != formation->GetSerial())
+        if (station.trackRefused || station.slotRead != FormationSlotRead::NoSpot ||
+            station.formation != formation->GetSerial())
             return false;
         WorldPosition const loc = formation->GetLocation();
         if (Formation::IsNullLocation(loc) || loc.mapId == -1)
@@ -2142,8 +2143,10 @@ bool FormationStationAction::Execute(Event& event)
     bool const holding = memory.slotRead == FormationSlotRead::Replaced && ai::HoldRefusedDungeonFormation(ai, bot, leader);
     if (holding || ai::FormationWalkRefused(ai, bot, memory.slotX, memory.slotY, memory.slotZ))
     {
-        if (holding || ai::HoldRefusedDungeonFormation(ai, bot, leader))
+        if (memory.trackRefused || holding || ai::HoldRefusedDungeonFormation(ai, bot, leader))
             memory.slotRead = FormationSlotRead::NoSpot;
+        if (memory.trackRefused)
+            memory.settled = false;
         memory.walking = false;
         memory.wantWalk = false;
         if (!holding && !bot->IsStopped())
@@ -2182,7 +2185,9 @@ bool FormationStationAction::Execute(Event& event)
         checkedLanding = end;
         ai::LeaderFloorPoint const point{end.x, end.y, end.z};
         floorReaches = memory.floorChecks.Reaches(atFeet ? point : memory.floorSlot, point, now, [&] {
-            return ai::DungeonFollowFloorReaches(ai, bot, end, floorLeader, true);
+            return (atFeet || bot->IsInCombat() || floorLeader->IsInCombat() || ai::FormationWalkGuardOn(ai, bot) ||
+                ai::FormationStationTrackReaches(ai, bot, floorLeader, memory.floorChecks, memory.floorSlot, point)) &&
+                ai::DungeonFollowFloorReaches(ai, bot, end, floorLeader, true);
         }, atFeet);
         return floorReaches.value_or(false);
     };

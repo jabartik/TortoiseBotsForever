@@ -7833,7 +7833,8 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
         StandLeashFollowDestination(target, bot, distance, angle, spot.x, spot.y, spot.z);
         bot->UpdateAllowedPositionZ(spot.x, spot.y, spot.z);
         bool const betweenFights = !bot->IsInCombat() && !leader->IsInCombat();
-        bool const refused = betweenFights && movement.gapBlocked == leader->GetGUID();
+        bool const refused = betweenFights && (movement.gapBlocked == leader->GetGUID() ||
+            (movement.formationStation.trackRefused && movement.formationStation.slotRead == FormationSlotRead::NoSpot));
         if (betweenFights || !ai::FormationStationSameFloor(leader->GetPositionZ(), spot.z) ||
             ai::FormationFollowNeedsFloorProof(leader->GetPositionX(), leader->GetPositionY(),
                 leader->GetPositionZ(), spot.x, spot.y, spot.z))
@@ -7948,6 +7949,31 @@ bool ai::DungeonFollowFloorReaches(PlayerbotAI* ai, Player* bot, G3D::Vector3 co
     return (!station || GroundWalkBlockedAt(bot, nullptr, 1, count, point, &startFeet) == count) &&
         !PlayerDungeonShutDoorOnWay(ai, bot, route, leader) && !RouteCrossesShutDoor(bot, route, destination) &&
         !RouteEntersMagma(bot, route.front(), walk, magmaAt);
+}
+
+bool ai::FormationStationTrackReaches(PlayerbotAI* ai, Player* bot, Player* leader, FormationStationFloorChecks& cache,
+    LeaderFloorPoint const& slot, LeaderFloorPoint const& end)
+{
+    for (auto check = cache.trackChecks.rbegin(); check != cache.trackChecks.rend(); ++check)
+        if (LeaderFloorStraightYd(check->slot, slot) <= 0.1f &&
+            (!check->reaches || LeaderFloorStraightYd(check->end, end) <= 0.1f))
+            return check->reaches;
+    if (cache.trackChecks.size() == FormationStationFloorChecks::MaxChecks)
+        return false;
+    TrailStep const start{end.x, end.y, end.z};
+    auto track = GroundFollowPoint(leader);
+    float nearest = kFollowTrailJoinYd;
+    if (auto const* trail = FollowWalkTrail(ai, bot, leader))
+        for (auto const& step : trail->steps)
+            if (float const distance = GroundWalkDistance(start, step); !step.jump && distance < nearest)
+            {
+                nearest = distance;
+                track = step;
+            }
+    bool const reaches = start.z - track.z <= kGroundTrailHeightYd ||
+        GroundWalkBlockedAt(bot, nullptr, 0, 1, [&](int32) { return track; }, &start) == 1;
+    cache.trackChecks.push_back({slot, end, reaches});
+    return reaches;
 }
 
 bool MovementAction::RefusedFollowWalkPending(Unit* target)

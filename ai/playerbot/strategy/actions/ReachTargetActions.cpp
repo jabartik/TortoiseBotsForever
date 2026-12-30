@@ -1632,7 +1632,7 @@ bool ai::HoldRefusedDungeonFormation(PlayerbotAI* ai, Player* bot, Unit* target)
     if (!leader || bot->GetExactDist(leader) > 10.0f)
         return false;
     auto& move = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
-    if (!move.formationStand.stands ||
+    if (move.formationStation.trackRefused || !move.formationStand.stands ||
         (!move.formationStand.placed && !bot->IsWithinLOSInMap(leader, LINEOFSIGHT_ALL_CHECKS)))
         return false;
     ai::LeaderFloorPoint const feet{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};

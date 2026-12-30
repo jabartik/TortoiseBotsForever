@@ -132,6 +132,7 @@ namespace ai
         LeaderFloorPoint original;
         float fromZ = 0.0f;
         std::vector<Check> checks;
+        std::vector<Check> trackChecks;
         std::optional<Check> feet;
 
         bool LeaderCurrent(FormationStationLeader const& next) const
@@ -151,6 +152,7 @@ namespace ai
             original = slot;
             fromZ = botZ;
             checks.clear();
+            trackChecks.clear();
             feet.reset();
             return true;
         }
@@ -256,6 +258,7 @@ namespace ai
         bool slotFresh = false;
         bool wantWalk = false;      // issue a walk to the slot this tick
         bool leaderStands = false;  // the trigger's read: the leader stands for this tick
+        bool trackRefused = false;
         std::uint32_t doorRevision = 0;
         FormationSlotRead slotRead = FormationSlotRead::Clear; // Replaced: slotX/Y/Z is the spot that took the slot's place
         FormationSightMemory sight; // the rays already read for this slot

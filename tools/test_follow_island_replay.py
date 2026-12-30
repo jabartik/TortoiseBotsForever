@@ -216,6 +216,8 @@ bool PathTurnPointOnMesh(Player* bot, Vector3& point)
 namespace ai
 {
 bool DungeonFollowFloorReaches(PlayerbotAI*, Player*, Vector3 const&, Player*, bool = false, bool = true);
+bool FormationStationTrackReaches(PlayerbotAI*, Player*, Player*, FormationStationFloorChecks&,
+    LeaderFloorPoint const&, LeaderFloorPoint const&) { return true; }
 bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player*, std::vector<WorldPosition> const& route, Player*)
 {
     return ai->playerGateShut && GateOnBend(route);
