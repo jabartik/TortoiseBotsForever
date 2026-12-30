@@ -24,8 +24,8 @@ std::uint32_t tbhost::WalkIdleTank(PlayerbotAI* ai, std::uint32_t since)
     using namespace ::ai;
     Player* const bot = ai->GetBot();
     Group* const group = bot->GetGroup();
-    // The idle walk is for a full five-player party. Raid tanks keep their assignments.
-    if (!group || group->GetMembersCount() != MAX_GROUP_SIZE || !bot->GetMap()->IsNonRaidDungeon() ||
+    // The idle walk is for a party of up to five. Raid tanks keep their assignments.
+    if (!group || group->isRaidGroup() || group->GetMembersCount() > MAX_GROUP_SIZE || !bot->GetMap()->IsNonRaidDungeon() ||
         !PlayerbotAI::IsTank(bot) || !GroundStopOnFoot(bot) || !ai->CanMove() || !bot->movespline->Finalized() ||
         bot->IsNonMeleeSpellCast(false) || !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty())
         return 0;

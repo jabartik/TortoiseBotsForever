@@ -14847,7 +14847,7 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
     if (wakeGuard)
         ai::CollisionIdlePacksRead(ai, bot, idlePacks);
     Group const* const group = bot->GetGroup();
-    Player* const swimLeader = group && group->GetMembersCount() == MAX_GROUP_SIZE &&
+    Player* const swimLeader = group && !group->isRaidGroup() && group->GetMembersCount() <= MAX_GROUP_SIZE &&
         ai::InSwimmableWater(bot, true) && TortoiseBots::aoe::PlayerLedDungeon(bot) ?
         ObjectAccessor::FindPlayer(group->GetLeaderGUID()) : nullptr;
     float const stepRange = standing ? std::min(ai->GetRange("follow"), 2.0f) : ai->GetRange("follow");

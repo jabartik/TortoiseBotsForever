@@ -50,8 +50,8 @@ class IdleTankWiringTest(unittest.TestCase):
         self.assertRegex(WALK, r"member == bot && .*IsBossUnit\(enemy\)")
         self.assertLess(WALK.index("IsBossUnit(enemy)"), WALK.index("LaunchLandWalk("))
 
-    def test_full_player_led_party_only(self):
-        for guard in ("MAX_GROUP_SIZE", "IsNonRaidDungeon()", "PlayerDungeonRealPlayer(ai, bot, true)",
+    def test_player_led_party_of_up_to_five_only(self):
+        for guard in ("group->isRaidGroup()", "GetMembersCount() > MAX_GROUP_SIZE", "IsNonRaidDungeon()", "PlayerDungeonRealPlayer(ai, bot, true)",
                       "BotLedRunLeadOfParty(bot).IsEmpty()"):
             self.assertLess(WALK.index(guard), WALK.index("LaunchLandWalk("))
 

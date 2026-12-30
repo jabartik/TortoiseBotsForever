@@ -2890,7 +2890,7 @@ class WaterFollowReplay(unittest.TestCase):
             with self.subTest(point=point):
                 self.assertRegex(action, rf"if \(wakesPack\({re.escape(point)}\)\)\s+{re.escape(refusal)}")
                 self.assertLess(action.index(f"wakesPack({point})"), action.index(f"moveAside({point})"))
-        self.assertIn("group->GetMembersCount() == MAX_GROUP_SIZE", action)
+        self.assertIn("!group->isRaidGroup() && group->GetMembersCount() <= MAX_GROUP_SIZE", action)
         self.assertIn("ai::InSwimmableWater(bot, true) && TortoiseBots::aoe::PlayerLedDungeon(bot)", action)
         check = body(action, "auto wakesPack =")
         self.assertRegex(check, r"swimLeader && swimLeader->FindMap\(\) == bot->GetMap\(\) &&\s+"
