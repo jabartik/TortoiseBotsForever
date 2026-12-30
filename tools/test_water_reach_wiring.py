@@ -136,7 +136,7 @@ class WaterReachWiring(unittest.TestCase):
     def test_pool_edge_entry_follows_a_refused_walk_on_the_rescue_clock(self):
         rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
         walk = rescue.index("moved = MoveTo2(destination,")
-        entry = rescue.index("TryPlayerSwimEntry(followTarget)", walk)
+        entry = rescue.index("TryPlayerSwimEntry(followTarget, 0, blindEnd)", walk)
         self.assertLess(rescue.index("if (!ground && !watch.WalkDue(nowMs))"), walk)
         self.assertIn("if (!moved && !deepWater)", rescue[walk:entry])
         self.assertLess(entry, rescue.index("watch.Walked(nowMs, moved)", entry))
@@ -201,7 +201,8 @@ class WaterReachWiring(unittest.TestCase):
         move = body(MOVE, "MovementAction::MoveTo2(")
         self.assertLess(move.index("ResolveMovePath("), move.index("PlayerSwimShortcut("))
         rescue = body(FOLLOW, "FollowAction::RescueStalledDungeonFollow(")
-        self.assertRegex(rescue, r'MoveTo2\(destination,[^;]+"move_follow",\s*nullptr, false, false, followTarget\)')
+        self.assertRegex(rescue,
+                         r'MoveTo2\(destination,[^;]+"move_follow",\s*nullptr, false, false, followTarget, swimWalk\)')
 
     def test_rescue_swim_reconsiders_a_growing_gap_in_three_seconds(self):
         policy = (ACTIONS.parents[1] / "DungeonFollowStallPolicy.h").read_text()

@@ -1388,7 +1388,7 @@ static void TestW3Ag15(std::string_view replay)
     }
 }
 
-static void TestPoolEntry(bool rescue)
+static void TestPoolEntry(bool rescue, bool nearEnd = false)
 {
     FollowTrailPoint const early{-370.1f, 177.6f, -55.2f}, bankJoin{-357.6f, 190.2f, -55.8f};
     FollowTrailPoint const shelf{-359.2f, 189.1f, -57.2f}, pocket{-345.1f, 192.0f, -56.6f};
@@ -1416,6 +1416,8 @@ static void TestPoolEntry(bool rescue)
             return -57.2f;
         if (near(x, y, bankJoin, 0.6f))
             return bankJoin.z;
+        if (rescue && near(x, y, shelf, 3.0f) && y >= stand.y && y <= shelf.y)
+            return stand.z + (shelf.z - stand.z) * (y - stand.y) / (shelf.y - stand.y);
         return bank(x, y) ? -55.3f : -65.0f;
     };
     auto const& entry = rescue ? shelf : bankJoin;
@@ -1429,7 +1431,7 @@ static void TestPoolEntry(bool rescue)
             return false;
         return bank(x1, y1) == bank(x2, y2) || near(x1, y1, entry, 0.6f) || near(x2, y2, entry, 0.6f);
     };
-    map.walkableEnd = [&](float x, float y) { return near(x, y, entry, 0.1f) || near(x, y, early, 0.1f); };
+    map.walkableEnd = [&](float x, float y) { return (!rescue && near(x, y, entry, 0.1f)) || near(x, y, early, 0.1f); };
     Unit bot{&map, stand.x, stand.y, stand.z}, player{&map, -320.0f, 192.0f, -57.2f};
     PlayerbotAI brain;
     brain.target = &player;
@@ -1445,7 +1447,7 @@ static void TestPoolEntry(bool rescue)
         brain.swimTrail.Record(p, WorldTimer::now, p.z < -56.0f || p.y == points[0].y, true);
         WorldTimer::now += 500;
     };
-    for (std::size_t i = 0; i < (rescue ? 12u : std::size(points)); ++i)
+    for (std::size_t i = 0; i < (rescue ? 13u : std::size(points)); ++i)
     {
         record(points[i]);
         if (!rescue && points[i].x == shelf.x)
@@ -1456,18 +1458,23 @@ static void TestPoolEntry(bool rescue)
     if (rescue)
     {
         WorldTimer::now = 94900;
-        auto const& requested = points[11];
+        auto const& requested = points[nearEnd ? 11 : 12];
         player.x = requested.x;
         player.y = requested.y;
         player.z = requested.z;
         follow.rescueRoute = {WorldPosition(&bot), {48, -354.1f, 188.1f, -55.3f}, {48, -350.8f, 189.5f, -55.3f},
             {48, bend.x, bend.y, bend.z}, {48, pocket.x, pocket.y, pocket.z}};
         assert(!map.sight(pocket.x, pocket.y, requested.x, requested.y));
+        assert((SwimTrailDistanceSq(pocket, requested) <= 9.0f) == nearEnd);
         bool moved = false;
         assert(follow.RescueStalledDungeonFollow(&player, moved, true) && moved);
+        if (nearEnd)
+        {
+            assert(SwimTrailDistanceSq(bot.spline.end, pocket) <= 0.01f);
+            return;
+        }
         follow.rescueRoute.clear();
         WorldTimer::now = 95400;
-        record(points[12]);
         record(points[13]);
         player.x = points[13].x;
         player.y = points[13].y;
@@ -2960,6 +2967,8 @@ int main(int argc, char** argv)
             TestMixedRetryNext();
         else if (replay == "pool-bank-entry" || replay == "pool-rescue-rim")
             TestPoolEntry(replay == "pool-rescue-rim");
+        else if (replay == "pool-rescue-near")
+            TestPoolEntry(true, true);
         else if (replay == "shore-exit-ahead" || replay == "shore-exit-passed")
             TestShoreExit(replay == "shore-exit-passed");
         else if (replay == "shore-bend" || replay == "shore-dry-rejoin" || replay == "shore-land-route")
@@ -3109,18 +3118,21 @@ int main(int argc, char** argv)
 class WaterFollowReplay(unittest.TestCase):
     def test_pool_bank_entry_prefers_a_checked_later_sample(self):
         entry = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
-        mixed = body(entry, "auto const mixedTrack =")
-        join = mixed[mixed.index("for (auto i = trail->end;"):mixed.index("entriesLeft =")]
+        self.assertIn("if (tryEntry() || laterEntry(onTrack))", entry)
+        self.assertIn("if (laterEntry(onTrack, true))", entry)
+        join = body(entry, "auto const laterEntry =")
         self.assertIn("trail->NotBehind(p.ms)", join)
         self.assertIn("walk(end)", join)
         self.assertIn("enter(end, true, true)", join)
+        self.assertIn("std::sqrt(gap) + 3.0f < firstGap", join)
 
     def test_pool_rescue_checks_the_dispatched_endpoint(self):
         rescue = body(FOLLOW, "bool FollowAction::RescueStalledDungeonFollow(")
         guard = rescue[rescue.index("launchGuard = [&]"):rescue.index("moved = MoveTo2(destination")]
         self.assertIn("points.back()", guard)
         self.assertIn("reached != p.ms", guard)
-        self.assertIn("TryPlayerSwimEntry(followTarget, 0, swimWalk)", rescue)
+        self.assertLess(guard.index("<= 3.0f"), guard.index("auto const sees"))
+        self.assertIn("TryPlayerSwimEntry(followTarget, 0, blindEnd)", rescue)
 
     def test_blackfathom_collision_sidestep_replay(self):
         action = body(MOVE, "bool MoveOutOfCollisionAction::Execute(")
@@ -3706,7 +3718,7 @@ class WaterFollowReplay(unittest.TestCase):
                            "w3-measured-closed", "w3-measured-lava",
                            "w4d-recorded", "w4d-second-breath", "w4d-far", "w4d-closed", "w4d-cut",
                            "w3-ag15-back", "w3-ag15-entry", "w3-ag15-gap", "w3-ag15-leader", "mixed-retry-next",
-                           "pending-swim-bound", "pool-bank-entry", "pool-rescue-rim"):
+                           "pending-swim-bound", "pool-bank-entry", "pool-rescue-rim", "pool-rescue-near"):
                 with self.subTest(replay=replay):
                     subprocess.run([str(executable)] + ([replay] if replay else []), check=True)
 

@@ -1568,11 +1568,15 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved, b
         followTarget->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) && PlayerSwimInLiquid(followTarget);
     auto const* trail = swimWalk ? ai->GetPlayerSwimTrail(followTarget) : nullptr;
     auto savedGuard = swimWalk ? std::move(launchGuard) : LaunchGuard{};
+    bool blindEnd = false;
     if (swimWalk)
         launchGuard = [&](auto const& points) {
             if (points.empty() || (savedGuard && !savedGuard(points)))
                 return false;
             auto const& end = points.back();
+            if (destination.distance({destination.GetMapId(), end.x, end.y, end.z}) <= 3.0f ||
+                followTarget->GetExactDist(end.x, end.y, end.z) <= 3.0f)
+                return true;
             auto const sees = [&](float x, float y, float z) {
                 return bot->GetMap()->isInLineOfSight(bot->GetPhaseShift(), end.x, end.y, end.z + 0.5f,
                     x, y, z + 0.5f, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
@@ -1582,6 +1586,7 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved, b
             for (auto i = trail ? trail->end : 0; trail && i > trail->Begin() && trail->NotBehind(trail->At(i - 1).ms); --i)
                 if (auto const& p = trail->At(i - 1); trail->reached != p.ms && sees(p.x, p.y, p.z))
                     return true;
+            blindEnd = true;
             return false;
         };
     ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-rescue");
@@ -1589,12 +1594,12 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved, b
         nullptr, false, false, followTarget, swimWalk);
     if (swimWalk)
         launchGuard = std::move(savedGuard);
-    if (swimWalk && !moved && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+    if (blindEnd && !moved && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
         ai->StopMoving();
     if (!moved && !inWater)
         moved = RetryRunFollowAfterMagma(followTarget, destination);
     if (!moved && !deepWater)
-        moved = TryPlayerSwimEntry(followTarget, 0, swimWalk);
+        moved = TryPlayerSwimEntry(followTarget, 0, blindEnd);
     if (ground && moved)
         watch.groundSpline = bot->movespline->GetId();
     watch.Walked(nowMs, moved);

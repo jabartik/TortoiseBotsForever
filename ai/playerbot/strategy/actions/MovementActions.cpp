@@ -7251,6 +7251,34 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
             ((!wading && (join(true) || enter(goal, true))) || join(false) || enter(goal, false)));
     };
     bool entriesLeft = false;
+    auto const laterEntry = [&](bool onTrack, bool onlyIfPassed = false)
+    {
+        if (!wetTarget || trail->breathReturn || trail->swimJoin)
+            return false;
+        auto firstWet = trail->Begin();
+        for (; firstWet < trail->end; ++firstWet)
+            if (auto const& p = trail->At(firstWet); p.wet && trail->NotBehind(p.ms) && trail->reached != p.ms)
+                break;
+        if (firstWet == trail->end)
+            return false;
+        float const firstGap = std::sqrt(SwimTrailDistanceSq({start.x, start.y, start.z}, trail->At(firstWet)));
+        for (auto i = trail->end; i > firstWet + 1; --i)
+        {
+            auto const& p = trail->At(i - 1);
+            WorldPosition const end(start.GetMapId(), p.x, p.y, p.z);
+            float const gap = start.sqDistance(end);
+            if (&p != refusedSample && trail->NotBehind(p.ms) && trail->reached != p.ms &&
+                gap > kTrailArriveYd * kTrailArriveYd && gap <= 8.0f * 8.0f &&
+                (!onlyIfPassed || std::sqrt(gap) + 3.0f < firstGap) &&
+                (walk(end) || (!onTrack && p.wet && enter(end, true, true))))
+            {
+                trail->swimWaypoint = i - 1;
+                trail->swimOnTrail = false;
+                return true;
+            }
+        }
+        return false;
+    };
     auto const mixedTrack = [&]
     {
         if (!trail->Last() || !ai->CanMove() || ai::ExitLatchBlocks(ai, bot) || ai->HasStrategy("guard", ai->GetState()) ||
@@ -7277,7 +7305,7 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
             if (trail->NotBehind(p.ms))
                 candidates.emplace_back(WorldPosition(start.GetMapId(), p.x, p.y, p.z), wet, p.ms);
         };
-        if (auto const* owner = FollowWalkTrail(ai, bot, target->ToPlayer()))
+        if (auto const* owner = rescueWalk ? nullptr : FollowWalkTrail(ai, bot, target->ToPlayer()))
             for (auto const& p : owner->steps)
                 if (!p.jump && now - p.ms <= kTrailKeepMs && int32(p.ms - trail->At(first).ms) < 0)
                     offer(p, false);
@@ -7285,6 +7313,13 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
             if (&trail->At(i) != refusedSample)
                 offer(trail->At(i), trail->At(i).wet);
         auto const nearer = [&](auto const& a, auto const& b) { return start.sqDistance(a) < start.sqDistance(b); };
+        if (rescueWalk)
+        {
+            std::stable_sort(candidates.begin(), candidates.end(), nearer);
+            return std::any_of(candidates.begin(), candidates.end(), [&](auto const& p) {
+                return trail->reached != p.ms && start.sqDistance(p) > arrivalSq && walk(p);
+            });
+        }
         auto const nearest = std::min_element(candidates.rbegin(), candidates.rend(), nearer);
         Map* const map = bot->GetMap();
         auto const& phase = bot->GetPhaseShift();
@@ -7300,33 +7335,20 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
         if (onTrack && !entryAhead)
             trail->reached = nearest->ms;
         onTrack |= nearest != candidates.rend() && trail->reached == nearest->ms && start.sqDistance(*nearest) <= 9.0f;
-        if (!rescueWalk && wetTarget && !trail->breathReturn && !trail->swimJoin)
-            for (auto i = trail->end; i > first; --i)
-            {
-                auto const& p = trail->At(i - 1);
-                WorldPosition const end(start.GetMapId(), p.x, p.y, p.z);
-                float const gap = start.sqDistance(end);
-                if (&p != refusedSample && trail->NotBehind(p.ms) && trail->reached != p.ms &&
-                    gap > arrivalSq && gap <= 8.0f * 8.0f &&
-                    (walk(end) || (!onTrack && p.wet && enter(end, true, true))))
-                {
-                    trail->swimWaypoint = i - 1;
-                    trail->swimOnTrail = false;
-                    return true;
-                }
-            }
-        entriesLeft = !rescueWalk && onTrack && !trail->breathReturn && !trail->swimJoin;
-        if (rescueWalk || !onTrack || trail->breathReturn || trail->swimJoin)
+        if (laterEntry(onTrack, true))
+            return true;
+        entriesLeft = onTrack && !trail->breathReturn && !trail->swimJoin;
+        if (!entriesLeft)
         {
-            if (!rescueWalk && tryEntry())
+            if (tryEntry() || laterEntry(onTrack))
                 return true;
-            if (rescueWalk || !trail->reached)
+            if (!trail->reached)
                 std::stable_sort(candidates.begin(), candidates.end(), [&](auto const& a, auto const& b) {
-                    return !rescueWalk && start.sqDistance(a) <= 9.0f && start.sqDistance(b) <= 9.0f ?
+                    return start.sqDistance(a) <= 9.0f && start.sqDistance(b) <= 9.0f ?
                         int32(a.ms - b.ms) > 0 : nearer(a, b);
                 });
             return std::any_of(candidates.begin(), candidates.end(), [&](auto const& p) {
-                return trail->reached != p.ms && (!rescueWalk || start.sqDistance(p) > arrivalSq) && walk(p);
+                return trail->reached != p.ms && walk(p);
             });
         }
         refusalPoint = *nearest;
@@ -7387,6 +7409,8 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
         // The recorded way is refused here: the older ways into the water still count, and the note names the recorded point.
         auto const why = refusal;
         entered = tryEntry();
+        if (!entered)
+            entered = laterEntry(true);
         refusal = why;
     }
     if (!entered)
