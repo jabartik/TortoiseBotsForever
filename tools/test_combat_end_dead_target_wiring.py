@@ -1,4 +1,4 @@
-"""Combat exit, short tank target grace, and invalid-target diagnostics.
+"""Combat exit, the opening target, and invalid-target diagnostics.
 
 CombatEndTrigger lets a held order on a live unit wait out the idle window
 (policy/combat/CombatIdlePolicy.h): it may still turn into a fight. A target
@@ -48,18 +48,13 @@ class CombatEndDeadTargetWiringTest(unittest.TestCase):
         self.assertIn("attacker->IsAlive() && attacker->GetVictim() == member", nearby)
         self.assertIn("!attacker->ToCreature()->IsInEvadeMode()", nearby)
 
-    def test_target_grace_rechecks_hard_refusals_before_starting_the_clock(self):
+    def test_opening_ignores_temporary_target_refusals(self):
         calculate = body(INVALID_TARGET, "bool InvalidTargetValue::Calculate()", "\n}\n")
-        clock = calculate.index("grace.Keep(")
-        for refusal in ('finish("dead")', 'finish("evade")', 'finish("immune")', 'finish("ccmark")',
-                        'if (!PossibleAttackTargetsValue::IsValid(target, bot, range, false, true, false))'):
-            self.assertLess(calculate.index(refusal), clock)
-        self.assertIn("qualifier == \"current target\" && tbhost::PlayerTankTargetEligible(ai, target)", calculate)
-        eligible = body(HOST_COMBAT, "bool tbhost::PlayerTankTargetEligible(", "\n}\n")
-        self.assertIn("!enemy->IsAlive() || enemy->IsInEvadeMode()", eligible)
-        self.assertIn("PlayerLedDungeon(bot)", eligible)
-        self.assertIn("bot->GetGroup()->IsMember(victim->GetGUID())", eligible)
-        self.assertIn("ai->PlayerPullTarget() == enemy", eligible)
+        lock = calculate.index('qualifier == "current target" && target == ai->PlayerPullPriorityTarget()')
+        for refusal in ('finish("dead")', 'finish("evade")', 'finish("charm")'):
+            self.assertLess(calculate.index(refusal), lock)
+        for refusal in ('finish("unreachable")', 'finish("selection")', '"attackers"'):
+            self.assertLess(lock, calculate.index(refusal))
         scope = (ROOT / "forever/src/slice/SliceAiFactory.cpp").read_text()
         scope = body(scope, "bool PlayerLedDungeon(", "\n}\n")
         for check in ("IsNonRaidDungeon()", "isRaidGroup()", "BotLedRunLeadOfParty(bot)", "IsRealPlayer_Helper(leader)"):

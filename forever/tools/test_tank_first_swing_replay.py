@@ -9,7 +9,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 AI = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
 SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
 ENGINE = (ROOT / "ai/playerbot/strategy/Engine.cpp").read_text()
-TANK = (ROOT / "ai/playerbot/strategy/values/TankTargetValue.cpp").read_text()
 COMBAT = (ROOT / "forever/src/host/TbHostPlayerDungeonCombat.cpp").read_text()
 
 
@@ -22,7 +21,6 @@ def function(source, signature, indent=""):
 STUBS = r"""
 #include <cassert>
 #include <cmath>
-#include <map>
 #include <string_view>
 #include <vector>
 #include "forever/src/host/TbPlayerDungeonCombat.h"
@@ -38,7 +36,7 @@ struct Guid
     int value;
     bool operator==(Guid other) const { return value == other.value; }
     bool operator!=(Guid other) const { return value != other.value; }
-    bool operator<(Guid other) const { return value < other.value; }
+    bool IsEmpty() const { return value == 0; }
     void Clear() { value = 0; }
 };
 
@@ -52,7 +50,7 @@ struct Unit
     bool casting = false;
     bool boss = false;
     bool moving = false;
-    bool alive = true, evading = false;
+    bool alive = true, evading = false, charmed = false;
     int instance = 1;
     float x = 0, y = 0, z = 0;
     Guid GetGUID() const { return {id}; }
@@ -62,6 +60,8 @@ struct Unit
     bool IsDungeonBoss() const { return boss; }
     bool IsAlive() const { return alive; }
     bool IsInEvadeMode() const { return evading; }
+    bool IsCharmed() const { return charmed; }
+    bool IsInCombat() const { return true; }
     bool IsPlayer() const { return isPlayer; }
     bool IsCreature() const { return !isPlayer; }
     bool IsInMap(Unit const* other) const { return instance == other->instance; }
@@ -84,7 +84,7 @@ struct Group
     Player* leader = nullptr;
     std::vector<Player*> members;
     bool isRaidGroup() const { return raid; }
-    bool IsMember(Guid guid) const;
+    bool IsLeader(Guid guid) const;
 };
 Group party;
 
@@ -94,9 +94,11 @@ struct Player : Unit
     bool tank = false, healer = false, real = false;
     float health = 100.0f;
     Group* group = &party;
+    Guid selection{};
     std::vector<Unit*> attackers;
     Player() { isPlayer = true; }
     Group* GetGroup() const { return group; }
+    Guid GetTarget() const { return selection; }
     float GetHealthPct() const { return health; }
     bool IsWithinMeleeRange(Unit*) const { return inReach; }
     bool IsWithinLOSInMap(Unit*, int) const { return true; }
@@ -104,13 +106,7 @@ struct Player : Unit
     auto const& getAttackers() const { return attackers; }
 };
 Player* Unit::ToPlayer() { return isPlayer ? static_cast<Player*>(this) : nullptr; }
-bool Group::IsMember(Guid guid) const
-{
-    for (Player* member : members)
-        if (member->GetGUID() == guid)
-            return true;
-    return false;
-}
+bool Group::IsLeader(Guid guid) const { return leader && leader->GetGUID() == guid; }
 auto const& LiveGroupMembers(Group* group) { return group->members; }
 
 namespace TortoiseBots::aoe
@@ -121,6 +117,13 @@ namespace TortoiseBots::aoe
         return group && !group->raid && !group->botLed && group->leader && group->leader->real;
     }
 }
+
+namespace TortoiseBots::BotCommands
+{
+    Guid BotLedRunLeadOfParty(Player* bot) { return {bot->GetGroup()->botLed ? 1 : 0}; }
+}
+
+enum class BotState { BOT_STATE_NON_COMBAT, BOT_STATE_COMBAT, BOT_STATE_REACTION };
 
 struct SpellInfo
 {
@@ -146,7 +149,6 @@ auto* const sSpellMgr = &spells;
 namespace ai
 {
     bool IsBossUnit(Unit* unit) { return unit->boss; }
-    bool PlayerOpeningNeedsContact(Unit*, Player*);
     Player* PlayerDungeonRealPlayer(PlayerbotAI*, Player* bot, bool) { return bot->GetGroup()->leader; }
 
     struct Event
@@ -158,9 +160,11 @@ namespace ai
 
     struct Action
     {
-        explicit Action(Unit* unit) : target(unit) {}
+        explicit Action(Unit* unit, std::string_view name = {}) : target(unit), name(name) {}
         virtual ~Action() = default;
         Unit* target;
+        std::string_view name;
+        std::string_view getName() const { return name; }
         Unit* GetTarget() const { return target; }
     };
 
@@ -220,26 +224,26 @@ struct PlayerbotAI
     Player* bot = &tank;
     Context values;
     Context* aiObjectContext = &values;
-    Unit opener{1}, add{2}, otherAdd{3}, player{4};
-    Guid playerPullTarget_{1};
-    std::map<Guid, Guid> playerPullContacts_;
-    Player* recentVictim = nullptr;
-    bool playerPullChanged_ = false, waiting = false;
-    unsigned now = 0;
+    Unit opener{1}, add{2}, otherAdd{3};
+    Player player;
+    Guid playerPullTarget_{1}, playerPullLeader_{4};
+    bool playerPullEnded_ = false, playerPullChanged_ = false, waiting = false, isWaiting = false;
+    unsigned playerPullStartedMs_ = 0;
+    inline static unsigned now = 0;
 
-    PlayerbotAI() { values.pick.value = &opener; }
+    PlayerbotAI()
+    {
+        values.pick.value = &opener;
+        tank.tank = true;
+        player.id = 4;
+        player.real = true;
+        party.leader = &player;
+    }
     Player* GetBot() { return bot; }
     static bool IsTank(Player* member) { return member->tank; }
-    bool IsRealPlayer(Unit* member) const { return static_cast<Player*>(member)->real; }
-    static bool IsHeal(Player* member) { return member->healer; }
-    Player* RecentPlayerChaseVictim(Unit const*) { return recentVictim; }
-    Unit* PlayerPullTarget()
-    {
-        if (!playerPullTarget_.value || !ai::PlayerOpeningPriorityActive(0, now))
-            return nullptr;
-        PrunePlayerOpeningContacts();
-        return &opener;
-    }
+    bool HasStrategy(char const*, BotState) const { return false; }
+    Unit* PlayerPullTarget();
+    void EndPlayerPull();
     Unit* GetUnit(Guid guid)
     {
         for (Unit* unit : { &opener, &add, &otherAdd })
@@ -247,14 +251,20 @@ struct PlayerbotAI
                 return unit;
         return nullptr;
     }
-    void PrunePlayerOpeningContacts();
-    bool PlayerOpeningAttackerInContact(Unit* enemy, Player* victim);
     bool CanMove(bool) const { return true; }
     void StartPlayerPullSwing();
     Unit* PlayerPullPriorityTarget();
     void NotePlayerPullHit(Unit* target);
 };
 
+struct WorldTimer { static unsigned getMSTime() { return PlayerbotAI::now; } };
+struct PullStrategy
+{
+    Unit* target = nullptr;
+    static PullStrategy* Get(PlayerbotAI*) { static PullStrategy pull; return &pull; }
+    bool IsCommandActive() const { return target != nullptr; }
+    Unit* GetTarget() const { return target; }
+};
 struct WaitForAttackStrategy { static bool ShouldWait(PlayerbotAI const* ai) { return ai->waiting; } };
 struct AttackAction
 {
@@ -265,6 +275,7 @@ struct AttackAction
     {
         ai->tank.victim = ai->values.pick.value;
         ai->values.current.value = ai->tank.victim;
+        ai->tank.selection = ai->tank.victim->GetGUID();
         ai->tank.armed = true;
         return true;
     }
@@ -302,6 +313,8 @@ int main(int argc, char** argv)
         healer.healer = true;
         ai.tank.tank = true;
         party.leader = &leader;
+        ai.playerPullLeader_ = leader.GetGUID();
+        ai.playerPullStartedMs_ = 27100;
         party.members = {&leader, &ai.tank, &healer, &damage, &secondDamage};
         Unit fourth{5};
         leader.attackers = {&ai.opener, &ai.add, &ai.otherAdd, &fourth};
@@ -318,27 +331,18 @@ int main(int argc, char** argv)
         assert(ai.tank.GetExactDist(&ai.opener) == 16.0f);
         assert(!ai.tank.Unit::IsWithinMeleeRange(&ai.opener));
 
-        tbhost::TankTargetGrace<Guid> grace;
-        auto keeps = [&](unsigned ms) {
-            return tbhost::PlayerTankTargetEligible(&ai, ai.values.current.value) &&
-                grace.Keep(ai.values.current.value->GetGUID(), ms);
-        };
-        assert(keeps(28300)); // First recorded invalid target, with the party still under attack.
+        ai::Action select(nullptr, "select new target"), defend(&ai.add, "defend self");
+        for (unsigned ms : {28300u, 28500u, 29700u})
+        {
+            ai.now = ms;
+            assert(!allows(select) && !allows(defend));
+            assert(tbhost::PartyMemberUnderAttackNearby(&ai.tank));
+        }
+        ai.NotePlayerPullHit(&ai.add);
+        assert(!allows(defend));
+        ai.NotePlayerPullHit(&ai.opener);
+        assert(allows(select) && allows(defend));
         assert(tbhost::PartyMemberUnderAttackNearby(&ai.tank));
-        assert(keeps(28500) && keeps(29700));
-        assert(keeps(31299) && !keeps(31300) && !keeps(31301));
-
-        grace = {};
-        assert(keeps(28300));
-        ai.opener.evading = true;
-        assert(!keeps(28301));
-        ai.opener.evading = false;
-        grace = {};
-        assert(keeps(28300));
-        ai.opener.alive = false;
-        assert(!keeps(28301));
-        assert(tbhost::PartyMemberUnderAttackNearby(&ai.tank)); // The other enemies still attack.
-        ai.opener.alive = true;
 
         leader.x = 42.0f;
         assert(tbhost::PartyMemberUnderAttackNearby(&ai.tank));
@@ -346,11 +350,9 @@ int main(int argc, char** argv)
         assert(!tbhost::PartyMemberUnderAttackNearby(&ai.tank));
         leader.x = -8.0f;
         party.raid = true;
-        assert(!tbhost::PlayerTankTargetEligible(&ai, &ai.opener));
         assert(!tbhost::PartyMemberUnderAttackNearby(&ai.tank));
         party.raid = false;
         party.botLed = true;
-        assert(!tbhost::PlayerTankTargetEligible(&ai, &ai.opener));
         assert(!tbhost::PartyMemberUnderAttackNearby(&ai.tank));
     }
     else if (pull == "taunt") // At +2 s, Taunt at +3.1 s, first damage at +4.3 s.
@@ -377,103 +379,47 @@ int main(int argc, char** argv)
         ai.NotePlayerPullHit(&ai.opener);
         assert(allows(offTarget));
     }
-    else if (pull == "rescue") // A boss held during the opening, an add on the healer or the player.
+    else if (pull == "taunt-without-switching")
     {
-        arrive(2000);
-        Player healer, leader, damage;
-        healer.healer = true;
-        leader.real = true;
-        ai::CastSpellAction rescue(&ai.add, 1), challenge(&ai.opener, 1);
+        ai::CastSpellAction offTaunt(&ai.add, 1);
         ai::CastFuryTauntAction fury(&ai.add, 2);
-        assert(!allows(rescue)); // It hits nobody.
+        ai::Action chase(&ai.add, "reach melee");
+        ai.add.victim = &ai.player;
+        assert(!allows(offTaunt) && !allows(fury));
+        arrive(2000);
+        assert(allows(offTaunt) && allows(fury));
+        assert(!allows(chase) && !allows(offTarget));
         ai.add.victim = &ai.tank;
-        assert(!allows(rescue));
-        ai.add.victim = &damage; // Nobody needs rescue: a damage dealer bot is neither healer nor player.
-        assert(!allows(rescue) && !allows(fury) && !allows(challenge));
-        ai.add.victim = &healer;
-        assert(allows(rescue) && allows(fury));
-        assert(!allows(offTarget)); // Plain damage still waits.
-        Group otherParty;
-        healer.group = &otherParty;
-        assert(!allows(rescue));
-        ai.add.victim = &leader;
-        assert(allows(rescue) && allows(fury));
-        leader.tank = true;
-        assert(!allows(rescue));
-        // He goes on with the player's target.
-        ai.values.current.value = &ai.add;
-        ai.StartPlayerPullSwing();
-        assert(ai.values.current.value == &ai.opener && ai.tank.victim == &ai.opener);
+        assert(!allows(offTaunt));
     }
-    else if (pull == "approaching-add")
+    else if (pull == "ends")
     {
-        Player leader;
-        leader.real = true;
-        leader.id = 5;
-        leader.x = -788.0f;
-        leader.y = 420.0f;
-        leader.z = -272.0f;
-        ai.add.victim = ai.opener.victim = &leader;
-        ai.add.x = -807.5f;
-        ai.add.y = 422.7f;
-        ai.add.z = -271.8f;
-        ai.opener.x = -809.1f;
-        ai.opener.y = 421.3f;
-        ai.opener.z = -271.8f;
-        ai.add.moving = true;
-        ai.now = 1820;
-        ai::CastSpellAction offTargetTaunt(&ai.add, 1);
-        assert(!allows(offTargetTaunt));
-        assert(allows(taunt));
-
-        ai.opener.boss = true;
-        assert(allows(offTargetTaunt));
-        ai.opener.boss = false;
-        party.raid = true;
-        assert(allows(offTargetTaunt));
-        party.raid = false;
-        leader.health = 50.0f;
-        assert(allows(offTargetTaunt));
-        leader.health = 100.0f;
-
-        assert(!allows(offTargetTaunt));
-
-        ai.add.casting = true;
-        assert(allows(offTargetTaunt));
-        ai.add.casting = false;
-        assert(allows(offTargetTaunt));
-        ai.add.victim = &ai.tank;
-        assert(!allows(offTargetTaunt));
-        ai.add.victim = &leader;
-        ai.recentVictim = &leader;
-        assert(allows(offTargetTaunt));
-        ai.recentVictim = nullptr;
-        ai.add.victim = &ai.tank;
-        assert(!allows(offTargetTaunt));
-        ai.add.victim = &leader;
-        automatic.ordered = true;
-        assert(allows(offTargetTaunt));
-    }
-    else if (pull == "officer")
-    {
-        // Anvilrage Officer (8895) stands to shoot (15620, 2–4 s between casts).
-        Player leader;
-        leader.real = true;
-        leader.id = 5;
-        ai.add.x = 25.0f;
-        ai.add.victim = &leader;
-        ai::CastSpellAction offTargetTaunt(&ai.add, 1);
+        ai.now = 7999;
+        assert(!allows(offTarget));
+        ai.now = 8000;
+        assert(allows(offTarget) && ai.playerPullEnded_);
         ai.now = 2000;
-        assert(allows(offTargetTaunt)); // Idle-pack avoidance off, so no recorded hit.
-        ai.add.casting = true;
-        ai.now = 3000;
-        assert(allows(offTargetTaunt));
-        ai.add.casting = false;
-        ai.now = 3100;
-        assert(allows(offTargetTaunt));
-        ai.recentVictim = &leader;
-        ai.now = 4900;
-        assert(allows(offTargetTaunt)); // Idle-pack avoidance on, after impact.
+        auto check = [&](bool& reason)
+        {
+            ai.playerPullEnded_ = false;
+            ai.playerPullTarget_ = ai.opener.GetGUID();
+            reason = true;
+            assert(allows(offTarget) && ai.playerPullEnded_);
+            reason = false;
+            assert(allows(offTarget));
+        };
+        bool alive = ai.opener.alive;
+        ai.opener.alive = false;
+        ai.playerPullEnded_ = false;
+        assert(allows(offTarget) && ai.playerPullEnded_);
+        ai.opener.alive = alive;
+        check(ai.opener.evading);
+        check(ai.opener.charmed);
+        check(party.raid);
+        check(party.botLed);
+        ai.playerPullEnded_ = false;
+        PullStrategy::Get(&ai)->target = &ai.add;
+        assert(allows(offTarget) && ai.playerPullEnded_);
     }
     else if (pull == "interrupt") // Another caster starts a cast during the opening.
     {
@@ -537,13 +483,10 @@ class TankFirstSwingReplay(unittest.TestCase):
             function(AI, "void PlayerbotAI::StartPlayerPullSwing()"),
             function(AI, "Unit* PlayerbotAI::PlayerPullPriorityTarget()"),
             function(AI, "void PlayerbotAI::NotePlayerPullHit("),
-            function(TANK, "bool ai::PlayerOpeningNeedsContact("),
-            function(AI, "void PlayerbotAI::PrunePlayerOpeningContacts()"),
-            function(AI, "bool PlayerbotAI::PlayerOpeningAttackerInContact("),
-            function(ENGINE, "bool PlayerOpeningTauntRescues(", "    "),
+            function(AI, "void PlayerbotAI::EndPlayerPull()"),
+            function(AI, "Unit* PlayerbotAI::PlayerPullTarget()"),
             function(ENGINE, "bool PlayerOpeningAllowsAction(", "    "),
             function(SCRIPTS, "static bool IsAnswerDamage("),
-            function(COMBAT, "bool tbhost::PlayerTankTargetEligible("),
             function(COMBAT, "bool tbhost::PartyMemberUnderAttackNearby("),
             REPLAY,
         )))
@@ -561,14 +504,11 @@ class TankFirstSwingReplay(unittest.TestCase):
     def test_switch_pull(self):
         subprocess.run([self.replay, "switch"], check=True)
 
-    def test_taunt_off_a_healer_or_a_player(self):
-        subprocess.run([self.replay, "rescue"], check=True)
+    def test_taunt_without_switching(self):
+        subprocess.run([self.replay, "taunt-without-switching"], check=True)
 
-    def test_approaching_add_does_not_spend_the_first_taunt(self):
-        subprocess.run([self.replay, "approaching-add"], check=True)
-
-    def test_stationary_officer_can_be_taunted_between_shots(self):
-        subprocess.run([self.replay, "officer"], check=True)
+    def test_opening_ends_on_death_evade_charm_or_timeout_and_excludes_raids_and_bot_runs(self):
+        subprocess.run([self.replay, "ends"], check=True)
 
     def test_interrupt_of_another_caster(self):
         subprocess.run([self.replay, "interrupt"], check=True)

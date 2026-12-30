@@ -57,7 +57,7 @@ void NoteDungeonPullHit(Unit* attacker, Unit* victim, bool ability)
     }
 
     Group* const group = player->GetGroup();
-    if (ability || !group || !group->IsLeader(player->GetGUID()))
+    if (ability || !group || group->isRaidGroup() || group->GetMembersCount() > 5 || !group->IsLeader(player->GetGUID()))
         return;
     for (Player* member : LiveGroupMembers(group))
         if (member != player && member->FindMap() == map && member->IsInWorld() && !member->IsInCombat())

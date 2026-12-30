@@ -893,10 +893,12 @@ public:
             tbhost::botai::NoteDungeonPullHit(attacker, victim);
 #endif
     }
-    void OnHitOutcome(Unit* attacker, Unit* victim, uint32 spellId, uint8 outcome, uint32 /*damage*/) override
+    void OnHitOutcome(Unit* attacker, Unit* victim, uint32 spellId, uint8 outcome, [[maybe_unused]] uint32 damage) override
     {
         TortoiseBots::arena::OnHitOutcome(attacker, victim, spellId, outcome);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (!spellId && damage)
+            tbhost::botai::NoteDungeonPullHit(attacker, victim, true);
         if (attacker && victim && victim->IsCreature())
             if (Player* player = attacker->ToPlayer())
                 if (auto* session = dynamic_cast<TortoiseBots::BotSession*>(player->GetSession());

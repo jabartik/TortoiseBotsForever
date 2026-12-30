@@ -81,33 +81,6 @@ class TankPlayerPullWiring(unittest.TestCase):
 
 
 class PlayerOpenedTargetWiring(unittest.TestCase):
-    def test_approaching_enemies_do_not_trigger_rescue_over_a_safe_trash_opening(self):
-        calc = TANK_TARGET.split("Unit* TankTargetValue::Calculate()", 1)[1]
-        rescue = calc[calc.index("unsigned contacts = 0;"):calc.index("PickPlayerRescue(")]
-        self.assertIn("attacksLeader(attacker) && ai->PlayerOpeningAttackerInContact(attacker, leader)", rescue)
-        self.assertNotIn("break;", rescue)
-        self.assertIn("rescueActive = contacts >= 3;", rescue)
-        self.assertIn("PlayerOpeningNeedsContact(opened, leader) &&\n"
-                      "                    (bot->IsWithinMeleeRange(opened) || !ReachWalkRefused(opened))", calc)
-
-    def test_an_off_target_taunt_on_an_approaching_enemy_waits_during_a_trash_opening(self):
-        gate = DECIDE.split("bool PlayerOpeningTauntRescues(", 1)[1].split("\n    }", 1)[0]
-        self.assertIn("ai->PlayerOpeningAttackerInContact(enemy, victim)", gate)
-        self.assertIn("PlayerbotAI::IsHeal(victim)", gate)
-
-    def test_stationary_ranged_contact_and_its_memory_do_not_require_a_hit_record(self):
-        contact = ENGINE.split("bool PlayerbotAI::PlayerOpeningAttackerInContact(", 1)
-        self.assertEqual(len(contact), 2)
-        body = contact[1].split("\n}", 1)[0]
-        self.assertIn("playerPullContacts_.find(", body)
-        self.assertNotIn("m_CombatDistance", body)
-        self.assertIn("return !enemy->HasUnitState(UNIT_STATE_CHASE_MOVE);", body)
-        self.assertLess(body.index("UNIT_STATE_CHASE_MOVE"), body.index("playerPullContacts_[guid] ="))
-
-    def test_boss_preservation_uses_the_count_before_contact_filtering(self):
-        calc = TANK_TARGET.split("Unit* TankTargetValue::Calculate()", 1)[1]
-        self.assertLess(calc.index("IsBossUnit(attacker)"), calc.index("PlayerOpeningNeedsContact(opened, leader)"))
-
     def test_taunt_pull_arms_swing_before_the_action_engine(self):
         # 15:51:27: approached by +2.0 s, Taunt at +3.1 s, first damage at +4.3 s.
         update = ENGINE.split("void PlayerbotAI::UpdateAI(", 1)[1].split("bool PlayerbotAI::UpdateAIReaction(", 1)[0]
@@ -187,9 +160,9 @@ class PlayerOpenedTargetWiring(unittest.TestCase):
 
     def test_opened_enemy_beats_the_loose_add_pick_and_the_assist_stickiness(self):
         calc = TANK_TARGET.split("Unit* TankTargetValue::Calculate()", 1)[1]
-        self.assertLess(calc.index("GetExplicitAttackTarget()"), calc.index("ai->PlayerPullTarget()"))
-        self.assertLess(calc.index("pickMark(rti)"), calc.index("ai->PlayerPullTarget()"))
-        self.assertLess(calc.index("strategy.CheckAttacker(opened,"), calc.index("FindTarget(&strategy)"))
+        self.assertLess(calc.index("GetExplicitAttackTarget()"), calc.index("return pick(opened,"))
+        self.assertLess(calc.index("PlayerChaseMarked(bot, rti)"), calc.index("return pick(opened,"))
+        self.assertLess(calc.index("return pick(opened,"), calc.index("FindTarget(&strategy)"))
         assist = ASSIST.split("bool TankAssistTrigger::IsActive()", 1)[1].split("\n}", 1)[0]
         self.assertIn("tankTarget == opened", assist)
         self.assertIn('tankTarget != AI_VALUE(Unit*, "current target")', assist)
@@ -197,8 +170,8 @@ class PlayerOpenedTargetWiring(unittest.TestCase):
 
     def test_the_tank_checks_for_a_valid_healer_enemy_before_picking_the_opening(self):
         calc = TANK_TARGET.split("Unit* TankTargetValue::Calculate()", 1)[1]
-        self.assertIn("FindTarget(&healerTargets)", calc)
-        self.assertLess(calc.index("FindTarget(&healerTargets)"), calc.index("return pick(opened,"))
+        self.assertIn("healerTargets.CheckAttacker(enemy, nullptr)", calc)
+        self.assertLess(calc.index("healerTargets.CheckAttacker(enemy, nullptr)"), calc.index("return pick(opened,"))
         self.assertIn("healerTargets(ai, heldBoss, opened, &refusedRescues, blockedBoss)", calc)
         check = TANK_TARGET.split("class FindTankTargetSmartStrategy", 1)[1].split("bool IsBetter(", 1)[0]
         self.assertIn("!PlayerOpeningYieldsToHealer(ai, opening, attacker)", check)
@@ -216,6 +189,22 @@ class PlayerOpenedTargetWiring(unittest.TestCase):
         self.assertLess(record.index("playerPullTarget_ == target->GetGUID()"), record.index("playerPullStartedMs_ ="))
         read = ENGINE.split("Unit* PlayerbotAI::PlayerPullTarget()", 1)[1].split("\n}", 1)[0]
         self.assertIn("PlayerOpeningPriorityActive(playerPullStartedMs_, WorldTimer::getMSTime())", read)
+
+
+class OpeningLockWiring(unittest.TestCase):
+    def test_opening_returns_before_ordinary_rescue_and_loose_adds(self):
+        calc = TANK_TARGET.split("Unit* TankTargetValue::Calculate()", 1)[1]
+        self.assertLess(calc.index("return pick(opened,"), calc.index("TankPlayerRescueWanted("))
+
+    def test_automatic_actions_use_the_same_gate_on_both_engine_paths(self):
+        direct = DECIDE.split("ActionResult Engine::ExecuteAction(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("PlayerOpeningAllowsAction(ai, ai->PlayerPullPriorityTarget(), action, event)", direct)
+        gate = DECIDE.split("bool PlayerOpeningAllowsAction(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn('action->getName() == "select new target"', gate)
+
+    def test_a_tank_swing_can_release_the_opening(self):
+        hit = SCRIPTS.split("void OnHitOutcome(Unit* attacker, Unit* victim, uint32 spellId", 1)[1]
+        self.assertIn("tbhost::botai::NoteDungeonPullHit(attacker, victim, true);", hit.split("\n    }", 1)[0])
 
 
 class HeldTankStays(unittest.TestCase):

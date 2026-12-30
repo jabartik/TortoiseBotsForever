@@ -301,14 +301,6 @@ bool ai::PlayerOpeningYieldsToHealer(PlayerbotAI* ai, Unit* opened, Unit* candid
     return PlayerOpeningYieldsToHealer(LooseAddVictimRank(ai, bot, opened), LooseAddVictimRank(ai, bot, candidate));
 }
 
-bool ai::PlayerOpeningNeedsContact(Unit* opened, Player* victim)
-{
-    Creature* const creature = opened ? opened->ToCreature() : nullptr;
-    Group* const group = creature ? victim->GetGroup() : nullptr;
-    return group && !group->isRaidGroup() && victim->GetHealthPct() >= kTankPlayerRescueHealthPct &&
-        !PlayerbotAI::IsHeal(victim) && !creature->IsDungeonBoss() && !IsBossUnit(opened);
-}
-
 // mod-playerbots FindTankTargetSmartStrategy (a63c6b67, refined by 0a76fc1d):
 // bucket attackers by GetIntervalLevel instead of a flat lowest-threat
 // tournament. Loose mobs (nothing held) come first so adds get picked up;
@@ -855,6 +847,7 @@ Unit* TankTargetValue::Calculate()
     rescueBossLeader.Clear();
     rescueVictim.Clear();
     refusedRescues.clear();
+    Unit* const opened = ai->PlayerPullTarget();
     auto const pick = [&](Unit* unit, targetchange::TargetPick rule) -> Unit*
     {
         Unit* standIn = PlayerChaseStandIn(ai, bot, unit);
@@ -865,6 +858,8 @@ Unit* TankTargetValue::Calculate()
             unit = standIn;
             rule = targetchange::TargetPick::TankPick;
         }
+        if (opened && unit != opened)
+            ai->EndPlayerPull();
         if (unit)
             NoteTargetPick(ai, lastTargetPick, unit, rule);
         return unit;
@@ -936,6 +931,8 @@ Unit* TankTargetValue::Calculate()
     Unit* const heldBoss = HeldKillFirstBoss(ai, bot, &blockedBoss);
     if (heldBoss && TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty())
     {
+        if (opened)
+            ai->EndPlayerPull();
         if (rti && PlayerChaseMarked(bot, rti) && !IsRangedOnlyHeld(ai, bot, rti) && !RunnerNotPicked(ai, bot, rti))
             return pickMark(rti);
         FindTankTargetSmartStrategy bossFight(ai, heldBoss, heldBoss);
@@ -948,6 +945,52 @@ Unit* TankTargetValue::Calculate()
     }
     if (rti && rti == blockedBoss && !PlayerChaseMarked(bot, rti))
         rti = nullptr;
+    if (opened && (!rti || rti == opened || !PlayerChaseMarked(bot, rti)))
+    {
+        Player* const leader = ai::PlayerDungeonRealPlayer(ai, bot, true);
+        auto const isBoss = [](Unit* enemy) {
+            return enemy && enemy->IsAlive() && enemy->IsCreature() &&
+                (enemy->ToCreature()->IsDungeonBoss() || IsBossUnit(enemy));
+        };
+        if (leader && leader->GetHealthPct() >= kTankPlayerRescueHealthPct && !WaitForAttackStrategy::ShouldWait(ai) &&
+            !blockedBoss && !isBoss(opened) && bot->IsValidAttackTarget(opened) &&
+            !opened->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) && !AttackersValue::IsKeepoutSetAside(opened, bot) &&
+            !CcGuard(ai).IsHeldCcMark(opened) && !FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, opened) &&
+            !IsRangedOnlyHeld(ai, bot, opened) && !RunnerNotPicked(ai, bot, opened) &&
+            (bot->IsWithinMeleeRange(opened) ||
+                (!GroundReachHeld(ai, opened) && !GroundFightHeld(ai, opened) && !ReachWalkRefused(opened))))
+        {
+            FindTankTargetSmartStrategy healerTargets(ai, heldBoss, opened, &refusedRescues, blockedBoss);
+            bool healerAttacked = false, bossActive = false;
+            for (Player* member : LiveGroupMembers(bot->GetGroup()))
+                if (member->IsAlive() && member->IsInMap(bot))
+                {
+                    bool const healer = PlayerbotAI::IsHeal(member, true);
+                    for (Unit* enemy : member->getAttackers())
+                        if (enemy && enemy->IsAlive() && enemy->GetVictim() == member)
+                        {
+                            bossActive = bossActive || isBoss(enemy);
+                            if (healer)
+                            {
+                                healerAttacked = true;
+                                healerTargets.CheckAttacker(enemy, nullptr);
+                            }
+                        }
+                }
+
+            if (!bossActive && !healerAttacked)
+                return pick(opened, targetchange::TargetPick::TankPick);
+            ai->EndPlayerPull();
+            if (Unit* const healerTarget = healerTargets.GetResult(); !bossActive && healerTarget)
+            {
+                rescueVictim = healerTarget->GetVictim()->GetGUID();
+                return pick(healerTarget, targetchange::TargetPick::TankPick);
+            }
+        }
+    }
+    if (opened)
+        ai->EndPlayerPull();
+
     if (Unit* const runner = PlayerChaseReturnedRunner(ai, bot);
         runner && runner != blockedBoss && HeldBossLetsTankTake(ai, bot, heldBoss, runner))
         return pick(runner, targetchange::TargetPick::Runner);
@@ -1037,18 +1080,7 @@ Unit* TankTargetValue::Calculate()
                         return pick(attacker, targetchange::TargetPick::TankBoss);
                     }
 
-                Unit* const opened = ai->PlayerPullTarget();
-                // Linked enemies can all target the leader while still on their way to the party.
-                if (PlayerOpeningNeedsContact(opened, leader) &&
-                    (bot->IsWithinMeleeRange(opened) || !ReachWalkRefused(opened)))
-                {
-                    unsigned contacts = 0;
-                    for (Unit* attacker : leader->getAttackers())
-                        if (attacksLeader(attacker) && ai->PlayerOpeningAttackerInContact(attacker, leader))
-                            ++contacts;
-                    rescueActive = contacts >= 3;
-                }
-                if (Unit* const rescue = rescueActive ? PickPlayerRescue(leader, heldBoss, blockedBoss) : nullptr)
+                if (Unit* const rescue = PickPlayerRescue(leader, heldBoss, blockedBoss))
                 {
                     rescueVictim = rescue->GetVictim()->GetGUID();
                     return pick(rescue, targetchange::TargetPick::TankPick);
@@ -1058,21 +1090,6 @@ Unit* TankTargetValue::Calculate()
     }
 
     FindTankTargetSmartStrategy strategy(ai, heldBoss, nullptr, &refusedRescues, blockedBoss);
-    if (Unit* opened = ai->PlayerPullTarget())
-    {
-        if (!opened->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) && !AttackersValue::IsKeepoutSetAside(opened, bot) &&
-            (bot->IsWithinMeleeRange(opened) || !ReachWalkRefused(opened)))
-        {
-            strategy.CheckAttacker(opened, &sServerFacade.GetThreatManager(opened));
-            if (strategy.GetResult())
-            {
-                FindTankTargetSmartStrategy healerTargets(ai, heldBoss, opened, &refusedRescues, blockedBoss);
-                if (Unit* const healerTarget = FindTarget(&healerTargets))
-                    return pick(healerTarget, targetchange::TargetPick::TankPick);
-                return pick(opened, targetchange::TargetPick::TankPick);
-            }
-        }
-    }
     if (Unit* const charmer = AttackersValue::PlayerLedEnemyCharmer(ai, bot);
         charmer && charmer != blockedBoss && HeldBossLetsTankTake(ai, bot, heldBoss, charmer) &&
         !IsRangedOnlyHeld(ai, bot, charmer) && !RunnerNotPicked(ai, bot, charmer) &&

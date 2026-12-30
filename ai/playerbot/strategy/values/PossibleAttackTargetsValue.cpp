@@ -318,8 +318,7 @@ bool PossibleAttackTargetsValue::IgnoredMobAttacksParty(Unit* target, Player* pl
     return ai::IgnoreMobYieldsToDefence(victimGuid, botGuid, party, threatOnBotOrParty);
 }
 
-bool PossibleAttackTargetsValue::IsValid(Unit* target, Player* player, float range, bool ignoreCC,
-    bool checkAttackerValid, bool requireCombatEvidence)
+bool PossibleAttackTargetsValue::IsValid(Unit* target, Player* player, float range, bool ignoreCC, bool checkAttackerValid)
 {
     // Self-defence: a unit that holds this player as victim, or that damaged it
     // inside the answer window, is answered even while the core has it flagged
@@ -396,17 +395,13 @@ bool PossibleAttackTargetsValue::IsValid(Unit* target, Player* player, float ran
     if (checkAttackerValid)
     {
         if (!AttackersValue::IsValid(target, player, nullptr,
-                requireCombatEvidence && CombatGateApplies(sPlayerbotAIConfig.dungeonRunAuraGatedTargets, requiredAura,
+                CombatGateApplies(sPlayerbotAIConfig.dungeonRunAuraGatedTargets, requiredAura,
                     target && player && requiredAura != 0 && player->HasAura(requiredAura))))
             return false;
     }
 
     if (!IsPossibleTarget(target, player, range, ignoreCC))
         return false;
-
-    // A retained tank target has a live party victim even if the core's other combat indicators lag.
-    if (!requireCombatEvidence && target->GetVictim())
-        return true;
 
     if (SideRoomPlayerGuardian(viewerAi, player, target) || target->GetThreatManager().GetLastVictim())
         return true;

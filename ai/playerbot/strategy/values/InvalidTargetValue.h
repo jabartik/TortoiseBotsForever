@@ -1,5 +1,4 @@
 #pragma once
-#include "host/TbPlayerDungeonCombat.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/Value.h"
@@ -14,7 +13,6 @@ namespace ai
         char const* Reason() const { return reason; }
 
     private:
-        tbhost::TankTargetGrace<ObjectGuid> grace;
         char const* reason = nullptr;
     };
 }

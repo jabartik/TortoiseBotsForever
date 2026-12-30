@@ -22,7 +22,7 @@ class TankPlayerRescueWiringTest(unittest.TestCase):
         self.assertTrue("attacker->GetVictim() == bot && IsBossUnit(attacker)" in source)
         self.assertTrue("HealSightWalkWakes(ai, bot, to, &points)" in source)
         pick = source[source.index("Unit* TankTargetValue::Calculate()") :]
-        self.assertLess(pick.index("PickPlayerRescue("), pick.index("if (Unit* opened = ai->PlayerPullTarget())"))
+        self.assertLess(pick.index("return pick(opened,"), pick.index("PickPlayerRescue("))
         self.assertIn("FindTankTargetSmartStrategy healerTargets", pick)
 
     def test_only_sleeping_packs_refuse_the_normal_pick(self):

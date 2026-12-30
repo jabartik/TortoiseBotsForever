@@ -1332,9 +1332,9 @@ public:
     bool WasPlayerRunnerHeld(ObjectGuid target) const { return playerChaseRunners.count(target) != 0; }
     void NotePlayerPull(Player* leader, Unit* target);
     void NotePlayerPullHit(Unit* target);
+    void EndPlayerPull();
     Unit* PlayerPullTarget();
     Unit* PlayerPullPriorityTarget();
-    bool PlayerOpeningAttackerInContact(Unit* enemy, Player* victim);
     // Self-defence: the live hostile unit that holds this bot as victim, else the
     // one that damaged it within ai::AttackerAnswerWindowMs. No pick gate.
     Unit* SelfDefenceTarget();
@@ -1675,11 +1675,10 @@ protected:
     bool isWaiting = false;
     ObjectGuid playerPullLeader_;
     ObjectGuid playerPullTarget_;
-    std::map<ObjectGuid, ObjectGuid> playerPullContacts_;
     uint32 playerPullStartedMs_ = 0;
+    bool playerPullEnded_ = false;
     bool playerPullChanged_ = false;
     void UpdatePlayerPull();
-    void PrunePlayerOpeningContacts();
     void StartPlayerPullSwing();
     void UpdateOrderedRogueOpener();
     ObjectGuid orderedRogueOpenerTarget_;

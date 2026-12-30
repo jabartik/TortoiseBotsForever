@@ -12,7 +12,6 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-AI = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
 TANK = (ROOT / "ai/playerbot/strategy/values/TankTargetValue.cpp").read_text()
 TAUNT = (ROOT / "ai/playerbot/strategy/values/AttackerOfNonTankTargetValue.cpp").read_text()
 SPELL = (ROOT / "ai/playerbot/strategy/actions/GenericSpellActions.h").read_text()
@@ -247,9 +246,6 @@ struct PlayerbotAI
 {
     Player* bot;
     Unit* opening = nullptr;
-    Unit* recordedAttacker = nullptr;
-    Player* recordedVictim = nullptr;
-    std::map<ObjectGuid, ObjectGuid> playerPullContacts_;
     AiObjectContext context;
     Player* GetBot() { return bot; }
     AiObjectContext* GetAiObjectContext() { return &context; }
@@ -259,12 +255,9 @@ struct PlayerbotAI
     {
         if (gBotLed || !bot->GetMap()->IsNonRaidDungeon() || !opening)
             return nullptr;
-        PrunePlayerOpeningContacts();
         return opening;
     }
-    void PrunePlayerOpeningContacts();
-    bool PlayerOpeningAttackerInContact(Unit* enemy, Player* victim);
-    Player* RecentPlayerChaseVictim(Unit const* enemy) { return enemy == recordedAttacker ? recordedVictim : nullptr; }
+    void EndPlayerPull() { opening = nullptr; }
     static bool IsTank(Player* p) { return p->tank; }
     static bool IsHeal(Player* p, bool = false) { return p->healer; }
     bool IsRanged(Player*) { return false; }
@@ -459,7 +452,6 @@ Unit* HeldKillFirstBoss(PlayerbotAI* ai, Player* bot, Unit** blockedPlayerBoss =
 bool HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe);
 static Unit* BoundKillFirstBoss(PlayerbotAI*, Player*) { return nullptr; }
 bool PlayerOpeningYieldsToHealer(PlayerbotAI*, Unit*, Unit*);
-bool PlayerOpeningNeedsContact(Unit*, Player*);
 Unit* PlayerKillFirstBoss(PlayerbotAI*, Player*);
 Unit* BossBeforeRangedAdd(PlayerbotAI*, Player*, Unit*);
 static Unit* TankPlayerRescueTarget(PlayerbotAI*) { return nullptr; }
@@ -483,6 +475,7 @@ struct AttackerOfNonTankTargetValue
 // ---- the scenes
 static Player gTank, gMage, gPriest, gRogue, gHunter;
 static Group gGroup;
+static std::vector<Player*> LiveGroupMembers(Group*) { return { &gMage, &gTank, &gPriest, &gRogue }; }
 static Unit gBoss, gAdd;
 static PlayerbotAI gAi;
 static bool IsBossUnit(Unit* unit) { return unit == &gBoss; }
@@ -510,8 +503,8 @@ static void Scene(uint32 map, uint32 boss, uint32 add, Player& victim)
     for (Player* p : { &gTank, &gMage, &gPriest, &gRogue })
         p->group = &gGroup;
     gTank.tank = true;
-    gTank.map = map;
-    gMage.map = map;
+    gTank.map = gMage.map = gPriest.map = map;
+    gPriest.attackers.clear();
     gTank.guid = { 1 };
     gMage.guid = { 2 };
     gPriest.guid = { 3 };
@@ -539,9 +532,6 @@ static void Scene(uint32 map, uint32 boss, uint32 add, Player& victim)
     gCurrent = &gBoss;
     gAi.bot = &gTank;
     gAi.opening = nullptr;
-    gAi.recordedAttacker = nullptr;
-    gAi.recordedVictim = nullptr;
-    gAi.playerPullContacts_.clear();
     gKey = true;
     gBotLed = true;
     gLeader = nullptr;
@@ -550,23 +540,25 @@ static void Scene(uint32 map, uint32 boss, uint32 add, Player& victim)
     gGroup.members = 5;
 }
 
-static int PlayerOpeningRescue()
+static int PlayerOpeningLock()
 {
     struct Point { float x, y, z; };
-    struct Pull { uint32 map; Point tank, shot, nearAdd, otherAdd; };
+    struct Frame { Point tank, shot, nearAdd, otherAdd; };
+    struct Pull { Frame first, switched; };
     int failed = 0;
+    // Maraudon route rows 77 and 82. First damaged frame and the frame showing the tank's switch.
     for (auto const& pull : {
-        Pull{349, {775.3f, -167.0f, -56.0f}, {777.3f, -137.2f, -56.0f},
-            {778.5f, -145.9f, -56.0f}, {771.7f, -141.3f, -56.2f}},
-        Pull{349, {960.4f, -92.7f, -62.4f}, {958.6f, -66.2f, -61.7f},
-            {960.3f, -75.9f, -61.7f}, {952.2f, -69.6f, -61.9f}},
-        Pull{349, {906.2f, -97.3f, -59.9f}, {912.5f, -114.3f, -61.7f},
-            {914.4f, -110.2f, -60.8f}, {921.9f, -118.7f, -62.0f}},
-        Pull{90, {-801.2f, 421.7f, -271.8f}, {-809.1f, 421.3f, -271.8f},
-            {-807.5f, 422.7f, -271.8f}, {-812.0f, 419.7f, -271.8f}},
+        Pull{{{961.3f, -126.7f, -61.9f}, {963.1f, -108.2f, -63.7f},
+                {965.9f, -109.1f, -63.9f}, {965.4f, -103.3f, -63.7f}},
+             {{965.1f, -112.3f, -63.7f}, {962.8f, -111.5f, -62.9f},
+                {965.0f, -112.2f, -62.9f}, {964.8f, -106.5f, -63.1f}}},
+        Pull{{{963.4f, -87.6f, -61.8f}, {975.3f, -61.3f, -61.4f},
+                {980.4f, -64.6f, -61.2f}, {979.1f, -57.4f, -61.3f}},
+             {{969.8f, -73.1f, -61.0f}, {971.6f, -68.9f, -60.9f},
+                {970.8f, -72.4f, -61.0f}, {972.8f, -68.3f, -60.9f}}},
     })
     {
-        Scene(pull.map, 12236, 12222, gMage);
+        Scene(349, 12236, 12220, gMage);
         gBotLed = false;
         gLeader = &gMage;
         gMage.healthPct = 100.0f;
@@ -575,74 +567,69 @@ static int PlayerOpeningRescue()
         shot.guid = { 102 };
         other.guid = { 103 };
         auto const place = [](Unit& unit, Point point) { unit.x = point.x; unit.y = point.y; unit.z = point.z; };
-        place(gTank, pull.tank);
-        place(gMage, pull.tank);
-        place(shot, pull.shot);
-        place(gAdd, pull.nearAdd);
-        place(other, pull.otherAdd);
-        shot.walking = gAdd.walking = other.walking = true;
+        auto const frame = [&](Frame const& f)
+        {
+            place(gTank, f.tank);
+            place(gMage, f.tank);
+            place(shot, f.shot);
+            place(gAdd, f.nearAdd);
+            place(other, f.otherAdd);
+        };
+        frame(pull.first);
         gUnits = { &shot, &gAdd, &other };
         gPossible = { shot.guid, gAdd.guid, other.guid };
         gMage.attackers = gUnits;
         gCurrent = &gAdd;
         gAi.opening = &shot;
         TankTargetValue tank{ &gAi, &gTank };
-
         CHECK(tank.Calculate() == &shot);
         CHECK(!tank.rescueActive);
 
+        frame(pull.switched);
+        shot.melee = gAdd.melee = true;
+        CHECK(gTank.GetDistance(&gAdd) < gTank.GetDistance(&shot));
+        CHECK(tank.Calculate() == &shot);
+        CHECK(!tank.rescueActive);
+        gAi.EndPlayerPull();
+        CHECK(tank.Calculate() == &gAdd);
+
+        gAi.opening = &shot;
         gTank.attackers = { &gBoss };
         CHECK(tank.Calculate() == &gBoss);
         CHECK(tank.rescueBossLeader == gMage.guid);
+        CHECK(!gAi.opening);
         gTank.attackers.clear();
 
+        gAi.opening = &shot;
         gAdd.victim = &gPriest;
-        CHECK(tank.Calculate() == &gAdd);
+        gPriest.attackers = { &gAdd };
+        CHECK(tank.Calculate() == &gAdd && !gAi.opening);
+        gPriest.attackers.clear();
         gAdd.victim = &gMage;
 
+        gAi.opening = &shot;
         shot.chaseHeld = shot.walkRefused = true;
-        CHECK(tank.Calculate() == &gAdd);
+        CHECK(tank.Calculate() == &gAdd && !gAi.opening);
         shot.chaseHeld = shot.walkRefused = false;
 
-        gMage.healthPct = 50.0f;
-        CHECK(tank.Calculate() == &gAdd);
+        gAi.opening = &shot;
+        gMage.healthPct = 60.0f;
+        CHECK(tank.Calculate() == &shot);
+        gMage.healthPct = 59.0f;
+        CHECK(tank.Calculate() == &gAdd && !gAi.opening);
         CHECK(tank.rescueActive);
         gMage.healthPct = 100.0f;
 
-        shot.walking = gAdd.walking = false;
-        shot.melee = gAdd.melee = true;
-        CHECK(tank.Calculate() == &shot);
-        other.walking = false;
-        CHECK(tank.Calculate() == &gAdd); // Stationary ranged attacker with no hit record.
-        CHECK(tank.rescueActive);
-        other.victim = &gTank;
-        CHECK(tank.Calculate() == &shot);
-        other.victim = &gMage;
-        other.walking = true;
-        CHECK(tank.Calculate() == &shot);
+        gAi.opening = &shot;
+        gExplicit = &gAdd;
+        CHECK(tank.Calculate() == &gAdd && !gAi.opening);
+        gExplicit = nullptr;
+        gAi.opening = &shot;
+        gGroup.skull = gAdd.guid;
+        CHECK(tank.Calculate() == &gAdd && !gAi.opening);
+        gGroup.skull.Clear();
 
-        other.casting = true;
-        CHECK(tank.Calculate() == &gAdd); // Casting.
-        other.casting = false;
-        CHECK(tank.Calculate() == &gAdd); // Launch.
-        gAi.recordedAttacker = &other;
-        gAi.recordedVictim = &gMage;
-        CHECK(tank.Calculate() == &gAdd); // Impact.
-
-        Unit fourth = other;
-        fourth.guid = { 104 };
-        fourth.casting = true;
-        gUnits.push_back(&fourth);
-        gMage.attackers.push_back(&fourth);
-        CHECK(tank.Calculate() == &gAdd);
-        fourth.casting = false;
-        shot.victim = &gTank;
-        CHECK(tank.Calculate() == &gAdd); // The fourth attacker was observed before launch.
-        shot.victim = &gMage;
-        gMage.attackers.pop_back();
-        gUnits.pop_back();
-
-        shot.melee = gAdd.melee = false;
+        gAi.opening = &shot;
         gBotLed = true;
         CHECK(tank.Calculate() == &gAdd);
         gBotLed = false;
@@ -967,7 +954,7 @@ int main()
     failed += PlayerLedFight();
     failed += BetweenInstantSpells();
     failed += RangedAddDuringBoss();
-    failed += PlayerOpeningRescue();
+    failed += PlayerOpeningLock();
 
     struct RescueCase { float distance; bool visible; bool pathReaches; bool walkRefused; bool wakesPack; bool rescue; };
     for (auto const& test : { RescueCase{20, false, true, false, false, false},
@@ -1121,9 +1108,6 @@ class TankHoldsBossTest(unittest.TestCase):
             block(TANK, "Unit* ai::HeldKillFirstBoss("),
             block(TANK, "bool ai::HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe)"),
             block(TANK, "bool ai::PlayerOpeningYieldsToHealer(PlayerbotAI* ai, Unit* opened, Unit* candidate)"),
-            block(TANK, "bool ai::PlayerOpeningNeedsContact("),
-            block(AI, "void PlayerbotAI::PrunePlayerOpeningContacts()"),
-            block(AI, "bool PlayerbotAI::PlayerOpeningAttackerInContact("),
             block(TANK, "class FindTankTargetSmartStrategy"),
             "namespace ai {\n" + block(SPELL, "inline bool SpellInCastReach(") + "\n}",
             block(TANK, "bool TankTargetValue::PlayerRescueRefuses("),

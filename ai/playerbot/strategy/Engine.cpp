@@ -20,7 +20,6 @@
 #include "host/run/TbRunPlan.h"
 #include "runtime/policy/OrderGuardPolicy.h"
 #include "playerbot/strategy/values/DpsTargetValue.h"
-#include "playerbot/strategy/values/TankTargetValue.h"
 #include "playerbot/strategy/values/AoeValues.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "../../../runtime/ObservabilityEmitter.h"
@@ -73,21 +72,12 @@ namespace
         return info && bot->GetSpellHistory()->GetRemainingCooldown(info).count() > 0;
     }
 
-    // Healers and players under attack can still need a taunt during the opening.
-    bool PlayerOpeningTauntRescues(PlayerbotAI* ai, Unit* opening, Unit* enemy)
-    {
-        Unit* const hit = enemy->GetVictim();
-        Player* const victim = hit ? hit->ToPlayer() : nullptr;
-        Player* const bot = ai->GetBot();
-        return victim && victim != bot && victim->GetGroup() == bot->GetGroup() && !ai->IsTank(victim) &&
-            (PlayerbotAI::IsHeal(victim) || (ai->IsRealPlayer(victim) &&
-                (!ai::PlayerOpeningNeedsContact(opening, victim) || ai->PlayerOpeningAttackerInContact(enemy, victim))));
-    }
-
     bool PlayerOpeningAllowsAction(PlayerbotAI* ai, Unit* opening, ai::Action* action, ai::Event const& event)
     {
         if (!opening || event.IsPlayerOrder())
             return true;
+        if (action->getName() == "select new target")
+            return false;
 
         Player* const bot = ai->GetBot();
         Unit* const target = action->GetTarget();
@@ -96,13 +86,18 @@ namespace
         bool const taunt = spell && (cast->IsTaunt() || spell->HasAura(SPELL_AURA_MOD_TAUNT) ||
             spell->HasEffect(SPELL_EFFECT_ATTACK_ME));
         if (target && target != opening && target != bot && !sServerFacade.IsFriendlyTo(bot, target))
-            return cast && (taunt ? PlayerOpeningTauntRescues(ai, opening, target) : cast->StopsCastOf(target));
+        {
+            Unit* const hit = target->GetVictim();
+            Player* const victim = hit ? hit->ToPlayer() : nullptr;
+            return cast && bot->GetVictim() == opening && (cast->StopsCastOf(target) ||
+                (taunt && victim && victim != bot && victim->GetGroup() == bot->GetGroup()));
+        }
 
-        if (!taunt)
+        if (!taunt || target != opening)
             return true;
 
         Unit* const victim = opening->GetVictim();
-        return target == opening && victim && victim != bot;
+        return victim && victim != bot;
     }
 }
 
@@ -502,7 +497,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
     std::string slowRunnerVeto;
 
     int iterations = 0;
-    Unit* const opening = state == BotState::BOT_STATE_COMBAT ? ai->PlayerPullPriorityTarget() : nullptr;
+    Unit* const opening = ai->PlayerPullPriorityTarget();
     int iterationsPerTick = queue.Size() * (minimal ? (uint32)(sPlayerbotAIConfig.iterationsPerTick / 2) : sPlayerbotAIConfig.iterationsPerTick);
     do
     {
@@ -1126,7 +1121,8 @@ ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
             // A player's own order (`do blizzard`) is carried out: isUseful knows it is one.
             bool const ordered = PlayerOrderedEvent(ai, event);
             check.Mark(action, ordered);
-            bool isUseful = TankFetchAllowsAction(ai->GetBot(), action, event) && action->isUseful();
+            bool isUseful = TankFetchAllowsAction(ai->GetBot(), action, event) && action->isUseful() &&
+                PlayerOpeningAllowsAction(ai, ai->PlayerPullPriorityTarget(), action, event);
             check.Unmark();
             if (isUseful && action->HoldsForOwnAreaChannel(ordered))
             {
@@ -1548,6 +1544,10 @@ bool Engine::ListenAndExecute(Action* action, Event& event)
             if (turnCost)
                 ++turnCost->counts.actionsRun;
             actionExecuted = action->Execute(event);
+            if (!event.IsPlayerOrder())
+                if (Unit* const opening = ai->PlayerPullPriorityTarget(); opening && ai->GetBot()->GetVictim() == opening &&
+                    ai->GetBot()->GetTarget() != opening->GetGUID())
+                    ai->GetBot()->SetSelection(opening->GetGUID());
         }
         else
         {

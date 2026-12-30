@@ -18,7 +18,6 @@ bool InvalidTargetValue::Calculate()
     Unit* const target = AI_VALUE(Unit*, qualifier);
     auto const finish = [&](char const* failure)
     {
-        grace = {};
         reason = failure;
         return reason != nullptr;
     };
@@ -30,7 +29,6 @@ bool InvalidTargetValue::Calculate()
     if (!target->IsAlive() && qualifier == "current target" && PlayerbotAI::IsTank(bot) &&
         TortoiseBots::aoe::PlayerLedDungeon(bot))
         return finish("dead");
-
     // Reject before explicit orders or the cached attacker fallback can retain it.
     if (IgnoreFankrissGauntlet(bot, target))
         return finish("gauntlet");
@@ -62,29 +60,22 @@ bool InvalidTargetValue::Calculate()
         return finish("evade");
     }
 
-    // The creature's path failure describes its own victim. An ordered rogue already in reach can still try it.
-    char const* interruption = nullptr;
+    if (qualifier == "current target" && target == ai->PlayerPullPriorityTarget())
+        return finish(nullptr);
     if (creature && creature->CanNotReachTarget() &&
         (qualifier != "current target" || !ai->OrderedRogueTargetInReach(target)))
-        interruption = "unreachable";
-    else if (qualifier == "current target" && target->GetGUID() != bot->GetTarget())
-        interruption = "selection";
-
-    auto const mayRetain = [&]
-    {
-        return qualifier == "current target" && tbhost::PlayerTankTargetEligible(ai, target);
-    };
-    if (interruption && !mayRetain())
-        return finish(interruption);
+        return finish("unreachable");
+    if (qualifier == "current target" && target->GetGUID() != bot->GetTarget())
+        return finish("selection");
 
     // Viscidus globs are deliberately passive and fail the ordinary attacker-validity
     // test until damaged. The encounter handoff may precede this bot's combat flag, so
     // keep a glob the opt-in encounter selected instead of losing it to the attackers cache.
-    if (target->GetEntry() == 15667 && GetViscidusCombatTarget(ai) == target) return finish(interruption);
+    if (target->GetEntry() == 15667 && GetViscidusCombatTarget(ai) == target) return finish(nullptr);
     // The same glob picked by the boss tactics kill_first row (#538): GetViscidusCombatTarget is a stand-in in the
     // slice build (SliceLinkStubs.cpp), so without this the glob was dropped before a ranged bot's first cast landed
     // (Codex final review). Only that add, only while the encounter runs (PassiveKillFirstTarget).
-    if (target->GetEntry() == 15667 && PassiveKillFirstTarget(ai, bot, target)) return finish(interruption);
+    if (target->GetEntry() == 15667 && PassiveKillFirstTarget(ai, bot, target)) return finish(nullptr);
 
     // Immune to all damage (ImmuneTargetPolicy.h): dropped, also the tank's (its assist keeps a mob it does not
     // hold). A player's order keeps it.
@@ -122,26 +113,14 @@ bool InvalidTargetValue::Calculate()
     }
     // A hit can put a ward in combat without giving it the threat or victim the normal check expects.
     if (qualifier == "current target" && KillFirstSummonTarget(ai, bot, target))
-        return finish(interruption);
+        return finish(nullptr);
 
     // An explicit order carries the walk to the target: keep the same wider ceiling
     // here or the order is accepted and then discarded as invalid on the next tick.
     float const range = explicitAttackTarget ? sPlayerbotAIConfig.reactDistance : sPlayerbotAIConfig.sightDistance;
-    if (!interruption)
-    {
-        const bool validTarget = PossibleAttackTargetsValue::IsValid(target, bot, range, false, !explicitAttackTarget);
-        if (validTarget)
-            return finish(nullptr);
-        std::list<ObjectGuid> attackers = AI_VALUE(std::list<ObjectGuid>, "possible attack targets");
-        if (std::find(attackers.begin(), attackers.end(), target->GetGUID()) != attackers.end())
-            return finish(nullptr);
-        interruption = "attackers";
-        if (!mayRetain())
-            return finish(interruption);
-    }
-
-    if (!PossibleAttackTargetsValue::IsValid(target, bot, range, false, true, false))
-        return finish(interruption);
-    reason = grace.Keep(target->GetGUID(), WorldTimer::getMSTime()) ? nullptr : interruption;
-    return reason != nullptr;
+    if (PossibleAttackTargetsValue::IsValid(target, bot, range, false, !explicitAttackTarget))
+        return finish(nullptr);
+    std::list<ObjectGuid> attackers = AI_VALUE(std::list<ObjectGuid>, "possible attack targets");
+    bool const listed = std::find(attackers.begin(), attackers.end(), target->GetGUID()) != attackers.end();
+    return finish(listed ? nullptr : "attackers");
 }

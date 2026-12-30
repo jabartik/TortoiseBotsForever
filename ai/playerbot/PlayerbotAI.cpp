@@ -14,6 +14,7 @@
 #include "playerbot/CharmYieldPolicy.h"
 #include "runtime/policy/OrderGuardPolicy.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/ReactionCastGuardPolicy.h"
 #include "playerbot/policy/combat/AutoCcPolicy.h"
 #include "playerbot/policy/combat/MealSleepPolicy.h"
@@ -2697,23 +2698,27 @@ void PlayerbotAI::NotePlayerPull(Player* leader, Unit* target)
 {
     if (isWaiting || !bot->IsAlive() || !IsTank(bot) || !bot->IsWithinDistInMap(target, sPlayerbotAIConfig.sightDistance) ||
         !bot->IsValidAttackTarget(target) || !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty() ||
-        PlayerPullTarget() || playerPullTarget_ == target->GetGUID())
+        PlayerPullTarget() || (!playerPullTarget_.IsEmpty() && (playerPullTarget_ == target->GetGUID() ||
+            ai::PlayerOpeningPriorityActive(playerPullStartedMs_, WorldTimer::getMSTime()))))
         return;
 
     playerPullLeader_ = leader->GetGUID();
     playerPullTarget_ = target->GetGUID();
-    playerPullContacts_.clear();
     playerPullStartedMs_ = WorldTimer::getMSTime();
+    playerPullEnded_ = false;
     playerPullChanged_ = true;
 }
 
 void PlayerbotAI::NotePlayerPullHit(Unit* target)
 {
     if (playerPullTarget_ == target->GetGUID())
-    {
-        playerPullTarget_.Clear();
-        playerPullChanged_ = true;
-    }
+        EndPlayerPull();
+}
+
+void PlayerbotAI::EndPlayerPull()
+{
+    if (!playerPullEnded_ && !playerPullTarget_.IsEmpty())
+        playerPullChanged_ = playerPullEnded_ = true;
 }
 
 Unit* PlayerbotAI::PlayerPullTarget()
@@ -2721,62 +2726,42 @@ Unit* PlayerbotAI::PlayerPullTarget()
     if (playerPullTarget_.IsEmpty())
         return nullptr;
 
-    Group* const group = bot->GetGroup();
     Unit* const unit = GetUnit(playerPullTarget_);
     Creature* const target = unit ? unit->ToCreature() : nullptr;
-    if (!group || !group->IsLeader(playerPullLeader_) || !bot->IsAlive() || !target || !target->IsAlive() ||
-        !target->IsInCombat() || target->IsInEvadeMode() ||
+    if (playerPullEnded_)
+    {
+        if (!target || !target->IsAlive() || !target->IsInCombat() || target->IsInEvadeMode())
+            playerPullTarget_.Clear();
+        return nullptr;
+    }
+
+    Group* const group = bot->GetGroup();
+    PullStrategy const* const pull = PullStrategy::Get(this);
+    if (!group || !group->IsLeader(playerPullLeader_) || !TortoiseBots::aoe::PlayerLedDungeon(bot) ||
+        !bot->IsAlive() || !target || !target->IsAlive() || target->IsInEvadeMode() || target->IsCharmed() ||
+        (pull && pull->IsCommandActive() && pull->GetTarget() != target) ||
         !bot->IsWithinDistInMap(target, sPlayerbotAIConfig.sightDistance))
     {
-        playerPullTarget_.Clear();
+        EndPlayerPull();
         return nullptr;
     }
 
     // Keep the expired target so another hit on it cannot restart its priority.
     if (!ai::PlayerOpeningPriorityActive(playerPullStartedMs_, WorldTimer::getMSTime()))
+    {
+        EndPlayerPull();
         return nullptr;
+    }
 
-    PrunePlayerOpeningContacts();
     ai::TankWatchFacts watch;
     watch.tank = IsTank(bot);
     watch.stay = HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || HasStrategy("stay", BotState::BOT_STATE_COMBAT);
     watch.passive = HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT) ||
         HasStrategy("passive", BotState::BOT_STATE_COMBAT) || HasStrategy("passive", BotState::BOT_STATE_REACTION);
-    watch.botLedRun = !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
-    return !isWaiting && ai::TankWatchesPlayers(watch) ? target : nullptr;
-}
-
-void PlayerbotAI::PrunePlayerOpeningContacts()
-{
-    for (auto it = playerPullContacts_.begin(); it != playerPullContacts_.end();)
-    {
-        Unit* const enemy = GetUnit(it->first);
-        Unit* const victim = enemy && enemy->IsAlive() ? enemy->GetVictim() : nullptr;
-        if (!victim || victim->GetGUID() != it->second)
-            it = playerPullContacts_.erase(it);
-        else
-            ++it;
-    }
-}
-
-bool PlayerbotAI::PlayerOpeningAttackerInContact(Unit* enemy, Player* victim)
-{
-    if (!enemy->IsAlive() || enemy->GetVictim() != victim)
-        return false;
-
-    auto const guid = enemy->GetGUID();
-    auto const victimGuid = victim->GetGUID();
-    if (auto const remembered = playerPullContacts_.find(guid);
-        remembered != playerPullContacts_.end() && remembered->second == victimGuid)
-        return true;
-
-    if (!enemy->IsWithinMeleeRange(victim) && !enemy->IsNonMeleeSpellCast(false) &&
-        RecentPlayerChaseVictim(enemy) != victim)
-        return !enemy->HasUnitState(UNIT_STATE_CHASE_MOVE); // SmartAI shooters can stand still between shots.
-
-    // A launched spell leaves the casting slot before it lands.
-    playerPullContacts_[guid] = victimGuid;
-    return true;
+    if (!isWaiting && ai::TankWatchesPlayers(watch))
+        return target;
+    EndPlayerPull();
+    return nullptr;
 }
 
 void PlayerbotAI::UpdatePlayerPull()
@@ -2801,7 +2786,8 @@ void PlayerbotAI::UpdatePlayerPull()
 Unit* PlayerbotAI::PlayerPullPriorityTarget()
 {
     Unit* const opened = PlayerPullTarget();
-    return opened && aiObjectContext->GetValue<Unit*>("tank target")->Get() == opened ? opened : nullptr;
+    return opened && aiObjectContext->GetValue<Unit*>("tank target")->Get() == opened && !playerPullEnded_
+        ? opened : nullptr;
 }
 
 void PlayerbotAI::StartPlayerPullSwing()
@@ -2813,6 +2799,7 @@ void PlayerbotAI::StartPlayerPullSwing()
 
     bool const facing = sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT);
     if (bot->GetVictim() == target && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING) && facing &&
+        bot->GetTarget() == target->GetGUID() &&
         aiObjectContext->GetValue<Unit*>("current target")->Get() == target)
         return;
 
