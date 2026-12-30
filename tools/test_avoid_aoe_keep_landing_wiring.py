@@ -623,18 +623,34 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
             self.assertIn(condition, gate)
         cloud = near[near.index("void PushDynObjHazard("):near.index("void PushAreaTriggerHazard(")]
         self.assertIn("MaraudonTankPoisonExempt(bot, dyn->GetSpellId())", cloud)
-        self.assertIn("checkTarget == bot && TortoiseBots::aoe::MaraudonTankPoisonExempt(bot, go->GetSpellId())", applied)
+        self.assertIn('bool const forDodge = qualifier == "self target for area dodge";', applied)
+        self.assertIn("forDodge && TortoiseBots::aoe::MaraudonTankPoisonExempt(bot, go->GetSpellId())", applied)
+        self.assertIn("if (checkTarget->HasAura(go->GetSpellId(), go->GetCasterGUID()))", applied)
         self.assertIn("CreatureAuraCombatExempt(*row, PlayerbotAI::IsTank(bot), bot->IsInCombat())",
                       body("bool AvoidAoeAction::AvoidTriggerNpc("))
+
+    def test_sludge_tank_holds_but_is_skipped_as_a_flee_destination(self):
+        triggers = (ROOT / "ai/playerbot/strategy/triggers/GenericTriggers.cpp").read_text()
+        for signature in ("HasAreaDebuffTrigger::IsActive()", "AoeThreatNearbyTrigger::IsActive()"):
+            start = triggers.index(signature)
+            own_dodge = triggers[start:triggers.index("\n}\n", start)]
+            self.assertIn('AI_VALUE2(bool, "has area debuff", "self target for area dodge")', own_dodge)
+        flee = body("bool MovementAction::Flee(Unit *target, bool ordered)")
+        self.assertRegex(flee, r'GetValue<bool>\("has area debuff", "self target"\)->Get\(\)\)\s+continue;')
 
     def test_sludge_pack_geometry_keeps_the_combat_tank_in_place(self):
         source = (ROOT / "forever/src/host/TbHostAoeKeepLanding.cpp").read_text()
         start = source.index("bool TortoiseBots::aoe::MaraudonTankPoisonExempt(")
         gate = source[start:source.index("\n}\n", start) + 3]
-        run_replay(r"""
+        values = (ROOT / "ai/playerbot/strategy/values/AoeValues.cpp").read_text()
+        applied = values.split("bool HasAreaDebuffValue::Calculate()", 1)[1]
+        qualifier = next(line for line in applied.splitlines() if "bool const forDodge" in line)
+        guard = applied[applied.index("            if (!go"):applied.index("\n\n            // A seek_aura")]
+        replay = r"""
 #include "forever/src/host/TbAoeKeepLanding.h"
 #include "ai/playerbot/policy/loot/CreatureAuraKeepoutPolicy.h"
 #include <cassert>
+#include <string_view>
 
 class Player
 {
@@ -676,6 +692,21 @@ int main()
         assert(InsideAoeHazard(cloud, 0, 0, 0));
         assert(MaraudonTankPoisonExempt(&bot, cloud.spellId) == (cloud.spellId == 21070));
     }
+    // The tank has the harmful aura from a cloud. The party has no registered run.
+    auto reportsCloud = [](Player* bot, std::string_view qualifier)
+    {
+        // Dodge qualifier
+        struct { unsigned GetSpellId() const { return 21070; } } sludge;
+        for (auto* go : {&sludge})
+        {
+            // Applied cloud guard
+            return true;
+        }
+        return false;
+    };
+    assert(!reportsCloud(&bot, "self target for area dodge"));
+    assert(reportsCloud(&bot, "self target"));
+
     assert(MaraudonTankPoisonExempt(&bot, 22638));
     for (unsigned spell : {22638u, 21070u})
     {
@@ -694,7 +725,9 @@ int main()
         bot.map = 349;
     }
 }
-""")
+"""
+        replay = replay.replace("        // Dodge qualifier", "    " + qualifier)
+        run_replay(replay.replace("            // Applied cloud guard", guard))
 
     def test_cloud_and_trap_landings_are_checked_against_creature_pulses(self):
         execute = body("bool AvoidAoeAction::Execute(Event& event)")

@@ -189,6 +189,7 @@ If the only way out is past the ledge line, bots check for other damaging clouds
 
 In Maraudon parties you lead, tanks in combat can hold sludges through Poison Shock and Noxious Cloud, including clouds
 left by dead sludges. Tanks outside combat and other bots still step out.
+Bots choosing where to flee skip party members affected by those clouds, including the tank.
 
 Bots step out of harmful ground effects automatically. `AiPlayerbot.AvoidCreatureAuras` (on by default) also covers listed
 creature auras and mines. `AiPlayerbot.AvoidAoePackGuard` (off by default) checks that the way out stays clear of unpulled

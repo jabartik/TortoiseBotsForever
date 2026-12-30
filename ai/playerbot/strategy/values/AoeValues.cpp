@@ -379,10 +379,8 @@ uint8 AoeCountValue::Calculate()
 
 bool HasAreaDebuffValue::Calculate()
 {
-    if (!GetTarget())
-        return false;
-
-    Unit* checkTarget = GetTarget();
+    bool const forDodge = qualifier == "self target for area dodge";
+    Unit* checkTarget = forDodge ? bot : GetTarget();
     if (!checkTarget)
         return false;
 
@@ -392,7 +390,7 @@ bool HasAreaDebuffValue::Calculate()
         for (std::list<ObjectGuid>::iterator i = nearestDynObjects.begin(); i != nearestDynObjects.end(); ++i)
         {
             DynamicObject* go = checkTarget->GetMap()->GetDynamicObject(*i);
-            if (!go || (checkTarget == bot && TortoiseBots::aoe::MaraudonTankPoisonExempt(bot, go->GetSpellId())))
+            if (!go || (forDodge && TortoiseBots::aoe::MaraudonTankPoisonExempt(bot, go->GetSpellId())))
                 continue;
 
             // A seek_aura row's cloud is no debuff to step out of: the raid stands in it for the poison.

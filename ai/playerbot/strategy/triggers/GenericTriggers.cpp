@@ -2075,7 +2075,7 @@ bool IsFallingFarTrigger::IsActive()
 
 bool HasAreaDebuffTrigger::IsActive()
 {
-    return AI_VALUE2(bool, "has area debuff", "self target");
+    return AI_VALUE2(bool, "has area debuff", "self target for area dodge");
 }
 
 bool StandingInMagmaTrigger::IsActive()
@@ -2174,7 +2174,7 @@ bool AoeThreatNearbyTrigger::IsActive()
         if (cloud.affectsBot || InsideAoeHazard(cloud, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
             return true;
     }
-    if (AI_VALUE2(bool, "has area debuff", "self target"))
+    if (AI_VALUE2(bool, "has area debuff", "self target for area dodge"))
         return true;
     if (!AI_VALUE(std::list<ObjectGuid>, "nearest damaging traps").empty())
         return true;
