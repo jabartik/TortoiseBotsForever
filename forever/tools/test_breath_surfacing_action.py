@@ -34,12 +34,14 @@ def func(path, signature):
 
 
 WORLD = r"""
+#include "ai/playerbot/PlayerSwimFollowPolicy.h"
 #include "ai/playerbot/policy/move/BotSwimPolicy.h"
 #include "ai/playerbot/policy/death/ReclaimMovementPolicy.h"
 
 #include <cstdint>
 #include <iostream>
 #include <string>
+#include <type_traits>
 
 using uint32 = std::uint32_t;
 using int32 = std::int32_t;
@@ -129,6 +131,14 @@ struct Player
     MotionMaster* GetMotionMaster() { return &motion; }
 };
 
+using Unit = Player;
+
+static bool gPlayerLedDungeon = false;
+namespace TortoiseBots { namespace aoe
+{
+    static bool PlayerLedDungeon(Player*) { return gPlayerLedDungeon; }
+} }
+
 struct LastMovement
 {
     uint32 breathSurfaceSinceMs = 0;
@@ -147,11 +157,24 @@ struct AvoidAoeAction
     bool OwnsHazardWalk() const { return false; }
 };
 
+struct TargetValue
+{
+    Player* target = nullptr;
+    Player* Get() { return target; }
+};
+
 struct Context
 {
     LastMovement last;
     Value value{ last };
-    template <class T> Value* GetValue(char const*) { return &value; }
+    TargetValue followTarget;
+    template <class T> auto* GetValue(char const*)
+    {
+        if constexpr (std::is_same_v<T, Unit*>)
+            return &followTarget;
+        else
+            return &value;
+    }
     AvoidAoeAction* GetAction(char const*) { return nullptr; }
 };
 
@@ -171,6 +194,8 @@ struct PlayerbotAI
     explicit PlayerbotAI(Player* b) : bot(b) {}
     Context* GetAiObjectContext() { return &context; }
     Player* GetBot() { return bot; }
+    ai::PlayerSwimTrail playerSwimTrail;
+    ai::PlayerSwimTrail* GetPlayerSwimTrail(Unit* target) { return target ? &playerSwimTrail : nullptr; }
     ai::ReclaimBreathWatch* ReclaimBreathForWait() { return waiting ? &reclaimBreath_ : nullptr; }
     bool PartyReclaimHeld() const { return waiting; }
     bool CanMove(bool ignoreReturnHold, MovePurpose purpose) const
@@ -423,6 +448,30 @@ static void ReclaimWait()
     CHECK(escape.Owns(4, true) && !escape.Owns(4, false) && !escape.Owns(5, true), "only the live escape spline");
 }
 
+// A surfacing off the player's swim track remembers the takeoff place to walk back to; off the track it does not.
+static void RemembersTheSwimTrackPlace()
+{
+    for (bool onTrack : { true, false })
+    {
+        gPlayerLedDungeon = true;
+        Player bot;
+        bot.breathMs = 5000;
+        bot.motion.id = 7;
+        PlayerbotAI ai(&bot);
+        ai.context.followTarget.target = &bot;
+        ai.playerSwimTrail.swimOnTrail = onTrack;
+        ai.playerSwimTrail.swimSpline = bot.motion.id;
+        CHECK(ai::SurfaceForBreath(&ai, &bot), "low breath: surfacing");
+        CHECK(ai.playerSwimTrail.breathReturn.has_value() == onTrack,
+            onTrack ? "on the track: the place is remembered" : "off the track: no place is remembered");
+        if (onTrack)
+            CHECK(ai.playerSwimTrail.breathReturn->x == 1.0f &&
+                ai.playerSwimTrail.breathReturn->y == 2.0f &&
+                ai.playerSwimTrail.breathReturn->z == -9.0f, "the takeoff place is kept");
+    }
+    gPlayerLedDungeon = false;
+}
+
 int main()
 {
     SurfacesAndComesBack();
@@ -430,6 +479,7 @@ int main()
     StaleFlagIsDropped();
     SwimGoesOnAfterItsSplineStarts();
     ReclaimWait();
+    RemembersTheSwimTrackPlace();
     return failed ? 1 : 0;
 }
 """

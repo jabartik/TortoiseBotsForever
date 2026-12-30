@@ -51,7 +51,9 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
         self.assertIn("memory.slotRead != FormationSlotRead::Waiting", station)
         # while the leader walks no spot is looked for, and what moves toward a slot just taken away is ended
         self.assertIn("sServerFacade.isMoving(followTarget),", station)
-        self.assertIn("return allowed ? FormationStationMovingRead(x, y, z, idle.data(), idle.size(), sees)", station)
+        self.assertIn("auto const read = leaderStands ? FormationStationSafeSlot(", station)
+        self.assertRegex(station, r"\(allowed \? FormationStationMovingRead\(x, y, z, idle\.data\(\), idle\.size\(\), "
+                                  r"sees\) :\s*FormationSlotRead::NoSpot\);")
         # The third one ends a walk to a slot when the bot swims behind his player.
         self.assertEqual(station.count("FormationEndSlotMove(bot, followTarget, memory);"), 3)
         self.assertRegex(

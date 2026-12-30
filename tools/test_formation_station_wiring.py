@@ -228,7 +228,8 @@ class FormationStationWiringTest(unittest.TestCase):
         self.assertIn("HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), fx, fy, fz), nullptr, true)", station)
         self.assertIn("FormationStationBackSpot(leaderX, leaderY, leaderZ, memory.stableLeaderFacing", station)
         self.assertIn("FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ", station)
-        self.assertIn("if (read != FormationSlotRead::NoSpot || !playerLed)", station)
+        self.assertIn("if (!memory.trackRefused && (!leaderStands || read != FormationSlotRead::NoSpot || "
+                      "!playerLed))", station)
 
     def test_the_removed_round_one_files_stay_gone(self):
         self.assertFalse((ROOT / "ai/playerbot/FormationSlotClearPolicy.h").exists())
