@@ -29,6 +29,10 @@ without `.dist` in either name.
 
 If a template is missing, check the install folder and [configuration file instructions](install.md#configuration-files).
 
+On a fresh install, [import the core databases and restart the database service](install.md#first-import-on-a-fresh-install)
+before adding any module SQL. Set [the realm and client login settings](install.md#realm-and-client-login).
+The default realm in ForeverCore 0.1.45 needs `RealmID = 70` in `worldserver.conf` before it can start.
+
 Follow [SQL delivery](install.md#delivering-it-through-the-core-updater) for all three folders under `forever/sql/`.
 With the updater, check for the copied files under `<SourceDirectory>/sql/tortoisebots/` and the matching
 `updates_include` row in each database. If you apply SQL by hand, [use the matching databases](install.md#applying-a-file-by-hand).
@@ -37,7 +41,8 @@ With the updater, check for the copied files under `<SourceDirectory>/sql/tortoi
 
 Start `worldserver` and watch its console. With the updater on, it shows which new SQL files it applies.
 Look for `Bot configuration read from` with the path you set up, and `TortoiseBots: engine configuration loaded in`.
-The `loaded in` line comes only after the travel map is built, which takes minutes on a first start.
+The `loaded in` line comes only after the travel map is built. With the databases already imported, the server
+took 7 to 11 minutes from startup to `ready` in tests.
 If the world is ready and there is no `loaded in` line, check the path, file access and `AiPlayerbot.Enabled = 1`.
 
 An empty travel map logs `TortoiseBots: building the bot travel map; it can take several minutes.`
@@ -81,7 +86,8 @@ Use the worldserver console to create a Battle.net account with the core's accou
 Use the syntax shown by the console help. The console makes the account only.
 For Ragefire Chasm, sign in with it in the game client and make five Undead characters there:
 a warrior, a warlock, a priest, a mage and a rogue. Log into the warrior first.
-If sign-in fails, check the login server and the account creation reply.
+If sign-in fails, check the login server, the account creation reply and the
+[realm and client settings](install.md#realm-and-client-login).
 
 With the shipped `TortoiseBots.Player.Commands = 1`, anyone can use these chat commands on their
 own bots. Replace `<alt>` with one of your offline characters' names.
@@ -130,6 +136,7 @@ Look for the bot roster. If the page does not open or stays empty, see [Dashboar
 Read the worldserver console or `Server.log` in `LogsDir` from `worldserver.conf`.
 If `LogsDir` is empty, look in the server's working folder. The dashboard writes `dashboard.log`,
 normally in the same folder. Bot world-entry lines are normal.
+An `error 1452` line for `fk_battlenet_item_appearances` from random bots is harmless.
 Check SQL update failures and bot login errors against [Server log messages](log-messages.md).
 
 ## 8. Stop and back up

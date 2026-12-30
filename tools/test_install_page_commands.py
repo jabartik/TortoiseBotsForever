@@ -90,6 +90,43 @@ class InstallPageCommands(unittest.TestCase):
         section = self.text.split("### Delivering it through the core updater", 1)[1].split("\n### ", 1)[0]
         self.assertIn("From the module checkout", section)
 
+    def test_fresh_install_imports_core_before_module_sql(self):
+        database = self.text.split("\n## Database\n", 1)[1].split("\n## ", 1)[0]
+        steps = (
+            "TDB_full_world_forever_2026_10_14.sql",
+            "TDB_full_hotfixes_forever_2026_10_14.sql",
+            "worldserver -u",
+            "Restart the database service",
+            "INSERT IGNORE INTO updates_include",
+        )
+        positions = []
+        for step in steps:
+            with self.subTest(step=step):
+                self.assertIn(step, database)
+                positions.append(database.index(step))
+        self.assertEqual(positions, sorted(positions))
+
+        with open(os.path.join(os.path.dirname(PAGE), "first-hour.md"), encoding="utf-8") as page:
+            first_hour = page.read()
+        self.assertRegex(first_hour, r"(?s)install\.md#first-import-on-a-fresh-install.*install\.md#delivering-it")
+
+    def test_realm_and_client_checks_name_the_files_and_database_fields(self):
+        page = " ".join(self.text.split())
+        for expected in (
+            "SELECT id, name, address, gamebuild FROM realmlist",
+            "`RealmID = 70`",
+            "`Realm.AlsoAcceptBuilds` in both `worldserver.conf` and `bnetserver.conf`",
+            "`LoginREST.ExternalAddress` in `bnetserver.conf`",
+            "`Missing client build auth key`",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, page)
+
+    def test_first_start_timing_and_log_checks(self):
+        for expected in ("7 to 11 minutes", "37 to 50 minutes", "`fk_battlenet_item_appearances`"):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, self.text)
+
 
 if __name__ == "__main__":
     unittest.main()
