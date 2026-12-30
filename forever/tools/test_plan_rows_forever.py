@@ -31619,7 +31619,7 @@ def test_kroldok_leg2_upper_route():
 
     # 5. The header states the counts of the plan before the leg 4 upper route (later migrations change the totals), and
     # applied to the plan before the migration it gives the plan after it.
-    settled_steps, settled_units = final_plan('kroldok_stronghold', skip='leg4_upper_route')
+    settled_steps, settled_units = final_plan('kroldok_stronghold', upto=KROLDOK_LEG2_UPPER_ROUTE)
     want = (len({k[0] for k in settled_steps}), len(settled_steps),
             sum(1 for s in settled_steps.values() if s['kind'] == 'pull'), len(settled_units))
     counts = header_counts(path, 'kroldok_stronghold')
@@ -31657,7 +31657,7 @@ def test_kroldok_leg4_upper_route():
         return [f'{KROLDOK_LEG4_UPPER_ROUTE} is missing']
     errors = []
     final_steps, final_units = final_plan('kroldok_stronghold', upto=KROLDOK_LEG4_UPPER_ROUTE)
-    base_steps, base_units = final_plan('kroldok_stronghold', skip='leg4_upper_route')
+    base_steps, base_units = final_plan('kroldok_stronghold', skip=KROLDOK_LEG4_UPPER_ROUTE, upto=KROLDOK_LEG4_UPPER_ROUTE)
 
     def pos(r):
         return (float(r['x']), float(r['y']), float(r['z']))
@@ -39593,6 +39593,69 @@ def test_door_rows_gnomeregan_dmw_1225():
     return problems
 
 
+KROLDOK_CORE_0145 = '2026_12_30_04_tortoisebots_plan_kroldok_stronghold_core_0145.sql'
+
+
+def test_kroldok_core_0145():
+    plan = 'kroldok_stronghold'
+    name = KROLDOK_CORE_0145
+    before, before_units = final_plan(plan, skip=name, upto=name)
+    rows, units = final_plan(plan, upto=name)
+    problems = []
+    bosses = [(key, row) for key, row in sorted(rows.items()) if row['kind'] == 'boss']
+    if [(key[0], int(row['entry'])) for key, row in bosses] != [
+            (0, 258966), (1, 258972), (2, 258964), (3, 259281), (4, 264773), (5, 258968)]:
+        problems.append('the six boss kills must happen in leg order')
+    by_key = collections.defaultdict(list)
+    for unit in units:
+        by_key[int(unit['leg']), int(unit['seq'])].append(unit)
+    patrol_spawns = {258966: (-7583.903, -3842.708, 136.308), 258972: (-7529.690, -4079.151, 151.447)}
+    for key, boss in bosses:
+        entry = int(boss['entry'])
+        if entry not in patrol_spawns:
+            continue
+        targets = [unit for unit in by_key[key] if int(unit['entry']) == entry]
+        if len(targets) != 1 or math.dist(zf_xyz(targets[0]), patrol_spawns[entry]) > 0.01:
+            problems.append(f'leg {key[0]} boss must bind to its 0.1.45 patrol spawn')
+    if any(int(row['entry']) in (701656, 701671) or int(row['door']) in (701656, 701671) for row in rows.values()):
+        problems.append('the route must pass the two gates on the road, without a gate action')
+    for leg in range(6):
+        seqs = sorted(seq for row_leg, seq in rows if row_leg == leg)
+        if seqs != list(range(len(seqs))) or rows[leg, 0]['kind'] != 'move':
+            problems.append(f'leg {leg} has a gap or no starting move')
+    if any(key not in rows or rows[key]['kind'] not in ('pull', 'boss') for key in by_key):
+        problems.append('unit rows must have a pull or boss step')
+    if any(row['kind'] in ('pull', 'boss') and not by_key[key] for key, row in rows.items()):
+        problems.append('a fight step has lost all of its targets')
+    final_key, final_boss = bosses[-1] if bosses else ((5, -1), {})
+    guards = [unit for unit in by_key[final_key] if int(unit['entry']) == 257885]
+    if (len(guards), str(final_boss.get('entries')), final_boss.get('rest_hp_pct'),
+            final_boss.get('rest_mana_pct')) != (2, '257885', 90, 95):
+        problems.append('the last fight must rest first and account for both nearby guards')
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    if not os.path.exists(path):
+        return problems + [f'{name} is missing']
+    text = _sql_text(path)
+    import test_route_guard as R
+    problems.extend(R.problems(text, name))
+    unit_key = lambda unit: (int(unit['leg']), int(unit['seq']), int(unit['idx']))
+    counts = (6, len(rows), sum(row['kind'] == 'pull' for row in rows.values()), len(units))
+    if counts != header_counts(path, plan):
+        problems.append('migration header counts must agree with the replay')
+    for old_rows, old_units, expected_rows, expected_units in [
+            (before, before_units, rows, units),
+            (rows, units, rows, units),
+            ({**before, (0, 0): dict(before[0, 0], comment='local edit')}, before_units, None, before_units),
+            (before, [dict(before_units[0], comment='local edit'), *before_units[1:]], before, None),
+    ]:
+        got_rows, got_units = apply_migration(old_rows, old_units, text, plan, source=name)
+        if got_rows != (old_rows if expected_rows is None else expected_rows) or (
+                sorted(got_units, key=unit_key) != sorted(old_units if expected_units is None else expected_units,
+                                                        key=unit_key)):
+            problems.append('guarded replay did not preserve the expected plan state')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -40768,6 +40831,11 @@ def main():
     bad += bool(problems)
     problems = test_kroldok_leg4_upper_route()
     print('kroldok_stronghold leg 4 upper route:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_kroldok_core_0145()
+    print('kroldok_stronghold core 0.1.45:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)

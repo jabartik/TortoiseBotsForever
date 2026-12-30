@@ -25,6 +25,10 @@ reference_bosses: "Slavecrusher Grox (258966), Twilight Commander Zarmok (258972
 
 # Krol'dok Stronghold Guide
 
+**Core 0.1.45:** the route follows the new camps and patrols and passes both boss-controlled gates. Live verification is pending.
+
+The route details and results below describe the earlier proof runs.
+
 **PROOF:** passed once, on 23 December 2026, at level 45 on core 0.1.44: all 134 steps, all 63 pulls and all six bosses,
 with no deaths, no wipes, no pauses and no help, in about 64 minutes.
 
