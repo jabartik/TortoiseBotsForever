@@ -558,9 +558,12 @@ namespace ai
 struct StandPullIdlePack;
 template <typename Bot> void CollisionIdlePacksRead(PlayerbotAI*, Bot*, std::vector<StandPullIdlePack>&) {}
 }
-static bool packAtTheShore = false;
+static int packAtTheShore = 0; // 1 = beside the straight line only, 2 = beside both ways
 template <typename Bot>
-bool FollowWalkWakesIdlePack(Bot*, Movement::PointsArray const&, std::vector<ai::StandPullIdlePack> const&) { return packAtTheShore; }
+bool FollowWalkWakesIdlePack(Bot*, Movement::PointsArray const& route, std::vector<ai::StandPullIdlePack> const&)
+{
+    return packAtTheShore == 2 || (packAtTheShore == 1 && route.size() == 2);
+}
 
 struct LeashSourceScope { LeashSourceScope(class MovementAction&, StandLeashSource) {} };
 struct MovementAction
@@ -1213,11 +1216,17 @@ static void TestR8ShoreAfterShortcut()
     trail = beforeBank;
     char const* why = nullptr;
     // Sleeping enemies beside the straight line: the recorded way out stays.
-    packAtTheShore = true;
+    packAtTheShore = 1;
     auto const splineBefore = bot.spline;
     if (follow.LaunchTrackedShore(&player, shore, why))
         assert(std::any_of(follow.swimRoute.begin(), follow.swimRoute.end(), [&](auto const& p) { return p.x < bot.x; }));
-    packAtTheShore = false;
+    bot.spline = splineBefore;
+    // Both ways pass the pack: the recorded way is no better, the straight line stays.
+    packAtTheShore = 2;
+    assert(follow.LaunchTrackedShore(&player, shore, why) && bot.spline.end.x == 17.0f);
+    for (auto const& p : follow.swimRoute)
+        assert(p.x >= bot.x);
+    packAtTheShore = 0;
     bot.spline = splineBefore;
     assert(follow.LaunchTrackedShore(&player, shore, why) && bot.spline.end.x == 17.0f);
     for (auto const& p : follow.swimRoute)
@@ -2029,7 +2038,7 @@ static void TestW4dBreathReturn(std::string_view replay)
 }
 
 // Blackfathom Deeps: the party waited beside the player, rose for air and found no way down again.
-static void TestBreathBesideTheWaitingPlayer(bool playerSurfaces, bool fought = false)
+static void TestBreathBesideTheWaitingPlayer(bool playerSurfaces, bool fought = false, bool joining = false)
 {
     Map map;
     map.id = 48;
@@ -2052,6 +2061,11 @@ static void TestBreathBesideTheWaitingPlayer(bool playerSurfaces, bool fought = 
         trail.swimSpline = bot.spline.id - 1;
         trail.swimWaypoint = 0;
         trail.swimOnTrail = true;
+    }
+    if (joining)
+    {
+        trail.swimSpline = bot.spline.id;
+        trail.swimWaypoint = 0;
     }
     bot.breathMs = 1000;
     assert(SurfaceForBreath(&brain, &bot) && trail.breathReturn);
@@ -2827,6 +2841,7 @@ int main(int argc, char** argv)
             TestBreathBesideTheWaitingPlayer(false);
             TestBreathBesideTheWaitingPlayer(true);
             TestBreathBesideTheWaitingPlayer(false, true);
+            TestBreathBesideTheWaitingPlayer(true, false, true);
         }
         else if (replay == "water-retry")
             TestSwimRetryInWater();

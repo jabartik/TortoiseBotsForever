@@ -971,6 +971,8 @@ class ThornBridgeReplay(unittest.TestCase):
             elif "place->count = known + 1" in update and any(math.dist(feet, step) < 1 for step in place["steps"][:-1]):
                 known = next(i for i, step in enumerate(place["steps"]) if math.dist(feet, step) < 1)
                 place["steps"] = place["steps"][:known + 1]
+                if math.dist(feet, place["steps"][-1]) > 0.1:
+                    place["steps"].append(feet)
             elif math.dist(feet, place["steps"][-1]) >= 1:
                 place["steps"].append(feet)
                 if len(place["steps"]) == 16:
@@ -1003,6 +1005,13 @@ class ThornBridgeReplay(unittest.TestCase):
         place = self.own_walk((level, up, ledge, (3536.7, -3062.2, 137.3), ledge), (3530, -3059, 135.3))
         self.assertEqual(place["steps"], [level, up, ledge])
         self.assertEqual(place["spot"], level)
+
+    def test_a_loop_on_the_ledge_keeps_the_bend_at_a_corner(self):
+        walk = ((-0.6, -1.5, 0), (-0.6, -0.45, 1.3), (-0.6, 1.55, 1.3), (-0.6, 0.45, 1.3), (1, 0.45, 1.3))
+        place = self.own_walk(walk, (8, 0, 0))
+        self.assertEqual(place["steps"], [walk[0], walk[1], walk[3], walk[4]])
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        self.assertIn("!bot->IsWithinLOS(place->steps[known].x", update)
 
     def test_rescue_reverses_the_walk_around_a_partition_or_gap(self):
         own_steps = ((0, 0, 0), (0, 2, 1.2), (1, 2, 2), (2, 2, 3), (2, 0, 3))
@@ -1102,6 +1111,8 @@ class ThornBridgeReplay(unittest.TestCase):
         self.assertEqual(self.return_to_level(feet, player, self.own_walk(walk, player)), walk[::-1])
         place = self.own_walk(walk, player)
         self.assertIsNone(self.return_to_level(feet, player, place, prefix_end=feet))
+        # Stopped on the way, before the end of the proved part: the way back down stays open.
+        self.assertIsNotNone(self.return_to_level(feet, player, place, prefix_end=(feet[0] + 8, feet[1], feet[2])))
 
     def return_to_level(self, feet, player, place, *, key=(47, 1, 1), ms=10000, walking=False, prefix_end=None,
                         combat=False, door=False, hazard=False, pack=False, blocked=lambda a, b: False, liquid="dry"):
@@ -1109,7 +1120,9 @@ class ThornBridgeReplay(unittest.TestCase):
         self.assertRegex(follow, r"if \(retryHeld && ai::GroundFollowCatchUpNeeded[^{}]+\)\)\s*\{[^{}]*"
                          r"if \(\(RescueStalledDungeonFollow.*? moved\) \|\| TryFollowRescueDrop\(")
         drop = body(MOVE, "bool MovementAction::TryFollowRescueDrop(")
-        if prefix_end and "move.refusedFollowWalk.prefixEnd && SameRefusedFollow(bot, move, leader)" in drop:
+        self.assertIn("move.refusedFollowWalk.prefixEnd && SameRefusedFollow(bot, move, leader) &&", drop)
+        self.assertIn("move.refusedFollowWalk.prefixEnd->z) <= 1.0f)", drop)
+        if prefix_end and math.dist(feet, prefix_end) <= 1:
             return None
         for check in ("RefusedFollowWalkApplies(", "FindClosedDoorOnSegment(", "WalkCloudLandingRefused(",
                       "ai::DropWakesPack(", "kGroundDropMaxHeightYd",

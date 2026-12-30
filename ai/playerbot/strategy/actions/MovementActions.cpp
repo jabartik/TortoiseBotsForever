@@ -1885,10 +1885,16 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
         place->last = point;
         // Back at an earlier step: the loop between is no part of the way back.
         std::size_t known = 0;
-        while (known + 1 < place->count && (point - place->steps[known]).length() >= 1.0f)
+        while (known + 1 < place->count && ((point - place->steps[known]).length() >= 1.0f ||
+            !bot->IsWithinLOS(place->steps[known].x, place->steps[known].y, place->steps[known].z + 0.5f)))
             ++known;
         if (known + 1 < place->count)
+        {
             place->count = known + 1;
+            // Keep the bend: the next step may start behind a corner.
+            if ((point - place->steps[known]).length() > 0.1f)
+                place->steps[place->count++] = point;
+        }
         else if ((point - place->steps[known]).length() >= 1.0f)
             place->steps[place->count++] = point;
         if (place->count == place->steps.size())
@@ -7418,8 +7424,13 @@ bool MovementAction::LaunchTrackedShore(Player* guide, TrackedShoreExit const& t
         TravelPath direct(std::vector<WorldPosition>{start, edge});
         std::vector<ai::StandPullIdlePack> packs;
         ai::CollisionIdlePacksRead(ai, bot, packs);
+        Movement::PointsArray recordedWay;
+        for (auto const& p : route)
+            recordedWay.push_back(p.getVector3());
+        // The recorded way only wins over a line past a sleeping pack when it stays clear of the pack itself.
         if (WorldPosition hazardAt; !RouteEntersLiquidHazard(bot, start, direct, hazardAt, true, hazard) &&
-            !FollowWalkWakesIdlePack(bot, Movement::PointsArray{start.getVector3(), edge.getVector3()}, packs))
+            (!FollowWalkWakesIdlePack(bot, Movement::PointsArray{start.getVector3(), edge.getVector3()}, packs) ||
+                FollowWalkWakesIdlePack(bot, recordedWay, packs)))
             route = {start, edge};
     }
 
@@ -8353,7 +8364,9 @@ bool MovementAction::TryFollowRescueDrop(Unit* target)
     Player* const leader = target ? target->ToPlayer() : nullptr;
     auto const& place = move.followLevelPlace;
     if (!RefusedFollowWalkApplies(ai, bot, leader, true) || !bot->movespline->Finalized() || !ai->CanMove() ||
-        (move.refusedFollowWalk.prefixEnd && SameRefusedFollow(bot, move, leader)) ||
+        (move.refusedFollowWalk.prefixEnd && SameRefusedFollow(bot, move, leader) &&
+            bot->GetExactDist(move.refusedFollowWalk.prefixEnd->x, move.refusedFollowWalk.prefixEnd->y,
+                move.refusedFollowWalk.prefixEnd->z) <= 1.0f) ||
         !ai::GroundStopOnFoot(bot, ai::FollowLedgeWading(bot)) || ai->IsJumping() ||
         ai::ExitLatchBlocks(ai, bot) || bot->GetPositionZ() - leader->GetPositionZ() <= 1.0f || !place ||
         !place->Matches(bot->GetMapId(), bot->GetInstanceId(), leader->GetGUID(), ai->GetTransitionGeneration()))
