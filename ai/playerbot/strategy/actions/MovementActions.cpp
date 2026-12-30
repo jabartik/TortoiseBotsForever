@@ -13153,8 +13153,8 @@ bool AvoidAoeAction::AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter)
         {
             if (!CreatureAuraKeepoutApplies(true, row, true, true, guid == explicitTarget))
                 continue;
-            // A tank in combat may stand in the ring to hold its mobs.
-            if (CreatureAuraCombatExempt(*row, PlayerbotAI::IsTank(bot), bot->IsInCombat()))
+            if (TortoiseBots::aoe::MaraudonTankPoisonExempt(bot, row->auraSpellId,
+                    CreatureAuraCombatExempt(*row, PlayerbotAI::IsTank(bot), bot->IsInCombat())))
                 continue;
             // Centre to centre, the same measure as the movement hazard.
             if (!InsideCreatureAuraKeepout(*row, WorldPosition(bot).distance(WorldPosition(unit))))

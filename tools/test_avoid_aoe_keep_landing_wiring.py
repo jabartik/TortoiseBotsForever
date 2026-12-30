@@ -621,6 +621,8 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         gate = (ROOT / "forever/src/host/TbHostAoeKeepLanding.cpp").read_text()
         for condition in ("PlayerLedDungeon(bot)", "PlayerbotAI::IsTank(bot)", "bot->IsInCombat()"):
             self.assertIn(condition, gate)
+        self.assertIn("bot->getAttackers()", gate)
+        self.assertRegex(gate, r"enemy->IsAlive\(\) && enemy->GetVictim\(\) == bot")
         cloud = near[near.index("void PushDynObjHazard("):near.index("void PushAreaTriggerHazard(")]
         self.assertIn("MaraudonTankPoisonExempt(bot, dyn->GetSpellId())", cloud)
         self.assertIn('bool const forDodge = qualifier == "self target for area dodge";', applied)
@@ -628,8 +630,13 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         self.assertIn("if (checkTarget->HasAura(go->GetSpellId(), go->GetCasterGUID()))", applied)
         self.assertIn("CreatureAuraCombatExempt(*row, PlayerbotAI::IsTank(bot), bot->IsInCombat())",
                       body("bool AvoidAoeAction::AvoidTriggerNpc("))
+        self.assertIn("MaraudonTankPoisonExempt(bot, row->auraSpellId,",
+                      body("bool AvoidAoeAction::AvoidTriggerNpc("))
+        hazards = (values / "HazardsValue.cpp").read_text()
+        kept = hazards.split("bool Hazard::GetPosition(", 1)[1].split("bool Hazard::IsExpired(", 1)[0]
+        self.assertIn("guid.GetEntry() == 12222 && TortoiseBots::aoe::MaraudonTankPoisonExempt(ai->GetBot(), 22638)", kept)
 
-    def test_sludge_tank_holds_but_is_skipped_as_a_flee_destination(self):
+    def test_sludge_tank_is_skipped_as_a_flee_destination(self):
         triggers = (ROOT / "ai/playerbot/strategy/triggers/GenericTriggers.cpp").read_text()
         for signature in ("HasAreaDebuffTrigger::IsActive()", "AoeThreatNearbyTrigger::IsActive()"):
             start = triggers.index(signature)
@@ -638,7 +645,7 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         flee = body("bool MovementAction::Flee(Unit *target, bool ordered)")
         self.assertRegex(flee, r'GetValue<bool>\("has area debuff", "self target"\)->Get\(\)\)\s+continue;')
 
-    def test_sludge_pack_geometry_keeps_the_combat_tank_in_place(self):
+    def test_sludge_pack_geometry_uses_the_tanks_current_attackers(self):
         source = (ROOT / "forever/src/host/TbHostAoeKeepLanding.cpp").read_text()
         start = source.index("bool TortoiseBots::aoe::MaraudonTankPoisonExempt(")
         gate = source[start:source.index("\n}\n", start) + 3]
@@ -652,6 +659,15 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
 #include <cassert>
 #include <string_view>
 
+class Player;
+struct Unit
+{
+    bool alive = true;
+    Player* victim = nullptr;
+    bool IsAlive() const { return alive; }
+    Player* GetVictim() const { return victim; }
+};
+
 class Player
 {
 public:
@@ -659,8 +675,10 @@ public:
     bool combat = true;
     bool tank = true;
     bool playerLed = true;
+    std::vector<Unit*> attackers;
     unsigned GetMapId() const { return map; }
     bool IsInCombat() const { return combat; }
+    auto const& getAttackers() const { return attackers; }
 };
 
 struct PlayerbotAI
@@ -676,23 +694,39 @@ int main()
     using TortoiseBots::aoe::MaraudonTankPoisonExempt;
     auto const* sludge = FindCreatureAuraKeepout(349, 12222);
     assert(sludge && sludge->auraSpellId == 22638);
-    // The observed 7-yard approach, up to four sludges within 8 yards, and overlapping 7-yard clouds.
-    std::vector<AoeHazardCircle> const clouds{{6.5f, 0, 0, 7, 21070}, {0, 6, 0, 7, 21070}, {0, 0, 0, 5, 19628}};
-    for (float distance : {7.0f, 6.5f, 6.0f, 8.0f})
-    {
-        assert(InsideCreatureAuraKeepout(*sludge, distance));
-        assert(CreatureAuraCombatExempt(*sludge, true, true));
-        assert(!CreatureAuraCombatExempt(*sludge, true, false));
-        assert(!CreatureAuraCombatExempt(*sludge, false, true));
-    }
-
     Player bot;
-    for (auto const& cloud : clouds)
+    Player healer;
+    Unit sludgeAttacker;
+    struct Attempt { float edgeYd, closeYd; AoeHazardCircle cloud; };
+    // Each first dodge and first frame with an enemy attacking the tank, relative to the tank.
+    for (auto const& [edgeYd, closeYd, cloud] : {Attempt{7.28f, 3.19f, {-4.6f, -4.9f, -0.1f, 7.0f, 21070}},
+                                               Attempt{7.12f, 1.97f, {-1.7f, -4.9f, 0.0f, 7.0f, 21070}}})
     {
-        assert(InsideAoeHazard(cloud, 0, 0, 0));
-        assert(MaraudonTankPoisonExempt(&bot, cloud.spellId) == (cloud.spellId == 21070));
+        auto dodgesPulse = [&](float distance)
+        {
+            bool const baseExempt = CreatureAuraCombatExempt(*sludge, bot.tank, bot.combat);
+            return InsideCreatureAuraKeepout(*sludge, distance) &&
+                !MaraudonTankPoisonExempt(&bot, sludge->auraSpellId, baseExempt);
+        };
+        auto dodgesCloud = [&]
+        {
+            return InsideAoeHazard(cloud, 0, 0, 0) && !MaraudonTankPoisonExempt(&bot, cloud.spellId);
+        };
+        bot.combat = false;
+        assert(dodgesPulse(edgeYd));
+        bot.combat = true;
+        assert(!dodgesPulse(edgeYd) && !dodgesCloud());
+        sludgeAttacker.victim = &bot;
+        bot.attackers = {&sludgeAttacker};
+        assert(dodgesPulse(closeYd) && dodgesCloud());
+        sludgeAttacker.victim = &healer;
+        assert(!dodgesPulse(closeYd) && !dodgesCloud());
+        sludgeAttacker.victim = &bot;
+        sludgeAttacker.alive = false;
+        assert(!dodgesPulse(closeYd) && !dodgesCloud());
+        sludgeAttacker.alive = true;
+        bot.attackers.clear();
     }
-    // The tank has the harmful aura from a cloud. The party has no registered run.
     auto reportsCloud = [](Player* bot, std::string_view qualifier)
     {
         // Dodge qualifier
@@ -706,8 +740,14 @@ int main()
     };
     assert(!reportsCloud(&bot, "self target for area dodge"));
     assert(reportsCloud(&bot, "self target"));
+    sludgeAttacker.victim = &bot;
+    bot.attackers = {&sludgeAttacker};
+    assert(reportsCloud(&bot, "self target for area dodge"));
+    assert(reportsCloud(&bot, "self target"));
+    bot.attackers.clear();
 
     assert(MaraudonTankPoisonExempt(&bot, 22638));
+    assert(!MaraudonTankPoisonExempt(&bot, 19628));
     for (unsigned spell : {22638u, 21070u})
     {
         bot.combat = false;
@@ -718,6 +758,7 @@ int main()
         bot.tank = true;
         bot.playerLed = false; // Bot-led group or raid group in this dungeon.
         assert(!MaraudonTankPoisonExempt(&bot, spell));
+        assert(MaraudonTankPoisonExempt(&bot, spell, true));
         bot.map = 533;
         assert(!MaraudonTankPoisonExempt(&bot, spell));
         bot.playerLed = true;
