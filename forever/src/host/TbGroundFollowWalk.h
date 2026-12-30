@@ -2,9 +2,11 @@
 
 #include "ai/playerbot/RouteReplayPolicy.h"
 #include "ai/playerbot/policy/move/OwnerTrailPolicy.h"
+#include "host/TbAoeKeepLanding.h"
 #include "host/TbH4.h"
 #include "host/run/TbRunLiquid.h"
 #include "DetourNavMeshQuery.h"
+#include "GameObject.h"
 #include "MMapManager.h"
 #include "Map.h"
 #include "MoveSpline.h"
@@ -18,6 +20,18 @@
 
 namespace ai
 {
+inline bool IgnoreBrdFakeDoor(Player* bot, GameObject* door)
+{
+    if (!door || door->GetEntry() != 161462 || bot->GetMapId() != 230 || !TortoiseBots::aoe::PlayerLedDungeon(bot))
+        return false;
+    // The Shadowforge Lock sets the invisible collision and the visible Giant Doors to opposite states.
+    auto const* visible = door->FindNearestGameObject(157923, 5.0f);
+    return visible && visible->isSpawned() && visible->GetGoState() == GO_STATE_ACTIVE &&
+        door->GetExactDist(visible) <= 5.0f;
+}
+
+bool FollowFindClosedDoorOnSegment(Player* bot, G3D::Vector3 const& from, G3D::Vector3 const& to, G3D::Vector3& hit);
+
 inline TrailStep GroundFollowPoint(WorldObject const* object)
 {
     return {object->GetPositionX(), object->GetPositionY(), object->GetPositionZ()};
@@ -441,7 +455,7 @@ inline bool GroundDropLine(Player* bot, WorldObject const* target, G3D::Vector3 
     auto const& phase = bot->GetPhaseShift();
     G3D::Vector3 const from(start.x, start.y, start.z), lift(0.0f, 0.0f, 1.0f);
     G3D::Vector3 door;
-    if (map->FindClosedDoorOnSegment(phase, from + lift, end + lift, door))
+    if (FollowFindClosedDoorOnSegment(bot, from + lift, end + lift, door))
         return false;
 
     GroundMeshProbe mesh(bot);
@@ -613,7 +627,7 @@ bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3
     };
     G3D::Vector3 const lift(0.0f, 0.0f, 1.0f);
     G3D::Vector3 door;
-    if (!checkedDrop && map->FindClosedDoorOnSegment(phase, from + lift, to + lift, door))
+    if (!checkedDrop && FollowFindClosedDoorOnSegment(bot, from + lift, to + lift, door))
         return blocked("door", door);
     float const body = bot->GetCollisionHeight();
     bool const nearJoin = trailJoin && !recorded && GroundTrailJoinNear(from, to);

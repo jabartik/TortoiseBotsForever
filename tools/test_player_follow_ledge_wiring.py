@@ -86,7 +86,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertLess(check.index("GroundWalkBlockedAt(bot, trail, first, link,"), check.index("first = link + 1"))
         self.assertLess(check.index("first = link + 1"), check.index("FirstGroundDeparture("))
         line = body(MOVE, "static bool FollowGroundLineClear(")
-        for check in ("!checkFloor && map->FindClosedDoorOnSegment(", "i = checkFloor ? 1 : 0",
+        for check in ("!checkFloor && ai::FollowFindClosedDoorOnSegment(", "i = checkFloor ? 1 : 0",
                       "checkFloor && !ai::GroundFollowFloor("):
             self.assertIn(check, line)
         self.assertIn("GroundSplineBlockedAt(me, wasFollowing ? &guard.trail : nullptr, first, end)",

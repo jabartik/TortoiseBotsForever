@@ -274,6 +274,7 @@ static bool OwnStepDoorGate(bool enabled, bool) { return enabled; }
 static LastMovement* FollowDoorMemoryOf(PlayerbotAI* ai) { return &ai->movement; }
 static bool FollowDoorShut(GameObject* go) { return go && g_world.shut; }
 static GameObject* FollowDoorObject(Player*, DoorWatch::NearDoor const&) { return g_world.door ? &g_door : nullptr; }
+namespace ai { bool IgnoreBrdFakeDoor(Player*, GameObject*) { return false; } }
 
 static DoorWatch::NearDoor const* FirstShutDoorOnRoute(Player*, std::vector<DoorWatch::NearDoor> const* gates,
     std::vector<WorldPosition> const& route, WorldPosition const* = nullptr, ObjectGuid except = ObjectGuid(),

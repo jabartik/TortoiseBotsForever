@@ -1463,7 +1463,7 @@ static bool FollowGroundLineClear(PlayerbotAI* ai, Player* bot, G3D::Vector3 con
         return false;
     G3D::Vector3 const lift(0.0f, 0.0f, 1.0f);
     G3D::Vector3 door;
-    if (!checkFloor && map->FindClosedDoorOnSegment(bot->GetPhaseShift(), from + lift, end + lift, door))
+    if (!checkFloor && ai::FollowFindClosedDoorOnSegment(bot, from + lift, end + lift, door))
         return false;
     auto const* terrain = map->GetTerrain();
     auto const& hazards = ai->GetAiObjectContext()->GetValue<std::list<HazardPosition>>("hazards")->Get();
@@ -8342,7 +8342,7 @@ bool MovementAction::TryFollowRescueDrop(Unit* target)
         auto const leg = b - a;
         length += leg.length();
         WorldPosition const first(from.GetMapId(), a.x, a.y, a.z), next(from.GetMapId(), b.x, b.y, b.z);
-        if (length > 8.0f || bot->GetMap()->FindClosedDoorOnSegment(bot->GetPhaseShift(), a + lift, b + lift, door) ||
+        if (length > 8.0f || ai::FollowFindClosedDoorOnSegment(bot, a + lift, b + lift, door) ||
             ai::PlayerDungeonShutDoorOnWay(ai, bot, {first, next}, leader) ||
             WalkCloudLandingRefused(ai, bot, b, AoePoint{a.x, a.y, a.z}) || ai::DropWakesPack(ai, bot, first, next) ||
             std::any_of(hazards.begin(), hazards.end(), [&](auto const& hazard) {
@@ -8490,7 +8490,7 @@ bool MovementAction::TryFollowFromOffMesh(Unit* target, bool stalled)
         ai::TrailStep const landing{end.x, end.y, end.z};
         G3D::Vector3 door, lift(0.0f, 0.0f, 1.0f);
         if (!bot->InSamePhase(leader) || !ai::GroundDropLeader(ai, bot) || !safeRoute({from, end}) ||
-            map->FindClosedDoorOnSegment(bot->GetPhaseShift(), from + lift, end + lift, door) ||
+            ai::FollowFindClosedDoorOnSegment(bot, from + lift, end + lift, door) ||
             !ai::GroundDropAllowed(ai::GroundFollowPoint(bot), landing, ai::GroundFollowPoint(leader),
                 0, 0, true, true, stalled) ||
             !ai::GroundCrossingLineClear(bot, from, end, [&](auto const& p) { return unsafe(p, true); }, true))

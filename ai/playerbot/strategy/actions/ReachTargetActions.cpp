@@ -2931,8 +2931,8 @@ bool HasNearbyShutDoor(Player* bot, std::vector<DoorWatch::NearDoor> const* gate
     float const x = bot->GetPositionX(), y = bot->GetPositionY(), z = bot->GetPositionZ();
     return gates && std::any_of(gates->begin(), gates->end(), [&](auto const& spot)
     {
-        return DoorVeto::WithinPathQueryRange(x, y, z, spot) &&
-            FollowDoorShut(FollowDoorObject(bot, spot));
+        auto* const door = DoorVeto::WithinPathQueryRange(x, y, z, spot) ? FollowDoorObject(bot, spot) : nullptr;
+        return FollowDoorShut(door) && !ai::IgnoreBrdFakeDoor(bot, door);
     });
 }
 
@@ -3005,7 +3005,7 @@ DoorWatch::NearDoor const* FirstShutDoorOnRoute(Player* bot, std::vector<DoorWat
                     continue;
             }
             if (door && (except.IsEmpty() || door->GetGUID() != except) &&
-                WalkCrossesShutDoor(door, bot->GetPhaseShift(), route, to))
+                WalkCrossesShutDoor(door, bot->GetPhaseShift(), route, to) && !ai::IgnoreBrdFakeDoor(bot, door))
                 return &spot;
         }
     }
@@ -3071,6 +3071,25 @@ void NoteRunRouteDoorVeto(PlayerbotAI* ai, Player* bot, DoorWatch::NearDoor cons
         NoteRunWalkWait(ai, bot, spot, action, nowMs);
     }
 }
+}
+
+bool ai::FollowFindClosedDoorOnSegment(Player* bot, G3D::Vector3 const& from, G3D::Vector3 const& to, G3D::Vector3& hit)
+{
+    Map* const map = bot->GetMap();
+    auto const& phase = bot->GetPhaseShift();
+    if (!map->FindClosedDoorOnSegment(phase, from, to, hit))
+        return false;
+    auto* const fake = map->GetId() == 230 ? map->GetGameObjectBySpawnId(30015640) : nullptr;
+    WorldPosition const a(map->GetId(), from.x, from.y, from.z), b(map->GetId(), to.x, to.y, to.z);
+    if (!FollowDoorShut(fake) || !fake->m_model->getBounds().contains(hit) ||
+        !IgnoreBrdFakeDoor(bot, fake) || !OwnStepDoorHitAt(fake, phase, a, b, 0.0f))
+        return true;
+    std::list<GameObject*> nearby;
+    bot->GetGameObjectListWithOptionsInGrid(nearby, std::max(a.distance(WorldPosition(bot)),
+        b.distance(WorldPosition(bot))) + DoorWatch::kNearYd, FindGameObjectOptions{});
+    return std::any_of(nearby.begin(), nearby.end(), [&](GameObject* door) {
+        return door != fake && FollowDoorShut(door) && OwnStepDoorHitAt(door, phase, a, b, 0.0f);
+    });
 }
 
 static bool RunRouteDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
@@ -4280,7 +4299,7 @@ std::vector<DoorWatch::NearDoor> const* PlayerDungeonGates(PlayerbotAI* ai, Play
                 ObjectGuid const guid = door->GetGUID();
                 doors.nearby.push_back({door->GetEntry(), guid.GetRawValue(1), guid.GetRawValue(0), doors.map,
                     doors.instance, door->GetPositionX(), door->GetPositionY(), door->GetPositionZ(), {}});
-                if (FollowDoorShut(door))
+                if (FollowDoorShut(door) && !ai::IgnoreBrdFakeDoor(bot, door))
                 {
                     shut.push_back(guid);
                     if (TortoiseBots::run::PlainClickGate(door))
@@ -4290,7 +4309,7 @@ std::vector<DoorWatch::NearDoor> const* PlayerDungeonGates(PlayerbotAI* ai, Play
     }
     else if (readState)
         for (auto const& spot : doors.nearby)
-            if (auto* const door = FollowDoorObject(bot, spot); FollowDoorShut(door))
+            if (auto* const door = FollowDoorObject(bot, spot); FollowDoorShut(door) && !ai::IgnoreBrdFakeDoor(bot, door))
                 shut.push_back(door->GetGUID());
     if (scan || readState)
     {
@@ -4305,7 +4324,8 @@ std::vector<DoorWatch::NearDoor> const* PlayerDungeonGates(PlayerbotAI* ai, Play
             doors.enemies.clear();
         }
     }
-    if (!doors.announced.IsEmpty() && !FollowDoorShut(bot->GetMap()->GetGameObject(doors.announced)))
+    if (auto* const door = doors.announced.IsEmpty() ? nullptr : bot->GetMap()->GetGameObject(doors.announced);
+        !FollowDoorShut(door) || ai::IgnoreBrdFakeDoor(bot, door))
         doors.announced.Clear();
     return &doors.nearby;
 }
