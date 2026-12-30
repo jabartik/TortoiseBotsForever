@@ -248,6 +248,7 @@ causes an unsafe change of route.
 - In a five-player dungeon you lead, bots move a blocked formation or follow spot toward you, using your spot if needed.
 - If separated by a shut door, bots take a clear route around it or wait and tell you once. You can use `.bot summon`.
 - Bots resume following when the door opens.
+- In Blackrock Depths, followers in your party use the open Giant Doors even while their invisible barrier is shut.
 - A healer does not walk through a shut door to raise somebody. She takes a clear way if there is one.
 - If there is none, she says once for each death that a shut door is in between, and goes when the door opens.
 - Bots do not walk or chase through a shut door to reach an enemy. They take enemies they can reach instead.

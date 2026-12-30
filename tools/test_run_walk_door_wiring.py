@@ -110,8 +110,8 @@ class RunWalkDoorWiring(unittest.TestCase):
         self.assertLess(path.index("HasNearbyShutDoor("), query)
         self.assertLess(query, path.index("NoteRefused("))
         nearby = function_body(reach, r"bool HasNearbyShutDoor\(")
-        self.assertIn("DoorVeto::WithinPathQueryRange(", nearby)
-        self.assertIn("FollowDoorShut(FollowDoorObject(bot, spot))", nearby)
+        self.assertIn("DoorVeto::WithinPathQueryRange(x, y, z, spot) ? FollowDoorObject(bot, spot) : nullptr", nearby)
+        self.assertIn("FollowDoorShut(door)", nearby)
 
     def test_the_rescue_step_down_asks_doors_before_its_launch(self):
         drop = function_body(read(MOVES), r"bool MovementAction::TryFollowRescueDrop\(")

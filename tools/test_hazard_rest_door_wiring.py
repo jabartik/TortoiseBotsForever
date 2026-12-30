@@ -76,7 +76,8 @@ class HazardRestDoors(unittest.TestCase):
         self.assertIn("for (DoorWatch::NearDoor const& spot : *gates)", first)
         self.assertIn("GameObject* const door = FollowDoorObject(bot, spot);", first)
         self.assertRegex(first, r"if \(door && \(except.IsEmpty\(\) \|\| door->GetGUID\(\) != except\) &&\s+"
-                         r"WalkCrossesShutDoor\(door, bot->GetPhaseShift\(\), route, to\)\)\s+return &spot;")
+                         r"WalkCrossesShutDoor\(door, bot->GetPhaseShift\(\), route, to\)"
+                         r" && !ai::IgnoreBrdFakeDoor\(bot, door\)\)\s+return &spot;")
         crossing = function_body(read(REACH), r"bool WalkCrossesShutDoor\(")
         self.assertIn("FollowDoorShut(door)", crossing)
         self.assertIn("crosses(route[i - 1], route[i])", crossing)

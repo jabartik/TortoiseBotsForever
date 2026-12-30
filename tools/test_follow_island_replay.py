@@ -467,6 +467,8 @@ constexpr int LINEOFSIGHT_ALL_CHECKS = 0;
 namespace VMAP { enum class ModelIgnoreFlags { Nothing }; }
 constexpr float INVALID_HEIGHT = -100000.0f;
 
+namespace ai { bool FollowFindClosedDoorOnSegment(Player*, Vector3, Vector3, Vector3&) { return false; } }
+
 bool IslandDescent(PlayerbotAI* ai, Player* bot, Player* leader, LedgePoint landing, bool rim)
 {
     bot->landingArea = landing;
@@ -476,7 +478,6 @@ bool IslandDescent(PlayerbotAI* ai, Player* bot, Player* leader, LedgePoint land
         float floor;
         float GetHeight(int, float, float, float, bool, float) const { return floor; }
 
-        bool FindClosedDoorOnSegment(int, Vector3, Vector3, Vector3&) const { return false; }
         bool isInLineOfSight(int, float, float, float, float, float, float, int, VMAP::ModelIgnoreFlags) const
         {
             return true;
