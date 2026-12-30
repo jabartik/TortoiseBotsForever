@@ -130,6 +130,11 @@ namespace ai
         return dungeonMap == 189 || dungeonMap == 70;
     }
 
+    struct RepopEntranceGate { std::uint32_t map, entrance, entry, spawn; };
+    inline constexpr RepopEntranceGate kRepopEntranceGates[] = {
+        { 70, 902, 124370, 30033223 },
+    };
+
     inline CorpseEntranceRules RepopEntranceRules(std::uint32_t dungeonMap, std::int32_t entranceMap)
     {
         CorpseEntranceRules rules;
