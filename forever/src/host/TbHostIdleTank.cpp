@@ -50,6 +50,8 @@ std::uint32_t tbhost::WalkIdleTank(PlayerbotAI* ai, std::uint32_t since)
         if (Unit* mark = ai->GetUnit(group->GetTargetIcon(icon)); mark && mark->IsAlive() && PlayerChaseMarked(bot, mark))
             return 0;
 
+    // Only a fight near the player: the tank does not leave him for a member who fights far away.
+    constexpr float reachYd = 40.0f;
     Unit* nearest = nullptr;
     CcGuard cc(ai);
     for (Player* member : LiveGroupMembers(group))
@@ -60,7 +62,7 @@ std::uint32_t tbhost::WalkIdleTank(PlayerbotAI* ai, std::uint32_t since)
                     continue;
                 if (member == bot && (enemy->ToCreature()->IsDungeonBoss() || IsBossUnit(enemy)))
                     return 0;
-                if (!bot->IsValidAttackTarget(enemy) || cc.IsHeldCcMark(enemy) ||
+                if (leader->GetExactDist(enemy) > reachYd || !bot->IsValidAttackTarget(enemy) || cc.IsHeldCcMark(enemy) ||
                     AttackersValue::IsKeepoutSetAside(enemy, bot))
                     continue;
                 if (inMelee(enemy))

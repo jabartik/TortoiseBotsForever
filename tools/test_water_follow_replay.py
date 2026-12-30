@@ -3008,8 +3008,16 @@ class WaterFollowReplay(unittest.TestCase):
         self.assertIn("route = {start, edge};", shore)
         prefer = shore[shore.index("route.push_back(edge);"):shore.index("route = {start, edge};")]
         for check in ("trail->directSwimStart", "bot->movespline->Finalized()", "SwimLegClear(",
-                      "PlayerDungeonShutDoorOnWay(", "RouteEntersLiquidHazard("):
+                      "PlayerDungeonShutDoorOnWay(", "RouteEntersLiquidHazard(", "FollowWalkWakesIdlePack("):
             self.assertIn(check, prefer)
+
+    def test_a_shortcut_that_ends_beside_the_player_on_the_bank_is_kept_for_the_exit(self):
+        source = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
+        start = source.index("void PlayerbotAI::UpdatePlayerSwimTrail()")
+        update = source[start:source.index("\n}\n", start)]
+        self.assertIn("shoreAhead = playerSwimTrail.directSwimStart && !wet && ai::InSwimmableWater(bot);", update)
+        clear = update[update.index("if (mixed && playerSwimTrail.Last()"):]
+        self.assertIn("!shoreAhead &&", clear[:clear.index("playerSwimTrail.Clear();")])
 
     def test_breath_return_gives_up_after_cut_dives_or_no_progress(self):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")

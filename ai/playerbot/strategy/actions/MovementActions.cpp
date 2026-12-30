@@ -1881,7 +1881,13 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
     else if (place)
     {
         place->last = point;
-        if ((point - place->steps[place->count - 1]).length() >= 1.0f)
+        // Back at an earlier step: the loop between is no part of the way back.
+        std::size_t known = 0;
+        while (known + 1 < place->count && (point - place->steps[known]).length() >= 1.0f)
+            ++known;
+        if (known + 1 < place->count)
+            place->count = known + 1;
+        else if ((point - place->steps[known]).length() >= 1.0f)
             place->steps[place->count++] = point;
         if (place->count == place->steps.size())
             place.reset();
@@ -7401,7 +7407,10 @@ bool MovementAction::LaunchTrackedShore(Player* guide, TrackedShoreExit const& t
         SwimLegClear(start, edge, true, true, false, true) && !ai::PlayerDungeonShutDoorOnWay(ai, bot, {start, edge}, guide))
     {
         TravelPath direct(std::vector<WorldPosition>{start, edge});
-        if (WorldPosition hazardAt; !RouteEntersLiquidHazard(bot, start, direct, hazardAt, true, hazard))
+        std::vector<ai::StandPullIdlePack> packs;
+        ai::CollisionIdlePacksRead(ai, bot, packs);
+        if (WorldPosition hazardAt; !RouteEntersLiquidHazard(bot, start, direct, hazardAt, true, hazard) &&
+            !FollowWalkWakesIdlePack(bot, Movement::PointsArray{start.getVector3(), edge.getVector3()}, packs))
             route = {start, edge};
     }
 

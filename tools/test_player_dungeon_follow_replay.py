@@ -916,6 +916,9 @@ class ThornBridgeReplay(unittest.TestCase):
             distance = math.dist(feet, place["last"])
             if bot_jumps or distance > float(re.search(r"point - place->last\)\.length\(\) > ([\d.]+)f", update)[1]):
                 place.update(spot=None, steps=[], last=None)
+            elif "place->count = known + 1" in update and any(math.dist(feet, step) < 1 for step in place["steps"][:-1]):
+                known = next(i for i, step in enumerate(place["steps"]) if math.dist(feet, step) < 1)
+                place["steps"] = place["steps"][:known + 1]
             elif math.dist(feet, place["steps"][-1]) >= 1:
                 place["steps"].append(feet)
                 if len(place["steps"]) == 16:
@@ -942,6 +945,13 @@ class ThornBridgeReplay(unittest.TestCase):
             place = self.remember_level(feet, player, place=place, **kwargs)
         return place
 
+    def test_a_sidestep_on_the_ledge_is_no_part_of_the_way_back(self):
+        # Stratholme: up 2.3 yd, 2.5 yd aside, back again. With the loop the way was 9 yd, over the limit of 8.
+        level, up, ledge = (3534.2, -3059.4, 135.3), (3534.2, -3060.8, 136.4), (3534.2, -3062.2, 137.3)
+        place = self.own_walk((level, up, ledge, (3536.7, -3062.2, 137.3), ledge), (3530, -3059, 135.3))
+        self.assertEqual(place["steps"], [level, up, ledge])
+        self.assertEqual(place["spot"], level)
+
     def test_rescue_reverses_the_walk_around_a_partition_or_gap(self):
         own_steps = ((0, 0, 0), (0, 2, 1.2), (1, 2, 2), (2, 2, 3), (2, 0, 3))
         player = (8, 0, 0)
@@ -957,7 +967,7 @@ class ThornBridgeReplay(unittest.TestCase):
 
     def test_rescue_discards_summoned_jumping_and_full_tracks(self):
         player, level, high = (8, 0, 0), (0, 0, 0), (2, 0, 3)
-        for points in ((level, high), (level, (0, 0, 2), *((1 + i % 2, 0, 3) for i in range(14)))):
+        for points in ((level, high), (level, (0, 0, 2), *((1 + i, 0, 3) for i in range(14)))):
             with self.subTest(points=points):
                 self.assertIsNone(self.own_walk(points, player)["spot"])
         place = self.own_walk((level, (0, 1.5, 1.5)), player)

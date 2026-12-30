@@ -1594,7 +1594,9 @@ void PlayerbotAI::UpdatePlayerSwimTrail()
         playerSwimMap = bot->GetMapId();
         playerSwimInstance = bot->GetInstanceId();
     }
-    if (mixed && playerSwimTrail.Last() && bot->movespline->Finalized() && !playerSwimTrail.breathReturn &&
+    // A swimmer whose shortcut just ended still needs it for the way ashore to a player who waits on the bank.
+    bool const shoreAhead = playerSwimTrail.directSwimStart && !wet && ai::InSwimmableWater(bot);
+    if (mixed && playerSwimTrail.Last() && bot->movespline->Finalized() && !playerSwimTrail.breathReturn && !shoreAhead &&
         bot->GetExactDist(leader) <= GetRange("follow") + bot->GetCombatReach() + leader->GetCombatReach() &&
         bot->IsWithinLOSInMap(leader, LINEOFSIGHT_ALL_CHECKS))
     {

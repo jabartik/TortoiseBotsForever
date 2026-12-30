@@ -42,6 +42,11 @@ class IdleTankWiringTest(unittest.TestCase):
         for guard in ("PATHFIND_NORMAL", "PlayerDungeonFollowRouteBlocked", "HealSightWalkWakes", "PlayerChaseHeld"):
             self.assertLess(route.index(guard), route.index("LaunchLandWalk("))
 
+    def test_a_fight_far_from_the_player_is_left_alone(self):
+        self.assertIn("constexpr float reachYd = 40.0f;", WALK)
+        pick = WALK.split("Unit* nearest", 1)[1].split("if (!nearest)", 1)[0]
+        self.assertLess(pick.index("leader->GetExactDist(enemy) > reachYd"), pick.index("nearest = enemy"))
+
     def test_stay_follow_passive_and_mark_take_priority(self):
         for guard in ('"stay"', '"follow"', '"passive"', "PlayerChaseMarked"):
             self.assertLess(WALK.index(guard), WALK.index("LaunchLandWalk("))
