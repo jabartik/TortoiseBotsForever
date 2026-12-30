@@ -44,7 +44,7 @@ This guide covers the living side of Stratholme (map 329). The `stratholme_live`
   drinks Invisibility Potions there; the bots you lead don't.
 - Pull the four guards outside the *Hall of the High Command door*. Open it and pull the two inside. Give the
   healer time to drink before Archivist Galford and interrupt Burning Winds if you can.
-- Rest after Galford. Fight Grand Crusader Dathrohan, who turns into Balnazzar. Interrupt Sleep if you can.
+- Rest after Galford. Fight Grand Crusader Dathrohan, who turns into Balnazzar. Balnazzar stuns everyone within 10 yards.
 - Go back through the hall toward the courtyard and open the *Hoard Door*. Pull the courtyard packs separately.
   Focus on Cannon Master Willey and watch for Knock Away. Pull his remaining riflemen after he dies. The bots won't
   open those doors for you.
