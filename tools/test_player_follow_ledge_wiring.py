@@ -137,8 +137,8 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertIn("lineOfSight ? std::nullopt : GroundMeshLine(", drop)
         self.assertIn("!lineOfSight && !corridorFloor", drop)
         corridor = body(GROUND, "inline std::optional<float> GroundMeshLine("
-                                "GroundMeshProbe& mesh, TrailStep const& start, TrailStep const& end, "
-                                "int samples)\n{")
+                                "GroundMeshProbe& mesh, TrailStep const& start, TrailStep const& end,\n"
+                                "    int samples, float vertical)\n{")
         for check in ("GroundMeshNearFloor(", "raycast(", "getPolyHeight(", "endPoly"):
             self.assertIn(check, corridor)
 
