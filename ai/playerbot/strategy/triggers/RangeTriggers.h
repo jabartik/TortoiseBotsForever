@@ -784,11 +784,9 @@ namespace ai
                 }
                 if (floorLeader)
                     memory.floorChecks.Refresh(floorGuide, {x, y, z}, botZ);
-                auto const reachesTrack = [&](LeaderFloorPoint const& p) {
-                    return !floorLeader || FormationStationTrackReaches(ai, bot, floorLeader, memory.floorChecks, p, p);
-                };
                 auto const onFloor = [&](float px, float py, float pz) {
-                    return !floorLeader || (!memory.floorChecks.Refused({px, py, pz}) && reachesTrack({px, py, pz}));
+                    return !floorLeader || (!memory.floorChecks.Refused({px, py, pz}) &&
+                        FormationSpotRiseAllowed(ai, bot, floorLeader, px, py, pz));
                 };
                 bool const allowed = onFloor(x, y, z);
                 if (allowed && ai::FormationWalkGuardOn(ai, bot))
@@ -798,7 +796,7 @@ namespace ai
                     (allowed ? FormationStationMovingRead(x, y, z, idle.data(), idle.size(), sees) :
                         FormationSlotRead::NoSpot);
                 memory.trackRefused = (read == FormationSlotRead::Clear || read == FormationSlotRead::Replaced ||
-                    !allowed) && !reachesTrack({x, y, z});
+                    !allowed) && !FormationSpotRiseAllowed(ai, bot, floorLeader, x, y, z);
                 if (!memory.trackRefused && (!leaderStands || read != FormationSlotRead::NoSpot || !playerLed))
                     return read;
                 auto const pathClear = [&](float& px, float& py, float& pz) {

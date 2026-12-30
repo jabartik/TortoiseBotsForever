@@ -9,6 +9,7 @@
 #include "ai/playerbot/policy/combat/MoveOutCollisionPolicy.h"
 #include "runtime/OwnStepDoorVetoPolicy.h"
 
+#include <functional>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -344,7 +345,7 @@ bool FollowDoorShut(GameObject* go);
 namespace ai
 {
 Player* PlayerDungeonGroundLeader(PlayerbotAI*, Player*, Unit* = nullptr) { return nullptr; }
-bool FormationSpotRiseAllowed(Player*, Player*, float, float, float) { return true; }
+bool FormationSpotRiseAllowed(PlayerbotAI*, Player*, Player*, float, float, float) { return true; }
 Player* DungeonFollowGuardLeader(PlayerbotAI*, Player*, Unit* = nullptr)
 {
     return gRunningBotLed ? nullptr : gLeader;
@@ -369,10 +370,16 @@ bool OwnStepShutDoorPathVetoed(PlayerbotAI*, Player*, float, float, float, char 
 
 struct Event {};
 
+namespace Movement
+{
+struct RoutePoint { float x, y, z; };
+using PointsArray = std::vector<RoutePoint>;
+}
 struct MoveOutOfCollisionAction
 {
     PlayerbotAI* ai;
     Player* bot;
+    std::function<bool(Movement::PointsArray const&)> launchGuard;
     bool wakeRetrySet = false;
     uint32 wakeRetryMs = 0;
 

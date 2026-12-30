@@ -122,7 +122,6 @@ namespace ai
     // MoveOutCollisionPolicy.h: the idle enemies a crowd sidestep is refused toward (ReachTargetActions.cpp), the leash's own
     // read, once per action tick.
     void CollisionIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
-    // A step down that ends near a sleeping enemy, read without the attack range setting.
     bool DropWakesPack(PlayerbotAI* ai, Player* bot, WorldPosition const& from, WorldPosition const& landing);
     // TortoiseBots.Run.HoldClearOfIdle: whether a bot-led dungeon run (never a raid) holds its side steps, pet orders and
     // stand-leash facts clear of sleeping packs (the key first).
