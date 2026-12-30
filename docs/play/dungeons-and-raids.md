@@ -396,7 +396,7 @@ The [dungeon reference](dungeon-reference.md) lists all 34 five-player dungeon p
 - [Razorfen Kraul](dungeons/razorfen-kraul.md): the nine legs, 124 pulls and six bosses, proven at level 30.
 - [Zul'Farrak](dungeons/zulfarrak.md): the ten areas, seven bosses and the pyramid event, proven at level 48.
 - [Dire Maul East](dungeons/dire-maul-east.md): the four legs, 95 pulls, four bosses and the Conservatory Door, with full-run and trial results.
-- [Krol'dok Stronghold](dungeons/kroldok-stronghold.md): the six legs, 63 pulls and six bosses, proven at level 45.
+- [Krol'dok Stronghold](dungeons/kroldok-stronghold.md): six legs, 67 pulls, six bosses and a detour around the locked gate.
 - [Maraudon Orange](dungeons/maraudon-orange.md): the seven legs, 139 pulls and six bosses, proven at level 52.
 - [Hall of Thanes](dungeons/hall-of-thanes.md): the five legs, 59 pulls, four bosses, the Magmatus Summoner stands and the way round by the north room, proven at level 16.
 - [Maraudon Purple](dungeons/maraudon-purple.md): the six legs, 135 pulls and five bosses, run to the end at level 50.

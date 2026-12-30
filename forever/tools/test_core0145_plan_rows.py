@@ -4,7 +4,8 @@ import math
 import unittest
 from pathlib import Path
 
-from test_plan_rows_forever import ROOT, apply_migration, final_plan, shipped
+from plan_clearance import clearance_errors, scope_rows
+from test_plan_rows_forever import KROLDOK_CORE_0145, ROOT, apply_migration, final_plan, shipped, zf_xyz
 
 
 class Core0145PlanRows(unittest.TestCase):
@@ -96,6 +97,27 @@ class Core0145PlanRows(unittest.TestCase):
 
     def test_stratholme_live(self):
         self.check_route('stratholme_live', 6, {(0, 0): {'x': 3392.84, 'y': -3366.78, 'z': 143}}, {})
+
+    def test_kroldok_live_rows(self):
+        rows, units = final_plan('kroldok_stronghold', upto=KROLDOK_CORE_0145)
+        entry_patrol = rows[0, 1]
+        self.assertEqual((*zf_xyz(entry_patrol), entry_patrol['radius']), (-7586, -3776, 138, 35))
+        boss_lane = rows[1, 6]
+        self.assertEqual((boss_lane['flags'], boss_lane['param'], boss_lane['patrol_clear_yd']), (8320, 12, 12))
+        self.assertEqual((len(rows), sum(row['kind'] == 'pull' for row in rows.values()), len(units)), (137, 67, 189))
+        self.assertEqual((rows[4, 27]['kind'], rows[4, 27]['entry']), ('boss', 264773))
+        self.assertEqual([rows[4, seq]['kind'] for seq in (28, 29, 30)], ['pull'] * 3)
+
+        skipped = [
+            (258687, (-7087.09, -4378.152, 208.174)),
+            (257885, (-7044.052, -4365.307, 210.072)),
+            (257885, (-7053.684, -4371.266, 209.71)),
+        ]
+        self.assertTrue(set(skipped).isdisjoint((unit['entry'], zf_xyz(unit)) for unit in units))
+        # Keep the skipped packs alive for the clearance check. The map's spawn export predates these rows.
+        skipped_spawns = [dict(guid=guid, entry=entry, x=x, y=y, z=z, move=0, path=0)
+                          for guid, (entry, (x, y, z)) in enumerate(skipped, 1)]
+        self.assertEqual(clearance_errors(rows, units, 3039, scope=scope_rows(4), spawn_data=(skipped_spawns, {})), [])
 
     def test_shipped_plan_starts_clear_stratholme_exits(self):
         exits = ((3392.518, -3396.645), (3392.913, -3362.072))
