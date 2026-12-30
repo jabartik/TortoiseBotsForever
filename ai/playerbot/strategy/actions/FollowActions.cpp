@@ -858,8 +858,10 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     FollowTrailPoint const here{start.x, start.y, start.z};
     float const arrival = std::max(sPlayerbotAIConfig.targetPosRecalcDistance, 0.01f);
     uint32 const now = WorldTimer::getMSTime();
-    // Before he has joined the recorded way the dive only helps while the player is still below and no straight swim reaches him.
-    if (trail.breathReturn && (!trail.swimWaypoint || !trail.swimOnTrail) && (!followTarget->IsUnderWater() || clear(goal)))
+    // Before he has joined the recorded way he keeps the way back down until he is beside the player or can swim straight to him.
+    if (trail.breathReturn && (!trail.swimWaypoint || !trail.swimOnTrail) && (clear(goal) ||
+        (start.distance(goal) <= ai->GetRange("follow") + bot->GetCombatReach() + followTarget->GetCombatReach() &&
+            bot->IsWithinLOSInMap(followTarget, LINEOFSIGHT_ALL_CHECKS))))
         trail.breathReturn.reset();
     if (trail.breathReturn)
     {

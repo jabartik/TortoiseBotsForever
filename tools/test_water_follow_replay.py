@@ -2078,10 +2078,15 @@ static void TestBreathBesideTheWaitingPlayer(bool playerSurfaces, bool fought = 
     assert(!SurfaceForBreath(&brain, &bot));
     if (playerSurfaces)
     {
+        // Behind the rock lip only the way straight down helps; beside the bot he stays up.
         player.x = 20;
         player.z = -55;
-        follow.Execute(event);
-        assert(!trail.breathReturn);
+        assert(follow.Execute(event) && follow.swimEnd.distance(WorldPosition(48, 3, 0, -71)) < 0.01f && trail.breathReturn);
+        bot.spline.finalized = true;
+        player.x = 3;
+        player.y = 1;
+        auto const spline = bot.spline.id;
+        assert(!follow.Execute(event) && !trail.breathReturn && bot.spline.id == spline);
         return;
     }
     assert(follow.Execute(event) && follow.swimEnd.distance(WorldPosition(48, 3, 0, -71)) < 0.01f);
