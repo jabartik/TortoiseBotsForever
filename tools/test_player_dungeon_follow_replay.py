@@ -15,6 +15,7 @@ POLICY = (ACTIONS.parents[1] / "RouteReplayPolicy.h").read_text()
 TRACE = (ROOT / "runtime/RunTrace.cpp").read_text()
 TRAIL = (ACTIONS.parents[1] / "policy/move/OwnerTrailPolicy.h").read_text()
 BOT_AI = (ACTIONS.parents[1] / "PlayerbotAI.cpp").read_text()
+FLOOR = (ACTIONS.parents[1] / "policy/move/FloorLevelPolicy.h").read_text()
 STATION = (ACTIONS.parent / "triggers/RangeTriggers.h").read_text()
 COLLISION = (ACTIONS.parent / "values/CollisionValue.cpp").read_text()
 AI = (ACTIONS.parents[1] / "PlayerbotAI.cpp").read_text()
@@ -691,6 +692,121 @@ class ThornBridgeReplay(unittest.TestCase):
         for start in ((2054.1, 1542.6, 84.4), (2057.1, 1541.6, 83.4)):
             with self.subTest(start=start):
                 self.assertIsNone(self.cross(start, step, steps, thorns=True, floor=lambda *_: step[2]))
+
+    def ag20_drop(self, feet, deck, *, floor, wall=False):
+        due = body(MOVE, "bool ai::GroundFollowTrailDue(")
+        if "GroundTrailDropNear(" not in due:
+            return None
+        self.assertIn("GroundTrailDropNear(feet, step)", self.walk)
+        self.assertIn("GroundTrailDropNear(", self.crossing)
+        drop_limit = float(re.search(r"kGroundDropMaxHeightYd = ([\d.]+)f", POLICY)[1])
+        candidates = [step for step in deck if 1.5 < feet[2] - step[2] <= drop_limit and
+                      math.dist(feet[:2], step[:2]) <= self.short_join[1]]
+        self.assertIn("distance < nearest", self.walk)
+        for step in sorted(candidates, key=lambda step: math.dist(feet, step)):
+            if self.cross(feet, step, deck, wall=wall, thorns=True, floor=floor) is None:
+                return step
+        return None
+
+    def ag20_walk(self, route, deck, *, connected=False, station=False):
+        step_up = float(re.search(r"kFloorStepUpMaxYd = ([\d.]+)f", FLOOR)[1])
+        guard = body(MOVE, "static bool FollowWalkStaysOnTrack(")
+        if station and "station ? ai::kGroundTrailHeightYd" in guard:
+            step_up = float(re.search(r"kGroundTrailHeightYd = ([\d.]+)f", TRAIL)[1])
+        for start, end in zip(route, route[1:]):
+            track = min(deck, key=lambda step: math.dist(step[:2], end[:2]))
+            if end[2] > start[2] and end[2] - track[2] > step_up and not connected:
+                return route[0]
+        return route[-1]
+
+    def test_maraudon_station_banks_are_refused_and_bots_step_down(self):
+        for start, slot, feet, deck in (
+            ((738.6, 43.3, -86.6), (744.8, 40.9, -85.5), (744.8, 40.9, -85.5),
+             ((744.5, 45.4, -87.3), (738.6, 46.5, -87.3))),
+            ((782.4, 28.3, -86.8), (783.8, 30.6, -83.5), (784.5, 30.7, -83.3),
+             ((785.9, 32.5, -87.3), (787.5, 30.9, -87.3))),
+        ):
+            with self.subTest(slot=slot):
+                self.assertEqual(self.ag20_walk((start, slot), deck, station=True), start)
+                self.assertEqual(self.ag20_drop(feet, deck, floor=lambda *_: -87.3), deck[0])
+        feet, later_slot = (744.8, 40.9, -85.1), (746.8, 40.5, -84.9)
+        deck = ((746.5, 45.0, -87.3), (744.5, 45.4, -87.3))
+        self.assertEqual(self.ag20_walk((feet, later_slot), deck, station=True), feet)
+        self.assertEqual(self.ag20_drop(feet, deck, floor=lambda *_: -87.3), deck[0])
+
+    def test_low_section_and_footing_drop_still_need_the_height_check(self):
+        low = body(TRAIL, "inline bool FollowFallbackTooLow(")
+        limit = float(re.search(r"maxDrop = ([\d.]+)f", low)[1])
+        for feet, goal, landing, short, recover_footing, supported, allowed in (
+            (80, 80, 75, False, False, False, False),
+            (80, 80, 75, True, True, False, False),
+            (80, 80, 75, True, False, True, False),
+            (80, 80, 75, True, False, False, True),
+        ):
+            with self.subTest(short=short, recover_footing=recover_footing, supported=supported):
+                exception = short
+                if "perchDrop" in self.walk:
+                    self.assertIn("!recoverFooting && !ai::GroundTrailSupports(trailSupport, feet)", self.walk)
+                    exception = short and not recover_footing and not supported
+                self.assertEqual(exception or min(feet, goal) - landing <= limit, allowed)
+
+    def test_ordinary_walks_bypass_the_track_check_and_safe_climbs_pass(self):
+        launch = body(MOVE, "bool MovementAction::LaunchLandWalk(")
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        single = body(MOVE, "bool MovementAction::WalkChecked(")
+        self.assertNotIn("FollowWalkStaysOnTrack(", launch)
+        self.assertIn("FollowWalkStaysOnTrack(ai, bot, trackLeader, points", single)
+        self.assertIn("FollowWalkStaysOnTrack(ai, bot, trackLeader, pointPath", dispatch)
+        scope = dispatch[dispatch.index("checkGroundFollow"):dispatch.index("if (groundLeader &&")]
+        self.assertIn('getName() == "follow" || getName() == "formation station"', scope)
+        self.assertIn('getName() == "move out of collision"', scope)
+        self.assertIn("groundFightTarget || ai::StandPullPlayerOrdered(ai, leashOrderedTarget) ? nullptr", scope)
+        self.assertIn("!TortoiseBots::aoe::PlayerLedDungeon(bot)", scope)
+        guard = body(MOVE, "static bool FollowWalkStaysOnTrack(")
+        self.assertRegex(guard, r"if \(!leader\)\s*return true;")
+        self.assertIn("trackLeader", dispatch[dispatch.index("if (!WalkChecked(movePosition"):].split("{", 1)[0])
+
+        for route, connected in ((((0, 1, 0), (4, 1, 3)), True),
+                                 (((0, 1, 0), (1, 1, 1), (2, 1, 2), (3, 1, 3)), True),
+                                 (((0, 1, 0), (1, 1, 0.5)), False), (((0, 1, 0), (1, 1, 0)), False)):
+            for station in (False, True):
+                with self.subTest(station=station, route=route):
+                    self.assertEqual(self.ag20_walk(route, ((0, 0, 0), (4, 0, 0)),
+                                                    connected=connected, station=station), route[-1])
+
+    def test_ag20_spacing_refuses_the_perch_and_the_rogue_rejoins(self):
+        deck = ((2049.0, 1543.0, 79.6), (2052.4, 1543.0, 78.9), (2056.0, 1543.0, 78.2))
+        feet = (2049.4, 1542.5, 82.3)
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        with self.subTest(move="spacing"):
+            self.assertRegex(dispatch, r'getName\(\) == "move out of collision"[\s\S]*FollowWalkStaysOnTrack\(')
+            start = (2049.1, 1542.9, 80.0)
+            self.assertEqual(self.ag20_walk((start, feet), deck), start)
+            self.assertEqual(self.ag20_walk((start, feet), deck, connected=True), feet)
+        with self.subTest(move="rejoin"):
+            self.assertEqual(self.ag20_drop(feet, deck, floor=lambda *_: 79.6), deck[0])
+
+    def test_ag20_station_refuses_the_perch_and_the_warrior_rejoins(self):
+        deck = ((2049.1, 1543.0, 79.6), (2051.5, 1543.0, 79.1), (2052.4, 1543.0, 78.9), (2056.0, 1543.0, 78.2))
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        with self.subTest(move="station"):
+            self.assertIn('FollowWalkStaysOnTrack(ai, bot, trackLeader, pointPath, getName() == "formation station")',
+                          dispatch)
+            guard = body(MOVE, "static bool FollowWalkStaysOnTrack(")
+            self.assertIn("kFloorStepUpMaxYd", guard)
+            self.assertIn("GroundMeshLine(", guard)
+            start, perch, slot = (2052.5, 1543.0, 78.9), (2049.2, 1540.2, 82.9), (2049.8, 1538.5, 80.8)
+            self.assertEqual(self.ag20_walk((start, perch, slot), deck), start)
+        for feet, expected in (((2049.2, 1540.2, 82.9), deck[0]), ((2052.4, 1540.6, 83.6), deck[1])):
+            with self.subTest(feet=feet):
+                self.assertEqual(self.ag20_drop(feet, deck, floor=lambda *_: 78.9), expected)
+
+    def test_ag20_drop_refuses_a_real_gap_and_a_solid_wall(self):
+        feet, landing = (2049.2, 1540.2, 82.9), (2049.1, 1543.0, 79.6)
+        gap = lambda _, y: None if 1540.5 < y < 1542.8 else landing[2]
+        self.assertEqual(self.ag20_drop(feet, (landing,), floor=lambda *_: landing[2]), landing)
+        self.assertIsNone(self.ag20_drop(feet, (landing,), floor=gap))
+        self.assertIsNone(self.ag20_drop(feet, (landing,), floor=lambda *_: landing[2], wall=True))
 
     def join(self, bot, timed_steps, reached):
         walk = body(TRAIL, "bool FollowGroundTrailWalk(")

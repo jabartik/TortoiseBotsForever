@@ -227,7 +227,7 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         (lastMove.formationStand.placed || lastMove.gapFloorBlocked ||
             (lastMove.formationStation.formation == formation->GetSerial() &&
                 lastMove.formationStation.slotRead != FormationSlotRead::Clear)) &&
-        ai::HoldRefusedDungeonFormation(ai, bot, followTarget))
+        !ai::GroundFollowTrailDue(ai, bot, followTarget) && ai::HoldRefusedDungeonFormation(ai, bot, followTarget))
         return false;
     bool const checkedStation = ai::RunFormationStationApplies(bot, followTarget);
     // #1265: the NoSpot stop, read once for the stand-up and the follow step below.

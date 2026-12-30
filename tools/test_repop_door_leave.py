@@ -85,7 +85,7 @@ struct Player {
 static std::map<uint64, Player*> g_players;
 namespace ObjectAccessor { static Player* FindPlayer(ObjectGuid g) { return g_players.count(g.c) ? g_players[g.c] : nullptr; } }
 struct Log { template <class... A> void outDetail(A&&...) {} } sLog;
-constexpr uint32 kFront = 286, kBack = 902;
+constexpr uint32 kFront = 1100286, kBack = 1100902; // landings (world_safe_locs), seen live: 'dungeon-revive entrance=1100902'
 struct WorldPosition {
     uint32 map;
     float x, y, z;

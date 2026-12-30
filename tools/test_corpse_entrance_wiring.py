@@ -69,7 +69,7 @@ class CorpseEntranceWiringTest(unittest.TestCase):
     def test_closed_or_missing_door_is_filtered_before_ranking(self):
         gates = body(POLICY, "kRepopEntranceGates[]", "};")
         self.assertEqual(re.findall(r"\{ (\d+), (\d+), (\d+), (\d+) \}", gates),
-                         [("70", "902", "124370", "30033223")])
+                         [("70", "1100902", "124370", "30033223")])
         scan = func(ACTION, "static bool FindEntranceTriggerByRules(")
         self.assertIn("!RepopEntranceOpen(corpseMapId, at->ID, instanceId)", scan)
         self.assertLess(scan.index("!RepopEntranceOpen("), scan.index("candidates.push_back(c)"))
