@@ -100,7 +100,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.HealerSightWalk` | `1` | Healers in a run walk into sight of hurt party members. | Healers move around obstacles so they can heal party members they cannot see. | Set `0`. |
 | `AiPlayerbot.HireBagsByLevel` | `1` | New hires get bags sized for their starting level. | New hires have enough bag space for supplies and loot at their level. | Set `0`. |
 | `AiPlayerbot.TankTakesRaidElitesFromPet` | `1` | Tanks pull raid elites off friendly pets. | Tanks take over when raid elites attack a friendly pet. | Set `0`. |
-| `TortoiseBots.Player.DungeonTeleportRequireRoles` | `1` | Dungeon teleport checks your party roles. | Undecided. The default for 1.0 is under review. | Set `0`. |
+| `TortoiseBots.Player.DungeonTeleportRequireRoles` | `1` | Dungeon teleport checks your party roles. | It only counts when dungeon teleport is on, and that ships off. | Set `0`. |
 | `TortoiseBots.Player.KeepClearOfIdle` | `1` | In five-player dungeons you lead, bots avoid waking idle enemies when they reposition or chase. Tanks and melee bots stop chasing runners past 20 yards from you. | Bots avoid starting extra fights by accident when they move with you. | Set `0`. |
 | `TortoiseBots.RitualFill.Enable` | `1` | Bots help your party use multi-user altars and summoning rituals. | Helpers let your party finish altars and summoning rituals that need several players. | Set `0`. |
 | `TortoiseBots.Run.HazardWalkOutFirm` | `1` | Bots move promptly out of ground hazards. | Bots leave dangerous ground even when casting or resting would delay them. | Set `0`. |

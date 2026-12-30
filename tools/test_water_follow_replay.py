@@ -552,6 +552,15 @@ bool SameLevelFloorHeight(Map* map, float x, float y, float refZ, float& floor, 
     return std::fabs(floor - refZ) <= maxStep;
 }
 bool RouteEntersLiquidHazard(Player*, WorldPosition const&, TravelPath&, WorldPosition&, bool, bool&) { return false; }
+namespace Movement { using PointsArray = std::vector<WorldPosition>; }
+namespace ai
+{
+struct StandPullIdlePack;
+template <typename Bot> void CollisionIdlePacksRead(PlayerbotAI*, Bot*, std::vector<StandPullIdlePack>&) {}
+}
+static bool packAtTheShore = false;
+template <typename Bot>
+bool FollowWalkWakesIdlePack(Bot*, Movement::PointsArray const&, std::vector<ai::StandPullIdlePack> const&) { return packAtTheShore; }
 
 struct LeashSourceScope { LeashSourceScope(class MovementAction&, StandLeashSource) {} };
 struct MovementAction
@@ -1191,7 +1200,25 @@ static void TestR8ShoreAfterShortcut()
     WorldTimer::now += 1000;
     brain.UpdatePlayerSwimTrail();
     assert(CheckShoreExit(brain, shore, dive) && shore.lastWet->x == 0.0f && shore.firstDry->x == 17.0f);
+    // The player waits on the bank within follow range: the shortcut is still known for the way ashore.
+    auto const beforeBank = trail;
+    float const farX = player.x;
+    player.x = 17.0f;
+    player.wet = false;
+    bot.x = 15.0f;
+    brain.UpdatePlayerSwimTrail();
+    assert(trail.directSwimStart && trail.swimSpline == bot.spline.id && !trail.HasPendingWet());
+    player.x = farX;
+    bot.x = 12.0f;
+    trail = beforeBank;
     char const* why = nullptr;
+    // Sleeping enemies beside the straight line: the recorded way out stays.
+    packAtTheShore = true;
+    auto const splineBefore = bot.spline;
+    if (follow.LaunchTrackedShore(&player, shore, why))
+        assert(std::any_of(follow.swimRoute.begin(), follow.swimRoute.end(), [&](auto const& p) { return p.x < bot.x; }));
+    packAtTheShore = false;
+    bot.spline = splineBefore;
     assert(follow.LaunchTrackedShore(&player, shore, why) && bot.spline.end.x == 17.0f);
     for (auto const& p : follow.swimRoute)
         assert(p.x >= bot.x);
@@ -2001,6 +2028,45 @@ static void TestW4dBreathReturn(std::string_view replay)
     assert(bot.GetExactDist(&player) <= 3.01f);
 }
 
+// Blackfathom Deeps: the party waited beside the player, rose for air and found no way down again.
+static void TestBreathBesideTheWaitingPlayer(bool playerSurfaces)
+{
+    Map map;
+    map.id = 48;
+    map.terrain.surface = -55;
+    // A rock roof: from the surface only the way straight down is free.
+    map.rim = [](float x1, float z1, float x2, float z2) { return x1 == x2 || (z1 < -61 && z2 < -61); };
+    Unit bot{&map, 3, 0, -71}, player{&map, 0, 0, -71};
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    auto& trail = brain.swimTrail;
+    trail.Record({0, 0, -71}, 1000);
+    FollowAction follow(&brain, &bot, &player);
+    follow.observeStall = false;
+    Event event;
+    WorldTimer::now = 2000;
+    assert(!follow.Execute(event) && !trail.swimSpline);
+    bot.breathMs = 1000;
+    assert(SurfaceForBreath(&brain, &bot) && trail.breathReturn);
+    bot.x = bot.spline.end.x;
+    bot.y = bot.spline.end.y;
+    bot.z = bot.spline.end.z;
+    bot.spline.finalized = true;
+    WorldTimer::now += 5500;
+    bot.breathMs = -1;
+    assert(!SurfaceForBreath(&brain, &bot));
+    if (playerSurfaces)
+    {
+        player.x = 20;
+        player.z = -55;
+        follow.Execute(event);
+        assert(!trail.breathReturn);
+        return;
+    }
+    assert(follow.Execute(event) && follow.swimEnd.distance(WorldPosition(48, 3, 0, -71)) < 0.01f);
+}
+
 static void TestSwimRetryInWater()
 {
     Map map;
@@ -2750,7 +2816,11 @@ int main(int argc, char** argv)
         else if (replay == "w1-ledge")
             TestW1WetLedge();
         else if (replay.substr(0, 4) == "w4d-")
+        {
             TestW4dBreathReturn(replay);
+            TestBreathBesideTheWaitingPlayer(false);
+            TestBreathBesideTheWaitingPlayer(true);
+        }
         else if (replay == "water-retry")
             TestSwimRetryInWater();
         else if (replay == "retry-direct")
@@ -2985,7 +3055,7 @@ class WaterFollowReplay(unittest.TestCase):
         brain = (ACTIONS.parents[1] / "PlayerbotAI.cpp").read_text()
         sample = body(brain, "void PlayerbotAI::UpdatePlayerSwimTrail(")
         caught_up = body(sample, "if (mixed && playerSwimTrail.Last()")
-        self.assertRegex(caught_up, r"playerSwimTrail\.Clear\(\);\s*if \(!wet\)\s*return;")
+        self.assertRegex(caught_up, r"playerSwimTrail\.Clear\(\);\s*if \(!wet\)\s*\{[^}]*\}\s*return;")
 
     def test_r7_2_pending_samples_do_not_override_a_checked_shore_exit(self):
         brain = (ACTIONS.parents[1] / "PlayerbotAI.cpp").read_text()
@@ -3015,9 +3085,11 @@ class WaterFollowReplay(unittest.TestCase):
         source = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
         start = source.index("void PlayerbotAI::UpdatePlayerSwimTrail()")
         update = source[start:source.index("\n}\n", start)]
-        self.assertIn("shoreAhead = playerSwimTrail.directSwimStart && !wet && ai::InSwimmableWater(bot);", update)
-        clear = update[update.index("if (mixed && playerSwimTrail.Last()"):]
-        self.assertIn("!shoreAhead &&", clear[:clear.index("playerSwimTrail.Clear();")])
+        clear = update[update.index("playerSwimTrail.Clear();\n        if (!wet)"):]
+        kept = clear[:clear.index("return;")]
+        self.assertIn("if (shortcut && ai::InSwimmableWater(bot))", kept)
+        self.assertIn("playerSwimTrail.directSwimStart = shortcut;", kept)
+        self.assertIn("playerSwimTrail.swimSpline = spline;", kept)
 
     def test_breath_return_gives_up_after_cut_dives_or_no_progress(self):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")

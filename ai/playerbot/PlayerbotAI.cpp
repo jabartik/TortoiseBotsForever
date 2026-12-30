@@ -1594,15 +1594,23 @@ void PlayerbotAI::UpdatePlayerSwimTrail()
         playerSwimMap = bot->GetMapId();
         playerSwimInstance = bot->GetInstanceId();
     }
-    // A swimmer whose shortcut just ended still needs it for the way ashore to a player who waits on the bank.
-    bool const shoreAhead = playerSwimTrail.directSwimStart && !wet && ai::InSwimmableWater(bot);
-    if (mixed && playerSwimTrail.Last() && bot->movespline->Finalized() && !playerSwimTrail.breathReturn && !shoreAhead &&
+    if (mixed && playerSwimTrail.Last() && bot->movespline->Finalized() && !playerSwimTrail.breathReturn &&
         bot->GetExactDist(leader) <= GetRange("follow") + bot->GetCombatReach() + leader->GetCombatReach() &&
         bot->IsWithinLOSInMap(leader, LINEOFSIGHT_ALL_CHECKS))
     {
+        auto const shortcut = playerSwimTrail.directSwimStart;
+        auto const spline = playerSwimTrail.swimSpline;
         playerSwimTrail.Clear();
         if (!wet)
+        {
+            // A swimmer whose shortcut just ended still needs it for the way ashore to a player who waits on the bank.
+            if (shortcut && ai::InSwimmableWater(bot))
+            {
+                playerSwimTrail.directSwimStart = shortcut;
+                playerSwimTrail.swimSpline = spline;
+            }
             return;
+        }
     }
     playerSwimTrail.Record({leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ()},
         WorldTimer::getMSTime(), !mixed || wet, mixed);

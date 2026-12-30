@@ -146,7 +146,7 @@ TortoiseBots.PartyChat.LeaveQuestItems	group	1.0	0	Bots leave quest items and ke
 TortoiseBots.Player.AddonHint	world	0.4.1	0	Players without the addon get a one-time hint about it.	Opt-in.
 TortoiseBots.Player.BossPlans	group	1.0	0	You can set how your bots fight a boss.	approved: This feature is optional in 1.0.
 TortoiseBots.Player.DungeonTeleport	group	1.0	0	You can take your bots to a dungeon entrance.	approved: This feature is optional in 1.0.
-TortoiseBots.Player.DungeonTeleportRequireRoles	group	1.0	1	Dungeon teleport checks your party roles.	open: The default for 1.0 is under review.
+TortoiseBots.Player.DungeonTeleportRequireRoles	group	1.0	1	Dungeon teleport checks your party roles.	approved: It only counts when dungeon teleport is on, and that ships off.
 TortoiseBots.Player.HunterDeadZone	group	1.0	0	Trial: in five-player dungeons you lead, hunter bots too close to shoot try more ways out, or use melee.	Opt-in.
 TortoiseBots.Player.KeepClearOfIdle	group	1.0	1	In five-player dungeons you lead, bots avoid waking idle enemies when they reposition or chase. Tanks and melee bots stop chasing runners past 20 yards from you.	approved: Bots avoid starting extra fights by accident when they move with you.
 TortoiseBots.Player.ReturnBotsMinutes	group	1.0	0	Bots rejoin if you return after a disconnect.	approved: This feature is optional in 1.0.
