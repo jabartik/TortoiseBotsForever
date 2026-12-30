@@ -775,12 +775,18 @@ This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `a
 
   Delete the rows only after the update has stopped there. Deleting them before the update does not help.
 - **It can also stop at Uldaman or Zul'Farrak, if you added rows to those routes.** The log then names your row, for
-  example `Duplicate entry 'uldaman-10-6'`: route `uldaman`, leg 10, step 6. Note down what is in that row, delete it
-  and start the server again. If the log names another row of yours, do the same with that one:
+  example `Duplicate entry 'uldaman-10-6'`: route `uldaman`, leg 10, step 6. A step can have enemy rows of its own, so
+  look at both tables, note down what is there, delete both and start the server again. If the log names another row of
+  yours, do the same with that one:
 
   ```sql
+  SELECT * FROM ai_dungeon_step WHERE plan = 'uldaman' AND leg = 10 AND seq = 6;
+  SELECT * FROM ai_dungeon_step_unit WHERE plan = 'uldaman' AND leg = 10 AND seq = 6;
+  DELETE FROM ai_dungeon_step_unit WHERE plan = 'uldaman' AND leg = 10 AND seq = 6;
   DELETE FROM ai_dungeon_step WHERE plan = 'uldaman' AND leg = 10 AND seq = 6;
   ```
+
+  If only the step is deleted, its enemy rows stay behind, and later route updates for that dungeon can be skipped.
 
 **Going back to the shipped rows.** This removes your edits in **every** dungeon, so copy the rows you want to keep first. With the server stopped and the names of [Updating](#updating) set, empty the plan tables and run the SQL files that fill them again, in name order:
 
