@@ -2,10 +2,12 @@
 import math
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
 
+from test_player_dungeon_follow_replay import follow_stalled
 from test_water_reach_wiring import ACTIONS, FOLLOW, MOVE, ROOT, body
 
 
@@ -2170,6 +2172,28 @@ int main(int argc, char** argv)
 
 
 class WaterFollowReplay(unittest.TestCase):
+    def test_breath_return_gives_up_after_cut_dives_or_no_progress(self):
+        swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
+        returning = swim[swim.index("if (trail.breathReturn)"):swim.index("float const stop =")]
+        cap = re.search(r"trail\.breathReturn->dives < (\d+)", returning)
+        timed = "trail.breathReturn->progress.Stalled(now, gap)" in returning
+        self.assertLess(returning.index("return true;"), returning.index("trail.breathReturn.reset();"))
+        self.assertIn("recorded = false;", returning)
+
+        def replay(samples):
+            dives, following = 0, []
+            for i, (now, _, _) in enumerate(samples):
+                if following or (cap and dives == int(cap[1])) or (timed and follow_stalled(samples[:i + 1]) == now):
+                    following.append(now)
+                else:
+                    dives += 1
+            return dives, following
+
+        self.assertEqual(replay([(ms, 8, False) for ms in range(0, 6000, 1000)]), (3, [3000, 4000, 5000]))
+        self.assertEqual(replay([(0, 8, False), (9999, 7, False), (10000, 7, False)]), (2, [10000]))
+        self.assertEqual(replay([(0, 8, False), (9999, 6, False), (10000, 6, False)]), (3, []))
+        self.assertRegex(returning, r"swim\(back\)\)\s*\{\s*\+\+trail\.breathReturn->dives;\s*return true;")
+
     def test_w4d_breath_return_precedes_retry(self):
         policy = (ROOT / "ai/playerbot/PlayerSwimFollowPolicy.h").read_text()
         self.assertIn("breathReturn.reset()", body(policy, "void ResetProgress()"))

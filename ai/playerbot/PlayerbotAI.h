@@ -962,7 +962,12 @@ public:
     bool PartyRaiseWalkPaused(Unit* target);
     bool PartyRaiseOwnsWalk();
     ObjectGuid PartyRaiseWalkGoal() const { return partyRaiseWalkGoal_; }
-    void NotePartyRaiseWalkGoal(ObjectGuid target) { partyRaiseWalkGoal_ = target; }
+    void NotePartyRaiseWalkGoal(ObjectGuid target)
+    {
+        if (partyRaiseWalkGoal_ != target)
+            raiseWalkProgress_ = {};
+        partyRaiseWalkGoal_ = target;
+    }
     void ClearPartyRaiseWalkGoal();
     bool PartyRaiseLegDue() const;
     bool PartyReturnMarkActive();
@@ -1391,6 +1396,7 @@ public:
     std::map<TortoiseBots::partyraise::RaiseTargetKey, uint8> raiseLinesSaid_;
     std::map<uint64, uint32> partyMemberDeadSinceMs_;
     TortoiseBots::partyraise::RaiseFollowClock raiseFollow_;
+    ai::FollowProgress raiseWalkProgress_;
     TortoiseBots::partyraise::RaiseTargetKey raiseCompanyBody_{}, raiseCompanyOrder_{}, raiseEnemyLineDeath_{};
     std::optional<std::pair<uint32, uint32>> raiseClaimLocation_;
     // Her way to the player was refused: no claim. The others follow her only while nobody holds one.

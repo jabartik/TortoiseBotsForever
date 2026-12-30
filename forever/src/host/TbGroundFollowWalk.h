@@ -591,10 +591,13 @@ bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3
         !sees(0.5f, ignore) || !sees(body, ignore) || (nearby && !sees(0.05f, ignore))))
         return blocked(recorded ? "sight" : "join sight", to);
     float const drop = from.z - to.z;
-    bool const trailLanding = nearby && GroundStopOnFoot(bot) && (shortJoin ||
+    bool const trailLanding = nearby && GroundStopOnFoot(bot) && drop > 0.0f && (shortJoin ||
         (drop > kGroundTrailHeightYd && drop <= kTrailStepYd + 0.1f &&
             std::hypot(to.x - from.x, to.y - from.y) <= kTrailStepYd));
+    if (shortJoin && !trailLanding)
+        return blocked("join floor", to);
     GroundMeshProbe mesh(bot);
+    float const lowest = to.z - 1.0f;
     int const samples = std::max(1, static_cast<int>(std::ceil((to - from).length())));
     for (int i = 0; i <= samples; ++i)
     {
@@ -605,8 +608,17 @@ bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3
                 return false;
             continue;
         }
-        float floor = recorded || trailLanding ? p.z : GroundCrossingFloor(bot, p.x, p.y, p.z);
-        if (floor <= INVALID_HEIGHT || std::fabs(floor - p.z) > 1.0f)
+        float const ceiling = p.z + 0.1f;
+        float floor = recorded ? p.z : trailLanding ? mesh.Height(p.x, p.y, ceiling, ceiling - lowest) :
+            GroundCrossingFloor(bot, p.x, p.y, p.z);
+        if (trailLanding && (floor < lowest || floor > ceiling))
+        {
+            auto const meshFloor = mesh({p.x, p.y, (lowest + ceiling) * 0.5f}, (ceiling - lowest) * 0.5f);
+            if (!meshFloor || *meshFloor < lowest || *meshFloor > ceiling)
+                return blocked("join floor", p);
+            floor = *meshFloor;
+        }
+        else if (!trailLanding && (floor <= INVALID_HEIGHT || std::fabs(floor - p.z) > 1.0f))
         {
             auto const meshFloor = trailJoin ? GroundFootFloor(mesh, {p.x, p.y, p.z}) : std::nullopt;
             if (!meshFloor && !GroundTrailSupports(trail, {p.x, p.y, p.z}))

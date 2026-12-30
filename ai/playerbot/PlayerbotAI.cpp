@@ -9449,7 +9449,12 @@ bool PlayerbotAI::PartyRaiseShouldSuppressFollow()
         aiObjectContext->GetValue<Unit*>("follow target")->Get() : nullptr;
     if (followTarget && TortoiseBots::partyraise::RaiseWalkPaused(raiseFollow_, key, now))
         return false;
-    if (followTarget && ai::GroundFollowCatchUpNeeded(this, bot, followTarget))
+    WorldObject const* const body = partyRaiseWalkGoal_ == target->GetGUID() ? PartyRaiseBody(target) : nullptr;
+    Spell const* const cast = body ? bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) : nullptr;
+    bool const raising = cast && cast->m_spellInfo && cast->m_targets.GetUnitTargetGUID() == target->GetGUID() &&
+        cast->m_spellInfo->Id == aiObjectContext->GetValue<uint32>("spell id", PartyRaiseSpellFor(bot))->Get();
+    if (followTarget && (body ? raiseWalkProgress_.Stalled(now, bot->GetExactDist(body), raising) :
+        ai::GroundFollowCatchUpNeeded(this, bot, followTarget)))
     {
         TortoiseBots::partyraise::RaiseFollowHold(raiseFollow_, key, now, false);
         EndPartyRaiseFollowHold();

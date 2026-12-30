@@ -4834,7 +4834,7 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     if (!ai::RunDoorPoint(ai, bot, 0, bot->GetPositionX(), bot->GetPositionY(), surfaceZ, false, "surface for breath"))
         return false;
     if (remember)
-        trail->breathReturn = takeoff;
+        trail->breathReturn = PlayerSwimTrail::BreathReturn{takeoff};
     if (reclaim)
         reclaim->OrderSwim(bot->GetPositionX(), bot->GetPositionY(), surfaceZ);
     LogMovementReason(ai, bot, "surface for breath", "MovePoint", bot->GetMapId(),
@@ -8172,7 +8172,7 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
             if (step.jump)
                 break;
             float const dz = feet.z - step.z;
-            if ((recoverFooting ? dz > 0.0f : std::fabs(dz) > ai::kGroundTrailHeightYd) &&
+            if (dz > (recoverFooting ? 0.0f : ai::kGroundTrailHeightYd) &&
                 trail->steps.back().ms - step.ms <= trail->steps.back().ms - trail->ground.reached.value_or(step.ms) &&
                 ai::GroundTrailJoinNear(feet, step) && clear(feet, step, false, false, true))
                 shortLanding = &step;

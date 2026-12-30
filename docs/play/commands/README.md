@@ -55,11 +55,12 @@ It stops a yard short and checks for enemies, doors and hazards.
 At the same spot or with a gap at its feet, the follower looks for a reachable point on your route at or after its last step.
 After ten seconds without progress, separated followers in a five-player dungeon you lead clear this progress, try a checked rescue
 and keep checking other routes if it fails.
-Followers can pass through thorns to rejoin your recorded floor within five yards sideways and five yards up or down.
+Followers can pass through thorns to rejoin your recorded floor up to five yards sideways and down
+when there is ground below the whole join.
 Solid walls and floors block the join.
 Once a follower starts along your recorded steps, it checks and walks the next section as soon as the current one ends.
 Returning followers check for idle enemies along the available path and report a blocked return in party chat.
-When a healer's walk to resurrect another bot stalls, the healer resumes following you.
+The healer resumes following you after ten seconds without getting two yards closer to the body or casting the resurrection.
 Buff walks wait if they would take a distant follower farther away.
 Between fights in five-player dungeons you lead, bots check the ground both ways before taking a formation place.
 When a walk is blocked, a follower tries checked steps from your route and waits if it finds no safe step.
@@ -101,6 +102,8 @@ On a slope, a stalled follower can join a nearby track the lead bot walked and f
 With water tracking enabled, a bot above you in the same pool can swim down to within about 5 yards if the way is clear.
 If the direct swim is blocked, the bot can swim to a reachable point on your recorded route while you stay still.
 It stays near you until its breath runs low, then comes up for air and waits for a full breath before following again.
+It resumes ordinary follow after three interrupted return dives or ten seconds without getting two yards closer
+to the return point.
 After the first five seconds, if neither the dive nor the recorded route gives a move, ordinary follow and the swim
 retry can start on the same turn.
 An underwater follower whose dry party member is up to 60 yards away straight, but whose path is over twice as long, swims up to the surface and straight to a walkable edge at most two yards above the water before following on foot. It looks toward the party first and tries again after 3 seconds once the bot or the party member moved more than 5 yards. A formation station, loot or a new follow order waits while a climb-out runs, for at most 10 seconds.
@@ -263,7 +266,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Between fights in dungeons and raids you lead, bots on foot within 80 yards can walk your recorded route if their
   route is more than twice as long, including the walk to the first step. They join at the nearest visible step
   on solid ground within 10 yards and use ordinary follow if the trail fails a walk check.
-- In five-player dungeons you lead, a follower can join your nearby recorded steps when a bridge has no mapped floor.
+- In five-player dungeons you lead, a follower can join nearby recorded steps when height data or walking mesh shows the deck.
 - On a complete walking route in a five-player dungeon you lead, a follower can walk down a step of up to three yards onto connected ground.
 - Bots check a shorter follow route's landing for harmful clouds before switching to it.
 - Bots keep up to 80 yards of your recent walk in the same trail they use for gap crossings.

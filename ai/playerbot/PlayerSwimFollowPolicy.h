@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DungeonFollowStallPolicy.h"
 #include "FollowTrailPolicy.h"
 #include <algorithm>
 #include <array>
@@ -32,13 +33,14 @@ namespace ai
     struct PlayerSwimTrail
     {
         struct Sample : FollowTrailPoint { std::uint32_t ms; bool wet; };
+        struct BreathReturn : FollowTrailPoint { FollowProgress progress{}; unsigned dives = 0; };
         std::array<Sample, kPlayerSwimPoints> points;
         std::size_t end = 0;
         std::optional<std::uint32_t> failedSince;
         std::optional<std::uint32_t> swimSpline;
         std::optional<std::size_t> swimWaypoint;
         std::optional<std::size_t> swimJoin;
-        std::optional<FollowTrailPoint> breathReturn;
+        std::optional<BreathReturn> breathReturn;
         bool swimOnTrail = false;
 
         std::size_t Begin() const { return end - std::min(end, points.size()); }

@@ -851,13 +851,18 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     auto const position = [&](FollowTrailPoint const& p) { return WorldPosition(start.GetMapId(), p.x, p.y, p.z); };
     FollowTrailPoint const here{start.x, start.y, start.z};
     float const arrival = std::max(sPlayerbotAIConfig.targetPosRecalcDistance, 0.01f);
+    uint32 const now = WorldTimer::getMSTime();
     if (trail.breathReturn)
     {
         recorded = true;
         WorldPosition const back = position(*trail.breathReturn);
         float const gap = start.distance(back);
-        if (gap > arrival && gap <= kPlayerSwimBreathReturnYd && clear(back) && swim(back))
+        if (gap > arrival && gap <= kPlayerSwimBreathReturnYd && trail.breathReturn->dives < 3 &&
+            !trail.breathReturn->progress.Stalled(now, gap) && clear(back) && swim(back))
+        {
+            ++trail.breathReturn->dives;
             return true;
+        }
         if (gap <= arrival)
             AI_VALUE(LastMovement&, "last movement").groundFollowStall.Reset();
         trail.breathReturn.reset();
@@ -872,7 +877,6 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
         trail.ResetProgress();
         return false;
     }
-    uint32 const now = WorldTimer::getMSTime();
     bool const retryHeld = playerLedDungeon && ai::GroundFollowCatchUpNeeded(ai, bot, followTarget, true);
     auto const previousWaypoint = trail.swimWaypoint;
     bool const resumingJoin = playerLedDungeon && previousWaypoint &&
