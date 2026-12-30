@@ -4144,7 +4144,7 @@ void PlayerbotAI::OnResurrected()
         partyPlayerComingToRaise_ = false;
         if (aiObjectContext && TortoiseBots::aoe::PlayerLedDungeon(bot))
         {
-            AI_VALUE(LastMovement&, "last movement").ResetPlayerDungeonBreath();
+            aiObjectContext->GetValue<LastMovement&>("last movement")->Get().ResetPlayerDungeonBreath();
             playerSwimTrail.breathReturn.reset();
         }
         // The corpse run is over whichever path revived the bot: a "corpse run" left set would make the next death skip the
@@ -4422,7 +4422,7 @@ void PlayerbotAI::NoteTeleportAcked()
     openingRead = {};
     playerSwimTrail.Clear();
     if (aiObjectContext && TortoiseBots::aoe::PlayerLedDungeon(bot))
-        AI_VALUE(LastMovement&, "last movement").ResetPlayerDungeonBreath();
+        aiObjectContext->GetValue<LastMovement&>("last movement")->Get().ResetPlayerDungeonBreath();
     ownerShore = {};
     // A stay a teleport breaks off is not counted: it is neither a walk out nor an ended effect; an exit already
     // ordered counts apart as a teleport.
