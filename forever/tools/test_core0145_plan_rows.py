@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Replay the small 0.1.45 route repairs and check entrance clearance."""
 import math
+import sys
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from plan_clearance import clearance_errors, scope_rows
 from test_plan_rows_forever import KROLDOK_CORE_0145, ROOT, apply_migration, final_plan, shipped, zf_xyz
 
@@ -96,7 +98,7 @@ class Core0145PlanRows(unittest.TestCase):
 
 
     def test_stratholme_live(self):
-        self.check_route('stratholme_live', 6, {(0, 0): {'x': 3392.84, 'y': -3366.78, 'z': 143}}, {})
+        self.check_route('stratholme_live', 6, {(0, 0): {'x': 3400, 'y': -3379, 'z': 142.7}}, {})
 
     def test_kroldok_live_rows(self):
         rows, units = final_plan('kroldok_stronghold', upto=KROLDOK_CORE_0145)
@@ -126,7 +128,7 @@ class Core0145PlanRows(unittest.TestCase):
             start = rows[min(rows)]
             for x, y in exits:
                 with self.subTest(plan=plan, exit=(x, y)):
-                    self.assertGreater(math.hypot(start['x'] - x, start['y'] - y), 4.5)
+                    self.assertGreater(math.hypot(start['x'] - x, start['y'] - y), 9.0)
 
 
 if __name__ == '__main__':
