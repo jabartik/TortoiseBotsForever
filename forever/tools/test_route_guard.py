@@ -327,12 +327,13 @@ _INSERT_IGNORE = re.compile(r'^INSERT\s+IGNORE\b', re.I)
 _GUARD_USE = re.compile(r'@(\w+)\s*=\s*1')
 _SCHEMA_QUERIES = tuple(
     (re.compile(rf'\bFROM\s+information_schema\.{kind}\s+WHERE\s+TABLE_SCHEMA\s*=\s*DATABASE\(\)'
-                r'\s+AND\s+TABLE_NAME\s*=', re.I),
-     f"FROM {source} WHERE sqlite_master.type = 'table' AND sqlite_master.{name} =")
+                r'\s+AND\s+TABLE_NAME\b', re.I),
+     f"FROM {source} WHERE sqlite_master.type = 'table' AND sqlite_master.{name}")
     for kind, source, name in (('TABLES', 'sqlite_master', 'name'),
                                ('COLUMNS', 'sqlite_master JOIN pragma_table_info(sqlite_master.name)', 'tbl_name'))
 )
 _SCHEMA_COLUMN = re.compile(r'\bCOLUMN_NAME\s*=', re.I)
+_SCHEMA_ENGINE = re.compile(r'\bENGINE\s*=', re.I)
 OUTSIDE = re.compile(
     r'(?:CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?|DELETE\s+FROM|INSERT(?:\s+IGNORE)?\s+INTO|UPDATE)'
     r'\s+`?(\w+)`?', re.I)
@@ -357,6 +358,7 @@ class Replay:
         self.db.create_function('f32', 1, _f32)
         self.db.create_function('IF', 3, lambda test, yes, no: yes if test else no)
         self.db.create_function('LEAST', -1, min)
+        self.db.create_function('ROW_COUNT', 0, lambda: self.db.execute('SELECT changes()').fetchone()[0])
         self.db.create_function('CONCAT', -1, lambda *parts: ''.join(map(str, parts)) if None not in parts else None)
         # Keep all timestamp columns comparable across the two runs.
         self.timestamp = '2000-01-01 00:00:00'
@@ -471,6 +473,7 @@ class Replay:
         if 'schema.' in lower:
             for pattern, replacement in _SCHEMA_QUERIES:
                 sql = pattern.sub(replacement, sql)
+            sql = _SCHEMA_ENGINE.sub("'InnoDB' =", sql)
         return _SCHEMA_COLUMN.sub('pragma_table_info.name =', sql) if 'column_name' in lower else sql
 
     def _data_sql(self, masked, literals, variables):
@@ -486,7 +489,8 @@ class Replay:
 
     def _write(self, statement, variables):
         implicit = re.match(r'(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\s+`?(\w+)`?\s+(?:VALUES|SELECT)\b', statement, re.I)
-        if implicit and ROUTE_TABLE.fullmatch(implicit[1]):
+        # Full snapshots are created with LIKE, so source and destination have the same column order.
+        if implicit and ROUTE_TABLE.fullmatch(implicit[1]) and not implicit[1].startswith('ai_route_upgrade_ai_'):
             raise ValueError('route INSERT needs explicit columns because ALTER places columns differently')
         if ('@' not in statement and '\\' not in statement and '<=>' not in statement
                 and 'update' not in statement.lower()):

@@ -972,7 +972,7 @@ The `comment` column of a plan's `ai_dungeon_plan` row is a short note written w
 A plan whose map, creature, object or item this world's database does not have, or whose unit row stands away from its creature's spawn, is refused at load with one line per plan (`ai_dungeon_plan: plan '<name>' refused: <why>`), and the plan is not loaded; `.tb plan reload` refuses the whole reload while an old set is live, so a good plan set is never replaced by a partial one.
 
 To check a plan offline, run `python3 forever/tools/plan_scout.py --plan <plan> --out <directory>`.
-When reading the shipped SQL, offline route checks skip the migrations that save and restore owner edits.
+When reading the shipped SQL, offline route checks skip the migrations that back up and report owner edits.
 
 - Run `python3 forever/tools/plan_scout_all.py --out <directory>` to check all shipped plans using committed data.
 - Repeat `--plan NAME` to select plans, or use `--raids` or `--dungeons` to select a group.

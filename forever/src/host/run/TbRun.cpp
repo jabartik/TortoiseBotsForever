@@ -7103,30 +7103,26 @@ void LoadPlans()
 {
     ai::LoadDungeonPlans();
     ai::LoadDungeonStepUnits();
-    if (!WorldSchemaHasCompat("ai_route_upgrade_note", {"scope", "leg", "ready", "claimed_by"}))
+    if (!WorldSchemaHasCompat("ai_route_upgrade_note", {"plan", "map", "boss_entry", "shown"}))
         return;
-    auto pending = WorldDatabase.Query("SELECT UUID() AS `claim` FROM DUAL WHERE EXISTS "
-        "(SELECT 1 FROM `ai_route_upgrade_note` WHERE `ready` = 1 AND `claimed_by` IS NULL)");
-    if (!pending)
-        return;
-    std::string const claim = pending->Fetch()[0].GetString();
-    WorldDatabase.DirectExecute(Trinity::StringFormat(
-        "UPDATE `ai_route_upgrade_note` SET `claimed_by` = '{}' WHERE `ready` = 1 AND `claimed_by` IS NULL",
-        claim).c_str());
-    auto notes = WorldDatabase.Query(Trinity::StringFormat(
-        "SELECT `scope`, `leg` FROM `ai_route_upgrade_note` WHERE `claimed_by` = '{}' ORDER BY `scope`, `leg`",
-        claim).c_str());
+    auto notes = WorldDatabase.Query("SELECT `plan`, `map`, `boss_entry` FROM `ai_route_upgrade_note` "
+        "WHERE `shown` = 0 ORDER BY `plan`, `map`, `boss_entry`");
     if (!notes)
         return;
     do
     {
         Field* fields = notes->Fetch();
-        std::string scope = fields[0].GetString();
-        int32 const leg = fields[1].GetInt32();
-        if (leg >= 0)
-            scope += ", leg " + std::to_string(leg);
-        sLog.outString("Dungeon route %s: the update installed the shipped rows. Your previous rows are saved "
-            "in the world database tables named ai_route_upgrade_ai_*.", scope.c_str());
+        std::string plan = fields[0].GetString();
+        uint32 const map = fields[1].GetUInt32();
+        uint32 const boss = fields[2].GetUInt32();
+        std::string const route = plan.empty() ? Trinity::StringFormat("map {} boss {}", map, boss) : plan;
+        Log::instance()->OutMessage("server.loading", LOG_LEVEL_WARN,
+            "Your changes to {} are saved in the world database tables ai_route_upgrade_ai_*. "
+            "The new route is in use. Put your changes in again if you still need them.", route);
+        WorldDatabase.EscapeString(plan);
+        WorldDatabase.DirectExecute(Trinity::StringFormat(
+            "UPDATE `ai_route_upgrade_note` SET `shown` = 1 WHERE `plan` = '{}' AND `map` = {} AND `boss_entry` = {}",
+            plan, map, boss).c_str());
     } while (notes->NextRow());
 }
 

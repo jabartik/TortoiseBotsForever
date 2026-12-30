@@ -756,13 +756,14 @@ This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `a
   compare the rows too. The server names those four updates when they skip. If the rows already match the shipped
   routes, the updater clears the skip notice. This includes Lower Blackrock Spire and Scholomance with their
   26 December route updates already applied.
-- **Updating directly from 0.4.1 with the database updater.** The update saves edited rows for the route parts it
-  replaces and installs the shipped rows. The startup log names each saved plan and leg once per world database.
-  The copies are in the world tables named `ai_route_upgrade_ai_*`, one backup table per original table. You can read
-  the saved rows there and compare them with the new route. Edits to route parts the update does not touch stay in use.
+- **Updating directly from 0.4.1 with the database updater.** This one update saves all your changes to shipped
+  routes and boss rules, then switches them off and installs the new routes. This includes edits to parts the new
+  routes would otherwise leave alone. The startup log warns about each changed plan or boss. Rounding from a restored
+  dump can also trigger a warning. Use the world tables named `ai_route_upgrade_ai_*` to find your saved rows and
+  reapply any changes you still need. Your own plans and bosses stay in use unless a later file uses the same keys.
 - **If you already updated to 1.0.0-pre.1**, rows that release replaced can only be recovered from your earlier
   backup. The new updater keeps edits made after that update. If you started the earlier update and it stopped,
-  keep your earlier backup. Automatic route backup applies only before the first newer route file has run.
+  keep your earlier backup. Automatic route backup applies only before any newer route file has run.
 - **Manual updates without updater history** skip this backup step, so save your own route rows before applying SQL:
 
   ```bash

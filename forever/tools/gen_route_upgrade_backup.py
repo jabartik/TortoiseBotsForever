@@ -13,7 +13,9 @@ from test_route_update import G, MANIFEST, PRERELEASE_MANIFEST, WORLD, WRITE, Mi
 
 NOTES = 'ai_route_upgrade_note'
 PREFIX = 'ai_route_upgrade_'
-RESTORE = PREFIX + 'restore'
+SNAPSHOT = PREFIX + 'snapshot'
+EXPECTED = PREFIX + 'expected'
+CHECK = PREFIX + 'backup_complete'
 LEG_TABLES = {'ai_dungeon_leg', 'ai_dungeon_leg_need', 'ai_dungeon_step', 'ai_dungeon_step_unit'}
 GROUPS = {table: ('plan', 'leg') for table in sorted(LEG_TABLES)} | {
     'ai_dungeon_plan': ('plan',),
@@ -21,8 +23,6 @@ GROUPS = {table: ('plan', 'leg') for table in sorted(LEG_TABLES)} | {
     'ai_boss_stand': ('map', 'boss_entry'),
     'ai_boss_tactic': ('map', 'boss_entry'),
 }
-KEY_TYPES = {'plan': 'varchar(32)', 'leg': 'int', 'map': 'int unsigned',
-             'entry': 'int unsigned', 'boss_entry': 'int unsigned'}
 COLLATION = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
 
 
@@ -109,9 +109,8 @@ def audit_writes(migration, writes, groups):
         print(f'  {table} {csv(sorted(labels))}')
 
 
-def affected_groups(replay, migrations, release, *, audit=False):
-    """Track rows actually written, including no-op updates and guarded inserts."""
-    found, guarded = defaultdict(set), defaultdict(set)
+def audit(replay, migrations):
+    """List route writes, including no-op updates and guarded inserts."""
     db = replay.db
     for table, columns in GROUPS.items():
         db.execute(f'CREATE TEMP TABLE capture_{table} AS SELECT {fields(columns)} FROM {table} WHERE 0')
@@ -121,8 +120,6 @@ def affected_groups(replay, migrations, release, *, audit=False):
             save = ' '.join(f'INSERT INTO capture_{table} VALUES ({fields(columns, ref)});' for ref in references)
             db.execute(f'CREATE TEMP TRIGGER capture_{table}_{action} {timing} {action} ON {table} BEGIN {save} END')
     for migration in migrations:
-        if migration.name in release:
-            continue
         replay.apply(migration.name, '', migration.statements)
         writes = {s: m[1] for _, s in migration.statements if (m := WRITE.match(s)) and m[1] in GROUPS}
         if not writes:
@@ -131,45 +128,10 @@ def affected_groups(replay, migrations, release, *, audit=False):
         for _, statement in migration.statements:
             if table := writes.get(statement):
                 groups[table].update(static_groups(statement, GROUPS[table]))
-            exact = 'HEX(ST_AsWKB(POINT(' in statement
-            if 'CRC32' in statement and (guard := G.parse(statement, exact_floats=exact)) is not None:
-                _, _, table, _, where, _ = guard
-                target = [where.get(column) for column in GROUPS[table]]
-                if target[0] is None:
-                    raise ValueError(f'{migration.name}: add the scope of this route guard')
-                if len(target) == 1:
-                    guarded[table].add(tuple(target))
-                else:
-                    primary, secondary = (v if isinstance(v, list) else [v] for v in target)
-                    guarded[table].update((p, s) for p in primary for s in secondary)
         for table in groups:
             groups[table].update(map(tuple, db.execute(f'SELECT DISTINCT * FROM capture_{table}')))
             db.execute(f'DELETE FROM capture_{table}')
-            found[table].update(groups[table])
-        if audit:
-            audit_writes(migration, writes, groups)
-    legs = set()
-    for table in GROUPS:
-        found[table].update(map(tuple, db.execute(f'SELECT DISTINCT * FROM capture_{table}')))
-        if table in LEG_TABLES:
-            legs.update(found[table])
-    for table in LEG_TABLES:
-        found[table] = legs
-    return found, guarded
-
-
-def scope_sql(scopes, columns, alias=''):
-    by_first = defaultdict(set)
-    for scope in scopes:
-        by_first[scope[0]].add(scope[1] if len(scope) > 1 else None)
-    first, *second = fields(columns, alias).split(', ')
-    clauses = []
-    for value, rest in sorted(by_first.items()):
-        match = f'{first} = {sql_value(value)}'
-        if None not in rest:
-            match += f' AND {second[0]} IN ({csv(map(str, sorted(rest)))})'
-        clauses.append(f'({match})')
-    return ' OR\n    '.join(clauses) or '0'
+        audit_writes(migration, writes, groups)
 
 
 def insert_values(table, columns, rows):
@@ -179,170 +141,142 @@ def insert_values(table, columns, rows):
     return ''
 
 
-def equivalent(columns):
-    cells = []
-    for col, kind, nullable in columns:
-        a, e = f'a.`{col}`', f'e.`{col}`'
-        if kind == 's':
-            cells.append(f'HEX({a}) <=> HEX({e})' if not nullable else
-                         f'(({a} IS NULL) = ({e} IS NULL) AND HEX({a}) <=> HEX({e}))')
-        elif kind == 'f':
-            close = f'ABS({a} - {e}) <= {G.FLOAT_TOLERANCE}'
-            cells.append(f'({close} OR ({a} IS NULL AND {e} IS NULL))' if nullable else close)
-        else:
-            cells.append(f'{a} <=> {e}')
-    return ' AND\n      '.join(cells)
+def shipped_scope(table, plans, bosses, alias=''):
+    names = ('plan',) if GROUPS[table][0] == 'plan' else GROUPS[table]
+    columns = fields(names, alias)
+    if names == ('plan',):
+        return f'{columns} IN (' + csv(map(sql_value, plans)) + ')'
+    return f'({columns}) IN (' + csv(f'({map_id}, {entry})' for map_id, entry in bosses) + ')'
 
 
-def restore_key(group, alias):
-    first = f'{alias}.`{group[0]}`'
-    if group[0] == 'map':
-        first = f"CONCAT('', {first})"
-    second = f'{alias}.`{group[1]}`' if len(group) > 1 else '-1'
-    return first, second
-
-
-def table_sql(db, table, written, guarded):
-    group = GROUPS[table]
-    scopes = written | guarded
-    scope = scope_sql(scopes, group)
-    columns = list(db.execute('SELECT name, pk FROM pragma_table_info(?)', (table,)))
-    names = [col for col, _ in columns]
-    keys = [col for col, pk in columns if pk]
-    oldest = db.execute(f'SELECT {fields(names)} FROM {table} WHERE {scope} ORDER BY {fields(keys)}').fetchall()
-    expected, changed = PREFIX + 'expected', PREFIX + 'changed'
-    key_match = ' AND '.join(f'a.`{col}` = e.`{col}`' for col in keys)
-    rows_match = equivalent(col for col in G.COLUMNS[table] if col[0] in names)
-    group_schema = ',\n  '.join(f'`{col}` {KEY_TYPES[col]} NOT NULL' for col in group)
-    qualified_scope = scope_sql(scopes, group, 'a')
-    writes = scope_sql(written, group, 'd')
-    backup = PREFIX + table
-    matching_group = ' AND '.join(f'd.`{col}` = a.`{col}`' for col in group)
-    delete_group = ' AND '.join(f'd.`{col}` = `{table}`.`{col}`' for col in group)
-    if table in LEG_TABLES or table == 'ai_dungeon_plan':
-        label = "d.`plan`, d.`leg`" if table in LEG_TABLES else "d.`plan`, -1"
-        source = f'`{changed}` d'
-    else:
-        label = f"COALESCE(b.`plan`, CONCAT('map ', d.`map`, ' boss ', d.`{group[1]}`)), COALESCE(b.`leg`, -1)"
-        source = (f'`{changed}` d LEFT JOIN `{PREFIX}boss_legs` b '
-                  f'ON b.`map` = d.`map` AND b.`entry` = d.`{group[1]}`')
-    restore = ''
-    restore_where = ''
-    if guarded - written:
-        source_parts = restore_key(group, 'd')
-        restore = f"""INSERT INTO `{RESTORE}` (`table_name`, `scope`, `part`)
-SELECT '{table}', {csv(source_parts)} FROM `{changed}` d
-WHERE NOT ({writes});
-"""
-        restore_where = f'\nWHERE ({writes})'
-    return f"""CREATE TEMPORARY TABLE `{expected}` LIKE `{table}`;
-{insert_values(expected, names, oldest)}CREATE TEMPORARY TABLE `{changed}` (
-  {group_schema},
-  PRIMARY KEY ({fields(group)})
-) {COLLATION};
-INSERT IGNORE INTO `{changed}` ({fields(group)})
-SELECT {fields(group, 'a')} FROM `{table}` a
-WHERE @route_upgrade AND ({qualified_scope})
-  AND NOT EXISTS (SELECT 1 FROM `{expected}` e WHERE {key_match} AND
-      {rows_match});
-INSERT IGNORE INTO `{changed}` ({fields(group)})
-SELECT {fields(group, 'e')} FROM `{expected}` e
-WHERE @route_upgrade
-  AND NOT EXISTS (SELECT 1 FROM `{table}` a WHERE {key_match});
-INSERT INTO `{backup}` ({fields(names)})
-SELECT {fields(names, 'a')} FROM `{table}` a
-WHERE EXISTS (SELECT 1 FROM `{changed}` d WHERE {matching_group});
-{restore}INSERT IGNORE INTO `{NOTES}` (`scope`, `leg`)
-SELECT {label} FROM {source}{restore_where};
-DELETE FROM `{table}`
-WHERE EXISTS (SELECT 1 FROM `{changed}` d WHERE {delete_group});
+def reset_sql(table, names, values, plans, bosses):
+    return f"""CREATE TEMPORARY TABLE `{EXPECTED}` LIKE `{table}`;
+{insert_values(EXPECTED, names, values)}DELETE FROM `{table}`
+WHERE @route_copy_ok AND {shipped_scope(table, plans, bosses)};
 INSERT INTO `{table}` ({fields(names)})
-SELECT {fields(names, 'a')} FROM `{expected}` a
-WHERE EXISTS (SELECT 1 FROM `{changed}` d WHERE {matching_group});
-DROP TEMPORARY TABLE `{expected}`, `{changed}`;
+SELECT {fields(names)} FROM `{EXPECTED}` WHERE @route_copy_ok;
+DROP TEMPORARY TABLE `{EXPECTED}`;
 """
 
 
-def restore_sql(db, table):
-    columns = [row[0] for row in db.execute('SELECT name FROM pragma_table_info(?)', (table,))]
+def report_sql(table, names, keys, values, plans, bosses):
+    backup = PREFIX + table
     group = GROUPS[table]
+    key_match = ' AND '.join(f'a.`{col}` = e.`{col}`' for col in keys)
+    floating = {name for name, kind, _ in G.COLUMNS[table] if kind == 'f'}
 
-    def pending(alias):
-        first, part = restore_key(group, alias)
-        return (f"SELECT 1 FROM `{RESTORE}` j WHERE j.`table_name` = '{table}'\n"
-                f'  AND j.`scope` = {first} AND j.`part` = {part}')
+    def stored_text(alias, col):
+        value = fields((col,), alias)
+        # Promote FLOAT before converting it to text to preserve its stored precision.
+        if col in floating:
+            value = f'0e0 + {value}'
+        return f'HEX(CAST({value} AS CHAR))'
 
-    return f"""DELETE FROM `{table}` WHERE EXISTS ({pending(f'`{table}`')});
-INSERT INTO `{table}` ({fields(columns)})
-SELECT {fields(columns, 'a')} FROM `{PREFIX}{table}` a WHERE EXISTS ({pending('a')});
+    match = ' AND\n      '.join(
+        f'{stored_text("a", col)} <=> {stored_text("e", col)}' for col in names)
+
+    def note(alias):
+        if group[0] == 'plan':
+            return f'{alias}.`plan`, 0, 0'
+        return f"'', {fields(group, alias)}"
+
+    return f"""CREATE TEMPORARY TABLE `{EXPECTED}` LIKE `{backup}`;
+{insert_values(EXPECTED, names, values)}INSERT IGNORE INTO `{NOTES}` (`plan`, `map`, `boss_entry`)
+SELECT DISTINCT {note('a')} FROM `{backup}` a
+WHERE @route_report AND {shipped_scope(table, plans, bosses, 'a')}
+  AND NOT EXISTS (SELECT 1 FROM `{EXPECTED}` e WHERE {key_match} AND
+      {match});
+INSERT IGNORE INTO `{NOTES}` (`plan`, `map`, `boss_entry`)
+SELECT DISTINCT {note('e')} FROM `{EXPECTED}` e
+WHERE @route_report
+  AND NOT EXISTS (SELECT 1 FROM `{backup}` a WHERE {key_match});
+DROP TEMPORARY TABLE `{EXPECTED}`;
 """
 
 
-def boss_legs(db):
-    return set(map(tuple, db.execute(
-        "SELECT p.map, s.entry, s.plan, s.leg FROM ai_dungeon_step s JOIN ai_dungeon_plan p ON p.plan = s.plan "
-        "WHERE s.kind LIKE 'boss%' AND s.entry <> 0"
-    )))
-
-
-def generate(*, audit=False):
+def generate(*, audit_only=False):
     release, published = map(released_files, (MANIFEST, PRERELEASE_MANIFEST))
     pending = sorted(published.keys() - release.keys())
     if not max(name for name in release if name < pending[0]) < SAVE < pending[0] or REPORT <= max(published):
         raise ValueError('the backup must bracket the published updates')
-    old, scan = Replay(schema_ready=False), Replay(schema_ready=False)
-    with closing(old.db), closing(scan.db):
+    old = Replay(schema_ready=False)
+    with closing(old.db):
         for migration in checked_migrations(release):
             old.apply(migration.name, '', migration.statements)
-        old.db.backup(scan.db)
-        written, guarded = affected_groups(scan, checked_migrations(published), release, audit=audit)
-        if audit:
+        later = [migration for migration in checked_migrations(published) if migration.name in pending]
+        if audit_only:
+            audit(old, later)
             return {}
-        bosses = sorted(boss_legs(old.db) | boss_legs(scan.db))
-        active = sorted(table for table in GROUPS if written[table] or guarded[table])
-        body = '\n'.join(table_sql(old.db, table, written[table], guarded[table]) for table in active)
-        restore = ''.join(restore_sql(old.db, table) for table in active if guarded[table] - written[table])
-    backup_tables = '\n'.join(f'CREATE TABLE IF NOT EXISTS `{PREFIX}{table}` LIKE `{table}`;' for table in active)
+        plans = [plan for plan, in old.db.execute('SELECT plan FROM ai_dungeon_plan ORDER BY plan')]
+        bosses = sorted({tuple(row) for table, group in GROUPS.items() if group[0] == 'map'
+                         for row in old.db.execute(f'SELECT DISTINCT {fields(group)} FROM `{table}`')})
+        resets, reports = [], []
+        for table in GROUPS:
+            columns = list(old.db.execute('SELECT name, pk FROM pragma_table_info(?)', (table,)))
+            names = [col for col, _ in columns]
+            keys = [col for col, pk in columns if pk]
+            scope = shipped_scope(table, plans, bosses)
+            values = old.db.execute(f'SELECT {fields(names)} FROM `{table}` WHERE {scope} ORDER BY {fields(keys)}')
+            values = values.fetchall()
+            resets.append(reset_sql(table, names, values, plans, bosses))
+            reports.append(report_sql(table, names, keys, values, plans, bosses))
+
+    backups = {table: PREFIX + table for table in GROUPS}
+    backup_tables = '\n'.join(
+        f'CREATE TABLE IF NOT EXISTS `{backup}` LIKE `{table}`;' for table, backup in backups.items())
+    copies = '\n'.join(
+        f'INSERT INTO `{backup}` SELECT * FROM `{table}` WHERE @route_upgrade;' for table, backup in backups.items())
+    counts = '\n    AND '.join(
+        f'(SELECT COUNT(*) FROM `{backup}`) = (SELECT COUNT(*) FROM `{table}`)' for table, backup in backups.items())
+    newer_routes = csv(sql_value(m.name) for m in later if set(GROUPS) & m.tables)
+    engines = csv(map(sql_value, [*backups, *backups.values(), SNAPSHOT]))
+    resets = '\n'.join(resets)
+    reports = '\n'.join(reports)
     sql = f"""-- Generated by forever/tools/gen_route_upgrade_backup.py.
 -- Persistent DDL comes first because it commits even inside a transaction.
 {backup_tables}
-CREATE TABLE IF NOT EXISTS `{NOTES}` (
-  `scope` varchar(64) NOT NULL,
-  `leg` int NOT NULL,
-  `ready` tinyint NOT NULL DEFAULT 0,
-  `claimed_by` varchar(36),
-  PRIMARY KEY (`scope`, `leg`)
+CREATE TABLE IF NOT EXISTS `{SNAPSHOT}` (
+  `id` tinyint NOT NULL,
+  PRIMARY KEY (`id`)
 ) {COLLATION};
-CREATE TABLE IF NOT EXISTS `{RESTORE}` (
-  `table_name` varchar(32) NOT NULL,
-  `scope` varchar(32) NOT NULL,
-  `part` bigint NOT NULL,
-  PRIMARY KEY (`table_name`, `scope`, `part`)
+CREATE TEMPORARY TABLE `{CHECK}` (
+  `id` tinyint NOT NULL,
+  PRIMARY KEY (`id`)
 ) {COLLATION};
 
 START TRANSACTION;
--- Lock the last 0.4.1 update row so two updater clients cannot take the same backup.
-UPDATE `updates` SET `name` = `name` WHERE `name` = {sql_value(max(release))};
 SET @route_upgrade := EXISTS (SELECT 1 FROM `updates` WHERE `name` = {sql_value(max(release))})
-    AND NOT EXISTS (SELECT 1 FROM `updates` WHERE `name` = {sql_value(pending[0])})
-    AND NOT EXISTS (SELECT 1 FROM `{NOTES}`)
-    AND NOT EXISTS (SELECT 1 FROM `{RESTORE}`);
-CREATE TEMPORARY TABLE `{PREFIX}boss_legs` (
-  `map` int unsigned NOT NULL,
-  `entry` int unsigned NOT NULL,
-  `plan` varchar(32) NOT NULL,
-  `leg` int NOT NULL,
-  PRIMARY KEY (`map`, `entry`, `plan`, `leg`)
-) {COLLATION};
-{insert_values(PREFIX + 'boss_legs', ('map', 'entry', 'plan', 'leg'), bosses)}
-{body}DROP TEMPORARY TABLE `{PREFIX}boss_legs`;
+    AND NOT EXISTS (SELECT 1 FROM `updates` WHERE `name` IN ({newer_routes}));
+-- Force the updater to stop if it cannot roll back the backup and reset together.
+SET @route_upgrade_innodb := (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME IN ({engines}) AND ENGINE = 'InnoDB') = {len(backups) * 2 + 1};
+INSERT INTO `{CHECK}` (`id`) VALUES (1);
+INSERT INTO `{CHECK}` (`id`) SELECT 1 FROM DUAL WHERE @route_upgrade AND NOT @route_upgrade_innodb;
+-- A committed marker prevents another copy even if the updater has not recorded this file yet.
+INSERT IGNORE INTO `{SNAPSHOT}` (`id`) SELECT 1 FROM DUAL WHERE @route_upgrade AND @route_upgrade_innodb;
+SET @route_upgrade := ROW_COUNT() > 0;
+{copies}
+
+SET @route_copy_ok := @route_upgrade
+    AND {counts};
+INSERT INTO `{CHECK}` (`id`) SELECT 1 FROM DUAL WHERE @route_upgrade AND NOT @route_copy_ok;
+
+{resets}
 COMMIT;
+DROP TEMPORARY TABLE `{CHECK}`;
 """
     report = f"""-- Generated by forever/tools/gen_route_upgrade_backup.py.
--- A guard can read route parts that no pending file writes. Put their local rows back.
+CREATE TABLE IF NOT EXISTS `{NOTES}` (
+  `plan` varchar(32) NOT NULL,
+  `map` int unsigned NOT NULL,
+  `boss_entry` int unsigned NOT NULL,
+  `shown` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`plan`, `map`, `boss_entry`)
+) {COLLATION};
+
 START TRANSACTION;
-{restore}DELETE FROM `{RESTORE}`;
-UPDATE `{NOTES}` SET `ready` = 1 WHERE `ready` = 0;
+SET @route_report := EXISTS (SELECT 1 FROM `{SNAPSHOT}`);
+{reports}
 COMMIT;
 """
     return {name: '\n'.join(wrap_sql(text)) + '\n' for name, text in ((SAVE, sql), (REPORT, report))}
@@ -359,7 +293,7 @@ if __name__ == '__main__':
         release, published = map(released_files, (MANIFEST, PRERELEASE_MANIFEST))
         print(*sorted((published.keys() - release.keys()) | {SAVE, REPORT}), sep='\n')
         parser.exit()
-    for name, sql in generate(audit=args.audit).items():
+    for name, sql in generate(audit_only=args.audit).items():
         path = WORLD / name
         if args.check:
             if path.read_text(encoding='utf-8') != sql:
