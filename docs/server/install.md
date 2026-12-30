@@ -203,7 +203,7 @@ HOTFIXES_DB=hotfixes
 ```
 
 On a server without the include rows, apply every `.sql` file in each folder against its own database, in file-name
-order: 474 in `forever/sql/world/`, 34 in `forever/sql/characters/` and 2 in `forever/sql/hotfixes/`. The commands
+order: 475 in `forever/sql/world/`, 34 in `forever/sql/characters/` and 2 in `forever/sql/hotfixes/`. The commands
 read the MySQL user, password and host from your option file (`~/.my.cnf`, `[client]` section), as in
 [Updating](#updating); without that file, add `-u USER -p` to each `mysql` call, replacing `USER` with your MySQL user
 (the `-p` asks for the password). Each block stops at its first failing file.

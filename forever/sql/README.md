@@ -45,6 +45,7 @@ When the guard does not hold the file changes nothing, and later guarded files f
 
 | File | What | Rows |
 |---|---|---|
+| `world/2026_12_30_06_tortoisebots_plan_stratholme_live_core_0145.sql` | Moves the first Stratholme Live step clear of the new exit portal in ForeverCore 0.1.45. Preserves edited rows. | 1 walk row updated |
 | `world/2026_12_30_05_tortoisebots_boss_tactics_core_0145.sql` | Removes the old Sleep interrupt for Balnazzar in ForeverCore 0.1.45. Preserves edited rows. | 1 tactic row removed |
 | `world/2026_12_30_04_tortoisebots_plan_kroldok_stronghold_core_0145.sql` | Krol'dok Stronghold follows the ForeverCore 0.1.45 camps and patrols and takes the road past the two boss-controlled gates. Guarded and safe to rerun. | Step and unit rows for map 3039 |
 | `world/2026_12_30_03_tortoisebots_plan_deadmines_core_0145.sql` | Deadmines follows the ForeverCore 0.1.45 spawn layout. The route picks up moved patrols in their new rooms, handles either enemy at random spots, and uses the new boss locations. Guarded and safe to rerun. | 184 steps, 122 to 121 pull groups, 171 to 176 unit rows |

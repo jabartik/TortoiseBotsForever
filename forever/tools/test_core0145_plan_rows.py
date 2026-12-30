@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Replay the small 0.1.45 route repairs and check the moved spawn identities."""
+"""Replay the small 0.1.45 route repairs and check entrance clearance."""
+import math
 import unittest
 from pathlib import Path
 
-from test_plan_rows_forever import ROOT, apply_migration, final_plan
+from test_plan_rows_forever import ROOT, apply_migration, final_plan, shipped
 
 
 class Core0145PlanRows(unittest.TestCase):
@@ -41,11 +42,12 @@ class Core0145PlanRows(unittest.TestCase):
         kept, kept_units = apply_migration(edited, before_units, sql, plan, source=name)
         self.assertEqual((kept, by_key(kept_units)), (edited, by_key(before_units)))
 
-        edited_units = by_key(before_units)
-        key = next(iter(unit_changes))
-        edited_units[key] = dict(edited_units[key], comment='Local edit')
-        kept, kept_units = apply_migration(before, list(edited_units.values()), sql, plan, source=name)
-        self.assertEqual((kept, by_key(kept_units)), (before, edited_units))
+        if unit_changes:
+            edited_units = by_key(before_units)
+            key = next(iter(unit_changes))
+            edited_units[key] = dict(edited_units[key], comment='Local edit')
+            kept, kept_units = apply_migration(before, list(edited_units.values()), sql, plan, source=name)
+            self.assertEqual((kept, by_key(kept_units)), (before, edited_units))
 
     def test_ragefire_chasm(self):
         removed = [(6, 4, 2), (7, 3, 2), (7, 4, 3), (7, 5, 3), (7, 6, 2), (8, 5, 3), (8, 6, 3)]
@@ -90,6 +92,19 @@ class Core0145PlanRows(unittest.TestCase):
             (10, 7, 0): (5056, -313.099, -133.106, -62.0527, 'patrol'),
             (10, 7, 1): (5756, -313.099, -133.106, -62.0527, 'patrol'),
         })
+
+
+    def test_stratholme_live(self):
+        self.check_route('stratholme_live', 6, {(0, 0): {'x': 3392.84, 'y': -3366.78, 'z': 143}}, {})
+
+    def test_shipped_plan_starts_clear_stratholme_exits(self):
+        exits = ((3392.518, -3396.645), (3392.913, -3362.072))
+        for plan in shipped():
+            rows, _ = final_plan(plan)
+            start = rows[min(rows)]
+            for x, y in exits:
+                with self.subTest(plan=plan, exit=(x, y)):
+                    self.assertGreater(math.hypot(start['x'] - x, start['y'] - y), 4.5)
 
 
 if __name__ == '__main__':
