@@ -548,7 +548,7 @@ public:
         if (recipient == master)
             line += recipientSuffix;
         said.push_back(line);
-        saidEnemies += line.find("enemies") != std::string::npos;
+        saidEnemies += line == TortoiseBots::partyreturn::kHealerBlockedLine || line.find("enemies") != std::string::npos;
         saidShutDoor += line.find("a shut door is in between") != std::string::npos;
         saidNoWay += line.find("I find no way there.") != std::string::npos;
     }
