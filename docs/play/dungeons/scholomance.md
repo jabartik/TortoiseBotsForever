@@ -41,6 +41,8 @@ not walk back through a cleared room.
 - Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
 - Open the *entrance hall gates* and the *Iron Gate* yourself. Use the alcove for mana breaks. Pull the lane walkers
   and crossing room separately, then pull the east and west ghoul packs one at a time before Jandice Barov.
+- From the south doorway of the alchemy room, shoot the Dark Summoner and step back around the corner.
+  Walking into the room draws the next group and a patrol.
 - Take the party past the hatchery to the stair landing. Clear what stands close to your way. Only a run led by a bot
   drinks Invisibility Potions there; the bots you lead don't. Let the healer drink before Rattlegore. Watch for Knock Away and make sure you get his Viewing Room Key.
 - Open the *Viewing Room Door* with the key and click the *gates on the way to Vectus, Ras and Malicia* as you reach

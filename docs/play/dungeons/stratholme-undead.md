@@ -37,6 +37,8 @@ This guide covers the undead side of Stratholme (map 329). The `stratholme_undea
 - Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
 - Bring the Key to the City or Lockpicking 300 and open the *Service Entrance Gate* and the King's Square Gates
   yourself. Clear street packs separately from their patrols. Pass Magistrate Barthilas and leave him for later.
+- King's Square Gate and the gate behind it close 3 seconds after you click them.
+  Click again and wait until all bots are through.
 - Open the *Gauntlet Gate* yourself. Let the healer drink after the road and hall pulls. Fight Nerub'enkan,
   Magistrate Barthilas, Maleki the Pallid and Baroness Anastari in that order. Watch for Encasing Webs, Crowd Pummel,
   Ice Tomb and Banshee Wail.

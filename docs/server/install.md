@@ -18,7 +18,8 @@ TortoiseBots compiles as an in-tree module for **ForeverCore**, a TrinityCore-ba
 - the session, host services, pool and `.tb` commands, which always build;
 - the legacy bot engine, which builds only with `TORTOISEBOTS_SLICE1=ON`. Without it, bots use simple follow and assist, and the module does not register `.bot`.
 
-The pinned core commit is in `forever/PINNED_CORE`. The module does not patch the core: it uses the public game API and `ScriptMgr` hooks.
+This release requires ForeverCore 0.1.45 at the commit in [`forever/PINNED_CORE`](../../forever/PINNED_CORE).
+The module does not patch the core: it uses the public game API and `ScriptMgr` hooks.
 
 For what the settings mean, see [How configuration works](configuration.md).
 

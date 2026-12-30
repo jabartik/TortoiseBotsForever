@@ -168,7 +168,8 @@ or pauses with the enemy still owed before the run advances.
 
 ForeverCore 0.1.44 removes the seven standing Drowned Spirits (263229). The plan no longer names them as pack units, and
 the pull of group 13 at the shaft, which was two spirits only, is now a walk point. A spirit can still rise on a death
-and attack by itself. These rows need ForeverCore 0.1.44 and were played live on it, in the full run of 2026-12-23 too.
+and attack by itself. These rows were played live on 0.1.44 in the full run of 2026-12-23.
+Use the pinned ForeverCore 0.1.45 for this release.
 
 ## Proof
 
