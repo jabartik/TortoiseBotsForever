@@ -31,7 +31,14 @@ inline bool IgnoreBrdFakeDoor(Player* bot, GameObject* door)
         door->GetExactDist(visible) <= 5.0f;
 }
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 bool FollowFindClosedDoorOnSegment(Player* bot, G3D::Vector3 const& from, G3D::Vector3 const& to, G3D::Vector3& hit);
+#else // nobody follows without the engine: the plain door read is enough
+inline bool FollowFindClosedDoorOnSegment(Player* bot, G3D::Vector3 const& from, G3D::Vector3 const& to, G3D::Vector3& hit)
+{
+    return bot->GetMap()->FindClosedDoorOnSegment(bot->GetPhaseShift(), from, to, hit);
+}
+#endif
 
 inline TrailStep GroundFollowPoint(WorldObject const* object)
 {
