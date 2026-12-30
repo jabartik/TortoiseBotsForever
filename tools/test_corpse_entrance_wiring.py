@@ -9,9 +9,11 @@ revive, the release door of the core's repop, and the stall hop, which replaces
 the old hand-off to the spirit healer after 60 s.
 """
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+POLICY = (ROOT / "ai/playerbot/CorpseEntrancePolicy.h").read_text()
 ACTION = (ROOT / "ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp").read_text()
 RELEASE = (ROOT / "ai/playerbot/strategy/actions/ReleaseSpiritAction.h").read_text()
 DEAD = (ROOT / "ai/playerbot/strategy/values/DeadValues.cpp").read_text()
@@ -64,6 +66,31 @@ class CorpseEntranceWiringTest(unittest.TestCase):
         self.assertIn("return at->ID;", at)
         # The id is the one the core's RepopAtGraveyard hands to GetWorldSafeLoc, not the trigger's.
 
+    def test_closed_or_missing_door_is_filtered_before_ranking(self):
+        gates = body(POLICY, "kRepopEntranceGates[]", "};")
+        self.assertEqual(re.findall(r"\{ (\d+), (\d+), (\d+), (\d+) \}", gates),
+                         [("70", "902", "124370", "30033223")])
+        scan = func(ACTION, "static bool FindEntranceTriggerByRules(")
+        self.assertIn("!RepopEntranceOpen(corpseMapId, at->ID, instanceId)", scan)
+        self.assertLess(scan.index("!RepopEntranceOpen("), scan.index("candidates.push_back(c)"))
+        gate = func(ACTION, "static bool RepopEntranceOpen(")
+        self.assertIn("sMapMgr->FindMap(mapId, instanceId)", gate)
+        self.assertIn("return go && go->IsInWorld()", gate)
+        self.assertIn("go->GetGoState() != GO_STATE_READY", gate)
+
+    def test_a_closed_door_is_removed_from_the_wipe_memo(self):
+        repop = func(ACTION, "uint32 ai::PickRepopEntrance(")
+        self.assertIn("if (RepopEntranceOpen(dungeonMapId, door, instanceId))", repop)
+        self.assertIn("RepopDoorMemoDrop(g_repopDoorMemos, instanceId, groupKey);", repop)
+        self.assertEqual(repop.count("lookupDoor()"), 2)  # initial and raced memo reads
+
+    def test_the_ghost_scan_uses_the_corpses_instance_for_the_door_check(self):
+        find = func(ACTION, "bool FindCorpseAction::Execute(")
+        self.assertIn("uint32 const corpseInstanceId = corpse->GetInstanceId();", find)
+        self.assertEqual(find.count("entranceTrigger, entranceTeleport, corpseInstanceId)"), 3)
+        wrapper = func(ACTION, "static bool FindInstanceEntranceTrigger(")
+        self.assertIn("rules, outAtEntry, outAt, instanceId)", wrapper)
+
     def test_a_group_shares_one_door_for_one_wipe_nearest_its_leader(self):
         repop = func(ACTION, "uint32 ai::PickRepopEntrance(")
         # No group: the bot's own pick, as before.
@@ -106,7 +133,7 @@ class CorpseEntranceWiringTest(unittest.TestCase):
     def test_the_cross_map_leg_walks_to_the_door_on_the_ghost_map(self):
         find = func(ACTION, "bool FindCorpseAction::Execute(")
         self.assertRegex(find, r"FindInstanceEntranceTrigger\(corpsePos.GetMapId\(\), botPos.GetMapId\(\), "
-                               r"botPos, corpsePos, false,\s+entranceTrigger, entranceTeleport\)")
+                               r"botPos, corpsePos, false,\s+entranceTrigger, entranceTeleport, corpseInstanceId\)")
         self.assertIn("float const triggerRadius = std::max(5.0f, entranceTrigger->Radius);", find)
         self.assertIn("moveToPos = portalPos;", find)
         self.assertIn("using instance entrance portal", find)
@@ -129,7 +156,7 @@ class CorpseEntranceWiringTest(unittest.TestCase):
         find = func(ACTION, "bool FindCorpseAction::Execute(")
         self.assertRegex(find, r"bool const returnDoor = returnCopy && botPos.GetMapId\(\) != corpsePos.GetMapId\(\) &&\s*"
                                r"FindInstanceEntranceTrigger\(corpsePos.GetMapId\(\), botPos.GetMapId\(\), "
-                               r"botPos, corpsePos, false,\s*entranceTrigger, entranceTeleport\);")
+                               r"botPos, corpsePos, false,\s*entranceTrigger, entranceTeleport, corpseInstanceId\);")
         self.assertIn("if (corpseInDungeon && !returnDoor && deadTime >= 5 * MINUTE)", find)
         self.assertIn("if (returnCopy ? returnDoor : FindInstanceEntranceTrigger(", find)
 
