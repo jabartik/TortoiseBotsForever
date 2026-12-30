@@ -1532,6 +1532,20 @@ bool ai::ClearOfIdleStepsOn(Player* bot)
     return map->IsDungeon() && !map->IsRaid() && TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed;
 }
 
+bool ai::GapCloserWakesIdlePack(PlayerbotAI* ai, Player* bot, Unit* target, bool behind)
+{
+    if (!target->IsInMap(bot) || StandPullPlayerOrdered(ai, target) ||
+        !(TortoiseBots::aoe::PlayerLedDungeon(bot) || ClearOfIdleStepsOn(bot)))
+        return false;
+    std::vector<StandPullIdlePack> packs;
+    CollisionIdlePacksRead(ai, bot, packs);
+    if (packs.empty())
+        return false;
+    float x, y, z;
+    target->GetNearPoint(bot, x, y, z, 0.0f, behind ? target->ToAbsoluteAngle(float(M_PI)) : target->GetAbsoluteAngle(bot));
+    return WalkWakesIdlePack(bot, WorldPosition(bot), WorldPosition(bot->GetMapId(), x, y, z), packs);
+}
+
 bool ai::PlayerLeashPositioningApplies(PlayerbotAI* ai, Player* bot, Unit* target)
 {
     return tbhost::livekeys::Get().playerKeepClearOfIdle && ai->InPlayerLedDungeon() &&

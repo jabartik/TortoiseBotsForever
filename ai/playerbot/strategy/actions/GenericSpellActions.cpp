@@ -10,10 +10,12 @@
 #include "host/TbSpellHelpers.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbUnitFacts.h"
+#include "host/TbAoeKeepLanding.h"
 #include "host/bg/TbBgObjective.h"
 #include "playerbot/CastCancelLog.h"
 #include "FankrissFocusActions.h"
 #include "playerbot/BossTacticsMgr.h"
+#include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/policy/combat/InterruptRotationPolicy.h"
 #include "host/run/TbRunPlan.h"
 #include "host/run/TbRunHooks.h"
@@ -435,6 +437,24 @@ bool CastSpellAction::Execute(Event& event)
         {
             sLog.outDebug("%s: CastSpellAction::Execute aborting '%s' - target resolved to null at cast time", (bot->GetName()).c_str(), spellName.c_str());
             return false;
+        }
+
+        if (!event.IsPlayerOrder() && bot->GetMap()->IsNonRaidDungeon() && !IsBossUnit(target))
+        {
+            SpellInfo const* const info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+            bool atTarget = false;
+            float radius = 0.0f;
+            if ((spellName.find(" shout") != std::string::npos || spellName.find(" roar") != std::string::npos ||
+                    spellName == "thunder clap") && (TortoiseBots::aoe::PlayerLedDungeon(bot) || ClearOfIdleStepsOn(bot)) &&
+                EnemyAreaOf(info, atTarget, radius) && !atTarget && radius > 0.0f &&
+                CcGuard(ai).UninvolvedEnemyNear(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                    radius + 5.0f, info, false, 0.0f, 0.0f, 0.0f, -1.0f, true))
+                return RefuseArea("idle");
+            bool const behind = spellName == "shadowstep";
+            if (target != bot && (behind || (info && (info->HasEffect(SPELL_EFFECT_CHARGE) ||
+                    info->HasEffect(SPELL_EFFECT_JUMP) || info->HasEffect(SPELL_EFFECT_LEAP)))) &&
+                GapCloserWakesIdlePack(ai, bot, target, behind))
+                return false;
         }
 
         if (GetTargetName() == "current target" && (!bot->GetCurrentSpell(CURRENT_MELEE_SPELL) && !bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)))

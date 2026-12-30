@@ -752,7 +752,7 @@ bool CcGuard::FightsGroup(Unit* unit)
 }
 
 bool CcGuard::UninvolvedEnemyNear(float x, float y, float z, float reach, SpellInfo const* spell, bool spareNeutral,
-    float coneDegrees, float faceX, float faceY, float chainSourceReach)
+    float coneDegrees, float faceX, float faceY, float chainSourceReach, bool requireSight)
 {
     Player* const bot = ai->GetBot();
     if (!bot || !bot->IsInWorld() || reach <= 0.0f)
@@ -761,7 +761,8 @@ bool CcGuard::UninvolvedEnemyNear(float x, float y, float z, float reach, SpellI
         ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get();
     uint32 const mapId = bot->GetMapId();
     return ai::AnyUninvolvedEnemyInArea(possible,
-        [this, bot, spell, x, y, z, mapId, reach, coneDegrees, faceX, faceY, chainSourceReach](ObjectGuid const& guid, ai::AreaEnemyFacts& f)
+        [this, bot, spell, x, y, z, mapId, reach, coneDegrees, faceX, faceY, chainSourceReach, requireSight]
+        (ObjectGuid const& guid, ai::AreaEnemyFacts& f)
         {
             Unit* const unit = ai->GetUnit(guid);
             if (!unit || unit->GetMapId() != mapId)
@@ -790,7 +791,8 @@ bool CcGuard::UninvolvedEnemyNear(float x, float y, float z, float reach, SpellI
             f.fightsGroup = FightsGroup(unit);
             if (f.fightsGroup)
                 return false;
-            f.attackable = bot->IsValidAttackTarget(unit, spell);
+            f.attackable = bot->IsValidAttackTarget(unit, spell) &&
+                (!requireSight || bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS));
             f.neutral = !bot->IsHostileTo(unit);
             return true;
         },
