@@ -3791,10 +3791,11 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
         }
     }
 
-    Player* const following = !swimLeg && followTarget ? ai::GroundFollowLeader(ai, bot, followTarget) : nullptr;
-    Player* const dropCheckLeader = !swimLeg && (getName() == "follow" || getName() == "formation station") ?
+    bool const checkGroundFollow = !swimLeg && !recordedRunFollow;
+    Player* const following = checkGroundFollow && followTarget ? ai::GroundFollowLeader(ai, bot, followTarget) : nullptr;
+    Player* const dropCheckLeader = checkGroundFollow && (getName() == "follow" || getName() == "formation station") ?
         (followTarget ? following : ai::GroundFollowLeader(ai, bot)) : nullptr;
-    Player* const groundLeader = following ? following : (!swimLeg ? GroundWalkLeader(ai, bot) : nullptr);
+    Player* const groundLeader = following ? following : (checkGroundFollow ? GroundWalkLeader(ai, bot) : nullptr);
     if (groundLeader && GroundFloorMissing(ai, bot))
         return false;
     if (!groundLeader)
@@ -6960,7 +6961,7 @@ static bool TrackedShoreLineClear(PlayerbotAI* ai, Player* bot, WorldPosition co
     return sees(0.5f) && sees(bot->GetCollisionHeight()) && !RunLeadLineBlocked(ai, bot, false, from, to);
 }
 
-bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint, bool retryHeld)
+bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
 {
     if (!ai->PlayerDungeonSwimFollow(target) || SurfacingForBreath(ai) || !bot->movespline->Finalized() ||
         bot->IsFalling() || ai->IsJumping() || ai->HasStrategy("stay", ai->GetState()))
@@ -6972,7 +6973,8 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
     bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
     auto* const trail = ai->GetPlayerSwimTrail(target);
     bool const wetTarget = !playerLedDungeon || PlayerSwimInLiquid(target);
-    bool const wading = BotLiquidRead(bot, level, floor, hazard, playerLedDungeon);
+    bool const wading = BotLiquidRead(bot, level, floor, hazard, playerLedDungeon) &&
+        (!playerLedDungeon || !trail || start.z <= level || hazard);
     float const height = bot->GetCollisionHeight();
     if (!GroundFollowOnFoot(bot, wading) || (wading ? hazard || BotSwimPolicy::IsDeep(level, floor, height) ||
         std::fabs(start.z - floor) > 0.5f : InSwimmableWater(bot, true)) ||
@@ -6991,26 +6993,34 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
         return false;
     }
     char const* refusal = "swim-entry-refused: no safe water in range";
+    WorldPosition refusalPoint = goal;
     bool const hasDryWaypoint = trail && trail->swimWaypoint && !trail->At(*trail->swimWaypoint).wet;
     if (hasDryWaypoint)
         firstWaypoint = std::max(firstWaypoint, *trail->swimWaypoint);
-    auto const launch = [&](std::vector<WorldPosition> const& leg, bool dive, bool trackedWalk = false)
+    auto const launch = [&](std::vector<WorldPosition> const& leg, bool dive, bool trackedWalk = false, bool mixed = false)
     {
         auto const& end = leg.back();
-        refusal = "swim-entry-refused: hazard, door or exit";
-        if (WalkCloudLandingRefused(ai, bot, end.getVector3()) ||
-            ai::PlayerDungeonShutDoorOnWay(ai, bot, leg, target) || ai::PathCrossesExit(bot, start.toPointsArray(leg)))
+        char const* blocked = WalkCloudLandingRefused(ai, bot, end.getVector3()) ? "follow-mixed-track refused: hazard" :
+            ai::PlayerDungeonShutDoorOnWay(ai, bot, leg, target) ? "follow-mixed-track refused: door" :
+            ai::PathCrossesExit(bot, start.toPointsArray(leg)) ? "follow-mixed-track refused: exit" : nullptr;
+        if (blocked)
+        {
+            refusal = mixed ? blocked : "swim-entry-refused: hazard, door or exit";
             return false;
+        }
         if (playerLedDungeon)
         {
             PackHoldResult pack;
             TravelPath(leg).ClipBeforePack(ai, bot, false, pack, true);
             if (pack.hold)
+            {
+                refusal = mixed ? "follow-mixed-track refused: idle pack" : "swim-entry-refused: hazard, door or exit";
                 return false;
+            }
         }
         LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
         uint32 const before = bot->movespline->GetId();
-        refusal = "swim-entry-refused: movement";
+        refusal = mixed ? "follow-mixed-track refused: movement" : "swim-entry-refused: movement";
         bool const moved = WaterMovementResult(MoveTo2(end, false, false, true, false, nullptr, "move_follow", &leg,
             false, false, target, true, dive, false, trackedWalk), before, target, true);
         if (moved && dive && !wading)
@@ -7111,7 +7121,7 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
         bool wades = wading;
         auto const blocked = [&](auto const& a, auto const& b) { return !TrackedShoreLineClear(ai, bot, a, b); };
         auto const unsafe = [&](float x, float y, float z) {
-            float const ground = complete ? z : GroundCrossingFloor(bot, x, y, z);
+            float const ground = complete ? z : bot->GetMap()->GetHeight(bot->GetPhaseShift(), x, y, z + 0.5f, true, 2.0f);
             if (ground <= INVALID_HEIGHT || std::fabs(z - ground) > 0.5f)
                 return true;
             LiquidData water{};
@@ -7136,14 +7146,21 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
             ai::NoteFollowPlace(bot, target, end.x, end.y, end.z, "follow-mixed-track");
         return walked;
     };
+    auto const tryEntry = [&]
+    {
+        return wetTarget && (playerLedDungeon ?
+            (join(true, kPlayerSwimJoinYd) || (!wading && join(true)) || join(false) ||
+                (!wading && enter(goal, true)) || enter(goal, false)) :
+            ((!wading && (join(true) || enter(goal, true))) || join(false) || enter(goal, false)));
+    };
+    bool entriesLeft = false;
     auto const mixedTrack = [&]
     {
         if (!trail->Last() || !ai->CanMove() || ai::ExitLatchBlocks(ai, bot) || ai->HasStrategy("guard", ai->GetState()) ||
             ai::StandLeashHoldsMember(ai, bot) || ai->LiquidEscapeRunning())
-            return false;
+            return tryEntry();
         uint32 const now = WorldTimer::getMSTime();
         auto const first = std::max({firstWaypoint, trail->Begin(), trail->swimWaypoint.value_or(0)});
-        bool const retry = retryHeld || GroundFollowCatchUpNeeded(ai, bot, target, true);
         std::vector<WorldPosition> candidates;
         auto const offer = [&](auto const& p) { candidates.emplace_back(start.GetMapId(), p.x, p.y, p.z); };
         if (auto const* owner = FollowWalkTrail(ai, bot, target->ToPlayer()); owner && first == trail->Begin())
@@ -7152,25 +7169,82 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
                     offer(p);
         for (auto i = first; i < trail->end; ++i)
             offer(trail->At(i));
-        auto const reached = std::find_if(candidates.rbegin(), candidates.rend(),
-            [&](auto const& p) { return start.sqDistance(p) <= 0.25f; });
-        auto const next = reached.base();
-        if (reached != candidates.rend() && !retry)
-            return next != candidates.end() && walk(*next);
-        std::sort(next, candidates.end(), [&](auto const& a, auto const& b) {
-            return start.sqDistance(a) < start.sqDistance(b);
-        });
-        return std::any_of(next, candidates.end(), walk);
+        auto const nearer = [&](auto const& a, auto const& b) { return start.sqDistance(a) < start.sqDistance(b); };
+        auto const nearest = std::min_element(candidates.rbegin(), candidates.rend(), nearer);
+        Map* const map = bot->GetMap();
+        auto const& phase = bot->GetPhaseShift();
+        constexpr float arrivalSq = kTrailArriveYd * kTrailArriveYd;
+        bool onTrack = nearest != candidates.rend() && start.sqDistance(*nearest) <= arrivalSq;
+        if (!onTrack && nearest != candidates.rend() && nearest.base() != candidates.end())
+        {
+            auto const& next = *nearest.base();
+            LiquidData liquid{};
+            onTrack = SwimTrailContains(start.sqDistance(*nearest), start.sqDistance(next), nearest->sqDistance(next),
+                arrivalSq) && (map->GetLiquidStatus(phase, start.x, start.y, start.z, {}, &liquid) & kSwimLiquidStatus);
+        }
+        entriesLeft = onTrack && !trail->breathReturn && !trail->swimJoin;
+        if (!onTrack || trail->breathReturn || trail->swimJoin)
+        {
+            if (tryEntry())
+                return true;
+            std::stable_sort(candidates.begin(), candidates.end(), nearer);
+            return std::any_of(candidates.begin(), candidates.end(), walk);
+        }
+        refusalPoint = *nearest;
+        refusal = "follow-mixed-track refused: no later point in range";
+        for (auto point = nearest.base(); point != candidates.end(); ++point)
+        {
+            auto const& end = *point;
+            if (start.distance(end) > std::min(sPlayerbotAIConfig.reactDistance, kSwimMaxLineYd))
+                continue;
+            refusalPoint = end;
+            refusal = "follow-mixed-track refused: sight";
+            if (!map->isInLineOfSight(phase, start.x, start.y, start.z + 0.5f, end.x, end.y, end.z + 0.5f,
+                    LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
+            {
+                ai::NoteFollowPlace(bot, target, end.x, end.y, end.z, refusal);
+                continue;
+            }
+            bool swim = false;
+            // The bot can stand higher than the recorded line on the walking mesh.
+            float const lengthSq = nearest->sqDistance2d(end);
+            float const fraction = lengthSq == 0.0f ? 0.0f : std::clamp(
+                (start.sqDistance2d(*nearest) + lengthSq - start.sqDistance2d(end)) / (2.0f * lengthSq), 0.0f, 1.0f);
+            float const trackZ = nearest->z + (end.z - nearest->z) * fraction;
+            refusal = "follow-mixed-track refused: liquid";
+            auto const unsafe = [&](float x, float y, float z)
+            {
+                LiquidData water{};
+                auto const status = map->GetLiquidStatus(bot->GetPhaseShift(), x, y, z, {}, &water);
+                swim = (status & kSwimWetStatus) && z <= water.level;
+                if (!(status & kSwimLiquidStatus) && map->GetHeight(phase, x, y, z + 0.5f, true, 2.5f) <= INVALID_HEIGHT)
+                {
+                    refusal = "follow-mixed-track refused: floor";
+                    return true;
+                }
+                return (status & kSwimLiquidStatus) && !RunSwimWaterOfData(water);
+            };
+            if (TortoiseBots::run::liquid::SegmentRefused(start.x, start.y, trackZ, end.x, end.y, end.z, unsafe))
+                return false;
+            refusal = "follow-mixed-track refused: hazard";
+            if (RunLeadLineBlocked(ai, bot, false, start, end) || !launch({start, end}, swim, !swim, true))
+                return false;
+            ai::NoteFollowPlace(bot, target, end.x, end.y, end.z, "follow-mixed-track");
+            return true;
+        }
+        return false;
     };
-    bool entered = wetTarget && (playerLedDungeon ?
-        (join(true, kPlayerSwimJoinYd) || (!wading && join(true)) || join(false) ||
-            (!wading && enter(goal, true)) || enter(goal, false)) :
-        ((!wading && (join(true) || enter(goal, true))) || join(false) || enter(goal, false)));
-    if (!entered && playerLedDungeon && trail)
-        entered = mixedTrack();
+    bool entered = playerLedDungeon && trail ? mixedTrack() : tryEntry();
+    if (!entered && entriesLeft)
+    {
+        // The recorded way is refused here: the older ways into the water still count, and the note names the recorded point.
+        auto const why = refusal;
+        entered = tryEntry();
+        refusal = why;
+    }
     if (!entered)
     {
-        ai::NoteFollowPlace(bot, target, goal.x, goal.y, goal.z, refusal);
+        ai::NoteFollowPlace(bot, target, refusalPoint.x, refusalPoint.y, refusalPoint.z, refusal);
         return false;
     }
     movement.directFollowerSplineId = bot->movespline->GetId();

@@ -78,8 +78,10 @@ Within follow range and in sight, the bot stops beside you. It tries an entry th
 to swim and the bot still needs to enter it.
 Between fights, a follower can replace a long walking route to your edge of the pool with a clear swim.
 A dry follower looks for an entry near the closest point on your recorded swim, up to 6 yards across and 8 yards down.
-If those entries fail, a follower uses a complete walk or clear wade to reach the nearest point on your route, even past 5 yards.
-It follows your steps across land and water in order and can try a later point after 10 seconds without progress.
+Away from your recorded route, a follower can use a complete walk or clear wade to join it, even past 5 yards.
+Beside your recorded route, a follower checks the next point toward you and can try later points if rock blocks its sight.
+It checks floor and water at your recorded height, so it can pass under low rock and enter shallow or deep water from just above the surface.
+When a recorded step is refused, the movement trace records the point and the reason.
 After crossing a dry island, the follower resumes your swim from the new shore.
 For five seconds after you enter deep water, dry followers within 20 yards of your edge head only to that edge.
 They dive when you are more than four yards past it and the entry is clear, even when the ordinary route is short.

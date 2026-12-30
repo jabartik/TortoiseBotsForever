@@ -958,7 +958,7 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
         });
     bool const moved = (leg && (recorded || swim(position(*leg)))) ||
         ((retryHeld || !pending) && (playerLedDungeon || !InSwimmableWater(bot, true)) &&
-            TryPlayerSwimEntry(followTarget, first, retryHeld));
+            TryPlayerSwimEntry(followTarget, first));
     if (moved)
         return true;
     if (retryHeld)

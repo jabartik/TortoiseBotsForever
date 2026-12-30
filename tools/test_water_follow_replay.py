@@ -58,15 +58,26 @@ struct TerrainInfo
     bool phased = false;
     bool oceanFloor = false;
     std::function<float(float, float)> floor;
+    std::function<float(float, float)> upperFloor;
+    std::function<uint32(float, float)> liquidType;
     float Floor(float x, float y) const { return floor ? floor(x, y) : -80.0f; }
+    float FloorAt(float x, float y, float z) const
+    {
+        float const upper = upperFloor ? upperFloor(x, y) : INVALID_HEIGHT;
+        return upper > INVALID_HEIGHT && z >= upper ? upper : Floor(x, y);
+    }
 };
 uint32 TerrainLiquidStatus(TerrainInfo const* terrain, float x, float y, float z, LiquidData* liquid)
 {
     liquid->level = terrain->surface;
-    liquid->depth_level = terrain->Floor(x, y);
-    if (terrain->Floor(x, y) >= terrain->surface)
+    liquid->depth_level = terrain->FloorAt(x, y, z);
+    if (terrain->liquidType)
+        liquid->type_flags = terrain->liquidType(x, y);
+    if (liquid->depth_level >= terrain->surface)
         return LIQUID_MAP_NO_WATER;
     uint32 const floorBit = terrain->oceanFloor && z <= liquid->depth_level ? 0x10 : 0;
+    if (terrain->upperFloor && z > liquid->level && z <= liquid->level + 0.1f)
+        return kLiquidWaterWalk;
     return (z <= terrain->surface ? kLiquidInWater : kLiquidAboveWater) | floorBit;
 }
 struct Map
@@ -78,12 +89,14 @@ struct Map
     std::optional<FollowHoldPack> idlePack;
     int id = 1;
     std::optional<float> roofZ;
+    std::vector<std::pair<std::string, FollowTrailPoint>> followPlaces;
     std::function<bool(float, float, float, float)> sight;
     std::function<bool(float, float, float, float)> rim;
     mutable std::pair<float, float> staticSight, phasedSight;
     bool IsDungeon() const { return dungeon; }
     bool IsRaid() const { return false; }
     TerrainInfo const* GetTerrain() const { return &terrain; }
+    float GetHeight(int, float x, float y, float z, bool, float) const { return terrain.FloorAt(x, y, z); }
     uint32 GetLiquidStatus(int, float x, float y, float z, int, LiquidData* liquid) const
     {
         return TerrainLiquidStatus(&terrain, x, y, z, liquid);
@@ -150,8 +163,16 @@ struct Unit
     bool IsFalling() const { return false; }
     bool HasAuraType(int) const { return false; }
     Unit* ToPlayer() { return this; }
-    uint32 GetLiquidStatus() const { return !wet ? kLiquidNoWater : z < map->terrain.surface ?
-        kLiquidInWater | (map->terrain.oceanFloor && wading ? 0x10 : 0) : kLiquidWaterWalk; }
+    uint32 GetLiquidStatus() const
+    {
+        if (map->terrain.upperFloor)
+        {
+            LiquidData liquid{};
+            return map->GetLiquidStatus(0, x, y, z, 0, &liquid);
+        }
+        return !wet ? kLiquidNoWater : z < map->terrain.surface ?
+            kLiquidInWater | (map->terrain.oceanFloor && wading ? 0x10 : 0) : kLiquidWaterWalk;
+    }
     bool HasUnitMovementFlag(int) const { return wet && !wading; }
     bool IsUnderWater() const { return wet && z + GetCollisionHeight() < map->terrain.surface; }
     bool IsWithinLOSInMap(Unit* other, int) const
@@ -375,7 +396,10 @@ namespace ai
     {
         return FormationSlotRead::Clear;
     }
-    void NoteFollowPlace(Unit*, Unit*, float, float, float, char const*) {}
+    void NoteFollowPlace(Unit* bot, Unit*, float x, float y, float z, char const* reason)
+    {
+        bot->map->followPlaces.emplace_back(reason, FollowTrailPoint{x, y, z});
+    }
     void FormationEndSlotMove(Unit*, Unit*, FormationStationMemory const&) {}
     // A player's dungeon: what the door rules say about the follow spot (played by test_player_door_walk_play.py).
     FormationSlotRead doorSays = FormationSlotRead::Clear;
@@ -430,8 +454,17 @@ std::vector<WorldPosition> RaiseCompanyLegFor(PlayerbotAI*, Unit* bot, Unit* hea
 {
     return {WorldPosition(bot), WorldPosition(healer)};
 }
-bool BotLiquidRead(Unit* unit, float& level, float& floor, bool& hazard, bool = false)
+bool BotLiquidRead(Unit* unit, float& level, float& floor, bool& hazard, bool combined = false)
 {
+    if (unit->map->terrain.upperFloor)
+    {
+        LiquidData liquid{};
+        auto const status = unit->map->GetLiquidStatus(0, unit->x, unit->y, unit->z, 0, &liquid);
+        level = liquid.level;
+        floor = liquid.depth_level;
+        hazard = liquid.type_flags == kLiquidTypeMagma;
+        return combined && (status & kSwimWetStatus);
+    }
     level = unit->wading ? unit->z + 0.2f : unit->map->terrain.surface;
     floor = unit->wading ? unit->z : unit->map->terrain.Floor(unit->x, unit->y);
     hazard = false;
@@ -459,7 +492,10 @@ static OwnerTrail* FollowWalkTrail(PlayerbotAI* brain, Player* bot, Player* play
 }
 namespace ai
 {
-    float GroundCrossingFloor(Player* bot, float x, float y, float) { return bot->GetMap()->terrain.Floor(x, y); }
+    float GroundCrossingFloor(Player* bot, float x, float y, float z)
+    {
+        return bot->GetMap()->GetHeight(0, x, y, z + 1.0f, true, 2.0f);
+    }
 }
 bool WalkCloudLandingRefused(PlayerbotAI*, Unit*, WorldPosition const&) { return false; }
 bool SwimApproachWaterAt(TerrainInfo const* terrain, float x, float y, float z, float height,
@@ -767,6 +803,120 @@ static void TestW3Ag10Stand(unsigned index)
     Unit bot{&map, stand.x, stand.y, stand.z};
     bot.wet = false;
     ReplayMixedTrail(track, map, bot, 0.1f, false, track[index == 0 ? 2 : 3]);
+}
+
+static void TestW3MeasuredArch(std::string_view replay)
+{
+    bool const closed = replay == "w3-measured-closed", lava = replay == "w3-measured-lava";
+    FollowTrailPoint const stand{-450.4f, 253.9f, -55.0f}, arch{-447.6f, 260.5f, -55.4f};
+    FollowTrailPoint const wet{-446.4f, 263.7f, -56.4f};
+    // y, floor below the arch, and upper surface where measured.
+    std::vector<FollowTrailPoint> const depth{{253.9f, -56.40f, INVALID_HEIGHT}, {255.6f, -56.53f, INVALID_HEIGHT},
+        {258.0f, -56.94f, INVALID_HEIGHT}, {260.5f, -57.61f, -52.76f}, {262.0f, -58.01f, -53.86f},
+        {263.7f, -58.37f, -55.25f}, {266.4f, -59.54f, -52.43f}, {269.2f, -61.03f, INVALID_HEIGHT},
+        {272.0f, -62.54f, INVALID_HEIGHT}, {318.4f, -68.0f, INVALID_HEIGHT}};
+    auto const surfaceAt = [&](float y, bool upper)
+    {
+        for (std::size_t i = 1; i < depth.size(); ++i)
+        {
+            auto const& a = depth[i - 1];
+            auto const& b = depth[i];
+            if (y > b.x)
+                continue;
+            if (upper && (y == b.x || a.z == INVALID_HEIGHT || b.z == INVALID_HEIGHT))
+                return y == b.x ? b.z : INVALID_HEIGHT;
+            return (upper ? a.z : a.y) + (y - a.x) / (b.x - a.x) * (upper ? b.z - a.z : b.y - a.y);
+        }
+        return upper ? INVALID_HEIGHT : depth.back().y;
+    };
+    Map map;
+    map.id = 48;
+    map.mixedWalk = true;
+    map.terrain.surface = -55.97f;
+    map.terrain.floor = [&](float, float y) { return surfaceAt(y, false); };
+    map.terrain.upperFloor = [&](float, float y) { return surfaceAt(y, true); };
+    map.terrain.liquidType = [&](float, float y) {
+        return lava && y >= 261.0f && y <= 266.4f ? kLiquidTypeMagma : kLiquidTypeWater;
+    };
+    map.sight = [](float, float fromY, float, float toY) { return std::fabs(toY - fromY) <= 14.0f; };
+    map.rim = [&](float fromX, float fromZ, float toX, float toZ) {
+        float const lip = -447.0f;
+        if ((fromX < lip) == (toX < lip))
+            return true;
+        float const z = fromZ + (toZ - fromZ) * (lip - fromX) / (toX - fromX);
+        return !closed && z < -55.3f;
+    };
+    LiquidData liquid{};
+    assert(map.GetLiquidStatus(0, stand.x, stand.y, stand.z, 0, &liquid) == kLiquidAboveWater);
+    assert(map.GetLiquidStatus(0, wet.x, wet.y, stand.z, 0, &liquid) == kLiquidNoWater);
+    assert(map.GetLiquidStatus(0, wet.x, wet.y, -52.0f, 0, &liquid) == kLiquidNoWater && liquid.depth_level == -55.25f);
+    assert(map.GetLiquidStatus(0, wet.x, wet.y, -56.2f, 0, &liquid) == kLiquidInWater && liquid.depth_level == -58.37f);
+
+    Unit bot{&map, stand.x, stand.y, stand.z}, player{&map, -412.7f, 318.4f, -66.2f};
+    bot.wet = false;
+    assert(bot.GetLiquidStatus() == kLiquidAboveWater && !PlayerSwimInLiquid(&bot));
+    if (replay == "w3-measured-past")
+    {
+        bot.x += 0.4f;
+        bot.y += 0.92f;
+    }
+    else if (replay == "w3-measured-between")
+    {
+        bot.x = -449.7f;
+        bot.y = 255.6f;
+        bot.z = -55.1f;
+    }
+    else if (replay == "w3-measured-water-walk")
+    {
+        bot.x = -451.1f;
+        bot.y = 254.5f;
+        bot.z = -55.9f;
+        assert(bot.GetLiquidStatus() == kLiquidWaterWalk && !PlayerSwimInLiquid(&bot));
+    }
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    brain.ownerSteps.ownerKey = player.GetGUID().value;
+    brain.ownerSteps.mapId = map.id;
+    TrailRecord(brain.ownerSteps.trail, stand.x, stand.y, stand.z, false, true, 1000);
+    TrailRecord(brain.ownerSteps.trail, arch.x, arch.y, arch.z, false, true, 2000);
+    brain.swimTrail.Record(wet, 3000);
+    brain.swimTrail.Record({-443.3f, 272.0f, -58.8f}, 4000);
+    brain.swimTrail.Record({-438.0f, 286.4f, -63.2f}, 5000);
+    brain.swimTrail.Record({-412.7f, 318.4f, -66.2f}, 6000);
+    WorldPosition::pathType = kPathTypeIncomplete;
+    FollowAction follow(&brain, &bot, &player);
+    follow.observeStall = false;
+    Event event;
+    WorldTimer::now = 6500;
+    if (!closed && !lava)
+    {
+        assert(follow.Execute(event) && !bot.spline.finalized);
+        assert(SwimTrailDistanceSq(bot.spline.end, arch) < 0.01f);
+    }
+    bot.x = arch.x;
+    bot.y = arch.y;
+    bot.z = arch.z;
+    bot.spline.finalized = true;
+    WorldTimer::now += 1000;
+    if (!closed && !lava)
+    {
+        assert(follow.Execute(event) && !bot.spline.finalized && follow.firstSwimMs == WorldTimer::now);
+        assert(SwimTrailDistanceSq(bot.spline.end, wet) < 0.01f);
+        return;
+    }
+
+    uint32 const before = bot.spline.id;
+    std::string_view const reason = closed ? "follow-mixed-track refused: sight" : "follow-mixed-track refused: liquid";
+    for (uint32 const until = WorldTimer::now + 65000; WorldTimer::now <= until; WorldTimer::now += 500)
+    {
+        map.followPlaces.clear();
+        assert(!follow.Execute(event) && bot.spline.finalized && bot.spline.id == before);
+        assert(std::any_of(map.followPlaces.begin(), map.followPlaces.end(), [&](auto const& note) {
+            return note.first == reason && SwimTrailDistanceSq(note.second, wet) < 0.01f;
+        }));
+        assert(!brain.swimTrail.swimSpline && !brain.swimTrail.failedSince);
+    }
 }
 
 static void TestDryIsland()
@@ -1888,7 +2038,9 @@ int main(int argc, char** argv)
     if (argc > 1)
     {
         std::string_view const replay = argv[1];
-        if (replay.substr(0, 8) == "w3-ag10-")
+        if (replay.substr(0, 11) == "w3-measured")
+            TestW3MeasuredArch(replay);
+        else if (replay.substr(0, 8) == "w3-ag10-")
             TestW3Ag10Stand(replay[8] - '1');
         else if (replay.substr(0, 3) == "w3-")
             TestW3Stand(replay[3] - '1');
@@ -2052,7 +2204,7 @@ class WaterFollowReplay(unittest.TestCase):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
         retry = swim[swim.index("bool const retryHeld"):swim.index("trail.FailureReady(now)")]
         self.assertIn("trail.ResetProgress()", retry)
-        self.assertIn("TryPlayerSwimEntry(followTarget, first, retryHeld)", swim)
+        self.assertIn("TryPlayerSwimEntry(followTarget, first)", swim)
 
     def test_timed_retry_checks_full_line_before_rejoining(self):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
@@ -2200,6 +2352,15 @@ class WaterFollowReplay(unittest.TestCase):
             with self.subTest(check=check):
                 self.assertIn(check, entry)
 
+    def test_mixed_trail_checks_the_forward_leg_at_recorded_height(self):
+        entry = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
+        self.assertIn("for (auto point = nearest.base();", entry)
+        self.assertIn("follow-mixed-track refused: sight", entry)
+        self.assertIn("follow-mixed-track refused: liquid", entry)
+        self.assertIn("GetLiquidStatus(bot->GetPhaseShift(), x, y, z, {}, &water)", entry)
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        self.assertIn("checkGroundFollow = !swimLeg && !recordedRunFollow", dispatch)
+
     def test_dry_island_entry_advances_past_the_dry_waypoint(self):
         entry = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
         launch = body(entry, "auto const launch =")
@@ -2268,7 +2429,7 @@ class WaterFollowReplay(unittest.TestCase):
         self.assertIn("PlayerSwimInLiquid(target)", entry)
         self.assertRegex(entry, r"join\(true, kPlayerSwimJoinYd\) \|\| \(!wading && join\(true\)\) \|\| join\(false\) \|\|"
                          r"\s*\(!wading && enter\(goal, true\)\) \|\| enter\(goal, false\)")
-        self.assertRegex(entry, r"if \(!entered && playerLedDungeon && trail\)\s+entered = mixedTrack\(\);")
+        self.assertIn("playerLedDungeon && trail ? mixedTrack() : tryEntry()", entry)
 
     def test_w4_first_leg_reads_phased_liquid(self):
         leg = body(MOVE, "bool MovementAction::SwimLegClear(")
@@ -2382,6 +2543,8 @@ class WaterFollowReplay(unittest.TestCase):
                            "arch-18", "arch-25", "arch-40", "arch-closed",
                            "w3-1", "w3-2", "w3-3", "w3-4", "w3-5", "w3-6",
                            "w3-ag10-1", "w3-ag10-2", "w3-ag10-3", "dry-island", "dry-ledge-join",
+                           "w3-measured-stand", "w3-measured-past", "w3-measured-between", "w3-measured-water-walk",
+                           "w3-measured-closed", "w3-measured-lava",
                            "w4d-recorded", "w4d-second-breath", "w4d-far", "w4d-closed", "w4d-cut"):
                 with self.subTest(replay=replay):
                     subprocess.run([str(executable)] + ([replay] if replay else []), check=True)

@@ -13,6 +13,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - Swimming followers keep their swim and wait in the water when a leg is blocked.
 - Followers on shore look for a way into the water near the closest point on your recorded swim.
 - In five-player dungeons you lead, followers can walk to your route and continue across shallows and dry islands.
+- Followers beside your recorded route aim for the next point toward you.
+- Followers check floor and water at the height you crossed, including below low rock.
+- Followers can enter shallow or deep water from a recorded step just above the surface.
+- Movement traces show which recorded point was refused and why.
 - In five-player dungeons you lead, followers standing in shallow water can take a checked entry into deeper water.
 - Dungeon swim legs check the water visible to the follower.
 - Followers remember how far they walked along your recorded route when they have to join it again.
