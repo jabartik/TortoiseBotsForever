@@ -231,6 +231,7 @@ causes an unsafe change of route.
   A leg starting within ten yards still needs to finish within five yards of you. Idle enemies can stop the walk.
 - In a five-player dungeon you lead, a follower within 40 yards tries your recorded steps and can replace a long walk with a checked shortcut up to 40 yards.
 - If the ground route fails, a follower tries your recent steps.
+- When the mesh confirms part of a refused route past a floor lookup miss, a follower can walk that part and try a new route from there.
 - In five-player dungeons you lead, the follower then tries a route another bot in your group just walked.
 - Next it checks for a safe route starting two to five yards to either side.
 - Each route still needs to be safe to walk, including at shut doors and unsupported drops.

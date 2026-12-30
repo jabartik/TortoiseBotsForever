@@ -1556,6 +1556,8 @@ static bool TryRefusedFollowPrefix(PlayerbotAI* ai, Player* bot, Player* leader,
             prefix.back().x, prefix.back().y, prefix.back().z) < 1.0f))
         return false;
 
+    // As with a recorded leg, the floor was already checked. With no trail, ordinary sight checks apply.
+    bool const meshSupported = failure.reason && std::string_view(failure.reason).rfind("mesh ", 0) == 0;
     auto const* clouds = GroundWalkClouds(ai, bot);
     auto const& hazards = ai->GetAiObjectContext()->GetValue<std::list<HazardPosition>>("hazards")->Get();
     auto const hazard = [&](G3D::Vector3 const& p)
@@ -1568,14 +1570,14 @@ static bool TryRefusedFollowPrefix(PlayerbotAI* ai, Player* bot, Player* leader,
     {
         auto const& p = prefix[i];
         auto const& from = prefix[i - 1];
-        if (!ai::GroundCrossingLineClear(bot, from, p, hazard) ||
+        if (!ai::GroundCrossingLineClear(bot, from, p, hazard, false, meshSupported) ||
             (clouds && (CloudWalkEnters(true, *clouds, {from.x, from.y, from.z}, {p.x, p.y, p.z}) ||
                 CorpseCloudWalkEnters(*clouds, {from.x, from.y, from.z}, {p.x, p.y, p.z}))))
             return false;
     }
     std::vector<ai::StandPullIdlePack> packs;
     ai::CollisionIdlePacksRead(ai, bot, packs);
-    if (FollowWalkWakesIdlePack(bot, prefix, packs) || !FollowRouteClear(ai, bot, prefix))
+    if (FollowWalkWakesIdlePack(bot, prefix, packs) || !FollowRouteClear(ai, bot, prefix, nullptr, {}, meshSupported))
         return false;
     points.swap(prefix);
     return true;
@@ -3117,7 +3119,7 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested,
             return false;
         if ((repair || refusedPrefix) && (WorldPosition(bot).getVector3() - points.front()).squaredLength() > 0.0f)
             return false;
-        if (groundLeader && (drop ? !ai::GroundDropLine(bot, dropGoal, points.back()) :
+        if (groundLeader && !refusedPrefix && (drop ? !ai::GroundDropLine(bot, dropGoal, points.back()) :
             !GroundWalkSupported(bot, nullptr, 1, points.size(), [&](int32 i) { return points[i]; }, repair.links,
                 groundProof)))
             return false;
@@ -4602,8 +4604,9 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
                 dispatchMove.moveFailReason = MOVE_FAIL_TRACK_STOP;
             return false;
         }
-        // The launch starts at the place where the stop left the bot, so the ground is asked once more from there.
-        if (groundLeader && !followRim && (drop ? !ai::GroundDropLine(bot, dropTarget, pointPath.back(), followIsland) :
+        // The prefix already passed its floor check from the exact start required above.
+        if (groundLeader && !followRim && !refusedPrefix &&
+            (drop ? !ai::GroundDropLine(bot, dropTarget, pointPath.back(), followIsland) :
             !GroundWalkSupported(bot, groundTrail, 1, pointPath.size(), [&](int32 i) { return pointPath[i]; },
                 repair.links, groundProof)))
             return false;
@@ -8345,6 +8348,7 @@ bool MovementAction::TryFollowRescueDrop(Unit* target)
     Player* const leader = target ? target->ToPlayer() : nullptr;
     auto const& place = move.followLevelPlace;
     if (!RefusedFollowWalkApplies(ai, bot, leader, true) || !bot->movespline->Finalized() || !ai->CanMove() ||
+        (move.refusedFollowWalk.prefixEnd && SameRefusedFollow(bot, move, leader)) ||
         !ai::GroundStopOnFoot(bot, ai::FollowLedgeWading(bot)) || ai->IsJumping() ||
         ai::ExitLatchBlocks(ai, bot) || bot->GetPositionZ() - leader->GetPositionZ() <= 1.0f || !place ||
         !place->Matches(bot->GetMapId(), bot->GetInstanceId(), leader->GetGUID(), ai->GetTransitionGeneration()))
