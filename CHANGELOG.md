@@ -19,6 +19,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Followers check floor and water at the height you crossed, including below low rock.
 - Followers take later points on your water route and can walk to you as soon as a safe ground route is available.
 - Followers keep swim points after you leave the water and clear the route once they catch up and can see you.
+- Dry followers use swim points only ahead of them on the way to your shore exit once you are ashore.
 - Swimming followers can rejoin the next reachable point of your route when they lose sight of you under an arch.
 - Followers avoid cutting through deep water between dry steps and swim through deep water when your recorded step ends in water.
 - Followers can enter shallow or deep water from a recorded step just above the surface.
@@ -26,7 +27,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - In five-player dungeons you lead, followers standing in shallow water can take a checked entry into deeper water.
 - Dungeon swim legs check the water visible to the follower.
 - Followers remember how far they walked along your recorded route when they have to join it again.
-- In five-player dungeons you lead, followers stuck above your route can step down to the nearest recorded step with ground below the join.
+- In five-player dungeons you lead, followers stuck above you can step down to the nearest safe recorded step after ten seconds when the other routes fail.
+- The step down stays outside sleeping enemies' waking range and uses a recent step within one yard of your floor or higher.
+- Formation walks check the actual landing if a route shifts it. The connection is checked again as you move.
 - Solid walls stop followers between recorded steps, and thorns let them pass. Followers can rejoin beyond a blocked section if they can reach it.
 - Stuck followers beside your steps try the checked trail before retrying the formation walk.
 - Swimming followers check for idle enemies along every swim leg, including legs on the player's trail.
@@ -83,7 +86,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - In five-player dungeons you lead, bots take a formation place only when they can walk back to you from it.
 - Between fights, bots skip formation places they cannot walk down from. They try a spot behind you or resume following.
-- Followers avoid climbing onto banks and thorns that have no walking connection to your route.
+- In five-player dungeons you lead, followers take formation places and spacing steps more than one yard above you only if they connect to your floor.
 - A bot whose route is blocked checks its next step before moving again.
 - Nearby bots take at most one formation place after you stop and can step aside once by up to two yards.
 - Between fights in five-player dungeons you lead, followers can walk a checked part of a route before a gap.
@@ -232,7 +235,9 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Repairs
 
 - In player-led dungeons, companions skip area taunts, shouts, and Thunder Clap near sleeping enemies.
+- Companions avoid waking sleeping enemies when flanking, charging or blinking away in these dungeons.
 - Companions avoid waking sleeping enemies when flanking or charging in these dungeons.
+- In five-player dungeons you lead, the idle-enemy check uses Blink Back's actual landing. A direct order bypasses it and its pause.
 - Companions choose their next target from the party's fight or from an enemy you attack or mark.
 
 - A stalled swimmer first checks a straight swim to you, then a reachable point past the blocked leg, then a water entry.

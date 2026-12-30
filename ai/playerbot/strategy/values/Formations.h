@@ -21,6 +21,7 @@ namespace ai
     Player* DungeonFormationLeader(PlayerbotAI* ai, Player* bot, Unit* followed);
     bool DungeonFollowFloorReaches(PlayerbotAI* ai, Player* bot, G3D::Vector3 const& from, Player* leader,
         bool station = false, bool exact = true);
+    bool FormationSpotRiseAllowed(Player* bot, Player* leader, float x, float y, float z);
     bool FormationStationTrackReaches(PlayerbotAI* ai, Player* bot, Player* leader, FormationStationFloorChecks& cache,
         LeaderFloorPoint const& slot, LeaderFloorPoint const& end);
     FormationSlotRead PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bot, Unit* followed, WorldPosition& goal,

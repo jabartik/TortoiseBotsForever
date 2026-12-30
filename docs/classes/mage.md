@@ -28,6 +28,8 @@ Outside bot-led runs, a mage grouped with a player in a dungeon or raid skips *B
 
 With `TortoiseBots.Player.KeepClearOfIdle = 1` (the default), mages in a five-player dungeon you lead skip their own
 *Blink* and *Blink Back* if the path or landing would wake a sleeping group.
+The check uses the spell's actual landing, including when a wall stops *Blink Back* early.
+A direct *Blink Back* order bypasses this idle-enemy check and its two-second pause.
 
 ### Frost Mage
 - Defaults to *Frostbolt* in combat; pulls open with Shoot (wand).

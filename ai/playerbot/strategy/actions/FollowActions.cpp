@@ -227,7 +227,7 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         (lastMove.formationStand.placed || lastMove.gapFloorBlocked ||
             (lastMove.formationStation.formation == formation->GetSerial() &&
                 lastMove.formationStation.slotRead != FormationSlotRead::Clear)) &&
-        !ai::GroundFollowTrailDue(ai, bot, followTarget) && ai::HoldRefusedDungeonFormation(ai, bot, followTarget))
+        ai::HoldRefusedDungeonFormation(ai, bot, followTarget))
         return false;
     bool const checkedStation = ai::RunFormationStationApplies(bot, followTarget);
     // #1265: the NoSpot stop, read once for the stand-up and the follow step below.
@@ -315,7 +315,7 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
 
     if (retryHeld && ai::GroundFollowCatchUpNeeded(ai, bot, followTarget, true))
     {
-        if (RescueStalledDungeonFollow(followTarget, moved, true) && moved)
+        if ((RescueStalledDungeonFollow(followTarget, moved, true) && moved) || TryFollowRescueDrop(followTarget))
             return true;
         ai::NoteFollowPlace(bot, followTarget, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
             "follow-retry-refused");
@@ -1835,8 +1835,11 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
             if (ai::DungeonFollowPointRefused(player, landing, standing && startGap <= 10.0f, packs))
                 return false;
             float const gap = landing.distance(destination);
-            if (gap > 0.1f && (startGap <= 10.0f || gap <= 2.0f) &&
-                (read = ai::PlayerDungeonFormationSpot(ai, bot, followTarget, landing, true)) != FormationSlotRead::Clear)
+            bool const checkFloor = gap > 0.1f && (startGap <= 10.0f || gap <= 2.0f);
+            if (checkFloor && (read = ai::PlayerDungeonFormationSpot(ai, bot, followTarget, landing, true)) !=
+                    FormationSlotRead::Clear)
+                return false;
+            if (!checkFloor && gap > 0.0f && !ai::FormationSpotRiseAllowed(bot, player, end.x, end.y, end.z))
                 return false;
             if (!standing || startGap <= 10.0f || packs.empty())
                 return true;
@@ -2199,10 +2202,13 @@ bool FormationStationAction::Execute(Event& event)
     auto const checkFloor = [&](G3D::Vector3 const& end, bool atFeet = false) {
         checkedLanding = end;
         ai::LeaderFloorPoint const point{end.x, end.y, end.z};
+        if (!atFeet && !ai::FormationStationTrackReaches(ai, bot, floorLeader, memory.floorChecks, point, point))
+        {
+            floorReaches = false;
+            return false;
+        }
         floorReaches = memory.floorChecks.Reaches(atFeet ? point : memory.floorSlot, point, now, [&] {
-            return (atFeet || bot->IsInCombat() || floorLeader->IsInCombat() || ai::FormationWalkGuardOn(ai, bot) ||
-                ai::FormationStationTrackReaches(ai, bot, floorLeader, memory.floorChecks, memory.floorSlot, point)) &&
-                ai::DungeonFollowFloorReaches(ai, bot, end, floorLeader, true);
+            return ai::DungeonFollowFloorReaches(ai, bot, end, floorLeader, true);
         }, atFeet);
         return floorReaches.value_or(false);
     };

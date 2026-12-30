@@ -1101,6 +1101,75 @@ static void TestMixedRetryNext()
     assert(movement.TryPlayerSwimEntry(&player, 2) && bot.spline.end.x == 12.0f);
 }
 
+static void TestShoreExit(bool alreadyAcross)
+{
+    Map map;
+    map.mixedWalk = true;
+    map.terrain.surface = -56.0f;
+    map.terrain.floor = [](float x, float y) { return x < 2.0f || x >= 12.0f || y >= 3.0f ? -55.0f : -70.0f; };
+    Unit bot{&map, alreadyAcross ? 17.0f : 0.0f, 0, -55}, player{&map, alreadyAcross ? 0.0f : 30.0f, 5, -55};
+    bot.wet = player.wet = false;
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    auto& trail = brain.swimTrail;
+    trail.Record({bot.x, 0, -55}, 1000, false, true);
+    trail.Record({alreadyAcross ? 10.0f : 5.0f, 0, -57}, 2000, true, true);
+    trail.Record({12, 0, -55}, 3000, false, true);
+    trail.Record({player.x, player.y, player.z}, 4000, false, true);
+    FollowAction follow(&brain, &bot, &player);
+    follow.observeStall = false;
+    Event event;
+    WorldTimer::now = 5000;
+    WorldPosition::pathType = kPathTypeIncomplete;
+    follow.Execute(event);
+    if (!alreadyAcross)
+    {
+        assert(follow.firstSwimMs && bot.spline.end.x == 5.0f);
+        return;
+    }
+    assert(!follow.firstSwimMs);
+    bot.spline.finalized = true;
+    player.x = 30.0f;
+    WorldPosition::pathType = kPathTypeNormal;
+    auto const walks = follow.walks;
+    assert(follow.Execute(event) && follow.walks == walks + 1 && bot.spline.end.x == player.x);
+}
+
+static void TestSwimBeyondFullTrail()
+{
+    Map map;
+    map.mixedWalk = true;
+    map.terrain.surface = -56.0f;
+    map.terrain.floor = [](float x, float) { return x >= 295.0f ? -56.0f : -70.0f; };
+    map.sight = [](float x, float, float to, float) { return std::fabs(to - x) <= 12.01f; };
+    Unit bot{&map, 0, 0, -56}, player{&map, 0, 0, -56};
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    WorldTimer::now = 1000;
+    for (; player.x < 295.0f; player.x += 5.0f, WorldTimer::now += 1000)
+        brain.UpdatePlayerSwimTrail();
+    player.wet = false;
+    brain.UpdatePlayerSwimTrail();
+    auto& trail = brain.swimTrail;
+    assert(trail.end == kPlayerSwimPoints && trail.Last()->x == 195.0f && trail.HasPendingWet());
+    FollowAction follow(&brain, &bot, &player);
+    follow.observeStall = false;
+    Event event;
+    for (unsigned leg = 0; leg < 60 && bot.GetExactDist(&player) > 3.01f; ++leg)
+    {
+        assert(follow.Execute(event) && !bot.spline.finalized && bot.spline.end.x > bot.x);
+        bot.x = bot.spline.end.x;
+        bot.z = bot.spline.end.z;
+        bot.wet = bot.x < player.x;
+        bot.spline.finalized = true;
+        WorldTimer::now += 1000;
+        brain.UpdatePlayerSwimTrail();
+    }
+    assert(bot.GetExactDist(&player) <= 3.01f && !trail.HasPendingWet());
+}
+
 static void TestPendingSwimBound()
 {
     Map map;
@@ -2325,6 +2394,10 @@ int main(int argc, char** argv)
             TestDirectPlayerSwim(replay == "swim-visible");
         else if (replay == "mixed-retry-next")
             TestMixedRetryNext();
+        else if (replay == "shore-exit-ahead" || replay == "shore-exit-passed")
+            TestShoreExit(replay == "shore-exit-passed");
+        else if (replay == "swim-beyond-full-trail")
+            TestSwimBeyondFullTrail();
         else if (replay == "pending-swim-bound")
             TestPendingSwimBound();
         else if (replay.substr(0, 8) == "w3-ag10-")
@@ -2459,6 +2532,14 @@ int main(int argc, char** argv)
 
 
 class WaterFollowReplay(unittest.TestCase):
+    def test_dry_mixed_track_checks_shore_direction_before_offering_wet_points(self):
+        entry = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
+        mixed = entry[entry.index("auto const mixedTrack"):]
+        self.assertIn("!wet || wetTarget || wading || (beforeShore && dotFrom(start, p, shore) > 0.0f", mixed)
+        self.assertIn("dotFrom(shore, start, trail->At(lastWet)) > 0.0f", mixed)
+        self.assertIn("dotFrom(shore, p, trail->At(lastWet)) >= 0.0f", mixed)
+        self.assertLess(mixed.index('walk(goal, "follow")'), mixed.index("bool const beforeShore"))
+
     def test_swim_handoff_keeps_a_route_when_the_player_is_out_of_sight(self):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
         handoff = swim[swim.index("WorldPosition const end = start"):swim.index("std::optional<float> const forwardArrival")]
@@ -2913,7 +2994,8 @@ class WaterFollowReplay(unittest.TestCase):
                 [os.environ.get("CXX", "c++"), "-std=c++17", "-I", str(ROOT), str(fixture), "-o", str(executable)],
                 check=True,
             )
-            for replay in ("w3-ag21-arch", "swim-visible", "swim-no-points-left",
+            for replay in ("shore-exit-ahead", "shore-exit-passed", "swim-beyond-full-trail",
+                           "w3-ag21-arch", "swim-visible", "swim-no-points-left",
                            "corner-dry", "corner-swim", "corner-shallow", "w3-measured-direct",
                            None, "shallows", "wall", "w1-swimmer", "w1-half-height", "w1-ledge", "w1-rock",
                            "water-retry", "retry-direct", "retry-fighting", "wading-stop", "swim-return",
