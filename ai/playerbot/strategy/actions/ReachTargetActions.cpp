@@ -2409,6 +2409,11 @@ static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI* ai, Player* bot, std
     return found;
 }
 
+bool ai::DropWakesPack(PlayerbotAI* ai, Player* bot, WorldPosition const& from, WorldPosition const& landing)
+{
+    return !RaiseRoutePacks(ai, bot, {from, landing}, nullptr, true).empty();
+}
+
 // Shorten a path to a given length along the actual route, including its last partial segment.
 static void TrimRaisePath(std::vector<WorldPosition>& route, float length)
 {
