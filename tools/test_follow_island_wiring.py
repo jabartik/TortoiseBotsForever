@@ -256,7 +256,8 @@ class FollowIslandWiring(unittest.TestCase):
                               r"bot->movespline->Finalized\(\) && footing\.checkedStop != id\)")
         self.assertLess(tick.index("RestorePlayerGroundWalk(ai)"), tick.index("if (!GroundFollowMoving(bot))"))
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
-        self.assertLess(trail.index("ai->StopMoving(!recoverFooting)"), trail.index("move.followGroundTrailSpline = move."))
+        self.assertLess(trail.index("ai->StopMoving(!recoverFooting && !perchDrop)"),
+                        trail.index("move.followGroundTrailSpline = move."))
 
     def test_trail_refusal_allows_the_landing_search(self):
         recovery = body(MOVE, "bool MovementAction::TryFollowFromOffMesh(")
@@ -280,7 +281,7 @@ class FollowIslandWiring(unittest.TestCase):
     def test_ground_trail_rejects_a_low_section_endpoint_before_launch(self):
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
         gate = trail[trail.index("if (ai::FollowGroundTrailWalk("):trail.index("!FollowRouteClear(")]
-        self.assertIn('if (ai::FollowFallbackTooLow(start.z, goal.z, points.back().z, true))', gate)
+        self.assertIn('if (!perchDrop && ai::FollowFallbackTooLow(start.z, goal.z, points.back().z, true))', gate)
         self.assertIn('return refuse("follow-ground-trail-end: height")', gate)
         self.assertLess(trail.index("FollowFallbackTooLow("), trail.index("init.Launch()"))
 
