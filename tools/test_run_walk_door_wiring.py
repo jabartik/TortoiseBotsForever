@@ -116,7 +116,8 @@ class RunWalkDoorWiring(unittest.TestCase):
     def test_the_rescue_step_down_asks_doors_before_its_launch(self):
         drop = function_body(read(MOVES), r"bool MovementAction::TryFollowRescueDrop\(")
         launch = drop.index("init.Launch()")
-        for check in ("ai::GroundCrossingLineClear(", "FollowRouteClear(ai, bot, {start, end}, nullptr, {}, true)"):
+        for check in ("ai::GroundCrossingLineClear(", "FollowRouteClear(ai, bot, {start, end}, nullptr, {}, true)",
+                      "ai::DropWakesPack(ai, bot, WorldPosition(bot),"):
             self.assertLess(drop.index(check), launch)
 
     def test_inventory_of_direct_engine_launches(self):

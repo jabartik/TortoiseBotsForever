@@ -8282,7 +8282,7 @@ bool MovementAction::TryFollowRescueDrop(Unit* target)
             FollowRouteClear(ai, bot, {start, end}, nullptr, {}, true) && !FollowWalkWakesIdlePack(bot, {start, end}, packs))
             landing = &step;
     }
-    if (!landing)
+    if (!landing || ai::DropWakesPack(ai, bot, WorldPosition(bot), WorldPosition(bot->GetMapId(), landing->x, landing->y, landing->z)))
         return false;
     ai->StopMoving(false);
     bot->GetMotionMaster()->Update(0);
