@@ -12,7 +12,8 @@ from plan_scout import (DATA, FLAG_STAND_PULL, PATROL_SEE_YD, SPAWN_OWN_TOL_YD, 
                         Walks, _spawn_xyz, is_hostile, listed_entries, load_plan_migrations, load_spawns_mysql,
                         match_plan_units, read_formations_tsv, read_movement_tsv, read_paths_tsv, read_spawns_tsv,
                         row_allowed)
-from test_plan_rows_forever import _parse_insert_rows, _sql_file_statements, _statement_plan, shipped
+from test_plan_rows_forever import (ROUTE_BACKUP_MIGRATIONS, _parse_insert_rows, _sql_file_statements, _statement_plan,
+                                    shipped)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,6 +44,8 @@ def load_shipped_metadata(directory):
     """Read the boss entries and plan-wide kill lists from the shipped SQL in migration order."""
     bosses, kill_first = defaultdict(set), {}
     for path in sorted(Path(directory).glob('*.sql')):
+        if path.name in ROUTE_BACKUP_MIGRATIONS:
+            continue
         sql, statements = _sql_file_statements(path)
         if 'ai_dungeon_boss' not in sql and 'kill_first' not in sql:
             continue

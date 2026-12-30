@@ -12,10 +12,14 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(os.path.join(ROOT, "forever", "tools"))
+from test_plan_rows_forever import ROUTE_BACKUP_MIGRATIONS  # noqa: E402
+
 KINDS = {"move", "move_direct", "move_hop_exact", "pull", "boss", "loot", "open", "open_proof", "use_item", "use_item_at", "portal", "wait_object",
          "lua", "sneak",
          "wait_clear", "rest", "ritual", "hold", "gossip", "use_on", "quest"}
@@ -523,8 +527,9 @@ class DungeonPlanSql(unittest.TestCase):
         # migrations are patches (single-seq UPDATE/DELETE, or inserts of other legs), so the newest file that inserts
         # any step is not the one that holds the statues. The patches must stay clear of the statue seqs, or the rows
         # the live run proved would have changed.
+        route_migrations = [(name, text) for name, text in forever_migrations() if name not in ROUTE_BACKUP_MIGRATIONS]
         newest = None
-        for name, text in forever_migrations():
+        for name, text in route_migrations:
             if re.search(r"'sunken_temple', 0, \d+, 'open_proof'", text):
                 newest = (name, text)
         self.assertIsNotNone(newest)
@@ -534,7 +539,7 @@ class DungeonPlanSql(unittest.TestCase):
         self.assertEqual([r["entry"] for r in proofs], ["148830", "148831", "148832", "148833", "148834", "148835"])
         self.assertEqual([int(r["seq"]) for r in proofs], sorted(int(r["seq"]) for r in proofs))
         first_statue_seq = int(proofs[0]["seq"])
-        for name, text in forever_migrations():
+        for name, text in route_migrations:
             if name <= newest[0] or not ("'sunken_temple'" in text or "`plan` = 'sunken_temple'" in text):
                 continue
             for m in re.finditer(r"`leg` = 0 AND `seq` (?:= (\d+)|BETWEEN (\d+) AND (\d+))", text):

@@ -146,6 +146,8 @@ def load_plan_states(root, P, T):
     shipped = {}
     base_stmt = {}
     for path in files:
+        if path.name in T.ROUTE_BACKUP_MIGRATIONS:
+            continue
         text = path.read_text(encoding="utf-8", errors="replace")
         texts[path] = text
         if "ai_dungeon_plan" not in text:

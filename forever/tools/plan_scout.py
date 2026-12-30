@@ -355,6 +355,8 @@ def load_boss_seats():
         db.execute('CREATE TABLE DUAL (dummy)')
         db.execute('INSERT INTO DUAL VALUES (1)')
         for path in sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*.sql'))):
+            if os.path.basename(path) in T.ROUTE_BACKUP_MIGRATIONS:
+                continue
             with open(path, encoding='utf-8', errors='replace') as f:
                 sql = f.read()
             if 'ai_boss_stand' not in sql:
