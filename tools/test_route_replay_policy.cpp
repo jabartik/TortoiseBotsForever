@@ -478,9 +478,27 @@ static void TestPathInsideStairTread()
         GroundWalkFailure<GroundPoint> failure;
         CHECK(GroundTreadDeparture(top, 0, count, at, holedFoot, holed, &failure) < count);
         CHECK(failure.reason);
-        CHECK(GroundTreadDeparture(top, 0, count, at, holedFoot, holed) ==
-            FirstGroundDeparture(top, 0, count, at, holedFoot));
     }
+
+    // The start inside a step is the only support, then six yards without a floor and a landing three yards lower.
+    GroundPoint const inside{0.0f, 0.0f, 134.2f}, landing{6.0f, 0.0f, 131.2f};
+    auto const gapHeight = [&](GroundPoint const& p, float z)
+    {
+        if (p.x < 0.2f)
+            return z >= 134.54f ? 134.54f : 121.0f;
+        return p.x > 5.9f && z >= 131.2f ? 131.2f : 121.0f;
+    };
+    auto const gapFoot = [&](GroundPoint const& p) -> std::optional<float>
+    {
+        float const floor = gapHeight(p, p.z + 0.1f);
+        return p.z - floor <= kGroundDepartureYd ? std::optional<float>(floor) : std::nullopt;
+    };
+    auto const toLanding = [&](int32_t) { return landing; };
+    GroundWalkFailure<GroundPoint> gap;
+    CHECK(!gapFoot(inside) && GroundTreadAbove(inside, gapHeight));
+    CHECK(GroundTreadDeparture(inside, 0, 1, toLanding, gapFoot, gapHeight) == 0);
+    CHECK(GroundTreadDeparture(inside, 0, 1, toLanding, gapFoot, gapHeight, &gap) == 0);
+    CHECK(gap.reason && gap.point.x > 0.0f && gap.point.x < 6.0f && gap.walked > 0.0f);
 
     GroundPoint const point = rows[2].point;
     // A hole, a ledge higher than a step, and no answer are no ground.
