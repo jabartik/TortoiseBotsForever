@@ -572,7 +572,7 @@ class StationReturnReplay(unittest.TestCase):
         route = body(MOVE, "bool ai::FormationSpotRiseAllowed(")
         self.assertIn("z - leader->GetPositionZ() <= 1.0f", route)
         step = body(MOVE, "static bool FollowStepNearHeight(")
-        for check in ("!step.jump", "z - step.z <= 1.0f", "step.z - z <= 1.0f", "<= 5.0f"):
+        for check in ("!step.jump", "z - step.z <= 1.0f", "step.z - z <= 1.0f", "float reachYd = 5.0f"):
             self.assertIn(check, step)
         follow = body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFormationSpot(")
         self.assertLess(follow.index("FormationSpotRiseAllowed("), follow.index("read.Reaches("))
@@ -816,17 +816,32 @@ class ThornBridgeReplay(unittest.TestCase):
             with self.subTest(start=start):
                 self.assertIsNone(self.cross(start, step, steps, thorns=True, floor=lambda *_: step[2]))
 
-    def remember_level(self, feet, player, steps=(), *, place=None, key=(47, 1, 1)):
+    def remember_level(self, feet, player, steps=(), *, place=None, key=(47, 1, 1), player_jumps=False):
         update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
         self.assertIn("followLevelPlace", update)
         self.assertIn("place->Matches(bot->GetMapId(), bot->GetInstanceId(),", update)
         self.assertIn("FollowStepNearHeight(FollowWalkTrail(ai, bot, dungeonLeader)", update)
         if not place or place["key"] != key:
             place = {"key": key, "spot": None}
+        near = float(re.search(r"feet\.x, feet\.y, feet\.z, false, ([\d.]+)f\)", update)[1])
+        # The player's jump pauses the record and does not end the place.
+        self.assertRegex(update, r"followsPlayer = dungeonLeader && AI_VALUE\(Unit\*, \"follow target\"\) == dungeonLeader;")
+        self.assertIn("if (followsPlayer && GroundStopOnFoot(dungeonLeader) &&", update)
+        if player_jumps:
+            return place
         if feet[2] - player[2] <= 1 or any(
-                math.dist(feet[:2], step[:2]) <= 5 and feet[2] - step[2] <= 1 for step in steps):
+                math.dist(feet[:2], step[:2]) <= near and feet[2] - step[2] <= 1 for step in steps):
             place["spot"] = feet
         return place
+
+    def test_a_perch_beside_the_track_does_not_replace_the_level_place(self):
+        # Thorn bridge, build ag20: the outbound step lies 4.25 yd beside the thorn and only 0.6 yd lower.
+        level, perch = (2049.1, 1542.9, 80.0), (2052.8, 1541.1, 80.7)
+        steps, player = ((2049, 1543, 80.1),), (2058, 1544, 78.9)
+        place = self.remember_level(level, (2049, 1543, 79.6), steps)
+        self.assertEqual(self.remember_level(perch, player, steps, place=place)["spot"], level)
+        self.assertEqual(self.remember_level(perch, player, steps, place=place, player_jumps=True)["spot"], level)
+        self.assertEqual(self.return_to_level(perch, player, place), level)
 
     def return_to_level(self, feet, player, place, *, key=(47, 1, 1), ms=10000, walking=False,
                         combat=False, door=False, hazard=False, pack=False):
@@ -835,7 +850,7 @@ class ThornBridgeReplay(unittest.TestCase):
                          r"if \(\(RescueStalledDungeonFollow.*? moved\) \|\| TryFollowRescueDrop\(")
         drop = body(MOVE, "bool MovementAction::TryFollowRescueDrop(")
         for check in ("RefusedFollowWalkApplies(", "FindClosedDoorOnSegment(", "IsHazardNearPosition(",
-                      "ai::DropWakesPack(", "kGroundDropMaxHeightYd", "from.distance(landing) > 8.0f",
+                      "WalkCloudLandingRefused(ai, bot, end)", "ai::DropWakesPack(", "kGroundDropMaxHeightYd", "from.distance(landing) > 8.0f",
                       "followLevelPlace.reset()"):
             self.assertLess(drop.index(check), drop.index("return true;"))
         self.assertNotRegex(drop, r"GroundCrossingLineClear|GroundMesh|isInLineOfSight|trail->steps")
@@ -865,7 +880,8 @@ class ThornBridgeReplay(unittest.TestCase):
         feet, below = (0, 0, 3), (2.55, 3.75, 1.3)
         upper = (0, 3.98, 3)
         place = self.remember_level(feet, below, (upper,))
-        self.assertEqual(place["spot"], feet)
+        self.assertIsNone(place["spot"])  # four yards beside the track is no place to come back to
+        self.assertEqual(self.remember_level(feet, below, ((0, 1.5, 3),))["spot"], feet)
         self.assertIsNone(self.return_to_level(feet, upper, place))
         self.assertIsNone(self.return_to_level(feet, below, place))
         self.assertIsNone(self.return_to_level(feet, below, place, walking=True))

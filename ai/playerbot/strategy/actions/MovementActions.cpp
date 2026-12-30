@@ -1095,11 +1095,11 @@ static ai::OwnerTrail* FollowWalkTrail(PlayerbotAI* ai, Player* bot, Player* lea
         steps.instanceId == bot->GetInstanceId() ? &steps.trail : nullptr;
 }
 
-static bool FollowStepNearHeight(ai::OwnerTrail const* trail, float x, float y, float z, bool sameHeight)
+static bool FollowStepNearHeight(ai::OwnerTrail const* trail, float x, float y, float z, bool sameHeight, float reachYd = 5.0f)
 {
     return trail && std::any_of(trail->steps.begin(), trail->steps.end(), [&](auto const& step) {
         return !step.jump && z - step.z <= 1.0f && (!sameHeight || step.z - z <= 1.0f) &&
-            std::hypot(x - step.x, y - step.y) <= 5.0f;
+            std::hypot(x - step.x, y - step.y) <= reachYd;
     });
 }
 
@@ -1849,8 +1849,7 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
     if (footing.trailEnd && GroundWalkDistance(*footing.anchor.last, GroundFollowPoint(bot)) > 1.0f)
         footing.trailEnd = false;
     Player* const dungeonLeader = PlayerDungeonGroundLeader(ai, bot);
-    bool const followsPlayer = dungeonLeader && GroundStopOnFoot(dungeonLeader) &&
-        AI_VALUE(Unit*, "follow target") == dungeonLeader;
+    bool const followsPlayer = dungeonLeader && AI_VALUE(Unit*, "follow target") == dungeonLeader;
     if (auto& place = move.followLevelPlace; place && (!followsPlayer ||
         !place->Matches(bot->GetMapId(), bot->GetInstanceId(), dungeonLeader->GetGUID(), ai->GetTransitionGeneration())))
         place.reset();
@@ -1899,13 +1898,15 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
         if (move.followGroundTrailSpline == id && GroundFollowTrailDue(ai, bot, AI_VALUE(Unit*, "follow target")))
             return true;
     }
-    if (followsPlayer && !bot->IsInCombat() && GroundStopOnFoot(bot) && (spline.Finalized() || move.gapDropSpline != id) &&
+    // The player's jump pauses the record; the place he left stays.
+    if (followsPlayer && GroundStopOnFoot(dungeonLeader) && !bot->IsInCombat() && GroundStopOnFoot(bot) &&
+        (spline.Finalized() || move.gapDropSpline != id) &&
         ai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) && !ai->HasStrategy("stay", ai->GetState()) &&
         !ai->HasStrategy("guard", ai->GetState()))
     {
         WorldPosition const feet(bot);
         if (feet.z - dungeonLeader->GetPositionZ() <= 1.0f ||
-            FollowStepNearHeight(FollowWalkTrail(ai, bot, dungeonLeader), feet.x, feet.y, feet.z, false))
+            FollowStepNearHeight(FollowWalkTrail(ai, bot, dungeonLeader), feet.x, feet.y, feet.z, false, 2.0f))
             move.followLevelPlace = LastMovement::FollowLevelPlace{feet, dungeonLeader->GetGUID(), bot->GetInstanceId(),
                 ai->GetTransitionGeneration()};
     }
@@ -8290,7 +8291,7 @@ bool MovementAction::TryFollowRescueDrop(Unit* target)
     G3D::Vector3 door, lift(0.0f, 0.0f, 1.0f);
     if (bot->GetMap()->FindClosedDoorOnSegment(bot->GetPhaseShift(), start + lift, end + lift, door) ||
         ai::PlayerDungeonShutDoorOnWay(ai, bot, {from, landing}, leader) || IsHazardNearPosition(landing) ||
-        ai::DropWakesPack(ai, bot, from, landing))
+        WalkCloudLandingRefused(ai, bot, end) || ai::DropWakesPack(ai, bot, from, landing))
         return false;
     ai->StopMoving(false);
     bot->GetMotionMaster()->Update(0);
