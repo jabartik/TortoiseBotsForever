@@ -163,8 +163,7 @@ class IdleClearWiring(unittest.TestCase):
         self.assertIn('ai->TakeFollowWalkRefused() ? "fail:follow-wakes" : "fail:follow"', follow)
         # In a fight the station reads no replacement place: a waking place or way leaves the bot where it stands.
         trigger = text("ai/playerbot/strategy/triggers/RangeTriggers.h")
-        self.assertRegex(trigger, r"bool const fight = ai::FormationWalkGuardOn\(ai, bot\);\s*"
-                                  r"if \(allowed && fight\)\s*"
+        self.assertRegex(trigger, r"if \(allowed && ai::FormationWalkGuardOn\(ai, bot\)\)\s*"
                                   r"return FormationSlotRead::Clear;")
 
 

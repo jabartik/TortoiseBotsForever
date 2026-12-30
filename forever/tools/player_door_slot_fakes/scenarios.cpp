@@ -343,6 +343,8 @@ bool FollowDoorShut(GameObject* go);
 
 namespace ai
 {
+Player* PlayerDungeonGroundLeader(PlayerbotAI*, Player*, Unit* = nullptr) { return nullptr; }
+bool FormationSpotRiseAllowed(Player*, Player*, float, float, float) { return true; }
 Player* DungeonFollowGuardLeader(PlayerbotAI*, Player*, Unit* = nullptr)
 {
     return gRunningBotLed ? nullptr : gLeader;
