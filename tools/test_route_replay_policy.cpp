@@ -429,33 +429,45 @@ static void TestCompleteGroundPathDeparture()
     CHECK(refuses({flat.x, flat.y, start.z - 6.0f}, missing, true, ledge));
 }
 
-static void TestCompletePathInsideStairTread()
+static void TestPathInsideStairTread()
 {
     // Scholomance entrance on ForeverCore 0.1.45: height of the step and of the next floor below it, per path point.
+    // The heights are measured. So are the first four path points; the last three keep the offset of the fourth.
     struct Row { GroundPoint point; float tread, below; };
     Row const rows[] = {
         {{196.8f, 122.6f, 134.8f}, 134.91f, 121.36f}, {{197.0f, 121.9f, 134.6f}, 134.91f, 121.36f},
         {{197.0f, 121.4f, 134.4f}, 134.91f, 121.31f}, {{197.1f, 120.5f, 134.2f}, 134.54f, 121.04f},
-        {{197.2f, 119.5f, 134.0f}, 133.99f, 120.74f}, {{197.5f, 116.4f, 132.3f}, 132.30f, 119.81f},
+        {{197.2f, 119.5f, 133.65f}, 133.99f, 120.74f}, {{197.5f, 116.4f, 131.96f}, 132.30f, 119.81f},
+        {{197.9f, 112.8f, 130.0f}, 130.34f, 118.73f},
     };
-    auto const none = [](GroundPoint const&) -> std::optional<float> { return std::nullopt; };
-    for (auto const& row : rows)
+    int const count = static_cast<int>(std::size(rows));
+    auto const rowOf = [&](GroundPoint const& p) -> Row const&
     {
-        // The core answers with the highest surface at or below the height it is asked from.
-        auto const height = [&](GroundPoint const&, float z) { return z >= row.tread ? row.tread : row.below; };
-        auto const mesh = [](GroundPoint const& p) -> std::optional<float> { return p.z; };
-        auto const tread = GroundTreadAbove(row.point, height, mesh);
-        if (row.point.z <= row.tread)
-            CHECK(tread && *tread == row.tread);
-        CHECK(!GroundTreadAbove(row.point, height, none));
-        // A hole: nothing solid within a yard above the point.
-        CHECK(!GroundTreadAbove(row.point, [&](GroundPoint const&, float) { return row.below; }, mesh));
-        // A ledge higher than a step is not the ground of this walk.
-        CHECK(!GroundTreadAbove(row.point, [&](GroundPoint const& p, float z)
-            { return z >= p.z + 1.2f ? p.z + 1.2f : row.below; }, mesh));
-    }
-    CHECK(!GroundTreadAbove(rows[0].point, [](GroundPoint const&, float) { return std::numeric_limits<float>::quiet_NaN(); },
-        [](GroundPoint const& p) -> std::optional<float> { return p.z; }));
+        return *std::min_element(std::begin(rows), std::end(rows), [&](Row const& a, Row const& b)
+            { return std::fabs(a.point.y - p.y) < std::fabs(b.point.y - p.y); });
+    };
+    // The core answers with the highest surface at or below the height it is asked from.
+    auto const height = [&](GroundPoint const& p, float z) { return z >= rowOf(p).tread ? rowOf(p).tread : rowOf(p).below; };
+    auto const foot = [&](GroundPoint const& p) -> std::optional<float>
+    {
+        float const floor = height(p, p.z + 0.1f);
+        return p.z - floor <= kGroundDepartureYd ? std::optional<float>(floor) : std::nullopt;
+    };
+    auto const withTread = [&](GroundPoint const& p)
+    {
+        auto const floor = foot(p);
+        return floor ? floor : GroundTreadAbove(p, height);
+    };
+    auto const at = [&](int32_t i) { return rows[i].point; };
+    GroundPoint const top{196.8f, 122.7f, 134.9f};
+    CHECK(FirstGroundDeparture(top, 0, count, at, foot) < count);
+    CHECK(FirstGroundDeparture(top, 0, count, at, withTread) == count);
+
+    GroundPoint const point = rows[2].point;
+    // A hole, a ledge higher than a step, and no answer are no ground.
+    CHECK(!GroundTreadAbove(point, [](GroundPoint const&, float) { return 121.31f; }));
+    CHECK(!GroundTreadAbove(point, [](GroundPoint const& p, float z) { return z >= p.z + 1.2f ? p.z + 1.2f : 121.31f; }));
+    CHECK(!GroundTreadAbove(point, [](GroundPoint const&, float) { return std::numeric_limits<float>::quiet_NaN(); }));
 }
 
 static void TestGroundMeshSupport()
@@ -745,7 +757,7 @@ int main()
 {
     TestRazorfenKraulFollowDetour();
     TestCompleteGroundPathDeparture();
-    TestCompletePathInsideStairTread();
+    TestPathInsideStairTread();
     TestGroundMeshSupport();
     TestRazorfenKraulDrop();
     TestStratholmeRefusedFollow();

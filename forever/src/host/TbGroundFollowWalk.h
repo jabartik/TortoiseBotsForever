@@ -244,10 +244,7 @@ inline std::optional<float> CompleteGroundPathFloor(TrailStep const& point, Grou
         auto const above = mesh(p, 2.5f, 0.01f);
         return above && *above >= p.z ? above : std::nullopt;
     };
-    if (auto const floor = GroundPathFloor(point, height, meshFloor, true))
-        return floor;
-    return GroundTreadAbove(point, [&](TrailStep const& p, float z) { return mesh.Height(p.x, p.y, z, kGroundTreadAboveYd); },
-        [&](TrailStep const& p) { return mesh(p, 1.5f); });
+    return GroundPathFloor(point, height, meshFloor, true);
 }
 
 template <typename At>
@@ -315,8 +312,12 @@ int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int
             }
         }
     }
-    int32 const departure = FirstGroundDeparture(start, first, end, point,
-        [&](TrailStep const& p) { return GroundFootFloor(mesh, p); }, failure);
+    int32 const departure = FirstGroundDeparture(start, first, end, point, [&](TrailStep const& p)
+    {
+        auto const floor = GroundFootFloor(mesh, p);
+        return floor ? floor : GroundTreadAbove(p, [&](TrailStep const& at, float z)
+            { return mesh.Height(at.x, at.y, z, kGroundTreadAboveYd); });
+    }, failure);
     bool const leftFloor = departure != end && !(trail && OwnerTrailFollowsDrop(*trail, start, point(departure)));
     if (leftFloor && !failure)
         return departure;
