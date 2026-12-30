@@ -167,7 +167,7 @@ class PartyGhostWiring(unittest.TestCase):
         ai = read("ai/playerbot/PlayerbotAI.cpp")
         commands = between(ai, "void PlayerbotAI::HandleCommands()", "void PlayerbotAI::UpdateAIInternal(")
         queued = between(commands, 'if (holder.IsLinked() && command.compare(0, 3, "do ") == 0)',
-                         "else if (bool implicitLookup")
+                         "else if (bool chatCommand")
         self.assertRegex(queued, r"if \(realSender\)\s+ClearPartyReclaimHold\(\);\s+DoSpecificAction\(")
         other = between(commands, "helper.ParseChatCommand(", "else if (holder.GetType() == CHAT_MSG_WHISPER)")
         self.assertIn("ClearPartyReclaimHold();", other)
