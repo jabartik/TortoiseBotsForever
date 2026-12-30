@@ -1174,10 +1174,13 @@ static bool GroundFloorMissing(PlayerbotAI* ai, Player* bot)
         std::fabs(feet.z - spline.ComputePosition(0).z) <= 0.5f))
         return false;
     ai::GroundMeshProbe mesh(bot);
-    if (move.groundMeshSpline == id && ai::GroundPathFloor(feet,
-            [&](ai::TrailStep const& p, float z) { return mesh.Height(p.x, p.y, z + 0.1f, 30.1f); },
-            [&](ai::TrailStep const& p) { return mesh(p, 1.5f); }, true))
-        return false;
+    if (move.groundMeshSpline == id && spline.Initialized())
+    {
+        auto const& from = spline._Spline().getPoint(spline._Spline().first());
+        ai::TrailStep const start{from.x, from.y, from.z};
+        if (ai::CompleteGroundPathFloor(feet, mesh, &start))
+            return false;
+    }
     float const floor = mesh.Height(feet.x, feet.y, feet.z + 0.1f, 3.1f);
     return !ai::LedgeHoldFloorBelow(floor > INVALID_HEIGHT, feet.z, floor);
 }

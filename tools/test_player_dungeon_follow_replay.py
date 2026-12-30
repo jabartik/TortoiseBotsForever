@@ -63,6 +63,80 @@ def follow_stalled(samples):
 
 
 class ScholomanceFollowReplay(unittest.TestCase):
+    MAGE = (196.8, 123.2, 134.9)
+    TANK = (196.9, 122.5, 134.9)
+    MAGE_GAP = (197.1, 120.5, 134.2)
+    TANK_GAP = (197.1, 120.3, 134.1)
+    PLAYER = (202.0, 125.0, 110.0)
+    FAR_PLAYER = (259.0, 101.0, 110.0)
+    STAIRS = (((197.3, 118.4, 133.4), 57.54, 135.42), ((197.5, 116.9, 132.6), 57.87, 134.30),
+              ((197.7, 115.3, 131.7), 58.20, 133.17), ((197.9, 112.8, 130.3), 59.09, 131.36),
+              ((198.3, 109.6, 129.4), 70.78, 129.45), ((198.6, 106.4, 128.4), 82.46, 128.47))
+
+    def stair_walk(self, samples, *, complete=True):
+        check = body(GROUND, "int32 GroundWalkBlockedAt(")
+        strict = float(re.search(r"mesh\(p, ([\d.]+)f\)", check)[1])
+        departure = float(re.search(r"kGroundDepartureYd = ([\d.]+)f", POLICY)[1])
+        # The live traces give the bot's feet and the refused sample, but no spline vertices or polygon reads.
+        # Use the nearby client path to estimate polygon heights and the floor probes for the stair samples.
+        widened = None
+        if "CompleteGroundPathFloor(" in check:
+            complete_floor = body(GROUND, "std::optional<float> CompleteGroundPathFloor(")
+            widened = re.search(r"mesh\(p, ([\d.]+)f, 0\.01f\)", complete_floor)
+            depth = float(re.search(r"p.z - height\(p, p.z\) <= ([\d.]+)f", complete_floor)[1])
+            self.assertIn(f"start->z - height(*start, start->z) <= {depth}f", complete_floor)
+            self.assertIn("above && *above >= p.z", complete_floor)
+            blind_start = samples[0][0][2] - samples[0][1] > depth
+        previous = None
+        for point, floor, polygon in samples:
+            if polygon is None:
+                return False
+            offset = polygon - point[2]
+            wide = widened and blind_start and point[2] - floor > depth and 0 <= offset <= float(widened[1])
+            if not complete or (abs(offset) > strict and not wide) or departure <= polygon - floor <= 30:
+                return False
+            if previous is not None and abs(previous - polygon) > departure:
+                return False
+            previous = polygon
+        return True
+
+    def stair_launch(self, start, gap, floor, polygon, player, first_try):
+        self.assertLess(math.dist(start, gap), 3)
+        samples = ((start, 56.27, start[2]), (gap, floor, polygon), *self.STAIRS)
+        # Replay the blind portion. The complete route continues to the player on the lower floor.
+        self.assertEqual(player[2], 110)
+        retry_ms = int(re.search(r"kFollowRefusalRetryMs = (\d+)", POLICY)[1])
+        launched = next((ms for ms in range(first_try, 10000, retry_ms) if self.stair_walk(samples)), None)
+        self.assertIsNotNone(launched)
+
+    def test_entrance_mage_walk_launches_within_ten_seconds(self):
+        for player, first_try in ((self.PLAYER, 1304), (self.FAR_PLAYER, 3353)):
+            with self.subTest(player=player):
+                self.stair_launch(self.MAGE, self.MAGE_GAP, 56.76, 135.73, player, first_try)
+
+    def test_entrance_tank_walk_launches_within_ten_seconds(self):
+        for player, first_try in ((self.PLAYER, 393), (self.FAR_PLAYER, 3345)):
+            with self.subTest(player=player):
+                self.stair_launch(self.TANK, self.TANK_GAP, 56.84, 135.77, player, first_try)
+
+    def test_entrance_priest_keeps_prefix_then_follow(self):
+        start, prefix = (193.5, 124.9, 135.8), (197.0, 121.5, 134.5)
+        route = ((start, 135.8, 135.8), (prefix, 56.42, 135.51), (self.MAGE_GAP, 56.76, 135.73))
+        self.assertFalse(self.stair_walk(route))
+        self.assertTrue(self.stair_walk(route[:-1]))
+        self.assertGreater(math.dist(start, prefix), 3)
+        self.assertAlmostEqual(math.dist(prefix, self.MAGE_GAP), 1, delta=0.1)
+        # Follow is replanned from the prefix endpoint. The exact sample on the second route is unrecorded.
+        self.assertTrue(self.stair_walk((route[1], ((197.1, 120.5, 134.4), 56.76, 135.73))))
+        follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
+        self.assertIn('NoteFollowPlace(bot, target, spotX, spotY, spotZ, "follow")', follow)
+
+    def test_blind_floor_does_not_prove_a_mesh_gap_or_partial_path(self):
+        start = (self.MAGE, 56.27, 135.14)
+        self.assertFalse(self.stair_walk((start, (self.MAGE_GAP, 56.76, None), *self.STAIRS)))
+        self.assertFalse(self.stair_walk((start, (self.MAGE_GAP, 56.76, 135.73), *self.STAIRS), complete=False))
+        self.assertFalse(self.stair_walk((start, (self.MAGE_GAP, 130, 135.73), *self.STAIRS)))
+
     def test_a_measured_stairs_use_mesh_only_on_a_complete_path(self):
         ground = body(GROUND, "int32 GroundWalkBlockedAt(")
         self.assertIn("GroundPathFloor(", ground)
