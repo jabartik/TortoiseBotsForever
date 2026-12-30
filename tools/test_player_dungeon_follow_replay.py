@@ -191,6 +191,8 @@ class ReleasedFollowerReplay(unittest.TestCase):
 
     def test_return_checks_the_next_leg_and_resumes_when_the_pack_is_gone(self):
         way = body(REACH, "bool ai::PartyWayWakes(")
+        # Behind another member (queue formation) the whole way is asked, not only the next leg.
+        self.assertIn('GetValue<Unit*>("follow target")->Get() == goal', way.split("bool anyIdle", 1)[0])
         planner = body(REACH, "ai::RaiseWalkLeg ai::RaiseWalkLegFor(")
         packs = body(REACH, "static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI* ai, Player* bot, "
                            "std::vector<WorldPosition> const& route,\n"

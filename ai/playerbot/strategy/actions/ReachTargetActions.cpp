@@ -2262,7 +2262,9 @@ static void TrimRaisePath(std::vector<WorldPosition>& route, float length);
 // HealSightWalkWakes toward a party member on the kept path: the packs are read now, the path may be a second old.
 bool ai::PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal)
 {
-    bool const returning = goal->IsAlive() && goal == ai->GetLiveMaster() && ai->PartyReturnMarkActive();
+    // Only the walk to the master goes leg by leg; behind another member (queue formation) the whole way counts.
+    bool const returning = goal->IsAlive() && goal == ai->GetLiveMaster() && ai->PartyReturnMarkActive() &&
+        ai->GetAiObjectContext()->GetValue<Unit*>("follow target")->Get() == goal;
     bool anyIdle = false, crosses = false;
     if (!returning)
         StandLeashScanIdlePacks(ai, bot, nullptr, anyIdle, crosses);
