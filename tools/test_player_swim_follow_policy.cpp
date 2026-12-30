@@ -69,12 +69,12 @@ int main()
     auto const beyondRock = [](FollowTrailPoint const& point) { return point.x > 0; };
     CHECK(pool.Waypoint({1, 0, -5}, 1.5f, beyondRock, nullptr, &index, kPlayerSwimJoinYd) && index == 1);
 
-    for (int x = 15; x <= 250; x += 5)
+    for (int x = 15; x <= 700; x += 5)
         trail.Record({static_cast<float>(x), 0, -5});
-    CHECK(trail.end - trail.Begin() == 40 && trail.Last()->x == 250);
+    CHECK(trail.end > kPlayerSwimPoints && trail.end - trail.Begin() == kPlayerSwimPoints && trail.Last()->x == 700);
     CHECK(!trail.FailureReady(1));
-    trail.Record({400, 0, -5});
-    CHECK(trail.end == 1 && trail.Last()->x == 400 && !trail.failedSince);
+    trail.Record({850, 0, -5});
+    CHECK(trail.end == 1 && trail.Last()->x == 850 && !trail.failedSince);
 
     PlayerSwimTrail dive;
     for (FollowTrailPoint const point : {FollowTrailPoint{-447.6f, 260.5f, -55.4f},
