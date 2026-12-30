@@ -113,6 +113,7 @@ If the height check misses, ground walks and landings can use a walkable mesh po
 horizontally and two yards vertically.
 Native follow and chase check for mesh near the floor before starting and during the existing movement checks.
 Outside combat in a player-led five-player dungeon, a refused follow leg can add points from connected floor or use a short directed mesh connection.
+On a complete walking route, a follower can step down up to three yards where the height check and connected mesh agree on the floor.
 If repair fails on a complete route, a follower can walk the supported part once,
 stopping one yard before the first failed sample.
 The next fallback joins the nearest reachable part of the recorded route at or after the last step the bot reached.

@@ -393,6 +393,71 @@ class RefusedFollowWalkReplay(unittest.TestCase):
         self.assertNotIn("RescueDue(", body(POLICY, "struct RefusedFollowWalk"))
 
 
+class SmallFollowStepReplay(unittest.TestCase):
+    START = (-708.4, -22.8, -31.1)
+    GAP = (-708.5, -23.4, -31.8)
+    PLAYER = (-719.1, -15.5, -36.9)
+
+    def walk(self, floor, mesh, *, complete=True, connected=True):
+        check = body(GROUND, "int32 GroundWalkBlockedAt(")
+        departure = float(re.search(r"kGroundDepartureYd = ([\d.]+)f", POLICY)[1])
+        mesh_reach = float(re.search(r"kGroundMeshVerticalYd = ([\d.]+)f", POLICY)[1])
+        stairs_reach = float(re.search(r"mesh\(p, ([\d.]+)f\)", check)[1])
+
+        # The recording gives the refused sample and the player's position. The floor and
+        # the rest of the sampled route are fixtures because the trace does not log either.
+        heights = (self.START[2], self.GAP[2], -34.0, -35.4, self.PLAYER[2])
+        floors = (self.START[2], floor, -34.0, -35.4, self.PLAYER[2])
+        polygons = (self.START[2], mesh, -34.0, -35.4, self.PLAYER[2])
+
+        def mesh_near(z, polygon, reach):
+            return polygon if polygon is not None and abs(z - polygon) <= reach else None
+
+        def supported(samples, drop):
+            return all(a is not None and b is not None and -departure <= a - b <= drop
+                       for a, b in zip(samples, samples[1:]))
+
+        def stairs(z, surface, polygon):
+            near = mesh_near(z, polygon, stairs_reach)
+            if near is None or (surface is not None and departure <= near - surface <= 30):
+                return None
+            return near
+
+        if complete and supported([stairs(*s) for s in zip(heights, floors, polygons)], departure):
+            return self.PLAYER
+
+        step_check = re.search(r"stepDownYd = ([\d.]+)f", check)
+        if complete and step_check and connected:
+            self.assertIn("GroundMeshLine(mesh, *previous, atFloor, 1)", check)
+            self.assertIn("stepFloor, noNote, true, stepDownYd", check)
+            reach = float(step_check[1])
+            close = float(re.search(r"std::fabs\(\*onMesh - floor\) > ([\d.]+)f", check)[1])
+            samples = []
+            for z, surface, polygon in zip(heights, floors, polygons):
+                near = mesh_near(z, polygon, reach)
+                samples.append(surface if near is not None and surface is not None and
+                               -0.1 <= z - surface <= reach and abs(near - surface) <= close else None)
+            if supported(samples, reach):
+                return self.PLAYER
+
+        samples = [surface if surface is not None and -0.1 <= z - surface <= departure else
+                   mesh_near(z, polygon, mesh_reach) for z, surface, polygon in zip(heights, floors, polygons)]
+        return self.PLAYER if supported(samples, departure) else self.START
+
+    def test_ag11_stand_walks_down_when_the_complete_route_has_floor(self):
+        self.assertEqual(self.walk(-34.0, -34.0), self.PLAYER)
+        self.assertEqual(self.walk(-34.0, -34.0, complete=False), self.START)
+        self.assertEqual(self.walk(-34.0, -34.0, connected=False), self.START)
+
+    def test_hole_at_the_same_sample_still_refuses(self):
+        self.assertEqual(self.walk(None, None), self.START)
+        self.assertEqual(self.walk(-34.0, self.GAP[2]), self.START)
+
+    def test_three_and_a_half_yard_drop_still_refuses(self):
+        lower = self.START[2] - 3.5
+        self.assertEqual(self.walk(lower, lower), self.START)
+
+
 class ThornBridgeReplay(unittest.TestCase):
     OUT = (
         (2049, 1543, 80.1), (2056, 1543, 78.2), (2058, 1544, 80.4), (2061, 1548, 80.4),

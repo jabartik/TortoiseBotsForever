@@ -233,6 +233,7 @@ one mesh ray and one height read per interior sample plus at most 63 reads when 
 With clear sight, the start, landing and half-yard samples each make at most one fallback read.
 An incomplete path can reach the landing if its end gap is under 1.5 yards.
 The basic follower checks for a nearby mesh before it starts native follow or chase and can walk checked legs over the floor.
+The complete-path check can accept a descent up to three yards when the sampled floor matches the mesh height and the mesh connects across the step.
 The trail can support a short step down onto a recorded floor. Other joins can use nearby walkable mesh when the height check misses.
 Recorded floor above an ordinary liquid surface can support walking. Deep and hazardous liquid still stop the walk.
 The recorded trail spline skips ground-stop sampling and records the last timestamp reached on arrival.
