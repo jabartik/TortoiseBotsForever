@@ -529,10 +529,14 @@ class StationReturnReplay(unittest.TestCase):
             step not in jumps and abs(slot[2] - step[2]) <= 1.0 and math.dist(slot[:2], step[:2]) <= 5
             for step in steps)
 
-    def place(self, slot, player, steps, *, back=None, mesh_return=True):
+    def place(self, slot, player, steps, *, back=None, mesh_return=True, liquid="dry"):
         if not mesh_return:
             return None
-        if self.checked and not self.reaches_track(slot, player, steps):
+        station = body(FOLLOW, "bool FormationStationAction::Execute(")
+        scope = body(REACH, "Player* ai::DungeonFormationLeader(")
+        checks_wading = "DungeonFormationLeader(ai, bot, leader, true)" in station and "FollowLedgeWading(" in scope
+        on_foot = liquid == "dry" or liquid == "wading" and checks_wading
+        if on_foot and self.checked and not self.reaches_track(slot, player, steps):
             if self.tries_back_spot and back and self.reaches_track(back, player, steps):
                 return back
             return None
@@ -543,6 +547,13 @@ class StationReturnReplay(unittest.TestCase):
         self.assertEqual(self.place(self.BANK, self.PLAYER, self.STEPS, back=back), back)
         self.assertRegex(self.station, r"(?s)auto const onFloor = .*?FormationSpotRiseAllowed")
         self.assertIn("!onFloor(fx, fy, fz)", self.station)
+
+    def test_maraudon_wading_refuses_the_recorded_bank_but_swimming_keeps_its_path(self):
+        player, bank = (782.8, 33.9, -87.3), (778.9, 33.8, -84.4)
+        self.assertIsNone(self.place(bank, player, (player,), liquid="wading"))
+        self.assertEqual(self.place(bank, player, (player,), liquid="swimming"), bank)
+        action = body(FOLLOW, "bool FormationStationAction::Execute(")
+        self.assertLess(action.index("GetPlayerSwimTrail("), action.index("checkFloor(points.back())"))
 
     def test_two_steps_above_the_player_keep_the_stair_place(self):
         player, slot, step = (0, 0, 0), (2, 0, 2), (2, 5, 3)
@@ -656,16 +667,15 @@ class SmallFollowStepReplay(unittest.TestCase):
 
 class ThornBridgeReplay(unittest.TestCase):
     def test_last_level_place_rescues_both_thorn_followers_and_the_ag26_bank(self):
-        for safe, raised, player in (
-            ((2049.1, 1542.9, 80.0), (2052.8, 1541.1, 80.7), (2058.0, 1544.0, 78.9)),
-            ((2052.5, 1543.0, 78.9), (2052.4, 1540.6, 83.6), (2058.0, 1544.0, 79.6)),
-            ((773.4, 34.2, -86.8), (772.9, 36.2, -84.1), (779.5, 35.3, -87.3)),
+        for safe, middle, raised, player in (
+            ((2049.1, 1542.9, 80.0), (2051.0, 1542.2, 80.4), (2052.8, 1541.1, 80.7), (2058.0, 1544.0, 78.9)),
+            ((2052.5, 1543.0, 78.9), (2052.7, 1542.0, 81.3), (2052.4, 1540.6, 83.6), (2058.0, 1544.0, 79.6)),
+            ((773.4, 34.2, -86.8), (773.5, 35.2, -85.3), (772.9, 36.2, -84.1), (779.5, 35.3, -87.3)),
         ):
             with self.subTest(raised=raised):
-                place = self.remember_level(safe, (safe[0], safe[1], safe[2] - 0.5))
-                self.assertEqual(self.remember_level(raised, player, place=place), place)
+                place = self.own_walk((safe, middle, raised), player)
                 self.assertIsNone(self.return_to_level(raised, player, place, ms=9999))
-                self.assertEqual(self.return_to_level(raised, player, place), safe)
+                self.assertEqual(self.return_to_level(raised, player, place), (raised, middle, safe))
                 self.assertIsNone(self.return_to_level(raised, player, place))
 
     def test_last_level_place_refuses_door_hazard_pack_distance_drop_and_context_changes(self):
@@ -818,41 +828,101 @@ class ThornBridgeReplay(unittest.TestCase):
             with self.subTest(start=start):
                 self.assertIsNone(self.cross(start, step, steps, thorns=True, floor=lambda *_: step[2]))
 
-    def remember_level(self, feet, player, steps=(), *, place=None, key=(47, 1, 1), player_jumps=False):
+    def remember_level(self, feet, player, steps=(), *, place=None, key=(47, 1, 1), player_jumps=False,
+                       bot_jumps=False, liquid="dry"):
         update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
         self.assertIn("followLevelPlace", update)
         self.assertIn("place->Matches(bot->GetMapId(), bot->GetInstanceId(),", update)
-        self.assertIn("FollowStepNearHeight(FollowWalkTrail(ai, bot, dungeonLeader)", update)
+        self.assertRegex(update, r"FollowStepNearHeight\(FollowWalkTrail\(ai, bot, \w+Leader\)")
         if not place or place["key"] != key:
-            place = {"key": key, "spot": None}
+            place = {"key": key, "spot": None, "steps": [], "last": None}
+        if place["spot"] and "place->steps" in update:
+            self.assertIn("ai->IsJumping()", update)
+            self.assertIn("!ledgeFoot", update)
+            distance = math.dist(feet, place["last"])
+            if bot_jumps or distance > float(re.search(r"point - place->last\)\.length\(\) > ([\d.]+)f", update)[1]):
+                place.update(spot=None, steps=[], last=None)
+            elif math.dist(feet, place["steps"][-1]) >= 1:
+                place["steps"].append(feet)
+                if len(place["steps"]) == 16:
+                    place.update(spot=None, steps=[], last=None)
+            if place["spot"]:
+                place["last"] = feet
         near = float(re.search(r"feet\.x, feet\.y, feet\.z, false, ([\d.]+)f\)", update)[1])
-        # The player's jump pauses the record and does not end the place.
-        self.assertRegex(update, r"followsPlayer = dungeonLeader && AI_VALUE\(Unit\*, \"follow target\"\) == dungeonLeader;")
-        self.assertIn("if (followsPlayer && GroundStopOnFoot(dungeonLeader) &&", update)
-        if player_jumps:
+        if player_jumps or bot_jumps or liquid == "swimming" or (
+                liquid == "wading" and "FollowLedgeWading(ledgeLeader)" not in update):
             return place
         if feet[2] - player[2] <= 1 or any(
                 math.dist(feet[:2], step[:2]) <= near and feet[2] - step[2] <= 1 for step in steps):
-            place["spot"] = feet
+            place.update(spot=feet, steps=[feet], last=feet)
         return place
+
+    def own_walk(self, points, player, **kwargs):
+        place = self.remember_level(points[0], points[0], **kwargs)
+        for feet in points[1:]:
+            place = self.remember_level(feet, player, place=place, **kwargs)
+        return place
+
+    def test_rescue_reverses_the_walk_around_a_partition_or_gap(self):
+        own_steps = ((0, 0, 0), (0, 2, 1.2), (1, 2, 2), (2, 2, 3), (2, 0, 3))
+        player = (8, 0, 0)
+        for obstacle in ("partition", "gap"):
+            with self.subTest(obstacle=obstacle):
+                def blocked(a, b):
+                    samples = (tuple(x + (y - x) * i / 20 for x, y in zip(a, b)) for i in range(21))
+                    return any(0.4 < x < 1.6 and 0 <= y < (2 if obstacle == "partition" else 1) for x, y, _ in samples)
+
+                place = self.own_walk(own_steps, player)
+                self.assertEqual(self.return_to_level(own_steps[-1], player, place, blocked=blocked), own_steps[::-1])
+                self.assertIsNone(self.return_to_level(own_steps[-1], player, place, blocked=blocked))
+
+    def test_rescue_discards_summoned_jumping_and_full_tracks(self):
+        player, level, high = (8, 0, 0), (0, 0, 0), (2, 0, 3)
+        for points in ((level, high), (level, (0, 0, 2), *((1 + i % 2, 0, 3) for i in range(14)))):
+            with self.subTest(points=points):
+                self.assertIsNone(self.own_walk(points, player)["spot"])
+        place = self.own_walk((level, (0, 1.5, 1.5)), player)
+        self.assertIsNone(self.remember_level(high, player, place=place, bot_jumps=True)["spot"])
+
+    def test_rescue_refuses_an_overlong_return_or_an_unsafe_middle_piece(self):
+        player = (8, 0, 0)
+        long_walk = ((0, 0, 0), (0, 2, 1.2), (0, 4, 2), (2, 4, 3), (2, 2, 3), (2, 0, 3))
+        self.assertIsNone(self.return_to_level(long_walk[-1], player, self.own_walk(long_walk, player)))
+        walk = ((0, 0, 0), (0, 2, 1.2), (1, 2, 2), (2, 2, 3), (2, 0, 3))
+        blocked = lambda a, b: (a, b) == (walk[2], walk[1])
+        self.assertIsNone(self.return_to_level(walk[-1], player, self.own_walk(walk, player), blocked=blocked))
+
+    def test_maraudon_bot_above_a_wading_player_returns_after_ten_seconds(self):
+        player, bank = (782.8, 33.9, -87.3), (778.9, 33.8, -84.4)
+        walk = ((781.2, 33.9, -87.3), (780.4, 33.9, -86.1), (779.6, 33.8, -85.2), bank)
+        for liquid in ("wading", "swimming"):
+            with self.subTest(liquid=liquid):
+                place = self.own_walk(walk, player, key=(349, 1, 1), liquid=liquid)
+                args = dict(key=(349, 1, 1), liquid=liquid)
+                self.assertLess(math.dist(player, bank), 5)
+                self.assertIsNone(self.return_to_level(bank, player, place, ms=9999, **args))
+                expected = walk[::-1] if liquid == "wading" else None
+                self.assertEqual(self.return_to_level(bank, player, place, **args), expected)
 
     def test_a_perch_beside_the_track_does_not_replace_the_level_place(self):
         # Thorn bridge, build ag20: the outbound step lies 4.25 yd beside the thorn and only 0.6 yd lower.
         level, perch = (2049.1, 1542.9, 80.0), (2052.8, 1541.1, 80.7)
         steps, player = ((2049, 1543, 80.1),), (2058, 1544, 78.9)
         place = self.remember_level(level, (2049, 1543, 79.6), steps)
+        middle = (2051.0, 1542.2, 80.4)
+        self.remember_level(middle, player, steps, place=place, player_jumps=True)
         self.assertEqual(self.remember_level(perch, player, steps, place=place)["spot"], level)
         self.assertEqual(self.remember_level(perch, player, steps, place=place, player_jumps=True)["spot"], level)
-        self.assertEqual(self.return_to_level(perch, player, place), level)
+        self.assertEqual(self.return_to_level(perch, player, place), (perch, middle, level))
 
     def return_to_level(self, feet, player, place, *, key=(47, 1, 1), ms=10000, walking=False,
-                        combat=False, door=False, hazard=False, pack=False):
+                        combat=False, door=False, hazard=False, pack=False, blocked=lambda a, b: False, liquid="dry"):
         follow = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
         self.assertRegex(follow, r"if \(retryHeld && ai::GroundFollowCatchUpNeeded[^{}]+\)\)\s*\{[^{}]*"
                          r"if \(\(RescueStalledDungeonFollow.*? moved\) \|\| TryFollowRescueDrop\(")
         drop = body(MOVE, "bool MovementAction::TryFollowRescueDrop(")
-        for check in ("RefusedFollowWalkApplies(", "FindClosedDoorOnSegment(", "IsHazardNearPosition(",
-                      "WalkCloudLandingRefused(ai, bot, end)", "ai::DropWakesPack(", "kGroundDropMaxHeightYd", "from.distance(landing) > 8.0f",
+        for check in ("RefusedFollowWalkApplies(", "FindClosedDoorOnSegment(", "WalkCloudLandingRefused(",
+                      "ai::DropWakesPack(", "kGroundDropMaxHeightYd",
                       "followLevelPlace.reset()"):
             self.assertLess(drop.index(check), drop.index("return true;"))
         self.assertNotRegex(drop, r"GroundCrossingLineClear|GroundMesh|isInLineOfSight|trail->steps")
@@ -860,11 +930,24 @@ class ThornBridgeReplay(unittest.TestCase):
         timeout = int(re.search(r"kPlayerFollowHoldMs = (\d+)",
                                 (ACTIONS.parents[1] / "DungeonFollowStallPolicy.h").read_text())[1])
         safe = place["spot"]
+        catch_up = body(MOVE, "bool ai::GroundFollowCatchUpNeeded(")
+        applies = body(MOVE, "static bool RefusedFollowWalkApplies(")
+        if liquid != "dry" and (liquid != "wading" or "FollowLedgeWading(" not in catch_up or
+                               "RefusedFollowWalkApplies(ai, bot, leader, true)" not in drop or "ledge" not in applies):
+            return None
+        if liquid == "wading" and math.dist(feet, player) <= 5:
+            self.assertRegex(catch_up, r"dz > 1\.0f && movement\.followLevelPlace && FollowLedgeWading\(")
         if (ms < timeout or walking or combat or feet[2] - player[2] <= 1 or not safe or key != place["key"] or
-                not 0 < feet[2] - safe[2] <= limit or math.dist(feet, safe) > 8 or door or hazard or pack):
+                not 0 < feet[2] - safe[2] <= limit or door or hazard or pack):
+            return None
+        route = tuple(reversed(place["steps"])) if "init.MovebyPath(path)" in drop else (feet, safe)
+        if route[0] != feet:
+            route = (feet,) + route
+        pieces = tuple(zip(route, route[1:]))
+        if sum(math.dist(a, b) for a, b in pieces) > 8 or any(blocked(a, b) for a, b in pieces):
             return None
         place["spot"] = None
-        return safe
+        return route
 
     def test_ag20_spacing_refuses_the_thorn_raised_endpoint(self):
         player = (2049, 1543, 79.6)

@@ -2214,7 +2214,7 @@ bool FormationStationAction::Execute(Event& event)
         ai::OwnStepShutDoorPathVetoed(ai, bot, memory.slotX, memory.slotY, memory.slotZ, "formation station"))
         return false;
 
-    Player* const floorLeader = ai::DungeonFormationLeader(ai, bot, leader);
+    Player* const floorLeader = ai::DungeonFormationLeader(ai, bot, leader, true);
     std::optional<bool> floorReaches;
     std::optional<G3D::Vector3> checkedLanding;
     uint32 const now = WorldTimer::getMSTime();

@@ -642,7 +642,7 @@ namespace ai
             float const leaderY = followTarget->GetPositionY();
             float const leaderZ = followTarget->GetPositionZ();
             bool const checkedStation = RunFormationStationApplies(bot, followTarget);
-            Player* const floorLeader = DungeonFormationLeader(ai, bot, followTarget);
+            Player* const floorLeader = DungeonFormationLeader(ai, bot, followTarget, true);
             bool const resting = floorLeader && lastMove.formationStand.stands && bot->GetExactDist(floorLeader) <= 10.0f &&
                 !lastMove.gapFloorBlocked && DungeonFollowGuardLeader(ai, bot, followTarget);
             if (resting && lastMove.formationStand.placed)

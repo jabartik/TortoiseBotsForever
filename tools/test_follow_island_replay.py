@@ -225,7 +225,8 @@ bool PathTurnPointOnMesh(Player* bot, Vector3& point)
 namespace ai
 {
 bool DungeonFollowFloorReaches(PlayerbotAI*, Player*, Vector3 const&, Player*, bool = false, bool = true);
-bool GroundStopOnFoot(Player*) { return true; }
+bool GroundStopOnFoot(Player*, bool = false) { return true; }
+bool FollowLedgeWading(Player*) { return false; }
 OwnerTrail const* FollowWalkTrail(PlayerbotAI* ai, Player*, Player*) { return &ai->trail; }
 TRACK_PROOF
 bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player*, std::vector<WorldPosition> const& route, Player*)

@@ -615,7 +615,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertGreater(feet[2] - lower_floor[2], 3.0)
         update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
         recovery = update[update.index("if (dungeonLeader && GroundStopOnFoot(bot))"):
-                          update.index("if (followsPlayer &&")]
+                          update.index("if (ledgeFoot &&")]
         self.assertIn("GroundFloorMissing(ai, bot)", recovery)
         self.assertIn("footing.anchor.last", recovery)
         self.assertIn("footing.instanceId != bot->GetInstanceId()", body(MOVE, "static bool GroundFloorMissing("))
@@ -629,7 +629,8 @@ class PlayerFollowLedgeTest(unittest.TestCase):
 
     def test_lbrs_repair_leaves_recorded_walks_and_bot_led_runs_alone(self):
         scope = body(MOVE, "static Player* PlayerDungeonGroundLeader(")
-        for check in ("IsNonRaidDungeon()", "isRaidGroup()", "GetMembersCount() <= 5", "GroundWalkLeader(ai, bot, true)"):
+        for check in ("IsNonRaidDungeon()", "isRaidGroup()", "GetMembersCount() <= 5",
+                      "GroundWalkLeader(ai, bot, true, ledge)"):
             self.assertIn(check, scope)
         self.assertIn("!= ai::OwnerRunRole::BotLed", body(MOVE, "static Player* GroundWalkLeader("))
         recovery = body(MOVE, "static bool GroundFloorMissing(")
