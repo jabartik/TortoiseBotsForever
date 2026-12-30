@@ -461,6 +461,8 @@ static bool TankPlayerRescueRefuses(PlayerbotAI*, Unit* unit, bool outsideScan)
 }
 }
 using namespace ai;
+static Player gTank, gMage, gPriest, gRogue, gHunter;
+static std::vector<Player*> LiveGroupMembers(Group*) { return { &gMage, &gTank, &gPriest, &gRogue }; }
 @FUNCTIONS@
 @PICK@
 
@@ -473,9 +475,7 @@ struct AttackerOfNonTankTargetValue
 @TAUNT@
 
 // ---- the scenes
-static Player gTank, gMage, gPriest, gRogue, gHunter;
 static Group gGroup;
-static std::vector<Player*> LiveGroupMembers(Group*) { return { &gMage, &gTank, &gPriest, &gRogue }; }
 static Unit gBoss, gAdd;
 static PlayerbotAI gAi;
 static bool IsBossUnit(Unit* unit) { return unit == &gBoss; }
@@ -759,7 +759,9 @@ static int PlayerLedFight()
     gUnits.push_back(&second);
     gPossible.push_back(second.guid);
     gRowReads = 0;
+    gAi.opening = &gBoss;
     CHECK(tank.Calculate() == &second);
+    CHECK(!gAi.opening);
     CHECK(Taunts() == &second);
     CHECK(gRowReads == 0);
     Scene(329, 10997, 11054, gMage);
@@ -790,6 +792,10 @@ static int BetweenInstantSpells()
         gPossible.push_back(wave[i].guid);
         CHECK(tank.Calculate() == &gBoss);
     }
+    gAi.opening = &wave[0];
+    CHECK(tank.Calculate() == &gBoss && !gAi.opening);
+    gAi.opening = &gBoss;
+    CHECK(tank.Calculate() == &gBoss && !gAi.opening);
     gGroup.skull = wave[0].guid;
     CHECK(tank.Calculate() == &wave[0]);
     gGroup.skull.Clear();

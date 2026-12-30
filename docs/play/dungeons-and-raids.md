@@ -27,13 +27,13 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 When you open a fight in a five-player dungeon you lead, your tank sticks to the enemy you hit for up to eight seconds.
 Its first damaging swing or ability on that enemy ends the priority. Damage from a shield or a block does not count.
 The tank gives up its opening target if the enemy dies, evades or is charmed, or if the tank cannot approach it safely.
-The tank can also leave to protect a healer under attack or help you below 60% health. Attack orders, marks and boss tactics take precedence.
+The tank can leave to protect a healer under attack or help you below 60% health. Attack orders and marks take precedence.
+When you open on an encounter boss, or your tank already holds one, the tank follows the boss rules below.
 The tank can still taunt and interrupt without changing targets. It starts swinging as soon as it reaches melee range and can see the enemy.
 Bots stay in combat while a living enemy is attacking a party member within 40 yards of them.
 In a five-player dungeon you lead, when you attack a boss the dungeon plan says to kill first, damage dealers stay on your target. The tank stays with the boss while it can reach it or already holds it. If the tank switches to a helper attacking the healer in melee, it keeps that target while the helper is still attacking the healer in melee.
 In a player-led five-player dungeon, bots treat enemies attacking a friendly, active escort within 25 yards of the leader as attackers of the party.
 In a player-led five-player dungeon, the bot tank can leave enemies it already holds to help the non-tank leader below 60% health or under attack by at least three enemies, giving a healer below 40% health first priority and taking a clear route of up to 40 yards while staying with any boss it already holds.
-When deciding whether to stay on a boss, the tank still counts enemies targeting the leader while they approach.
 When distance, sight or pathfinding rules out emergency help, the tank can still pick that enemy normally.
 While holding a boss in that emergency, the tank can use a ready taunt on an enemy attacking the healer or leader.
 The tank keeps attacking the boss and skips taunts that require moving or target an enemy already ruled out for rescue.

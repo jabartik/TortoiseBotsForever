@@ -370,7 +370,6 @@ struct ActionRecord
     uint32_t t = 0;          // first occurrence
     uint32_t tLast = 0;      // last occurrence merged in
     uint32_t n = 1;          // occurrences merged
-    std::string invalidReason;
 };
 
 struct Counters
@@ -470,8 +469,6 @@ public:
             .F("rel", a.relevance, 3);
         if (!a.source.empty())
             l.Str("src_trigger", a.source);
-        if (!a.invalidReason.empty())
-            l.Str("invalid_reason", a.invalidReason);
         if (a.n > 1)
             l.U("n", a.n).U("tl", a.tLast);
         return l.End();
@@ -772,7 +769,6 @@ public:
         }
         ActionRecord& cur = it->second;
         if (cur.name == rec.name && cur.source == rec.source && cur.outcome == rec.outcome &&
-            cur.invalidReason == rec.invalidReason &&
             rec.t >= cur.tLast && rec.t - cur.tLast <= kMergeWindowMs)
         {
             ++cur.n;

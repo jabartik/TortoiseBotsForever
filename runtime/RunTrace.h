@@ -107,7 +107,7 @@ private:
 
     // Hooks (world thread; callers check Active() first).
     void NoteAction(uint64_t botGuid, std::string const& name, std::string const& source,
-        RunTrace::ActionOutcome outcome, float relevance, char const* invalidReason);
+        RunTrace::ActionOutcome outcome, float relevance);
     void NoteBotEvent(PlayerbotAI* ai, std::string const& eventName, std::string const& info1,
         std::string const& info2);
     // A reaction step that launched a member's walk, or one held where he stands: the `reaction_step` event (a = the member,
@@ -230,7 +230,7 @@ public:
 
     // Hooks (world thread; callers check Active() first).
     void NoteAction(uint64_t botGuid, std::string const& name, std::string const& source,
-        RunTrace::ActionOutcome outcome, float relevance, char const* invalidReason);
+        RunTrace::ActionOutcome outcome, float relevance);
     void NoteBotEvent(PlayerbotAI* ai, std::string const& eventName, std::string const& info1,
         std::string const& info2);
     void NoteReactionStep(PlayerbotAI* ai, std::string const& action, std::string const& detail,

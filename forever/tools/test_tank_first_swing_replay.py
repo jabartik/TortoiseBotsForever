@@ -9,7 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 AI = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
 SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
 ENGINE = (ROOT / "ai/playerbot/strategy/Engine.cpp").read_text()
-COMBAT = (ROOT / "forever/src/host/TbHostPlayerDungeonCombat.cpp").read_text()
+COMBAT = (ROOT / "ai/playerbot/strategy/triggers/BotStateTriggers.cpp").read_text()
 
 
 def function(source, signature, indent=""):
@@ -23,7 +23,6 @@ STUBS = r"""
 #include <cmath>
 #include <string_view>
 #include <vector>
-#include "forever/src/host/TbPlayerDungeonCombat.h"
 #include "ai/playerbot/policy/combat/AttackerOfNonTankPolicy.h"
 #include "ai/playerbot/policy/combat/TankPlayerPullPolicy.h"
 
@@ -116,6 +115,12 @@ namespace TortoiseBots::aoe
         Group* group = bot->GetGroup();
         return group && !group->raid && !group->botLed && group->leader && group->leader->real;
     }
+}
+
+bool CanEndCombat(Player* bot)
+{
+@NEARBY_ATTACK_CHECK@
+    return true;
 }
 
 namespace TortoiseBots::BotCommands
@@ -336,24 +341,24 @@ int main(int argc, char** argv)
         {
             ai.now = ms;
             assert(!allows(select) && !allows(defend));
-            assert(tbhost::PartyMemberUnderAttackNearby(&ai.tank));
+            assert(!CanEndCombat(&ai.tank));
         }
         ai.NotePlayerPullHit(&ai.add);
         assert(!allows(defend));
         ai.NotePlayerPullHit(&ai.opener);
         assert(allows(select) && allows(defend));
-        assert(tbhost::PartyMemberUnderAttackNearby(&ai.tank));
+        assert(!CanEndCombat(&ai.tank));
 
         leader.x = 42.0f;
-        assert(tbhost::PartyMemberUnderAttackNearby(&ai.tank));
+        assert(!CanEndCombat(&ai.tank));
         leader.x = 42.1f;
-        assert(!tbhost::PartyMemberUnderAttackNearby(&ai.tank));
+        assert(CanEndCombat(&ai.tank));
         leader.x = -8.0f;
         party.raid = true;
-        assert(!tbhost::PartyMemberUnderAttackNearby(&ai.tank));
+        assert(CanEndCombat(&ai.tank));
         party.raid = false;
         party.botLed = true;
-        assert(!tbhost::PartyMemberUnderAttackNearby(&ai.tank));
+        assert(CanEndCombat(&ai.tank));
     }
     else if (pull == "taunt") // At +2 s, Taunt at +3.1 s, first damage at +4.3 s.
     {
@@ -478,8 +483,11 @@ class TankFirstSwingReplay(unittest.TestCase):
         work = pathlib.Path(scratch.name)
         cpp = work / "replay.cpp"
         cls.replay = work / "replay"
+        combat_end = function(COMBAT, "bool CombatEndTrigger::IsActive()")
+        nearby = combat_end[combat_end.index("        if (TortoiseBots::aoe::PlayerLedDungeon(bot))"):
+                            combat_end.index("        if (anyOrder)")]
         cpp.write_text("\n".join((
-            STUBS,
+            STUBS.replace("@NEARBY_ATTACK_CHECK@", nearby),
             function(AI, "void PlayerbotAI::StartPlayerPullSwing()"),
             function(AI, "Unit* PlayerbotAI::PlayerPullPriorityTarget()"),
             function(AI, "void PlayerbotAI::NotePlayerPullHit("),
@@ -487,7 +495,6 @@ class TankFirstSwingReplay(unittest.TestCase):
             function(AI, "Unit* PlayerbotAI::PlayerPullTarget()"),
             function(ENGINE, "bool PlayerOpeningAllowsAction(", "    "),
             function(SCRIPTS, "static bool IsAnswerDamage("),
-            function(COMBAT, "bool tbhost::PartyMemberUnderAttackNearby("),
             REPLAY,
         )))
         subprocess.run(["g++", "-std=c++17", "-I", str(ROOT), str(cpp), "-o", str(cls.replay)], check=True)

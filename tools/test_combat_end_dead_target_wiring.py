@@ -1,4 +1,4 @@
-"""Combat exit, the opening target, and invalid-target diagnostics.
+"""Combat exit and the opening target.
 
 CombatEndTrigger lets a held order on a live unit wait out the idle window
 (policy/combat/CombatIdlePolicy.h): it may still turn into a fight. A target
@@ -12,7 +12,6 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TRIGGERS = (ROOT / "ai/playerbot/strategy/triggers/BotStateTriggers.cpp").read_text()
 INVALID_TARGET = (ROOT / "ai/playerbot/strategy/values/InvalidTargetValue.cpp").read_text()
-HOST_COMBAT = (ROOT / "forever/src/host/TbHostPlayerDungeonCombat.cpp").read_text()
 
 
 def body(text, start, end):
@@ -38,11 +37,9 @@ class CombatEndDeadTargetWiringTest(unittest.TestCase):
         self.assertIn('GetValue<Unit*>("current target")->Set(nullptr);', clear)
 
     def test_nearby_live_party_attack_prevents_combat_exit(self):
-        gate = "PartyMemberUnderAttackNearby(bot)"
-        self.assertIn(gate, self.fn)
+        gate = "TortoiseBots::aoe::PlayerLedDungeon(bot)"
         self.assertLess(self.fn.index("CombatEndDue("), self.fn.index(gate))
-        self.assertLess(self.fn.index(gate), self.fn.index("if (anyOrder)"))
-        nearby = body(HOST_COMBAT, "bool tbhost::PartyMemberUnderAttackNearby(", "\n}\n")
+        nearby = body(self.fn, gate, "if (anyOrder)")
         self.assertLess(nearby.index("PlayerLedDungeon(bot)"), nearby.index("LiveGroupMembers("))
         self.assertIn("bot->GetExactDist(member) > 40.0f", nearby)
         self.assertIn("attacker->IsAlive() && attacker->GetVictim() == member", nearby)
@@ -51,23 +48,15 @@ class CombatEndDeadTargetWiringTest(unittest.TestCase):
     def test_opening_ignores_temporary_target_refusals(self):
         calculate = body(INVALID_TARGET, "bool InvalidTargetValue::Calculate()", "\n}\n")
         lock = calculate.index('qualifier == "current target" && target == ai->PlayerPullPriorityTarget()')
-        for refusal in ('finish("dead")', 'finish("evade")', 'finish("charm")'):
+        for refusal in ('!target->IsAlive()', 'creature->IsInEvadeMode()', 'CharmedAllyOffLimits(target, bot)'):
             self.assertLess(calculate.index(refusal), lock)
-        for refusal in ('finish("unreachable")', 'finish("selection")', '"attackers"'):
+        refusals = ('creature->CanNotReachTarget()', 'target->GetGUID() != bot->GetTarget()', '"possible attack targets"')
+        for refusal in refusals:
             self.assertLess(lock, calculate.index(refusal))
         scope = (ROOT / "forever/src/slice/SliceAiFactory.cpp").read_text()
         scope = body(scope, "bool PlayerLedDungeon(", "\n}\n")
         for check in ("IsNonRaidDungeon()", "isRaidGroup()", "BotLedRunLeadOfParty(bot)", "IsRealPlayer_Helper(leader)"):
             self.assertIn(check, scope)
-
-    def test_target_reselection_trace_keeps_the_reason_from_its_trigger(self):
-        generic = (ROOT / "ai/playerbot/strategy/triggers/GenericTriggers.cpp").read_text()
-        self.assertIn("event.SetDiagnosticReason(value->Reason());", generic)
-        trace = (ROOT / "runtime/RunTrace.cpp").read_text()
-        self.assertIn('source == "invalid target"', trace)
-        self.assertIn("event.DiagnosticReason()", trace)
-        records = (ROOT / "runtime/RunTraceRecords.h").read_text()
-        self.assertIn('l.Str("invalid_reason", a.invalidReason);', records)
 
 
 if __name__ == "__main__":

@@ -289,11 +289,6 @@ static void TestOutcomes()
     std::string const line = b.BuildAction(a);
     CHECK(Has(line, "\"src_trigger\":\"low health\""));
     CHECK(Has(line, "\"n\":7,\"tl\":900"));
-    CHECK(!Has(line, "invalid_reason"));
-    a.name = "select new target";
-    a.source = "invalid target";
-    a.invalidReason = "unreachable";
-    CHECK(Has(b.BuildAction(a), "\"invalid_reason\":\"unreachable\""));
 }
 
 static ActionRecord Rec(uint64_t guid, char const* name, ActionOutcome o, uint32_t t, char const* src = "")
@@ -336,15 +331,6 @@ static void TestCoalescer()
     CHECK(!gap.Add(Rec(1, "a", ActionOutcome::Ok, 0), out));
     CHECK(gap.Add(Rec(1, "a", ActionOutcome::Ok, 2500), out));
     CHECK(out.n == 1 && out.tLast == 0);
-
-    ActionCoalescer reasons;
-    ActionRecord invalid = Rec(1, "select new target", ActionOutcome::Failed, 100, "invalid target");
-    invalid.invalidReason = "selection";
-    CHECK(!reasons.Add(invalid, out));
-    invalid.t = invalid.tLast = 200;
-    invalid.invalidReason = "unreachable";
-    CHECK(reasons.Add(invalid, out));
-    CHECK(out.n == 1 && out.invalidReason == "selection");
 
     // Flush hands out what has gone quiet, everything when asked.
     std::vector<ActionRecord> done;

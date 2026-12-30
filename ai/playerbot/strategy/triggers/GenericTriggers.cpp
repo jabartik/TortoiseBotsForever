@@ -1,6 +1,5 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/strategy/values/DpsTargetValue.h"
-#include "playerbot/strategy/values/InvalidTargetValue.h"
 #include "playerbot/strategy/values/TankTargetValue.h"   // BoundKillFirstBoss
 #include "../../../../runtime/WhyTrace.h"
 #include "host/TbItemTemplateHelpers.h"
@@ -960,16 +959,6 @@ bool NoAttackersTrigger::IsActive()
 bool InvalidTargetTrigger::IsActive()
 {
     return AI_VALUE2(bool, "invalid target", "current target");
-}
-
-Event InvalidTargetTrigger::Check()
-{
-    Event event = Trigger::Check();
-    if (!event || IsExternalEvent())
-        return event;
-    if (auto* value = dynamic_cast<InvalidTargetValue*>(context->GetValue<bool>("invalid target", "current target")))
-        event.SetDiagnosticReason(value->Reason());
-    return event;
 }
 
 bool NoTargetTrigger::IsActive()

@@ -10,9 +10,5 @@ namespace ai
 	public:
         InvalidTargetValue(PlayerbotAI* ai, std::string name = "invalid target") : BoolCalculatedValue(ai, name), Qualified() {}
         virtual bool Calculate() override;
-        char const* Reason() const { return reason; }
-
-    private:
-        char const* reason = nullptr;
     };
 }

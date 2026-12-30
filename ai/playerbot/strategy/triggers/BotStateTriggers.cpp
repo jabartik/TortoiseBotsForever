@@ -1,6 +1,6 @@
 
 #include "playerbot/playerbot.h"
-#include "host/TbPlayerDungeonCombat.h"
+#include "host/TbAoeKeepLanding.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/policy/combat/CombatIdlePolicy.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
@@ -228,8 +228,16 @@ bool CombatEndTrigger::IsActive()
         if (!CombatEndDue(hasForeignAttackers, orderHolds, staleOrder,
                 sServerFacade.IsInCombat(bot), idleSeconds))
             return false;
-        if (tbhost::PartyMemberUnderAttackNearby(bot))
-            return false;
+        if (TortoiseBots::aoe::PlayerLedDungeon(bot))
+            for (Player* member : LiveGroupMembers(bot->GetGroup()))
+            {
+                if (!member->IsAlive() || !member->IsInMap(bot) || bot->GetExactDist(member) > 40.0f)
+                    continue;
+                for (Unit* attacker : member->getAttackers())
+                    if (attacker && attacker->IsAlive() && attacker->GetVictim() == member &&
+                        attacker->IsInMap(member) && (!attacker->IsCreature() || !attacker->ToCreature()->IsInEvadeMode()))
+                        return false;
+            }
         if (anyOrder)
         {
             AiObjectContext* context = ai->GetAiObjectContext();

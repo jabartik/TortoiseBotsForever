@@ -2726,28 +2726,21 @@ Unit* PlayerbotAI::PlayerPullTarget()
     if (playerPullTarget_.IsEmpty())
         return nullptr;
 
+    Group* const group = bot->GetGroup();
     Unit* const unit = GetUnit(playerPullTarget_);
     Creature* const target = unit ? unit->ToCreature() : nullptr;
+    // Keep a spent opener until the enemy drops combat so another hit cannot restart the lock.
+    if (playerPullEnded_ && (!target || !target->IsAlive() || !target->IsInCombat() || target->IsInEvadeMode()))
+        playerPullTarget_.Clear();
     if (playerPullEnded_)
-    {
-        if (!target || !target->IsAlive() || !target->IsInCombat() || target->IsInEvadeMode())
-            playerPullTarget_.Clear();
         return nullptr;
-    }
 
-    Group* const group = bot->GetGroup();
     PullStrategy const* const pull = PullStrategy::Get(this);
-    if (!group || !group->IsLeader(playerPullLeader_) || !TortoiseBots::aoe::PlayerLedDungeon(bot) ||
-        !bot->IsAlive() || !target || !target->IsAlive() || target->IsInEvadeMode() || target->IsCharmed() ||
+    if (!group || !group->IsLeader(playerPullLeader_) || !bot->IsAlive() || !target || !target->IsAlive() ||
+        target->IsInEvadeMode() || target->IsCharmed() || isWaiting || !TortoiseBots::aoe::PlayerLedDungeon(bot) ||
+        !ai::PlayerOpeningPriorityActive(playerPullStartedMs_, WorldTimer::getMSTime()) ||
         (pull && pull->IsCommandActive() && pull->GetTarget() != target) ||
         !bot->IsWithinDistInMap(target, sPlayerbotAIConfig.sightDistance))
-    {
-        EndPlayerPull();
-        return nullptr;
-    }
-
-    // Keep the expired target so another hit on it cannot restart its priority.
-    if (!ai::PlayerOpeningPriorityActive(playerPullStartedMs_, WorldTimer::getMSTime()))
     {
         EndPlayerPull();
         return nullptr;
@@ -2758,7 +2751,7 @@ Unit* PlayerbotAI::PlayerPullTarget()
     watch.stay = HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || HasStrategy("stay", BotState::BOT_STATE_COMBAT);
     watch.passive = HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT) ||
         HasStrategy("passive", BotState::BOT_STATE_COMBAT) || HasStrategy("passive", BotState::BOT_STATE_REACTION);
-    if (!isWaiting && ai::TankWatchesPlayers(watch))
+    if (ai::TankWatchesPlayers(watch))
         return target;
     EndPlayerPull();
     return nullptr;

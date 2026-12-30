@@ -669,7 +669,6 @@ namespace ai
     {
     public:
         InvalidTargetTrigger(PlayerbotAI* ai) : Trigger(ai, "invalid target") {}
-        Event Check() override;
         virtual bool IsActive() override;
     };
 

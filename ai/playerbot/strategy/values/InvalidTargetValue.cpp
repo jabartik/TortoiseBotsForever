@@ -15,38 +15,33 @@ using namespace ai;
 
 bool InvalidTargetValue::Calculate()
 {
-    Unit* const target = AI_VALUE(Unit*, qualifier);
-    auto const finish = [&](char const* failure)
+    Unit* target = AI_VALUE(Unit*, qualifier);
+    if (!target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId())
     {
-        reason = failure;
-        return reason != nullptr;
-    };
-
-    if (!target)
-        return finish("missing");
-    if (!target->IsInWorld() || target->GetMapId() != bot->GetMapId())
-        return finish("map");
-    if (!target->IsAlive() && qualifier == "current target" && PlayerbotAI::IsTank(bot) &&
+        return true;
+    }
+    if (qualifier == "current target" && !target->IsAlive() && PlayerbotAI::IsTank(bot) &&
         TortoiseBots::aoe::PlayerLedDungeon(bot))
-        return finish("dead");
+        return true;
+
     // Reject before explicit orders or the cached attacker fallback can retain it.
     if (IgnoreFankrissGauntlet(bot, target))
-        return finish("gauntlet");
+        return true;
 
     // AiPlayerbot.DungeonRunCharmYield: a group member a creature is charming is dropped from the current target
     // before the explicit-order exceptions below keep it (select new target clears it, as for a held entry).
     if (AttackersValue::CharmedAllyOffLimits(target, bot))
-        return finish("charm");
+        return true;
 
     // A neutral or friendly quest giver is dropped only while the one rule blocks him: his victim is no group
     // member or pet, the player or a tank is not fighting him, and no order names him.
     if (AttackersValue::FriendlyQuestGiverBlocked(target, bot))
-        return finish("questgiver");
+        return true;
 
     Unit* duelTarget = AI_VALUE(Unit*, "duel target");
     if (duelTarget && duelTarget == target)
     {
-        return finish(nullptr);
+        return false;
     }
 
     // A creature in evade mode cannot be killed: the core refuses to start an attack on
@@ -57,30 +52,39 @@ bool InvalidTargetValue::Calculate()
     Creature* creature = dynamic_cast<Creature*>(target);
     if (creature && creature->IsInEvadeMode())
     {
-        return finish("evade");
+        return true;
     }
 
+    // The creature's path failure describes its own victim. An ordered rogue already in reach can still try it.
     if (qualifier == "current target" && target == ai->PlayerPullPriorityTarget())
-        return finish(nullptr);
+        return false;
     if (creature && creature->CanNotReachTarget() &&
         (qualifier != "current target" || !ai->OrderedRogueTargetInReach(target)))
-        return finish("unreachable");
-    if (qualifier == "current target" && target->GetGUID() != bot->GetTarget())
-        return finish("selection");
+    {
+        return true;
+    }
+
+    if (qualifier == "current target")
+    {
+        if (target->GetGUID() != bot->GetTarget())
+        {
+            return true;
+        }
+    }
 
     // Viscidus globs are deliberately passive and fail the ordinary attacker-validity
     // test until damaged. The encounter handoff may precede this bot's combat flag, so
     // keep a glob the opt-in encounter selected instead of losing it to the attackers cache.
-    if (target->GetEntry() == 15667 && GetViscidusCombatTarget(ai) == target) return finish(nullptr);
+    if (target->GetEntry() == 15667 && GetViscidusCombatTarget(ai) == target) return false;
     // The same glob picked by the boss tactics kill_first row (#538): GetViscidusCombatTarget is a stand-in in the
     // slice build (SliceLinkStubs.cpp), so without this the glob was dropped before a ranged bot's first cast landed
     // (Codex final review). Only that add, only while the encounter runs (PassiveKillFirstTarget).
-    if (target->GetEntry() == 15667 && PassiveKillFirstTarget(ai, bot, target)) return finish(nullptr);
+    if (target->GetEntry() == 15667 && PassiveKillFirstTarget(ai, bot, target)) return false;
 
     // Immune to all damage (ImmuneTargetPolicy.h): dropped, also the tank's (its assist keeps a mob it does not
     // hold). A player's order keeps it.
     if (qualifier == "current target" && PossibleAttackTargetsValue::LeftAsImmune(target, bot))
-        return finish("immune");
+        return true;
 
     // A player command deliberately selects a hostile target before either side
     // has threat.  The ordinary validity path requires active combat, which made
@@ -107,20 +111,26 @@ bool InvalidTargetValue::Calculate()
     {
         CcGuard ccGuard(ai);
         if (ccGuard.IsHeldCcMark(target))
-            return finish("ccmark");
+            return true;
         if (FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target))
-            return finish("cc");
+            return true;
     }
     // A hit can put a ward in combat without giving it the threat or victim the normal check expects.
     if (qualifier == "current target" && KillFirstSummonTarget(ai, bot, target))
-        return finish(nullptr);
+        return false;
 
     // An explicit order carries the walk to the target: keep the same wider ceiling
     // here or the order is accepted and then discarded as invalid on the next tick.
-    float const range = explicitAttackTarget ? sPlayerbotAIConfig.reactDistance : sPlayerbotAIConfig.sightDistance;
-    if (PossibleAttackTargetsValue::IsValid(target, bot, range, false, !explicitAttackTarget))
-        return finish(nullptr);
-    std::list<ObjectGuid> attackers = AI_VALUE(std::list<ObjectGuid>, "possible attack targets");
-    bool const listed = std::find(attackers.begin(), attackers.end(), target->GetGUID()) != attackers.end();
-    return finish(listed ? nullptr : "attackers");
+    const bool validTarget = PossibleAttackTargetsValue::IsValid(target, bot,
+        explicitAttackTarget ? sPlayerbotAIConfig.reactDistance : sPlayerbotAIConfig.sightDistance, false, !explicitAttackTarget);
+    if (!validTarget)
+    {
+        std::list<ObjectGuid> attackers = AI_VALUE(std::list<ObjectGuid>, "possible attack targets");
+        if (std::find(attackers.begin(), attackers.end(), target->GetGUID()) != attackers.end())
+        {
+            return false;
+        }
+    }
+
+    return !validTarget;
 }

@@ -422,7 +422,8 @@ On resume, a gathered party at the firing stand can retry there when the regroup
 
 The tank remembers the enemy the player opened on and arms its melee swing in reach before the combat engine runs.
 The tank target value gives the opening enemy priority before rescue and loose-add selection, until the tank damages it or eight seconds pass.
-The action engine uses that choice for queued and direct actions. Combat exit still checks nearby attackers once the opening ends.
+The action engine uses that choice for queued and direct actions. The opening lock covers temporary target invalidation.
+Combat exit still checks nearby attackers once the opening ends.
 
 The patrol wait can end a pull as uncleared while a patrol is alive. Later patrol checks can still see it.
 If an enemy still holds loot the route needs, the run handles that enemy before skipping the pull.
