@@ -62,7 +62,7 @@ Returning followers check for idle enemies along the available path and report a
 The healer resumes following you after ten seconds without getting two yards closer to the body or casting the resurrection.
 Buff walks wait if they would take a distant follower farther away.
 Between fights in five-player dungeons you lead, bots check the ground both ways before taking a formation place.
-Follow, formation and spacing walks near your path need a walking connection to climb more than two yards above it.
+Followers need a walking connection to climb more than two yards above your path, or more than 1.5 yards when taking a formation place.
 When a walk is blocked, a follower tries checked steps from your route and waits if it finds no safe step.
 After you stand for a second, bots within 10 yards on your floor take at most one place and may step aside once by up to two yards.
 They follow again when you move more than 1.5 yards. A fight, hazard escape or movement order lets them choose a new place.

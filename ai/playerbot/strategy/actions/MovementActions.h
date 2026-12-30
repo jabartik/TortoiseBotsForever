@@ -561,7 +561,7 @@ namespace ai
         ObjectGuid behindChaseTarget;
         bool WalkChecked(const WorldPosition& endPos, bool walk = false, bool checkCloud = true,
             bool meshHoleChecked = false, Player* followLeader = nullptr, bool allowShortDetour = true,
-            bool supportWalkRouteGuard = false, Unit* followTarget = nullptr);
+            bool supportWalkRouteGuard = false, Unit* followTarget = nullptr, Player* trackLeader = nullptr);
         float GetFollowAngle();
         float GetBehindChaseAngle() const;
         bool Follow(Unit* target, float distance = 0);
