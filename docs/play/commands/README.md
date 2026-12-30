@@ -77,7 +77,7 @@ It checks a straight swim to you when you are in sight or there are no swim poin
 After a straight swim, it counts the latest visible point ahead within three yards of where it arrived.
 If there is none, or the swim was cut short, it counts consecutive points within three yards of the leg it swam.
 After 10 seconds without 2 yards of progress, it can retry past a blocked leg or try a water entry.
-In a full party, a bot swimming or at the surface steps aside only where it can see you and its starting point.
+In your dungeon party, a bot swimming or at the surface steps aside only where it can see you and its starting point.
 Once you are ashore, dry followers walk to you when they can and keep using points ahead until they reach the last swim
 point or a later dry step.
 Swimming followers can take your checked shore exit once their current swim leg ends, even if your last swim point is hidden.
