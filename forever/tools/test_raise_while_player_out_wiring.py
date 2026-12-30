@@ -196,9 +196,10 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         self.assertIn("lastMove.directFollowerSplineId", execute)
 
         helper = between(follow, "bool FollowAction::FollowOwnerLegs", "bool FollowAction::WalkLeadTrail")
-        self.assertIn("moved = moved && (!completeFollow ||", helper)
+        self.assertIn("bool const trackLeg = completeFollow || returning;", helper)
+        self.assertIn("moved = moved && (!trackLeg ||", helper)
         self.assertIn("before != bot->movespline->GetId() && !bot->movespline->Finalized()", helper)
-        self.assertRegex(helper, r"if \(completeFollow && moved\)\s+"
+        self.assertRegex(helper, r"if \(trackLeg && moved\)\s+"
                          r"\w+\.directFollowerSplineId = bot->movespline->GetId\(\);")
         header = text("ai/playerbot/strategy/actions/FollowActions.h")
         self.assertNotIn("ownerLegSpline", header)
@@ -249,8 +250,7 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
         leg = between(reach, "ai::RaiseWalkLeg ai::RaiseWalkLegFor", "bool ai::StandLeashRouteVetoed")
         self.assertIn("if (reaches && !drop && !completeFollow)", leg)
-        self.assertLess(leg.index("PlayerDungeonShutDoorOnWay(ai, bot, prefix)"),
-                        leg.index("RaiseWalkLegYd(sPlayerbotAIConfig.sightDistance)"))
+        self.assertLess(leg.index("PlayerDungeonShutDoorOnWay(ai, bot, prefix)"), leg.index("out.hasLeg = true;"))
         walk = between(reach, "bool MovementAction::WalkPartyRaiseLeg",
                        "static std::vector<WorldPosition> ContinueRaisePart")
         for check in ("RaiseRoutePacks(ai, bot, walked", "CloudWalkVerdict(", '"move_raise", &route'):
@@ -274,7 +274,7 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         self.assertIn("dispatchMove.moveFailReason = MOVE_FAIL_NO_LAND_PATH;", repair)
         helper = between(follow, "bool FollowAction::FollowOwnerLegs", "bool FollowAction::WalkLeadTrail")
         snapshot = re.search(r"auto saved = std::make_tuple\((.*?)\);", helper, re.S)
-        restore = re.search(r"else if \(completeFollow && leg.hasLeg\)\s+std::tie\((.*?)\) = std::move\(saved\);", helper)
+        restore = re.search(r"else if \(trackLeg && leg.hasLeg\)\s+std::tie\((.*?)\) = std::move\(saved\);", helper)
         self.assertIsNotNone(snapshot, "A speculative leg saves the ordinary movement state before dispatch")
         self.assertIsNotNone(restore)
         dispatch = helper.index("WalkPartyRaiseLeg(")

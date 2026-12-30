@@ -221,6 +221,9 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         return true;
     if (FollowClimbOut(followTarget)) return true;
     bool moved = false;
+    bool const returning = followTarget && followTarget == ai->GetLiveMaster() && ai->PartyReturnMarkActive();
+    if (returning && FollowOwnerLegs(followTarget, moved))
+        return moved;
     Formation* formation = wetTrail ? nullptr : AI_VALUE(Formation*, "formation");
     bool const retryHeld = ai::GroundFollowCatchUpNeeded(ai, bot, followTarget);
     if (!retryHeld && formation && !ai->OwnerStepsWalking() &&
@@ -339,7 +342,7 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     if (!refusedWalk && !stationStop && lastMove.gapBlocked.IsEmpty() && TryFollowFromOffMesh(followTarget))
         return true;
 
-    if (!refusedWalk && FollowOwnerLegs(followTarget, moved))
+    if (!returning && !refusedWalk && FollowOwnerLegs(followTarget, moved))
         return moved;
 
     if (FollowHoldingBeforePacks(followTarget, moved))
@@ -1101,13 +1104,14 @@ bool FollowAction::FollowOwnerLegs(Unit* followTarget, bool& moved)
         ai::ExitLatchBlocks(ai, bot))
         return false;
     float const ownerYd = bot->GetExactDist(owner);
-    bool const completeFollow = ownerYd <= ai::kMaxTravelPathSearchYd;
+    bool const returning = ai->PartyReturnWaitMarked() && owner == ai->GetLiveMaster();
+    bool const completeFollow = !returning && ownerYd <= ai::kMaxTravelPathSearchYd;
     if (completeFollow ? (!bot->GetMap()->IsNonRaidDungeon() || ai::GroundDropLeader(ai, bot) != owner ||
             bot->GetGroup()->isRaidGroup() || !ai::GroundFollowOnFoot(owner) || owner->IsFalling() ||
             ai->IsStateActive(BotState::BOT_STATE_COMBAT)) : (owner != ai->GetLiveMaster() || !ai->InPlayerLedDungeon()))
         return false;
     ai::RaiseWalkLeg const leg = ai::RaiseWalkLegFor(ai, bot, owner, ai->GetRange("follow"), nullptr, 0, completeFollow);
-    if (leg.hasLeg && ownerYd <= ai::kPlayerFollowDetourSpotYd && bot->GetGroup()->GetMembersCount() <= 5)
+    if (!returning && leg.hasLeg && ownerYd <= ai::kPlayerFollowDetourSpotYd && bot->GetGroup()->GetMembersCount() <= 5)
     {
         Movement::PointsArray way;
         way.reserve(leg.way.size());
@@ -1119,17 +1123,24 @@ bool FollowAction::FollowOwnerLegs(Unit* followTarget, bool& moved)
     if (!completeFollow && leg.hasLeg && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
         ai->StopMoving();
     auto& move = AI_VALUE(LastMovement&, "last movement");
+    bool const trackLeg = completeFollow || returning;
     auto saved = std::make_tuple(move.moveFailReason, move.movePathType, move.cachedMovePathType,
-        completeFollow && leg.hasLeg ? move.lastPath : TravelPath{});
+        trackLeg && leg.hasLeg ? move.lastPath : TravelPath{});
     uint32 const before = bot->movespline->GetId();
     moved = leg.hasLeg && WalkPartyRaiseLeg(leg.route, nullptr, false);
-    moved = moved && (!completeFollow || (before != bot->movespline->GetId() && !bot->movespline->Finalized()));
-    if (completeFollow && moved)
+    moved = moved && (!trackLeg || (before != bot->movespline->GetId() && !bot->movespline->Finalized()));
+    if (trackLeg && moved)
         move.directFollowerSplineId = bot->movespline->GetId();
-    else if (completeFollow && leg.hasLeg)
+    else if (trackLeg && leg.hasLeg)
         std::tie(move.moveFailReason, move.movePathType, move.cachedMovePathType, move.lastPath) = std::move(saved);
+    if (returning && moved && move.gapBlocked == owner->GetGUID())
+        move.ClearFollowRefusal();
+    if (returning && moved && move.refusedFollowLeader == owner->GetGUID())
+        move.refusedFollowWalk = {};
     if (moved)
         ai::NoteFollowPlace(bot, owner, leg.x, leg.y, leg.z, "follow-owner-legs");
+    if (returning && !moved)
+        return leg.blocked || leg.pending;
     return moved || (!completeFollow && (leg.hasLeg || leg.blocked || leg.pending || leg.unreachable));
 }
 
@@ -1214,6 +1225,9 @@ bool FollowAction::isUseful()
         return false;
     if (ai->PartyFlightActive())
         return false;
+    if (ai->PartyReturnWaitMarked() && followTarget && followTarget == ai->GetLiveMaster() &&
+        followTarget->FindMap() == bot->FindMap() && !bot->IsInCombat() && !followTarget->IsInCombat())
+        return true;
     if (rescueSwim.spline && bot->movespline->GetId() == rescueSwim.spline && WaterMovementLive(followTarget, true))
         return true;
     // The walk on the player's own way holds the bot: the follow below would pull it off the way, and the core follow that is "trusted"

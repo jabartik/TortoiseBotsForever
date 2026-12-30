@@ -190,6 +190,8 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot run start [<plan>] ...` / `.bot run stop\|pause\|resume\|skip\|status\|events\|list\|mode\|here` | Starts, controls or reads a dungeon run over the group you command (a start with no binding binds your party first, the lead being `tank <Bot>` or the one bot that can tank): the binding's lead bot leads a bot-led plan, or `lead=player` makes you lead and the tank pull. `until boss\|step N\|leg L` stops before a step; `skip` leaves the current step out and goes on. A running run refuses `.bot cmd` orders; pause it first (or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` to have an order obeyed and the run pause itself). | [Commander Commands](commander.md#player-runs-bot-run) |
 
 After a wipe in a dungeon you lead, use `.bot summon` if a bot reports that it could not return through the entrance.
+Bots revived at the entrance walk back in short legs, using paths that reach only partway when needed.
+They wait if the next leg would wake an enemy and check it again within ten seconds.
 In Uldaman, `release` and `corpse run` skip the back entrance if the Echomok Door is shut or missing.
 Your attack orders and target marks take priority over [the optional chase limit](../dungeons-and-raids.md#pulling).
 Direct orders also take priority over the opening hold near idle enemies in five-player dungeons you lead. Bots can approach an enemy attacking a living party member below 60% health.
