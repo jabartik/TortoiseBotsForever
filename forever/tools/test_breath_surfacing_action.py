@@ -224,7 +224,7 @@ struct BreathWatchTrigger
     bool IsActive();
 };
 
-static struct { void logEvent(PlayerbotAI*, char const*, char const*, std::string const&) {} } sPlayerbotAIConfig;
+static struct { void logEvent(PlayerbotAI*, std::string, std::string, std::string) {} } sPlayerbotAIConfig;
 #define TB_LOG_DETAIL(...) ((void)0)
 
 // The deep-water probe and the bot's own liquid read, as the pool answers them.
