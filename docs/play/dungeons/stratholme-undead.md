@@ -125,12 +125,11 @@ The interrupt spells below are the ones named in the shipped tactics rows.
 
 ### Baron Rivendare when you lead
 
-This needs a mage in the party. With another damage dealer it is not tested. Whisper the mage so the order reaches it
-during a run too.
+This needs a mage in the party. With another damage dealer it is not tested.
 
 1. Leave the tank on the Baron.
-2. He raises six skeletons about every 15 seconds. Each time, target a skeleton and whisper your mage `attack`
-   (`/w <Mage> attack`), then shoot the skeletons yourself. Give the order again for every new wave.
+2. He raises six skeletons about every 15 seconds. Each time, target a skeleton and type
+   `.bot command <mage> attack`, then shoot the skeletons yourself. Give the order again for every new wave.
 3. A wave must be dead within about 10 seconds. A skeleton that still stands after about 13 seconds is sacrificed and
    heals him.
 4. Do not order the whole party onto the Baron during a wave, and do not mark him with a skull then.
