@@ -17,6 +17,7 @@
 
 #include <iterator>
 #include <limits>
+#include <string_view>
 
 namespace ai
 {
@@ -262,12 +263,15 @@ int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int
     }
     GroundMeshProbe mesh(bot);
     auto const meshFloor = [&](TrailStep const& p) { return mesh(p, 1.5f); };
+    GroundWalkFailure<TrailStep> meshFailure;
+    int32 meshBlocked = end;
     if (first < end && proof == GroundPathProof::Complete && meshFloor(start) && meshFloor(point(end - 1)))
     {
         auto const* walkStart = GroundStopOnFoot(bot) ? &start : nullptr;
-        GroundWalkFailure<TrailStep>* const noNote = nullptr;
-        if (FirstGroundDeparture(start, first, end, point,
-                [&](TrailStep const& p) { return CompleteGroundPathFloor(p, mesh, walkStart); }, noNote, true) == end)
+        meshBlocked = FirstGroundDeparture(start, first, end, point,
+            [&](TrailStep const& p) { return CompleteGroundPathFloor(p, mesh, walkStart); },
+            failure ? &meshFailure : nullptr, true);
+        if (meshBlocked == end)
             return end;
         if (walkStart)
         {
@@ -289,8 +293,16 @@ int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int
                 previous = atFloor;
                 return floor;
             };
-            if (FirstGroundDeparture(start, first, end, point, stepFloor, noNote, true, stepDownYd) == end)
+            GroundWalkFailure<TrailStep> stepFailure;
+            int32 const stepBlocked = FirstGroundDeparture(start, first, end, point,
+                stepFloor, failure ? &stepFailure : nullptr, true, stepDownYd);
+            if (stepBlocked == end)
                 return end;
+            if (stepFailure.walked > meshFailure.walked)
+            {
+                meshFailure = stepFailure;
+                meshBlocked = stepBlocked;
+            }
         }
     }
     int32 const departure = FirstGroundDeparture(start, first, end, point,
@@ -309,6 +321,12 @@ int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int
         *failure = steep != end ? steepFailure : GroundWalkFailure<TrailStep>{};
     if (failure && (leftFloor || steep != end) && !GroundFootFloor(mesh, start))
         *failure = {start, 0.0f, "start floor"};
+    if (failure && (leftFloor || steep != end) && meshFailure.walked > failure->walked)
+    {
+        *failure = meshFailure;
+        failure->reason = std::string_view(meshFailure.reason) == "gap" ? "mesh gap" : "mesh step height";
+        return meshBlocked;
+    }
     return leftFloor ? departure : steep;
 }
 

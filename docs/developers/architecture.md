@@ -117,11 +117,11 @@ Outside combat in a player-led five-player dungeon, a refused follow leg can add
 On a complete normal route, a follower starting over missing height data can use mesh directly above similarly blind samples.
 On a complete walking route, a follower can step down up to three yards where the height check and connected mesh agree on the floor.
 If repair fails on a complete route, a follower can walk the supported part once,
-stopping one yard before the first failed sample.
+stopping one yard before the failed sample from the check that verified the most ground along the route.
 The next fallback joins the nearest reachable part of the recorded route at or after the last step the bot reached.
 Ten seconds at the same spot can hand control to the existing stall rescue.
 A trail join samples every yard or less and is limited to ten yards. Without floor or mesh, a sample can use a walked segment within one yard horizontally and 1.5 yards vertically, or the first yard from the follower's feet on a join within five yards horizontally and vertically. At most one sample in a row can miss all of those checks.
-After other retries fail, the ten-second rescue can return the bot once to its last level position within eight yards, with a harmless drop and checks for shut doors, hazards and idle enemies.
+Before a follower walks a checked part of the refused route, a failed retry can send it back once to its last level position within eight yards, with a harmless drop and checks for shut doors, hazards and idle enemies.
 Formation and spacing points more than one yard above the player need a recorded walking step within five yards horizontally and one yard vertically, including the actual endpoint.
 Recorded walk segments use the player's heights and check for solid walls at three heights, ignoring thorns.
 The walk to the live player uses ordinary clearance when it is longer than one recording step.

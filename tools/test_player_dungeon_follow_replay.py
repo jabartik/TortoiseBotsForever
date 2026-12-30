@@ -503,6 +503,58 @@ class PlayerDungeonFollowReplay(unittest.TestCase):
 
 
 class RefusedFollowWalkReplay(unittest.TestCase):
+    def long_walk_failure(self, start, hole, *, note=True, step_hole=None):
+        ground = body(GROUND, "int32 GroundWalkBlockedAt(")
+        sampler = body(POLICY, "int32_t FirstGroundDeparture(")
+        self.assertIn("if (checkEveryStep || to.z < from.z)", sampler)
+        spacing = 1 / float(re.search(r"dz \* dz\) \* ([.\d]+)f", sampler)[1])
+        waypoints = (20, 80) if start < 20 else (80,)
+        samples = []
+        previous = start
+        for index, end in enumerate(waypoints, 1):
+            count = math.ceil((end - previous) / spacing)
+            samples.extend((index, previous + (end - previous) * i / count) for i in range(1, count + 1))
+            previous = end
+
+        floor = next(((i, x, "gap") for i, x in samples if 2 <= x < 2.5 or hole <= x < hole + 2), None)
+        if note and "return meshBlocked;" in ground:
+            self.assertIn("failure ? &meshFailure : nullptr", ground)
+            self.assertIn("failure ? &stepFailure : nullptr", ground)
+            self.assertIn("stepFailure.walked > meshFailure.walked", ground)
+            self.assertIn("meshFailure.walked > failure->walked", ground)
+            furthest = max(hole, step_hole if step_hole is not None else 2)
+            mesh = next(((i, x, "mesh gap") for i, x in samples if furthest <= x < furthest + 2), None)
+            if floor and mesh and mesh[1] > floor[1]:
+                return mesh
+        return floor
+
+    def test_blind_stair_walks_to_the_later_mesh_gap_and_stays_there(self):
+        self.assertEqual(self.long_walk_failure(0, 60, note=False), (1, 2, "gap"))
+        failure = self.long_walk_failure(0, 60)
+        self.assertEqual(failure, (2, 60, "mesh gap"))
+        cut = body(POLICY, "Route RefusedFollowPrefix(")
+        minimum, margin = (float(value) for value in re.findall(r"(\d+\.\d+)f", cut)[:2])
+        self.assertLess(2, minimum)
+        prefix = body(MOVE, "static bool TryRefusedFollowPrefix(")
+        self.assertIn("GroundCrossingLineClear(bot, from, p, hazard, false, meshSupported)", prefix)
+        self.assertIn("FollowRouteClear(ai, bot, prefix, nullptr, {}, meshSupported)", prefix)
+        self.assertIn("refusal.prefixEnd", prefix)
+        for signature in ("bool MovementAction::LaunchLandWalk(", "bool MovementAction::DispatchMovement("):
+            walk = body(MOVE, signature)
+            self.assertRegex(walk, r"if \(groundLeader && (?:!followRim && )?!refusedPrefix &&")
+        positions = [0]
+        for _ in range(4):
+            feet = positions[-1]
+            _, blocked, _ = self.long_walk_failure(feet, 60)
+            positions.append(blocked - margin if blocked - feet >= minimum else feet)
+        self.assertEqual(positions, [0, 59, 59, 59, 59])
+
+    def test_step_check_can_prove_more_of_the_route(self):
+        self.assertEqual(self.long_walk_failure(0, 40, step_hole=60), (2, 60, "mesh gap"))
+
+    def test_real_gap_near_the_start_still_has_no_prefix(self):
+        self.assertEqual(self.long_walk_failure(0, 2), (1, 2, "gap"))
+
     def replay(self, bad, steps=(), *, pack=False, bot_led=False, complete=True, distance=40, visible=True):
         # Synthetic floor samples. The live traces only identify the requested destination.
         prefix = all("TryRefusedFollowPrefix(" in body(MOVE, signature) for signature in
@@ -710,7 +762,7 @@ class SmallFollowStepReplay(unittest.TestCase):
         step_check = re.search(r"stepDownYd = ([\d.]+)f", check)
         if complete and step_check and connected:
             self.assertIn("GroundMeshLine(mesh, *previous, atFloor, 1)", check)
-            self.assertIn("stepFloor, noNote, true, stepDownYd", check)
+            self.assertRegex(check, r"stepFloor, [^,]+, true, stepDownYd")
             reach = float(step_check[1])
             close = float(re.search(r"std::fabs\(\*onMesh - floor\) > ([\d.]+)f", check)[1])
             samples = []
@@ -1044,12 +1096,21 @@ class ThornBridgeReplay(unittest.TestCase):
         self.assertEqual(self.remember_level(perch, player, steps, place=place, player_jumps=True)["spot"], level)
         self.assertEqual(self.return_to_level(perch, player, place), (perch, middle, level))
 
-    def return_to_level(self, feet, player, place, *, key=(47, 1, 1), ms=10000, walking=False,
+    def test_a_refused_prefix_does_not_retrace_to_the_saved_floor(self):
+        walk = ((54, 0, 0), (56, 0, 1.5), (58, 0, 2), (59, 0, 2))
+        feet, player = walk[-1], (80, 0, 0)
+        self.assertEqual(self.return_to_level(feet, player, self.own_walk(walk, player)), walk[::-1])
+        place = self.own_walk(walk, player)
+        self.assertIsNone(self.return_to_level(feet, player, place, prefix_end=feet))
+
+    def return_to_level(self, feet, player, place, *, key=(47, 1, 1), ms=10000, walking=False, prefix_end=None,
                         combat=False, door=False, hazard=False, pack=False, blocked=lambda a, b: False, liquid="dry"):
         follow = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
         self.assertRegex(follow, r"if \(retryHeld && ai::GroundFollowCatchUpNeeded[^{}]+\)\)\s*\{[^{}]*"
                          r"if \(\(RescueStalledDungeonFollow.*? moved\) \|\| TryFollowRescueDrop\(")
         drop = body(MOVE, "bool MovementAction::TryFollowRescueDrop(")
+        if prefix_end and "move.refusedFollowWalk.prefixEnd && SameRefusedFollow(bot, move, leader)" in drop:
+            return None
         for check in ("RefusedFollowWalkApplies(", "FindClosedDoorOnSegment(", "WalkCloudLandingRefused(",
                       "ai::DropWakesPack(", "kGroundDropMaxHeightYd",
                       "followLevelPlace.reset()"):

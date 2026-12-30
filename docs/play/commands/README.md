@@ -51,13 +51,14 @@ Between fights in a five-player dungeon you lead, bots finish each checked leg o
 If a leg cannot start, bots can still repair stair paths, follow your recorded trail and warn you if they need to wait.
 On stairs, a follower already where the height data misses the floor can use a complete route over the walking mesh.
 A follower can take the checked part of a complete route when the first gap is at least three yards ahead.
+It can use the walking mesh to pass a floor lookup miss and stop before a later gap.
 It stops a yard short and checks for enemies, doors and hazards.
 At the same spot or with a gap at its feet, the follower looks for a reachable point on your route at or after its last step.
 Solid walls and floors block the join.
 After ten seconds without progress, separated followers in a five-player dungeon you lead try a checked rescue from scratch and
 keep checking other routes if it fails.
-If the rescue fails and you are more than one yard below the follower, it can retrace up to eight yards of its own steps to
-its last level spot, checking each part of the walk for shut doors, hazards and sleeping enemies.
+If the rescue fails and you are more than one yard below the follower, a bot that has yet to walk a checked part of the refused
+route can retrace up to eight yards to its last level spot, checking each step for shut doors, hazards and sleeping enemies.
 Followers on dry ground also update that spot during fights so they can return to it after combat.
 Once a follower starts along your recorded steps, it checks and walks the next section as soon as the current one ends.
 Returning followers check for idle enemies along the available path and report a blocked return in party chat.
