@@ -107,6 +107,7 @@ With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), 
 - Once you are ashore, dry followers walk to you when they can and keep using points ahead until they reach the last swim
   point or a later dry step.
 - Once their swim leg ends, followers can use your checked shore exit even if your last swim point is hidden.
+- After a swim shortcut, followers go straight to your recorded shore exit when the way is clear.
 - A follower within follow range and in sight stops beside you. It tries an entry there only if you are in water deep enough
   to swim and the follower still needs to enter it.
 - A swimming follower stays at your depth on a dive and can resume your route after coming up for air.

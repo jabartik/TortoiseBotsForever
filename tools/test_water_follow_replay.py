@@ -543,6 +543,12 @@ bool RunLeadLineBlocked(PlayerbotAI*, Unit* bot, bool, WorldPosition const&, Wor
 }
 bool RunSwimWaterOfData(LiquidData const& liquid) { return liquid.type_flags == kLiquidTypeWater; }
 bool FightTetherAllowsPoint(PlayerbotAI*, Unit*, float, float, float) { return true; }
+bool SameLevelFloorHeight(Map* map, float x, float y, float refZ, float& floor, float maxStep)
+{
+    floor = map->GetHeight(0, x, y, refZ + maxStep, true, maxStep);
+    return std::fabs(floor - refZ) <= maxStep;
+}
+bool RouteEntersLiquidHazard(Player*, WorldPosition const&, TravelPath&, WorldPosition&, bool, bool&) { return false; }
 
 struct LeashSourceScope { LeashSourceScope(class MovementAction&, StandLeashSource) {} };
 struct MovementAction
@@ -559,6 +565,7 @@ struct MovementAction
     uint32 duration = 0;
     uint32 waterMovementSplineId = 0;
     unsigned walks = 0, doorRefusals = 0;
+    bool trackedShoreDispatch = false;
     bool WaterMovementLive(Unit* target, bool = false)
     {
         return target == leader && waterMovementSplineId != 0 &&
@@ -1132,6 +1139,63 @@ static void TestR7DirectBend(std::string_view replay)
     WorldTimer::now += 3000;
     assert(follow.Execute(event) && bot.spline.end.x >= bot.x);
     assert(trail.reached == (hidden || deep ? 21000u : 26000u));
+}
+
+static void TestR8ShoreAfterShortcut()
+{
+    Map map;
+    map.mixedWalk = true;
+    map.terrain.surface = -55.5f;
+    map.terrain.floor = [](float x, float) { return x < -1.0f || x >= 17.0f ? -55.0f : -70.0f; };
+    Unit bot{&map, -1.2f, 0, -55}, player{&map, 16, 0, -56.5f};
+    bot.wet = false;
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    auto& trail = brain.swimTrail;
+    trail.Record({0, 0, -56.5f}, 1000, true, true);
+    trail.Record({5, 0, -56.5f}, 2000, true, true);
+    FollowAction follow(&brain, &bot, &player);
+    Event event;
+    WorldTimer::now = 3000;
+    WorldPosition::pathType = kPathTypeIncomplete;
+    assert(follow.Execute(event) && bot.spline.end.x == 0.0f && follow.firstSwimMs);
+    bot.x = bot.spline.end.x;
+    bot.z = bot.spline.end.z;
+    bot.wet = bot.spline.finalized = true;
+
+    WorldTimer::now = 4000;
+    assert(follow.Execute(event) && bot.spline.end.x == 12.0f && trail.directSwimStart);
+    TrackedShoreExit shore;
+    TrackedShoreEntry dive;
+    FollowTrailPoint const bend[]{{8, 8, -56.5f}, {0, 0, -56}, {17, 0, -55}};
+    for (auto const& p : bend)
+    {
+        player.x = p.x;
+        player.y = p.y;
+        player.z = p.z;
+        player.wet = p.x < 17.0f;
+        WorldTimer::now += 1000;
+        brain.UpdatePlayerSwimTrail();
+        assert(!CheckShoreExit(brain, shore, dive));
+    }
+    player.x = 28.0f;
+    bot.x = bot.spline.end.x;
+    bot.spline.finalized = true;
+    WorldTimer::now += 1000;
+    brain.UpdatePlayerSwimTrail();
+    assert(CheckShoreExit(brain, shore, dive) && shore.lastWet->x == 0.0f && shore.firstDry->x == 17.0f);
+    char const* why = nullptr;
+    assert(follow.LaunchTrackedShore(&player, shore, why) && bot.spline.end.x == 17.0f);
+    for (auto const& p : follow.swimRoute)
+        assert(p.x >= bot.x);
+
+    bot.x = bot.spline.end.x;
+    bot.z = bot.spline.end.z;
+    bot.wet = false;
+    bot.spline.finalized = true;
+    WorldPosition::pathType = kPathTypeNormal;
+    assert(follow.Execute(event) && bot.spline.end.x == player.x);
 }
 
 static void TestW3Ag25NoSwimBack()
@@ -2628,6 +2692,8 @@ int main(int argc, char** argv)
             TestR7ShoreExit();
         else if (replay.substr(0, 9) == "r7-3-bend")
             TestR7DirectBend(replay);
+        else if (replay == "r8-shore-after-shortcut")
+            TestR8ShoreAfterShortcut();
         else if (replay == "w3-ag25-no-swim-back")
             TestW3Ag25NoSwimBack();
         else if (replay == "dry-near-wet-sample")
@@ -2875,6 +2941,14 @@ class WaterFollowReplay(unittest.TestCase):
         self.assertIn("auto i = end", endpoint)
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
         self.assertIn("bot->IsWithinLOS(p.x, p.y, p.z, LINEOFSIGHT_ALL_CHECKS)", swim)
+
+    def test_r8_shore_after_shortcut_checks_the_exit_before_replacing_the_route(self):
+        shore = body(MOVE, "bool MovementAction::LaunchTrackedShore(")
+        self.assertIn("route = {start, edge};", shore)
+        prefer = shore[shore.index("route.push_back(edge);"):shore.index("route = {start, edge};")]
+        for check in ("trail->directSwimStart", "bot->movespline->Finalized()", "SwimLegClear(",
+                      "PlayerDungeonShutDoorOnWay(", "RouteEntersLiquidHazard("):
+            self.assertIn(check, prefer)
 
     def test_breath_return_gives_up_after_cut_dives_or_no_progress(self):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
@@ -3208,7 +3282,8 @@ class WaterFollowReplay(unittest.TestCase):
         declarations = [
             header[header.index(declaration):].split(";", 1)[0] + ";"
             for declaration in ("std::optional<bool> TrySwimApproach(", "std::optional<bool> TrySwimLeg(",
-                                "bool SwimLegClear(", "bool TryPlayerSwimEntry(", "std::optional<bool> PlayerSwimShortcut(")
+                                "bool SwimLegClear(", "bool TryPlayerSwimEntry(", "bool LaunchTrackedShore(",
+                                "std::optional<bool> PlayerSwimShortcut(")
         ]
         definitions = []
         for source, signature in (
@@ -3217,6 +3292,7 @@ class WaterFollowReplay(unittest.TestCase):
             (MOVE, "bool MovementAction::SwimLegClear("),
             (MOVE, "static bool TrackedShoreLineClear("),
             (MOVE, "bool MovementAction::TryPlayerSwimEntry("),
+            (MOVE, "bool MovementAction::LaunchTrackedShore("),
             (MOVE, "std::optional<bool> MovementAction::PlayerSwimShortcut("),
             (FOLLOW, "bool ReachLeaderFightAction::Execute("),
             (FOLLOW, "bool FollowAction::RescueStalledDungeonFollow("),
@@ -3291,8 +3367,8 @@ class WaterFollowReplay(unittest.TestCase):
             for replay in ("shore-bend", "shore-dry-rejoin", "shore-land-route", "shore-exit-ahead", "shore-exit-passed",
                            "swim-direct-progress", "swim-direct-interrupted", "swim-direct-offset", "swim-direct-crossing",
                            "r7-1-turn-after-clear", "r7-2-shore-exit", "r7-3-bend", "r7-3-bend-hidden", "r7-3-bend-deep",
-                           "dry-near-wet-sample", "w3-ag25-no-swim-back", "swim-beyond-full-trail",
-                           "w3-ag21-arch", "swim-visible", "swim-no-points-left",
+                           "r8-shore-after-shortcut", "dry-near-wet-sample", "w3-ag25-no-swim-back",
+                           "swim-beyond-full-trail", "w3-ag21-arch", "swim-visible", "swim-no-points-left",
                            "corner-dry", "corner-swim", "corner-shallow", "w3-measured-direct",
                            None, "shallows", "wall", "w1-swimmer", "w1-half-height", "w1-ledge", "w1-rock",
                            "water-retry", "retry-direct", "retry-fighting", "wading-stop", "swim-return",

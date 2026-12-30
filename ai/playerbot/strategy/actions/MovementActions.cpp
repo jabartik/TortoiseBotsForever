@@ -7350,6 +7350,14 @@ bool MovementAction::LaunchTrackedShore(Player* guide, TrackedShoreExit const& t
     if (track.overWater && track.overWater->z >= surface.z)
         route.emplace_back(mapId, track.overWater->x, track.overWater->y, track.overWater->z);
     route.push_back(edge);
+    if (auto const* trail = TortoiseBots::aoe::PlayerLedDungeon(bot) ? ai->GetPlayerSwimTrail(guide, true) : nullptr;
+        trail && trail->directSwimStart && bot->movespline->Finalized() && trail->swimSpline == bot->movespline->GetId() &&
+        SwimLegClear(start, edge, true, true, false, true) && !ai::PlayerDungeonShutDoorOnWay(ai, bot, {start, edge}, guide))
+    {
+        TravelPath direct(std::vector<WorldPosition>{start, edge});
+        if (WorldPosition hazardAt; !RouteEntersLiquidHazard(bot, start, direct, hazardAt, true, hazard))
+            route = {start, edge};
+    }
 
     why = "shore refused: long or a shut door";
     if (start.GetPathLength(route) > 70.0f || ai::PlayerDungeonShutDoorOnWay(ai, bot, route, guide))

@@ -26,6 +26,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A nearby swim point stays available as an entry while the follower is still ashore.
 - Once their swim leg ends, followers can use your checked shore exit even if earlier swim points are hidden.
 - After a straight swim, followers can resume from the latest visible point within three yards of where they arrived.
+- After a swim shortcut, followers go straight to your recorded shore exit when the way is clear.
 - Swimming followers can rejoin the next reachable point of your route when they lose sight of you under an arch.
 - Followers avoid cutting through deep water between dry steps and swim through deep water when your recorded step ends in water.
 - Followers can enter shallow or deep water from a recorded step just above the surface.
