@@ -19,7 +19,7 @@ proof: "full run"
 proof_date: "2026-12-23"
 proof_note: "passed once on core 0.1.44: 486 of 486 steps, 108 of 108 pulls, all six bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The proven route, six bosses and the level-30 proof's limits."
-guide_blurb: "the nine legs, 123 pulls and six bosses, proven at level 30"
+guide_blurb: "the nine legs, 124 pulls and six bosses, proven at level 30"
 ---
 
 # Razorfen Kraul Guide
@@ -33,7 +33,7 @@ entries in plan order, and ended with 0 deaths, 0 wipes, 0 pauses and 0 helps, i
 
 - **Recommended level:** 30 (25-35 range, the band the plan's own LFG row uses). The proof ran a level-30 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
-- **Plan:** `razorfen_kraul` (9 legs, 534 steps, 123 pulls).
+- **Plan:** `razorfen_kraul` (9 legs, 536 steps, 124 pulls).
 
 Every row of the plan is a walk, a rest, a pull or a boss: the route carries no door, loot, object or gossip step, and
 nothing has to be handed to the party.
@@ -74,7 +74,7 @@ The plan is nine legs, one area each, and the run plays them in order. Steps and
 | 0 | The first hall and terrace | 99 | 36 | The entrance ramp's hall and its packs, the terrace packs pulled from the ramp's top, the terrace walk across the gap on exact hops with the packs beyond it, the mound pulled from the east, then Roogug (6168) with his escort. |
 | 1 | The lower floor | 47 | 20 | Down the ramp and round the lower floor under the terrace, then Aggem Thorncurse (4424). |
 | 2 | Death Speaker Jargba's room | 20 | 8 | The way up into Jargba's room; Death Speaker Jargba (4428) with 4515 and 4523 killed first. |
-| 3 | Overlord Ramtusk's floor | 43 | 11 | Back across the terrace to the north floor; Overlord Ramtusk (4420) with 4438 killed first. |
+| 3 | Overlord Ramtusk's floor | 45 | 12 | Back across the terrace to the north floor; Overlord Ramtusk (4420) with 4438 killed first. Both Sages share a separate pull from a spot with a clear line of sight. |
 | 4 | The way round to the pens | 128 | 6 | The walkable way round from Ramtusk to the pen floor (118 walk points) and the packs on it. |
 | 5 | The pens and Agathelos | 26 | 10 | The pen floor's packs, then Agathelos the Raging (4422). |
 | 6 | The den | 17 | 6 | The den east of the pens and its packs. |

@@ -45,6 +45,7 @@ When the guard does not hold the file changes nothing, and later guarded files f
 
 | File | What | Rows |
 |---|---|---|
+| `world/2026_12_30_07_tortoisebots_plan_razorfen_kraul_standing_sages.sql` | Razorfen Kraul leg 3 gives the two standing Sages their own pull from a spot with a clear line of sight. Preserves edited routes. | 534 to 536 steps, 123 to 124 pulls, 196 unit rows |
 | `world/2026_12_30_06_tortoisebots_plan_stratholme_live_core_0145.sql` | Moves the first Stratholme Live step clear of the new exit portal in ForeverCore 0.1.45. Preserves edited rows. | 1 walk row updated |
 | `world/2026_12_30_05_tortoisebots_boss_tactics_core_0145.sql` | Removes the old Sleep interrupt for Balnazzar in ForeverCore 0.1.45. Preserves edited rows. | 1 tactic row removed |
 | `world/2026_12_30_04_tortoisebots_plan_kroldok_stronghold_core_0145.sql` | Krol'dok Stronghold follows the ForeverCore 0.1.45 camps and patrols and takes the road past the two boss-controlled gates. Guarded and safe to rerun. | Step and unit rows for map 3039 |

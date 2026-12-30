@@ -18679,6 +18679,99 @@ def test_razorfen_kraul_thorn_bridge_1229():
     return ['razorfen_kraul thorn bridge: ' + p for p in problems]
 
 
+RFK_STANDING_SAGES = '2026_12_30_07_tortoisebots_plan_razorfen_kraul_standing_sages.sql'
+
+
+def test_razorfen_kraul_standing_sages():
+    plan = 'razorfen_kraul'
+    name = RFK_STANDING_SAGES
+    before, before_units = final_plan(plan, upto=RFK_THORN_BRIDGE)
+    rows, units = final_plan(plan, upto=name)
+    counts = (len({leg for leg, _ in rows}), len(rows), sum(r['kind'] == 'pull' for r in rows.values()), len(units))
+    if counts != (9, 536, 124, 196):
+        return [f'Razorfen Kraul standing Sages: got {counts}, expected (9, 536, 124, 196)']
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    problems = []
+    if header_counts(path, plan) != counts:
+        problems.append('the migration header must match the final counts')
+
+    def shifted(leg, seq):
+        return seq + 2 if leg == 3 and seq >= 28 else seq
+
+    expected = {(leg, shifted(leg, seq)): dict(row, seq=shifted(leg, seq))
+                for (leg, seq), row in before.items()}
+    expected[3, 25].update(entries='4532', comment='pull group of the two 4532, stand pull from the move before it')
+    expected[3, 28] = dict(before[3, 26], seq=28, x=2152.9, y=1626.5, z=81.8, comment='stand with sight of the two Sages')
+    expected[3, 29] = dict(before[3, 25], seq=29, x=2130.4, y=1616.6, z=81.75, radius=8, entries='4518',
+                           flags=67117056, comment='the two standing Sages, fight at the old stand')
+    if rows != expected:
+        problems.append('the stand, split pulls or shifted steps differ from the tested route')
+
+    expected_units = []
+    for unit in before_units:
+        leg, seq, idx = (int(unit[k]) for k in ('leg', 'seq', 'idx'))
+        expected_seq, expected_idx = shifted(leg, seq), idx
+        if (leg, seq) == (3, 25):
+            expected_seq, expected_idx = {0: (25, 0), 1: (29, 0), 2: (29, 1), 3: (25, 1)}[idx]
+        expected_units.append(dict(unit, seq=expected_seq, idx=expected_idx))
+
+    def unit_key(unit):
+        return tuple(int(unit[k]) for k in ('leg', 'seq', 'idx'))
+
+    if sorted(units, key=unit_key) != sorted(expected_units, key=unit_key):
+        problems.append('unit rows differ from the tested split and renumbering')
+
+    scope = PC.scope_rows(3)
+    old_errors = PC.clearance_errors(before, before_units, 47, scope=scope)
+
+    def shifted_finding(match):
+        return f'leg 3 seq {shifted(3, int(match[1]))} '
+
+    known = {re.sub(r'^leg 3 seq (\d+) ', shifted_finding, error) for error in old_errors}
+    pins = PC.load_pins(os.path.join(ROOT, 'data', 'plans', 'pins-razorfen_kraul.tsv'))
+    pins = {key: value for key, value in pins.items() if scope(key[:2])}
+    found = PC.clearance_errors(rows, units, 47, scope=scope, waive=pins)
+    problems.extend(error for error in found if error not in known)
+    problems.extend(f'unused clearance pin {key}' for key in PC.unused_pins(pins, rows, units, 47, scope=scope))
+
+    import test_route_guard as R
+    problems.extend(R.problems(_sql_text(path), name))
+    tables = ('ai_dungeon_step', 'ai_dungeon_step_unit')
+    replay = R.Replay()
+    with closing(replay.db):
+        for earlier in R.world_files():
+            if os.path.basename(earlier) < name and plan in _sql_text(earlier):
+                replay.apply_path(earlier)
+        for table in tables:
+            edited = R.Replay()
+            with closing(edited.db):
+                replay.db.backup(edited.db)
+                edit = edited.db.execute(
+                    f"UPDATE {table} SET comment = 'local edit' WHERE plan = ? AND leg = 0 AND seq = 2", (plan,))
+                if not edit.rowcount:
+                    problems.append(f'no owner edit was made to {table}')
+                snapshot = [edited.rows(t) for t in tables]
+                edited.apply_path(path)
+                if [edited.rows(t) for t in tables] != snapshot:
+                    problems.append(f'an owner edit to {table} did not preserve the route')
+                if dict(edited.db.execute('SELECT map, skipped FROM ai_route_skip WHERE file = ?', (name,))) != {47: 1}:
+                    problems.append(f'an owner edit to {table} did not record a skip on map 47')
+
+        problems.extend(replay.apply_path(path))
+        for table, expected in zip(tables, (rows.values(), units)):
+            scope_plan = {'plan': plan}
+            if route_guard.checksum(table, scope_plan, replay.rows(table), exact_floats=True) != \
+                    route_guard.checksum(table, scope_plan, expected, exact_floats=True):
+                problems.append(f'{table} differs between the two replays')
+        snapshot = [replay.rows(t) for t in tables]
+        replay.apply_path(path)
+        if [replay.rows(t) for t in tables] != snapshot:
+            problems.append('rerunning the migration changed plan rows')
+        if dict(replay.db.execute('SELECT map, skipped FROM ai_route_skip WHERE file = ?', (name,))) != {47: 0}:
+            problems.append('a successful migration was recorded as skipped after a rerun')
+    return ['Razorfen Kraul standing Sages: ' + problem for problem in problems]
+
+
 SFK_DELETED_POOL_GUIDS = {'20018183', '25072732'}   # entry 3872 and 3873 at -185.458 2139.980, deleted by 2026_11_19_61 and _95
 
 
@@ -40016,6 +40109,11 @@ def main():
     bad += bool(problems)
     problems = test_razorfen_kraul_thorn_bridge_1229()
     print('razorfen_kraul thorn bridge 1229:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_razorfen_kraul_standing_sages()
+    print('razorfen_kraul standing Sages:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
