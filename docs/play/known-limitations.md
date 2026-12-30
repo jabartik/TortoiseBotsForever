@@ -25,6 +25,8 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
 - **A bot can stay behind when you swim or wade.** In dungeons with water, such as Blackfathom Deeps, Wailing Caverns
   and Maraudon, a bot in your party sometimes stops at a rock or a bank while you go on. Wait a few seconds, then type
   `.bot summon <bot>` with its name to bring it to you. Before a hard fight near water, check that everybody is with you.
+- **Fights under water are risky.** Bots swim up for air and can stay at the surface while you still fight below.
+  Fight near the surface or on land where you can, and swim up when they do.
 - We are working on this for the final 1.0.
 
 ## Features that are not on ForeverCore yet
