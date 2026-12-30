@@ -693,6 +693,26 @@ class Repository(unittest.TestCase):
                     self.assertTrue(counts[1], table)
                     self.assertEqual(*counts, table)
 
+    def test_restored_rows_keep_small_owner_edits(self):
+        cases = (('2026_12_23_25_', 'razorfen_downs', 1, 60, 'x'), ('2026_12_23_25_', 'razorfen_downs', 1, 61, 'x'),
+                 ('2026_12_23_40_', 'scarlet_cathedral', 0, 25, 'x'), ('2026_12_23_40_', 'scarlet_cathedral', 0, 32, 'y'))
+        for prefix, plan, leg, seq, axis in cases:
+            path = next(p for p in self.files if os.path.basename(p).startswith(prefix))
+            replay = Replay(schema_ready=False)
+            with closing(replay.db):
+                for earlier in self.files[:self.files.index(path)]:
+                    replay.apply_path(earlier)
+                where = f"WHERE plan = '{plan}' AND leg = {leg} AND seq = {seq}"
+                kept = replay.db.execute(f'SELECT {axis} FROM ai_dungeon_step {where}').fetchone()[0]
+                rows = f"SELECT leg, seq, kind, x, y, z, entries FROM ai_dungeon_step WHERE plan = '{plan}' ORDER BY leg, seq"
+                for change in (-0.01, 0.01):
+                    with self.subTest(plan=plan, seq=seq, change=change):
+                        edited = float(format(kept, '.6g')) + change
+                        replay.db.execute(f'UPDATE ai_dungeon_step SET {axis} = ? {where}', (edited,))
+                        before = [tuple(row) for row in replay.db.execute(rows)]
+                        replay.apply_path(path)
+                        self.assertEqual([tuple(row) for row in replay.db.execute(rows)], before)
+
     def test_early_route_updates_preserve_owner_edits(self):
         from test_plan_rows_forever import final_plan
 
