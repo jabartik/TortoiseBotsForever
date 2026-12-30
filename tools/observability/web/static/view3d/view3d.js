@@ -6958,6 +6958,7 @@ async function getJSON(url, signal) {
   let j = null;
   try { j = await r.json(); } catch (_) { /* not JSON */ }
   if (!r.ok) {
+    if (r.status === 401) location.assign("/login");   // not logged in: the page has nothing to show
     const err = new Error((j && (j.message || j.reason)) || ("HTTP " + r.status));
     err.status = r.status;
     throw err;

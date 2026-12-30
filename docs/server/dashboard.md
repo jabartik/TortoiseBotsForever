@@ -302,7 +302,7 @@ The header's **3D fight view** button opens `/static/view3d/index.html` (same GM
 - the real shape of the place when the agent dashboard reads the server's vmaps (`GET /api/view3d/vmap`, forwarded like the ground): walls, floors, columns and stairs of the dungeon as an untextured model, cut above the party's floor; without them the navmesh is drawn;
 - two looks (Blueprint: the walkable ground as glass plates with outlines, levels and their connectors; Stone: shaded ground and walls) and four cameras (auto-frame, third person, free, top-down). The manual of the agent repository's component lists the keys.
 
-**Raid frames** are off by default. Turn them on under **View** in the live 3D view. When the followed group has
+**Raid frames** are on by default. Turn them off under **View** in the live 3D view. When the followed group has
 more than five members, excluding pets, a panel below the fight replaces the party cards. Click its heading to fold it.
 On a phone held sideways, the members appear as two rows of dots.
 

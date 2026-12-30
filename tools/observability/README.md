@@ -169,7 +169,7 @@ Eleven tabs, each answering one question, with no panel in two places: **Overvie
 
 - **3D fight view (`/static/view3d/index.html`, `GET /api/view3d/live`, same GM login).** A live 3D view of a commanded party: party and boss frames with casts, floating damage and healing, combat log, meters, the `.bot run` route. Needs `AiPlayerbot.CombatMonitor = 1` for the fight data and `-view3d-agent-url` (a forever-agent dashboard with the server's navmesh) for the ground; see [docs/server/dashboard.md](../../docs/server/dashboard.md#3d-fight-view).
   When the 40-mark watcher list is full, reporting gaps can be dropped before deaths.
-- **View → Raid frames** is off by default. In the live 3D view it replaces party cards for groups of 6 to 40.
+- **View → Raid frames** is on by default. In the live 3D view it replaces party cards for groups of 6 to 40.
   The feed carries `group`, zero-based `subgroup` (absent means zero), `ghost` and the reported `leader` id.
   Members of the focused raid take priority at the scene limit. Members on another map or copy appear in `away`
   and stay out of the scene, camera and unit counts.

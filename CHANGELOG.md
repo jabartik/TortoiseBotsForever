@@ -215,7 +215,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For server owners
 
-- Turn on **View → Raid frames** in the live 3D view to see up to 40 members by group. It starts off.
+- The live 3D view shows up to 40 raid members by group. Turn it off under **View → Raid frames**.
+- The 3D view sends you to the login page when you are not logged in.
 - Tanks have a separate row with health, power and the enemies targeting them.
 - The raid heading shows survivors, living tanks and healers, average healer mana and recent deaths.
 - Raid cells flag large health losses, removable effects and enemies targeting someone other than a tank.
