@@ -521,7 +521,7 @@ namespace ai
     }
 
     // The walk's floor with the steps above the path. A point without any floor right beside such a step is a hole:
-    // then the steps do not count, and the rule without them decides about the whole walk.
+    // then the rule without the steps has to allow the whole walk too.
     template <typename Point, typename At, typename Floor, typename Height>
     int32_t GroundTreadDeparture(Point const& from, int32_t first, int32_t end, At const& at, Floor const& floor,
         Height const& height, GroundWalkFailure<Point>* failure = nullptr)
@@ -541,7 +541,8 @@ namespace ai
             missing = !step;
             return step;
         }, failure ? &note : nullptr);
-        if (hole)
+        // The stricter answer counts: a walk refused with the steps stays refused without them.
+        if (hole && departure == end)
             return FirstGroundDeparture(from, first, end, at, floor, failure);
         if (failure && note.reason)
             *failure = note;
