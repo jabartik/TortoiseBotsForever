@@ -130,9 +130,9 @@ inline GroundAnchorSupport GroundAnchorFloor(GroundMeshProbe& mesh, TrailStep co
     return {std::nullopt, GroundStopMeshSupport(mesh, feet)};
 }
 
-inline bool GroundStopOnFoot(Player* bot)
+inline bool GroundStopOnFoot(Player* bot, bool allowShallowWater = false)
 {
-    return GroundFollowOnFoot(bot) && !bot->IsFalling() &&
+    return GroundFollowOnFoot(bot, allowShallowWater) && !bot->IsFalling() &&
         !bot->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING) &&
         bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != EFFECT_MOTION_TYPE &&
         (!bot->movespline || !bot->movespline->isFalling() || bot->movespline->Finalized());

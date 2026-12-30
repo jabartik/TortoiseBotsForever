@@ -46,7 +46,7 @@ class FormationStationWiringTest(unittest.TestCase):
     def test_return_uses_the_slot_as_its_start_and_caches_the_answer(self):
         spot = body(REACH, "ai::FormationSlotRead ai::PlayerDungeonFormationSpot(", "\n}\n")
         scope = body(REACH, "Player* ai::DungeonFormationLeader(", "\n}\n")
-        self.assertIn("GroundFollowLeader(ai, bot, followed)", scope)
+        self.assertIn("GroundFollowLeader(ai, bot, followed, ledge)", scope)
         self.assertIn("IsNonRaidDungeon()", scope)
         self.assertIn("movement.followReturn", spot)
         self.assertLess(spot.index("goal.distance(player) <= 0.1f"), spot.index("read.Reaches("))

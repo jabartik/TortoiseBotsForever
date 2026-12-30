@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <optional>
 
 #include "playerbot/PlayerbotAI.h"
@@ -602,6 +603,9 @@ namespace ai
             ObjectGuid leader;
             uint32 instance;
             uint64 transition;
+            std::array<G3D::Vector3, 16> steps;
+            G3D::Vector3 last;
+            std::size_t count = 1;
 
             bool Matches(uint32 map, uint32 currentInstance, ObjectGuid guid, uint64 generation) const
             {

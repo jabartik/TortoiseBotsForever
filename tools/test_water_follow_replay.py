@@ -266,6 +266,7 @@ namespace TortoiseBots::run { OwnerRunRole RunRoleOf(Unit*); }
 struct LastMovement
 {
     FormationStationMemory formationStation;
+    bool followLevelPlace = false;
     struct { bool IsEmpty() const { return true; } } gapBlocked;
     DungeonFollowStallWatch groundFollowStall;
     ObjectGuid groundFollowTarget;
@@ -643,7 +644,10 @@ struct ReachLeaderFightAction : MovementAction
 Player* GroundFollowLeader(PlayerbotAI*, Player*, Unit*) { return nullptr; }
 bool GroundFollowOnFoot(Unit*, bool = false);
 bool FollowBlockedByCast(bool casting) { return casting; }
-namespace ai { bool GroundFollowCatchUpNeeded(PlayerbotAI*, Player*, Unit*, bool = false); }
+namespace ai {
+bool FollowLedgeWading(Player*) { return false; }
+bool GroundFollowCatchUpNeeded(PlayerbotAI*, Player*, Unit*, bool = false);
+}
 GROUND_CATCH_UP
 struct FollowAction : MovementAction
 {

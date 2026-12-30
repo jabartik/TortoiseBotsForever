@@ -71,7 +71,7 @@ class FollowIslandWiring(unittest.TestCase):
     def test_bot_led_runs_keep_their_station_search_and_ledge_recovery(self):
         for source, signature, target in (
             (MOVE, "bool MovementAction::TryFollowFromOffMesh(", "target"),
-            (REACH, "Player* ai::DungeonFormationLeader(", "followed"),
+            (REACH, "Player* ai::DungeonFormationLeader(", "followed, ledge"),
         ):
             with self.subTest(signature=signature):
                 scope = body(source, signature)

@@ -3684,15 +3684,15 @@ bool ai::RunFormationStationRouteClear(Player* bot, LastMovement const& memory, 
     return FormationStationRouteShort(directYd, length) && !RouteCrossesShutDoor(bot, route, goal);
 }
 
-Player* ai::DungeonFormationLeader(PlayerbotAI* ai, Player* bot, Unit* followed)
+Player* ai::DungeonFormationLeader(PlayerbotAI* ai, Player* bot, Unit* followed, bool ledge)
 {
     auto const* group = bot->GetGroup();
     auto const* map = bot->FindMap();
     if (!group || group->isRaidGroup() || group->GetMembersCount() > 5 || !map || !map->IsNonRaidDungeon())
         return nullptr;
-    Player* const leader = GroundFollowLeader(ai, bot, followed);
-    return leader && group->IsLeader(leader->GetGUID()) && GroundFollowOnFoot(leader) && !leader->IsFalling()
-        ? leader : nullptr;
+    Player* const leader = GroundFollowLeader(ai, bot, followed, ledge);
+    return leader && group->IsLeader(leader->GetGUID()) && !leader->IsFalling() &&
+        (GroundFollowOnFoot(leader) || (ledge && FollowLedgeWading(leader))) ? leader : nullptr;
 }
 
 ai::FormationSlotRead ai::PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bot, Unit* followed, WorldPosition& goal,

@@ -32,7 +32,7 @@ class Pet;
 
 namespace ai
 {
-    Player* GroundFollowLeader(PlayerbotAI* ai, Player* bot, Unit* target = nullptr);
+    Player* GroundFollowLeader(PlayerbotAI* ai, Player* bot, Unit* target = nullptr, bool ledge = false);
     Player* GroundDropLeader(PlayerbotAI* ai, Player* bot);
     bool GroundFollowRetryDue(PlayerbotAI* ai, Player* bot, Unit* target);
     bool GroundFollowTrailDue(PlayerbotAI* ai, Player* bot, Unit* target);
@@ -54,6 +54,7 @@ namespace ai
     struct BossAnchorCircle;
     bool InWaterForApproach(Unit* unit);
     bool InSwimmableWater(Unit* unit, bool allowAboveSurface = false);
+    bool FollowLedgeWading(Player* player);
     bool PlayerSwimInLiquid(Unit* unit);
     class IdleMobVeto;
 

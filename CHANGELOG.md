@@ -34,7 +34,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - In five-player dungeons you lead, followers standing in shallow water can take a checked entry into deeper water.
 - Dungeon swim legs check the water visible to the follower.
 - Followers remember how far they walked along your recorded route when they have to join it again.
-- After ten seconds and failed retries, a follower stuck above you can step down once to its last nearby level spot, clear of shut doors, hazards and sleeping enemies.
+- After ten seconds and failed retries, a follower stuck above you can retrace up to eight yards of its own steps to its
+  last level spot, checking each part of the walk for danger.
+- Followers check for raised formation places and can return to their last level spot while you wade in shallow water.
 - Solid walls stop followers between recorded steps, and thorns let them pass. Followers can rejoin beyond a blocked section if they can reach it.
 - Stuck followers beside your steps try the checked trail before retrying the formation walk.
 - Swimming followers check for idle enemies along every swim leg, including legs on the player's trail.
