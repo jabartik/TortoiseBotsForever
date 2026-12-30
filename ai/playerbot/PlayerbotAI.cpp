@@ -4232,11 +4232,11 @@ void PlayerbotAI::HandleCommands()
                 ClearPartyReclaimHold();
             DoSpecificAction(command.substr(3), Event("do", "", owner));
         }
-        else if (bool implicitLookup = false; helper.ParseChatCommand(command, owner, holder.IsLinked(), implicitLookup))
+        else if (bool chatCommand = false; helper.ParseChatCommand(command, owner, holder.IsLinked(), chatCommand))
         {
             if (realSender && (holder.GetType() != CHAT_MSG_RAID_WARNING || command != "warning"))
                 ClearPartyReclaimHold();
-            if (realSender && holder.IsPlayerOrder() && !implicitLookup &&
+            if (realSender && holder.IsPlayerOrder() && chatCommand &&
                 (holder.GetType() != CHAT_MSG_RAID_WARNING || command != "warning")) ClearHealerReturn();
         }
         else if (holder.GetType() == CHAT_MSG_WHISPER)

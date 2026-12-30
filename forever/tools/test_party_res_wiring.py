@@ -474,10 +474,11 @@ class HealerReturnWiring(unittest.TestCase):
         commands = body(ai, "void PlayerbotAI::HandleCommands()", "void PlayerbotAI::UpdateAIInternal(")
         parsed = body(commands, "helper.ParseChatCommand(", "else if (holder.GetType() == CHAT_MSG_WHISPER)")
         self.assertIn("ClearHealerReturn();", parsed)
-        self.assertIn("!implicitLookup", parsed)
+        self.assertIn("&& chatCommand &&", parsed)
         helper = text("ai/playerbot/strategy/ExternalEventHelper.h")
         lookup = body(helper, "if (!ChatHelper::parseable(command))", "bool HandlePacket(")
-        self.assertIn("implicitLookup = true", lookup)
+        self.assertIn('HandleCommand("c", command, owner);', lookup)
+        self.assertIn('HandleCommand("t", command, owner);', lookup)
         for start, end in zip(('filtered.compare(0, 6, "debug ")', 'filtered.compare(0, 3, "do ")',
                                'filtered == "reset"', 'filtered == "logout"', 'filtered == "logout cancel"',
                                'filtered.substr(0, 5) == "wait "'),
@@ -486,6 +487,11 @@ class HealerReturnWiring(unittest.TestCase):
                                'filtered.substr(0, 5) == "wait "', 'SC_LOG("chat-cmd queued')):
             with self.subTest(command=start):
                 self.assertIn("ClearHealerReturn();", body(chat, start, end))
+
+    def test_parser_distinguishes_chat_commands_from_other_triggers(self):
+        helper = text("ai/playerbot/strategy/ExternalEventHelper.h")
+        dispatch = helper[helper.index("bool HandleCommand("):]
+        self.assertIn("dynamic_cast<ChatCommandTrigger*>(trigger)", dispatch)
 
     def test_first_place_and_fallback_orders_clear_the_attempt_before_dispatch(self):
         place = text("forever/src/host/cmd/TbPlace.cpp")

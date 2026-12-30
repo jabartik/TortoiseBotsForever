@@ -37,7 +37,7 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
   potions. A party of five bots that leads itself clears both.
 - **A dead healer on the way back.** Living enemies can kill a healer twice on the same solo return. After the second
   death, the healer waits at the entrance. Use `.bot summon <bot>` when you are out of combat to bring the healer to you.
-  Ordinary party chat keeps the wait in place. A recognized bot command, including `.bot place` or `.bot fallback`, ends it.
+  Party chatter keeps the healer waiting. Commands such as `follow`, `attack`, `.bot place` and `.bot fallback` end it.
 - **The tank picks another enemy first.** In a big pack the tank can need ten seconds before he goes for your target. Give
   him time before you attack.
 
