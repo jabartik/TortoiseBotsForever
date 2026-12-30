@@ -39690,12 +39690,28 @@ def test_door_rows_gnomeregan_dmw_1225():
 KROLDOK_CORE_0145 = '2026_12_30_04_tortoisebots_plan_kroldok_stronghold_core_0145.sql'
 
 
+def kroldok_closed_gate_crossings(rows):
+    # The old east climb led through gate 701671. Use the old approach between the brute and the bridge
+    # as a probe because the gate's position is missing from the export. The road and bridge overlap in XY.
+    approach = (-7084, -4378, 208)
+    problems = []
+    previous = None
+    for key, row in sorted(rows.items()):
+        here = zf_xyz(row)
+        if previous is not None and PC._seg_point_z(approach, previous, here, 3) < 5:
+            problems.append(f'leg {key[0]} seq {key[1]} walks the approach to shut gate 701671 before Mugg dies')
+        if row['kind'] == 'boss' and int(row['entry']) == 258968:
+            break
+        previous = here
+    return problems
+
+
 def test_kroldok_core_0145():
     plan = 'kroldok_stronghold'
     name = KROLDOK_CORE_0145
     before, before_units = final_plan(plan, skip=name, upto=name)
     rows, units = final_plan(plan, upto=name)
-    problems = []
+    problems = kroldok_closed_gate_crossings(rows)
     bosses = [(key, row) for key, row in sorted(rows.items()) if row['kind'] == 'boss']
     if [(key[0], int(row['entry'])) for key, row in bosses] != [
             (0, 258966), (1, 258972), (2, 258964), (3, 259281), (4, 264773), (5, 258968)]:
@@ -39712,7 +39728,7 @@ def test_kroldok_core_0145():
         if len(targets) != 1 or math.dist(zf_xyz(targets[0]), patrol_spawns[entry]) > 0.01:
             problems.append(f'leg {key[0]} boss must bind to its 0.1.45 patrol spawn')
     if any(int(row['entry']) in (701656, 701671) or int(row['door']) in (701656, 701671) for row in rows.values()):
-        problems.append('the route must pass the two gates on the road, without a gate action')
+        problems.append('the route must avoid the locked gates without a gate action')
     for leg in range(6):
         seqs = sorted(seq for row_leg, seq in rows if row_leg == leg)
         if seqs != list(range(len(seqs))) or rows[leg, 0]['kind'] != 'move':

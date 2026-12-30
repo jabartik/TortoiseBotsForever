@@ -1,6 +1,7 @@
--- kroldok_stronghold: map 3039, 6 legs, 148 steps, 69 pull groups, 192 unit rows
+-- kroldok_stronghold: map 3039, 6 legs, 137 steps, 67 pull groups, 189 unit rows
 -- The lower pens and tower pulls come before crossing the boss patrol lanes.
--- Both locked gates are off the boss route and open on encounter completion.
+-- The entry pull covers the walking guard's lap. Use 12 yards where the boss patrol stays close.
+-- Return by the earlier climb because gate 701671 stays shut until the last boss dies.
 -- The final two guards stand within 7 yards of the boss. A single fight keeps the full rest and guard priority.
 START TRANSACTION;
 SET @g_kroldok_0145 := (SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(SHA2(CONCAT_WS(',', QUOTE(`plan`), `leg`, `seq`,
@@ -31,7 +32,7 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
   `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
   `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
   `comment`)
-  SELECT 'kroldok_stronghold', 0, 1, 'pull', 0, -7553.436, -3773.903, 132.259, 12.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
+  SELECT 'kroldok_stronghold', 0, 1, 'pull', 0, -7586, -3776, 138, 35.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
     NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '258687', 'patrol on the entry ramp'
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
@@ -299,8 +300,8 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
   `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
   `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
   `comment`)
-  SELECT 'kroldok_stronghold', 1, 6, 'pull', 0, -7515.561, -4087.806, 150.915, 13.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, 8192, 0, '258042',
+  SELECT 'kroldok_stronghold', 1, 6, 'pull', 0, -7515.561, -4087.806, 150.915, 13.0, 0, 12, 0, 0, 0, 0, 0, NULL, NULL,
+    NULL, NULL, 12, NULL, NULL, NULL, NULL, 8320, 0, '258042',
     'clear the near side from the south wall before crossing the boss lane'
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
@@ -1429,214 +1430,7 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
   `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
   `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
   `comment`)
-  SELECT 'kroldok_stronghold', 4, 7, 'move', 0, -7159.71, -4407.33, 187.68, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '',
-    'leg 4 upper route 5/19 (mesh route leg 3 boss -> leg 4 pull group 0 approach, 584.4 yd)'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 8, 'move', 0, -7134.2, -4392.33, 187.2, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '',
-    'leg 4 upper route 6/19 (mesh route leg 3 boss -> leg 4 pull group 0 approach, 584.4 yd)'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 9, 'move', 0, -7107.8, -4382.74, 199.92, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '',
-    'leg 4 upper route 7/19 (mesh route leg 3 boss -> leg 4 pull group 0 approach, 584.4 yd)'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 10, 'pull', 0, -7087.09, -4378.152, 208.174, 10.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '258687', 'guard before the bridge'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 11, 'move', 0, -7080.27, -4377.64, 208.36, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '',
-    'leg 4 upper route 8/19 (mesh route leg 3 boss -> leg 4 pull group 0 approach, 584.4 yd)'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 12, 'pull', 0, -7048.96, -4368.15, 210.56, 15.7, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '257885', 'cleared on the way up: leg 4 pull group 9'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 13, 'move', 0, -7051.64, -4379.48, 211.6, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '',
-    'leg 4 upper route 9/19 (mesh route leg 3 boss -> leg 4 pull group 0 approach, 584.4 yd)'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 14, 'move', 0, -7030.95, -4399.67, 217.1, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '',
-    'leg 4 upper route 10/19 (mesh route leg 3 boss -> leg 4 pull group 0 approach, 584.4 yd)'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 15, 'move', 0, -7012.3, -4420.56, 215.63, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '',
-    'leg 4 upper route 11/19 (mesh route leg 3 boss -> leg 4 pull group 0 approach, 584.4 yd)'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 16, 'pull', 0, -6990.945, -4439.936, 221.262, 10.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '257888', 'single guard at the turn up to the bridge'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 17, 'move', 0, -6993.27, -4444.23, 222.26, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '',
-    'leg 4 upper route 12/19 (mesh route leg 3 boss -> leg 4 pull group 0 approach, 584.4 yd)'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 18, 'move', 0, -6981.81, -4470.99, 231.47, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '',
-    'leg 4 upper route 13/19 (mesh route leg 3 boss -> leg 4 pull group 0 approach, 584.4 yd)'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 19, 'move', 0, -6993.07, -4498.4, 242.56, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '',
-    'leg 4 upper route 14/19 (mesh route leg 3 boss -> leg 4 pull group 0 approach, 584.4 yd)'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 20, 'pull', 0, -7004.793, -4528.568, 240.817, 10.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '258687', 'wandering brute at the top of the ramp'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 21, 'pull', 0, -7026.707, -4514.039, 240.149, 29.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '258687,257885,257888', 'guards on the final ramp to the upper road'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 22, 'move', 0, -7018.2, -4512.91, 240.87, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '',
-    'leg 4 upper route 15/19 (mesh route leg 3 boss -> leg 4 pull group 0 approach, 584.4 yd)'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 23, 'move', 0, -7046.36, -4508.24, 241.08, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '',
-    'leg 4 upper route 16/19 (mesh route leg 3 boss -> leg 4 pull group 0 approach, 584.4 yd)'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 24, 'move', 0, -7073.64, -4501.94, 241.71, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '',
-    'leg 4 upper route 17/19 (mesh route leg 3 boss -> leg 4 pull group 0 approach, 584.4 yd)'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 25, 'move', 0, -7100.08, -4487.81, 243.04, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '',
-    'leg 4 upper route 18/19 (mesh route leg 3 boss -> leg 4 pull group 0 approach, 584.4 yd)'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 26, 'move', 0, -7123.82, -4472.96, 243.38, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '',
-    'leg 4 upper route 19/19 (mesh route leg 3 boss -> leg 4 pull group 0 approach, 584.4 yd)'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 27, 'move', 0, -7140.78, -4462.35, 243.75, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'use the existing floor point before the next fight'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 28, 'boss', 264773, -7166.471, -4441.554, 244.471, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 8192, 0, '257888', 'boss'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 29, 'move', 0, -7145.689, -4437.448, 183.732, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'use the existing floor point before the next fight'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 30, 'pull', 0, -7133.92, -4434.76, 185.37, 10.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '258687', 'pull group 1'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 31, 'pull', 0, -7184.975, -4375.432, 187.555, 18.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
+  SELECT 'kroldok_stronghold', 4, 7, 'pull', 0, -7184.975, -4375.432, 187.555, 18.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
     NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '258687', 'pull group 2'
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
@@ -1644,7 +1438,7 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
   `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
   `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
   `comment`)
-  SELECT 'kroldok_stronghold', 4, 32, 'move', 0, -7200.244, -4395.405, 242.101, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
+  SELECT 'kroldok_stronghold', 4, 8, 'move', 0, -7145.689, -4437.448, 183.732, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
     NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'use the existing floor point before the next fight'
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
@@ -1652,55 +1446,15 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
   `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
   `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
   `comment`)
-  SELECT 'kroldok_stronghold', 4, 33, 'pull', 0, -7220.44, -4390.84, 242.8, 13.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '257888,257885', 'upper bridge guard and both Centurions'
+  SELECT 'kroldok_stronghold', 4, 9, 'pull', 0, -7133.92, -4434.76, 185.37, 10.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '258687', 'pull group 1'
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
   `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
   `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
   `comment`)
-  SELECT 'kroldok_stronghold', 4, 34, 'move', 0, -7225.07, -4384.06, 244.26, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'upper bridge turn after the Centurions'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 35, 'move', 0, -7250.23, -4356.68, 245.5, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'upper bridge landing'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 36, 'move', 0, -7294.08, -4289.56, 244.62, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'end of the upper bridge'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 37, 'pull', 0, -7235.583, -4304.283, 187.608, 12.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '258042,258104', 'lower road guards before the wall'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 38, 'move', 0, -7227.758, -4301.405, 188.962, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'lower road after the guard group'
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
-  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
-  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
-  `comment`)
-  SELECT 'kroldok_stronghold', 4, 39, 'pull', 0, -7184.601, -4294.689, 187.846, 23.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
+  SELECT 'kroldok_stronghold', 4, 10, 'pull', 0, -7184.601, -4294.689, 187.846, 23.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
     NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '258687,258042,258104', 'lower road patrol and two nearby guards'
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
@@ -1708,7 +1462,23 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
   `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
   `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
   `comment`)
-  SELECT 'kroldok_stronghold', 4, 40, 'move', 0, -7102.919, -4269.162, 207.969, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
+  SELECT 'kroldok_stronghold', 4, 11, 'pull', 0, -7235.583, -4304.283, 187.608, 12.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '258042,258104', 'lower road guards before the wall'
+  FROM DUAL WHERE @g_kroldok_0145 = 1;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
+  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
+  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
+  `comment`)
+  SELECT 'kroldok_stronghold', 4, 12, 'move', 0, -7227.758, -4301.405, 188.962, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'lower road after the guard group'
+  FROM DUAL WHERE @g_kroldok_0145 = 1;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
+  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
+  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
+  `comment`)
+  SELECT 'kroldok_stronghold', 4, 13, 'move', 0, -7102.919, -4269.162, 207.969, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
     NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'use the existing floor point before the next fight'
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
@@ -1716,8 +1486,136 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
   `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
   `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
   `comment`)
-  SELECT 'kroldok_stronghold', 4, 41, 'pull', 0, -7102.3, -4251.05, 209.03, 17.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+  SELECT 'kroldok_stronghold', 4, 14, 'pull', 0, -7102.3, -4251.05, 209.03, 17.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
     NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '257888', 'pull group 8'
+  FROM DUAL WHERE @g_kroldok_0145 = 1;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
+  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
+  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
+  `comment`)
+  SELECT 'kroldok_stronghold', 4, 15, 'move', 0, -7232, -4245.3, 192.5, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'leg 4 around the shut Krol''dok Gate'
+  FROM DUAL WHERE @g_kroldok_0145 = 1;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
+  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
+  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
+  `comment`)
+  SELECT 'kroldok_stronghold', 4, 16, 'move', 0, -7237.9, -4204.5, 209.6, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'leg 4 around the shut Krol''dok Gate'
+  FROM DUAL WHERE @g_kroldok_0145 = 1;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
+  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
+  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
+  `comment`)
+  SELECT 'kroldok_stronghold', 4, 17, 'move', 0, -7249.6, -4112.3, 243.7, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'leg 4 around the shut Krol''dok Gate'
+  FROM DUAL WHERE @g_kroldok_0145 = 1;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
+  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
+  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
+  `comment`)
+  SELECT 'kroldok_stronghold', 4, 18, 'move', 0, -7262.1, -4108, 255.4, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'leg 4 around the shut Krol''dok Gate'
+  FROM DUAL WHERE @g_kroldok_0145 = 1;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
+  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
+  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
+  `comment`)
+  SELECT 'kroldok_stronghold', 4, 19, 'move', 0, -7289.3, -4159.2, 256.5, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'leg 4 around the shut Krol''dok Gate'
+  FROM DUAL WHERE @g_kroldok_0145 = 1;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
+  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
+  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
+  `comment`)
+  SELECT 'kroldok_stronghold', 4, 20, 'move', 0, -7309.9, -4229.9, 250.6, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'leg 4 around the shut Krol''dok Gate'
+  FROM DUAL WHERE @g_kroldok_0145 = 1;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
+  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
+  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
+  `comment`)
+  SELECT 'kroldok_stronghold', 4, 21, 'move', 0, -7294.08, -4289.56, 244.62, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'end of the upper bridge'
+  FROM DUAL WHERE @g_kroldok_0145 = 1;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
+  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
+  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
+  `comment`)
+  SELECT 'kroldok_stronghold', 4, 22, 'move', 0, -7250.23, -4356.68, 245.5, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'upper bridge landing'
+  FROM DUAL WHERE @g_kroldok_0145 = 1;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
+  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
+  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
+  `comment`)
+  SELECT 'kroldok_stronghold', 4, 23, 'move', 0, -7225.07, -4384.06, 244.26, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'upper bridge turn after the Centurions'
+  FROM DUAL WHERE @g_kroldok_0145 = 1;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
+  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
+  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
+  `comment`)
+  SELECT 'kroldok_stronghold', 4, 24, 'pull', 0, -7220.44, -4390.84, 242.8, 13.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '257888,257885', 'upper bridge guard and both Centurions'
+  FROM DUAL WHERE @g_kroldok_0145 = 1;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
+  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
+  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
+  `comment`)
+  SELECT 'kroldok_stronghold', 4, 25, 'move', 0, -7200.244, -4395.405, 242.101, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'use the existing floor point before the next fight'
+  FROM DUAL WHERE @g_kroldok_0145 = 1;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
+  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
+  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
+  `comment`)
+  SELECT 'kroldok_stronghold', 4, 26, 'move', 0, -7140.78, -4462.35, 243.75, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '', 'use the existing floor point before the next fight'
+  FROM DUAL WHERE @g_kroldok_0145 = 1;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
+  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
+  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
+  `comment`)
+  SELECT 'kroldok_stronghold', 4, 27, 'boss', 264773, -7166.471, -4441.554, 244.471, 0.0, 0, 0, 0, 0, 0, 0, 0, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 8192, 0, '257888', 'boss'
+  FROM DUAL WHERE @g_kroldok_0145 = 1;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
+  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
+  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
+  `comment`)
+  SELECT 'kroldok_stronghold', 4, 28, 'pull', 0, -7026.707, -4514.039, 240.149, 29.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '258687,257885,257888', 'guards on the final ramp to the upper road'
+  FROM DUAL WHERE @g_kroldok_0145 = 1;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
+  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
+  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
+  `comment`)
+  SELECT 'kroldok_stronghold', 4, 29, 'pull', 0, -7004.793, -4528.568, 240.817, 10.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '258687', 'wandering brute at the top of the ramp'
+  FROM DUAL WHERE @g_kroldok_0145 = 1;
+
+INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`,
+  `vendor`, `vendor_item`, `vendor_count`, `object_state`, `ledge`, `stand_leash_yd`, `step_off_yd`, `patrol_wait_s`,
+  `patrol_clear_yd`, `pull_no_healer`, `rest_hp_pct`, `rest_mana_pct`, `hook`, `flags`, `timeout_s`, `entries`,
+  `comment`)
+  SELECT 'kroldok_stronghold', 4, 30, 'pull', 0, -6990.945, -4439.936, 221.262, 10.0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, '257888', 'single guard at the turn up to the bridge'
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
@@ -1749,111 +1647,99 @@ INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 10, 0, 258687, -7087.09, -4378.152, 208.174, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 7, 0, 258687, -7186.392, -4364.477, 187.567, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 12, 0, 257885, -7044.052, -4365.307, 210.072, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 7, 1, 258687, -7183.558, -4386.386, 187.543, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 12, 1, 257885, -7053.684, -4371.266, 209.71, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 9, 0, 258687, -7134.312, -4434.946, 185.029, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 16, 0, 257888, -6990.945, -4439.936, 221.262, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 10, 0, 258687, -7197.744, -4284.04, 189.061, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 20, 0, 258687, -7004.793, -4528.568, 240.817, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 10, 1, 258042, -7183.616, -4295.753, 187.417, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 21, 0, 258687, -7048.696, -4515.396, 240.802, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 10, 2, 258042, -7180.917, -4296.378, 187.437, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 21, 1, 257885, -7018.728, -4513.274, 239.823, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 10, 3, 258104, -7176.127, -4302.583, 187.467, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 21, 2, 257888, -7012.698, -4513.446, 239.823, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 11, 0, 258042, -7238.885, -4306.455, 186.499, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 28, 0, 264773, -7166.47, -4441.55, 244.45, 'boss', ''
+  SELECT 'kroldok_stronghold', 4, 11, 1, 258042, -7238.389, -4300.479, 187.17, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 28, 1, 257888, -7171.59, -4451.16, 244.64, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 11, 2, 258104, -7235.583, -4304.283, 187.608, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 28, 2, 257888, -7156.37, -4436.44, 244.53, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 14, 0, 257888, -7101.868, -4258.942, 207.515, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 30, 0, 258687, -7134.312, -4434.946, 185.029, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 14, 1, 257888, -7105.385, -4247.262, 211.252, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 31, 0, 258687, -7186.392, -4364.477, 187.567, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 14, 2, 257888, -7098.874, -4250.939, 207.55, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 31, 1, 258687, -7183.558, -4386.386, 187.543, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 24, 0, 257888, -7213.81, -4397.51, 242.99, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 33, 0, 257888, -7213.81, -4397.51, 242.99, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 24, 1, 257885, -7228.688, -4391.972, 243.44, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 33, 1, 257885, -7228.688, -4391.972, 243.44, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 24, 2, 257885, -7218.856, -4383.022, 243.374, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 33, 2, 257885, -7218.856, -4383.022, 243.374, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 27, 0, 264773, -7166.47, -4441.55, 244.45, 'boss', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 37, 0, 258042, -7238.885, -4306.455, 186.499, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 27, 1, 257888, -7171.59, -4451.16, 244.64, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 37, 1, 258042, -7238.389, -4300.479, 187.17, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 27, 2, 257888, -7156.37, -4436.44, 244.53, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 37, 2, 258104, -7235.583, -4304.283, 187.608, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 28, 0, 258687, -7048.696, -4515.396, 240.802, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 39, 0, 258687, -7197.744, -4284.04, 189.061, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 28, 1, 257885, -7018.728, -4513.274, 239.823, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 39, 1, 258042, -7183.616, -4295.753, 187.417, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 28, 2, 257888, -7012.698, -4513.446, 239.823, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 39, 2, 258042, -7180.917, -4296.378, 187.437, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 29, 0, 258687, -7004.793, -4528.568, 240.817, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 39, 3, 258104, -7176.127, -4302.583, 187.467, 'pack', ''
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 41, 0, 257888, -7101.868, -4258.942, 207.515, 'pack', ''
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 41, 1, 257888, -7105.385, -4247.262, 211.252, 'pack', ''
-  FROM DUAL WHERE @g_kroldok_0145 = 1;
-
-INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'kroldok_stronghold', 4, 41, 2, 257888, -7098.874, -4250.939, 207.55, 'pack', ''
+  SELECT 'kroldok_stronghold', 4, 30, 0, 257888, -6990.945, -4439.936, 221.262, 'pack', ''
   FROM DUAL WHERE @g_kroldok_0145 = 1;
 
 -- Leg 5
