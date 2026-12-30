@@ -1596,7 +1596,11 @@ void PlayerbotAI::UpdatePlayerSwimTrail()
     if (mixed && playerSwimTrail.Last() && bot->movespline->Finalized() && !playerSwimTrail.breathReturn &&
         bot->GetExactDist(leader) <= GetRange("follow") + bot->GetCombatReach() + leader->GetCombatReach() &&
         bot->IsWithinLOSInMap(leader, LINEOFSIGHT_ALL_CHECKS))
-        return playerSwimTrail.Clear();
+    {
+        playerSwimTrail.Clear();
+        if (!wet)
+            return;
+    }
     playerSwimTrail.Record({leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ()},
         WorldTimer::getMSTime(), !mixed || wet, mixed);
     if (auto const& p = playerSwimTrail.breathReturn;
@@ -1716,8 +1720,9 @@ bool PlayerbotAI::KeepTrackedShore()
     FollowTrailPoint const lead{guide->GetPositionX(), guide->GetPositionY(), guide->GetPositionZ()};
     auto const* swimTrail = followTarget == guide && TortoiseBots::aoe::PlayerLedDungeon(bot) ?
         GetPlayerSwimTrail(guide, true) : nullptr;
-    bool const guideWet = swimTrail || ai::InWaterForApproach(guide);
-    bool const guideInLiquid = swimTrail || guide->IsInWater() || guide->IsUnderWater() ||
+    bool const guideSwimming = swimTrail && ai::PlayerSwimInLiquid(guide);
+    bool const guideWet = guideSwimming || ai::InWaterForApproach(guide);
+    bool const guideInLiquid = guideSwimming || guide->IsInWater() || guide->IsUnderWater() ||
         (trackedDive.firstWet && ai::InSwimmableWater(guide));
     // Above the surface is not ashore yet: the way out ends where he has ground under his feet.
     // Looked at every tick while he climbs out, else four times a second (his last dry point is what a dive starts from).
@@ -1744,7 +1749,7 @@ bool PlayerbotAI::KeepTrackedShore()
         trackedShore.Record(lead, guideWet, now);
     else
         trackedShore.RecordAir(lead, now);
-    if (swimTrail && (ai::PlayerSwimInLiquid(bot) ||
+    if (swimTrail && ((guideSwimming && ai::PlayerSwimInLiquid(bot)) ||
         (swimTrail->swimSpline == bot->movespline->GetId() && !bot->movespline->Finalized())))
         return release();
     bool const finishedApproach = trackedDiveApproaching && bot->movespline->Finalized() &&

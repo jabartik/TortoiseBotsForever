@@ -56,11 +56,19 @@ namespace ai
         }
 
         void AdvanceReached(FollowTrailPoint const& here, float arrivalSq, std::size_t first,
-            FollowTrailPoint const* from = nullptr)
+            FollowTrailPoint const* from = nullptr,
+            std::function<bool(FollowTrailPoint const&)> const& endpointVisible = nullptr)
         {
+            constexpr float legArrivalSq = 3.0f * 3.0f;
+            for (auto i = end; from && endpointVisible && i > first && NotBehind(At(i - 1).ms); --i)
+                if (auto const& p = At(i - 1); reached != p.ms &&
+                    SwimTrailDistanceSq(here, p) <= legArrivalSq && endpointVisible(p))
+                {
+                    reached = p.ms;
+                    return;
+                }
             if (from)
             {
-                constexpr float legArrivalSq = 3.0f * 3.0f;
                 float const lengthSq = SwimTrailDistanceSq(*from, here);
                 for (auto i = first; i < end; ++i)
                 {

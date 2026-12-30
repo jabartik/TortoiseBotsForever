@@ -798,6 +798,7 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
         return false;
     auto const directStart = std::exchange(trail.directSwimStart, std::nullopt);
     auto const* swumFrom = directStart && trail.swimSpline == bot->movespline->GetId() ? &*directStart : nullptr;
+    auto const swimEnd = swumFrom ? std::optional{bot->movespline->FinalDestination()} : std::nullopt;
     bool const fromShore = !InSwimmableWater(bot) && InSwimmableWater(bot, true);
     if (!bot->movespline->Finalized() || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
         ai->StopMoving(false);
@@ -874,7 +875,10 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
         recorded = false;
     }
     if (playerLedDungeon)
-        trail.AdvanceReached(here, arrival * arrival, trail.Begin(), swumFrom);
+        trail.AdvanceReached(here, arrival * arrival, trail.Begin(), swumFrom, [&](FollowTrailPoint const& p) {
+            return swimEnd && bot->GetExactDist(swimEnd->x, swimEnd->y, swimEnd->z) <= arrival &&
+                bot->IsWithinLOS(p.x, p.y, p.z, LINEOFSIGHT_ALL_CHECKS);
+        });
     float const stop = ai->GetRange("follow") + bot->GetCombatReach() + followTarget->GetCombatReach();
     float const distance = start.distance(goal);
     bool const inSight = (playerLedDungeon || distance <= stop) &&

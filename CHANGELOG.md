@@ -20,10 +20,12 @@ All notable changes to TortoiseBotsForever are documented here.
 - Followers beside your recorded route aim for the next point toward you.
 - Followers check floor and water at the height you crossed, including below low rock.
 - Followers take later points on your water route and can walk to you as soon as a safe ground route is available.
-- Followers keep the latest 120 swim track points after you leave the water and clear the route once they catch up and can see you.
+- Followers keep the latest 120 swim track points after you leave the water. If they catch up while you are still swimming
+  and in sight, they start a fresh route at your current position.
 - Dry followers keep using swim points ahead until they reach the last swim point or a later dry step.
 - A nearby swim point stays available as an entry while the follower is still ashore.
-- After a straight swim, followers count consecutive recorded points within three yards of the leg they swam.
+- Once their swim leg ends, followers can use your checked shore exit even if earlier swim points are hidden.
+- After a straight swim, followers can resume from the latest visible point within three yards of where they arrived.
 - Swimming followers can rejoin the next reachable point of your route when they lose sight of you under an arch.
 - Followers avoid cutting through deep water between dry steps and swim through deep water when your recorded step ends in water.
 - Followers can enter shallow or deep water from a recorded step just above the surface.

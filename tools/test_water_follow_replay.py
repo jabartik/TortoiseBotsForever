@@ -176,7 +176,12 @@ struct Unit
             kLiquidInWater | (map->terrain.oceanFloor && wading ? 0x10 : 0) : kLiquidWaterWalk;
     }
     bool HasUnitMovementFlag(int) const { return wet && !wading; }
+    bool IsInWater() const { return wet && z <= map->terrain.surface; }
     bool IsUnderWater() const { return wet && z + GetCollisionHeight() < map->terrain.surface; }
+    bool IsWithinLOS(float tx, float ty, float tz, int checks) const
+    {
+        return map->isInLineOfSight(0, x, y, z, tx, ty, tz, checks, VMAP::ModelIgnoreFlags::Nothing);
+    }
     bool IsWithinLOSInMap(Unit* other, int) const
     {
         return map->isInLineOfSight(0, x, y, z, other->x, other->y, other->z, 0, VMAP::ModelIgnoreFlags::Nothing);
@@ -441,6 +446,20 @@ void PlayerbotAI::UpdateSwimClock(Unit* bot, Unit* leader)
 SWIM_CLOCK
 }
 SWIM_SAMPLE
+bool CheckShoreExit(PlayerbotAI& brain, TrackedShoreExit& trackedShore, TrackedShoreEntry& trackedDive)
+{
+    Unit* const bot = brain.movingBot;
+    Player* const guide = brain.target;
+    Unit* const followTarget = guide;
+    Map* const map = bot->GetMap();
+    bool const dungeon = map->IsDungeon(), followingOther = false;
+    uint32 trackedGroundMs = 0;
+    char const* trackedShoreWhy = nullptr;
+    auto const release = [] { return false; };
+    auto const GetPlayerSwimTrail = [&](Unit* target, bool active) { return brain.GetPlayerSwimTrail(target, active); };
+SHORE_SAMPLE
+    return !diving && trackedShore.Try(InWaterForApproach(bot), now);
+}
 bool StationDue(PlayerbotAI* ai, Unit* bot, Unit* followTarget)
 {
     auto& memory = ai->lastMove.formationStation;
@@ -1026,6 +1045,93 @@ static void TestDirectSwimProgress(std::string_view replay)
     WorldTimer::now = 8000;
     assert(follow.Execute(event) && (crosses ? bot.spline.end.y == 6.0f : bot.spline.end.x > bot.x));
     assert(trail.reached == (interrupted ? 2000u : 3000u));
+}
+
+static void TestR7TurnAfterClear()
+{
+    Map map;
+    Unit bot{&map, 0, 0, -57}, player{&map, -5, 0, -57};
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    WorldTimer::now = 1000;
+    brain.UpdatePlayerSwimTrail();
+    brain.swimTrail.reached = 1000;
+    player.x = 2.0f;
+    WorldTimer::now = 2000;
+    brain.UpdatePlayerSwimTrail();
+    auto& trail = brain.swimTrail;
+    assert(trail.end == 1 && trail.Last()->ms == 2000 && !trail.reached);
+
+    player.y = 5.0f;
+    map.sight = [](float from, float, float, float y) { return from > 1.0f || y == 0.0f; };
+    WorldTimer::now = 3000;
+    brain.UpdatePlayerSwimTrail();
+    assert(trail.end == 2 && !bot.IsWithinLOSInMap(&player, LINEOFSIGHT_ALL_CHECKS));
+    FollowAction follow(&brain, &bot, &player);
+    Event event;
+    assert(follow.Execute(event) && bot.spline.end.x == 2.0f && bot.spline.end.y == 0.0f);
+}
+
+static void TestR7ShoreExit()
+{
+    Map map;
+    map.terrain.floor = [](float x, float) { return x < 15.0f ? -70.0f : -49.0f; };
+    Unit bot{&map, 0, 0, -57}, player{&map, 10, 0, -57};
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    TrackedShoreExit shore;
+    TrackedShoreEntry dive;
+    WorldTimer::now = 1000;
+    brain.UpdatePlayerSwimTrail();
+    assert(!CheckShoreExit(brain, shore, dive) && shore.lastWet && !shore.firstDry);
+
+    map.sight = [](float, float, float to, float) { return to != 10.0f; };
+    player.x = 15.0f;
+    player.z = -49.0f;
+    player.wet = false;
+    WorldTimer::now = 2000;
+    brain.UpdatePlayerSwimTrail();
+    auto const* trail = brain.GetPlayerSwimTrail(&player, true);
+    assert(trail && trail->HasPendingWet());
+    assert(!bot.IsWithinLOS(shore.lastWet->x, shore.lastWet->y, shore.lastWet->z, LINEOFSIGHT_ALL_CHECKS));
+    assert(CheckShoreExit(brain, shore, dive) && shore.firstDry && shore.firstDry->x == 15.0f);
+
+    brain.swimTrail.swimSpline = ++bot.spline.id;
+    bot.spline.finalized = false;
+    WorldTimer::now = 3000;
+    assert(!CheckShoreExit(brain, shore, dive) && shore.firstDry && shore.firstDry->x == 15.0f);
+}
+
+static void TestR7DirectBend(std::string_view replay)
+{
+    bool const hidden = replay == "r7-3-bend-hidden", deep = replay == "r7-3-bend-deep";
+    Map map;
+    Unit bot{&map, 0, 0, -57}, player{&map, 41, 0, -57};
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    auto& trail = brain.swimTrail;
+    trail.Record({0, 0, -57}, 1000);
+    trail.Record({3, 4, -57}, 2000);
+    for (unsigned x = 6; x <= 41; x += 5)
+        trail.Record({float(x), 0, deep && x == 26 ? -60.0f : -57.0f}, x * 1000);
+    assert(trail.end == 10 && trail.At(1).y == 4.0f);
+    trail.reached = 1000;
+    FollowAction follow(&brain, &bot, &player);
+    Event event;
+    for (float end : {12.0f, 24.0f})
+    {
+        WorldTimer::now += 3000;
+        assert(follow.Execute(event) && bot.spline.end.x == end && bot.spline.end.y == 0.0f);
+        bot.x = end;
+        bot.spline.finalized = true;
+    }
+    map.sight = [hidden](float, float, float to, float) { return to != 41.0f && (!hidden || to != 26.0f); };
+    WorldTimer::now += 3000;
+    assert(follow.Execute(event) && bot.spline.end.x >= bot.x);
+    assert(trail.reached == (hidden || deep ? 21000u : 26000u));
 }
 
 static void TestW3Ag25NoSwimBack()
@@ -2516,6 +2622,12 @@ int main(int argc, char** argv)
             TestDirectPlayerSwim(replay == "swim-visible");
         else if (replay.substr(0, 12) == "swim-direct-")
             TestDirectSwimProgress(replay);
+        else if (replay == "r7-1-turn-after-clear")
+            TestR7TurnAfterClear();
+        else if (replay == "r7-2-shore-exit")
+            TestR7ShoreExit();
+        else if (replay.substr(0, 9) == "r7-3-bend")
+            TestR7DirectBend(replay);
         else if (replay == "w3-ag25-no-swim-back")
             TestW3Ag25NoSwimBack();
         else if (replay == "dry-near-wet-sample")
@@ -2741,6 +2853,28 @@ class WaterFollowReplay(unittest.TestCase):
         arrival = sample[sample.index(in_range):]
         self.assertIn("bot->IsWithinLOSInMap(leader, LINEOFSIGHT_ALL_CHECKS)", arrival)
         self.assertLess(arrival.index("playerSwimTrail.Clear()"), arrival.index("playerSwimTrail.Record("))
+
+    def test_r7_1_cleared_history_records_the_current_wet_sample(self):
+        brain = (ACTIONS.parents[1] / "PlayerbotAI.cpp").read_text()
+        sample = body(brain, "void PlayerbotAI::UpdatePlayerSwimTrail(")
+        caught_up = body(sample, "if (mixed && playerSwimTrail.Last()")
+        self.assertRegex(caught_up, r"playerSwimTrail\.Clear\(\);\s*if \(!wet\)\s*return;")
+
+    def test_r7_2_pending_samples_do_not_override_a_checked_shore_exit(self):
+        brain = (ACTIONS.parents[1] / "PlayerbotAI.cpp").read_text()
+        shore = body(brain, "bool PlayerbotAI::KeepTrackedShore(")
+        self.assertIn("swimTrail && ai::PlayerSwimInLiquid(guide)", shore)
+        self.assertNotIn("swimTrail ||", shore)
+        self.assertIn("guideSwimming && ai::PlayerSwimInLiquid(bot)", shore)
+
+    def test_r7_3_direct_swim_checks_the_latest_visible_endpoint_before_the_leg(self):
+        policy = (ROOT / "ai/playerbot/PlayerSwimFollowPolicy.h").read_text()
+        advance = body(policy, "void AdvanceReached(")
+        endpoint = advance[:advance.index("if (from)")]
+        self.assertIn("endpointVisible(p)", endpoint)
+        self.assertIn("auto i = end", endpoint)
+        swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
+        self.assertIn("bot->IsWithinLOS(p.x, p.y, p.z, LINEOFSIGHT_ALL_CHECKS)", swim)
 
     def test_breath_return_gives_up_after_cut_dives_or_no_progress(self):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
@@ -3114,6 +3248,9 @@ class WaterFollowReplay(unittest.TestCase):
             "bool ai::GroundFollowCatchUpNeeded(PlayerbotAI* ai, Player* bot, Unit* target, bool takeRetry)" + catch_up,
         )
         stubs = stubs.replace("SWIM_SAMPLE", "void PlayerbotAI::UpdatePlayerSwimTrail()\n" + sample)
+        shore = body(brain, "bool PlayerbotAI::KeepTrackedShore(")
+        shore = shore[shore.index("    uint32 const now"):shore.index("    bool const finishedApproach")]
+        stubs = stubs.replace("SHORE_SAMPLE", shore.rstrip())
         lookup = body(brain, "ai::PlayerSwimTrail* PlayerbotAI::GetPlayerSwimTrail(")
         bind = """
     if (!target || target != this->target || botLed || !target->map->IsDungeon())
@@ -3153,6 +3290,7 @@ class WaterFollowReplay(unittest.TestCase):
             )
             for replay in ("shore-bend", "shore-dry-rejoin", "shore-land-route", "shore-exit-ahead", "shore-exit-passed",
                            "swim-direct-progress", "swim-direct-interrupted", "swim-direct-offset", "swim-direct-crossing",
+                           "r7-1-turn-after-clear", "r7-2-shore-exit", "r7-3-bend", "r7-3-bend-hidden", "r7-3-bend-deep",
                            "dry-near-wet-sample", "w3-ag25-no-swim-back", "swim-beyond-full-trail",
                            "w3-ag21-arch", "swim-visible", "swim-no-points-left",
                            "corner-dry", "corner-swim", "corner-shallow", "w3-measured-direct",

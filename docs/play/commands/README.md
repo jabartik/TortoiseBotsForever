@@ -71,10 +71,12 @@ In a five-player dungeon you lead, a follower first tries nearby entries on your
 One clear sight line is enough for the short entry. The follower then checks each leg in order, up to 12 yards at a time.
 Once on your route, a follower can rejoin at the next reachable swim point if it drifts away.
 It checks a straight swim to you when you are in sight or there are no swim points left ahead.
-After a straight swim, it counts recorded points in order and stops at the first beyond three yards of the leg it swam.
+After a straight swim, it counts the latest visible point ahead within three yards of where it arrived.
+If there is none, or the swim was cut short, it counts consecutive points within three yards of the leg it swam.
 After 10 seconds without 2 yards of progress, it can retry past a blocked leg or try a water entry.
 Once you are ashore, dry followers walk to you when they can and keep using points ahead until they reach the last swim
 point or a later dry step.
+Swimming followers can take your checked shore exit once their current swim leg ends, even if your last swim point is hidden.
 A follower joining your recorded swim in several legs uses the same entry checks until it reaches the point it chose.
 If those checks fail, the follower can try a later point and drops the refused point if the retry finds no way forward.
 The wait still counts while you fight if the bot is out of combat and has an active swim track.
@@ -85,7 +87,8 @@ A dry follower looks for an entry near the closest point on your recorded swim, 
 Away from your recorded route, a follower can use a complete walk or clear wade to join it, even past 5 yards.
 Beside your recorded route, a follower checks the next point toward you and can try later points if rock blocks its sight.
 Once on your route, it takes later points or waits for a retry. A safe ground route to you takes priority.
-It keeps the latest 120 points even after you leave the water, and clears them once it catches up and can see you.
+It keeps the latest 120 points even after you leave the water and clears them once it catches up and can see you.
+If you are still swimming, your current position becomes the first point of the fresh route.
 It can still use a nearby swim point to enter the water while it stands ashore.
 It checks floor and water at your recorded height, so it can pass under low rock and enter shallow or deep water from just above the surface.
 Followers walk through shallows and refuse deep water between dry steps.
