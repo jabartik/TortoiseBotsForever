@@ -49,7 +49,7 @@ In a dungeon or raid you lead, a bot stuck off the walking mesh can walk toward 
 It checks the floor, doors, sight and hazards along each leg, including harmful clouds at the landing.
 Between fights in a five-player dungeon you lead, bots finish each checked leg of a long route before moving into formation.
 If a leg cannot start, bots can still repair stair paths, follow your recorded trail and warn you if they need to wait.
-On stairs, a complete route can use nearby walking mesh where the height data misses the floor.
+On stairs, a follower already where the height data misses the floor can use a complete route over the walking mesh.
 A follower can take the checked part of a complete route when the first gap is at least three yards ahead.
 It stops a yard short and checks for enemies, doors and hazards.
 At the same spot or with a gap at its feet, the follower looks for a reachable point on your route at or after its last step.

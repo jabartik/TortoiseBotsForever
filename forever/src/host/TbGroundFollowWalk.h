@@ -74,13 +74,14 @@ public:
         return ready_ ? &*query_ : nullptr;
     }
 
-    std::optional<float> operator()(TrailStep const& point, float vertical = kGroundMeshVerticalYd)
+    std::optional<float> operator()(TrailStep const& point, float vertical = kGroundMeshVerticalYd,
+        float horizontal = kGroundMeshHorizontalYd)
     {
         MMAP::NavMeshReadLock lock;
         auto const* query = Query();
         float nearest[3];
-        if (query && GroundMeshNearFloor(*query, point, nearest, kGroundMeshHorizontalYd, vertical) &&
-            std::hypot(nearest[2] - point.x, nearest[0] - point.y) <= kGroundMeshHorizontalYd)
+        if (query && GroundMeshNearFloor(*query, point, nearest, horizontal, vertical) &&
+            std::hypot(nearest[2] - point.x, nearest[0] - point.y) <= horizontal)
             return nearest[1];
         return std::nullopt;
     }
@@ -209,6 +210,21 @@ inline bool GroundFightHopTarget(Player* bot, Unit* target)
 
 inline std::optional<float> GroundMeshLine(GroundMeshProbe& mesh, TrailStep const& start, TrailStep const& end, int samples);
 
+inline std::optional<float> CompleteGroundPathFloor(TrailStep const& point, GroundMeshProbe& mesh, TrailStep const* start)
+{
+    auto const height = [&](TrailStep const& p, float z) { return mesh.Height(p.x, p.y, z + 0.1f, 30.1f); };
+    auto const meshFloor = [&](TrailStep const& p) -> std::optional<float>
+    {
+        auto const near = mesh(p, 1.5f);
+        if (near || !start || p.z - height(p, p.z) <= 30.0f || start->z - height(*start, start->z) <= 30.0f)
+            return near;
+        // A smoothed stair path can run below its polygon. Edge projections can bridge a real gap.
+        auto const above = mesh(p, 2.5f, 0.01f);
+        return above && *above >= p.z ? above : std::nullopt;
+    };
+    return GroundPathFloor(point, height, meshFloor, true);
+}
+
 template <typename At>
 int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int32 end, At at,
     TrailStep const* legStart = nullptr, std::vector<int32> const& links = {},
@@ -231,22 +247,21 @@ int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int
         first = link + 1;
     }
     GroundMeshProbe mesh(bot);
-    // A complete path over ground that the height data does not know. This only adds a yes: every other walk keeps the check below.
     auto const meshFloor = [&](TrailStep const& p) { return mesh(p, 1.5f); };
     if (first < end && proof == GroundPathProof::Complete && meshFloor(start) && meshFloor(point(end - 1)))
     {
-        auto const height = [&](TrailStep const& p, float z) { return mesh.Height(p.x, p.y, z + 0.1f, 30.1f); };
+        auto const* walkStart = GroundStopOnFoot(bot) ? &start : nullptr;
         GroundWalkFailure<TrailStep>* const noNote = nullptr;
         if (FirstGroundDeparture(start, first, end, point,
-                [&](TrailStep const& p) { return GroundPathFloor(p, height, meshFloor, true); }, noNote, true) == end)
+                [&](TrailStep const& p) { return CompleteGroundPathFloor(p, mesh, walkStart); }, noNote, true) == end)
             return end;
-        if (GroundStopOnFoot(bot))
+        if (walkStart)
         {
             constexpr float stepDownYd = 3.0f;
             std::optional<TrailStep> previous;
             auto const stepFloor = [&](TrailStep const& p) -> std::optional<float>
             {
-                float const floor = height(p, p.z);
+                float const floor = mesh.Height(p.x, p.y, p.z + 0.1f, 30.1f);
                 if (floor <= INVALID_HEIGHT || floor > p.z + 0.1f || p.z - floor > stepDownYd)
                     return std::nullopt;
                 auto const onMesh = mesh(p, stepDownYd);

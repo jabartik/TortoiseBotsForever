@@ -233,6 +233,7 @@ one mesh ray and one height read per interior sample plus at most 63 reads when 
 With clear sight, the start, landing and half-yard samples each make at most one fallback read.
 An incomplete path can reach the landing if its end gap is under 1.5 yards.
 The basic follower checks for a nearby mesh before it starts native follow or chase and can walk checked legs over the floor.
+A complete normal follower route starting over a deep height miss can use a polygon up to 2.5 yards above a blind sample.
 The complete-path check can accept a descent up to three yards when the sampled floor matches the mesh height and the mesh connects across the step.
 Trail joins with missing floor and mesh can use the line between consecutive walking steps or the first yard of a nearby join, with at most one unsupported sample in a row.
 The ten-second rescue can return once to a saved position within eight yards after a harmless drop, checking shut doors, landing hazards and idle enemies. The bot saves its position when it is at most one yard above the player or a walking step within five yards horizontally, and discards it when the leader or instance changes.
