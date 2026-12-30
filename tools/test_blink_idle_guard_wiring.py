@@ -123,6 +123,12 @@ class ActionWiring(unittest.TestCase):
                         useful.index("ReadBlinkDestination("))
         self.assertIn("TortoiseBots::aoe::PlayerLedDungeon(bot)", useful)
 
+    def test_player_order_skips_the_player_led_blink_back_guard_and_pause(self):
+        useful = function_body(text("ai/playerbot/strategy/mage/MageActions.cpp"), "bool CastBlinkBackAction::isUseful()")
+        self.assertRegex(useful.split("ai::FleeClearBackedOff", 1)[0],
+                         r"if \(playerLed \? playerOrder \|\| !tbhost::livekeys::Get\(\).playerKeepClearOfIdle"
+                         r" : !ai::ClearOfIdleStepsOn\(bot\)\)\s*return true;")
+
     def test_guard_is_declared_for_the_action(self):
         header = text("ai/playerbot/strategy/actions/MovementActions.h")
         self.assertIn("bool BlinkIdleGuardHeld(PlayerbotAI* ai, Player* bot, float heading, float jumpYd);", header)

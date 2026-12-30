@@ -218,6 +218,7 @@ int main()
 
     CHECK(Release(back) == kBack, "wipe memo made while the door is open");
     g_echomok.state = GO_STATE_READY;
+    // A party of bots must also return in front of Uldaman's shut door.
     CHECK(Release(late) == kFront, "wipe memo's door has shut");
     CHECK(g_repopDoorMemos.size() == 1 && g_repopDoorMemos.front().door == kFront, "memo keeps the front entrance");
 

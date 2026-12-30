@@ -235,11 +235,16 @@ An incomplete path can reach the landing if its end gap is under 1.5 yards.
 The basic follower checks for a nearby mesh before it starts native follow or chase and can walk checked legs over the floor.
 The complete-path check can accept a descent up to three yards when the sampled floor matches the mesh height and the mesh connects across the step.
 Trail joins with missing floor and mesh can use the line between consecutive walking steps or the first yard of a nearby join, with at most one unsupported sample in a row.
-The ten-second player-led rescue's final drop checks ground along the join to a recorded step within five yards horizontally and eight yards down.
-Formation and spacing choices more than one yard above the player use one mesh line check per candidate, with a half-yard height tolerance.
+The ten-second player-led rescue's final drop checks ground along the join to a recorded step within five yards horizontally
+and eight yards down. Its landing can be at most one yard below the player and must be at or after the step reached before
+the retry and outside the waking range of every idle enemy.
+Formation and spacing points more than one yard above the player use a mesh line check with a half-yard height tolerance,
+including adjusted formation landings. Formation rise checks read the height difference each time and ask the mesh again
+after the player moves more than half a yard or the height difference crosses the one-yard threshold.
 Recorded floor above an ordinary liquid surface can support walking. Deep and hazardous liquid still stop the walk.
 The recorded trail spline skips ground-stop sampling and records the last timestamp reached on arrival.
-Clearing the trail, changing leader or map, teleporting, or taking the ten-second land retry resets that progress.
+Clearing the trail, changing leader or map, teleporting, or starting the ten-second land retry resets that progress.
+A failed retry restores the timestamp for the final drop.
 For checked player follow, the spline ID carries the approved connection indices into the periodic ground check.
 The ground check can return the location and reason of the first failed sample for a refused follow walk.
 The short walk uses the same checked start at launch and wakes follow when its spline ends.
