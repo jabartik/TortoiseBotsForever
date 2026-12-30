@@ -272,8 +272,8 @@ class FollowIslandWiring(unittest.TestCase):
         self.assertRegex(trail, r"GroundCrossingLineClear\([\s\S]*?\},\s*false, recorded, "
                                 r"afterJump \? nullptr : trailSupport, &failure, true, shortJoin\)")
         crossing = body(GROUND, "bool GroundCrossingLineClear(")
-        self.assertIn("recorded || trailLanding ? p.z : GroundCrossingFloor(", crossing)
-        floor = crossing.index("recorded || trailLanding ? p.z")
+        self.assertIn("recorded ? p.z : trailLanding ? mesh.Height(", crossing)
+        floor = crossing.index("recorded ? p.z : trailLanding")
         self.assertLess(crossing.index("FindClosedDoorOnSegment("), floor)
         self.assertLess(floor, crossing.index("PointRefused("))
 
@@ -316,9 +316,30 @@ class FollowIslandWiring(unittest.TestCase):
 
     def test_formation_walk_checks_the_final_drop_like_follow(self):
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
-        self.assertRegex(dispatch, r'dropCheckLeader = !swimLeg && \(getName\(\) == "follow" \|\| '
+        self.assertIn("bool const recordedRunFollow = exactRoute && leadTrackPath;", dispatch)
+        self.assertIn("bool const checkGroundFollow = !swimLeg && !recordedRunFollow;", dispatch)
+        self.assertIn("following = checkGroundFollow && followTarget ? ai::GroundFollowLeader(ai, bot, followTarget)",
+                      dispatch)
+        self.assertRegex(dispatch, r'dropCheckLeader = checkGroundFollow && \(getName\(\) == "follow" \|\| '
                                    r'getName\(\) == "formation station"\) \?\s*'
                                    r'\(followTarget \? following : ai::GroundFollowLeader\(ai, bot\)\) : nullptr;')
+        follow = body(FOLLOW, "bool FollowAction::FollowHoldingBeforePacks(")
+        self.assertRegex(follow, r'MoveTo2\(destination,.*"move_follow",\s*nullptr, false, false, followTarget\)')
+        station = body(FOLLOW, "bool FormationStationAction::Execute(")
+        self.assertRegex(station, r'swim \? \*swim : MoveTo\(memory\.slotMap,.*\n'
+                                  r'\s*true, false, false, false, "move_follow"\)')
+        move_to = body(MOVE, "bool MovementAction::MoveTo(uint32 mapId")
+        self.assertIn("castCancelSite, nullptr, supportWalkRouteGuard, keepWalkStart);", move_to)
+        move = body(MOVE, "bool MovementAction::MoveTo2(")
+        self.assertIn("bool const exactPath = exactRoute && exactRoute->size() >= 2;", move)
+        self.assertRegex(move, r"DispatchMovement\(movePath, endPos, generatePath, masterWalking, exactPath,.*"
+                               r"\s*travelDispatch, walkStartRestored, clouds, leadTrackPath, .*?, swimLeg,")
+        defaults = (ACTIONS / "MovementActions.h").read_text()
+        self.assertIn("bool fixedSpline = false, bool swimLeg = false,", defaults)
+        self.assertIn("bool recordedRunFollow = false", defaults)
+        actions = (ACTIONS / "FollowActions.h").read_text()
+        self.assertIn('std::string name = "follow") : MovementAction(ai, name)', actions)
+        self.assertIn('FormationStationAction(PlayerbotAI* ai) : MovementAction(ai, "formation station")', actions)
         endpoint = dispatch.index("FollowFallbackDrops(ai, bot, dropCheckLeader, pointPath.back().z)")
         self.assertLess(endpoint, dispatch.index("if (lowerFollow ||"))
         self.assertLess(endpoint, dispatch.rindex("init.Launch()"))

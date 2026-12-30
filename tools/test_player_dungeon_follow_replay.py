@@ -48,6 +48,19 @@ def body(text, signature):
     return text[start:text.index("\n}", start)]
 
 
+def follow_stalled(samples):
+    watch = (ACTIONS.parents[1] / "DungeonFollowStallPolicy.h").read_text()
+    timeout = int(re.search(r"kPlayerFollowHoldMs = (\d+)", watch)[1])
+    progress = float(re.search(r"kGroundFollowProgressYd = ([.\d]+)f", watch)[1])
+    since, best = samples[0][:2]
+    for now, gap, casting in samples:
+        if casting or best - gap >= progress:
+            since, best = now, gap
+        if now - since >= timeout:
+            return now
+    return None
+
+
 class ScholomanceFollowReplay(unittest.TestCase):
     def test_a_measured_stairs_use_mesh_only_on_a_complete_path(self):
         ground = body(GROUND, "int32 GroundWalkBlockedAt(")
@@ -123,6 +136,25 @@ class ScholomanceFollowReplay(unittest.TestCase):
                         party_hold.index("!partyRaiseWalkGoal_.IsEmpty()"))
         self.assertIn("leader->GetExactDist(target) > leader->GetExactDist(bot)", buff)
         self.assertIn('"follow-return-pack"', body(AI, "bool PlayerbotAI::PartyReturnHoldsMovement("))
+
+    def test_raise_walk_keeps_going_toward_a_body_away_from_the_leader(self):
+        hold = body(AI, "bool PlayerbotAI::PartyRaiseShouldSuppressFollow(")
+        goal = 40 if "raiseWalkProgress_.Stalled(now, bot->GetExactDist(body), raising)" in hold else -10
+        samples = [(x * 500, abs(goal - x), False) for x in range(0, 41, 2)]
+        self.assertIsNone(follow_stalled(samples))
+
+    def test_raise_walk_at_a_wall_ends_after_ten_seconds_and_waits_before_retry(self):
+        hold = body(AI, "bool PlayerbotAI::PartyRaiseShouldSuppressFollow(")
+        self.assertIn("partyRaiseWalkGoal_ == target->GetGUID() ? PartyRaiseBody(target)", hold)
+        self.assertIn("raiseWalkProgress_.Stalled(now, bot->GetExactDist(body), raising)", hold)
+        self.assertIn("cast->m_targets.GetUnitTargetGUID() == target->GetGUID()", hold)
+        self.assertIn('GetValue<uint32>("spell id", PartyRaiseSpellFor(bot))', hold)
+        self.assertIn("ClearPartyRaiseWalkGoal();", hold)
+        self.assertIn("EndPartyRaiseFollowHold();", hold)
+        policy = (ACTIONS.parents[1] / "policy/death/PartyRaisePolicy.h").read_text()
+        self.assertRegex(policy, r"kFollowAgainMs = 60000")
+        self.assertEqual(follow_stalled([(ms, 40, False) for ms in (0, 9999, 10000)]), 10000)
+        self.assertIsNone(follow_stalled([(0, 40, False), (9999, 40, True), (10000, 40, True)]))
 
 
 class PlayerDungeonFollowReplay(unittest.TestCase):
@@ -560,7 +592,7 @@ class ThornBridgeReplay(unittest.TestCase):
         return tuple(a + (b - a) * fraction for a, b in zip(start, end))
 
     def cross(self, start, end, steps, *, recorded=False, wall=False, thorns=False,
-              start_floor=False, mesh=False, water=None):
+              start_floor=False, mesh=False, water=None, floor=None, mesh_floor=None, short_join=True):
         height, flat = self.short_join
         nearby = math.dist(start[:2], end[:2]) <= flat and abs(start[2] - end[2]) <= height and end in steps
         if wall and (not recorded or self.solid_sight):
@@ -569,12 +601,20 @@ class ThornBridgeReplay(unittest.TestCase):
             return "foot sight"
         if water and not (water == "surface" and recorded and "dryRecordedFloor" in self.crossing):
             return "liquid"
-        if nearby and abs(start[2] - end[2]) > 1.5:
-            return None
-        if "trailLanding" in self.crossing and not recorded and end in steps:
-            if 1.5 < start[2] - end[2] <= 3.1 and math.dist(start[:2], end[:2]) <= 3:
-                return None
         count = max(1, math.ceil(math.dist(start, end)))
+        drop = start[2] - end[2]
+        join_drop = drop if "dz > (recoverFooting ?" in self.walk else abs(drop)
+        old_hop = 1.5 < drop <= 3.1 and math.dist(start[:2], end[:2]) <= 3
+        if not recorded and nearby and ((short_join and join_drop > 1.5) or old_hop):
+            if "mesh.Height(p.x, p.y, ceiling, ceiling - lowest)" not in self.crossing:
+                return None
+            for index in range(count + 1):
+                x, y, z = self.between(start, end, index / count)
+                height = floor(x, y) if floor else end[2]
+                polygon = mesh_floor(x, y) if mesh_floor else None
+                if not any(h is not None and end[2] - 1 <= h <= z + 0.1 for h in (height, polygon)):
+                    return "join floor"
+            return None
         for index in range(count + 1):
             x, y, z = self.between(start, end, index / count)
             supported = any(math.hypot(x - sx, y - sy) <= 3.000001 and abs(z - sz) <= 1.5
@@ -583,6 +623,28 @@ class ThornBridgeReplay(unittest.TestCase):
                     (mesh and "GroundFootFloor(mesh" in self.crossing)):
                 return "join floor"
         return None
+
+    def test_short_join_checks_for_a_deck_below_every_sample(self):
+        start, step = (0, 0, 4), (4.8, 0, 0)
+        deck = lambda *_: 0
+        for feet, landing, short in ((start, step, True), ((0, 0, 3.1), (3, 0, 0), False)):
+            def gap(x, _):
+                return 0 if x in (0, landing[0]) else None
+
+            for floor, polygon, result in ((gap, None, "join floor"), (deck, None, None), (gap, deck, None),
+                                           (lambda *_: -1.01, None, "join floor"),
+                                           (lambda *_: 4, None, "join floor")):
+                with self.subTest(feet=feet, floor=floor, polygon=polygon):
+                    self.assertEqual(self.cross(feet, landing, (landing,), floor=floor, mesh_floor=polygon,
+                                                short_join=short), result)
+        self.assertEqual(self.cross(step, start, (start,), floor=deck), "join floor")
+
+    def test_short_join_accepts_both_recorded_bridge_positions(self):
+        step = (2058, 1544, 80.4)
+        steps = ((2056, 1543, 78.2), step, (2059, 1545, 80.4), (2063, 1555, 81.3))
+        for start in ((2054.1, 1542.6, 84.4), (2057.1, 1541.6, 83.4)):
+            with self.subTest(start=start):
+                self.assertIsNone(self.cross(start, step, steps, thorns=True, floor=lambda *_: step[2]))
 
     def join(self, bot, timed_steps, reached):
         walk = body(TRAIL, "bool FollowGroundTrailWalk(")

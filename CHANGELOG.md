@@ -8,7 +8,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Followers can use a complete walking route on stairs when the height data misses the floor.
 - After a wipe, followers keep trying routes after a failed rescue and report idle enemies in party chat.
-- Healers resume following you when a resurrection walk stalls.
+- Healers resume following you after ten seconds without getting two yards closer to the body or casting the resurrection.
 - Distant followers wait to walk for buffs that would take them farther from you.
 - Swimming followers keep their swim and wait in the water when a leg is blocked.
 - Followers on shore look for a way into the water near the closest point on your recorded swim.
@@ -20,7 +20,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - In five-player dungeons you lead, followers standing in shallow water can take a checked entry into deeper water.
 - Dungeon swim legs check the water visible to the follower.
 - Followers remember how far they walked along your recorded route when they have to join it again.
-- In five-player dungeons you lead, followers can step down a short distance onto your recorded route and use nearby floor to join it.
+- In five-player dungeons you lead, a short drop onto your recorded route needs ground below every part of the join.
 - Solid walls stop followers between recorded steps, and thorns let them pass. Followers can rejoin beyond a blocked section if they can reach it.
 - Stuck followers beside your steps try the checked trail before retrying the formation walk.
 - Swimming followers check for idle enemies along every swim leg, including legs on the player's trail.
@@ -67,7 +67,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - In five-player dungeons you lead, bots focus bosses the dungeon plan says to kill first. The tank takes one melee attacker off the healer at a time and can switch targets if the boss is out of reach.
 - In five-player dungeons you lead, followers joining your trail after a jump check the floor along the whole join.
 - A swimmer that gets stuck short of a recorded point retries the swim after ten seconds without getting two yards nearer.
-- After surfacing for breath, followers dive back to where they left your swim route or try another reachable point.
+- After surfacing, followers resume normal follow after three cut dives or ten seconds without getting two yards closer.
 - Followers rejoining your swim route check that they can finish a shortened leg before taking it.
 - Swimming followers keep using the entry checks to finish a long join and can try later points if rock blocks it.
 - A refused walk can try another checked route after ten seconds without getting two yards nearer.

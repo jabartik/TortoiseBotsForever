@@ -119,6 +119,7 @@ stopping one yard before the first failed sample.
 The next fallback joins the nearest reachable part of the recorded route at or after the last step the bot reached.
 Ten seconds at the same spot can hand control to the existing stall rescue.
 A trail walk accepts nearby recorded steps as join support, samples every yard or less, and limits the join to ten yards.
+A short drop onto the trail checks for ground below every sample and at most one yard below the landing.
 Recorded walk segments use the player's heights and check for solid walls at three heights, ignoring thorns.
 The walk to the live player uses ordinary clearance when it is longer than one recording step.
 The jump projection only measures progress along the trail. Floor clearance applies to the walking join.

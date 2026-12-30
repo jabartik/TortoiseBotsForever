@@ -161,6 +161,19 @@ namespace ai
     constexpr uint32_t kGroundFollowStallMs = 3000;
     constexpr uint32_t kPlayerFollowHoldMs = 10000;
 
+    struct FollowProgress
+    {
+        std::optional<uint32_t> since;
+        float distance = 0.0f;
+
+        bool Stalled(uint32_t now, float gap, bool acting = false)
+        {
+            if (!since || acting || distance - gap >= kGroundFollowProgressYd)
+                *this = {now, gap};
+            return now - *since >= kPlayerFollowHoldMs;
+        }
+    };
+
     inline bool GroundFollowSeparated(float distance, float dz)
     {
         return distance > kGroundFollowDistanceYd || std::fabs(dz) > kGroundFollowHeightYd;
