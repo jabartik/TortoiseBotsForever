@@ -7164,11 +7164,16 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
             return true;
         uint32 const now = WorldTimer::getMSTime();
         auto const first = trail->Begin();
-        struct TrackPoint : WorldPosition { bool wet; uint32 ms; };
+        struct TrackPoint : WorldPosition
+        {
+            TrackPoint(WorldPosition const& p, bool isWet, uint32 time) : WorldPosition(p), wet(isWet), ms(time) {}
+            bool wet;
+            uint32 ms;
+        };
         std::vector<TrackPoint> candidates;
         auto const offer = [&](auto const& p, bool wet) {
             if (trail->NotBehind(p.ms))
-                candidates.push_back({WorldPosition(start.GetMapId(), p.x, p.y, p.z), wet, p.ms});
+                candidates.emplace_back(WorldPosition(start.GetMapId(), p.x, p.y, p.z), wet, p.ms);
         };
         if (auto const* owner = FollowWalkTrail(ai, bot, target->ToPlayer()))
             for (auto const& p : owner->steps)
