@@ -190,10 +190,6 @@ They take the shortest checked way out they find on their floor, clear of unpull
 The tank draws its target out when it can. Melee can fight from a clear side, and healers and ranged bots keep clear.
 If the only way out is past the ledge line, bots check for other damaging clouds along that route before taking it.
 
-In Maraudon parties you lead, tanks in combat cross Poison Shock and Noxious Cloud while no living enemy is attacking
-them. Once an enemy attacks them, they dodge both effects, including clouds left by dead sludges.
-Bots choosing where to flee skip party members affected by those clouds, including the tank.
-
 Bots step out of harmful ground effects automatically. `AiPlayerbot.AvoidCreatureAuras` (on by default) also covers listed
 creature auras and mines. `AiPlayerbot.AvoidAoePackGuard` (off by default) checks that the way out stays clear of unpulled
 enemies. A bot with no clear way out tries moving towards a party member standing clear. If it finds no safe route, it

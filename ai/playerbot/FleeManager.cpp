@@ -284,8 +284,7 @@ bool FleeManager::CalculateDestination(float* rx, float* ry, float* rz,
 bool FleeManager::isUseful()
 {
     // It the bot is a victim of an aoe attack it should move no matter the target attack distance
-    auto* context = PlayerbotAIStorage::Instance().GetAI(bot)->GetAiObjectContext();
-    bool const inAoe = context->GetValue<bool>("has area debuff", "self target for area dodge")->Get();
+    bool const inAoe = PlayerbotAIStorage::Instance().GetAI(bot)->GetAiObjectContext()->GetValue<bool>("has area debuff", "self target")->Get();
     if (!inAoe)
     {
         std::list<ObjectGuid> units = *PlayerbotAIStorage::Instance().GetAI(bot)->GetAiObjectContext()->GetValue<std::list<ObjectGuid> >("possible targets no los");

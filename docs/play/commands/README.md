@@ -47,7 +47,6 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 See [Swimming with the party](../dungeons-and-raids.md#swimming-with-the-party) for following in combat, swim retries and surface formations.
 In a dungeon or raid you lead, a bot stuck off the walking mesh can walk toward you in checked legs of up to 15 yards.
 It checks the floor, doors, sight and hazards along each leg, including harmful clouds at the landing.
-See [Hazards](../dungeons-and-raids.md#hazards) for when a tank can hold its ground in sludge poison during combat.
 Between fights in a five-player dungeon you lead, bots finish each checked leg of a long route before moving into formation.
 If a leg cannot start, bots can still repair stair paths, follow your recorded trail and warn you if they need to wait.
 On stairs, a follower already where the height data misses the floor can use a complete route over the walking mesh.

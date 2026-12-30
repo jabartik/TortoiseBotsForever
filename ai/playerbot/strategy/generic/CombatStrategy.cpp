@@ -63,7 +63,7 @@ float AvoidAoeStrategyMultiplier::GetValue(Action* action)
 
     uint32 CastingTime = !pSpellInfo->IsChanneled() ? pSpellInfo->CalcCastTime() : pSpellInfo->GetDuration();
 
-    if (AI_VALUE2(bool, "has area debuff", "self target for area dodge") && spellId && CastingTime > 0)
+    if (AI_VALUE2(bool, "has area debuff", "self target") && spellId && CastingTime > 0)
     {
         return 0.0f;
     }

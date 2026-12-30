@@ -453,9 +453,8 @@ class ProximityMineWiringTest(unittest.TestCase):
         trig = (ROOT / "ai/playerbot/strategy/triggers/GenericTriggers.cpp").read_text()
         fn = body(trig, "bool AoeThreatNearbyTrigger::IsActive()", "\n}\n")
         mine = fn.index("FindProximityMine(listed->GetMapId(), listed->GetEntry())")
-        listed = fn.index("PossibleTriggersValue::KeepoutFor(ai->GetUnit(guid));")
-        self.assertLess(mine, listed)
-        block = fn[mine:listed]
+        self.assertLess(mine, fn.index("CreatureAuraKeepout const* row = PossibleTriggersValue::KeepoutFor(ai->GetUnit(guid));"))
+        block = fn[mine:fn.index("CreatureAuraKeepout const* row = PossibleTriggersValue::KeepoutFor(ai->GetUnit(guid));")]
         self.assertIn("ProximityMineAvoidedBy(true, sServerFacade.IsAlive(listed), sServerFacade.IsHostileTo(listed, bot),", block)
         self.assertIn("float const hazardYd = ProximityMineHazardYd(*mine, listed->GetCombatReach(), bot->GetCombatReach());", block)
         self.assertIn("ProximityMineLeadTimeMs(ringYd, bot->GetSpeed(MOVE_RUN))))", block)

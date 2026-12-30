@@ -20,7 +20,6 @@
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "../../../../runtime/RunTrace.h"
 #include "host/TbAreaTriggers.h"
-#include "host/TbAoeKeepLanding.h"
 #include "host/TbSpellHelpers.h"
 #include "host/TbUnitFacts.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
@@ -379,8 +378,10 @@ uint8 AoeCountValue::Calculate()
 
 bool HasAreaDebuffValue::Calculate()
 {
-    bool const forDodge = qualifier == "self target for area dodge";
-    Unit* checkTarget = forDodge ? bot : GetTarget();
+    if (!GetTarget())
+        return false;
+
+    Unit* checkTarget = GetTarget();
     if (!checkTarget)
         return false;
 
@@ -390,7 +391,7 @@ bool HasAreaDebuffValue::Calculate()
         for (std::list<ObjectGuid>::iterator i = nearestDynObjects.begin(); i != nearestDynObjects.end(); ++i)
         {
             DynamicObject* go = checkTarget->GetMap()->GetDynamicObject(*i);
-            if (!go || (forDodge && TortoiseBots::aoe::MaraudonTankPoisonExempt(bot, go->GetSpellId())))
+            if (!go)
                 continue;
 
             // A seek_aura row's cloud is no debuff to step out of: the raid stands in it for the poison.

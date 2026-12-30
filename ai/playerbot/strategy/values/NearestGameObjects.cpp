@@ -276,7 +276,7 @@ bool CorpseCloudCaster(DynamicObject* dyn)
 void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vector<AoeHazardCircle>& out,
                       bool creatureCastersOnly, bool playerLedDungeon, bool keepLanding, bool applied = false)
 {
-    if (!dyn || !dyn->IsInWorld() || TortoiseBots::aoe::MaraudonTankPoisonExempt(bot, dyn->GetSpellId()))
+    if (!dyn || !dyn->IsInWorld())
         return;
     // A seek_aura row's cloud is the one ground effect the raid stands in on purpose: the poison it carries is the
     // fight's dose, and every reader of this list (the step-out, the drag, the move hold, the landing tests) must let

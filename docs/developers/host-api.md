@@ -222,8 +222,6 @@ own records when the table is available. See [resistance gear recovery](../play/
 
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
 
-The host exempts a combat tank in a player-led Maraudon party from sludge poison while no living enemy targets the tank.
-
 Player-led ground walks check for an unsupported drop of more than two yards before sending the checked spline.
 Walk and stop checks use one local mesh query for height misses. The fallback accepts ground, road or steep ground
 within half a yard horizontally and two yards vertically. Each missed sample makes one nearest-polygon read.

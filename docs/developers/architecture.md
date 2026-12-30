@@ -105,8 +105,6 @@ Turning both door settings off clears active waits and refusal clocks.
 The hazard rest checks each candidate walk against the same door collision models within the existing walk budget.
 An escape from a listed creature aura keeps its movement until arrival, an unsafe destination or the end of the movement time.
 Its shut-door fallback adds near-edge candidates to the current scan and shares that scan's expiry and read budget.
-Maraudon's combat tank exception uses the tank's current attackers for cloud avoidance and sludge movement hazards.
-Flee destinations still use the party member's unfiltered area debuff check.
 Each dungeon run tick uses the existing combat facts and queued guard actions to record what happened to fleeing enemies.
 The player-led chase guard builds one idle-enemy list per bot update and shares it across chase and fallback movement checks.
 Player-led dungeon combat exit checks live party attackers before clearing the engine's combat targets.

@@ -1,7 +1,6 @@
 
 #include "playerbot/playerbot.h"
 #include "HazardsValue.h"
-#include "host/TbAoeKeepLanding.h"
 #include "playerbot/strategy/actions/ViscidusActions.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "PathGenerator.h"
@@ -63,9 +62,6 @@ bool Hazard::operator<(const Hazard& other) const
 
 bool Hazard::GetPosition(PlayerbotAI* ai, WorldPosition& outPosition)
 {
-    // A sludge ring registered before combat can still bend the tank's approach after combat starts.
-    if (creatureAura && guid.GetEntry() == 12222 && TortoiseBots::aoe::MaraudonTankPoisonExempt(ai->GetBot(), 22638))
-        return false;
     const WorldObject* object = GetObject(ai);
     if (object)
     {

@@ -37,6 +37,7 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
   potions. A party of five bots that leads itself clears both.
 - **A dead healer on the way back.** After a death the healer walks back from the entrance alone. When enemies are still
   alive on that way, the healer stops there or dies again. Type `.bot summon <bot>` when you are out of combat.
+- **Sludges on the orange side of Maraudon.** The tank steps out of poison and can reach your target late.
 - **The tank picks another enemy first.** In a big pack the tank can need ten seconds before he goes for your target. Give
   him time before you attack.
 
