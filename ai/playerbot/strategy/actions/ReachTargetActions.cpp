@@ -2409,6 +2409,11 @@ static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI* ai, Player* bot, std
     return found;
 }
 
+bool ai::DropWakesPack(PlayerbotAI* ai, Player* bot, WorldPosition const& from, WorldPosition const& landing)
+{
+    return !RaiseRoutePacks(ai, bot, {from, landing}, nullptr, true).empty();
+}
+
 // Shorten a path to a given length along the actual route, including its last partial segment.
 static void TrimRaisePath(std::vector<WorldPosition>& route, float length)
 {
@@ -3679,6 +3684,11 @@ ai::FormationSlotRead ai::PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bo
     WorldPosition const player(leader);
     if (goal.distance(player) <= 0.1f)
         return FormationSlotRead::Clear;
+    if (!FormationSpotRiseAllowed(ai, bot, leader, goal.x, goal.y, goal.z))
+    {
+        goal = player;
+        return FormationSlotRead::Replaced;
+    }
 
     auto& movement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
     auto& read = atLanding ? movement.followLandingReturn : movement.followReturn;
@@ -3688,11 +3698,6 @@ ai::FormationSlotRead ai::PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bo
     LeaderFloorPoint const point{goal.x, goal.y, goal.z};
     read.Refresh({player.x, player.y, player.z, bot->GetMapId(), bot->GetInstanceId(), leader->GetGUID().GetCounter(),
         doorRevision, RunFormationStationShutDoors(bot), ai->GetTransitionGeneration()}, point);
-    if (!FormationStationTrackReaches(ai, bot, leader, read, point, point))
-    {
-        goal = player;
-        return FormationSlotRead::Replaced;
-    }
     auto const reaches = read.Reaches(point, point, now, [&] {
         return DungeonFollowFloorReaches(ai, bot, goal.getVector3(), leader, true);
     });

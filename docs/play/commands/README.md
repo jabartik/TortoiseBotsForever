@@ -53,19 +53,16 @@ On stairs, a complete route can use nearby walking mesh where the height data mi
 A follower can take the checked part of a complete route when the first gap is at least three yards ahead.
 It stops a yard short and checks for enemies, doors and hazards.
 At the same spot or with a gap at its feet, the follower looks for a reachable point on your route at or after its last step.
+Solid walls and floors block the join.
 After ten seconds without progress, separated followers in a five-player dungeon you lead try a checked rescue from scratch and
 keep checking other routes if it fails.
-If the rescue fails and you are more than one yard below the follower, it can step down to the nearest safe recorded step within five yards sideways and eight yards down.
-The landing must be at most one yard below you, at or after the last step the follower reached, and outside the waking range of
-every idle enemy.
-Solid walls and floors block the join.
+If the rescue fails and you are more than one yard below the follower, it can step down once to its last level spot within eight yards, clear of shut doors, hazards and sleeping enemies.
 Once a follower starts along your recorded steps, it checks and walks the next section as soon as the current one ends.
 Returning followers check for idle enemies along the available path and report a blocked return in party chat.
 The healer resumes following you after ten seconds without getting two yards closer to the body or casting the resurrection.
 Buff walks wait if they would take a distant follower farther away.
 Between fights in five-player dungeons you lead, bots check the ground both ways before taking a formation place.
-Formation and spacing destinations more than one yard above you need a straight walking connection from your position,
-including when a route shifts the destination.
+Formation and spacing destinations more than one yard above you need a step you walked within five yards sideways and one yard of the same height, including when a route shifts the destination.
 When a walk is blocked, a follower tries checked steps from your route and waits if it finds no safe step.
 After you stand for a second, bots within 10 yards on your floor take at most one place and may step aside once by up to two yards.
 They follow again when you move more than 1.5 yards. A fight, hazard escape or movement order lets them choose a new place.

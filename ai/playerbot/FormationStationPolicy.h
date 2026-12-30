@@ -127,13 +127,11 @@ namespace ai
         // Three slot reads and up to eleven back spots.
         static constexpr std::size_t MaxChecks = 14;
         struct Check { LeaderFloorPoint slot, end; bool reaches; };
-        struct TrackCheck { LeaderFloorPoint slot, end, from; bool reaches; };
         std::optional<FormationStationLeader> leader;
         std::optional<std::uint32_t> probeMs;
         LeaderFloorPoint original;
         float fromZ = 0.0f;
         std::vector<Check> checks;
-        std::vector<TrackCheck> trackChecks;
         std::optional<Check> feet;
 
         bool LeaderCurrent(FormationStationLeader const& next) const
@@ -153,7 +151,6 @@ namespace ai
             original = slot;
             fromZ = botZ;
             checks.clear();
-            trackChecks.clear();
             feet.reset();
             return true;
         }

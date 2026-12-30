@@ -596,6 +596,19 @@ namespace ai
         // it alone: a move's clear must not lose the hysteresis mid-walk.
         FormationStationMemory formationStation;
         FormationStationFloorChecks followReturn, followLandingReturn;
+        struct FollowLevelPlace
+        {
+            WorldPosition spot;
+            ObjectGuid leader;
+            uint32 instance;
+            uint64 transition;
+
+            bool Matches(uint32 map, uint32 currentInstance, ObjectGuid guid, uint64 generation) const
+            {
+                return spot.GetMapId() == map && instance == currentInstance && leader == guid && transition == generation;
+            }
+        };
+        std::optional<FollowLevelPlace> followLevelPlace;
         // The running underwater climb-out (UnderwaterShorePolicy.h): its spline, start and attempt watch.
         // clear() leaves it alone: a move's clear must not end a climb-out or restart the retry clock.
         ai::UnderwaterClimbMemory underwaterClimb;
