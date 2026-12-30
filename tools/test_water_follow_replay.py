@@ -1019,7 +1019,10 @@ static void TestDirectSwimProgress(std::string_view replay)
     player.z = -49;
     player.wet = false;
     trail.Record({30, 0, -49}, 7000, false, true);
-    map.sight = [crosses](float, float, float to, float y) { return to < 30.0f && (crosses || y != 5.0f); };
+    // The crossing track goes round a rock that hides the straight line to its last point.
+    map.sight = [crosses](float from, float, float to, float y) {
+        return to < 30.0f && (crosses ? !(from <= 12.5f && from > 11.5f && to >= 20.0f) : y != 5.0f);
+    };
     WorldTimer::now = 8000;
     assert(follow.Execute(event) && (crosses ? bot.spline.end.y == 5.0f : bot.spline.end.x > bot.x));
     assert(trail.reached == (interrupted ? 2000u : 3000u));
@@ -1326,6 +1329,7 @@ static void TestPendingSwimBound()
     Event event;
     assert(follow.Execute(event) && follow.walks == 1 && bot.spline.end.x == player.x);
     bot.x = player.x - 1.0f;
+    bot.y = player.y;
     bot.spline.finalized = true;
     map.clear = false;
     brain.UpdatePlayerSwimTrail();
