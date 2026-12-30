@@ -17,7 +17,6 @@ namespace ai
 
     bool PlayerOpeningYieldsToHealer(PlayerbotAI* ai, Unit* opened, Unit* candidate);
     bool PlayerOpeningNeedsContact(Unit* opened, Player* victim);
-    bool PlayerOpeningAttackerInContact(PlayerbotAI* ai, Unit* enemy, Player* victim);
     Unit* TankPlayerRescueTarget(PlayerbotAI* ai);
     bool TankPlayerRescueHandlesIntervene(PlayerbotAI* ai);
     bool TankPlayerRescueKeepsBoss(PlayerbotAI* ai);

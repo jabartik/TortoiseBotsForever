@@ -30,12 +30,15 @@ It uses an opening taunt only if the enemy is attacking someone else.
 The tank stays on that enemy until it lands a damaging ability or the priority expires, then takes on loose enemies.
 Until then it still taunts enemies off healers and interrupts casts. During a trash pull, enemies approaching a healthy
 player do not count as an emergency until they reach or attack the player.
+A stationary ranged enemy in attack range and in sight counts even with idle-pack avoidance off.
+During the opening, an enemy that has made contact still counts while it targets the same player.
 Damage from a damage shield or a block does not count as its first ability.
 An enemy attacking a healer goes first if your opening target threatens no healer.
 Attack orders and marks take precedence.
 In a five-player dungeon you lead, when you attack a boss the dungeon plan says to kill first, damage dealers stay on your target. The tank stays with the boss while it can reach it or already holds it. If the tank switches to a helper attacking the healer in melee, it keeps that target while the helper is still attacking the healer in melee.
 In a player-led five-player dungeon, bots treat enemies attacking a friendly, active escort within 25 yards of the leader as attackers of the party.
 In a player-led five-player dungeon, the bot tank can leave enemies it already holds to help the non-tank leader below 60% health or under attack by at least three enemies, giving a healer below 40% health first priority and taking a clear route of up to 40 yards while staying with any boss it already holds.
+When deciding whether to stay on a boss, the tank still counts enemies targeting the leader while they approach.
 When distance, sight or pathfinding rules out emergency help, the tank can still pick that enemy normally.
 While holding a boss in that emergency, the tank can use a ready taunt on an enemy attacking the healer or leader.
 The tank keeps attacking the boss and skips taunts that require moving or target an enemy already ruled out for rescue.

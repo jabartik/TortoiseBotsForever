@@ -309,12 +309,6 @@ bool ai::PlayerOpeningNeedsContact(Unit* opened, Player* victim)
         !PlayerbotAI::IsHeal(victim) && !creature->IsDungeonBoss() && !IsBossUnit(opened);
 }
 
-bool ai::PlayerOpeningAttackerInContact(PlayerbotAI* ai, Unit* enemy, Player* victim)
-{
-    return enemy->IsWithinMeleeRange(victim) || enemy->IsNonMeleeSpellCast(false) ||
-        ai->RecentPlayerChaseVictim(enemy) == victim;
-}
-
 // mod-playerbots FindTankTargetSmartStrategy (a63c6b67, refined by 0a76fc1d):
 // bucket attackers by GetIntervalLevel instead of a flat lowest-threat
 // tournament. Loose mobs (nothing held) come first so adds get picked up;
@@ -1024,15 +1018,13 @@ Unit* TankTargetValue::Calculate()
         Player* const leader = ai::PlayerDungeonRealPlayer(ai, bot);
         if (leader && leader->IsAlive() && !leader->IsBeingTeleported())
         {
-            Unit* const opened = ai->PlayerPullTarget();
-            // Linked enemies can all target the leader while still on their way to the party.
-            bool const openingNeedsContact = PlayerOpeningNeedsContact(opened, leader) &&
-                (bot->IsWithinMeleeRange(opened) || !ReachWalkRefused(opened));
+            auto const attacksLeader = [leader](Unit* attacker)
+            {
+                return attacker && attacker->IsCreature() && attacker->IsAlive() && attacker->GetVictim() == leader;
+            };
             unsigned attackers = 0;
             for (Unit* attacker : leader->getAttackers())
-                if (attacker && attacker->IsCreature() && attacker->IsAlive() && attacker->GetVictim() == leader &&
-                    (!openingNeedsContact || PlayerOpeningAttackerInContact(ai, attacker, leader)) &&
-                    ++attackers == 3)
+                if (attacksLeader(attacker) && ++attackers == 3)
                     break;
             if (TankPlayerRescueWanted(true, true, !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty(),
                     ai->IsTank(leader), leader->GetHealthPct(), attackers))
@@ -1044,7 +1036,20 @@ Unit* TankTargetValue::Calculate()
                         rescueBossLeader = leader->GetGUID();
                         return pick(attacker, targetchange::TargetPick::TankBoss);
                     }
-                if (Unit* const rescue = PickPlayerRescue(leader, heldBoss, blockedBoss))
+
+                Unit* const opened = ai->PlayerPullTarget();
+                // Linked enemies can all target the leader while still on their way to the party.
+                if (PlayerOpeningNeedsContact(opened, leader) &&
+                    (bot->IsWithinMeleeRange(opened) || !ReachWalkRefused(opened)))
+                {
+                    unsigned contacts = 0;
+                    for (Unit* attacker : leader->getAttackers())
+                        if (attacksLeader(attacker) && ai->PlayerOpeningAttackerInContact(attacker, leader) &&
+                            ++contacts == 3)
+                            break;
+                    rescueActive = contacts == 3;
+                }
+                if (Unit* const rescue = rescueActive ? PickPlayerRescue(leader, heldBoss, blockedBoss) : nullptr)
                 {
                     rescueVictim = rescue->GetVictim()->GetGUID();
                     return pick(rescue, targetchange::TargetPick::TankPick);

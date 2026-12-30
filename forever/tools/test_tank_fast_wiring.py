@@ -83,15 +83,30 @@ class TankPlayerPullWiring(unittest.TestCase):
 class PlayerOpenedTargetWiring(unittest.TestCase):
     def test_approaching_enemies_do_not_trigger_rescue_over_a_safe_trash_opening(self):
         calc = TANK_TARGET.split("Unit* TankTargetValue::Calculate()", 1)[1]
-        rescue = calc[calc.index("unsigned attackers = 0;"):calc.index("if (TankPlayerRescueWanted(")]
-        self.assertIn("!openingNeedsContact || PlayerOpeningAttackerInContact(ai, attacker, leader)", rescue)
+        rescue = calc[calc.index("unsigned contacts = 0;"):calc.index("PickPlayerRescue(")]
+        self.assertIn("attacksLeader(attacker) && ai->PlayerOpeningAttackerInContact(attacker, leader)", rescue)
+        self.assertIn("rescueActive = contacts == 3;", rescue)
         self.assertIn("PlayerOpeningNeedsContact(opened, leader) &&\n"
-                      "                (bot->IsWithinMeleeRange(opened) || !ReachWalkRefused(opened))", calc)
+                      "                    (bot->IsWithinMeleeRange(opened) || !ReachWalkRefused(opened))", calc)
 
     def test_an_off_target_taunt_on_an_approaching_enemy_waits_during_a_trash_opening(self):
         gate = DECIDE.split("bool PlayerOpeningTauntRescues(", 1)[1].split("\n    }", 1)[0]
-        self.assertIn("PlayerOpeningAttackerInContact(ai, enemy, victim)", gate)
+        self.assertIn("ai->PlayerOpeningAttackerInContact(enemy, victim)", gate)
         self.assertIn("PlayerbotAI::IsHeal(victim)", gate)
+
+    def test_stationary_ranged_contact_and_its_memory_do_not_require_a_hit_record(self):
+        contact = ENGINE.split("bool PlayerbotAI::PlayerOpeningAttackerInContact(", 1)
+        self.assertEqual(len(contact), 2)
+        body = contact[1].split("\n}", 1)[0]
+        self.assertIn("playerPullContacts_.find(", body)
+        self.assertIn("creature->m_CombatDistance", body)
+        self.assertIn("creature->IsStopped()", body)
+        self.assertIn("creature->IsInCombat()", body)
+        self.assertIn("creature->IsWithinLOSInMap(victim, LINEOFSIGHT_ALL_CHECKS)", body)
+
+    def test_boss_preservation_uses_the_count_before_contact_filtering(self):
+        calc = TANK_TARGET.split("Unit* TankTargetValue::Calculate()", 1)[1]
+        self.assertLess(calc.index("IsBossUnit(attacker)"), calc.index("PlayerOpeningNeedsContact(opened, leader)"))
 
     def test_taunt_pull_arms_swing_before_the_action_engine(self):
         # 15:51:27: approached by +2.0 s, Taunt at +3.1 s, first damage at +4.3 s.

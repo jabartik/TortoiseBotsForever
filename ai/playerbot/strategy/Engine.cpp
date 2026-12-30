@@ -81,7 +81,7 @@ namespace
         Player* const bot = ai->GetBot();
         return victim && victim != bot && victim->GetGroup() == bot->GetGroup() && !ai->IsTank(victim) &&
             (PlayerbotAI::IsHeal(victim) || (ai->IsRealPlayer(victim) &&
-                (!ai::PlayerOpeningNeedsContact(opening, victim) || ai::PlayerOpeningAttackerInContact(ai, enemy, victim))));
+                (!ai::PlayerOpeningNeedsContact(opening, victim) || ai->PlayerOpeningAttackerInContact(enemy, victim))));
     }
 
     bool PlayerOpeningAllowsAction(PlayerbotAI* ai, Unit* opening, ai::Action* action, ai::Event const& event)

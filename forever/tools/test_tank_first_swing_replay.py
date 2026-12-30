@@ -21,6 +21,7 @@ def function(source, signature, indent=""):
 STUBS = r"""
 #include <cassert>
 #include <cmath>
+#include <map>
 #include <string_view>
 #include "ai/playerbot/policy/combat/AttackerOfNonTankPolicy.h"
 #include "ai/playerbot/policy/combat/TankPlayerPullPolicy.h"
@@ -32,6 +33,8 @@ struct Guid
 {
     int value;
     bool operator==(Guid other) const { return value == other.value; }
+    bool operator!=(Guid other) const { return value != other.value; }
+    bool operator<(Guid other) const { return value < other.value; }
     void Clear() { value = 0; }
 };
 
@@ -44,17 +47,24 @@ struct Unit
     bool isPlayer = false;
     bool casting = false;
     bool boss = false;
+    bool moving = false, combat = true, visible = true;
     float x = 0, y = 0, z = 0;
+    float m_CombatDistance = 0;
     Guid GetGUID() const { return {id}; }
     Unit* GetVictim() const { return victim; }
     Player* ToPlayer();
     Unit* ToCreature() { return isPlayer ? nullptr : this; }
     bool IsDungeonBoss() const { return boss; }
+    bool IsAlive() const { return true; }
+    bool IsStopped() const { return !moving; }
+    bool IsInCombat() const { return combat; }
+    bool IsWithinLOSInMap(Unit const*, int) const { return visible; }
     bool IsNonMeleeSpellCast(bool) const { return casting; }
-    bool IsWithinMeleeRange(Unit const* target) const
+    bool IsWithinDistInMap(Unit const* target, float range) const
     {
-        return std::hypot(target->x - x, target->y - y, target->z - z) <= 5.0f;
+        return std::hypot(target->x - x, target->y - y, target->z - z) <= range;
     }
+    bool IsWithinMeleeRange(Unit const* target) const { return IsWithinDistInMap(target, 5.0f); }
 };
 using Creature = Unit;
 
@@ -105,7 +115,6 @@ namespace ai
 {
     bool IsBossUnit(Unit* unit) { return unit->boss; }
     bool PlayerOpeningNeedsContact(Unit*, Player*);
-    bool PlayerOpeningAttackerInContact(PlayerbotAI*, Unit*, Player*);
 
     struct Event
     {
@@ -180,6 +189,7 @@ struct PlayerbotAI
     Context* aiObjectContext = &values;
     Unit opener{1}, add{2}, otherAdd{3}, player{4};
     Guid playerPullTarget_{1};
+    std::map<Guid, Guid> playerPullContacts_;
     Player* recentVictim = nullptr;
     bool playerPullChanged_ = false, waiting = false;
     unsigned now = 0;
@@ -192,8 +202,20 @@ struct PlayerbotAI
     Player* RecentPlayerChaseVictim(Unit const*) { return recentVictim; }
     Unit* PlayerPullTarget()
     {
-        return playerPullTarget_.value && ai::PlayerOpeningPriorityActive(0, now) ? &opener : nullptr;
+        if (!playerPullTarget_.value || !ai::PlayerOpeningPriorityActive(0, now))
+            return nullptr;
+        PrunePlayerOpeningContacts();
+        return &opener;
     }
+    Unit* GetUnit(Guid guid)
+    {
+        for (Unit* unit : { &opener, &add, &otherAdd })
+            if (unit->GetGUID() == guid)
+                return unit;
+        return nullptr;
+    }
+    void PrunePlayerOpeningContacts();
+    bool PlayerOpeningAttackerInContact(Unit* enemy, Player* victim);
     bool CanMove(bool) const { return true; }
     void StartPlayerPullSwing();
     Unit* PlayerPullPriorityTarget();
@@ -295,6 +317,7 @@ int main(int argc, char** argv)
     {
         Player leader;
         leader.real = true;
+        leader.id = 5;
         leader.x = -788.0f;
         leader.y = 420.0f;
         leader.z = -272.0f;
@@ -319,12 +342,39 @@ int main(int argc, char** argv)
         leader.health = 50.0f;
         assert(allows(offTargetTaunt));
         leader.health = 100.0f;
+
+        ai.add.m_CombatDistance = 15.0f;
+        assert(!allows(offTargetTaunt)); // Outside the shooter's range.
+        ai.add.m_CombatDistance = 25.0f;
+        ai.add.moving = true;
+        assert(!allows(offTargetTaunt));
+        ai.add.moving = false;
+        ai.add.combat = false;
+        assert(!allows(offTargetTaunt));
+        ai.add.combat = true;
+        ai.add.visible = false;
+        assert(!allows(offTargetTaunt));
+        ai.add.visible = true;
+        assert(allows(offTargetTaunt)); // Between instant shots with no hit record.
+        ai.add.victim = &ai.tank;
+        assert(!allows(offTargetTaunt));
+        ai.add.victim = &leader;
+        ai.add.m_CombatDistance = 0;
+        assert(!allows(offTargetTaunt));
+
         ai.add.casting = true;
         assert(allows(offTargetTaunt));
         ai.add.casting = false;
+        assert(allows(offTargetTaunt));
+        ai.add.victim = &ai.tank;
+        assert(!allows(offTargetTaunt));
+        ai.add.victim = &leader;
         ai.recentVictim = &leader;
         assert(allows(offTargetTaunt));
         ai.recentVictim = nullptr;
+        ai.add.victim = &ai.tank;
+        assert(!allows(offTargetTaunt));
+        ai.add.victim = &leader;
         automatic.ordered = true;
         assert(allows(offTargetTaunt));
     }
@@ -391,7 +441,8 @@ class TankFirstSwingReplay(unittest.TestCase):
             function(AI, "Unit* PlayerbotAI::PlayerPullPriorityTarget()"),
             function(AI, "void PlayerbotAI::NotePlayerPullHit("),
             function(TANK, "bool ai::PlayerOpeningNeedsContact("),
-            function(TANK, "bool ai::PlayerOpeningAttackerInContact("),
+            function(AI, "void PlayerbotAI::PrunePlayerOpeningContacts()"),
+            function(AI, "bool PlayerbotAI::PlayerOpeningAttackerInContact("),
             function(ENGINE, "bool PlayerOpeningTauntRescues(", "    "),
             function(ENGINE, "bool PlayerOpeningAllowsAction(", "    "),
             function(SCRIPTS, "static bool IsAnswerDamage("),

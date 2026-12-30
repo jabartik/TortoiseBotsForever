@@ -9,6 +9,7 @@
 #include "BotState.h"
 #include "PlayerTalentSpec.h"
 #include "host/TbBotGiftPure.h"
+#include <map>
 #include <optional>
 #include <queue>
 #include <set>
@@ -1333,6 +1334,7 @@ public:
     void NotePlayerPullHit(Unit* target);
     Unit* PlayerPullTarget();
     Unit* PlayerPullPriorityTarget();
+    bool PlayerOpeningAttackerInContact(Unit* enemy, Player* victim);
     // Self-defence: the live hostile unit that holds this bot as victim, else the
     // one that damaged it within ai::AttackerAnswerWindowMs. No pick gate.
     Unit* SelfDefenceTarget();
@@ -1673,9 +1675,11 @@ protected:
     bool isWaiting = false;
     ObjectGuid playerPullLeader_;
     ObjectGuid playerPullTarget_;
+    std::map<ObjectGuid, ObjectGuid> playerPullContacts_;
     uint32 playerPullStartedMs_ = 0;
     bool playerPullChanged_ = false;
     void UpdatePlayerPull();
+    void PrunePlayerOpeningContacts();
     void StartPlayerPullSwing();
     void UpdateOrderedRogueOpener();
     ObjectGuid orderedRogueOpenerTarget_;

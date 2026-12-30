@@ -2702,6 +2702,7 @@ void PlayerbotAI::NotePlayerPull(Player* leader, Unit* target)
 
     playerPullLeader_ = leader->GetGUID();
     playerPullTarget_ = target->GetGUID();
+    playerPullContacts_.clear();
     playerPullStartedMs_ = WorldTimer::getMSTime();
     playerPullChanged_ = true;
 }
@@ -2735,6 +2736,7 @@ Unit* PlayerbotAI::PlayerPullTarget()
     if (!ai::PlayerOpeningPriorityActive(playerPullStartedMs_, WorldTimer::getMSTime()))
         return nullptr;
 
+    PrunePlayerOpeningContacts();
     ai::TankWatchFacts watch;
     watch.tank = IsTank(bot);
     watch.stay = HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || HasStrategy("stay", BotState::BOT_STATE_COMBAT);
@@ -2742,6 +2744,43 @@ Unit* PlayerbotAI::PlayerPullTarget()
         HasStrategy("passive", BotState::BOT_STATE_COMBAT) || HasStrategy("passive", BotState::BOT_STATE_REACTION);
     watch.botLedRun = !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
     return !isWaiting && ai::TankWatchesPlayers(watch) ? target : nullptr;
+}
+
+void PlayerbotAI::PrunePlayerOpeningContacts()
+{
+    for (auto it = playerPullContacts_.begin(); it != playerPullContacts_.end();)
+    {
+        Unit* const enemy = GetUnit(it->first);
+        Unit* const victim = enemy && enemy->IsAlive() ? enemy->GetVictim() : nullptr;
+        if (!victim || victim->GetGUID() != it->second)
+            it = playerPullContacts_.erase(it);
+        else
+            ++it;
+    }
+}
+
+bool PlayerbotAI::PlayerOpeningAttackerInContact(Unit* enemy, Player* victim)
+{
+    if (!enemy->IsAlive() || enemy->GetVictim() != victim)
+        return false;
+
+    auto const guid = enemy->GetGUID();
+    auto const victimGuid = victim->GetGUID();
+    if (auto const remembered = playerPullContacts_.find(guid);
+        remembered != playerPullContacts_.end() && remembered->second == victimGuid)
+        return true;
+
+    Creature const* const creature = enemy->ToCreature();
+    if (!enemy->IsWithinMeleeRange(victim) && !enemy->IsNonMeleeSpellCast(false) &&
+        RecentPlayerChaseVictim(enemy) != victim &&
+        !(creature && creature->IsStopped() && creature->IsInCombat() && creature->m_CombatDistance > 0.0f &&
+            creature->IsWithinDistInMap(victim, creature->m_CombatDistance) &&
+            creature->IsWithinLOSInMap(victim, LINEOFSIGHT_ALL_CHECKS)))
+        return false;
+
+    // A launched spell leaves the casting slot before it lands.
+    playerPullContacts_[guid] = victimGuid;
+    return true;
 }
 
 void PlayerbotAI::UpdatePlayerPull()
