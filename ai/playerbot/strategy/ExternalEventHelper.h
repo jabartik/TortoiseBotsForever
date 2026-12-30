@@ -10,7 +10,7 @@ namespace ai
     public:
         ExternalEventHelper(AiObjectContext* aiObjectContext) : aiObjectContext(aiObjectContext) {}
 
-        bool ParseChatCommand(std::string const& command, Player* owner, bool forceCommand)
+        bool ParseChatCommand(std::string const& command, Player* owner, bool forceCommand, bool& implicitLookup)
         {
             if (HandleCommand(command, "", owner, forceCommand))
                 return true;
@@ -40,6 +40,7 @@ namespace ai
                 return true;
             }
 
+            implicitLookup = true;
             if (owner && owner->GetSession() && HasNetworkTransportCompat(owner->GetSession()))
             {
                 HandleCommand("c", command, owner);

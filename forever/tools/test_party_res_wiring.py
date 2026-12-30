@@ -465,17 +465,42 @@ class HealerReturnWiring(unittest.TestCase):
         move = body(ai, "bool PlayerbotAI::PartyReturnHoldsMovement(", "\n}\n")
         self.assertLess(move.index("PartyRaiseCanCome()"), move.index("PartyReturnWayWakes(master)"))
 
-    def test_player_orders_clear_the_attempt(self):
+    def test_chat_clears_the_attempt_only_when_a_player_command_is_recognized(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        chat = body(ai, "void PlayerbotAI::HandleCommand(", "void PlayerbotAI::PublishChatGate()")
+        before_dispatch = body(chat, "CheckBotCommandAuth(fromPlayer, filtered, silentDeny)", "if (order->queued)")
+        self.assertNotIn("healerReturn_.reset()", before_dispatch)
+        self.assertNotIn("ClearHealerReturn()", before_dispatch)
+        commands = body(ai, "void PlayerbotAI::HandleCommands()", "void PlayerbotAI::UpdateAIInternal(")
+        parsed = body(commands, "helper.ParseChatCommand(", "else if (holder.GetType() == CHAT_MSG_WHISPER)")
+        self.assertIn("ClearHealerReturn();", parsed)
+        self.assertIn("!implicitLookup", parsed)
+        helper = text("ai/playerbot/strategy/ExternalEventHelper.h")
+        lookup = body(helper, "if (!ChatHelper::parseable(command))", "bool HandlePacket(")
+        self.assertIn("implicitLookup = true", lookup)
+        for start, end in zip(('filtered.compare(0, 6, "debug ")', 'filtered.compare(0, 3, "do ")',
+                               'filtered == "reset"', 'filtered == "logout"', 'filtered == "logout cancel"',
+                               'filtered.substr(0, 5) == "wait "'),
+                              ("// Issue #294 single choke-point", 'else if (filtered == "reset")',
+                               'else if (filtered == "logout")', 'else if (filtered == "logout cancel")',
+                               'filtered.substr(0, 5) == "wait "', 'SC_LOG("chat-cmd queued')):
+            with self.subTest(command=start):
+                self.assertIn("ClearHealerReturn();", body(chat, start, end))
+
+    def test_first_place_and_fallback_orders_clear_the_attempt_before_dispatch(self):
+        place = text("forever/src/host/cmd/TbPlace.cpp")
+        self.assertIn('ApplyPlan(reply, "place", plan, picked, anchor, true, false, rows, failed)', place)
+        self.assertIn('ApplyPlan(reply, "fallback", plan, picked, facts, false, true, rows, failed)', place)
+        self.assertIn("PassiveOwner(row), seq, code, detail, true)", place)
+        run = body(text("forever/src/host/TbOrders.cpp"), "std::string Run(Player* bot,", "\n}\n")
+        self.assertRegex(run, r"if \(!o\.fromRun && !o\.placeMaintenance && o\.owner != bot->GetGUID\(\)\)"
+                              r"\s+ai->ClearHealerReturn\(\);\s+std::string const result = RunOrderDispatch\(")
+
+    def test_movement_and_summon_clear_the_attempt(self):
         ai = text("ai/playerbot/PlayerbotAI.cpp")
         self.assertIn("healerReturn_.reset();", body(ai, "void PlayerbotAI::NotePartyReturnOrder()", "\n}\n"))
-        chat = body(ai, "void PlayerbotAI::HandleCommand(", "void PlayerbotAI::PublishChatGate()")
-        self.assertLess(chat.index("CheckBotCommandAuth(fromPlayer, filtered, silentDeny)"),
-                        chat.index("healerReturn_.reset();"))
         summon = text("forever/src/host/TbHostSummon.cpp")
         self.assertIn('NoteMovementOrder(bot, "summon")', summon)
-        orders = text("forever/src/host/TbOrders.cpp")
-        run = body(orders, "std::string Run(Player* bot,", "\n}\n")
-        self.assertLess(run.index("ai->ClearHealerReturn();"), run.index("RunOrderDispatch("))
 
 
 if __name__ == "__main__":

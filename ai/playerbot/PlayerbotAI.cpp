@@ -4227,14 +4227,17 @@ void PlayerbotAI::HandleCommands()
             ClearGroupStrategyChanges();
         if (holder.IsLinked() && command.compare(0, 3, "do ") == 0)
         {
+            if (realSender && holder.IsPlayerOrder()) ClearHealerReturn();
             if (realSender)
                 ClearPartyReclaimHold();
             DoSpecificAction(command.substr(3), Event("do", "", owner));
         }
-        else if (helper.ParseChatCommand(command, owner, holder.IsLinked()))
+        else if (bool implicitLookup = false; helper.ParseChatCommand(command, owner, holder.IsLinked(), implicitLookup))
         {
             if (realSender && (holder.GetType() != CHAT_MSG_RAID_WARNING || command != "warning"))
                 ClearPartyReclaimHold();
+            if (realSender && holder.IsPlayerOrder() && !implicitLookup &&
+                (holder.GetType() != CHAT_MSG_RAID_WARNING || command != "warning")) ClearHealerReturn();
         }
         else if (holder.GetType() == CHAT_MSG_WHISPER)
         {
@@ -4964,7 +4967,9 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
         // addon packet shape so TBM parsers never see a second line.
         if (&fromPlayer != bot && !CheckBotCommandAuth(fromPlayer, filtered, false))
             return;
-        HandleRemoteCommand(filtered.substr(6));
+        if (HandleRemoteCommand(filtered.substr(6)).rfind("invalid command: ", 0) != 0 &&
+            &fromPlayer != bot && fromPlayer.GetSession() && !fromPlayer.GetSession()->IsBot())
+            ClearHealerReturn();
         return;
     }
     // Issue #294 single choke-point gate: tiered authorization for every
@@ -4989,8 +4994,6 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
     if (!IsAllowedCommand(filtered) &&
         !GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, silentDeny, &fromPlayer))
         return;
-    if (fromRealPlayer)
-        healerReturn_.reset();
     if (order->queued)
     {
         int index = 1;
@@ -5015,6 +5018,7 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
 
     if (filtered.compare(0, 3, "do ") == 0 || (!order->linked && filtered.compare(0, 2, "d ") == 0))
     {
+        if (fromRealPlayer && aiObjectContext->GetAction(filtered.substr(filtered.find(' ') + 1))) ClearHealerReturn();
         if (fromRealPlayer)
             ClearPartyReclaimHold();
         DoSpecificAction(filtered.substr(filtered.find(' ') + 1), Event("do", "", &fromPlayer));
@@ -5025,12 +5029,14 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
         chatCommands.emplace(filtered, &fromPlayer, type, 0, true);
     else if (filtered == "reset")
     {
+        if (fromRealPlayer) ClearHealerReturn();
         if (fromRealPlayer)
             ClearPartyReclaimHold();
         Reset(true);
     }
     else if (filtered == "logout")
     {
+        if (fromRealPlayer) ClearHealerReturn();
         if (fromRealPlayer)
             ClearPartyReclaimHold();
         if (!bot->GetSession()->isLogingOut())
@@ -5045,6 +5051,7 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
     }
     else if (filtered == "logout cancel")
     {
+        if (fromRealPlayer) ClearHealerReturn();
         if (fromRealPlayer)
             ClearPartyReclaimHold();
         if (bot->GetSession()->isLogingOut())
@@ -5061,7 +5068,9 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
     else if ((filtered.size() > 5) && (filtered.substr(0, 5) == "wait ") && (filtered.find("wait for attack") == std::string::npos))
     {
         std::string remaining = filtered.substr(filtered.find(" ") + 1);
-        uint32 delay = atof(remaining.c_str()) * static_cast<uint32>(IN_MILLISECONDS);
+        char* end;
+        uint32 delay = std::strtod(remaining.c_str(), &end) * static_cast<uint32>(IN_MILLISECONDS);
+        if (fromRealPlayer && end != remaining.c_str() && *end == '\0') ClearHealerReturn();
         if (delay > 20000)
         {
             TellPlayer(&fromPlayer, "Max wait time is 20 seconds!");

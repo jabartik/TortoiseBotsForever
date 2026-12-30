@@ -83,7 +83,7 @@ static std::vector<std::string> ran;
 struct ExternalEventHelper
 {
     ExternalEventHelper(int) {}
-    bool ParseChatCommand(std::string const& order, Player*, bool)
+    bool ParseChatCommand(std::string const& order, Player*, bool, bool&)
     {
         ran.push_back(order);
         if (order == "broken value")
@@ -121,6 +121,7 @@ struct PlayerbotAI
     bool CheckQueuedChatCommand(Player&, std::string const&, uint32) { return true; }
     void DoSpecificAction(std::string const&, Event) {}
     void ClearPartyReclaimHold() {}
+    void ClearHealerReturn() {}
     void TellPlayer(Player*, char const*) {}
     void HandleCommands();
 };

@@ -104,7 +104,14 @@ static std::vector<std::pair<std::string, Player*>> ran;
 struct ExternalEventHelper
 {
     ExternalEventHelper(int) {}
-    bool ParseChatCommand(std::string const& c, Player* owner, bool) { ran.emplace_back(c, owner); return true; }
+    bool ParseChatCommand(std::string const& c, Player* owner, bool, bool& implicitLookup)
+    {
+        if (c == "brb a minute")
+            return false;
+        implicitLookup = c == "brb, back soon";
+        ran.emplace_back(c, owner);
+        return true;
+    }
 };
 '''
 
@@ -127,6 +134,8 @@ struct PlayerbotAI
     Security security;
     void DoSpecificAction(std::string const&, Event) {}
     void ClearPartyReclaimHold() {}
+    unsigned returnDeaths = 0;
+    void ClearHealerReturn() { returnDeaths = 0; }
     void TellPlayer(Player*, char const*) {}
     void HandleCommands();
 };
@@ -208,6 +217,18 @@ int main()
     group.members.erase(4);
     ai.HandleCommands();
     assert(ran.empty());
+
+    for (unsigned deaths : {1u, 2u})
+    {
+        ai.returnDeaths = deaths;
+        for (char const* chatter : {"brb a minute", "brb, back soon"})
+            ai.chatCommands.emplace(chatter, &senders[0], CHAT_MSG_PARTY, now);
+        ai.HandleCommands();
+        assert(ai.returnDeaths == deaths);
+        party("queue follow", senders[0]);
+        ai.HandleCommands();
+        assert(ai.returnDeaths == 0);
+    }
 }
 '''
 

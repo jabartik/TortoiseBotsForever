@@ -1935,6 +1935,37 @@ static void AHealerStopsWaitingWhenTheReturnEnds()
     }
 }
 
+static void OnlyFirstPlayerPlacementOrdersReleaseAWaitingHealer()
+{
+    for (bool fallback : {false, true})
+        for (bool maintenance : {false, true})
+            for (bool fromRun : {false, true})
+            {
+                HealersOfPlayer party(45.0f);
+                Stage& healer = party.b;
+                party.a.group.leader = party.a.player.GetGUID();
+                ObjectAccessor::returnParty = &party.a.group;
+                LandAtEntrance(healer);
+                for (int death = 0; death < 2; ++death)
+                {
+                    CHECK(healer.ai.PartyRaiseCanCome());
+                    DieOnReturn(healer);
+                    LandAtEntrance(healer);
+                }
+                CHECK(!healer.ai.PartyRaiseCanCome());
+                Player* const bot = &healer.bot;
+                PlayerbotAI* const ai = &healer.ai;
+                struct
+                {
+                    bool placed, disengage, placeMaintenance, fromRun;
+                    ObjectGuid owner;
+                } const o{!fallback, fallback, maintenance, fromRun, party.a.player.GetGUID()};
+#include "healer_return_order.inc"
+                CHECK(healer.ai.PartyRaiseCanCome() == (!maintenance && !fromRun));
+                ObjectAccessor::returnParty = nullptr;
+            }
+}
+
 static void AWaitingHealerLeavesTheOtherFreeToRaise()
 {
     HealersOfPlayer party(45.0f);
@@ -2672,6 +2703,7 @@ int main()
 {
     ASecondDeathParksOnlyAtTheSameEntrance();
     AHealerStopsWaitingWhenTheReturnEnds();
+    OnlyFirstPlayerPlacementOrdersReleaseAWaitingHealer();
     AWaitingHealerLeavesTheOtherFreeToRaise();
     TheNextRaiseLegStartsWhenTheLastOneStops(false);
     TheNextRaiseLegStartsWhenTheLastOneStops(true);
