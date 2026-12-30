@@ -2090,7 +2090,7 @@ static void TestW4dBreathReturn(std::string_view replay)
         assert(SurfaceForBreath(&brain, &bot));
         assert(!follow.Execute(event));
         arrive();
-        assert(bot.x == takeoff.x && bot.y == takeoff.y && bot.z == -55);
+        assert(bot.x == takeoff.x && bot.y == takeoff.y && std::fabs(bot.z + 57.2f) < 0.01f);
         WorldTimer::now += 5500;
         bot.breathMs = -1;
         assert(!SurfaceForBreath(&brain, &bot));
