@@ -7055,7 +7055,7 @@ static bool TrackedShoreLineClear(PlayerbotAI* ai, Player* bot, WorldPosition co
     return sees(0.5f) && sees(bot->GetCollisionHeight()) && !RunLeadLineBlocked(ai, bot, false, from, to);
 }
 
-bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint, bool rescueWalk)
+bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
 {
     if (!ai->PlayerDungeonSwimFollow(target) || SurfacingForBreath(ai) || !bot->movespline->Finalized() ||
         bot->IsFalling() || ai->IsJumping() || ai->HasStrategy("stay", ai->GetState()))
@@ -7066,8 +7066,6 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
     bool hazard;
     bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
     auto* const trail = ai->GetPlayerSwimTrail(target);
-    if (rescueWalk && (!playerLedDungeon || !trail || trail->breathReturn || trail->swimJoin))
-        return false;
     bool const wetTarget = !playerLedDungeon || PlayerSwimInLiquid(target);
     bool const wading = BotLiquidRead(bot, level, floor, hazard, playerLedDungeon) &&
         (!playerLedDungeon || !trail || start.z <= level || hazard);
@@ -7283,7 +7281,7 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
     {
         if (!trail->Last() || !ai->CanMove() || ai::ExitLatchBlocks(ai, bot) || ai->HasStrategy("guard", ai->GetState()) ||
             ai::StandLeashHoldsMember(ai, bot) || ai->LiquidEscapeRunning())
-            return !rescueWalk && tryEntry();
+            return tryEntry();
         constexpr float arrivalSq = kTrailArriveYd * kTrailArriveYd;
         if (trail->HasPendingWet())
         {
@@ -7305,7 +7303,7 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
             if (trail->NotBehind(p.ms))
                 candidates.emplace_back(WorldPosition(start.GetMapId(), p.x, p.y, p.z), wet, p.ms);
         };
-        if (auto const* owner = rescueWalk ? nullptr : FollowWalkTrail(ai, bot, target->ToPlayer()))
+        if (auto const* owner = FollowWalkTrail(ai, bot, target->ToPlayer()))
             for (auto const& p : owner->steps)
                 if (!p.jump && now - p.ms <= kTrailKeepMs && int32(p.ms - trail->At(first).ms) < 0)
                     offer(p, false);
@@ -7313,13 +7311,6 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
             if (&trail->At(i) != refusedSample)
                 offer(trail->At(i), trail->At(i).wet);
         auto const nearer = [&](auto const& a, auto const& b) { return start.sqDistance(a) < start.sqDistance(b); };
-        if (rescueWalk)
-        {
-            std::stable_sort(candidates.begin(), candidates.end(), nearer);
-            return std::any_of(candidates.begin(), candidates.end(), [&](auto const& p) {
-                return trail->reached != p.ms && start.sqDistance(p) > arrivalSq && walk(p);
-            });
-        }
         auto const nearest = std::min_element(candidates.rbegin(), candidates.rend(), nearer);
         Map* const map = bot->GetMap();
         auto const& phase = bot->GetPhaseShift();
@@ -7340,7 +7331,7 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint,
         entriesLeft = onTrack && !trail->breathReturn && !trail->swimJoin;
         if (!entriesLeft)
         {
-            if (tryEntry() || laterEntry(onTrack))
+            if (tryEntry())
                 return true;
             if (!trail->reached)
                 std::stable_sort(candidates.begin(), candidates.end(), [&](auto const& a, auto const& b) {

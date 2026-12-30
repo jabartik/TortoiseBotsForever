@@ -89,8 +89,7 @@ The wait still counts while you fight if the bot is out of combat and has an act
 Within follow range and in sight, the bot stops beside you. It tries an entry there only if you are in water deep enough
 to swim and the bot still needs to enter it.
 Between fights, a follower can replace a long walking route to your edge of the pool with a clear swim.
-A follower on the bank tries a newer nearby point if the usual entry fails or if it is more than three yards closer to the newer point.
-If a rescue walk ends over three yards from its destination and cannot see you or the route ahead, the follower tries the nearest reachable recorded point on foot.
+A follower on the bank can join a newer point within eight yards if it is over three yards closer than the first pending wet point.
 Away from your recorded route, a follower can use a complete walk or clear wade to join it, even past 5 yards.
 Beside your recorded route, a follower checks the next point toward you and can try later points if rock blocks its sight.
 Once on your route, it takes later points or waits for a retry. A safe ground route to you takes priority.
