@@ -8,6 +8,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
 - Followers can use a complete walking route on stairs when the height data misses the floor.
+- Your tank and melee bots fight Cannon Master Willey's riflemen without stepping away from the harmless cannonball between them.
 - After a wipe, followers keep trying routes after a failed rescue and report idle enemies in party chat.
 - Healers resume following you after ten seconds without getting two yards closer to the body or casting the resurrection.
 - Distant followers wait to walk for buffs that would take them farther from you.

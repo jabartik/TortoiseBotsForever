@@ -58,6 +58,12 @@ namespace ai
         return spellRadiusYd > 0.0f ? spellRadiusYd + kTrapHazardMarginYd : trapRadius;
     }
 
+    // A trap object that casts without a break and hurts nobody: 176211 Cannonball (spell 17278 Cannon Fire) among Cannon Master
+    // Willey's riflemen in Stratholme, 1580 casts without a hit (30 December 2026). Tank and melee fight the riflemen there, so they
+    // do not step out of its circle: with the stepping the riflemen lived for minutes and the healer ran dry. For healers and casters
+    // it stays a no-go zone, because it lies in the riflemen's crossfire.
+    inline bool HarmlessTrapForMelee(std::uint32_t entry, bool melee) { return melee && entry == 176211; }
+
     constexpr float kAoeFlatDzYd = 5.0f; // a flat circle more than this above or below is another floor's
 
     // A damaging ground effect as plain numbers (a trap GO's spell circle, a

@@ -56,6 +56,7 @@ using ai::MeleeAoeLandingInRange;
 using ai::RangedAoeCandidates;
 using ai::RangedAoeLandingInRange;
 using ai::TrapHazardRadius;
+using ai::HarmlessTrapForMelee;
 using ai::TriggerSpellMarksSpinHazard;
 using ai::TriggerSpellMarksGroundHazard;
 using ai::TankDragFitsCap;
@@ -1246,6 +1247,11 @@ int main()
     CHECK(TrapHazardRadius(5.0f, 10.0f) < 10.0f);
     CHECK(TrapHazardRadius(0.0f, 10.0f) == 10.0f);
     CHECK(TrapHazardRadius(-1.0f, 10.0f) == 10.0f);
+    // Willey's cannonball: no danger for tank and melee, still a no-go zone for healers and casters; other traps count for all.
+    CHECK(HarmlessTrapForMelee(176211, true));
+    CHECK(!HarmlessTrapForMelee(176211, false));
+    CHECK(!HarmlessTrapForMelee(177764, true));
+    CHECK(!HarmlessTrapForMelee(0, true));
     CHECK(kAoeAtSourceTargetA == 22); // CASTER_SRC
     CHECK(kAoeAtSourceTargetB == 15); // ENEMY_AOE_AT_SRC_LOC
     std::cout << "  [PASS] trap hazard radius is the spell's circle\n";

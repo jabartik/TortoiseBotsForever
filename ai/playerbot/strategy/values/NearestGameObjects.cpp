@@ -207,6 +207,12 @@ bool IsDamagingTrap(GameObject* go, Player* bot)
     GameObjectTemplate const* goInfo = go->GetGOInfo();
     if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_TRAP)
         return false;
+    if (HarmlessTrapForMelee(go->GetEntry(), true))
+    {
+        PlayerbotAI* const botAi = PlayerbotAIStorage::Instance().GetAI(bot);
+        if (HarmlessTrapForMelee(go->GetEntry(), botAi && botAi->IsMelee(bot) && !PlayerbotAI::IsHeal(bot)))
+            return false;
+    }
     // Hunter/snare traps owned by a friendly stay; only ownerless (or
     // hostile-owned) damage traps mark a zone.
     if (!go->GetOwnerGUID().IsEmpty())
