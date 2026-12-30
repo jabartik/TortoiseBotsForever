@@ -78,8 +78,8 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         follow = text("ai/playerbot/strategy/actions/FollowActions.cpp")
         helper = between(follow, "bool FollowAction::FollowOwnerLegs", "bool FollowAction::WalkLeadTrail")
         for needle in ("InPlayerLedDungeon()", "owner != ai->GetLiveMaster()", "kMaxTravelPathSearchYd",
-                       "RaiseWalkLegFor(ai, bot, owner, ai->GetRange(\"follow\"), nullptr, 0, completeFollow)",
-                       "WalkPartyRaiseLeg(leg.route, nullptr, false)", "NoteFollowPlace(", "follow-owner-legs"):
+                       "RaiseWalkLegFor(ai, bot, owner, ai->GetRange(\"follow\"), packRead, 0, completeFollow)",
+                       "WalkPartyRaiseLeg(leg.route, packRead, false)", "NoteFollowPlace(", "follow-owner-legs"):
             self.assertIn(needle, helper, needle)
         self.assertNotIn("TeleportTo", helper)
         self.assertNotIn("NotePartyRaiseMove", helper)
@@ -332,8 +332,8 @@ class RaiseWhilePlayerOut(unittest.TestCase):
     def test_the_living_owners_leg_uses_the_route_pack_scan(self):
         reach_cpp = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
         leg = between(reach_cpp, "ai::RaiseWalkLeg ai::RaiseWalkLegFor", "bool ai::StandLeashRouteVetoed")
-        self.assertIn("if (checkedWay || liveOwner)", leg)
-        self.assertLess(leg.index("found = RaiseRoutePacks(ai, bot, prefix, packs);"),
+        self.assertIn("if (drop || checkedWay || liveOwner)", leg)
+        self.assertLess(leg.index("found = RaiseRoutePacks(ai, bot, prefix, packs, drop, healerReturn);"),
                         leg.index("StandLeashScanIdlePacks(ai, bot, &prefix"))
         self.assertIn("StandPullIdlePackFloorYd(bot, unit, true)", reach_cpp)
 

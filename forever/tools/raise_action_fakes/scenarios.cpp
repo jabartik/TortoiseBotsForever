@@ -49,7 +49,7 @@ namespace G3D { struct Vector3 { float x, y, z; }; }
 namespace VMAP { enum class ModelIgnoreFlags { Nothing }; }
 enum { LINEOFSIGHT_ALL_CHECKS = 1 };
 
-struct Pack { float x, y, radius; uint64 id; bool otherFloor = false; };
+struct Pack { float x, y, radius; uint64 id; bool otherFloor = false, moving = false; };
 
 struct World
 {
@@ -197,6 +197,10 @@ enum DeathState { CORPSE = 2 };
 struct Group
 {
     std::vector<Player*> members;
+    ObjectGuid guid{1}, leader;
+    ObjectGuid GetGUID() const { return guid; }
+    ObjectGuid GetLeaderGUID() const { return leader; }
+    bool isRaidGroup() const { return false; }
 };
 static std::vector<Player*> LiveGroupMembers(Group* group) { return group ? group->members : std::vector<Player*>{}; }
 
@@ -216,6 +220,7 @@ struct Player : Unit
     bool released = false;
     bool resurrectionRequested = false;
     Group* GetGroup() const { return group; }
+    Player const* GetSession() const { return this; }
     bool HasPlayerFlag(PlayerFlags) const { return released; }
     bool IsResurrectRequested() const { return resurrectionRequested; }
     bool IsVisible() const { return true; }
@@ -231,6 +236,21 @@ struct Player : Unit
     inline static Map g_map;
     inline static Map g_otherMap;
 };
+
+static Group const* g_returnParty = nullptr;
+namespace ObjectAccessor
+{
+    Player* FindPlayer(ObjectGuid guid)
+    {
+        if (g_returnParty)
+            for (Player* member : g_returnParty->members)
+                if (member->GetGUID() == guid)
+                    return member;
+        return nullptr;
+    }
+}
+
+static bool HasNetworkTransportCompat(Player const* player) { return player && player->realPlayer; }
 
 Player* Unit::ToPlayer() { return dynamic_cast<Player*>(this); }
 Map* Unit::FindMap() { return mapId || instanceId != 1 ? &Player::g_otherMap : &Player::g_map; }
@@ -335,12 +355,21 @@ static bool Crosses(std::vector<WorldPosition> const& path, Pack const& pack)
 }
 
 static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI*, Player*, std::vector<WorldPosition> const& route,
-    std::vector<ObjectGuid> const*, bool = false)
+    std::vector<ObjectGuid> const*, bool = false, bool healerReturn = false)
 {
     std::vector<ObjectGuid> packs;
+    std::vector<ai::StandPullWalkPoint> points;
+    if (healerReturn)
+        for (WorldPosition const& point : route)
+            points.push_back({point.x, point.y, point.z});
     for (Pack const& pack : g_world.packs)
-        if (!pack.otherFloor && Crosses(route, pack))
+    {
+        if (pack.otherFloor)
+            continue;
+        if (healerReturn ? TortoiseBots::partyreturn::HealerRouteWakes(points, {pack.x, pack.y, pack.radius},
+                pack.moving, std::nullopt, [](auto const&, auto const&) { return true; }) : Crosses(route, pack))
             packs.push_back(ObjectGuid{pack.id});
+    }
     return packs;
 }
 
@@ -500,6 +529,7 @@ public:
     TortoiseBots::partyraise::RaiseTargetKey PartyRaiseDeathKey(Unit* target) { return { target->guid.id, deaths }; }
     bool PartyRaiseManaShort(Unit*) const { return manaShort; }
     bool PartyRaiseCanRaise() const { return true; }
+    bool PartyRaiseCanCome();
     WorldObject* PartyRaiseBody(Unit* target) const;
     bool CanMove() const { return canMove; }
     bool PartyReclaimHeld() const { return false; }
@@ -559,13 +589,28 @@ public:
     void PartyRaiseNoteUnreachable(Unit* target);
     void PartyRaiseClearUnreachable(Unit* target);
     bool PartyRaiseUnreachable(Unit* target);
-    bool PartyReturnMarkActive() { return false; }
+    bool partyReturnWait_ = false, partyReturnOrdered_ = false, partyReturnSpotSet_ = false;
+    uint32 partyReturnMapId_ = 0, partyReturnInstanceId_ = 0, partyReturnSpline_ = 0, partyReturnToldMs_ = 0;
+    float partyReturnX_ = 0.0f, partyReturnY_ = 0.0f, partyReturnZ_ = 0.0f;
+    std::optional<TortoiseBots::partyreturn::HealerReturnRoute> partyReturnRoute_;
+    unsigned partyReturnDeaths_ = 0;
+    bool IsHeal(Player*) const { return true; }
+    bool HealerReturnActive();
+    void SyncHealerReturnParty();
+    void NotePartyReturnLanding();
+    void NoteHealerReturnBlocked();
+    void SetPartyReturnWaitFor(uint32 mapId, uint32 instanceId);
+    void ClearPartyReturnWait();
+    void ClearHealerReturnAttempt();
+    bool PartyReturnMarkActive();
     bool PartyReturnWayWakes(Unit* target);
     void NotePartyRaiseMemberState(Player*) {}
 };
 
 namespace ai
 {
+    void NoteFollowPlace(Player*, Player*, float, float, float, char const*) {}
+
     Player* GroundDropLeader(PlayerbotAI* ai, Player*)
     {
         return ai->InPlayerLedDungeon() ? ai->GetLiveMaster() : nullptr;
@@ -1826,6 +1871,131 @@ struct HealersOfPlayer
     }
 };
 
+static void ArriveAtEntrance(Stage& healer, float x)
+{
+    healer.bot.x = x;
+    healer.bot.alive = true;
+    healer.ai.SetPartyReturnWaitFor(healer.bot.GetMapId(), healer.bot.GetInstanceId());
+    CHECK(healer.ai.HealerReturnActive());
+}
+
+static void DieOnReturn(Stage& healer)
+{
+    healer.bot.alive = false;
+    CHECK(!healer.ai.PartyReturnMarkActive());
+}
+
+static void TheSecondDeathOnlyParksAtTheSameEntrance()
+{
+    for (bool otherDoor : {false, true})
+    {
+        Stage s(100.0f);
+        s.RaisePlayer();
+        s.group.leader = s.player.GetGUID();
+        g_returnParty = &s.group;
+        ArriveAtEntrance(s, 0.0f);
+        s.ai.NoteHealerReturnBlocked();
+        s.ai.NoteHealerReturnBlocked();
+        CHECK(s.ai.saidEnemies == 1);
+        DieOnReturn(s);
+        ArriveAtEntrance(s, 1.0f);
+        s.ai.NoteHealerReturnBlocked();
+        CHECK(s.ai.saidEnemies == 1);
+        DieOnReturn(s);
+        ArriveAtEntrance(s, otherDoor ? 40.0f : 0.0f);
+        CHECK(s.ai.PartyRaiseCanCome() == otherDoor);
+        s.ai.NoteHealerReturnBlocked();
+        s.ai.NoteHealerReturnBlocked();
+        CHECK(s.ai.said.size() == 2 && s.ai.said.back() == (otherDoor ? TortoiseBots::partyreturn::kHealerBlockedLine :
+            TortoiseBots::partyreturn::kHealerParkedLine));
+        g_returnParty = nullptr;
+    }
+}
+
+static void ChangingLeaderAndGroupDiscardsThePreviousAttempt()
+{
+    Stage s(100.0f);
+    s.RaisePlayer();
+    Player otherLeader;
+    otherLeader.realPlayer = true;
+    otherLeader.guid.id = 3;
+    s.group.members.push_back(&otherLeader);
+    s.group.leader = s.player.GetGUID();
+    g_returnParty = &s.group;
+    ArriveAtEntrance(s, 0.0f);
+    for (int death = 0; death < 2; ++death)
+    {
+        DieOnReturn(s);
+        ArriveAtEntrance(s, 0.0f);
+    }
+    CHECK(!s.ai.PartyRaiseCanCome());
+    s.ai.NoteHealerReturnBlocked();
+    s.group.leader = otherLeader.GetGUID();
+    CHECK(s.ai.HealerReturnActive() && s.ai.PartyRaiseCanCome());
+    s.ai.NoteHealerReturnBlocked();
+    s.group.leader = s.player.GetGUID();
+    CHECK(s.ai.HealerReturnActive() && s.ai.PartyRaiseCanCome());
+    s.ai.NoteHealerReturnBlocked();
+    CHECK(s.ai.saidEnemies == 2);
+
+    DieOnReturn(s);
+    ArriveAtEntrance(s, 0.0f);
+    Group newGroup = s.group;
+    newGroup.guid.id = 2;
+    s.bot.group = &newGroup;
+    g_returnParty = &newGroup;
+    CHECK(s.ai.HealerReturnActive() && s.ai.partyReturnDeaths_ == 0);
+    g_returnParty = nullptr;
+}
+
+static void ParkedHealerCannotTakeOverOrKeepTheOtherWaiting()
+{
+    HealersOfPlayer two(45.0f);
+    Stage& a = two.a;
+    Stage& b = two.b;
+    a.group.leader = a.player.GetGUID();
+    g_returnParty = &a.group;
+    ArriveAtEntrance(b, 0.0f);
+    for (int death = 0; death < 2; ++death)
+    {
+        DieOnReturn(b);
+        ArriveAtEntrance(b, 0.0f);
+    }
+    b.ai.raiseCompanyBody_ = b.ai.PartyRaiseDeathKey(&a.player);
+    CHECK(!a.ai.PartyRaiseCompanyHealer(true));
+    CHECK(!a.ai.PartyRaiseOtherCanGo(&a.player));
+    CHECK(!b.ai.StartPartyRaiseCompany(&a.player));
+    a.ai.raiseYieldBody_ = a.ai.PartyRaiseDeathKey(&a.player);
+    a.ai.raiseYieldMs_ = g_now;
+    CHECK(a.ai.StartPartyRaiseCompany(&a.player));
+    CHECK(!a.ai.PartyRaiseCompanyWait(&a.player));
+    CHECK(a.WalksWithin(4));
+    g_returnParty = nullptr;
+}
+
+static void APatrolStopsTheReleasedHealerOnHerWayToABody()
+{
+    Stage s(100.0f);
+    s.RaisePlayer();
+    s.player.alive = true;
+    s.player.x = 150.0f;
+    Player corpse;
+    corpse.alive = false;
+    corpse.guid.id = 3;
+    corpse.x = 100.0f;
+    s.group.members.push_back(&corpse);
+    s.group.leader = s.player.GetGUID();
+    g_returnParty = &s.group;
+    ArriveAtEntrance(s, 0.0f);
+    g_world.packs.push_back(Pack{50.0f, 12.0f, 5.0f, 9, false, true});
+    s.StandsStill(2);
+    CHECK(s.ai.said.size() == 1 && s.ai.said.back() == TortoiseBots::partyreturn::kHealerBlockedLine);
+    g_world.packs.front().y = 30.0f;
+    g_now += 10000;
+    CHECK(s.WalksWithin(4));
+    g_returnParty = nullptr;
+}
+
 // The hand-over: A claims and walks, the door shuts on her way, her refusal gives the claim back, B (a free way) goes.
 static void ARefusedHealerHandsTheClaimToTheSecondOne()
 {
@@ -2573,6 +2743,10 @@ int main()
     WaitingDoesNotCostAPart(false);
     APauseDoesNotCostAPart(true);
     APauseDoesNotCostAPart(false);
+    TheSecondDeathOnlyParksAtTheSameEntrance();
+    ChangingLeaderAndGroupDiscardsThePreviousAttempt();
+    ParkedHealerCannotTakeOverOrKeepTheOtherWaiting();
+    APatrolStopsTheReleasedHealerOnHerWayToABody();
     ARefusedHealerHandsTheClaimToTheSecondOne();
     AStuckHealerHandsTheClaimOver();
     AStuckHealerStaysOffForAWhile();

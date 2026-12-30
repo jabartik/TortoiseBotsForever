@@ -91,6 +91,9 @@ class RaiseActionPlay(unittest.TestCase):
                     "PartyRaiseSayManaOnce", "PartyRaiseSayEnemiesOnce", "PartyRaiseSayNoWayOnce", "PartyRaiseOwnsWalk",
                     "PartyRaiseCompanyPlayer", "PartyRaiseCompanyHealer", "UsesPartyRaiseRoute", "StartPartyRaiseCompany",
                     "PartyRaiseCompanyWait", "NotePartyRaiseCompanyOrder", "PartyRaiseYields", "PartyRaiseOtherCanGo",
+                    "PartyRaiseCanCome", "HealerReturnActive", "NoteHealerReturnBlocked", "SyncHealerReturnParty",
+                    "NotePartyReturnLanding", "SetPartyReturnWaitFor", "PartyReturnMarkActive", "ClearPartyReturnWait",
+                    "ClearHealerReturnAttempt",
                     "PartyRaiseStallCheck", "ClearPartyRaiseWalkGoal", "PartyRaiseLegDue", "RaiseRetryPoint",
                     "PartyRaiseNoteWalkRefused", "PartyRaiseWalkRetryHeld", "PartyRaiseDropMoving")]
         self.assertTrue(all(members), "a PlayerbotAI member was not found")

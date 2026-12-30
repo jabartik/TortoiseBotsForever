@@ -477,60 +477,40 @@ static void TestHealerReturnPacks()
 {
     using namespace partyreturn;
     auto const sees = [](ai::StandPullWalkPoint const&) { return true; };
-    auto const wall = [](ai::StandPullWalkPoint const&) { return false; };
+    auto const clear = [](auto const&, auto const&) { return true; };
 
-    // Sampled approaches and enemy positions, with a level-adjusted wake radius supplied to the policy.
+    // Sampled approaches with level-adjusted wake radii.
     std::vector<ai::StandPullWalkPoint> const blackrock{{761.0f, -147.5f, -72.4f}, {766.7f, -153.1f, -72.6f}};
     ai::StandPullIdlePack patrol{782.3f, -159.6f, 14.0f, -73.3f, 0, 6.0f};
     CHECK(!partyraise::RaiseRouteWakes(blackrock, patrol, sees));
-    CHECK(HealerRouteWakes(blackrock, patrol, std::nullopt, sees));
+    CHECK(HealerRouteWakes(blackrock, patrol, true, std::nullopt, clear));
     patrol.x += 16.0f;
-    CHECK(!HealerRouteWakes(blackrock, patrol, std::nullopt, sees));
+    CHECK(!HealerRouteWakes(blackrock, patrol, true, std::nullopt, clear));
     patrol.x -= 16.0f; // a patrol crosses the remaining leg after launch
-    CHECK(HealerRouteWakes(blackrock, patrol, std::nullopt, sees));
+    CHECK(HealerRouteWakes(blackrock, patrol, true, std::nullopt, clear));
+    patrol.radius = 0.0f;
+    CHECK(!HealerRouteWakes(blackrock, patrol, true, std::nullopt, clear));
 
     std::vector<ai::StandPullWalkPoint> const gnomeregan{{-756.5f, 25.5f, -252.8f}, {-758.2f, 32.1f, -253.4f}};
     ai::StandPullIdlePack pack{-760.5f, 56.4f, 18.0f, -257.4f, 0, 6.0f};
     CHECK(!partyraise::RaiseRouteWakes(gnomeregan, pack, sees));
-    CHECK(HealerRouteWakes(gnomeregan, pack, std::nullopt, sees));
-    CHECK(!HealerRouteWakes(gnomeregan, pack, std::nullopt, wall));
-    ai::StandPullWalkPoint const spawn{pack.x, pack.y, pack.z};
-    pack.y += 30.0f;
-    CHECK(HealerRouteWakes(gnomeregan, pack, spawn, wall));
-    pack.radius = 0.0f; // the pack dies while the healer waits
-    CHECK(!HealerRouteWakes(gnomeregan, pack, spawn, wall));
-}
+    for (int retry = 0; retry < 20; ++retry)
+        CHECK(!HealerRouteWakes(gnomeregan, pack, false, std::nullopt, clear));
+    std::vector<ai::StandPullWalkPoint> const tooClose{{-741.0f, 25.5f, -257.4f}, {-741.0f, 56.4f, -257.4f}};
+    CHECK(!partyraise::RaiseRouteWakes(tooClose, pack, sees));
+    CHECK(HealerRouteWakes(tooClose, pack, false, std::nullopt, clear));
 
-static void TestHealerReturnDeathsAndNotices()
-{
-    using namespace partyreturn;
-    HealerReturnAttempt attempt;
-    HealerReturnAttempt::Route const route{1, 2, 90, 3};
-    attempt.Begin(route);
-    attempt.AtEntrance({0, 0, 0});
-    CHECK(attempt.IsFor(route));
-    CHECK(!attempt.Parked());
-    CHECK(attempt.TakeNotice());
-    CHECK(!attempt.TakeNotice());
-    attempt.Died();
-    attempt.Begin(route);
-    attempt.AtEntrance({1, 0, 0});
-    CHECK(!attempt.Parked());
-    CHECK(!attempt.TakeNotice());
-    attempt.Died();
-    attempt.Begin(route);
-    CHECK(attempt.Parked());
-    CHECK(attempt.TakeNotice());
-    CHECK(!attempt.TakeNotice());
-    attempt.Begin({1, 2, 90, 4});
-    CHECK(!attempt.IsFor(route));
-    CHECK(!attempt.Parked());
-    CHECK(attempt.TakeNotice());
-    attempt.AtEntrance({0, 0, 0});
-    attempt.Died();
-    attempt.AtEntrance({40, 0, 0});
-    attempt.Died();
-    CHECK(!attempt.Parked());
+    std::vector<ai::StandPullWalkPoint> const way{{0.0f, 0.0f, 0.0f}, {12.0f, 0.0f, 0.0f}};
+    ai::StandPullIdlePack stealth{10.0f, 8.0f, 5.0f, 0.0f, 0, 0.0f};
+    ai::StandPullWalkPoint const spawn{10.0f, 6.0f, 0.0f};
+    CHECK(HealerRouteWakes(way, stealth, false, spawn, clear));
+    auto const wall = [](auto const& from, auto const&) { return from.y < 7.0f; };
+    CHECK(!HealerRouteWakes(way, stealth, false, spawn, wall));
+    stealth.y = 30.0f;
+    CHECK(!HealerRouteWakes(way, stealth, false, spawn, clear));
+    stealth.y = 8.0f;
+    stealth.radius = 0.0f;
+    CHECK(!HealerRouteWakes(way, stealth, false, spawn, clear));
 }
 
 static void TestRaiseCompany()
@@ -591,7 +571,6 @@ int main()
     TestReturnPolicy();
     TestReturnWaitLine();
     TestHealerReturnPacks();
-    TestHealerReturnDeathsAndNotices();
     TestRaiseCompany();
     TestRaiseRouteWake();
     std::cout << "party res policy: ok\n";

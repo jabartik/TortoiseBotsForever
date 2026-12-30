@@ -628,6 +628,12 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
 
 void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 {
+    if (partyReturnRoute_)
+    {
+        SyncHealerReturnParty();
+        NotePartyReturnLanding();
+    }
+
     if (!groupStrategyChanges.empty())
     {
         Group* group = bot->GetGroup();
@@ -4146,7 +4152,7 @@ void PlayerbotAI::OnResurrected()
     {
         deathHandled_ = false; // alive again: the next death is a new one
         if (!partyReturnWait_)
-            partyReturnAttempt_ = {};
+            ClearHealerReturnAttempt();
         partyPlayerComingToRaise_ = false;
         // The corpse run is over whichever path revived the bot: a "corpse run" left set would make the next death skip the
         // wait-for-master gate via the manual override.
@@ -9384,6 +9390,11 @@ void PlayerbotAI::PartyRaiseSayEnemiesOnce(Unit* target, std::vector<ObjectGuid>
 {
     if (!target)
         return;
+    if (HealerReturnActive())
+    {
+        NoteHealerReturnBlocked();
+        return;
+    }
     TortoiseBots::partyraise::RaiseTargetKey const key = PartyRaiseDeathKey(target);
     std::string line = TortoiseBots::partyraise::RaiseEnemiesLine(target->GetName());
     if (target == PartyRaiseCompanyPlayer())
@@ -9565,7 +9576,7 @@ bool PlayerbotAI::PartyRaiseWalkPaused(Unit* target)
 bool PlayerbotAI::PartyRaiseOwnsWalk()
 {
     if (!bot || !bot->IsAlive() || bot->IsInCombat() || (!InPlayerLedDungeon() && !InPlayerLedOutdoors()) ||
-        !PartyRaiseCanRaise() || !aiObjectContext)
+        !PartyRaiseCanCome() || !PartyRaiseCanRaise() || !aiObjectContext)
         return false;
     Unit* const target = aiObjectContext->GetValue<Unit*>("party member to resurrect")->Get();
     return target && !PartyRaiseWalkPaused(target);
@@ -9649,7 +9660,8 @@ Player* PlayerbotAI::PartyRaiseCompanyHealer(bool claimOnly)
         bool const sameInstance = member->FindMap() == bot->FindMap();
         PlayerbotAI* const other = sameInstance ? PlayerbotAIStorage::Instance().GetAI(member) : nullptr;
         bool const hasRaiser = other && other->raiseCompanyBody_.first && other->GetLiveMaster() == player &&
-            other->raiseCompanyBody_ == other->PartyRaiseDeathKey(player) && other->PartyRaiseCanRaise() &&
+            other->raiseCompanyBody_ == other->PartyRaiseDeathKey(player) && other->PartyRaiseCanCome() &&
+            other->PartyRaiseCanRaise() &&
             !other->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
         if (!partyreturn::RaiseCompanyApplies(partyraise::RaiseScope::Dungeon, true, sameInstance, ordered, hasRaiser))
             continue;
@@ -9674,7 +9686,7 @@ bool PlayerbotAI::UsesPartyRaiseRoute(Unit* target)
 
 bool PlayerbotAI::StartPartyRaiseCompany(Unit* target, bool claim)
 {
-    if (partyReturnAttempt_.Parked() && PartyReturnMarkActive() && HealerReturnActive())
+    if (!PartyRaiseCanCome())
         return false;
     Player* const player = PartyRaiseCompanyPlayer();
     if (!player)
@@ -9735,7 +9747,7 @@ bool PlayerbotAI::PartyRaiseOtherCanGo(Player* player)
             member->IsInCombat() || member->FindMap() != bot->FindMap())
             continue;
         PlayerbotAI* const other = PlayerbotAIStorage::Instance().GetAI(member);
-        if (!other || other->GetLiveMaster() != player || !other->PartyRaiseCanRaise() ||
+        if (!other || other->GetLiveMaster() != player || !other->PartyRaiseCanCome() || !other->PartyRaiseCanRaise() ||
             other->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || other->PartyRaiseManaShort(player))
             continue;
         auto const death = other->PartyRaiseDeathKey(player);
@@ -9743,6 +9755,11 @@ bool PlayerbotAI::PartyRaiseOtherCanGo(Player* player)
             return true;
     }
     return false;
+}
+
+bool PlayerbotAI::PartyRaiseCanCome()
+{
+    return !HealerReturnActive() || partyReturnDeaths_ < 2 || !PartyReturnMarkActive();
 }
 
 void PlayerbotAI::PartyRaiseStallCheck()
@@ -9776,9 +9793,9 @@ bool PlayerbotAI::PartyRaiseCompanyWait(Unit* target)
         return false;
     float farthestYd = 0.0f;
     for (Player* member : LiveGroupMembers(bot->GetGroup()))
-        if (member && member != bot && member->IsAlive() && member->IsInWorld() && member->FindMap() == bot->FindMap() &&
-            PlayerbotAIStorage::Instance().GetAI(member))
-            farthestYd = std::max(farthestYd, bot->GetExactDist(member));
+        if (member && member != bot && member->IsAlive() && member->IsInWorld() && member->FindMap() == bot->FindMap())
+            if (PlayerbotAI* const other = PlayerbotAIStorage::Instance().GetAI(member); other && other->PartyRaiseCanCome())
+                farthestYd = std::max(farthestYd, bot->GetExactDist(member));
     bool const waiting = raiseCompanyWait_.Waiting(death, WorldTimer::getMSTime(), farthestYd);
     if (waiting)
     {
@@ -9827,18 +9844,12 @@ void PlayerbotAI::NotePartyRaiseCompanyOrder()
 
 bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)
 {
-    // The first look after the revive, before a raise can take the bot elsewhere: it still stands where it came back.
-    if (partyReturnWait_ && !partyReturnSpotSet_ && bot && !bot->IsBeingTeleported())
-    {
-        partyReturnSpotSet_ = true;
-        partyReturnX_ = bot->GetPositionX();
-        partyReturnY_ = bot->GetPositionY();
-        partyReturnZ_ = bot->GetPositionZ();
-        if (bot->IsAlive() && HealerReturnActive())
-            partyReturnAttempt_.AtEntrance({partyReturnX_, partyReturnY_, partyReturnZ_});
-    }
+    NotePartyReturnLanding();
     bool const hopChain = TortoiseBots::run::HopChainHoldsFollow(bot);
-    bool hold = hopChain || PartyRaiseCompanyHealer() ||
+    bool const parked = !PartyRaiseCanCome();
+    if (parked)
+        NoteHealerReturnBlocked();
+    bool hold = parked || hopChain || PartyRaiseCompanyHealer() ||
         PartyRaiseShouldSuppressFollow() || !partyRaiseWalkGoal_.IsEmpty() || PartyReturnHoldsMovement() ||
         (bot && followTarget && followTarget->FindMap() != bot->FindMap() && bot->FindMap() &&
             TortoiseBots::BotMgr::Instance().HoldsDungeonExit(bot));
@@ -9857,7 +9868,7 @@ bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)
 
 bool PlayerbotAI::PartyReturnMarkActive()
 {
-    if (!partyReturnWait_)
+    if (!partyReturnWait_ || (partyReturnRoute_ && bot->IsBeingTeleported()))
         return false;
     bool const dead = !bot || !bot->IsInWorld() || !bot->IsAlive();
     bool const scopeEnded = !bot || !InPlayerLedDungeon();
@@ -9876,9 +9887,12 @@ bool PlayerbotAI::PartyReturnMarkActive()
     {
         // A release arms a fresh walk, but the deaths belong to the same return until the healer rejoins.
         if (dead && HealerReturnActive())
-            partyReturnAttempt_.Died();
+        {
+            if (partyReturnDeaths_ < 2 && ++partyReturnDeaths_ == 2)
+                partyReturnToldMs_ = 0;
+        }
         else
-            partyReturnAttempt_ = {};
+            ClearHealerReturnAttempt();
         ClearPartyReturnWait();
         return false;
     }
@@ -9897,7 +9911,7 @@ bool PlayerbotAI::PartyReturnHoldsMovement(bool withRaiser)
     if (!PartyReturnMarkActive())
         return false;
     bool const healerReturn = HealerReturnActive();
-    if (healerReturn && partyReturnAttempt_.Parked())
+    if (healerReturn && partyReturnDeaths_ >= 2)
     {
         NoteHealerReturnBlocked();
         return true;
@@ -9926,20 +9940,51 @@ bool PlayerbotAI::PartyReturnHoldsMovement(bool withRaiser)
     return true;
 }
 
-TortoiseBots::partyreturn::HealerReturnAttempt::Route PlayerbotAI::HealerReturnRoute(uint32 mapId, uint32 instanceId) const
+void PlayerbotAI::SyncHealerReturnParty()
 {
     Group const* const group = bot->GetGroup();
-    Player const* const master = GetLiveMaster();
-    if (!group || group->isRaidGroup() || !master || group->GetLeaderGUID() != master->GetGUID())
-        return {};
-    return {group->GetGUID().GetCounter(), master->GetGUID().GetCounter(), mapId, instanceId};
+    using Party = TortoiseBots::partyreturn::HealerReturnRoute::Party;
+    Party const party = group && !group->isRaidGroup() ?
+        Party{group->GetGUID().GetCounter(), group->GetLeaderGUID().GetCounter()} : Party{};
+    if (partyReturnRoute_->UpdateParty(party))
+    {
+        partyReturnDeaths_ = 0;
+        partyReturnToldMs_ = 0;
+        if (partyReturnWait_ && partyReturnSpotSet_)
+            partyReturnRoute_->UpdateEntrance({partyReturnX_, partyReturnY_, partyReturnZ_});
+    }
 }
 
-bool PlayerbotAI::HealerReturnActive() const
+void PlayerbotAI::NotePartyReturnLanding()
 {
-    return partyReturnWait_ && !partyReturnOrdered_ && bot && InPlayerLedDungeon() &&
-        bot->GetMapId() == partyReturnMapId_ && bot->GetInstanceId() == partyReturnInstanceId_ &&
-        partyReturnAttempt_.IsFor(HealerReturnRoute(partyReturnMapId_, partyReturnInstanceId_));
+    if (!partyReturnWait_ || partyReturnSpotSet_ || !bot || !bot->IsInWorld() || !bot->IsAlive() ||
+        bot->IsBeingTeleported() || bot->GetMapId() != partyReturnMapId_ || bot->GetInstanceId() != partyReturnInstanceId_)
+        return;
+    partyReturnSpotSet_ = true;
+    partyReturnX_ = bot->GetPositionX();
+    partyReturnY_ = bot->GetPositionY();
+    partyReturnZ_ = bot->GetPositionZ();
+    if (partyReturnRoute_ && partyReturnRoute_->UpdateEntrance({partyReturnX_, partyReturnY_, partyReturnZ_}))
+    {
+        partyReturnDeaths_ = 0;
+        partyReturnToldMs_ = 0;
+    }
+}
+
+bool PlayerbotAI::HealerReturnActive()
+{
+    if (!partyReturnRoute_)
+        return false;
+    SyncHealerReturnParty();
+    if (!partyReturnWait_ || partyReturnOrdered_ || bot->IsBeingTeleported() ||
+        bot->GetMapId() != partyReturnMapId_ || bot->GetInstanceId() != partyReturnInstanceId_ ||
+        !partyReturnRoute_->party.first || !InPlayerLedDungeon())
+        return false;
+    Player const* const leader = ObjectAccessor::FindPlayer(bot->GetGroup()->GetLeaderGUID());
+    if (!leader || !HasNetworkTransportCompat(leader->GetSession()))
+        return false;
+    NotePartyReturnLanding();
+    return true;
 }
 
 void PlayerbotAI::NoteHealerReturnBlocked()
@@ -9947,12 +9992,13 @@ void PlayerbotAI::NoteHealerReturnBlocked()
     Player* const master = GetLiveMaster();
     if (!master)
         return;
-    bool const parked = partyReturnAttempt_.Parked();
+    bool const parked = partyReturnDeaths_ >= 2;
     if (!parked)
         ai::NoteFollowPlace(bot, master, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
             "follow-return-pack");
-    if (!partyReturnAttempt_.TakeNotice())
+    if (partyReturnToldMs_)
         return;
+    partyReturnToldMs_ = std::max<uint32>(1, WorldTimer::getMSTime());
     using namespace TortoiseBots::partyreturn;
     TellPlayer(master, parked ? kHealerParkedLine : kHealerBlockedLine,
         PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
@@ -9996,17 +10042,25 @@ void PlayerbotAI::SetPartyReturnWaitFor(uint32 mapId, uint32 instanceId)
     partyReturnOrdered_ = false;
     partyReturnMapId_ = mapId;
     partyReturnInstanceId_ = instanceId;
-    partyReturnToldMs_ = 0;
     partyReturnSpotSet_ = false;
-    partyReturnAttempt_.Begin(IsHeal(bot) ? HealerReturnRoute(mapId, instanceId) :
-        TortoiseBots::partyreturn::HealerReturnAttempt::Route{});
+    if (!IsHeal(bot))
+        ClearHealerReturnAttempt();
+    else
+    {
+        if (!partyReturnRoute_ || partyReturnRoute_->map != mapId || partyReturnRoute_->instance != instanceId)
+        {
+            ClearHealerReturnAttempt();
+            partyReturnRoute_ = TortoiseBots::partyreturn::HealerReturnRoute{{}, mapId, instanceId, {}};
+        }
+        SyncHealerReturnParty();
+    }
     partyReturnSpline_ = 0;
 }
 
 void PlayerbotAI::NotePartyReturnOrder()
 {
     NotePartyRaiseCompanyOrder();
-    partyReturnAttempt_ = {};
+    ClearHealerReturnAttempt();
     if (partyReturnWait_)
         partyReturnOrdered_ = true;
 }
@@ -10039,8 +10093,14 @@ void PlayerbotAI::ClearPartyReturnWait()
     partyReturnOrdered_ = false;
     partyReturnMapId_ = 0;
     partyReturnInstanceId_ = 0;
-    partyReturnToldMs_ = 0;
     partyReturnSpline_ = 0;
+}
+
+void PlayerbotAI::ClearHealerReturnAttempt()
+{
+    partyReturnRoute_.reset();
+    partyReturnDeaths_ = 0;
+    partyReturnToldMs_ = 0;
 }
 
 void PlayerbotAI::EndPartyRaiseFollowHold()

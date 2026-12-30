@@ -224,6 +224,48 @@ class PartyRaiseWiring(unittest.TestCase):
 
 
 class PartyReturnWiring(unittest.TestCase):
+    def test_healer_return_reserve_depends_on_movement_and_spawn_needs_sight(self):
+        policy = text("ai/playerbot/policy/death/PartyReturnPolicy.h")
+        hazard = body(policy, "bool HealerRouteWakes(", "\n    }")
+        self.assertIn("moving ? kHealerWakeReserveYd : kHealerWakeMarginYd", hazard)
+        self.assertIn("sees(live, at) && sees(*stealthSpawn, at)", hazard)
+        reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        packs = body(reach, "bool wholeDrop = false, bool healerReturn)\n{", "\n}\n")
+        self.assertIn("!creature->movespline->Finalized()", packs)
+        self.assertIn("WAYPOINT_MOTION_TYPE", packs)
+
+    def test_released_healer_keeps_protection_when_walking_to_a_body(self):
+        reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        planner = body(reach, "ai::RaiseWalkLeg ai::RaiseWalkLegFor(", "\n}\n")
+        launch = body(reach, "bool MovementAction::WalkPartyRaiseLeg(", "\n}\n")
+        for caller in (planner, launch):
+            self.assertIn("bool const healerReturn = ai->HealerReturnActive();", caller)
+        self.assertIn("RaiseRoutePacks(ai, bot, prefix, packs, drop, healerReturn)", planner)
+        self.assertIn("ai->NotePartyRaiseMove(", launch)
+        self.assertIn("ai->NoteHealerReturnSpline(", launch)
+
+    def test_parked_healer_is_excluded_from_claims_takeover_and_company_distance(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        for caller in ("PartyRaiseCompanyHealer", "StartPartyRaiseCompany", "PartyRaiseOtherCanGo", "PartyRaiseCompanyWait"):
+            with self.subTest(caller=caller):
+                self.assertIn("PartyRaiseCanCome()", body(ai, f"PlayerbotAI::{caller}(", "\n}\n"))
+
+    def test_new_landing_is_checked_before_parking(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        landing = body(ai, "void PlayerbotAI::NotePartyReturnLanding()", "\n}\n")
+        self.assertIn("UpdateEntrance(", landing)
+        self.assertIn("partyReturnDeaths_ = 0;", landing)
+        active = body(ai, "bool PlayerbotAI::HealerReturnActive()", "\n}\n")
+        self.assertIn("NotePartyReturnLanding();", active)
+
+    def test_party_change_is_seen_even_with_no_spline_or_follow_action(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        update = body(ai, "void PlayerbotAI::UpdateAI(", "void PlayerbotAI::UpdateAIInternal(")
+        self.assertLess(update.index("SyncHealerReturnParty();"), update.index("UpdateOwnerSteps();"))
+        sync = body(ai, "void PlayerbotAI::SyncHealerReturnParty()", "\n}\n")
+        for check in ("GetGUID()", "GetLeaderGUID()", "partyReturnDeaths_ = 0;", "partyReturnToldMs_ = 0;"):
+            self.assertIn(check, sync)
+
     def test_healer_return_checks_preview_launch_and_live_spline(self):
         reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
         preview = body(reach, "bool ai::PartyWayWakes(", "\n}\n")
@@ -246,12 +288,12 @@ class PartyReturnWiring(unittest.TestCase):
         self.assertIn("PartyReturnMarkActive();", death)
         self.assertLess(death.index("deathHandled_ = true;"), death.index("PartyReturnMarkActive();"))
         mark = body(ai, "bool PlayerbotAI::PartyReturnMarkActive()", "bool PlayerbotAI::PartyReturnWayWakes")
-        self.assertIn("partyReturnAttempt_.Died()", mark)
-        self.assertIn("partyReturnAttempt_ = {};", mark)
+        self.assertIn("++partyReturnDeaths_ == 2", mark)
+        self.assertIn("ClearHealerReturnAttempt();", mark)
         raise_done = body(ai, "void PlayerbotAI::OnResurrected()", "ChatCommandHolder::ChatCommandHolder")
-        self.assertRegex(raise_done, r"if \(!partyReturnWait_\)\s*partyReturnAttempt_ = \{\};")
+        self.assertRegex(raise_done, r"if \(!partyReturnWait_\)\s*ClearHealerReturnAttempt\(\);")
         order = body(ai, "void PlayerbotAI::NotePartyReturnOrder()", "void PlayerbotAI::NotePlayerOrder(")
-        self.assertIn("partyReturnAttempt_ = {};", order)
+        self.assertIn("ClearHealerReturnAttempt();", order)
 
     def test_a_committed_raise_rechecks_as_soon_as_the_leg_ends(self):
         trigger = text("ai/playerbot/strategy/triggers/HealthTriggers.cpp")
@@ -341,7 +383,9 @@ class PartyReturnWiring(unittest.TestCase):
         ai = text("ai/playerbot/PlayerbotAI.cpp")
         follow = body(ai, "bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)", "bool PlayerbotAI::PartyReturnMarkActive()")
         # the spot is read on the first look, before a raise (which short-circuits the wait) or a free way moves the bot
-        self.assertLess(follow.index("partyReturnSpotSet_ = true"), follow.index("PartyRaiseShouldSuppressFollow() ||"))
+        self.assertLess(follow.index("NotePartyReturnLanding();"), follow.index("PartyRaiseShouldSuppressFollow() ||"))
+        landing = body(ai, "void PlayerbotAI::NotePartyReturnLanding()", "\n}\n")
+        self.assertIn("partyReturnSpotSet_ = true;", landing)
         hold = body(ai, "bool PlayerbotAI::PartyReturnHoldsMovement(bool withRaiser)",
                     "void PlayerbotAI::SetPartyReturnWait()")
         self.assertIn("ReturnWaitLine(bot->GetExactDist(partyReturnX_, partyReturnY_, partyReturnZ_))", hold)
@@ -401,7 +445,9 @@ class PartyReturnWiring(unittest.TestCase):
         ai = text("ai/playerbot/PlayerbotAI.cpp")
         setter = body(ai, "void PlayerbotAI::SetPartyReturnWait()", "void PlayerbotAI::NotePartyReturnOrder()")
         self.assertNotIn("TellPlayer(", setter)
-        self.assertIn("partyReturnToldMs_ = 0;", setter)
+        self.assertRegex(setter, r"if \(!IsHeal\(bot\)\)\s*ClearHealerReturnAttempt\(\);")
+        clear = body(ai, "void PlayerbotAI::ClearHealerReturnAttempt()", "\n}\n")
+        self.assertIn("partyReturnToldMs_ = 0;", clear)
         holds = body(ai, "bool PlayerbotAI::PartyReturnHoldsMovement(bool withRaiser)",
                      "void PlayerbotAI::SetPartyReturnWait()")
         self.assertIn("MessageDue(now, partyReturnToldMs_)", holds)

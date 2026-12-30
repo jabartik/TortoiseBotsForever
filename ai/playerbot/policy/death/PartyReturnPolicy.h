@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 
 namespace TortoiseBots
 {
@@ -25,80 +26,55 @@ namespace partyreturn
     inline constexpr float kRaiseCompanyStopYd = 7.5f;
     inline constexpr float kRaiseCompanyFollowYd = 10.0f;
     inline constexpr float kHealerWakeReserveYd = 10.0f;
+    inline constexpr float kHealerWakeMarginYd = 2.0f;
+    inline constexpr float kHealerStealthSpawnYd = 3.0f;
     inline constexpr float kLeftEntranceYd = 10.0f;
 
-    class HealerReturnAttempt
+    struct HealerReturnRoute
     {
-    public:
-        struct Route
-        {
-            std::uint64_t group = 0;
-            std::uint64_t leader = 0;
-            std::uint32_t map = 0;
-            std::uint32_t instance = 0;
+        using Party = std::pair<std::uint64_t, std::uint64_t>;
+        Party party{};
+        std::uint32_t map = 0;
+        std::uint32_t instance = 0;
+        std::optional<partyraise::WayPoint> entrance;
 
-            bool operator==(Route const&) const = default;
-        };
-
-        void Begin(Route const& route)
+        bool UpdateParty(Party const& current)
         {
-            if (route != route_)
-            {
-                *this = {};
-                route_ = route;
-            }
-        }
-
-        bool IsFor(Route const& route) const { return route.group && route == route_; }
-        void AtEntrance(partyraise::WayPoint const& spot)
-        {
-            if (!Parked() && entrance_ && partyraise::WayDistance(*entrance_, spot) > kLeftEntranceYd)
-            {
-                deaths_ = 0;
-                toldEnemies_ = false;
-            }
-            entrance_ = spot;
-        }
-
-        bool Parked() const { return deaths_ >= 2; }
-        void Died()
-        {
-            if (!Parked())
-                ++deaths_;
-        }
-
-        bool TakeNotice()
-        {
-            bool& told = Parked() ? toldParked_ : toldEnemies_;
-            if (told)
+            if (party == current)
                 return false;
-            told = true;
+            party = current;
+            entrance.reset();
             return true;
         }
 
-    private:
-        Route route_{};
-        std::optional<partyraise::WayPoint> entrance_;
-        unsigned deaths_ = 0;
-        bool toldEnemies_ = false;
-        bool toldParked_ = false;
+        bool UpdateEntrance(partyraise::WayPoint const& spot)
+        {
+            bool const changed = entrance && partyraise::WayDistance(*entrance, spot) > kLeftEntranceYd;
+            entrance = spot;
+            return changed;
+        }
     };
 
     template <class Sees>
-    bool HealerRouteWakes(std::vector<ai::StandPullWalkPoint> const& route, ai::StandPullIdlePack pack,
+    bool HealerRouteWakes(std::vector<ai::StandPullWalkPoint> const& route, ai::StandPullIdlePack pack, bool moving,
         std::optional<ai::StandPullWalkPoint> const& stealthSpawn, Sees sees)
     {
         if (pack.radius <= 0.0f)
             return false;
-        pack.radius += kHealerWakeReserveYd;
-        if (partyraise::RaiseRouteWakes(route, pack, sees))
+        pack.radius += moving ? kHealerWakeReserveYd : kHealerWakeMarginYd;
+        ai::StandPullWalkPoint const live{pack.x, pack.y, pack.z};
+        if (partyraise::RaiseRouteWakes(route, pack, [&](auto const& at) { return sees(live, at); }))
             return true;
-        if (!stealthSpawn)
+        if (!stealthSpawn || ai::StandPullLeashDistance(live.x, live.y, live.z,
+                stealthSpawn->x, stealthSpawn->y, stealthSpawn->z) > kHealerStealthSpawnYd)
             return false;
         pack.x = stealthSpawn->x;
         pack.y = stealthSpawn->y;
         pack.z = stealthSpawn->z;
-        return partyraise::RaiseRouteWakes(route, pack, [](auto const&) { return true; });
+        return partyraise::RaiseRouteWakes(route, pack, [&](auto const& at)
+        {
+            return sees(live, at) && sees(*stealthSpawn, at);
+        });
     }
 
     inline bool Hold(bool marked, bool playerAlive, bool wayFree, bool withRaiser = false)

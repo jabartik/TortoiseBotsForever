@@ -12,7 +12,11 @@ All notable changes to TortoiseBotsForever are documented here.
 - After a wipe, followers keep trying routes after a failed rescue and report idle enemies in party chat.
 - After releasing in a dungeon you lead, bots walk back in checked legs even when a path search reaches only partway.
 - Returning bots check whether the next leg would wake an enemy and check again within ten seconds while waiting.
-- In dungeons you lead, returning healers give enemies room, tell you once, and wait at the entrance after two deaths.
+- Returning healers give patrols extra room and can still pass a standing pack if the way is clear.
+- A healer returning from the entrance checks for enemies on the way to resurrect someone too.
+- A healer waiting at the entrance after two deaths does not delay another healer's resurrection walk.
+- A healer who releases at a different entrance gets a fresh attempt.
+- A change of party or leader starts a fresh attempt for a returning healer.
 - Healers resume following you after ten seconds without getting two yards closer to the body or casting the resurrection.
 - Distant followers wait to walk for buffs that would take them farther from you.
 - Swimming followers keep their swim and wait in the water when a leg is blocked.
