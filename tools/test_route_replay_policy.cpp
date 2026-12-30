@@ -429,6 +429,66 @@ static void TestCompleteGroundPathDeparture()
     CHECK(refuses({flat.x, flat.y, start.z - 6.0f}, missing, true, ledge));
 }
 
+static void TestPathInsideStairTread()
+{
+    // Scholomance entrance on ForeverCore 0.1.45: height of the step and of the next floor below it, per path point.
+    // The heights are measured. So are the first four path points; the last three keep the offset of the fourth.
+    struct Row { GroundPoint point; float tread, below; };
+    Row const rows[] = {
+        {{196.8f, 122.6f, 134.8f}, 134.91f, 121.36f}, {{197.0f, 121.9f, 134.6f}, 134.91f, 121.36f},
+        {{197.0f, 121.4f, 134.4f}, 134.91f, 121.31f}, {{197.1f, 120.5f, 134.2f}, 134.54f, 121.04f},
+        {{197.2f, 119.5f, 133.65f}, 133.99f, 120.74f}, {{197.5f, 116.4f, 131.96f}, 132.30f, 119.81f},
+        {{197.9f, 112.8f, 130.0f}, 130.34f, 118.73f},
+    };
+    int const count = static_cast<int>(std::size(rows));
+    // Between two measured points the stairs fall evenly.
+    auto const rowOf = [&](GroundPoint const& p)
+    {
+        for (int i = 1; i < count; ++i)
+            if (p.y >= rows[i].point.y)
+            {
+                Row const &a = rows[i - 1], &b = rows[i];
+                float const t = std::clamp((a.point.y - p.y) / (a.point.y - b.point.y), 0.0f, 1.0f);
+                return Row{p, a.tread + t * (b.tread - a.tread), a.below + t * (b.below - a.below)};
+            }
+        return rows[count - 1];
+    };
+    // The core answers with the highest surface at or below the height it is asked from.
+    auto const height = [&](GroundPoint const& p, float z) { return z >= rowOf(p).tread ? rowOf(p).tread : rowOf(p).below; };
+    auto const foot = [&](GroundPoint const& p) -> std::optional<float>
+    {
+        float const floor = height(p, p.z + 0.1f);
+        return p.z - floor <= kGroundDepartureYd ? std::optional<float>(floor) : std::nullopt;
+    };
+    auto const at = [&](int32_t i) { return rows[i].point; };
+    GroundPoint const top{196.8f, 122.7f, 134.9f};
+    CHECK(FirstGroundDeparture(top, 0, count, at, foot) < count);
+    CHECK(GroundTreadDeparture(top, 0, count, at, foot, height) == count);
+
+    // The same stairs with a hole: without any floor for part of the way they stay refused, wherever the hole lies.
+    for (auto const& [from, to] : {std::pair{119.5f, 117.3f}, std::pair{121.9f, 119.6f}, std::pair{116.0f, 113.5f}})
+    {
+        auto const holed = [&](GroundPoint const& p, float z)
+            { return p.y <= from && p.y >= to ? rowOf(p).below : height(p, z); };
+        auto const holedFoot = [&](GroundPoint const& p) -> std::optional<float>
+        {
+            float const floor = holed(p, p.z + 0.1f);
+            return p.z - floor <= kGroundDepartureYd ? std::optional<float>(floor) : std::nullopt;
+        };
+        GroundWalkFailure<GroundPoint> failure;
+        CHECK(GroundTreadDeparture(top, 0, count, at, holedFoot, holed, &failure) < count);
+        CHECK(failure.reason);
+        CHECK(GroundTreadDeparture(top, 0, count, at, holedFoot, holed) ==
+            FirstGroundDeparture(top, 0, count, at, holedFoot));
+    }
+
+    GroundPoint const point = rows[2].point;
+    // A hole, a ledge higher than a step, and no answer are no ground.
+    CHECK(!GroundTreadAbove(point, [](GroundPoint const&, float) { return 121.31f; }));
+    CHECK(!GroundTreadAbove(point, [](GroundPoint const& p, float z) { return z >= p.z + 1.2f ? p.z + 1.2f : 121.31f; }));
+    CHECK(!GroundTreadAbove(point, [](GroundPoint const&, float) { return std::numeric_limits<float>::quiet_NaN(); }));
+}
+
 static void TestGroundMeshSupport()
 {
     GroundPoint const legs[][2] = {
@@ -716,6 +776,7 @@ int main()
 {
     TestRazorfenKraulFollowDetour();
     TestCompleteGroundPathDeparture();
+    TestPathInsideStairTread();
     TestGroundMeshSupport();
     TestRazorfenKraulDrop();
     TestStratholmeRefusedFollow();

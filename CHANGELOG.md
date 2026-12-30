@@ -139,6 +139,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bots that join you inside go to your wing. Bots tell you if they are too far from the entrance, including when they are away on an errand.
 - Living bots stay in your five-player dungeon while you are a ghost and for ten minutes after you revive outside. A follow order ends the wait.
 - A healer can walk around corners to reach hurt allies, take a clear detour to a body, and tell you if the way is blocked.
+- Bots walk down the entrance stairs of Scholomance on ForeverCore 0.1.45 when their player is already far ahead, also after a wipe.
 - In Scholomance, a trapped bot fights idle guardians even when its player is trapped with it, heals itself first when below half health, and resumes following when the gate opens.
 - In Scholomance, a healer who runs out of mana behind a shut side-room gate can start fighting a visible guardian with a wand.
 - Bot-led Scholomance runs use the bot-led side-room rules even when a player leads the party.

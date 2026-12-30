@@ -108,6 +108,19 @@ class Core0145PlanRows(unittest.TestCase):
         self.assertEqual((boss_lane['flags'], boss_lane['param'], boss_lane['patrol_clear_yd']), (8320, 12, 12))
         self.assertEqual((len(rows), sum(row['kind'] == 'pull' for row in rows.values()), len(units)), (137, 67, 189))
         self.assertEqual((rows[4, 27]['kind'], rows[4, 27]['entry']), ('boss', 264773))
+        # The Centurions of seq 24 attacked during the walk to the old stand 6 yards from them.
+        before, stand = ((float(rows[4, seq]['x']), float(rows[4, seq]['y'])) for seq in (22, 23))
+        for unit in units:
+            if (unit['leg'], unit['seq']) == (4, 24):
+                for part in range(21):
+                    walk = [a + (b - a) * part / 20 for a, b in zip(before, stand)]
+                    self.assertGreater(math.dist(walk, (float(unit['x']), float(unit['y']))), 22)
+        # Toof attacked during the old walk past him (3 of 3 live tries): the stand and the way to it stay out of his reach.
+        near, stand = ((float(rows[4, seq]['x']), float(rows[4, seq]['y'])) for seq in (25, 26))
+        for enemy in ((-7166.47, -4441.55), (-7171.59, -4451.16), (-7156.4, -4436.4)):
+            for part in range(21):
+                walk = [a + (b - a) * part / 20 for a, b in zip(near, stand)]
+                self.assertGreater(math.dist(walk, enemy), 28)
         self.assertEqual([rows[4, seq]['kind'] for seq in (28, 29, 30)], ['pull'] * 3)
 
         skipped = [

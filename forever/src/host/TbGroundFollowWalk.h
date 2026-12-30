@@ -312,8 +312,9 @@ int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int
             }
         }
     }
-    int32 const departure = FirstGroundDeparture(start, first, end, point,
-        [&](TrailStep const& p) { return GroundFootFloor(mesh, p); }, failure);
+    int32 const departure = GroundTreadDeparture(start, first, end, point,
+        [&](TrailStep const& p) { return GroundFootFloor(mesh, p); },
+        [&](TrailStep const& p, float z) { return mesh.Height(p.x, p.y, z, kGroundTreadAboveYd); }, failure);
     bool const leftFloor = departure != end && !(trail && OwnerTrailFollowsDrop(*trail, start, point(departure)));
     if (leftFloor && !failure)
         return departure;

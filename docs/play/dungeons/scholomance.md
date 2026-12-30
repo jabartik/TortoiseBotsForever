@@ -49,6 +49,9 @@ not walk back through a cleared room.
   them. Clear the students' room, then fight Vectus. Kill Marduk Blackpool first to remove his Defiling Aura.
 - Fight Ras Frostwhisper, Instructor Malicia, The Ravenian and Lorekeeper Polkelt in that order. Interrupt
   Frostbolt Volley, Healing Touch and Corrosive Acid if you can. Stay out of The Ravenian's front if you aren't tanking.
+- In the corpse hall before Polkelt, expect seven or more enemies at once. Let everybody drink to full, shoot one enemy
+  from the edge and run straight back about 25 yards the way you came, so the fight happens outside the hall. Bring mana
+  and healing potions.
 - Fight Lady Illucia Barov, Doctor Theolen Krastinov and Lord Alexei Barov. Watch for Fear from Illucia and Veil of
   Shadow from Alexei.
 - Rest before Darkmaster Gandling. The side rooms open during the fight. Kill the Risen Guardians his portals raise,
