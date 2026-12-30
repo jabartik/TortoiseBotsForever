@@ -81,8 +81,8 @@ Between fights, a follower can replace a long walking route to your edge of the 
 A dry follower looks for an entry near the closest point on your recorded swim, up to 6 yards across and 8 yards down.
 Away from your recorded route, a follower can use a complete walk or clear wade to join it, even past 5 yards.
 Beside your recorded route, a follower checks the next point toward you and can try later points if rock blocks its sight.
-Once it reaches your route, it remembers how far it got and waits for a retry if it cannot go forward.
-It keeps up to 40 recorded points while catching up to your swim, even after you leave the water.
+Once on your route, it takes later points or waits for a retry. A safe ground route to you takes priority.
+It keeps up to 40 points even after you leave the water, and clears them once it catches up and can see you.
 It checks floor and water at your recorded height, so it can pass under low rock and enter shallow or deep water from just above the surface.
 Followers walk through shallows and refuse deep water between dry steps.
 If the leg crosses deep water and your recorded step ends in water, they swim the whole leg.

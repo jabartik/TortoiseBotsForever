@@ -1058,9 +1058,34 @@ static void TestPendingSwimBound()
         WorldTimer::now += 1000;
         brain.UpdatePlayerSwimTrail();
     }
-    auto const* trail = brain.GetPlayerSwimTrail(&player, true);
+    auto* trail = brain.GetPlayerSwimTrail(&player, true);
     assert(trail && trail->end - trail->Begin() == kPlayerSwimPoints);
     assert(trail->At(trail->Begin()).wet && trail->At(trail->Begin()).x == 0.0f);
+
+    player.wet = true;
+    for (; player.x < 300.0f; WorldTimer::now += 1000)
+    {
+        player.x += 5.0f;
+        brain.UpdatePlayerSwimTrail();
+    }
+    assert(trail->end == kPlayerSwimPoints && !trail->reached);
+    trail->reached = trail->At(trail->Begin()).ms - 1;
+    map.mixedWalk = true;
+    map.terrain.surface = -56.0f;
+    map.terrain.floor = [](float, float) { return -55.0f; };
+    bot.wet = player.wet = false;
+    player.x = 12.0f;
+    FollowAction follow(&brain, &bot, &player);
+    Event event;
+    assert(follow.Execute(event) && follow.walks == 1 && bot.spline.end.x == player.x);
+    bot.x = player.x - 1.0f;
+    bot.spline.finalized = true;
+    map.clear = false;
+    brain.UpdatePlayerSwimTrail();
+    assert(trail->reached && trail->HasPendingWet());
+    map.clear = true;
+    brain.UpdatePlayerSwimTrail();
+    assert(!trail->Last() && !trail->reached && !trail->HasPendingWet());
 }
 
 static void TestMixedCorner(std::string_view replay)
@@ -2389,6 +2414,21 @@ class WaterFollowReplay(unittest.TestCase):
         self.assertIn("!playerSwimTrail.HasPendingWet()", lookup)
         policy = (ROOT / "ai/playerbot/PlayerSwimFollowPolicy.h").read_text()
         self.assertIn("!(mixed && HasPendingWet())", body(policy, "void Record("))
+
+    def test_pending_swim_yields_to_ground_follow(self):
+        follow = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        self.assertNotIn("wetTrail->HasPendingWet()", follow)
+        entry = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
+        self.assertLess(entry.index('walk(goal, "follow")'), entry.index("auto const nearest"))
+
+    def test_swim_history_clears_when_the_follower_arrives(self):
+        brain = (ACTIONS.parents[1] / "PlayerbotAI.cpp").read_text()
+        sample = body(brain, "void PlayerbotAI::UpdatePlayerSwimTrail(")
+        in_range = 'bot->GetExactDist(leader) <= GetRange("follow")'
+        self.assertIn(in_range, sample)
+        arrival = sample[sample.index(in_range):]
+        self.assertIn("bot->IsWithinLOSInMap(leader, LINEOFSIGHT_ALL_CHECKS)", arrival)
+        self.assertLess(arrival.index("playerSwimTrail.Clear()"), arrival.index("playerSwimTrail.Record("))
 
     def test_breath_return_gives_up_after_cut_dives_or_no_progress(self):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")

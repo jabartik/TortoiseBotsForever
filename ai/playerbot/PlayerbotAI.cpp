@@ -1593,6 +1593,10 @@ void PlayerbotAI::UpdatePlayerSwimTrail()
         playerSwimMap = bot->GetMapId();
         playerSwimInstance = bot->GetInstanceId();
     }
+    if (mixed && playerSwimTrail.Last() && bot->movespline->Finalized() && !playerSwimTrail.breathReturn &&
+        bot->GetExactDist(leader) <= GetRange("follow") + bot->GetCombatReach() + leader->GetCombatReach() &&
+        bot->IsWithinLOSInMap(leader, LINEOFSIGHT_ALL_CHECKS))
+        return playerSwimTrail.Clear();
     playerSwimTrail.Record({leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ()},
         WorldTimer::getMSTime(), !mixed || wet, mixed);
     if (auto const& p = playerSwimTrail.breathReturn;

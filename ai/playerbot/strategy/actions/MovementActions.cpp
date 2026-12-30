@@ -7137,14 +7137,14 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
             !TortoiseBots::run::liquid::PathRefused(route, route.size(), unsafe) && (complete || wades) &&
             launch(route, false, true);
     };
-    auto const walk = [&](WorldPosition const& end)
+    auto const walk = [&](WorldPosition const& end, char const* reason = "follow-mixed-track")
     {
         auto route = end.getPathStepFrom(start, bot, true);
         bool const walked = (WorldPosition::LastPathStepType() == kPathTypeNormal && route.size() >= 2 &&
             route.front().distance(start) <= 0.5f && route.back().distance(end) <= 0.5f &&
             walkRoute(std::move(route), true)) || walkRoute({start, end}, false);
         if (walked)
-            ai::NoteFollowPlace(bot, target, end.x, end.y, end.z, "follow-mixed-track");
+            ai::NoteFollowPlace(bot, target, end.x, end.y, end.z, reason);
         return walked;
     };
     auto const tryEntry = [&]
@@ -7160,18 +7160,15 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
         if (!trail->Last() || !ai->CanMove() || ai::ExitLatchBlocks(ai, bot) || ai->HasStrategy("guard", ai->GetState()) ||
             ai::StandLeashHoldsMember(ai, bot) || ai->LiquidEscapeRunning())
             return tryEntry();
+        if (!wetTarget && trail->HasPendingWet() && walk(goal, "follow"))
+            return true;
         uint32 const now = WorldTimer::getMSTime();
         auto const first = trail->Begin();
-        struct TrackPoint : WorldPosition
-        {
-            TrackPoint(WorldPosition const& p, bool isWet, uint32 time) : WorldPosition(p), wet(isWet), ms(time) {}
-            bool wet;
-            uint32 ms;
-        };
+        struct TrackPoint : WorldPosition { bool wet; uint32 ms; };
         std::vector<TrackPoint> candidates;
         auto const offer = [&](auto const& p, bool wet) {
             if (trail->NotBehind(p.ms))
-                candidates.emplace_back(WorldPosition(start.GetMapId(), p.x, p.y, p.z), wet, p.ms);
+                candidates.push_back({WorldPosition(start.GetMapId(), p.x, p.y, p.z), wet, p.ms});
         };
         if (auto const* owner = FollowWalkTrail(ai, bot, target->ToPlayer()))
             for (auto const& p : owner->steps)
