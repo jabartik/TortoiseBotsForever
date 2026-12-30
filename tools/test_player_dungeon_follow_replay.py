@@ -261,7 +261,7 @@ class ReleasedFollowerReplay(unittest.TestCase):
         self.assertGreaterEqual(x, 670.0)
         self.assertTrue(any(400.0 <= start < 540.0 for start in searches))
         self.assertIn("move.directFollowerSplineId = bot->movespline->GetId();", owner)
-        self.assertIn("WalkPartyRaiseLeg(leg.route, packRead, false)", owner)
+        self.assertIn("WalkPartyRaiseLeg(leg.route, nullptr, false)", owner)
 
     def test_return_checks_the_next_leg_and_resumes_when_the_pack_is_gone(self):
         way = body(REACH, "bool ai::PartyWayWakes(")
@@ -270,8 +270,7 @@ class ReleasedFollowerReplay(unittest.TestCase):
         planner = body(REACH, "ai::RaiseWalkLeg ai::RaiseWalkLegFor(")
         packs = body(REACH, "static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI* ai, Player* bot, "
                            "std::vector<WorldPosition> const& route,\n"
-                           "    std::vector<ObjectGuid> const* known, bool wholeDrop, bool healerReturn, "
-                           "HealerPackCheck check)\n{")
+                           "    std::vector<ObjectGuid> const* known = nullptr")
         radius = body(REACH, "static float StandPullIdlePackRadius(")
         self.assertIn("IsAlive(unit)", radius)
         self.assertIn("IsHostileTo(unit, bot)", radius)

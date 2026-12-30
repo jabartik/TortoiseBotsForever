@@ -972,10 +972,6 @@ public:
     bool PartyRaiseLegDue() const;
     bool PartyReturnMarkActive();
     bool PartyReturnHoldsMovement(bool withRaiser = false);
-    bool HealerReturnActive();
-    void NoteHealerReturnSpline(uint32 splineId);
-    bool HealerReturnHoldsAdvance(std::vector<WorldPosition> const& route);
-    void NoteHealerReturnBlocked();
     Player* PartyRaiseCompanyPlayer();
     Player* PartyRaiseCompanyHealer(bool claimOnly = false);
     bool PartyRaiseCompanyFollowNeeded(Player const* healer) const;
@@ -989,6 +985,7 @@ public:
     bool PartyRaiseYields(TortoiseBots::partyraise::RaiseTargetKey const& death) const;
     bool PartyRaiseOtherCanGo(Player* player);
     bool PartyRaiseCanCome();
+    void ClearHealerReturn() { healerReturn_.reset(); }
     void NotePartyRaiseMove(uint32 splineId) { partyRaiseSpline_ = splineId; }
     void StopPartyRaiseMove();
     void NotePartyRaiseCompanyOrder();
@@ -1428,20 +1425,7 @@ public:
     uint32 partyReturnToldMs_ = 0;
     bool partyReturnSpotSet_ = false;       // where the bot came back, for the words of the wait
     float partyReturnX_ = 0.0f, partyReturnY_ = 0.0f, partyReturnZ_ = 0.0f;
-    std::optional<TortoiseBots::partyreturn::HealerReturnRoute> partyReturnRoute_;
-    unsigned partyReturnDeaths_ = 0;
-    uint32 partyReturnSpline_ = 0;
-    uint32 partyReturnCheckedMs_ = 0;
-    bool partyReturnBlocked_ = false;
-    bool partyReturnRetreat_ = false;
-    TortoiseBots::partyreturn::HealerReturnClear partyReturnClear_;
-    std::vector<WorldPosition> partyReturnResumeRoute_;
-    bool HealerRetreatRunning() const;
-    void ResetHealerReturnWalk();
-    void SyncHealerReturnParty();
-    void NotePartyReturnLanding();
-    void ClearHealerReturnAttempt();
-    void UpdateHealerReturnWalk();
+    std::optional<TortoiseBots::partyreturn::HealerReturnAttempt> healerReturn_;
     // The spirit-healer graveyard chosen for the current death when the
     // ordinary pick sits in a hostile camp (SpiritHealerAction): the
     // world_safe_locs id to walk to (0 = keep the ordinary pick), the corpse

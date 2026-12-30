@@ -473,112 +473,6 @@ static void TestReturnWaitLine()
         "I stopped on the way, enemies are between us. Come here or use .bot summon.");
 }
 
-static void TestHealerReturnPacks()
-{
-    using namespace partyreturn;
-    auto const sees = [](ai::StandPullWalkPoint const&) { return true; };
-    auto const clear = [](auto const&, auto const&) { return true; };
-
-    // Sampled approaches with level-adjusted wake radii.
-    std::vector<ai::StandPullWalkPoint> const blackrock{{761.0f, -147.5f, -72.4f}, {766.7f, -153.1f, -72.6f}};
-    ai::StandPullIdlePack patrol{782.3f, -159.6f, 14.0f, -73.3f, 0, 6.0f};
-    CHECK(!partyraise::RaiseRouteWakes(blackrock, patrol, sees));
-    CHECK(HealerRouteWakes(blackrock, patrol, true, std::nullopt, clear));
-    patrol.x += 16.0f;
-    CHECK(!HealerRouteWakes(blackrock, patrol, true, std::nullopt, clear));
-    patrol.x -= 16.0f; // a patrol crosses the remaining leg after launch
-    CHECK(HealerRouteWakes(blackrock, patrol, true, std::nullopt, clear));
-    patrol.radius = 0.0f;
-    CHECK(!HealerRouteWakes(blackrock, patrol, true, std::nullopt, clear));
-
-    std::vector<ai::StandPullWalkPoint> const gnomeregan{{-756.5f, 25.5f, -252.8f}, {-758.2f, 32.1f, -253.4f}};
-    ai::StandPullIdlePack pack{-760.5f, 56.4f, 18.0f, -257.4f, 0, 6.0f};
-    CHECK(!partyraise::RaiseRouteWakes(gnomeregan, pack, sees));
-    for (int retry = 0; retry < 20; ++retry)
-        CHECK(!HealerRouteWakes(gnomeregan, pack, false, std::nullopt, clear));
-    std::vector<ai::StandPullWalkPoint> const tooClose{{-741.0f, 25.5f, -257.4f}, {-741.0f, 56.4f, -257.4f}};
-    CHECK(!partyraise::RaiseRouteWakes(tooClose, pack, sees));
-    CHECK(HealerRouteWakes(tooClose, pack, false, std::nullopt, clear));
-
-    std::vector<ai::StandPullWalkPoint> const way{{0.0f, 0.0f, 0.0f}, {12.0f, 0.0f, 0.0f}};
-    ai::StandPullIdlePack stealth{10.0f, 8.0f, 5.0f, 0.0f, 0, 0.0f};
-    ai::StandPullWalkPoint const spawn{10.0f, 6.0f, 0.0f};
-    CHECK(HealerRouteWakes(way, stealth, false, spawn, clear));
-    auto const wall = [](auto const& from, auto const&) { return from.y < 7.0f; };
-    CHECK(!HealerRouteWakes(way, stealth, false, spawn, wall));
-    stealth.y = 30.0f;
-    CHECK(!HealerRouteWakes(way, stealth, false, spawn, clear));
-    stealth.y = 8.0f;
-    stealth.radius = 0.0f;
-    CHECK(!HealerRouteWakes(way, stealth, false, spawn, clear));
-}
-
-static void TestHealerPatrolRetreat()
-{
-    using namespace partyreturn;
-    auto const sees = [](auto const&, auto const&) { return true; };
-    // Both observed stops, with a patrol approaching along the corridor at half-second intervals.
-    ai::StandPullWalkPoint const stops[] = {{734.0f, -121.0f, -71.0f}, {761.0f, -148.0f, -72.0f}};
-    for (auto const& stop : stops)
-    {
-        auto const along = [&](float yd) { return ai::StandPullWalkPoint{stop.x + yd * 0.8f, stop.y - yd * 0.6f, stop.z}; };
-        auto const retreatEnd = along(-kHealerRetreatYd);
-        ai::StandPullIdlePack patrol{stop.x, stop.y, 14.0f, stop.z, 0, 6.0f};
-        float retreatedYd = 0.0f;
-        bool retreating = false;
-        for (int check = 0; check < 20; ++check)
-        {
-            auto const enemy = along(check < 8 ? 32.5f - check * 1.5f : 22.0f + (check - 8) * 1.5f);
-            patrol.x = enemy.x;
-            patrol.y = enemy.y;
-            auto const feet = along(-retreatedYd);
-            bool const near = HealerPatrolNear(feet, patrol, true, sees);
-            CHECK(!HealerPackNear(feet, patrol, 0.0f, sees));
-            if (near)
-            {
-                CHECK(!HealerRetreatWakes({feet, retreatEnd}, patrol, true, std::nullopt, sees));
-                retreating = true;
-            }
-            if (retreating)
-                retreatedYd = std::min(kHealerRetreatYd, retreatedYd + 3.5f);
-        }
-        CHECK(retreatedYd == kHealerRetreatYd);
-
-        for (float distance : {24.5f, 26.0f, 27.5f})
-        {
-            auto const turningAway = along(distance);
-            patrol.x = turningAway.x;
-            patrol.y = turningAway.y;
-            CHECK(!HealerPatrolNear(stop, patrol, true, sees));
-        }
-
-        auto const behind = along(-22.0f);
-        patrol.x = behind.x;
-        patrol.y = behind.y;
-        CHECK(HealerPatrolNear(stop, patrol, true, sees));
-        CHECK(HealerRetreatWakes({stop, retreatEnd}, patrol, true, std::nullopt, sees));
-        CHECK(!HealerRouteWakes({stop, along(15.0f)}, patrol, true, std::nullopt, sees));
-
-        auto const ahead = along(16.5f);
-        ai::StandPullIdlePack const standing{ahead.x, ahead.y, patrol.radius, ahead.z, 0, patrol.floorYd};
-        CHECK(HealerRouteWakes({stop, along(15.0f)}, standing, false, std::nullopt, sees));
-        CHECK(!HealerPatrolNear(stop, standing, false, sees));
-        CHECK(HealerRetreatWakes({stop, retreatEnd}, patrol, false, std::nullopt, sees));
-    }
-
-    HealerReturnClear resume;
-    for (std::uint32_t check = 0; check < 20; ++check)
-    {
-        std::uint32_t const now = check * kHealerReturnCheckMs;
-        resume.Observe(check < 8 || check > 9, now);
-        CHECK(!resume.Ready(now));
-    }
-    resume.Observe(true, 20 * kHealerReturnCheckMs);
-    CHECK(resume.Ready(20 * kHealerReturnCheckMs));
-    resume.Observe(false, 21 * kHealerReturnCheckMs);
-    CHECK(!resume.Ready(21 * kHealerReturnCheckMs));
-}
-
 static void TestRaiseCompany()
 {
     using namespace partyreturn;
@@ -636,8 +530,6 @@ int main()
     TestRaiseWayReaches();
     TestReturnPolicy();
     TestReturnWaitLine();
-    TestHealerReturnPacks();
-    TestHealerPatrolRetreat();
     TestRaiseCompany();
     TestRaiseRouteWake();
     std::cout << "party res policy: ok\n";

@@ -224,101 +224,6 @@ class PartyRaiseWiring(unittest.TestCase):
 
 
 class PartyReturnWiring(unittest.TestCase):
-    def test_waiting_healer_checks_for_patrols_and_uses_a_checked_retreat(self):
-        ai = text("ai/playerbot/PlayerbotAI.cpp")
-        update = body(ai, "void PlayerbotAI::UpdateAI(", "void PlayerbotAI::UpdateAIInternal(")
-        self.assertRegex(update, r"if \(partyReturnSpline_ \|\| partyReturnBlocked_\)\s*UpdateHealerReturnWalk\(\);")
-        watch = body(ai, "void PlayerbotAI::UpdateHealerReturnWalk()", "\n}\n")
-        self.assertIn("PartyReturnPatrolNear(this, bot)", watch)
-        self.assertIn("PartyReturnRetreatLeg(this, bot, entrance)", watch)
-        self.assertIn("WalkPartyRaiseLeg(route, nullptr, false, true)", watch)
-        self.assertIn("partyReturnDeaths_ >= 2", watch)
-        reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
-        retreat = body(reach, "ai::PartyReturnRetreatLeg(", "\n}\n")
-        for check in ("GetPathStepFrom(from, bot, true)", "kHealerRetreatYd", "PlayerDungeonShutDoorOnWay(",
-                      "PlayerGroundRouteBlocked(", "HealerPackCheck::Retreat"):
-            self.assertIn(check, retreat)
-
-    def test_return_routes_wait_for_five_seconds_of_clear_checks_after_retreat(self):
-        ai = text("ai/playerbot/PlayerbotAI.cpp")
-        watch = body(ai, "void PlayerbotAI::UpdateHealerReturnWalk()", "\n}\n")
-        self.assertIn("partyReturnClear_.Observe(", watch)
-        self.assertIn("PartyReturnRouteBlocked(this, bot, partyReturnResumeRoute_)", watch)
-        reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
-        for start in ("bool MovementAction::WalkPartyRaiseLeg(", "ai::RaiseWalkLeg ai::RaiseWalkLegFor("):
-            self.assertIn("HealerReturnHoldsAdvance(", body(reach, start, "\n}\n"))
-
-    def test_healer_return_reserve_depends_on_movement_and_spawn_needs_sight(self):
-        policy = text("ai/playerbot/policy/death/PartyReturnPolicy.h")
-        hazard = body(policy, "bool HealerRouteWakes(", "\n    }")
-        self.assertIn("moving ? kHealerWakeReserveYd : kHealerWakeMarginYd", hazard)
-        self.assertIn("sees(live, at) && sees(*stealthSpawn, at)", hazard)
-        reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
-        packs = body(reach, "bool wholeDrop, bool healerReturn, HealerPackCheck check)\n{", "\n}\n")
-        self.assertIn("!creature->movespline->Finalized()", packs)
-        self.assertIn("WAYPOINT_MOTION_TYPE", packs)
-
-    def test_released_healer_keeps_protection_when_walking_to_a_body(self):
-        reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
-        planner = body(reach, "ai::RaiseWalkLeg ai::RaiseWalkLegFor(", "\n}\n")
-        launch = body(reach, "bool MovementAction::WalkPartyRaiseLeg(", "\n}\n")
-        for caller in (planner, launch):
-            self.assertIn("bool const healerReturn = ai->HealerReturnActive();", caller)
-        self.assertIn("RaiseRoutePacks(ai, bot, prefix, packs, drop, healerReturn)", planner)
-        self.assertIn("ai->NotePartyRaiseMove(", launch)
-        self.assertIn("ai->NoteHealerReturnSpline(", launch)
-
-    def test_parked_healer_is_excluded_from_claims_takeover_and_company_distance(self):
-        ai = text("ai/playerbot/PlayerbotAI.cpp")
-        for caller in ("PartyRaiseCompanyHealer", "StartPartyRaiseCompany", "PartyRaiseOtherCanGo", "PartyRaiseCompanyWait"):
-            with self.subTest(caller=caller):
-                self.assertIn("PartyRaiseCanCome()", body(ai, f"PlayerbotAI::{caller}(", "\n}\n"))
-
-    def test_new_landing_is_checked_before_parking(self):
-        ai = text("ai/playerbot/PlayerbotAI.cpp")
-        landing = body(ai, "void PlayerbotAI::NotePartyReturnLanding()", "\n}\n")
-        self.assertIn("UpdateEntrance(", landing)
-        self.assertIn("partyReturnDeaths_ = 0;", landing)
-        active = body(ai, "bool PlayerbotAI::HealerReturnActive()", "\n}\n")
-        self.assertIn("NotePartyReturnLanding();", active)
-
-    def test_party_change_is_seen_even_with_no_spline_or_follow_action(self):
-        ai = text("ai/playerbot/PlayerbotAI.cpp")
-        update = body(ai, "void PlayerbotAI::UpdateAI(", "void PlayerbotAI::UpdateAIInternal(")
-        self.assertLess(update.index("SyncHealerReturnParty();"), update.index("UpdateOwnerSteps();"))
-        sync = body(ai, "void PlayerbotAI::SyncHealerReturnParty()", "\n}\n")
-        for check in ("GetGUID()", "GetLeaderGUID()", "partyReturnDeaths_ = 0;", "partyReturnToldMs_ = 0;"):
-            self.assertIn(check, sync)
-
-    def test_healer_return_checks_preview_launch_and_live_spline(self):
-        reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
-        preview = body(reach, "bool ai::PartyWayWakes(", "\n}\n")
-        planner = body(reach, "ai::RaiseWalkLeg ai::RaiseWalkLegFor(", "\n}\n")
-        launch = body(reach, "bool MovementAction::WalkPartyRaiseLeg(", "\n}\n")
-        for caller in (preview, planner, launch):
-            self.assertIn("HealerReturnActive()", caller)
-            self.assertIn("RaiseRoutePacks(", caller)
-        ai = text("ai/playerbot/PlayerbotAI.cpp")
-        update = body(ai, "void PlayerbotAI::UpdateAI(", "void PlayerbotAI::UpdateAIInternal(")
-        self.assertLess(update.index("UpdateHealerReturnWalk();"), update.index("if (!UpdateAIReaction("))
-        watch = body(ai, "void PlayerbotAI::UpdateHealerReturnWalk()", "\n}\n")
-        self.assertIn("partyReturnSpline_ != bot->movespline->GetId()", watch)
-        self.assertIn("PartyReturnSplineWakes(", watch)
-        self.assertIn("StopMoving(false);", watch)
-
-    def test_healer_return_survives_death_until_a_normal_raise_or_order(self):
-        ai = text("ai/playerbot/PlayerbotAI.cpp")
-        death = body(ai, "void PlayerbotAI::OnDeath()", "void PlayerbotAI::OnResurrected()")
-        self.assertIn("PartyReturnMarkActive();", death)
-        self.assertLess(death.index("deathHandled_ = true;"), death.index("PartyReturnMarkActive();"))
-        mark = body(ai, "bool PlayerbotAI::PartyReturnMarkActive()", "bool PlayerbotAI::PartyReturnWayWakes")
-        self.assertIn("++partyReturnDeaths_ == 2", mark)
-        self.assertIn("ClearHealerReturnAttempt();", mark)
-        raise_done = body(ai, "void PlayerbotAI::OnResurrected()", "ChatCommandHolder::ChatCommandHolder")
-        self.assertRegex(raise_done, r"if \(!partyReturnWait_\)\s*ClearHealerReturnAttempt\(\);")
-        order = body(ai, "void PlayerbotAI::NotePartyReturnOrder()", "void PlayerbotAI::NotePlayerOrder(")
-        self.assertIn("ClearHealerReturnAttempt();", order)
-
     def test_a_committed_raise_rechecks_as_soon_as_the_leg_ends(self):
         trigger = text("ai/playerbot/strategy/triggers/HealthTriggers.cpp")
         dead = body(trigger, "bool PartyMemberDeadTrigger::needCheck", "bool PartyMemberDeadTrigger::IsActive")
@@ -407,9 +312,7 @@ class PartyReturnWiring(unittest.TestCase):
         ai = text("ai/playerbot/PlayerbotAI.cpp")
         follow = body(ai, "bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)", "bool PlayerbotAI::PartyReturnMarkActive()")
         # the spot is read on the first look, before a raise (which short-circuits the wait) or a free way moves the bot
-        self.assertLess(follow.index("NotePartyReturnLanding();"), follow.index("PartyRaiseShouldSuppressFollow() ||"))
-        landing = body(ai, "void PlayerbotAI::NotePartyReturnLanding()", "\n}\n")
-        self.assertIn("partyReturnSpotSet_ = true;", landing)
+        self.assertLess(follow.index("partyReturnSpotSet_ = true"), follow.index("PartyRaiseShouldSuppressFollow() ||"))
         hold = body(ai, "bool PlayerbotAI::PartyReturnHoldsMovement(bool withRaiser)",
                     "void PlayerbotAI::SetPartyReturnWait()")
         self.assertIn("ReturnWaitLine(bot->GetExactDist(partyReturnX_, partyReturnY_, partyReturnZ_))", hold)
@@ -469,9 +372,7 @@ class PartyReturnWiring(unittest.TestCase):
         ai = text("ai/playerbot/PlayerbotAI.cpp")
         setter = body(ai, "void PlayerbotAI::SetPartyReturnWait()", "void PlayerbotAI::NotePartyReturnOrder()")
         self.assertNotIn("TellPlayer(", setter)
-        self.assertRegex(setter, r"if \(!IsHeal\(bot\)\)\s*ClearHealerReturnAttempt\(\);")
-        clear = body(ai, "void PlayerbotAI::ClearHealerReturnAttempt()", "\n}\n")
-        self.assertIn("partyReturnToldMs_ = 0;", clear)
+        self.assertIn("partyReturnToldMs_ = 0;", setter)
         holds = body(ai, "bool PlayerbotAI::PartyReturnHoldsMovement(bool withRaiser)",
                      "void PlayerbotAI::SetPartyReturnWait()")
         self.assertIn("MessageDue(now, partyReturnToldMs_)", holds)
@@ -540,6 +441,41 @@ class PartyReturnWiring(unittest.TestCase):
     def test_entrance_line_is_the_agreed_one(self):
         src = text("ai/playerbot/policy/death/PartyReturnPolicy.h")
         self.assertIn('"I am at the entrance, enemies are between us. Come here or use .bot summon."', src)
+
+
+class HealerReturnWiring(unittest.TestCase):
+    def test_only_a_handled_death_counts_and_only_a_release_arms_parking(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        death = body(ai, "void PlayerbotAI::OnDeath()", "void PlayerbotAI::OnResurrected()")
+        self.assertLess(death.index("++deathSerial_;"), death.index("healerReturn_->Died(deathSerial_);"))
+        revive = body(ai, "void PlayerbotAI::OnResurrected()", "\n}\n")
+        self.assertIn("healerReturn_->releaseDeath != deathSerial_", revive)
+        release = body(ai, "void PlayerbotAI::SetPartyReturnWaitFor(", "\n}\n")
+        for needle in ("IsHeal(bot)", "isRaidGroup()", "HasNetworkTransportCompat(leader->GetSession())",
+                       "healerReturn_->copy != copy", "releaseDeath = deathSerial_", "landing = true"):
+            self.assertIn(needle, release)
+
+    def test_parking_is_checked_before_follow_and_the_old_enemy_scan(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        update = body(ai, "void PlayerbotAI::UpdateAI(uint32 elapsed", "if (!groupStrategyChanges.empty())")
+        self.assertIn("if (healerReturn_)\n        PartyRaiseCanCome();", update)
+        come = body(ai, "bool PlayerbotAI::PartyRaiseCanCome()", "\n}\n")
+        self.assertLess(come.index("IsBeingTeleported()"), come.index(".Land("))
+        self.assertLess(come.index(".Land("), come.index(".deaths < 2"))
+        move = body(ai, "bool PlayerbotAI::PartyReturnHoldsMovement(", "\n}\n")
+        self.assertLess(move.index("PartyRaiseCanCome()"), move.index("PartyReturnWayWakes(master)"))
+
+    def test_player_orders_clear_the_attempt(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        self.assertIn("healerReturn_.reset();", body(ai, "void PlayerbotAI::NotePartyReturnOrder()", "\n}\n"))
+        chat = body(ai, "void PlayerbotAI::HandleCommand(", "void PlayerbotAI::PublishChatGate()")
+        self.assertLess(chat.index("CheckBotCommandAuth(fromPlayer, filtered, silentDeny)"),
+                        chat.index("healerReturn_.reset();"))
+        summon = text("forever/src/host/TbHostSummon.cpp")
+        self.assertIn('NoteMovementOrder(bot, "summon")', summon)
+        orders = text("forever/src/host/TbOrders.cpp")
+        run = body(orders, "std::string Run(Player* bot,", "\n}\n")
+        self.assertLess(run.index("ai->ClearHealerReturn();"), run.index("RunOrderDispatch("))
 
 
 if __name__ == "__main__":
