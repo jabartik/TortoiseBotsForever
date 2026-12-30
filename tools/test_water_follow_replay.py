@@ -2677,6 +2677,27 @@ static void TestSurfaceRescueDetour()
     assert(edge.PlayerSwimShortcut(&player, start, detour, "move_follow") == true);
 }
 
+void TestCollisionSwimSight()
+{
+    Map map;
+    map.id = 48;
+    map.terrain.surface = -56.0f;
+    Unit bot{&map, -351.0f, 197.0f, -56.7f};
+    WorldPosition const player(48, -351.0f, 197.0f, -57.2f);
+    for (auto const& [startZ, step] : {std::pair{-56.7f, WorldPosition(48, -350.0f, 193.1f, -57.4f)},
+                                      std::pair{-55.0f, WorldPosition(48, -349.4f, 193.3f, -57.7f)}})
+    {
+        bot.z = startZ;
+        map.sight = [](float, float fromY, float, float toY) { return (fromY < 195.0f) == (toY < 195.0f); };
+        assert(!SwimStepSightClear(&bot, step, player));
+        assert(!SwimStepSightClear(&bot, step, step));
+        Unit botAcrossRock{&map, step.x, step.y, step.z};
+        assert(!SwimStepSightClear(&botAcrossRock, step, player));
+        map.sight = {};
+        assert(SwimStepSightClear(&bot, step, player));
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc > 1)
@@ -2754,6 +2775,7 @@ int main(int argc, char** argv)
             TestSwimAroundWall();
         return 0;
     }
+    TestCollisionSwimSight();
     TestFirstLegAfterBreath();
     TestRecordedLegChecksOnlyPacksOnTheWay();
     TestW4WetFollow();
@@ -2846,6 +2868,39 @@ int main(int argc, char** argv)
 
 
 class WaterFollowReplay(unittest.TestCase):
+    def test_blackfathom_collision_sidestep_replay(self):
+        action = body(MOVE, "bool MoveOutOfCollisionAction::Execute(")
+        checks_sight = "SwimStepSightClear(" in body(action, "auto wakesPack =")
+        player = (-351.0, 197.0, -57.2)
+        for start_z, step in ((-56.7, (-350.0, 193.1, -57.4)), (-55.0, (-349.4, 193.3, -57.7))):
+            start = (-351.0, 197.0, start_z)
+            for rock in (True, False):
+                with self.subTest(start=start, step=step, rock=rock):
+                    def sees(a, b):
+                        return not rock or (a[1] < 195.0) == (b[1] < 195.0)
+
+                    refused = checks_sight and not (sees(step, start) and sees(step, player))
+                    self.assertEqual(start if refused else step, start if rock else step)
+
+    def test_wet_collision_sidestep_checks_both_landings_before_moving(self):
+        action = body(MOVE, "bool MoveOutOfCollisionAction::Execute(")
+        candidates = (("randomPoint.getX(), randomPoint.getY(), randomPoint.getZ()", "continue;"),
+                      ("oldX, oldY, oldZ", "return noMove();"))
+        for point, refusal in candidates:
+            with self.subTest(point=point):
+                self.assertRegex(action, rf"if \(wakesPack\({re.escape(point)}\)\)\s+{re.escape(refusal)}")
+                self.assertLess(action.index(f"wakesPack({point})"), action.index(f"moveAside({point})"))
+        self.assertIn("group->GetMembersCount() == MAX_GROUP_SIZE", action)
+        self.assertIn("ai::InSwimmableWater(bot, true) && TortoiseBots::aoe::PlayerLedDungeon(bot)", action)
+        check = body(action, "auto wakesPack =")
+        self.assertRegex(check, r"swimLeader && swimLeader->FindMap\(\) == bot->GetMap\(\) &&\s+"
+                                r"!SwimStepSightClear\(bot, spot, WorldPosition\(swimLeader\)\)\)\s+return true;")
+        sight = body(MOVE, "bool SwimStepSightClear(")
+        self.assertIn("sees(WorldPosition(bot)) && sees(leader)", sight)
+        self.assertIn("SwimSightAtHeight(bot, map, spot, to, 0.5f) &&", sight)
+        self.assertIn("SwimSightAtHeight(bot, map, spot, to, bot->GetCollisionHeight())", sight)
+        self.assertIn("SwimSightAtHeight(bot, map, start, end, height)", body(MOVE, "bool MovementAction::SwimLegClear("))
+
     def test_dry_mixed_track_can_still_enter_its_closest_wet_sample(self):
         track = body(MOVE, "auto const mixedTrack =")
         self.assertIn("nearest->wet && !wading", track)
@@ -3293,6 +3348,8 @@ class WaterFollowReplay(unittest.TestCase):
         ]
         definitions = []
         for source, signature in (
+            (MOVE, "bool SwimSightAtHeight("),
+            (MOVE, "bool SwimStepSightClear("),
             (MOVE, "std::optional<bool> MovementAction::TrySwimApproach("),
             (MOVE, "std::optional<bool> MovementAction::TrySwimLeg("),
             (MOVE, "bool MovementAction::SwimLegClear("),

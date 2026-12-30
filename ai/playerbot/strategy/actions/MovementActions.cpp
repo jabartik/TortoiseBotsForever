@@ -6943,6 +6943,26 @@ std::optional<bool> MovementAction::TrySwimApproach(Unit* target, float stopYd, 
     return TrySwimLeg(end, site, true);
 }
 
+static bool SwimSightAtHeight(Player* bot, Map const* map, WorldPosition const& start, WorldPosition const& end,
+    float height)
+{
+    float const startSightZ = start.getZ() + height;
+    float const endSightZ = end.getZ() + height;
+    return MapLineOfSight(map, start.getX(), start.getY(), startSightZ, end.getX(), end.getY(), endSightZ) &&
+        map->isInLineOfSight(bot->GetPhaseShift(), start.x, start.y, startSightZ, end.x, end.y, endSightZ,
+            LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+}
+
+static bool SwimStepSightClear(Player* bot, WorldPosition const& spot, WorldPosition const& leader)
+{
+    Map const* const map = bot->GetMap();
+    auto const sees = [&](WorldPosition const& to) {
+        return SwimSightAtHeight(bot, map, spot, to, 0.5f) &&
+            SwimSightAtHeight(bot, map, spot, to, bot->GetCollisionHeight());
+    };
+    return sees(WorldPosition(bot)) && sees(leader);
+}
+
 bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition const& end, bool allowAboveSurface,
     bool playerSwim, bool fromShore, bool toShore, bool recorded, char const** refusal, bool joining)
 {
@@ -6960,14 +6980,7 @@ bool MovementAction::SwimLegClear(WorldPosition const& start, WorldPosition cons
 
     bool const phased = playerSwim && TortoiseBots::aoe::PlayerLedDungeon(bot);
     float const bodyHeight = bot->GetCollisionHeight();
-    auto const sees = [&](float height)
-    {
-        float const startSightZ = start.getZ() + height;
-        float const endSightZ = end.getZ() + height;
-        return MapLineOfSight(map, start.getX(), start.getY(), startSightZ, end.getX(), end.getY(), endSightZ) &&
-            map->isInLineOfSight(bot->GetPhaseShift(), start.x, start.y, startSightZ, end.x, end.y, endSightZ,
-                LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
-    };
+    auto const sees = [&](float height) { return SwimSightAtHeight(bot, map, start, end, height); };
     // At the surface a full-height ray can run into rock above the water.
     bool const trackSight = joining || (phased && recorded);
     if (lengthSq > 0.0f && (trackSight ? !sees(0.5f) && !sees(bodyHeight * 0.5f) && !sees(bodyHeight) :
@@ -14833,6 +14846,10 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
     std::vector<ai::StandPullIdlePack> idlePacks;
     if (wakeGuard)
         ai::CollisionIdlePacksRead(ai, bot, idlePacks);
+    Group const* const group = bot->GetGroup();
+    Player* const swimLeader = group && group->GetMembersCount() == MAX_GROUP_SIZE &&
+        ai::InSwimmableWater(bot, true) && TortoiseBots::aoe::PlayerLedDungeon(bot) ?
+        ObjectAccessor::FindPlayer(group->GetLeaderGUID()) : nullptr;
     float const stepRange = standing ? std::min(ai->GetRange("follow"), 2.0f) : ai->GetRange("follow");
     auto wakesPack = [&](float x, float y, float z)
     {
@@ -14841,6 +14858,9 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
             (leader && ai::DungeonFollowPointRefused(leader, spot, standing, idlePacks)) ||
             (resting ? ai::PlayerDungeonFormationSpot(ai, bot, leader, spot) != FormationSlotRead::Clear :
                 !ai::FormationSpotRiseAllowed(ai, bot, floorLeader, x, y, z)))
+            return true;
+        if (swimLeader && swimLeader->FindMap() == bot->GetMap() &&
+            !SwimStepSightClear(bot, spot, WorldPosition(swimLeader)))
             return true;
         if (!wakeGuard || idlePacks.empty())
             return false;
