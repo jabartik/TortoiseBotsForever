@@ -281,7 +281,9 @@ class FollowIslandWiring(unittest.TestCase):
     def test_ground_trail_rejects_a_low_section_endpoint_before_launch(self):
         trail = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
         gate = trail[trail.index("if (ai::FollowGroundTrailWalk("):trail.index("!FollowRouteClear(")]
-        self.assertIn('if (!perchDrop && ai::FollowFallbackTooLow(start.z, goal.z, points.back().z, true))', gate)
+        self.assertIn('bool const tooLow = ai::FollowFallbackTooLow(start.z, goal.z, points.back().z, true)', gate)
+        self.assertRegex(gate, r'if \(perchDrop\)[\s\S]*?else if \(tooLow\)\s*'
+                               r'return refuse\("follow-ground-trail-end: height"\)')
         self.assertIn('return refuse("follow-ground-trail-end: height")', gate)
         self.assertLess(trail.index("FollowFallbackTooLow("), trail.index("init.Launch()"))
 

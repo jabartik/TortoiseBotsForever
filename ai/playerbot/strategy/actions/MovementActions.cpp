@@ -1424,9 +1424,9 @@ bool ai::GroundFollowTrailDue(PlayerbotAI* ai, Player* bot, Unit* target)
         return false;
     if (GroundTrailSupports(trail, feet))
         return refused || GroundFollowRetryDue(ai, bot, target);
-    auto const jump = std::find_if(trail->steps.begin(), trail->steps.end(), [](auto const& step) { return step.jump; });
-    return CanTryPlayerGroundTrail(ai, bot, target->ToPlayer()) && std::any_of(trail->steps.begin(), jump,
-        [&](auto const& step) { return feet.z - step.z > kGroundTrailHeightYd && GroundTrailDropNear(feet, step); });
+    return feet.z - target->GetPositionZ() > kGroundTrailHeightYd && CanTryPlayerGroundTrail(ai, bot, target->ToPlayer()) &&
+        std::any_of(trail->steps.rbegin(), trail->steps.rend(),
+            [&](auto const& step) { return feet.z - step.z > kGroundTrailHeightYd && GroundTrailDropNear(feet, step); });
 }
 
 static bool FollowWalkStaysOnTrack(PlayerbotAI* ai, Player* bot, Player* leader, Movement::PointsArray const& route,
@@ -1435,36 +1435,45 @@ static bool FollowWalkStaysOnTrack(PlayerbotAI* ai, Player* bot, Player* leader,
     if (!leader)
         return true;
     auto const* trail = FollowWalkTrail(ai, bot, leader);
-    ai::GroundMeshProbe mesh(bot);
+    auto const live = ai::GroundFollowPoint(leader);
+    ai::TrailStep from, end;
     float const stepUp = station ? ai::kGroundTrailHeightYd : ai::kFloorStepUpMaxYd;
+    float highest = stepUp;
     for (std::size_t i = 1; i < route.size(); ++i)
     {
         auto const& p = route[i];
         if (p.z <= route[i - 1].z)
             continue;
-        auto track = ai::GroundFollowPoint(leader);
-        float nearest = std::hypot(track.x - p.x, track.y - p.y);
+        auto const heightError = [&](ai::TrailStep const& step)
+        {
+            return !step.jump && std::hypot(step.x - p.x, step.y - p.y) <= ai::kFollowTrailJoinYd ?
+                std::fabs(step.z - p.z) : std::numeric_limits<float>::infinity();
+        };
+        auto const* track = &live;
+        float bestHeight = heightError(live);
         if (trail && !trail->falling)
-            for (auto const& step : trail->steps)
-                if (float const distance = std::hypot(step.x - p.x, step.y - p.y); !step.jump && distance < nearest)
+            for (auto step = trail->steps.rbegin(); step != trail->steps.rend(); ++step)
+                if (float const height = heightError(*step); height < bestHeight)
                 {
-                    nearest = distance;
-                    track = step;
+                    bestHeight = height;
+                    track = &*step;
                 }
-        if (nearest > ai::kFollowTrailJoinYd || p.z - track.z <= stepUp)
-            continue;
-        auto& move = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
-        auto& probe = move.followRiseProbes[move.nextFollowRiseProbe];
-        uint32 const now = WorldTimer::getMSTime();
-        if (probe && now - *probe < ai::kFormationStationReaimMs)
-            return false;
-        probe = now;
-        move.nextFollowRiseProbe = (move.nextFollowRiseProbe + 1) % move.followRiseProbes.size();
-        ai::TrailStep const end{p.x, p.y, p.z};
-        if (!ai::GroundMeshLine(mesh, track, end, int(std::ceil(ai::GroundWalkDistance(track, end))), 0.5f))
-            return false;
+        if (std::isfinite(bestHeight) && p.z - track->z > highest)
+        {
+            from = *track;
+            end = {p.x, p.y, p.z};
+            highest = p.z - track->z;
+        }
     }
-    return true;
+    if (highest == stepUp)
+        return true;
+    auto& probe = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().followRiseProbeMs;
+    uint32 const now = WorldTimer::getMSTime();
+    if (probe && now - *probe < ai::kFormationStationReaimMs)
+        return false;
+    probe = now;
+    ai::GroundMeshProbe mesh(bot);
+    return ai::GroundMeshLine(mesh, from, end, int(std::ceil(ai::GroundWalkDistance(from, end))), 0.5f).has_value();
 }
 
 static bool FollowFallbackDrops(PlayerbotAI* ai, Player* bot, Player* leader, float endZ)
@@ -8195,6 +8204,16 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
         return refuse("follow-ground-trail-end: missing");
     if (playerLedDungeon && !continuing)
         move.followStartProbeMs = WorldTimer::getMSTime();
+    bool supportRefused = move.gapBlocked == leader->GetGUID() &&
+        move.followRefusal.SupportRefusalDue(WorldTimer::getMSTime());
+    if (refusedWalk)
+        floorReaches.reset();
+    supportRefused |= refusedWalk || recoverFooting;
+    if (!continuing && !supportRefused)
+        floorReaches = ai::DungeonFollowFloorReaches(ai, bot, start.getVector3(), leader);
+    if (!continuing && floorReaches.value_or(false))
+        return refuse("follow-ground-trail-end: mesh");
+
     auto const* clouds = CloudsForWalk();
     auto const* trailSupport = playerLedDungeon ? trail : nullptr;
     ai::GroundWalkFailure<ai::TrailStep> failure;
@@ -8223,40 +8242,59 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
     ai::GroundTrailPiece piece;
     auto const feet = ai::GroundFollowPoint(bot);
     bool const perched = !recoverFooting && !ai::GroundTrailSupports(trailSupport, feet);
-    ai::TrailStep const* shortLanding = nullptr;
-    float nearest = std::numeric_limits<float>::max();
-    if (trailSupport && !continuing && !trail->falling && ai->CanMove() && !ai::ExitLatchBlocks(ai, bot) &&
-        ai::GroundStopOnFoot(bot))
-        for (auto const& step : trail->steps)
+    bool const canLand = trailSupport && !continuing && !trail->falling && ai->CanMove() &&
+        !ai::ExitLatchBlocks(ai, bot) && ai::GroundStopOnFoot(bot);
+    auto const reached = trail->ground.reached;
+    auto const& last = trail->steps.back();
+    auto const nearby = [&](auto const& step)
+    { return std::hypot(step.x - feet.x, step.y - feet.y) <= ai::kFollowTrailJoinYd; };
+    auto const landing = [&]() -> ai::TrailStep const*
+    {
+        if (!canLand)
+            return nullptr;
+        if (perched)
         {
-            if (step.jump)
-                break;
-            float const dz = feet.z - step.z;
-            float const distance = ai::GroundWalkDistance(feet, step);
-            if (dz > (recoverFooting ? 0.0f : ai::kGroundTrailHeightYd) &&
-                (perched ? distance < nearest && ai::GroundTrailDropNear(feet, step) :
-                    trail->steps.back().ms - step.ms <= trail->steps.back().ms - trail->ground.reached.value_or(step.ms) &&
-                    ai::GroundTrailJoinNear(feet, step)) && clear(feet, step, false, false, true))
-            {
-                nearest = distance;
-                shortLanding = &step;
-            }
+            if (feet.z - goal.z <= ai::kGroundTrailHeightYd ||
+                (!reached && ai::GroundWalkDistance(last, ai::GroundFollowPoint(leader)) > ai::kTrailStepYd))
+                return nullptr;
+            if (!floorReaches)
+                floorReaches = ai::DungeonFollowFloorReaches(ai, bot, start.getVector3(), leader);
+            if (*floorReaches)
+                return nullptr;
         }
-    bool const perchDrop = perched && shortLanding;
-    bool supportRefused = move.gapBlocked == leader->GetGUID() &&
-        move.followRefusal.SupportRefusalDue(WorldTimer::getMSTime());
-    if (refusedWalk || perchDrop)
-        floorReaches.reset();
-    supportRefused |= refusedWalk || recoverFooting || perchDrop;
-    if (!continuing && !supportRefused)
-        floorReaches = ai::DungeonFollowFloorReaches(ai, bot, start.getVector3(), leader);
-    if (!continuing && floorReaches.value_or(false))
-        return refuse("follow-ground-trail-end: mesh");
-
+        auto const end = perched ? trail->steps.end() : std::find_if(trail->steps.begin(), trail->steps.end(),
+            [](auto const& step) { return step.jump; });
+        ai::TrailStep const* best = nullptr;
+        float nearest = std::numeric_limits<float>::max();
+        for (auto it = std::make_reverse_iterator(end); it != trail->steps.rend(); ++it)
+        {
+            auto const& step = *it;
+            float const dz = feet.z - step.z;
+            if (step.jump || (reached && last.ms - step.ms > last.ms - *reached) ||
+                (perched && !reached && dz <= ai::kGroundTrailHeightYd && nearby(step)))
+                break;
+            float const distance = ai::GroundWalkDistance(feet, step);
+            if (dz <= (recoverFooting ? 0.0f : ai::kGroundTrailHeightYd) || distance >= nearest ||
+                !(perched ? ai::GroundTrailDropNear(feet, step) : ai::GroundTrailJoinNear(feet, step)) ||
+                !clear(feet, step, false, false, true))
+                continue;
+            if (!perched)
+                return &step;
+            best = &step;
+            nearest = distance;
+        }
+        if (best && std::any_of(trail->steps.begin(), trail->steps.end(), [&](auto const& step)
+            { return !step.jump && nearby(step) && std::fabs(feet.z - step.z) <= ai::kGroundTrailHeightYd &&
+                clear(feet, step, false); }))
+            return nullptr;
+        return best;
+    };
+    auto const* shortLanding = perched ? nullptr : landing();
     if (shortLanding)
         append(*shortLanding, false);
     else if (recoverFooting)
         return false;
+    bool segment = false;
     while (!shortLanding)
     {
         auto const firstJoin = piece.nextJoin;
@@ -8269,11 +8307,25 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
                 break;
             continue;
         }
+        segment = true;
+        break;
+    }
+    bool const tooLow = ai::FollowFallbackTooLow(start.z, goal.z, points.back().z, true);
+    auto const rejected = failure;
+    bool const perchDrop = (segment || tooLow) && perched && (shortLanding = landing());
+    if (perchDrop)
+    {
+        points.resize(1);
+        append(*shortLanding, false);
+    }
+    else if (segment)
+    {
+        failure = rejected;
         if (failure.reason)
             return refuse((std::string("follow-ground-trail-end: segment: ") + failure.reason).c_str(), &failure.point);
         return refuse("follow-ground-trail-end: segment");
     }
-    if (!perchDrop && ai::FollowFallbackTooLow(start.z, goal.z, points.back().z, true))
+    else if (tooLow)
         return refuse("follow-ground-trail-end: height");
     if (!FollowRouteClear(ai, bot, points, nullptr, {}, true) || (launchGuard && !launchGuard(points)))
         return refuse("follow-ground-trail-end: route");
