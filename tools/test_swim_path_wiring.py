@@ -314,7 +314,7 @@ class BreathWatchWiringTest(unittest.TestCase):
         surface = body(MOVES, "bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)", "\n}\n")
         # The core's under-water state starts the rule, not the deep-water probe (which only gives the surface level to swim to).
         self.assertIn("bool const submerged = bot->IsUnderWater();", surface)
-        self.assertIn("if (!reclaim && !haveLevel && !submerged && !surfaceSinceMs)", surface)
+        self.assertIn("if (!reclaim && !haveLevel && !submerged && !surfaceSinceMs && !resumeRefill)", surface)
         for clock in ("underwater", "surface", "retry"):
             field = clock + "SinceMs"
             self.assertIn(f"reclaim ? reclaim->{field} : lastMove.breath{field[0].upper() + field[1:]}", surface)

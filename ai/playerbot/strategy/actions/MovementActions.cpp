@@ -4836,7 +4836,8 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     float level = 0.0f, groundZ = 0.0f;
     bool haveLevel = !reclaim && !playerLed && DeepWaterUnder(bot, level, groundZ);
     bool const submerged = bot->IsUnderWater();
-    if (!reclaim && !haveLevel && !submerged && !surfaceSinceMs)
+    bool const resumeRefill = playerLed && lastMove.breathSearchRetry && !surfaceSinceMs;
+    if (!reclaim && !haveLevel && !submerged && !surfaceSinceMs && !resumeRefill)
         return false;
     uint32 const nowMs = WorldTimer::getMSTime();
     int32 const breathLeft = bot->GetMirrorTimerLeft(BREATH_TIMER);
@@ -4854,6 +4855,8 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     }
     if (!submerged)
     {
+        if (resumeRefill)
+            surfaceSinceMs = lastMove.breathSearchRetry->surfaceSince;
         lastMove.ClearBreathSearch();
         // Surfaced: the head is out of the water. While the bot is still over the pool (ABOVE_WATER), hold it there until the
         // breath is full or the minute is spent; over dry land the surfacing ends.
@@ -4867,6 +4870,8 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
         }
         BotSwimPolicy::BreathWatch const held = BotSwimPolicy::BreathWatchStep(false, breathLeft, nowMs,
             underwaterSinceMs, surfaceSinceMs, retrySinceMs);
+        if (resumeRefill && held == BotSwimPolicy::BreathWatch::Hold && !bot->movespline->Finalized())
+            ai->StopMoving(false);
         return held == BotSwimPolicy::BreathWatch::Hold;
     }
     FollowTrailPoint const takeoff{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
@@ -4925,7 +4930,7 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     {
         if (rising && !lastMove.breathSearchRetry)
             return true;
-        refuge = FindBreathRefuge(*ai, *bot, takeoff, ai::DungeonRunSwimOn(bot->GetMapId()));
+        refuge = FindBreathRefuge(*bot, takeoff, ai::DungeonRunSwimOn(bot->GetMapId()));
         if (!refuge || !refuge->checked)
         {
             lastMove.breathSearchRetry = BreathSearchRetry{takeoff, nowMs, surfaceSinceMs};

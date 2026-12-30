@@ -79,11 +79,21 @@ class BreathWatchWiring(unittest.TestCase):
         self.assertIn("position(trail.breathReturn->NextPoint())", follow)
         self.assertIn("clear(back) && swim(back)", follow)
 
-    def test_refuge_search_reuses_idle_pack_read(self):
+    def test_side_surface_probe_uses_the_pool_level(self):
         search = function_body(HOST.read_text(), r"ai::FindBreathRefuge\(")
-        self.assertIn("if (!packs)", search)
-        self.assertIn("CollisionIdlePacksRead(", search)
-        self.assertIn("WalkWakesPlayerDungeonIdlePack(", search)
+        air_at = function_body(search, r"auto const airAt =")
+        self.assertNotIn("waterAt(p, liquid)", air_at)
+        self.assertIn("readLiquid({p.x, p.y, probeZ}, liquid)", air_at)
+        self.assertIn("waterAt(surface, liquid)", air_at)
+
+    def test_pending_search_can_resume_refill_in_water_before_retry(self):
+        at_air = function_body(self.body, r"if \(!bot->IsUnderWater\(\)\)")
+        self.assertRegex(at_air, r"breathSearchRetry && bot->GetLiquidStatus\(\) != LIQUID_MAP_NO_WATER\)\s+return true;")
+        self.assertLess(at_air.index("return true;"), at_air.index("ClearBreathSearch()"))
+        surface = function_body(MOVES.read_text(), r"bool ai::SurfaceForBreath\(PlayerbotAI\* ai, Player\* bot\)")
+        refill = function_body(surface, r"if \(!submerged\)")
+        self.assertLess(refill.index("surfaceSinceMs = lastMove.breathSearchRetry->surfaceSince;"),
+                        refill.index("ClearBreathSearch()"))
 
     def test_the_row_is_the_pure_rule_and_carries_the_read_breath(self):
         self.assertIn("ai::BotSwimPolicy::BreathSeenDue(true, nowMs, lastMove.breathSeenLogMs)", self.body)

@@ -17,8 +17,7 @@ bool ai::BreathesWater(Player const& bot)
     return bot.HasAuraType(SPELL_AURA_WATER_BREATHING) || bot.GetShapeshiftForm() == FORM_AQUATIC_FORM;
 }
 
-std::optional<ai::BreathRefuge> ai::FindBreathRefuge(PlayerbotAI& ai, Player& bot, FollowTrailPoint const& from,
-    bool keepRise)
+std::optional<ai::BreathRefuge> ai::FindBreathRefuge(Player& bot, FollowTrailPoint const& from, bool keepRise)
 {
     Map const* const map = bot.GetMap();
     TerrainInfo const* const terrain = map ? map->GetTerrain() : nullptr;
@@ -43,9 +42,12 @@ std::optional<ai::BreathRefuge> ai::FindBreathRefuge(PlayerbotAI& ai, Player& bo
     if (!terrain)
         return oldRise();
 
-    auto const waterAt = [&](FollowTrailPoint const& p, LiquidData& liquid) {
-        auto const status = const_cast<TerrainInfo*>(terrain)->GetLiquidStatus(
+    auto const readLiquid = [&](FollowTrailPoint const& p, LiquidData& liquid) {
+        return const_cast<TerrainInfo*>(terrain)->GetLiquidStatus(
             phase, terrain->GetId(), p.x, p.y, p.z, {}, &liquid, height);
+    };
+    auto const waterAt = [&](FollowTrailPoint const& p, LiquidData& liquid) {
+        auto const status = readLiquid(p, liquid);
         if (!(status & kSwimWetStatus) || BotSwimPolicy::UnderGround(p.z, liquid.depth_level) ||
             liquid.type_flags.HasFlag(map_liquidHeaderTypeFlags::Magma) ||
             liquid.type_flags.HasFlag(map_liquidHeaderTypeFlags::DarkWater))
@@ -53,9 +55,12 @@ std::optional<ai::BreathRefuge> ai::FindBreathRefuge(PlayerbotAI& ai, Player& bo
         LiquidTypeEntry const* const type = sLiquidTypeStore.LookupEntry(liquid.entry);
         return type && type->SpellID ? uint32{0} : static_cast<uint32>(status) & kSwimWetStatus;
     };
+    LiquidData takeoffLiquid{};
+    float const surfaceHint = readLiquid(from, takeoffLiquid) == LIQUID_MAP_NO_WATER ? from.z : takeoffLiquid.level;
     auto const airAt = [&](FollowTrailPoint const& p) -> std::optional<FollowTrailPoint> {
         LiquidData liquid{};
-        if (!waterAt(p, liquid))
+        float const probeZ = p.x == from.x && p.y == from.y ? from.z : surfaceHint;
+        if (readLiquid({p.x, p.y, probeZ}, liquid) == LIQUID_MAP_NO_WATER)
             return {};
         FollowTrailPoint const surface{p.x, p.y, BotSwimPolicy::SwimZ(liquid.level, height)};
         uint32 const status = waterAt(surface, liquid);
@@ -79,20 +84,7 @@ std::optional<ai::BreathRefuge> ai::FindBreathRefuge(PlayerbotAI& ai, Player& bo
         FollowTrailPoint const top{from.x, from.y, above};
         return visible(surface, top) ? top : surface;
     };
-    std::optional<std::vector<StandPullIdlePack>> packs;
-    auto const wakes = [&](BreathRefuge const& route) {
-        if (!packs)
-            CollisionIdlePacksRead(&ai, &bot, packs.emplace());
-        if (packs->empty())
-            return false;
-        FollowTrailPoint const top = riseTop(route.surface);
-        std::vector<StandPullWalkPoint> points{{from.x, from.y, from.z}};
-        if (auto const& turn = route.turn)
-            points.push_back({turn->x, turn->y, turn->z});
-        points.push_back({top.x, top.y, top.z});
-        return WalkWakesPlayerDungeonIdlePack(&bot, points, *packs);
-    };
-    if (auto refuge = FindBreathRefuge(from, airAt, clear, wakes))
+    if (auto refuge = FindBreathRefuge(from, airAt, clear))
     {
         refuge->surface = riseTop(refuge->surface);
         return refuge;

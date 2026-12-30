@@ -3162,7 +3162,8 @@ bool BreathWatchTrigger::IsActive()
     // feeding it even on a tick where the timer has not started yet.
     if (lastMove.breathSurfaceSinceMs)
         return true;
-    bool const playerLed = bot && bot->IsUnderWater() && TortoiseBots::aoe::PlayerLedDungeon(bot);
+    bool const playerLed = bot && (bot->IsUnderWater() || lastMove.breathSearchRetry) &&
+        TortoiseBots::aoe::PlayerLedDungeon(bot);
     if (!bot || (!playerLed && !ai::DungeonRunSwimOn(bot->GetMapId())) || !bot->IsAlive() || bot->GetTransport() ||
         bot->IsInFlight() || bot->IsFlying())
     {
@@ -3173,6 +3174,8 @@ bool BreathWatchTrigger::IsActive()
     }
     if (!bot->IsUnderWater())
     {
+        if (playerLed && lastMove.breathSearchRetry && bot->GetLiquidStatus() != LIQUID_MAP_NO_WATER)
+            return true;
         lastMove.breathUnderwaterSinceMs = 0;
         lastMove.breathRetrySinceMs = 0;
         lastMove.ClearBreathSearch();

@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <utility>
 
@@ -42,33 +43,18 @@ namespace ai
         bool checked = true;
     };
 
-    template<class AirAt, class ClearSwim, class WakesPack>
-    std::optional<BreathRefuge> FindBreathRefuge(FollowTrailPoint const& from, AirAt airAt, ClearSwim clear, WakesPack wakes)
+    template<class AirAt, class ClearSwim>
+    std::optional<BreathRefuge> FindBreathRefuge(FollowTrailPoint const& from, AirAt airAt, ClearSwim clear)
     {
+        if (auto const air = airAt(from); air && clear(from, *air))
+            return BreathRefuge{*air, {}};
         constexpr float diagonal = 0.70710678f;
         constexpr std::array<std::pair<float, float>, 8> directions{{
             {1, 0}, {diagonal, diagonal}, {0, 1}, {-diagonal, diagonal},
             {-1, 0}, {-diagonal, -diagonal}, {0, -1}, {diagonal, -diagonal}}};
         std::optional<BreathRefuge> best;
-        float bestDistance = 0.0f;
-        bool bestWakes = false;
-        auto const canImprove = [&](float distance) { return !best || bestWakes || distance < bestDistance; };
-        auto const consider = [&](BreathRefuge const& route, float distance) {
-            bool const wakesPack = wakes(route);
-            if (!best || (bestWakes && !wakesPack) || (wakesPack == bestWakes && distance < bestDistance))
-            {
-                best = route;
-                bestDistance = distance;
-                bestWakes = wakesPack;
-            }
-        };
-        if (auto const air = airAt(from); air && clear(from, *air))
-        {
-            consider({*air, {}}, std::sqrt(SwimTrailDistanceSq(from, *air)));
-            if (!bestWakes)
-                return best;
-        }
-        for (float radius = 3.0f; radius <= 24.0f && canImprove(radius); radius += 3.0f)
+        float bestDistance = std::numeric_limits<float>::max();
+        for (float radius = 3.0f; radius <= 24.0f && radius < bestDistance; radius += 3.0f)
         {
             for (auto const& [dx, dy] : directions)
             {
@@ -77,13 +63,20 @@ namespace ai
                 if (!air)
                     continue;
                 float const direct = std::sqrt(SwimTrailDistanceSq(from, *air));
-                if (!canImprove(direct))
+                if (direct >= bestDistance)
                     continue;
                 if (clear(from, *air))
-                    consider({*air, {}}, direct);
+                {
+                    best = BreathRefuge{*air, {}};
+                    bestDistance = direct;
+                    continue;
+                }
                 float const around = radius + std::abs(air->z - side.z);
-                if (canImprove(around) && clear(from, side) && clear(side, *air))
-                    consider({*air, side}, around);
+                if (around < bestDistance && clear(from, side) && clear(side, *air))
+                {
+                    best = BreathRefuge{*air, side};
+                    bestDistance = around;
+                }
             }
         }
         return best;

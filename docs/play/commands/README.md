@@ -121,8 +121,9 @@ If the direct swim is blocked, the bot can swim to a reachable point on your rec
 It stays near you until its breath runs low, then comes up for air and waits for a full breath before following again.
 In a dungeon you lead, bots come up for air even when follow stalls and suggest `.bot summon` if they cannot reach air.
 They retry a blocked search after two seconds or as soon as they move more than three yards.
+They take a clear straight rise first, then look for the shortest checked swim to air, including diagonally up a slope.
 If they cannot confirm a route to air, they try swimming straight up when they see no blockage above.
-They prefer clear routes that avoid idle enemies and use a route past enemies if it is their only way to air.
+If they reach air while waiting to retry, they stay there to refill.
 If pushed underwater while refilling, they swim back up. They check each leg on the way back down around a ceiling.
 A bot resumes ordinary follow after three interrupted dives on a return leg or ten seconds without getting two yards
 closer to the next return point.
