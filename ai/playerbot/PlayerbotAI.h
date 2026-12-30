@@ -1786,6 +1786,7 @@ protected:
     // StaleCombatFlagDropDue). DoNextAction ends the flag past the window.
     uint32 staleCombatSinceMs_ = 0;
     uint32 unfightableCombatSinceMs_ = 0;   // UnfightableCombatDropDue (CombatIdlePolicy.h)
+    uint32 idleTankSinceMs_ = 0;
     void UpdateSelfDefenceProbe();
     bool deathHandled_ = false; // this death was logged and counted; cleared when the bot is seen alive again
     uint32 deathSerial_ = 0;    // the number of this death (OnDeath): a rule that runs only while dead tells a new death by it

@@ -36,6 +36,7 @@
 #include "host/TbSpellTargetingPure.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbGridHelpers.h"
+#include "host/TbHostIdleTank.h"
 #include "host/TbIdCheck.h"
 #include "playerbot/policy/combat/CombatIdlePolicy.h"
 #include "playerbot/policy/combat/PetHoldPolicy.h"
@@ -5401,6 +5402,7 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
     else
         currentEngine->DoNextAction(NULL, 0, (minimal || min), bot->IsInFlight());
     SC_PHASE("DoNextAction.afterEngine", bot ? bot->GetName().c_str() : "(null)");
+    idleTankSinceMs_ = (minimal || min || !bot->IsInWorld()) ? 0 : tbhost::WalkIdleTank(this, idleTankSinceMs_);
 
     if (!bot->IsInWorld()) //Teleport out of bg
     {

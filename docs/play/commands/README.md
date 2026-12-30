@@ -393,6 +393,7 @@ The bot that opens a shut door stops before the leaf on its own side, also when 
 The bot walking to open a gate is not held by the shut-door check of that gate only on its own side of the gate's plane; a way with a point across the plane, a follow, a running spline and other walks are checked as before, and the others wait on the near side until it reads open.
 At a lever beside a shut door, a bot in a bot-led run uses the plan's standing place when the nearer one is behind the door.
 In player-led five-player dungeons, the tank can respond to [emergencies during a pull](../dungeons-and-raids.md#pulling).
+After the pull, a tank idle for five seconds can take a safe route toward a party attacker. Stay, follow, passive and your target marks take priority.
 
 With shut-door checks on, bots returning to a stay place they have reached can wait until a shut door opens or
 the wait time runs out. In a five-man run, a member can also use the lead bot's route around the door. Raid
