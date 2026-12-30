@@ -3168,16 +3168,14 @@ bool BreathWatchTrigger::IsActive()
     {
         lastMove.breathUnderwaterSinceMs = 0;
         lastMove.breathRetrySinceMs = 0;
-        lastMove.breathNoAirReported = false;
-        lastMove.breathSwimSpline.reset();
+        lastMove.ClearBreathSearch();
         return false;
     }
     if (!bot->IsUnderWater())
     {
         lastMove.breathUnderwaterSinceMs = 0;
         lastMove.breathRetrySinceMs = 0;
-        lastMove.breathNoAirReported = false;
-        lastMove.breathSwimSpline.reset();
+        lastMove.ClearBreathSearch();
         return false;
     }
     float level = 0.0f, groundZ = 0.0f;
@@ -3210,16 +3208,29 @@ bool BreathWatchTrigger::IsActive()
     {
         lastMove.breathUnderwaterSinceMs = 0;
         lastMove.breathRetrySinceMs = 0;
+        lastMove.breathSearchRetry.reset();
         return false;
     }
-    if (playerLed && !ai::BotSwimPolicy::PlayerDungeonBreathLow(breathLeft, ai::BreathesWater(*bot)))
-        return false;
+    if (playerLed)
+    {
+        if (ai::BreathesWater(*bot))
+        {
+            lastMove.breathSearchRetry.reset();
+            return false;
+        }
+        if (!lastMove.breathSearchRetry && !ai::BotSwimPolicy::PlayerDungeonBreathLow(breathLeft, false))
+            return false;
+        if (lastMove.breathSearchRetry && !lastMove.breathSearchRetry->Ready(
+                {bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}, nowMs))
+            return false;
+    }
     // The action reads the same clock (a disabled breath timer has no other countdown); starting it here means the first surfacing
     // is due after kBreathUnknownMs under water, not one more wait after the trigger first fired.
     if (!lastMove.breathUnderwaterSinceMs)
         lastMove.breathUnderwaterSinceMs = nowMs ? nowMs : 1;
-    bool const due = ai::BotSwimPolicy::BreathWatchDue(true, breathLeft, nowMs, lastMove.breathUnderwaterSinceMs,
-        lastMove.breathSurfaceSinceMs, lastMove.breathRetrySinceMs);
+    bool const due = (playerLed && lastMove.breathSearchRetry) ||
+        ai::BotSwimPolicy::BreathWatchDue(true, breathLeft, nowMs, lastMove.breathUnderwaterSinceMs,
+            lastMove.breathSurfaceSinceMs, lastMove.breathRetrySinceMs);
     if (due)
     {
         // The live round's one question -- was the watch ever needed? -- had no answer while the action's own line was detail-only

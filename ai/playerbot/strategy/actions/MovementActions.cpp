@@ -4828,7 +4828,7 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
         bot->GetTransport() || bot->IsInFlight() || bot->IsFlying())
     {
         surfaceSinceMs = 0;
-        lastMove.breathSwimSpline.reset();
+        lastMove.ClearBreathSearch();
         return false;
     }
     if (reclaim && !ai->CanSurfaceForBreath())
@@ -4846,6 +4846,7 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     {
         surfaceSinceMs = 0;
         retrySinceMs = 0;
+        lastMove.breathSearchRetry.reset();
         lastMove.breathSwimSpline.reset();
         if (reclaim)
             underwaterSinceMs = 0;
@@ -4853,8 +4854,7 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     }
     if (!submerged)
     {
-        lastMove.breathNoAirReported = false;
-        lastMove.breathSwimSpline.reset();
+        lastMove.ClearBreathSearch();
         // Surfaced: the head is out of the water. While the bot is still over the pool (ABOVE_WATER), hold it there until the
         // breath is full or the minute is spent; over dry land the surfacing ends.
         if (bot->GetLiquidStatus() == LIQUID_MAP_NO_WATER)
@@ -4869,12 +4869,26 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
             underwaterSinceMs, surfaceSinceMs, retrySinceMs);
         return held == BotSwimPolicy::BreathWatch::Hold;
     }
-    if (playerLed && !BotSwimPolicy::PlayerDungeonBreathLow(breathLeft, false))
+    FollowTrailPoint const takeoff{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+    if (playerLed && !surfaceSinceMs && !BotSwimPolicy::PlayerDungeonBreathLow(breathLeft, false) &&
+        !lastMove.breathSearchRetry)
         return false;
+    bool const rising = playerLed && lastMove.breathSwimSpline == bot->movespline->GetId() && !bot->movespline->Finalized();
+    if (playerLed && lastMove.breathSearchRetry)
+    {
+        if (!lastMove.breathSearchRetry->Ready(takeoff, nowMs))
+            return surfaceSinceMs && rising;
+        // A failed search releases movement without ending the breath attempt.
+        surfaceSinceMs = lastMove.breathSearchRetry->surfaceSince;
+    }
     BotSwimPolicy::BreathWatch const step = BotSwimPolicy::BreathWatchStep(true, breathLeft, nowMs,
         underwaterSinceMs, surfaceSinceMs, retrySinceMs);
     if (step == BotSwimPolicy::BreathWatch::None || step == BotSwimPolicy::BreathWatch::End)
+    {
+        if (playerLed)
+            lastMove.breathSearchRetry.reset();
         return false;
+    }
     if (step == BotSwimPolicy::BreathWatch::Surface)
     {
         TB_LOG_DETAIL("TortoiseBots: surface for breath: %s breath %d s", bot->GetName().c_str(),
@@ -4905,25 +4919,31 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
             haveLevel = true;
         }
     }
-    FollowTrailPoint const takeoff{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
     FollowTrailPoint surface{takeoff.x, takeoff.y, BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ())};
     std::optional<BreathRefuge> refuge;
     if (playerLed)
     {
-        if (lastMove.breathSwimSpline == bot->movespline->GetId() && !bot->movespline->Finalized())
+        if (rising && !lastMove.breathSearchRetry)
             return true;
-        refuge = FindBreathRefuge(*bot, takeoff, ai::DungeonRunSwimOn(bot->GetMapId()));
-        if (!refuge)
+        refuge = FindBreathRefuge(*ai, *bot, takeoff, ai::DungeonRunSwimOn(bot->GetMapId()));
+        if (!refuge || !refuge->checked)
         {
-            surfaceSinceMs = 0;
-            retrySinceMs = nowMs ? nowMs : 1;
+            lastMove.breathSearchRetry = BreathSearchRetry{takeoff, nowMs, surfaceSinceMs};
             if (!lastMove.breathNoAirReported)
             {
                 lastMove.breathNoAirReported = true;
                 ReportNoBreathRefuge(*ai);
             }
-            return false;
+            if (!refuge)
+            {
+                surfaceSinceMs = 0;
+                return false;
+            }
+            if (rising)
+                return true;
         }
+        else
+            lastMove.breathSearchRetry.reset();
         surface = refuge->surface;
     }
     auto* const trail = playerLed ?
@@ -4934,20 +4954,30 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     // A dive back to the same place that led nowhere is not made again: the next way starts at the surface.
     bool const remember = trail && !trail->breathReturn && (onTrack || !trail->breathReturned ||
         SwimTrailDistanceSq(*trail->breathReturned, takeoff) > 3.0f * 3.0f);
-    if (refuge)
+    bool const newDetour = trail && trail->breathReturn && refuge && refuge->turn;
+    if (refuge && refuge->checked)
     {
         if (!LaunchBreathSwim(*ai, takeoff, *refuge))
+        {
+            lastMove.breathSearchRetry = BreathSearchRetry{takeoff, nowMs, surfaceSinceMs};
+            surfaceSinceMs = 0;
             return false;
-        lastMove.breathSwimSpline = bot->movespline->GetId();
+        }
     }
     else if (!ai::RunDoorPoint(ai, bot, 0, surface.x, surface.y, surface.z, false, "surface for breath"))
+    {
+        if (playerLed)
+            surfaceSinceMs = 0;
         return false;
-    if (remember)
+    }
+    if (playerLed)
+        lastMove.breathSwimSpline = bot->movespline->GetId();
+    if (remember || newDetour)
     {
         // A fight moved him since his last leg: that leg is no longer his way.
         if (ownMove)
             trail->ResetProgress();
-        trail->breathReturn = PlayerSwimTrail::BreathReturn{takeoff};
+        trail->breathReturn = PlayerSwimTrail::BreathReturn{takeoff, refuge ? refuge->turn : std::nullopt};
     }
     if (reclaim)
         reclaim->OrderSwim(surface.x, surface.y, surface.z);

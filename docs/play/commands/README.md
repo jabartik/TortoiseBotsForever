@@ -120,8 +120,12 @@ With water tracking enabled, a bot above you in the same pool can swim down to w
 If the direct swim is blocked, the bot can swim to a reachable point on your recorded route while you stay still.
 It stays near you until its breath runs low, then comes up for air and waits for a full breath before following again.
 In a dungeon you lead, bots come up for air even when follow stalls and suggest `.bot summon` if they cannot reach air.
-It resumes ordinary follow after three interrupted return dives or ten seconds without getting two yards closer
-to the return point.
+They retry a blocked search after two seconds or as soon as they move more than three yards.
+If they cannot confirm a route to air, they try swimming straight up when they see no blockage above.
+They prefer clear routes that avoid idle enemies and use a route past enemies if it is their only way to air.
+If pushed underwater while refilling, they swim back up. They check each leg on the way back down around a ceiling.
+A bot resumes ordinary follow after three interrupted dives on a return leg or ten seconds without getting two yards
+closer to the next return point.
 After the first five seconds, if neither the dive nor the recorded route gives a move, ordinary follow and the swim
 retry can start on the same turn.
 An underwater follower whose dry party member is up to 60 yards away straight, but whose path is over twice as long, swims up to the surface and straight to a walkable edge at most two yards above the water before following on foot. It looks toward the party first and tries again after 3 seconds once the bot or the party member moved more than 5 yards. A formation station, loot or a new follow order waits while a climb-out runs, for at most 10 seconds.

@@ -312,6 +312,9 @@ Fight-back pulls with an authored kill order and `cc_always` entries use the exi
 mark dispatch in bot-led five-player runs.
 Short swims to a plan point use the existing move order, arrival check and follower orders.
 The lead's breath hold keeps the floor rescue inactive while the bot refills just above the liquid.
+In a player-led dungeon, a failed air search retries after two seconds or more than three yards of movement.
+The warning is independent of the retry. The breath threshold only starts a rise.
+If the swimmer went around a ceiling, the return dive checks each leg through the same turn.
 In player-led dungeons, the same watchdog can take movement for a bot with low air independently of the follow action.
 The walk made to open a door ends before the leaf, on the side the opener stands on, within the object's reach.
 The bot with the order to open a gate is not held by the shut-door check of that gate.

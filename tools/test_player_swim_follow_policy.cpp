@@ -108,21 +108,36 @@ int main()
     CHECK(!BotSwimPolicy::PlayerDungeonBreathLow(20000, false));
 
     FollowTrailPoint const poolFloor{14, -244, -207};
+    BreathSearchRetry const retrySearch{poolFloor, 1000, 1000};
+    CHECK(!retrySearch.Ready(poolFloor, 2999));
+    CHECK(retrySearch.Ready(poolFloor, 3000));
+    CHECK(!retrySearch.Ready({17, -244, -207}, 1001));
+    CHECK(retrySearch.Ready({14, -244, -203.9f}, 1001));
+
     auto const airAt = [](FollowTrailPoint const& point) -> std::optional<FollowTrailPoint> {
         return FollowTrailPoint{point.x, point.y, -194};
     };
     auto const openWater = [](FollowTrailPoint const&, FollowTrailPoint const&) { return true; };
-    auto const straightUp = FindBreathRefuge(poolFloor, airAt, openWater);
+    auto const noPack = [](BreathRefuge const&) { return false; };
+    auto const straightUp = FindBreathRefuge(poolFloor, airAt, openWater, noPack);
     CHECK(straightUp && straightUp->surface.x == poolFloor.x && straightUp->surface.y == poolFloor.y && !straightUp->turn);
     auto const underCeiling = [&](FollowTrailPoint const& from, FollowTrailPoint const& to) {
         return from.z == to.z || (from.x >= 20 && from.x == to.x && from.y == to.y);
     };
-    auto const aroundCeiling = FindBreathRefuge(poolFloor, airAt, underCeiling);
+    auto const aroundCeiling = FindBreathRefuge(poolFloor, airAt, underCeiling, noPack);
     CHECK(aroundCeiling && aroundCeiling->turn && aroundCeiling->turn->z == poolFloor.z);
     CHECK(aroundCeiling->surface.x == 20 && aroundCeiling->surface.y == poolFloor.y);
     CHECK(!FindBreathRefuge(poolFloor, airAt, [](FollowTrailPoint const& a, FollowTrailPoint const& b) {
         return a.z == b.z;
-    }));
+    }, noPack));
+    auto const twoOpenings = [&](FollowTrailPoint const& from, FollowTrailPoint const& to) {
+        return underCeiling(from, to) || (from.x <= 5 && from.x == to.x && from.y == to.y);
+    };
+    auto const wakesPack = [](BreathRefuge const& route) { return route.turn && route.turn->x >= 20; };
+    auto const quiet = FindBreathRefuge(poolFloor, airAt, twoOpenings, wakesPack);
+    CHECK(quiet && quiet->surface.x == 5 && quiet->surface.y == poolFloor.y);
+    auto const onlyWay = FindBreathRefuge(poolFloor, airAt, underCeiling, wakesPack);
+    CHECK(onlyWay && onlyWay->surface.x == 20);
 
     dive.Record({-300.0f, 318.4f, -66.2f});
     CHECK(dive.end == 1 && !dive.SwimLeg(ledge, 1.0f, clear));

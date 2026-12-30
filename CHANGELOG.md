@@ -6,7 +6,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
-- In dungeons you lead, bots running low on breath swim up for air even if they cannot follow you.
+- In dungeons you lead, bots retry blocked swims to air, prefer routes clear of idle enemies, rise again if pushed under
+  while refilling, and retrace their way down after a detour around a ceiling.
 - Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
 - Followers can use a complete walking route on stairs when the height data misses the floor.
 - Your tank and melee bots fight Cannon Master Willey's riflemen without stepping away from the harmless cannonball between them.

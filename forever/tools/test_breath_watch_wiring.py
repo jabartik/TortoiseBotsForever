@@ -17,6 +17,8 @@ SLICE = ROOT / "forever" / "src" / "slice" / "SliceBossTactics.cpp"
 POLICY = ROOT / "ai" / "playerbot" / "policy" / "move" / "BotSwimPolicy.h"
 LAST_MOVE = ROOT / "ai" / "playerbot" / "strategy" / "values" / "LastMovementValue.h"
 MOVES = ROOT / "ai" / "playerbot" / "strategy" / "actions" / "MovementActions.cpp"
+FOLLOW = MOVES.with_name("FollowActions.cpp")
+HOST = ROOT / "forever" / "src" / "host" / "TbHostBreath.cpp"
 
 
 def function_body(source, signature_regex):
@@ -60,6 +62,28 @@ class BreathWatchWiring(unittest.TestCase):
         self.assertLess(seen, self.body.index("SPELL_AURA_WATER_BREATHING"))     # whatever its breath (water breathing included)
         self.assertLess(seen, self.body.index("if (due)"))
         self.assertLess(seen, self.body.index("BreathWatchDue("))
+
+    def test_failed_refuge_search_uses_its_own_retry(self):
+        surface = function_body(MOVES.read_text(), r"bool ai::SurfaceForBreath\(PlayerbotAI\* ai, Player\* bot\)")
+        self.assertIn("breathSearchRetry->Ready(", self.body)
+        self.assertLess(surface.index("breathSearchRetry->Ready("), surface.index("FindBreathRefuge("))
+        self.assertIn("breathSearchRetry = BreathSearchRetry{takeoff, nowMs, surfaceSinceMs}", surface)
+        self.assertNotIn("retrySinceMs = nowMs", surface)
+
+    def test_refilling_bot_can_rise_again_above_low_breath_threshold(self):
+        surface = function_body(MOVES.read_text(), r"bool ai::SurfaceForBreath\(PlayerbotAI\* ai, Player\* bot\)")
+        self.assertIn("!surfaceSinceMs && !BotSwimPolicy::PlayerDungeonBreathLow(", surface)
+
+    def test_return_dive_checks_the_next_leg(self):
+        follow = function_body(FOLLOW.read_text(), r"bool FollowAction::FollowPlayerSwim\(")
+        self.assertIn("position(trail.breathReturn->NextPoint())", follow)
+        self.assertIn("clear(back) && swim(back)", follow)
+
+    def test_refuge_search_reuses_idle_pack_read(self):
+        search = function_body(HOST.read_text(), r"ai::FindBreathRefuge\(")
+        self.assertIn("if (!packs)", search)
+        self.assertIn("CollisionIdlePacksRead(", search)
+        self.assertIn("WalkWakesPlayerDungeonIdlePack(", search)
 
     def test_the_row_is_the_pure_rule_and_carries_the_read_breath(self):
         self.assertIn("ai::BotSwimPolicy::BreathSeenDue(true, nowMs, lastMove.breathSeenLogMs)", self.body)
