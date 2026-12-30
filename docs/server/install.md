@@ -758,6 +758,22 @@ This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `a
   26 December route updates already applied.
 - **Some older route files can replace your rows without a message in the server log**, even if you kept the same row
   count. Compare your routes after the update, and restore your edits from the backup in step 2.
+- **The update from 0.4.1 can stop at Blackrock Depths.** This happens only if you changed rows of its route
+  yourself. The log then shows `Duplicate entry 'blackrock_depths-...'` for the file `2026_12_22_02`. The way out:
+
+  1. Stop the server and make sure you have the backup from step 2.
+  2. Run this in the world database. The first two lines keep a copy of your rows:
+
+     ```sql
+     CREATE TABLE my_blackrock_steps AS SELECT * FROM ai_dungeon_step WHERE plan = 'blackrock_depths';
+     CREATE TABLE my_blackrock_units AS SELECT * FROM ai_dungeon_step_unit WHERE plan = 'blackrock_depths';
+     DELETE FROM ai_dungeon_step_unit WHERE plan = 'blackrock_depths' AND leg IN (1, 2, 3, 4, 9);
+     DELETE FROM ai_dungeon_step WHERE plan = 'blackrock_depths' AND leg IN (1, 2, 3, 4, 9);
+     ```
+
+  3. Start the server again. The update goes on and brings the new route.
+
+  Delete the rows only after the update has stopped there. Deleting them before the update does not help.
 
 **Going back to the shipped rows.** This removes your edits in **every** dungeon, so copy the rows you want to keep first. With the server stopped and the names of [Updating](#updating) set, empty the plan tables and run the SQL files that fill them again, in name order:
 
