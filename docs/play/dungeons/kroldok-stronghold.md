@@ -17,7 +17,7 @@ reference_order: 11
 level: 45
 proof: "full run"
 proof_date: "2026-12-23"
-proof_note: "core 0.1.44 full run: 134 of 134 steps, 63 of 63 pulls, all six bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps. Core 0.1.45 route checks: 6 of 6 legs, 0 deaths, 0 pauses"
+proof_note: "core 0.1.44 full run: 134 of 134 steps, 63 of 63 pulls, all six bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps. Core 0.1.45: every part of the route three times, 1 death, 0 wipes, 0 pauses"
 players_blurb: "Six legs, 67 pulls, six bosses and a detour around the locked gate."
 guide_blurb: "six legs, 67 pulls, six bosses and a detour around the locked gate"
 reference_bosses: "Slavecrusher Grox (258966), Twilight Commander Zarmok (258972), Nar'gurk (258964), War Handler Ashka (259281, with Snarlfang 259283 and Terrorhowl 259285 as first adds), Bossman Toof (264773), Overlord Mugg (258968)"
@@ -27,7 +27,7 @@ reference_bosses: "Slavecrusher Grox (258966), Twilight Commander Zarmok (258972
 
 Krol'dok Stronghold is a Forever custom five-man on map 3039.
 
-**Core 0.1.45 route checks:** the bot party passed six of six legs on the first round, with zero deaths and zero pauses.
+**Core 0.1.45:** a bot party played every part of the route three times, with one death, no wipes and no pauses.
 The full-run record below is for the earlier core 0.1.44 route.
 
 - **Recommended level:** 45, the level of the proof run.
@@ -41,7 +41,7 @@ The full-run record below is for the earlier core 0.1.44 route.
 - Clear the first floors to Slavecrusher Grox and Twilight Commander Zarmok. Take the upper walk to Nar'gurk.
 - Fight War Handler Ashka and deal with Snarlfang and Terrorhowl first. Clear the lower floor and take the lower road
   back to the earlier climb, then cross the upper bridge to Bossman Toof.
-- Clear the three east ramp packs after Toof. Rest before the final fight and deal with Mugg's two Centurions first.
+- Clear the three east ramp packs after Toof. Rest, then kill the two Centurions of Overlord Mugg before you kill him.
 - Lead the climbs and pick where to fight. The bots won't take the route on their own.
 
 See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
