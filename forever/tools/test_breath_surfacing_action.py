@@ -448,10 +448,12 @@ static void ReclaimWait()
     CHECK(escape.Owns(4, true) && !escape.Owns(4, false) && !escape.Owns(5, true), "only the live escape spline");
 }
 
-// A bot that goes up for air from the player's swim track remembers the place, to dive back to it; off the track it does not.
+// A bot that goes up for air from the player's swim track remembers the place, to dive back to it. So does one who waits
+// beside the player or fights; after a fight the recorded leg is dropped.
 static void RemembersTheSwimTrackPlace()
 {
-    for (bool onTrack : { true, false })
+    enum { ON_TRACK, WAITING, FIGHTING };
+    for (int state : { ON_TRACK, WAITING, FIGHTING })
     {
         gPlayerLedDungeon = true;
         Player bot;
@@ -459,12 +461,16 @@ static void RemembersTheSwimTrackPlace()
         bot.motion.id = 7;
         PlayerbotAI ai(&bot);
         ai.context.followTarget.target = &bot;
-        ai.playerSwimTrail.swimOnTrail = onTrack;
-        ai.playerSwimTrail.swimSpline = bot.motion.id;
+        ai.playerSwimTrail.swimOnTrail = state != WAITING;
+        if (state != WAITING)
+        {
+            ai.playerSwimTrail.swimSpline = bot.motion.id - (state == FIGHTING ? 1 : 0);
+            ai.playerSwimTrail.swimWaypoint = 0;
+        }
         CHECK(ai::SurfaceForBreath(&ai, &bot), "low breath: surfacing");
-        CHECK(ai.playerSwimTrail.breathReturn.has_value() == onTrack,
-            (onTrack ? "on the track: the place is remembered" : "off the track: no place is remembered"));
-        if (onTrack)
+        CHECK(ai.playerSwimTrail.breathReturn.has_value(), "the place is remembered, state " << state);
+        CHECK(ai.playerSwimTrail.swimWaypoint.has_value() == (state == ON_TRACK), "recorded leg, state " << state);
+        if (ai.playerSwimTrail.breathReturn)
             CHECK(ai.playerSwimTrail.breathReturn->x == 1.0f &&
                 ai.playerSwimTrail.breathReturn->y == 2.0f &&
                 ai.playerSwimTrail.breathReturn->z == -9.0f, "the takeoff place is kept");

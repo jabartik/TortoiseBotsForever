@@ -2029,7 +2029,7 @@ static void TestW4dBreathReturn(std::string_view replay)
 }
 
 // Blackfathom Deeps: the party waited beside the player, rose for air and found no way down again.
-static void TestBreathBesideTheWaitingPlayer(bool playerSurfaces)
+static void TestBreathBesideTheWaitingPlayer(bool playerSurfaces, bool fought = false)
 {
     Map map;
     map.id = 48;
@@ -2047,6 +2047,12 @@ static void TestBreathBesideTheWaitingPlayer(bool playerSurfaces)
     Event event;
     WorldTimer::now = 2000;
     assert(!follow.Execute(event) && !trail.swimSpline);
+    if (fought)
+    {
+        trail.swimSpline = bot.spline.id - 1;
+        trail.swimWaypoint = 0;
+        trail.swimOnTrail = true;
+    }
     bot.breathMs = 1000;
     assert(SurfaceForBreath(&brain, &bot) && trail.breathReturn);
     bot.x = bot.spline.end.x;
@@ -2820,6 +2826,7 @@ int main(int argc, char** argv)
             TestW4dBreathReturn(replay);
             TestBreathBesideTheWaitingPlayer(false);
             TestBreathBesideTheWaitingPlayer(true);
+            TestBreathBesideTheWaitingPlayer(false, true);
         }
         else if (replay == "water-retry")
             TestSwimRetryInWater();

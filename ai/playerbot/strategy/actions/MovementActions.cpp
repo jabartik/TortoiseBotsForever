@@ -4891,14 +4891,19 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ());
     auto* const trail = !reclaim && TortoiseBots::aoe::PlayerLedDungeon(bot) ?
         ai->GetPlayerSwimTrail(ai->GetAiObjectContext()->GetValue<Unit*>("follow target")->Get()) : nullptr;
-    // A follower who waits beside the player or swims straight to him has no recorded leg, but still needs the way back down.
-    bool const remember = trail && !trail->breathReturn &&
-        (!trail->swimSpline || trail->swimSpline == bot->movespline->GetId());
+    // A follower who waits beside the player, swims straight to him or fights has no recorded leg, but still needs the way back down.
+    bool const remember = trail && !trail->breathReturn;
+    bool const ownMove = trail && trail->swimSpline && trail->swimSpline != bot->movespline->GetId();
     FollowTrailPoint const takeoff{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
     if (!ai::RunDoorPoint(ai, bot, 0, bot->GetPositionX(), bot->GetPositionY(), surfaceZ, false, "surface for breath"))
         return false;
     if (remember)
+    {
+        // A fight moved him since his last leg: that leg is no longer his way.
+        if (ownMove)
+            trail->ResetProgress();
         trail->breathReturn = PlayerSwimTrail::BreathReturn{takeoff};
+    }
     if (reclaim)
         reclaim->OrderSwim(bot->GetPositionX(), bot->GetPositionY(), surfaceZ);
     LogMovementReason(ai, bot, "surface for breath", "MovePoint", bot->GetMapId(),
