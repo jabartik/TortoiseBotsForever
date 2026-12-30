@@ -58,6 +58,8 @@ Lower Blackrock Spire is a tall orc, troll and spider fortress inside Blackrock 
 - Pull the three enemies at the far end of the plank bridge before crossing. Their summoner can pull you to him.
   Clear the last room packs separately and rest before Overlord Wyrmthalak. He can knock the tank down a floor,
   then cast Blast Wave. Lead the crossings yourself. The bots won't take the route on their own.
+- When you drop down the two ledges, a bot sometimes stays at the top. Type `.bot summon <bot>` when you are down and out
+  of combat.
 
 See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 
