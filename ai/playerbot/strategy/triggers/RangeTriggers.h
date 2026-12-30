@@ -784,17 +784,15 @@ namespace ai
                 }
                 if (floorLeader)
                     memory.floorChecks.Refresh(floorGuide, {x, y, z}, botZ);
+                auto const reachesTrack = [&](LeaderFloorPoint const& p) {
+                    return !floorLeader || FormationStationTrackReaches(ai, bot, floorLeader, memory.floorChecks, p, p);
+                };
                 auto const onFloor = [&](float px, float py, float pz) {
-                    return !floorLeader || !memory.floorChecks.Refused({px, py, pz});
+                    return !floorLeader || (!memory.floorChecks.Refused({px, py, pz}) && reachesTrack({px, py, pz}));
                 };
                 bool const allowed = onFloor(x, y, z);
-                bool const fight = ai::FormationWalkGuardOn(ai, bot);
-                if (allowed && fight)
+                if (allowed && ai::FormationWalkGuardOn(ai, bot))
                     return FormationSlotRead::Clear;
-                auto const reachesTrack = [&](LeaderFloorPoint const& p) {
-                    return !floorLeader || fight || bot->IsInCombat() || floorLeader->IsInCombat() ||
-                        FormationStationTrackReaches(ai, bot, floorLeader, memory.floorChecks, p, p);
-                };
                 auto const read = leaderStands ? FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ,
                     idle.data(), idle.size(), taken.data(), taken.size(), memory.sight, nowMs, sees, onFloor) :
                     (allowed ? FormationStationMovingRead(x, y, z, idle.data(), idle.size(), sees) :
@@ -807,8 +805,7 @@ namespace ai
                     float fx = px, fy = py, fz = pz;
                     if (!FinalizeFollowSpot(bot, bot->GetMap(), leaderX, leaderY, leaderZ, fx, fy, fz))
                         return false;
-                    if (!onFloor(fx, fy, fz) || ExitRefusesSpot(bot, bot->GetMap(), fx, fy, fz) ||
-                        (memory.trackRefused && !reachesTrack({fx, fy, fz})))
+                    if (!onFloor(fx, fy, fz) || ExitRefusesSpot(bot, bot->GetMap(), fx, fy, fz))
                         return false;
                     if (HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), fx, fy, fz), nullptr, true))
                         return false;

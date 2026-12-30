@@ -405,7 +405,7 @@ inline std::optional<float> GroundMeshLine(GroundMeshProbe& mesh, TrailStep cons
         float floor = 0.0f;
         while (poly < count && dtStatusFailed(query->getPolyHeight(corridor[poly], point, &floor)))
             ++poly;
-        if (poly == count || std::fabs(floor - z) > kGroundMeshVerticalYd)
+        if (poly == count || std::fabs(floor - z) > vertical)
             return std::nullopt;
     }
     return to[1];
@@ -563,12 +563,6 @@ bool GroundTrailJoinNear(Point const& from, Point const& to)
     return std::fabs(from.z - to.z) <= 5.0f && std::hypot(to.x - from.x, to.y - from.y) <= 5.0f;
 }
 
-inline bool GroundTrailDropNear(TrailStep const& from, TrailStep const& to)
-{
-    return !to.jump && std::hypot(to.x - from.x, to.y - from.y) <= 5.0f &&
-        GroundDropAllowed(from, to, to, 0.0f, 0.0f, true, true, true);
-}
-
 inline bool GroundTrailLineSupports(OwnerTrail const& trail, TrailStep const& p)
 {
     for (std::size_t i = 1; i < trail.steps.size(); ++i)
@@ -609,8 +603,7 @@ bool GroundCrossingLineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3
     if (!checkedDrop && map->FindClosedDoorOnSegment(phase, from + lift, to + lift, door))
         return blocked("door", door);
     float const body = bot->GetCollisionHeight();
-    bool const nearJoin = trailJoin && !recorded && (shortJoin ?
-        GroundTrailDropNear({from.x, from.y, from.z}, {to.x, to.y, to.z}) : GroundTrailJoinNear(from, to));
+    bool const nearJoin = trailJoin && !recorded && (shortJoin || GroundTrailJoinNear(from, to));
     bool const nearby = nearJoin && GroundTrailSupports(trail, {to.x, to.y, to.z});
     auto const ignore = (recorded && trail) || nearby ? VMAP::ModelIgnoreFlags::M2 : VMAP::ModelIgnoreFlags::Nothing;
     if (!checkedDrop && (recorded && trail ? !sees(0.5f, ignore) && !sees(body * 0.5f, ignore) && !sees(body, ignore) :

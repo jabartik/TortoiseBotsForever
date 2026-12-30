@@ -538,6 +538,7 @@ namespace ai
         Unit* groundFightTarget = nullptr;
         bool RefusedFollowWalkPending(Unit* target);
         bool TryFollowGroundTrail(Player* leader, std::optional<bool>& floorReaches, bool recoverFooting = false);
+        bool TryFollowRescueDrop(Unit* target);
         bool TryFollowFromOffMesh(Unit* target, bool stalled = false);
         bool TryFollowDetour(Player* leader, Movement::PointsArray const& way);
         bool LaunchFollowRecovery(Player* leader, std::vector<G3D::Vector3> const& points, char const* reason);
@@ -561,7 +562,7 @@ namespace ai
         ObjectGuid behindChaseTarget;
         bool WalkChecked(const WorldPosition& endPos, bool walk = false, bool checkCloud = true,
             bool meshHoleChecked = false, Player* followLeader = nullptr, bool allowShortDetour = true,
-            bool supportWalkRouteGuard = false, Unit* followTarget = nullptr, Player* trackLeader = nullptr);
+            bool supportWalkRouteGuard = false, Unit* followTarget = nullptr);
         float GetFollowAngle();
         float GetBehindChaseAngle() const;
         bool Follow(Unit* target, float distance = 0);

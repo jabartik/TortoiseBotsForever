@@ -3689,7 +3689,8 @@ ai::FormationSlotRead ai::PlayerDungeonFormationSpot(PlayerbotAI* ai, Player* bo
     read.Refresh({player.x, player.y, player.z, bot->GetMapId(), bot->GetInstanceId(), leader->GetGUID().GetCounter(),
         doorRevision, RunFormationStationShutDoors(bot), ai->GetTransitionGeneration()}, point);
     auto const reaches = read.Reaches(point, point, now, [&] {
-        return DungeonFollowFloorReaches(ai, bot, goal.getVector3(), leader, true);
+        return (atLanding || FormationStationTrackReaches(ai, bot, leader, read, point, point)) &&
+            DungeonFollowFloorReaches(ai, bot, goal.getVector3(), leader, true);
     });
     if (reaches == false)
         goal = player;

@@ -7,6 +7,7 @@ before the cast, the guard declaration, the shipped conf default, and the docs r
 
 No compiler is needed: `python3 -m unittest tools/test_blink_idle_guard_wiring.py`
 """
+import re
 import unittest
 from pathlib import Path
 
@@ -106,11 +107,21 @@ class ActionWiring(unittest.TestCase):
         header = text("ai/playerbot/strategy/mage/MageActions.h")
         self.assertIn("bool isUseful() override;", header)
 
-    def test_blink_back_asks_for_sleepers_in_a_dungeon_a_player_leads(self):
+    def test_player_led_blink_back_checks_the_real_landing_and_the_key(self):
         useful = function_body(text("ai/playerbot/strategy/mage/MageActions.cpp"), "bool CastBlinkBackAction::isUseful()")
-        free = useful.index("if (!ai::ClearOfIdleStepsOn(bot) && !TortoiseBots::aoe::PlayerLedDungeon(bot))")
-        self.assertLess(free, useful.index("ai::BlinkBackLineWakes("))
-        # Stratholme, a player leading: from (3630,-3330) the mage blinked away from his enemy to (3673,-3334), into the next pack.
+        policy = text("ai/playerbot/policy/combat/MoveOutCollisionPolicy.h")
+        margin = float(re.search(r"kMoveOutCollisionWakeMarginYd = ([\d.]+)f", policy)[1])
+        actual = "ReadBlinkDestination(bot, GetSpellID(), heading, land)" in useful
+        for pack, key, allowed in ((17, True, True), (10, True, False), (10, False, True)):
+            with self.subTest(pack=pack, key=key):
+                end = 10 if actual else 20
+                wakes = pack <= end + 1 + margin
+                if not key and "playerKeepClearOfIdle" in useful:
+                    wakes = False
+                self.assertEqual(not wakes, allowed)
+        self.assertLess(useful.index("bot->GetAbsoluteAngle(threat) + M_PI_F"),
+                        useful.index("ReadBlinkDestination("))
+        self.assertIn("TortoiseBots::aoe::PlayerLedDungeon(bot)", useful)
 
     def test_guard_is_declared_for_the_action(self):
         header = text("ai/playerbot/strategy/actions/MovementActions.h")

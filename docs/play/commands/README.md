@@ -55,16 +55,14 @@ It stops a yard short and checks for enemies, doors and hazards.
 At the same spot or with a gap at its feet, the follower looks for a reachable point on your route at or after its last step.
 After ten seconds without progress, separated followers in a five-player dungeon you lead clear this progress, try a checked rescue
 and keep checking other routes if it fails.
-When the leader is lower and no walk reaches them or the trail at the follower's height, the follower can step down to the nearest safe step at or ahead of its progress, within five yards sideways and eight yards down.
-Without prior progress, the landing must lead onward without a jump or a nearby climb back to the follower's height.
+If the rescue fails and you are more than one yard below the follower, it can step down to the nearest safe recorded step within five yards sideways and eight yards down.
 Solid walls and floors block the join.
 Once a follower starts along your recorded steps, it checks and walks the next section as soon as the current one ends.
 Returning followers check for idle enemies along the available path and report a blocked return in party chat.
 The healer resumes following you after ten seconds without getting two yards closer to the body or casting the resurrection.
 Buff walks wait if they would take a distant follower farther away.
 Between fights in five-player dungeons you lead, bots check the ground both ways before taking a formation place.
-Followers need a walking connection to climb more than two yards above your path, or more than 1.5 yards when taking a formation place.
-They compare rises with nearby steps closest in height and check the walking connection for the largest rise that needs one.
+Formation places and spacing steps more than one yard above you need a straight walking connection from your position.
 When a walk is blocked, a follower tries checked steps from your route and waits if it finds no safe step.
 After you stand for a second, bots within 10 yards on your floor take at most one place and may step aside once by up to two yards.
 They follow again when you move more than 1.5 yards. A fight, hazard escape or movement order lets them choose a new place.
