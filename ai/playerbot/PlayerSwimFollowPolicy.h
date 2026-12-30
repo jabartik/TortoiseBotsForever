@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <utility>
 
@@ -11,6 +12,7 @@ namespace ai
 {
     constexpr float kPlayerSwimSampleYd = 5.0f;
     constexpr float kPlayerSwimJoinYd = 5.0f;
+    constexpr float kPlayerSwimBreathReturnYd = 30.0f;
     constexpr std::size_t kPlayerSwimPoints = 40;
     constexpr std::uint32_t kPlayerSwimFailureMs = 5000;
 
@@ -18,6 +20,13 @@ namespace ai
     {
         float const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
         return dx * dx + dy * dy + dz * dz;
+    }
+
+    inline bool SwimTrailContains(float fromSq, float toSq, float lengthSq, float arrivalSq)
+    {
+        float const dot = (fromSq + lengthSq - toSq) * 0.5f;
+        return fromSq <= arrivalSq || (lengthSq > 0.0f && dot >= 0.0f && dot <= lengthSq &&
+            fromSq - dot * dot / lengthSq <= arrivalSq);
     }
 
     struct PlayerSwimTrail
@@ -29,6 +38,7 @@ namespace ai
         std::optional<std::uint32_t> swimSpline;
         std::optional<std::size_t> swimWaypoint;
         std::optional<std::size_t> swimJoin;
+        std::optional<FollowTrailPoint> breathReturn;
         bool swimOnTrail = false;
 
         std::size_t Begin() const { return end - std::min(end, points.size()); }
@@ -41,6 +51,7 @@ namespace ai
             swimSpline.reset();
             swimWaypoint.reset();
             swimJoin.reset();
+            breathReturn.reset();
             swimOnTrail = false;
         }
 
@@ -74,7 +85,8 @@ namespace ai
 
         template<class ClearLine>
         std::optional<FollowTrailPoint> SwimLeg(FollowTrailPoint const& bot, float arrival, ClearLine clear,
-            bool* recorded = nullptr, std::optional<float> forwardArrival = {})
+            bool* recorded = nullptr, std::optional<float> forwardArrival = {},
+            std::function<bool(FollowTrailPoint const&, FollowTrailPoint const&)> const& clearRemainder = {})
         {
             bool onTrail = false;
             bool& replay = recorded ? *recorded : onTrail;
@@ -96,14 +108,18 @@ namespace ai
                 next = Waypoint(bot, arrival, clear, &replay, &index);
             if (!next)
                 return {};
-            float const distance = std::sqrt(SwimTrailDistanceSq(bot, *next));
+            float const distanceSq = SwimTrailDistanceSq(bot, *next);
+            float const distance = std::sqrt(distanceSq);
             float const minLeg = forwardArrival.value_or(arrival);
+            // Progress on the recorded segment gives a stalled retry a place to look for later waypoints.
+            bool const onLeg = index > Begin() && SwimTrailContains(SwimTrailDistanceSq(bot, At(index - 1)), distanceSq,
+                SwimTrailDistanceSq(At(index - 1), *next), minLeg * minLeg);
             for (float length = std::min(12.0f, distance); length > minLeg; length -= 1.0f)
             {
                 float const t = length / distance;
                 FollowTrailPoint const leg{bot.x + t * (next->x - bot.x), bot.y + t * (next->y - bot.y),
                     bot.z + t * (next->z - bot.z)};
-                if (clear(leg))
+                if ((onLeg || length == distance || !clearRemainder || clearRemainder(leg, *next)) && clear(leg))
                 {
                     if (forwardArrival)
                     {
@@ -129,10 +145,7 @@ namespace ai
                 if (replay && i < end)
                 {
                     float const lengthSq = SwimTrailDistanceSq(At(i - 1), At(i));
-                    float const dot = (distanceSq + lengthSq - SwimTrailDistanceSq(bot, At(i))) * 0.5f;
-                    if (distanceSq <= arrivalSq ||
-                        (lengthSq > 0.0f && dot >= 0.0f && dot <= lengthSq &&
-                            distanceSq - dot * dot / lengthSq <= arrivalSq))
+                    if (SwimTrailContains(distanceSq, SwimTrailDistanceSq(bot, At(i)), lengthSq, arrivalSq))
                     {
                         *replay = true;
                         if (index)

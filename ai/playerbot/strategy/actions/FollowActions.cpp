@@ -197,7 +197,7 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         bot->movespline ? bot->movespline->GetId() : 0,
         lastMove.directFollowerSplineId);
     if (wetTrail && (!playerLedDungeon || liveSwim || !directStep) &&
-        (liveSwim || (playerLedDungeon && PlayerSwimInLiquid(bot)) ||
+        (liveSwim || (playerLedDungeon && (wetTrail->breathReturn || PlayerSwimInLiquid(bot))) ||
         InWaterForApproach(bot) || InSwimmableWater(bot, true)))
     {
         if (ai->KeepTrackedShore())
@@ -797,46 +797,22 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
         ai->StopMoving(false);
 
     WorldPosition const start(bot), goal(followTarget);
-    float const stop = ai->GetRange("follow") + bot->GetCombatReach() + followTarget->GetCombatReach();
-    float const distance = start.distance(goal);
-    if (distance <= stop && bot->IsWithinLOSInMap(followTarget, LINEOFSIGHT_ALL_CHECKS))
-    {
-        if (playerLedDungeon && TryPlayerSwimEntry(followTarget))
-            return true;
-        trail.ResetProgress();
-        return false;
-    }
-    uint32 const now = WorldTimer::getMSTime();
-    bool const retryHeld = playerLedDungeon && ai::GroundFollowCatchUpNeeded(ai, bot, followTarget, true);
-    auto const previousWaypoint = trail.swimWaypoint;
-    bool const resumingJoin = playerLedDungeon && previousWaypoint &&
-        trail.swimJoin == previousWaypoint && *previousWaypoint >= trail.Begin();
-    if (retryHeld)
-    {
-        trail.ResetProgress();
-        auto& movement = AI_VALUE(LastMovement&, "last movement");
-        movement.ClearFollowRefusal();
-        movement.refusedFollowWalk = {};
-        holdGateOpen = holdStanding = holdFollowActive = false;
-    }
-    if (trail.failedSince && !trail.FailureReady(now))
-        return false;
-
     LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
     bool recorded = false;
     char const* refusal = "swim-leg-refused: no waypoint";
-    auto const clear = [&](WorldPosition const& end, bool joining = false)
+    auto const clear = [&](WorldPosition const& end, bool joining = false, WorldPosition const* from = nullptr)
     {
+        WorldPosition const& begin = from ? *from : start;
         refusal = "swim-leg-refused: line or hazard";
-        if (!SwimLegClear(start, end, false, true, fromShore, false, recorded,
+        if (!SwimLegClear(begin, end, false, true, !from && fromShore, false, !from && recorded,
                 playerLedDungeon ? &refusal : nullptr, joining))
             return false;
-        bool const door = ai::PlayerDungeonShutDoorOnWay(ai, bot, {start, end}, followTarget);
-        bool const exit = !door && ai::PathCrossesExit(bot, {start.getVector3(), end.getVector3()});
+        bool const door = ai::PlayerDungeonShutDoorOnWay(ai, bot, {begin, end}, followTarget);
+        bool const exit = !door && ai::PathCrossesExit(bot, {begin.getVector3(), end.getVector3()});
         if (!door && !exit && playerLedDungeon)
         {
             PackHoldResult pack;
-            TravelPath(std::vector<WorldPosition>{start, end}).ClipBeforePack(ai, bot, false, pack, true);
+            TravelPath(std::vector<WorldPosition>{begin, end}).ClipBeforePack(ai, bot, false, pack, true);
             if (pack.hold)
             {
                 refusal = "swim-leg-refused: idle pack";
@@ -874,6 +850,43 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     auto const position = [&](FollowTrailPoint const& p) { return WorldPosition(start.GetMapId(), p.x, p.y, p.z); };
     FollowTrailPoint const here{start.x, start.y, start.z};
     float const arrival = std::max(sPlayerbotAIConfig.targetPosRecalcDistance, 0.01f);
+    if (trail.breathReturn)
+    {
+        recorded = true;
+        WorldPosition const back = position(*trail.breathReturn);
+        float const gap = start.distance(back);
+        if (gap > arrival && gap <= kPlayerSwimBreathReturnYd && clear(back) && swim(back))
+            return true;
+        if (gap <= arrival)
+            AI_VALUE(LastMovement&, "last movement").groundFollowStall.Reset();
+        trail.breathReturn.reset();
+        recorded = false;
+    }
+    float const stop = ai->GetRange("follow") + bot->GetCombatReach() + followTarget->GetCombatReach();
+    float const distance = start.distance(goal);
+    if (distance <= stop && bot->IsWithinLOSInMap(followTarget, LINEOFSIGHT_ALL_CHECKS))
+    {
+        if (playerLedDungeon && TryPlayerSwimEntry(followTarget))
+            return true;
+        trail.ResetProgress();
+        return false;
+    }
+    uint32 const now = WorldTimer::getMSTime();
+    bool const retryHeld = playerLedDungeon && ai::GroundFollowCatchUpNeeded(ai, bot, followTarget, true);
+    auto const previousWaypoint = trail.swimWaypoint;
+    bool const resumingJoin = playerLedDungeon && previousWaypoint &&
+        trail.swimJoin == previousWaypoint && *previousWaypoint >= trail.Begin();
+    if (retryHeld)
+    {
+        trail.ResetProgress();
+        auto& movement = AI_VALUE(LastMovement&, "last movement");
+        movement.ClearFollowRefusal();
+        movement.refusedFollowWalk = {};
+        holdGateOpen = holdStanding = holdFollowActive = false;
+    }
+    if (trail.failedSince && !trail.FailureReady(now))
+        return false;
+
     float const maxLeg = std::min(sPlayerbotAIConfig.reactDistance, 12.0f);
     auto const swimJoin = [&](WorldPosition const& waypoint, bool capped) {
         float const step = SwimApproachFraction(start.distance(waypoint), 0.0f, maxLeg);
@@ -938,7 +951,10 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
     auto const leg = (trail.swimJoin || (retryHeld && !trail.swimWaypoint)) ? std::nullopt :
         trail.SwimLeg(here, 1.5f, [&](FollowTrailPoint const& p) {
             return clear(position(p)) && (!recorded || swim(position(p)));
-        }, &recorded, forwardArrival);
+        }, &recorded, forwardArrival, [&](FollowTrailPoint const& p, FollowTrailPoint const& next) {
+            WorldPosition const from = position(p);
+            return !playerLedDungeon || clear(position(next), true, &from);
+        });
     bool const moved = (leg && (recorded || swim(position(*leg)))) ||
         ((retryHeld || !pending) && (playerLedDungeon || !InSwimmableWater(bot, true)) &&
             TryPlayerSwimEntry(followTarget, first, retryHeld));

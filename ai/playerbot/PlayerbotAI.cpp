@@ -1550,7 +1550,7 @@ ai::PlayerSwimTrail* PlayerbotAI::GetPlayerSwimTrail(Unit* target, bool active)
     if (!target || playerSwimTarget != target->GetGUID() || playerSwimMap != bot->GetMapId() ||
         playerSwimInstance != bot->GetInstanceId() ||
         (active && (!PlayerDungeonSwimFollow(target) || (!ai::PlayerSwimInLiquid(target) &&
-            TortoiseBots::aoe::PlayerLedDungeon(bot) && !playerSwimTrail.swimWaypoint &&
+            TortoiseBots::aoe::PlayerLedDungeon(bot) && !playerSwimTrail.swimWaypoint && !playerSwimTrail.breathReturn &&
             playerSwimTrail.swimSpline != bot->movespline->GetId()))))
         return nullptr;
     return &playerSwimTrail;
@@ -1594,6 +1594,9 @@ void PlayerbotAI::UpdatePlayerSwimTrail()
     }
     playerSwimTrail.Record({leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ()},
         WorldTimer::getMSTime(), !mixed || wet);
+    if (auto const& p = playerSwimTrail.breathReturn;
+        p && bot->GetExactDist(p->x, p->y, p->z) > ai::kPlayerSwimBreathReturnYd)
+        playerSwimTrail.breathReturn.reset();
     // A shore leg owns its spline before the bot reaches swimmable water.
     if (playerSwimTrail.failedSince &&
         (bot->IsInCombat() || IsStateActive(BotState::BOT_STATE_COMBAT) ||
