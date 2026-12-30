@@ -13,6 +13,10 @@ relates_to:
 
 # TortoiseBotsForever 1.0 release notes
 
+> **This is a pre-release.** Most of 1.0 is in. ForeverCore 0.1.45 changed enemies and patrols in several dungeons,
+> and we are still testing the updated routes. Bots can also stay behind in water (see
+> [Known limitations](../play/known-limitations.md#water)). Please tell us what you find.
+
 ## What's new for players
 
 - **Bot-only dungeon runs.** Use [`.bot run start <plan>`](../play/dungeon-run-leader.md#run-leader). These dungeons can be run by bots.

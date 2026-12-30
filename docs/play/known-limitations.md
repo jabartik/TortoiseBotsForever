@@ -20,6 +20,13 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
 - **The bot engine is a build option.** With `TORTOISEBOTS_SLICE1=OFF` the module has the session, the pool and the `.tb` commands, but no bot brain: `.bot` is unknown to the core and every engine command answers that the engine is not built in.
 - **Player orders can be turned off.** `TortoiseBots.Player.Commands = 0` turns them off. Game Masters can still give orders. Players can still use `.bot version` and its aliases, `.bot features`, `.bot offers`, `.bot language` and `.bot raidchat`.
 
+## Water
+
+- **A bot can stay behind when you swim or wade.** In dungeons with water, such as Blackfathom Deeps, Wailing Caverns
+  and Maraudon, a bot in your party sometimes stops at a rock or a bank while you go on. Wait a few seconds, then type
+  `.bot summon <bot>` with its name to bring it to you. Before a hard fight near water, check that everybody is with you.
+- We are working on this for the final 1.0.
+
 ## Features that are not on ForeverCore yet
 
 | Missing | What to do instead |
