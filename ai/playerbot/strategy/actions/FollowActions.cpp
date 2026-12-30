@@ -215,6 +215,9 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         return true;
     if (wetTrail && TryPlayerSwimEntry(followTarget))
         return true;
+    if (playerLedDungeon && wetTrail->reached && wetTrail->HasPendingWet() &&
+        !ai::GroundFollowCatchUpNeeded(ai, bot, followTarget))
+        return true;
     if (ai->OwnerShoreReady() && FollowOwnerShore(followTarget))
         return true;
     if (SwimStalledRunFollow(followTarget))

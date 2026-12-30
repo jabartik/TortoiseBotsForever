@@ -1550,7 +1550,8 @@ ai::PlayerSwimTrail* PlayerbotAI::GetPlayerSwimTrail(Unit* target, bool active)
     if (!target || playerSwimTarget != target->GetGUID() || playerSwimMap != bot->GetMapId() ||
         playerSwimInstance != bot->GetInstanceId() ||
         (active && (!PlayerDungeonSwimFollow(target) || (!ai::PlayerSwimInLiquid(target) &&
-            TortoiseBots::aoe::PlayerLedDungeon(bot) && !playerSwimTrail.swimWaypoint && !playerSwimTrail.breathReturn &&
+            TortoiseBots::aoe::PlayerLedDungeon(bot) && !playerSwimTrail.HasPendingWet() &&
+            !playerSwimTrail.swimWaypoint && !playerSwimTrail.breathReturn &&
             playerSwimTrail.swimSpline != bot->movespline->GetId()))))
         return nullptr;
     return &playerSwimTrail;
@@ -1593,7 +1594,7 @@ void PlayerbotAI::UpdatePlayerSwimTrail()
         playerSwimInstance = bot->GetInstanceId();
     }
     playerSwimTrail.Record({leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ()},
-        WorldTimer::getMSTime(), !mixed || wet);
+        WorldTimer::getMSTime(), !mixed || wet, mixed);
     if (auto const& p = playerSwimTrail.breathReturn;
         p && bot->GetExactDist(p->x, p->y, p->z) > ai::kPlayerSwimBreathReturnYd)
         playerSwimTrail.breathReturn.reset();

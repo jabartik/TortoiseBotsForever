@@ -6994,9 +6994,10 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
     }
     char const* refusal = "swim-entry-refused: no safe water in range";
     WorldPosition refusalPoint = goal;
+    auto const* refusedSample = trail && firstWaypoint > trail->Begin() && firstWaypoint <= trail->end ?
+        &trail->At(firstWaypoint - 1) : nullptr;
     bool const hasDryWaypoint = trail && trail->swimWaypoint && !trail->At(*trail->swimWaypoint).wet;
-    if (hasDryWaypoint)
-        firstWaypoint = std::max(firstWaypoint, *trail->swimWaypoint);
+    auto const firstJoin = hasDryWaypoint ? *trail->swimWaypoint : 0;
     auto const launch = [&](std::vector<WorldPosition> const& leg, bool dive, bool trackedWalk = false, bool mixed = false)
     {
         auto const& end = leg.back();
@@ -7101,9 +7102,9 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
         unsigned probes = 0;
         std::size_t index = 0;
         auto const* point = trail ? trail->Waypoint({start.x, start.y, start.z}, 0.0f, [&](auto const& p) {
-            return p.wet && (exact || probes++ < 4) &&
+            return &p != refusedSample && p.wet && trail->reached != p.ms && (exact || probes++ < 4) &&
                 enter(WorldPosition(start.GetMapId(), p.x, p.y, p.z), exact, radius > 0);
-        }, nullptr, &index, radius, firstWaypoint) : nullptr;
+        }, nullptr, &index, radius, firstJoin) : nullptr;
         if (point && radius)
         {
             trail->swimWaypoint = index;
@@ -7160,20 +7161,25 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
             ai::StandLeashHoldsMember(ai, bot) || ai->LiquidEscapeRunning())
             return tryEntry();
         uint32 const now = WorldTimer::getMSTime();
-        auto const first = std::max({firstWaypoint, trail->Begin(), trail->swimWaypoint.value_or(0)});
+        auto const first = trail->Begin();
         struct TrackPoint : WorldPosition
         {
-            TrackPoint(WorldPosition const& p, bool isWet) : WorldPosition(p), wet(isWet) {}
+            TrackPoint(WorldPosition const& p, bool isWet, uint32 time) : WorldPosition(p), wet(isWet), ms(time) {}
             bool wet;
+            uint32 ms;
         };
         std::vector<TrackPoint> candidates;
-        auto const offer = [&](auto const& p, bool wet) { candidates.emplace_back(WorldPosition(start.GetMapId(), p.x, p.y, p.z), wet); };
-        if (auto const* owner = FollowWalkTrail(ai, bot, target->ToPlayer()); owner && first == trail->Begin())
+        auto const offer = [&](auto const& p, bool wet) {
+            if (trail->NotBehind(p.ms))
+                candidates.emplace_back(WorldPosition(start.GetMapId(), p.x, p.y, p.z), wet, p.ms);
+        };
+        if (auto const* owner = FollowWalkTrail(ai, bot, target->ToPlayer()))
             for (auto const& p : owner->steps)
                 if (!p.jump && now - p.ms <= kTrailKeepMs && int32(p.ms - trail->At(first).ms) < 0)
                     offer(p, false);
         for (auto i = first; i < trail->end; ++i)
-            offer(trail->At(i), trail->At(i).wet);
+            if (&trail->At(i) != refusedSample)
+                offer(trail->At(i), trail->At(i).wet);
         auto const nearer = [&](auto const& a, auto const& b) { return start.sqDistance(a) < start.sqDistance(b); };
         auto const nearest = std::min_element(candidates.rbegin(), candidates.rend(), nearer);
         Map* const map = bot->GetMap();
@@ -7187,13 +7193,22 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
             onTrack = SwimTrailContains(start.sqDistance(*nearest), start.sqDistance(next), nearest->sqDistance(next),
                 arrivalSq) && (map->GetLiquidStatus(phase, start.x, start.y, start.z, {}, &liquid) & kSwimLiquidStatus);
         }
+        if (onTrack)
+            trail->reached = nearest->ms;
+        onTrack |= nearest != candidates.rend() && trail->reached == nearest->ms && start.sqDistance(*nearest) <= 9.0f;
         entriesLeft = onTrack && !trail->breathReturn && !trail->swimJoin;
         if (!onTrack || trail->breathReturn || trail->swimJoin)
         {
             if (tryEntry())
                 return true;
-            std::stable_sort(candidates.begin(), candidates.end(), nearer);
-            return std::any_of(candidates.begin(), candidates.end(), walk);
+            if (!trail->reached)
+                std::stable_sort(candidates.begin(), candidates.end(), [&](auto const& a, auto const& b) {
+                    return start.sqDistance(a) <= 9.0f && start.sqDistance(b) <= 9.0f ?
+                        int32(a.ms - b.ms) > 0 : nearer(a, b);
+                });
+            return std::any_of(candidates.begin(), candidates.end(), [&](auto const& p) {
+                return trail->reached != p.ms && walk(p);
+            });
         }
         refusalPoint = *nearest;
         refusal = "follow-mixed-track refused: no later point in range";

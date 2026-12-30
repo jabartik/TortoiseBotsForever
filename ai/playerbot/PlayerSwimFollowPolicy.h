@@ -41,11 +41,18 @@ namespace ai
         std::optional<std::size_t> swimWaypoint;
         std::optional<std::size_t> swimJoin;
         std::optional<BreathReturn> breathReturn;
+        std::optional<std::uint32_t> reached;
+        std::optional<std::size_t> lastWet;
         bool swimOnTrail = false;
 
         std::size_t Begin() const { return end - std::min(end, points.size()); }
         Sample const& At(std::size_t index) const { return points[index % points.size()]; }
         Sample const* Last() const { return end ? &At(end - 1) : nullptr; }
+        bool NotBehind(std::uint32_t ms) const { return !reached || std::int32_t(ms - *reached) >= 0; }
+        bool HasPendingWet() const
+        {
+            return lastWet && *lastWet >= Begin() && (!reached || std::int32_t(At(*lastWet).ms - *reached) > 0);
+        }
 
         void ResetProgress()
         {
@@ -67,19 +74,26 @@ namespace ai
         void Clear()
         {
             end = 0;
+            reached.reset();
+            lastWet.reset();
             ResetProgress();
         }
 
-        void Record(FollowTrailPoint const& point, std::uint32_t now = 0, bool wet = true)
+        void Record(FollowTrailPoint const& point, std::uint32_t now = 0, bool wet = true, bool mixed = false)
         {
             if (auto const* last = Last())
             {
                 float const moved = SwimTrailDistanceSq(*last, point);
                 if (last->wet == wet && moved < kPlayerSwimSampleYd * kPlayerSwimSampleYd)
                     return;
-                if (moved > kFollowTrailResetYd * kFollowTrailResetYd)
+                if (moved > kFollowTrailResetYd * kFollowTrailResetYd && !(mixed && HasPendingWet()))
                     Clear();
             }
+            if (mixed && end >= points.size() && HasPendingWet() &&
+                (!reached || std::int32_t(At(Begin()).ms - *reached) > 0))
+                return;
+            if (wet)
+                lastWet = end;
             points[end++ % points.size()] = {point, now, wet};
             if (swimWaypoint && *swimWaypoint < Begin())
                 swimWaypoint.reset();
@@ -98,9 +112,11 @@ namespace ai
             {
                 index = *swimWaypoint;
                 replay = swimOnTrail;
+                while (index < end && !NotBehind(At(index).ms))
+                    ++index;
                 while (index < end && SwimTrailDistanceSq(bot, At(index)) <= *forwardArrival * *forwardArrival)
                 {
-                    ++index;
+                    reached = At(index++).ms;
                     replay = true;
                 }
                 if (index < end && (replay || clear(At(index))))
@@ -143,6 +159,8 @@ namespace ai
             auto last = candidates.begin();
             for (std::size_t i = end; i > begin; --i)
             {
+                if (!NotBehind(At(i - 1).ms))
+                    break;
                 float const distanceSq = SwimTrailDistanceSq(bot, At(i - 1));
                 if (replay && i < end)
                 {

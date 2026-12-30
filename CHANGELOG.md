@@ -17,6 +17,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - In five-player dungeons you lead, followers can walk to your route and continue across shallows and dry islands.
 - Followers beside your recorded route aim for the next point toward you.
 - Followers check floor and water at the height you crossed, including below low rock.
+- Followers that reach your water route keep moving forward or wait for the ten-second retry.
+- Followers keep pending swim points after you leave the water and can retry past a blocked point.
 - Followers avoid cutting through deep water between dry steps and swim through deep water when your recorded step ends in water.
 - Followers can enter shallow or deep water from a recorded step just above the surface.
 - Movement traces show which recorded point was refused and why.

@@ -929,6 +929,140 @@ static void TestW3MeasuredArch(std::string_view replay)
     }
 }
 
+static void TestW3Ag15(std::string_view replay)
+{
+    FollowTrailPoint const bank{-453.0f, 248.0f, -54.7f}, stalled{-453.7f, 246.4f, -54.6f};
+    FollowTrailPoint const first{-451.8f, 250.7f, -56.1f}, arch{-449.8f, 255.3f, -56.5f};
+    FollowTrailPoint const goal{-412.7f, 318.4f, -66.2f};
+    Map map;
+    map.id = 48;
+    map.mixedWalk = true;
+    map.terrain.surface = -55.97f;
+    map.terrain.floor = [](float, float y) { return y < 249.0f ? -54.7f : -75.0f; };
+    bool blocked = false;
+    map.sight = [&](float, float from, float, float to) {
+        return std::fabs(to - from) <= 14.0f && (!blocked || to < 248.0f);
+    };
+    Unit bot{&map, bank.x, bank.y, bank.z}, player{&map, first.x, first.y, first.z};
+    bot.wet = false;
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    brain.ownerSteps.ownerKey = player.GetGUID().value;
+    brain.ownerSteps.mapId = map.id;
+    auto& steps = brain.ownerSteps.trail;
+    TrailRecord(steps, -460.2f, 231.1f, -53.7f, false, true, 145000);
+    TrailRecord(steps, -455.8f, 241.5f, -54.3f, false, true, 148000);
+    TrailRecord(steps, bank.x, bank.y, bank.z, false, true, 150400);
+    auto const record = [&](FollowTrailPoint const& p, uint32 ms) {
+        player.x = p.x; player.y = p.y; player.z = p.z;
+        player.wet = p.z <= map.terrain.surface;
+        WorldTimer::now = ms;
+        brain.UpdatePlayerSwimTrail();
+    };
+    record(first, 152605);
+    record(arch, 154760);
+    MovementAction movement(&brain, &bot, &player);
+    assert(movement.TryPlayerSwimEntry(&player) && bot.spline.end.y > bank.y);
+    bot.spline.finalized = true;
+    if (replay == "w3-ag15-gap")
+    {
+        // The trace gives movement decisions, without the trail's sampling or reset events.
+        // Reproduce the missing candidates with a gap between samples and the recorded end position.
+        record(goal, 173500);
+        WorldTimer::now = 175143;
+        assert(movement.TryPlayerSwimEntry(&player) && bot.spline.end.y >= first.y && bot.spline.end.y <= arch.y);
+        return;
+    }
+
+    record({-447.7f, 260.2f, -57.3f}, 156090);
+    record({-444.1f, 269.8f, -58.2f}, 157619);
+    bot.x = stalled.x; bot.y = stalled.y; bot.z = stalled.z;
+    blocked = true;
+    assert(!movement.TryPlayerSwimEntry(&player) && bot.spline.finalized);
+    if (replay == "w3-ag15-leader")
+    {
+        Unit next{&map, player.x, player.y, player.z};
+        next.guid = 2;
+        brain.target = &next;
+        brain.UpdatePlayerSwimTrail();
+        brain.ownerSteps.ownerKey = next.GetGUID().value;
+        steps.Clear();
+        TrailRecord(steps, -455.8f, 241.5f, -54.3f, false, true, 157500);
+        assert(movement.TryPlayerSwimEntry(&next) && bot.spline.end.y < stalled.y);
+    }
+    if (replay == "w3-ag15-entry")
+    {
+        record({-440.5f, 279.5f, -61.1f}, 160155);
+        record({-438.0f, 286.4f, -63.2f}, 162410);
+        record({-433.1f, 292.9f, -64.0f}, 163795);
+        record({-426.6f, 301.6f, -65.0f}, 168138);
+        record({-419.6f, 310.0f, -65.6f}, 170544);
+        record(goal, 173500);
+        blocked = false;
+        bot.x = bank.x; bot.y = bank.y; bot.z = bank.z;
+        FollowAction follow(&brain, &bot, &player);
+        follow.observeStall = false;
+        Event event;
+        for (WorldTimer::now = 175143; WorldTimer::now < 222000 && bot.GetExactDist(&player) > 3.01f;
+             WorldTimer::now += 1000)
+        {
+            assert(follow.Execute(event) && !bot.spline.finalized && bot.spline.end.y > bot.y);
+            auto const& p = bot.spline.end;
+            bot.x = p.x; bot.y = p.y; bot.z = p.z;
+            bot.wet = p.z <= map.terrain.surface;
+            bot.spline.finalized = true;
+        }
+        assert(bot.GetExactDist(&player) <= 3.01f);
+    }
+}
+
+static void TestMixedRetryNext()
+{
+    Map map;
+    map.mixedWalk = true;
+    map.terrain.surface = -56.0f;
+    map.terrain.floor = [](float x, float) { return x < 5.0f ? -55.0f : -70.0f; };
+    Unit bot{&map, 0, 0, -55}, player{&map, 30, 0, -58};
+    bot.wet = false;
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    auto& trail = brain.swimTrail;
+    trail.Record({0, 0, -55}, 1000, false);
+    trail.Record({5, 4, -58}, 2000);
+    trail.Record({12, 0, -58}, 3000);
+    trail.Record({30, 0, -58}, 4000);
+    MovementAction movement(&brain, &bot, &player);
+    map.sight = [](float, float, float to, float) { return to == 5.0f || to == 12.0f; };
+    map.terrain.liquidType = [](float, float y) { return y >= 3.0f ? kLiquidTypeMagma : kLiquidTypeWater; };
+    WorldTimer::now = 5000;
+    assert(!movement.TryPlayerSwimEntry(&player) && bot.spline.finalized);
+    assert(movement.TryPlayerSwimEntry(&player, 2) && bot.spline.end.x == 12.0f);
+}
+
+static void TestPendingSwimBound()
+{
+    Map map;
+    Unit bot{&map, 0, 0, -55}, player{&map, 0, 0, -55};
+    PlayerbotAI brain;
+    brain.target = &player;
+    brain.movingBot = &bot;
+    WorldTimer::now = 1000;
+    brain.UpdatePlayerSwimTrail();
+    player.wet = false;
+    bot.spline.id = 1;
+    for (std::size_t i = 1; i <= kPlayerSwimPoints + 1; ++i)
+    {
+        player.x += 5.0f;
+        WorldTimer::now += 1000;
+        brain.UpdatePlayerSwimTrail();
+    }
+    auto const* trail = brain.GetPlayerSwimTrail(&player, true);
+    assert(trail && trail->end - trail->Begin() == kPlayerSwimPoints);
+    assert(trail->At(trail->Begin()).wet && trail->At(trail->Begin()).x == 0.0f);
+}
+
 static void TestMixedCorner(std::string_view replay)
 {
     bool const swims = replay == "corner-swim", shallow = replay == "corner-shallow";
@@ -2098,6 +2232,12 @@ int main(int argc, char** argv)
         std::string_view const replay = argv[1];
         if (replay.substr(0, 11) == "w3-measured")
             TestW3MeasuredArch(replay);
+        else if (replay.substr(0, 8) == "w3-ag15-")
+            TestW3Ag15(replay);
+        else if (replay == "mixed-retry-next")
+            TestMixedRetryNext();
+        else if (replay == "pending-swim-bound")
+            TestPendingSwimBound();
         else if (replay.substr(0, 8) == "w3-ag10-")
             TestW3Ag10Stand(replay[8] - '1');
         else if (replay.substr(0, 3) == "w3-")
@@ -2230,6 +2370,26 @@ int main(int argc, char** argv)
 
 
 class WaterFollowReplay(unittest.TestCase):
+    def test_mixed_progress_survives_retry_until_the_track_changes(self):
+        policy = (ROOT / "ai/playerbot/PlayerSwimFollowPolicy.h").read_text()
+        self.assertNotIn("reached.reset()", body(policy, "void ResetProgress()"))
+        self.assertIn("reached.reset()", body(policy, "void Clear()"))
+        entry = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
+        self.assertIn("trail->NotBehind(p.ms)", body(entry, "auto const mixedTrack ="))
+
+    def test_mixed_retry_rejects_one_sample_without_moving_the_start(self):
+        entry = body(MOVE, "bool MovementAction::TryPlayerSwimEntry(")
+        track = body(entry, "auto const mixedTrack =")
+        self.assertIn("auto const first = trail->Begin()", track)
+        self.assertIn("&trail->At(i) != refusedSample", track)
+
+    def test_pending_swim_keeps_the_trail_active_after_the_leader_leaves_water(self):
+        brain = (ACTIONS.parents[1] / "PlayerbotAI.cpp").read_text()
+        lookup = body(brain, "ai::PlayerSwimTrail* PlayerbotAI::GetPlayerSwimTrail(")
+        self.assertIn("!playerSwimTrail.HasPendingWet()", lookup)
+        policy = (ROOT / "ai/playerbot/PlayerSwimFollowPolicy.h").read_text()
+        self.assertIn("!(mixed && HasPendingWet())", body(policy, "void Record("))
+
     def test_breath_return_gives_up_after_cut_dives_or_no_progress(self):
         swim = body(FOLLOW, "bool FollowAction::FollowPlayerSwim(")
         returning = swim[swim.index("if (trail.breathReturn)"):swim.index("float const stop =")]
@@ -2646,7 +2806,9 @@ class WaterFollowReplay(unittest.TestCase):
                            "w3-ag10-1", "w3-ag10-2", "w3-ag10-3", "dry-island", "dry-ledge-join",
                            "w3-measured-stand", "w3-measured-past", "w3-measured-between", "w3-measured-water-walk",
                            "w3-measured-closed", "w3-measured-lava",
-                           "w4d-recorded", "w4d-second-breath", "w4d-far", "w4d-closed", "w4d-cut"):
+                           "w4d-recorded", "w4d-second-breath", "w4d-far", "w4d-closed", "w4d-cut",
+                           "w3-ag15-back", "w3-ag15-entry", "w3-ag15-gap", "w3-ag15-leader", "mixed-retry-next",
+                           "pending-swim-bound"):
                 with self.subTest(replay=replay):
                     subprocess.run([str(executable)] + ([replay] if replay else []), check=True)
 
