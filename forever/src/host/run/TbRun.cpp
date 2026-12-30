@@ -7119,8 +7119,8 @@ void LoadPlans()
         uint32 const boss = fields[2].GetUInt32();
         std::string const route = plan.empty() ? Trinity::StringFormat("map {} boss {}", map, boss) : plan;
         Log::instance()->OutMessage("server.loading", LOG_LEVEL_WARN,
-            "Your changes to {} are saved in the world database tables ai_route_upgrade_ai_*. "
-            "The new route is in use. Put your changes in again if you still need them.", route);
+            "Your own changes to {} before the update are saved in the tables ai_route_upgrade_*. "
+            "Compare them with the rows in use now and put back only what is missing.", route);
         WorldDatabase.EscapeString(plan);
         WorldDatabase.DirectExecute(Trinity::StringFormat(
             "UPDATE `ai_route_upgrade_note` SET `shown` = 1 WHERE `plan` = '{}' AND `map` = {} AND `boss_entry` = {}",

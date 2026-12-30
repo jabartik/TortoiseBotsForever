@@ -147,6 +147,15 @@ class RouteUpgradeBackup(unittest.TestCase):
                          r'if \(!Log::instance\(\)->ShouldLog\("server.loading", LOG_LEVEL_WARN\)\)\s+return;')
         self.assertLess(startup.index(reads[0].split(' FROM ')[0]), warning)
         self.assertLess(warning, startup.index(marks[0]))
+        message = re.search(r'OutMessage\("server\.loading", LOG_LEVEL_WARN,\s*"([^"]+)"\s*"([^"]+)"', startup)
+        self.assertEqual(message.group(1) + message.group(2),
+                         'Your own changes to {} before the update are saved in the tables ai_route_upgrade_*. '
+                         'Compare them with the rows in use now and put back only what is missing.')
+        sentence = ('Your own changes to <name> before the update are saved in the tables ai_route_upgrade_*. '
+                    'Compare them with the rows in use now and put back only what is missing.')
+        for page in ('install.md', 'release-notes-1.0.md'):
+            text = (WORLD.parents[2] / 'docs/server' / page).read_text(encoding='utf-8')
+            self.assertIn(sentence, ' '.join(text.split()), page)
         case = self.replay([SAVE, REPORT], source=self.old)
         notes = [('razorfen_kraul', 0, 0), ('', 33, 3886)]
         case.db.executemany(f'INSERT INTO `{NOTES}` (plan, map, boss_entry) VALUES (?, ?, ?)', notes)

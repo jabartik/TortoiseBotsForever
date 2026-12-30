@@ -760,9 +760,10 @@ This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `a
   routes and boss rules, then switches them off and installs the new routes. This includes edits to parts the new
   routes would otherwise leave alone. The startup log names changed plans and bosses, including your own keys
   that a later file uses. If the server filters warnings, the notices wait for a start with warnings enabled.
-  Rounding from a restored dump can also trigger a warning. Use the world tables named `ai_route_upgrade_ai_*`
-  to find your saved rows and reapply any changes you still need. Your own plans and bosses stay in use unless
-  a later file uses the same keys.
+  Rounding from a restored dump can also trigger a warning. For each named plan or boss the startup notice says:
+  `Your own changes to <name> before the update are saved in the tables ai_route_upgrade_*. Compare them with
+  the rows in use now and put back only what is missing.` Your own plans and bosses stay in use unless a later
+  file uses the same keys.
 - **If you already updated to 1.0.0-pre.1**, rows that release replaced can only be recovered from your earlier
   backup. The new updater keeps edits made after that update. If you started the earlier update and it stopped,
   keep your earlier backup. Automatic route backup applies only before any newer route file has run.
