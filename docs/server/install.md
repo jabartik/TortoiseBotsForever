@@ -31,10 +31,9 @@ Measured on our test servers with the shipped settings:
   The world server takes 6 to 7.8 GB of it, the database 1.0 to 3.1 GB, most right after the first import:
   **restart the database once after the first import**, before the bots spread over the world. On less memory the machine swaps
   heavily and the world server can stop; see [Memory and swapping](settings/performance.md#memory-and-swapping).
-- **Temporary folder:** the first import copies the world dump (about 620 MB) into the temporary folder (`/tmp`).
+- **Temporary folder:** the first import copies the world dump (616 MB in the test) into the temporary folder (`/tmp`).
   Keep at least 1 GB free there, also when the server runs in a container.
-- **Time:** the server reaches `ready` in 7 to 8 minutes; the first database import takes about 50 minutes
-  on a small machine.
+- **Time:** the first database import took 37 to 50 minutes. With the databases imported, startup took 7 to 11 minutes.
 
 A character's number is its `guid` in the `characters` table. The module keeps saved rows for that character in
 other tables of the characters database, keyed by the number: saved bot settings and presets, custom strategies,
@@ -177,6 +176,46 @@ The module ships idempotent SQL in three source folders. Deliver it through the 
 | `forever/sql/characters/` | Module tables: pool registry and reset state, commander bindings, guild orders and guild bot rank, disenchant queue, AI value store, custom strategies, per-character flags (the add-on hint's "told once" row), resist-gear holds. |
 | `forever/sql/hotfixes/` | Rows for the separate hotfixes database: the hire recruiters' greetings. |
 
+### First import on a fresh install
+
+1. Follow [ForeverCore's setup guide](https://github.com/Karrz1/ForeverCore/blob/d4a7d7836248265d9b32bce71543a295c073b12a/doc/ForeverSetup.md#building-from-source)
+   to configure the core and extract client data into `DataDir`. Download the
+   [Forever database release](https://github.com/Karrz1/ForeverCore/releases/tag/forever-tdb-2026-10-14)
+   and unpack `TDB_full_world_forever_2026_10_14.sql` and `TDB_full_hotfixes_forever_2026_10_14.sql`
+   into the folder you start `worldserver` from.
+2. From that folder, run `./worldserver -u` on Linux or `.\worldserver.exe -u` in PowerShell.
+   Allow it to create the databases if prompted and wait for it to finish. You can also start `worldserver` once
+   just for the import, with automatic restarts off.
+   The core imports the databases and creates the `updates_include` tables before it checks the realm ID.
+   Stop `worldserver` if it is still running after the import.
+3. Restart the database service. Set up the realm below, then deliver the module SQL.
+
+### Realm and client login
+
+After the import, run this query in the auth database to find your realm's ID, address and client build.
+
+```sql
+SELECT id, name, address, gamebuild FROM realmlist ORDER BY id;
+```
+
+Set `RealmID = 70` in `worldserver.conf` before starting the realm. The 0.1.45 auth update moves the default
+realm from 1 to 70, but the template still says `RealmID = 1`. Use the ID returned for your realm if it differs.
+With the wrong ID, `worldserver` exits and may keep restarting if a service starts it again.
+
+Before starting the servers, check the login settings.
+
+- The realm row's `address` ships as `127.0.0.1`. For clients on another machine, set it to the world server address
+  they can reach.
+- The realm's `gamebuild` ships as `70707`. For a compatible newer client, set `Realm.AlsoAcceptBuilds` in both
+  `worldserver.conf` and `bnetserver.conf` to the same list, for example `Realm.AlsoAcceptBuilds = "70959"`.
+  Each extra build needs a row in the auth database's `build_info` table and must use the same game data and protocol.
+- `LoginREST.ExternalAddress` in `bnetserver.conf` ships as `127.0.0.1`. Set it to the reachable name on your
+  login certificate. Follow [ForeverCore's hosting steps](https://github.com/Karrz1/ForeverCore/blob/d4a7d7836248265d9b32bce71543a295c073b12a/doc/ForeverSetup.md#hosting-for-other-players)
+  for clients on other machines.
+
+If the worldserver log says `Missing client build auth key`, use a client build and variant with a matching entry
+in the auth database's `build_auth_key` table. `Network.SkipBuildAuthKeyCheck` in `worldserver.conf` ships as `0`.
+
 ### Delivering it through the core updater
 
 1. From the module checkout (the folder that holds `forever/` and `tools/`), copy `forever/sql/world/`, `forever/sql/characters/` and `forever/sql/hotfixes/` to `<SourceDirectory>/sql/tortoisebots/world/`, `.../characters/` and `.../hotfixes/`.
@@ -276,6 +315,7 @@ Route points and refreshed flight or custom ship costs are compared at the datab
 | `.tb version` | The same first line, also from the server console. |
 | `.tb unported` | The closed list of unported features with the number of times the engine reached each. |
 
+An `error 1452` line for `fk_battlenet_item_appearances` from random bots is harmless.
 For other messages from the module, see [Server log messages](log-messages.md).
 
 The version is baked in when the server is built, from `VERSION.txt` (the last release) and, in a git checkout, the commit:
@@ -307,8 +347,7 @@ See [Your first hour with TortoiseBots](first-hour.md) for the steps from an ins
 ## Updating
 
 Do the steps in this order. Plan for the server to be down during all of them. The examples are for Linux.
-The first database import takes about 50 minutes on a small machine, and the server reaches `ready` 7 to 8 minutes
-after starting; see [Requirements](#requirements).
+See [Requirements](#requirements) for measured import and startup times.
 
 Set these names to your own paths and database names first, and set them again in every new terminal:
 
