@@ -77,7 +77,7 @@ inline uint32 WorldU32ConfigW2(TbW2U32Key key)
 }
 
 // The Turtle int32 store. ForeverCore keeps every integer setting as uint32; Quests.LowLevelHideDiff is the one int32 key read
-// (default 4, World.cpp:886), so the value is read back as signed, as the Turtle getter returns it.
+// (default 4, World.cpp:892), so the value is read back as signed, as the Turtle getter returns it.
 inline int32 WorldI32ConfigW2(WorldIntConfigs key) { return int32(sWorld->getIntConfig(key)); }
 
 inline bool WorldBoolConfigW2(WorldBoolConfigs key) { return sWorld->getBoolConfig(key); }
@@ -108,7 +108,7 @@ inline float WorldFloatConfigW2(TbW2FloatKey key)
 
 // =====================================================================================================================
 // Family 3: a group's id as an in-memory identity. T `Group::GetId()` is the groups-table id (persisted, reused across restarts);
-// F has no such member. F's group guid (Group.h:312 GetGUID(), HighGuid::Party, set in Group.cpp:154 and :225 from
+// F has no such member. F's group guid (Group.h:314 GetGUID(), HighGuid::Party, set in Group.cpp:154 and :225 from
 // GroupMgr::GenerateGroupId, GroupMgr.cpp:91-98: starts at 1, counts up, never reused in a process, not stored) is the same kind of
 // number for the lifetime of the session: one per live group, unique, non-zero. Offered ONLY to sites that compare it, keep it in a
 // struct or use it as a map key and never write it to a database, a text, a log or a packet; the dashboard JSON and the telemetry
@@ -119,7 +119,7 @@ inline uint32 GroupIdW2(Group const* group) { return uint32(group->GetGUID().Get
 
 // =====================================================================================================================
 // Family 4: one component of a spawn record's position. T: CreatureData and GameObjectData hold `WorldLocation position`
-// (Creature.h:286) and the sites read one field of it. F: the record is a SpawnData (Maps/SpawnData.h:132-149): the map is
+// (Creature.h:290) and the sites read one field of it. F: the record is a SpawnData (Maps/SpawnData.h:132-149): the map is
 // SpawnMetadata::mapId (:121), the point `Position spawnPoint` (:136) read through GetPositionX/Y/Z and GetOrientation. These
 // answer the sites that read one number of the record. The map id is the fifth component the same sites read
 // (`position.mapId`).

@@ -44,7 +44,7 @@ struct CastResult
 };
 
 // A ready check the core started in the bot's party, copied out of the SMSG_READY_CHECK_STARTED the bot's session was
-// sent (Party::ReadyCheckStarted::Write, ForeverCore src/server/game/Server/Packets/PartyPackets.cpp:423-431). Bots
+// sent (Party::ReadyCheckStarted::Write, ForeverCore src/server/game/Server/Packets/PartyPackets.cpp:465-473). Bots
 // have no client, so the session keeps the unanswered ones for the host's trigger poll; the engine's answer path is
 // forever/src/host/TbReadyCheck.h. World thread only on the read side.
 struct ReadyCheckStart

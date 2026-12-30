@@ -466,7 +466,7 @@ namespace ai
             Item* weapon = mainHand ? bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND) : bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
             if (weapon)
             {
-                const uint32 currentEnchantId = weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT);
+                const uint32 currentEnchantId = weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT);
                 if(currentEnchantId != 0)
                 {
                     // Check if the current poison is the poison we need

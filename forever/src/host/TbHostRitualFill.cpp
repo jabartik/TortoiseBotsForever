@@ -5,7 +5,7 @@
 //   * a real player's `CMSG_GAME_OBJ_USE` (OnPacket) of a type-18 object: the scripted altars never reach the core's own counter,
 //     so their users are counted from the clicks plus the bots this fill sent (TbObjectUsePure.h Users);
 //   * the groups of the world (once a second): a channeling member whose spell-created object is type 18 is a summoned ritual
-//     (Ritual of Summoning); its owner must keep the channel or every use is refused (GameObject.cpp:3243-3244);
+//     (Ritual of Summoning); its owner must keep the channel or every use is refused (GameObject.cpp:3277-3278);
 //   * the holds: a held bot walks to an altar or joins a portal in reach, uses it once and stands still. It is re-judged
 //     every second against the object, channel, its own state, its owner and HoldSeconds (TbObjectUsePure.h JudgeHold).
 //     Only the starter's own bots are held, and no hold outlives its owner. The fill's switch ends automatic holds.

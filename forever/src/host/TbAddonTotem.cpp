@@ -1,5 +1,5 @@
 // The `totem` addon verb (TBF #133 piece c-totem): TB's `.bot totem`
-// grammar (TortoiseBots/commands/Totem.cpp:229-464) over the TBM channel,
+// grammar (TortoiseBots/commands/Totem.cpp:235-470) over the TBM channel,
 // with TB's TBM:TOTEM record and ACTION_ACK/ERR lines (BotTotem.lua).
 // Permission is the player tier Owner per target bot
 // (host/player/TbPlayerAuthPure.h, COMMON-133: Owner for changes on own

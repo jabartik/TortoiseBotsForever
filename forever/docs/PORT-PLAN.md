@@ -10,7 +10,7 @@ Read `SPIKE.md` first. This file says how the rest of the module gets onto Forev
    behaviour we port, not a second target of this one. The Turtle build and the both-core copy of TB's code were
    removed from this tree: the module compiles against ForeverCore alone.
 3. The core pin (`forever/PINNED_CORE`) moves on purpose, in its own commit, with the gates re-run. The item data is
-   the core's `ItemTemplate` store, loaded once (`LoadItemTemplates`, `World.cpp:1694`); a moved pin must re-check that
+   the core's `ItemTemplate` store, loaded once (`LoadItemTemplates`, `World.cpp:1711`); a moved pin must re-check that
    the store is still loaded there and still not reloaded.
    The spell rank chains (`forever/src/host/TbSpellChains.*`) are built once from the same hook, after
    `TortoiseBots::spells::MarkStoreReady()`; until that flag is set the chain table answers "no chain" without reading
@@ -81,6 +81,13 @@ Read `SPIKE.md` first. This file says how the rest of the module gets onto Forev
    `SetInitialWorldSettings()`, `:382` `OnWorldInitialized()`; `SpellMgr.cpp` only adds rows to
    `LoadSpellInfoCorrections`, `ObjectMgr.cpp` only new columns and a durability rule inside loaders that already ran
    there (`LoadItemTemplates`, definition `ObjectMgr.cpp:3682`). Every `World.cpp` line above stands.
+   Re-checked at d4a7d78362 (0.1.45, 2026-12-29; every file of the set but `cs_reload.cpp` is in the diff
+   a7675fb9b7..d4a7d78362): `Main.cpp:390` `SetInitialWorldSettings()`, `:393` `OnWorldInitialized()`; inside it
+   `World.cpp:1567` `LoadSpellInfoStore`, `:1570` serverside spells, `:1573` `LoadSpellInfoCorrections`, the classic spell
+   passes `:1576-1584` (the last one, `LoadForeverVanillaConeOfCold`, is new), `:1590` `LoadSpellInfoCustomAttributes`,
+   `:1593-1599` diminishing, immunities and target caps; `:1711` `LoadItemTemplates` (definition `ObjectMgr.cpp:3713`),
+   `:1717` `LoadClassicItemDurability`, `:1720` `LoadClassicItemDamage`, `:1723` `LoadClassicCrateBundles`, `:1735`
+   `LoadClassicVersusBonus`. No `.reload` handler changed, so neither store is rebuilt at runtime.
 4. Game data is not ported blindly. Spell ids, talents, races, zones, travel nodes and boss data are re-derived from
    ForeverCore's DB2 and world database, feature by feature.
 

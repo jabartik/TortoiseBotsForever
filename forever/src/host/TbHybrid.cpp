@@ -2,6 +2,7 @@
 #include "host/TbHybrid.h"
 #include "host/TbH3.h"
 #include "host/TbCore0143Compat.h"
+#include "host/TbWeaponBuffSlot.h"
 
 #include "ObjectAccessor.h"
 #include "Item.h"
@@ -43,8 +44,8 @@ bool EndsWith(std::string const& text, char const* suffix)
     return text.size() >= n && text.compare(text.size() - n, n, suffix) == 0;
 }
 
-// The totems the bot owns now: slots 1..4 (SUMMON_SLOT_TOTEM .. SUMMON_SLOT_TOTEM_4, SharedDefines.h:6749-6752). A slot whose guid no longer resolves to a Totem
-// (it expired or the owner died: Totem.cpp:34-51 unsummons it) is skipped. Seconds are rounded UP so a totem with 400 ms left still reads 1.
+// The totems the bot owns now: slots 1..4 (SUMMON_SLOT_TOTEM .. SUMMON_SLOT_TOTEM_4, SharedDefines.h:6752-6755). A slot whose guid no longer resolves to a Totem
+// (it expired or the owner died: Totem.cpp:34-57 unsummons it) is skipped. Seconds are rounded UP so a totem with 400 ms left still reads 1.
 std::vector<std::vector<std::string>> TotemItems(Player* bot)
 {
     std::vector<std::vector<std::string>> items;
@@ -63,17 +64,18 @@ std::vector<std::vector<std::string>> TotemItems(Player* bot)
     return items;
 }
 
-// The main-hand weapon's temporary enchantment (TEMP_ENCHANTMENT_SLOT = 1, ItemDefines.h:195): id and seconds left (the duration is in milliseconds,
+// The main-hand weapon's imbue, else its stone or oil (TbWeaponBuffSlot.h): id and seconds left (the duration is in milliseconds,
 // the live pending time on 0.1.43 through the pin compat helper; the item's saved field on 0.1.41.2).
 std::vector<std::string> ImbueParts(Player* bot)
 {
     Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
     if (!weapon)
         return {};
-    uint32 const id = weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT);
+    EnchantmentSlot const slot = ::tbhost::ShownWeaponBuffSlot(weapon);
+    uint32 const id = weapon->GetEnchantmentId(slot);
     if (!id)
         return {};
-    uint32 const ms = ::tbhost::core0143::EnchantmentTimeLeftMs(bot, weapon, TEMP_ENCHANTMENT_SLOT);
+    uint32 const ms = ::tbhost::core0143::EnchantmentTimeLeftMs(bot, weapon, slot);
     return { std::to_string(id), std::to_string((ms + 999) / 1000) };
 }
 

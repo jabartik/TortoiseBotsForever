@@ -169,7 +169,7 @@ inline std::string ReportLine(Facts const& f)
 }
 
 // The CMSG_READY_CHECK_RESPONSE payload. ReadyCheckResponseClient::Read (ForeverCore
-// src/server/game/Server/Packets/PartyPackets.cpp:433-439) reads 1 bit for OptionalInit(PartyIndex), 1 bit for
+// src/server/game/Server/Packets/PartyPackets.cpp:475-481) reads 1 bit for OptionalInit(PartyIndex), 1 bit for
 // IsReady, then the uint8 PartyIndex; ByteBuffer fills a byte from the most significant bit down (WriteBit:
 // src/server/shared/Packets/ByteBuffer.h:159-171; ReadBit reads bit 7 first, :175-184). The first byte therefore
 // carries both bits with the index present in bit 7 and ready in bit 6; the second byte is the index.

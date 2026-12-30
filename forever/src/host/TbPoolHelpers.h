@@ -50,7 +50,7 @@ inline bool KillLowersReputationCompat(uint32 entry)
 }
 
 // Whether the unit offers a service (UNIT_NPC_FLAG_*): a vendor, trainer, quest giver, flight master or innkeeper. T reads the update
-// field the old names use; F has Unit::HasNpcFlag (Unit.h:1029) over the same flag.
+// field the old names use; F has Unit::HasNpcFlag (Unit.h:1040) over the same flag.
 inline bool UnitHasNpcFlagW1Compat(Unit* unit, uint32 flag)
 {
     return unit && unit->HasNpcFlag(static_cast<NPCFlags>(flag));
@@ -118,8 +118,8 @@ inline float SafeLocZCompat(WorldSafeLocsEntry const* entry)
 }
 
 // The area id of the player's home bind (T Turtle Player::GetHomeBindAreaId, F the public m_homebindAreaId,
-// Player.h:2859). F fills it from the bound position: SetHomebind(*this, GetAreaId()) at init (Player.cpp:472), the
-// character_homebind load (Player.cpp:22235-22243) and a terrain read of m_homebind on the save/refresh path (Player.cpp:19850-19856).
+// Player.h:2864). F fills it from the bound position: SetHomebind(*this, GetAreaId()) at init (Player.cpp:474), the
+// character_homebind load (Player.cpp:22465-22473) and a terrain read of m_homebind on the save/refresh path (Player.cpp:20065-20071).
 // 0 when the player is null (no area).
 inline uint32 HomeBindAreaIdCompat(Player* bot)
 {
@@ -242,7 +242,7 @@ inline bool UnitIsSpiritHealerCompat(Unit* unit)
     return unit && unit->IsSpiritHealer();
 }
 
-// The core's own interact reach (GetNPCIfCanInteractWith: combat reach + 4 yd, Player.cpp:2070).
+// The core's own interact reach (GetNPCIfCanInteractWith: combat reach + 4 yd, Player.cpp:2079).
 inline bool SpiritHealerInReachCompat(Player* bot, Unit* healer)
 {
     Creature* creature = healer ? healer->ToCreature() : nullptr;
@@ -280,7 +280,7 @@ inline bool RepopAtGraveyardCompat(Player* bot)
     return true;
 }
 
-// F's BuildPlayerRepop refuses a dead, non-ghost player that still has a corpse on the same map (Player.cpp:4852-4855): the bot
+// F's BuildPlayerRepop refuses a dead, non-ghost player that still has a corpse on the same map (Player.cpp:4864-4867): the bot
 // would wedge in front of its own body after a relogin. A player wakes up as bones first. Turtle never had the guard.
 inline bool StaleCorpseBonesCompat(Player* bot)
 {

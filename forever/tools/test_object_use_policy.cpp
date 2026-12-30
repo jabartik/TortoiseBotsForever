@@ -66,7 +66,7 @@ static void OwnedRitualNeedsChannel()
     ou::FillFacts facts;
     facts.ownedRitual = true;
     facts.casters = 3;
-    facts.uniqueUses = 1;                         // the summoning warlock counts at spawn (SpellEffects.cpp:4692-4696)
+    facts.uniqueUses = 1;                         // the summoning warlock counts at spawn (SpellEffects.cpp:4724-4728)
 
     facts.ownerChanneling = false;
     CHECK(ou::MissingUsers(facts) == 0);          // every use would be refused till the channel is back

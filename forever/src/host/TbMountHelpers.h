@@ -7,7 +7,7 @@
 // ForeverCore mount model: there is no collection_mount table and no sMountMgr. A mount item teaches its
 // mount spell when used (1132: 55884 learns 580). The mount spell holds only the mounted aura and a mount
 // type; the speed comes from that type's capability, picked by SKILL_RIDING (Unit::GetMountCapability,
-// Unit.cpp:9145).
+// Unit.cpp:9381).
 inline std::optional<uint32> MountSpellForCollectionItemCompat(uint32)
 {
     return std::nullopt;
@@ -24,7 +24,7 @@ inline std::unordered_set<uint32> LoadLootMountItemsCompat()
 }
 
 // ForeverCore mount spells carry only the mounted aura and a mount type (e.g. 580: aura 78, misc 358, no speed
-// aura); the core picks the speed from the type's capabilities by SKILL_RIDING (Unit.cpp:9145-9166). Classic
+// aura); the core picks the speed from the type's capabilities by SKILL_RIDING (Unit.cpp:9381-9402). Classic
 // capabilities: riding 75 -> +60 %, 150 -> +100 %. Values are base-1 like the mirrored aura amounts.
 inline uint32 RiderMountSpeedCompat(Player* bot)
 {
@@ -32,7 +32,7 @@ inline uint32 RiderMountSpeedCompat(Player* bot)
     return riding >= 150 ? 99 : riding >= 75 ? 59 : 0;
 }
 
-// One riding skill on this core (SharedDefines.h:5968); the per-race skill lines are Turtle data.
+// One riding skill on this core (SharedDefines.h:5971); the per-race skill lines are Turtle data.
 inline uint32 RidingSkillForRaceCompat(uint8)
 {
     return SKILL_RIDING;
@@ -41,7 +41,7 @@ inline uint32 RidingSkillForRaceCompat(uint8)
 
 // A mount spell with its own speed aura keeps it; the rest scale with SKILL_RIDING (RiderMountSpeedCompat).
 
-// Classic indoor dismount rule (Player::IsMountRestrictedHere, Player.cpp:7284) plus the battleground
+// Classic indoor dismount rule (Player::IsMountRestrictedHere, Player.cpp:7325) plus the battleground
 // WMO check it calls (Battleground::IsMountRefused, Battleground.cpp:618).
 inline bool MapAllowsMountsCompat(Player* bot)
 {

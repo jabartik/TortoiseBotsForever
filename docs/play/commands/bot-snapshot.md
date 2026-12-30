@@ -47,7 +47,7 @@ when that happened (`omitted=0 trunc=no` otherwise), and each `bot` line counts 
   three trees) and `name` the spell's name.
 - `item bot= slot= item= ilvl= req= quality= enchant= temp= bonus= stats= source=` — `slot` is the equipment slot (0-18),
   `item` the item id, `req` the required level, `enchant` the permanent enchant's id (`0` when none), `temp` the
-  temporary enchant's id (an oil or a poison, `0` when none), `bonus` the random bonus-list id the item was rolled from
+  weapon buff's id (a poison or shaman imbue, else a stone or oil, `0` when none), `bonus` the random bonus-list id the item was rolled from
   (`0` when none), `stats` the item's own `<type>:<value>` pairs (the game's stat numbering: `3` agility, `4` strength,
   `5` intellect, `6` spirit, `7` stamina, `41` healing, `42` spell damage, `45` spell power) and `source` where the item
   came from. `spec_src` is `bot` when the bot picked that spec and `class` when the class fallback answers for it.

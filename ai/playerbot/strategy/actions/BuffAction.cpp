@@ -3,6 +3,7 @@
 #include "BuffAction.h"
 
 #include "host/TbItemTemplateHelpers.h"
+#include "host/TbWeaponBuffSlot.h"
 #include "playerbot/strategy/values/ItemCountValue.h"
 
 using namespace ai;
@@ -41,7 +42,7 @@ public:
                 return true;
 
             Item* itemForSpell = *PlayerbotAIStorage::Instance().GetAI(bot)->GetAiObjectContext()->GetValue<Item*>("item for spell", spellId);
-            if (itemForSpell && itemForSpell->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT))
+            if (itemForSpell && itemForSpell->GetEnchantmentId(tbhost::WeaponBuffSlot(sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))))
                 return true;
 
             if (items.find(proto->GetSubClass()) == items.end())

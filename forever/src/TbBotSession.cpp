@@ -287,8 +287,8 @@ void BotSession::SendPacket(WorldPacket const* packet, bool /*forced*/)
 
 void BotSession::CaptureReadyCheckStart(WorldPacket const& packet)
 {
-    // PartyPackets.cpp:423-431 writes PartyIndex (int8), PartyGUID, InitiatorGUID, then Duration, whose writer sends the
-    // underlying int64 (PacketUtilities.h:340-344; the field is WorldPackets::Duration<Milliseconds> with the default
+    // PartyPackets.cpp:465-473 writes PartyIndex (int8), PartyGUID, InitiatorGUID, then Duration, whose writer sends the
+    // underlying int64 (PacketUtilities.h:345-349; the field is WorldPackets::Duration<Milliseconds> with the default
     // int64 underlying type). Read in that order; the party index is the group category the answer must name.
     ReadyCheckStart start;
     try
@@ -308,10 +308,10 @@ void BotSession::CaptureReadyCheckStart(WorldPacket const& packet)
 
 void BotSession::CapturePartyUpdate(WorldPacket const& packet)
 {
-    // PartyUpdate::Write (ForeverCore src/server/game/Server/Packets/PartyPackets.cpp:584-590) writes uint16 PartyFlags,
+    // PartyUpdate::Write (ForeverCore src/server/game/Server/Packets/PartyPackets.cpp:626-632) writes uint16 PartyFlags,
     // uint8 PartyIndex, uint8 PartyType, int32 MyIndex, ObjectGuid PartyGUID, then the rest. Only the flags and the party
     // are read. GROUP_FLAG_DESTROYED is the core's own word that this player is no longer in that group: Group::RemoveMember
-    // and Group::Disband send it through SendUpdateDestroyGroupToPlayer (Group.cpp:969-980, called at 699 and 790). A
+    // and Group::Disband send it through SendUpdateDestroyGroupToPlayer (Group.cpp:981-992, called at 699 and 790). A
     // ready-check start that party raised can never be answered once the bot has left it — the core does not replay a
     // check's start to a member who joins later — so the starts are dropped here, even if the bot rejoins the same
     // surviving group before the next poll.
@@ -358,7 +358,7 @@ void BotSession::CaptureSummonRequest(WorldPacket const& packet)
     _hasSummonRequest = true;
 }
 
-// SMSG_ROLE_POLL_INFORM (WorldPackets::Party::RolePollInform::Write, PartyPackets.cpp:472-478): int8 PartyIndex,
+// SMSG_ROLE_POLL_INFORM (WorldPackets::Party::RolePollInform::Write, PartyPackets.cpp:514-520): int8 PartyIndex,
 // ObjectGuid From. The bot has no client; its answer runs on the world tick through the core's set-role handler.
 void BotSession::CaptureRolePoll(WorldPacket const& packet)
 {
@@ -522,8 +522,8 @@ void BotSession::CaptureCastResult(WorldPacket const& packet)
 
 void BotSession::CaptureSpellDelay(WorldPacket const& packet)
 {
-    // WorldPackets::Spells::SpellDelayed::Write (SpellPackets.cpp:1128-1134): ObjectGuid Caster, uint32 ActualDelay. Spell::Delayed sends it
-    // with SendMessageToSet(..., true), so it reaches the caster's own session too (Spell.cpp:8557-8561), and it is no failure: the cast goes
+    // WorldPackets::Spells::SpellDelayed::Write (SpellPackets.cpp:1156-1162): ObjectGuid Caster, uint32 ActualDelay. Spell::Delayed sends it
+    // with SendMessageToSet(..., true), so it reaches the caster's own session too (Spell.cpp:8660-8664), and it is no failure: the cast goes
     // on, just later. The packet is copied first: reading moves the read position, and the same packet object is also handed to the set's
     // other receivers.
     CastResult result;
@@ -938,7 +938,7 @@ bool BotSession::Tick(uint32 diff)
     perfguard::Work(_loginPending || !GetPlayer() ? "login" : "session", "session", "tick");
 
     // A kick (a GM's `.kick`, a ban, the account owner taking the character over) is a forceExit in the core and was invisible to a
-    // session without a socket; IsKickRequested() is the public read (WorldSession.h:1104). The reason is not kept, so the log line
+    // session without a socket; IsKickRequested() is the public read (WorldSession.h:1106). The reason is not kept, so the log line
     // names the request only. The kick poll normally wins: the core sets the kick flag at once, so this sees it first. The account-owner
     // case is the fallback: BotMgr::Update (ownerLoadingMs, 2 s) logs the bot out when the kick poll has not.
     if (IsKickRequested() && !_logoutRequested)
