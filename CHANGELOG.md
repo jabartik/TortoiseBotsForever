@@ -7,6 +7,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ### For players
 
 - In dungeons you lead, tanks favor your opener and count stationary shooters between shots.
+- In five-player dungeons you lead, tanks keep briefly interrupted targets and bots stay in combat during nearby attacks.
 - Tanks remember incoming casts across the whole pack when deciding whether you need help during a pull.
 - In Maraudon parties you lead, combat tanks cross sludge poison until an enemy turns on them, then dodge it.
 - Party members fleeing in Maraudon skip tanks affected by sludge clouds when choosing where to run.

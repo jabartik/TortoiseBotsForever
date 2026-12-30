@@ -109,6 +109,7 @@ Maraudon's combat tank exception uses the tank's current attackers for cloud avo
 Flee destinations still use the party member's unfiltered area debuff check.
 Each dungeon run tick uses the existing combat facts and queued guard actions to record what happened to fleeing enemies.
 The player-led chase guard builds one idle-enemy list per bot update and shares it across chase and fallback movement checks.
+Player-led dungeon combat exit checks live party attackers before clearing the engine's combat targets.
 An idle tank in a player-led dungeon party of up to five can launch a checked ground route toward a party attacker while the engine retains control of targeting.
 The opening hold shares a spatial read across action checks for 250 ms per bot. Teleports discard that read and preserve the bot's fight clock. The chase supervisor matches the active chase generator's target to the target recorded when the bot installed the chase. This works before or after the core starts its movement.
 Player-led dungeon and raid walks check the final route for unsupported drops of more than two yards before launch.

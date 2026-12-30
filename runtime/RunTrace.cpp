@@ -77,7 +77,11 @@ public:
             case ai::ActionOutcome::Vetoed: mapped = RunTrace::ActionOutcome::Vetoed; break;
             case ai::ActionOutcome::Backoff: mapped = RunTrace::ActionOutcome::Backoff; break;
         }
-        service.NoteAction(guid_, action->getName(), event.getSource(), mapped, relevance);
+        std::string const name = action->getName();
+        std::string const source = event.getSource();
+        char const* const reason = name == "select new target" && source == "invalid target"
+            ? event.DiagnosticReason() : nullptr;
+        service.NoteAction(guid_, name, source, mapped, relevance, reason);
     }
 
 private:
@@ -670,7 +674,7 @@ void RunTraceSession::FlushActions(bool all)
 }
 
 void RunTraceSession::NoteAction(uint64_t botGuid, std::string const& name, std::string const& source,
-    RunTrace::ActionOutcome outcome, float relevance)
+    RunTrace::ActionOutcome outcome, float relevance, char const* invalidReason)
 {
     if (!Active() || !worldMark_.IsCurrent() || !scopeGuids_.Contains(botGuid))
         return;
@@ -678,6 +682,8 @@ void RunTraceSession::NoteAction(uint64_t botGuid, std::string const& name, std:
     rec.guid = botGuid;
     rec.name = name;
     rec.source = source;
+    if (invalidReason)
+        rec.invalidReason = invalidReason;
     rec.outcome = outcome;
     rec.relevance = relevance;
     rec.t = rec.tLast = elapsedMs_;
@@ -837,12 +843,12 @@ RunTraceSession* RunTraceService::SessionForBot(uint64_t botGuid)
 }
 
 void RunTraceService::NoteAction(uint64_t botGuid, std::string const& name, std::string const& source,
-    RunTrace::ActionOutcome outcome, float relevance)
+    RunTrace::ActionOutcome outcome, float relevance, char const* invalidReason)
 {
     if (!Active())
         return;
     if (RunTraceSession* session = SessionForBot(botGuid))
-        session->NoteAction(botGuid, name, source, outcome, relevance);
+        session->NoteAction(botGuid, name, source, outcome, relevance, invalidReason);
 }
 
 void RunTraceService::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName, std::string const& info1,

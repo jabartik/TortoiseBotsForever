@@ -1,4 +1,5 @@
 #pragma once
+#include "host/TbPlayerDungeonCombat.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/Value.h"
@@ -10,5 +11,10 @@ namespace ai
 	public:
         InvalidTargetValue(PlayerbotAI* ai, std::string name = "invalid target") : BoolCalculatedValue(ai, name), Qualified() {}
         virtual bool Calculate() override;
+        char const* Reason() const { return reason; }
+
+    private:
+        tbhost::TankTargetGrace<ObjectGuid> grace;
+        char const* reason = nullptr;
     };
 }

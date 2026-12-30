@@ -13,7 +13,8 @@ namespace ai
 	public:
         PossibleAttackTargetsValue(PlayerbotAI* ai) : ObjectGuidListCalculatedValue(ai, "possible attack targets", 2), Qualified() { this->keepLegacyRefresh = true; }
         std::list<ObjectGuid> Calculate() override;
-        static bool IsValid(Unit* target, Player* player, float range = sPlayerbotAIConfig.sightDistance, bool ignoreCC = false, bool checkAttackerValid = true);
+        static bool IsValid(Unit* target, Player* player, float range = sPlayerbotAIConfig.sightDistance,
+            bool ignoreCC = false, bool checkAttackerValid = true, bool requireCombatEvidence = true);
         static bool IsPossibleTarget(Unit* target, Player* player, float range, bool ignoreCC);
         static bool HasBreakableCC(Unit* target, Player* player);
         static bool HasUnBreakableCC(Unit* target, Player* player);

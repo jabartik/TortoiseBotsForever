@@ -126,7 +126,10 @@ Each bot can write one refusal every five seconds.
 
 `mesh-hole` gives the bot in `a`, the decision in `s`, and the gap number in `s2`. Repeated decisions can each appear.
 
-**Action outcomes** (`res`): `OK`, `FAILED`, `IMPOSSIBLE`, `USELESS`, `PREREQ`, `VETOED`, `BACKOFF`. `rel` is the relevance after multipliers. A bot repeating the same action with the same outcome and trigger within one second is one record: `t` is the first, `tl` the last, `n` how many.
+**Action outcomes** (`res`): `OK`, `FAILED`, `IMPOSSIBLE`, `USELESS`, `PREREQ`, `VETOED`, `BACKOFF`.
+The `rel` field gives the relevance after multipliers. Repeated actions with the same outcome, trigger and invalid-target
+reason within one second share a record. The fields `t`, `tl` and `n` give the first time, last time and number of actions.
+When `invalid target` queues `select new target`, `invalid_reason` records the target check that triggered the action.
 
 **End counters**: `frames`, `events`, `actions`, `party`, `mobs`, `deaths`, `loops`, `records`, `bytes`, `dropped`, `truncated`.
 

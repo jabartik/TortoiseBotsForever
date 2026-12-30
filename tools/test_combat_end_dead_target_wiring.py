@@ -1,4 +1,4 @@
-"""A killed target ends the fight at once.
+"""Combat exit, short tank target grace, and invalid-target diagnostics.
 
 CombatEndTrigger lets a held order on a live unit wait out the idle window
 (policy/combat/CombatIdlePolicy.h): it may still turn into a fight. A target
@@ -11,6 +11,8 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TRIGGERS = (ROOT / "ai/playerbot/strategy/triggers/BotStateTriggers.cpp").read_text()
+INVALID_TARGET = (ROOT / "ai/playerbot/strategy/values/InvalidTargetValue.cpp").read_text()
+HOST_COMBAT = (ROOT / "forever/src/host/TbHostPlayerDungeonCombat.cpp").read_text()
 
 
 def body(text, start, end):
@@ -34,6 +36,43 @@ class CombatEndDeadTargetWiringTest(unittest.TestCase):
         self.assertIn('GetValue<ObjectGuid>("attack target")->Set(ObjectGuid());', clear)
         self.assertIn('GetValue<ObjectGuid>("explicit attack target")->Set(ObjectGuid());', clear)
         self.assertIn('GetValue<Unit*>("current target")->Set(nullptr);', clear)
+
+    def test_nearby_live_party_attack_prevents_combat_exit(self):
+        gate = "PartyMemberUnderAttackNearby(bot)"
+        self.assertIn(gate, self.fn)
+        self.assertLess(self.fn.index("CombatEndDue("), self.fn.index(gate))
+        self.assertLess(self.fn.index(gate), self.fn.index("if (anyOrder)"))
+        nearby = body(HOST_COMBAT, "bool tbhost::PartyMemberUnderAttackNearby(", "\n}\n")
+        self.assertLess(nearby.index("PlayerLedDungeon(bot)"), nearby.index("LiveGroupMembers("))
+        self.assertIn("bot->GetExactDist(member) > 40.0f", nearby)
+        self.assertIn("attacker->IsAlive() && attacker->GetVictim() == member", nearby)
+        self.assertIn("!attacker->ToCreature()->IsInEvadeMode()", nearby)
+
+    def test_target_grace_rechecks_hard_refusals_before_starting_the_clock(self):
+        calculate = body(INVALID_TARGET, "bool InvalidTargetValue::Calculate()", "\n}\n")
+        clock = calculate.index("grace.Keep(")
+        for refusal in ('finish("dead")', 'finish("evade")', 'finish("immune")', 'finish("ccmark")',
+                        'if (!PossibleAttackTargetsValue::IsValid(target, bot, range, false, true, false))'):
+            self.assertLess(calculate.index(refusal), clock)
+        self.assertIn("qualifier == \"current target\" && tbhost::PlayerTankTargetEligible(ai, target)", calculate)
+        eligible = body(HOST_COMBAT, "bool tbhost::PlayerTankTargetEligible(", "\n}\n")
+        self.assertIn("!enemy->IsAlive() || enemy->IsInEvadeMode()", eligible)
+        self.assertIn("PlayerLedDungeon(bot)", eligible)
+        self.assertIn("bot->GetGroup()->IsMember(victim->GetGUID())", eligible)
+        self.assertIn("ai->PlayerPullTarget() == enemy", eligible)
+        scope = (ROOT / "forever/src/slice/SliceAiFactory.cpp").read_text()
+        scope = body(scope, "bool PlayerLedDungeon(", "\n}\n")
+        for check in ("IsNonRaidDungeon()", "isRaidGroup()", "BotLedRunLeadOfParty(bot)", "IsRealPlayer_Helper(leader)"):
+            self.assertIn(check, scope)
+
+    def test_target_reselection_trace_keeps_the_reason_from_its_trigger(self):
+        generic = (ROOT / "ai/playerbot/strategy/triggers/GenericTriggers.cpp").read_text()
+        self.assertIn("event.SetDiagnosticReason(value->Reason());", generic)
+        trace = (ROOT / "runtime/RunTrace.cpp").read_text()
+        self.assertIn('source == "invalid target"', trace)
+        self.assertIn("event.DiagnosticReason()", trace)
+        records = (ROOT / "runtime/RunTraceRecords.h").read_text()
+        self.assertIn('l.Str("invalid_reason", a.invalidReason);', records)
 
 
 if __name__ == "__main__":

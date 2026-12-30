@@ -1,4 +1,4 @@
-"""Replay three Razorfen Downs openings, and what is let through, against the tank's arrival and action checks."""
+"""Replay dungeon openings against the tank's arrival, targeting and combat checks."""
 import pathlib
 import subprocess
 import tempfile
@@ -10,6 +10,7 @@ AI = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
 SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
 ENGINE = (ROOT / "ai/playerbot/strategy/Engine.cpp").read_text()
 TANK = (ROOT / "ai/playerbot/strategy/values/TankTargetValue.cpp").read_text()
+COMBAT = (ROOT / "forever/src/host/TbHostPlayerDungeonCombat.cpp").read_text()
 
 
 def function(source, signature, indent=""):
@@ -23,6 +24,8 @@ STUBS = r"""
 #include <cmath>
 #include <map>
 #include <string_view>
+#include <vector>
+#include "forever/src/host/TbPlayerDungeonCombat.h"
 #include "ai/playerbot/policy/combat/AttackerOfNonTankPolicy.h"
 #include "ai/playerbot/policy/combat/TankPlayerPullPolicy.h"
 
@@ -49,27 +52,39 @@ struct Unit
     bool casting = false;
     bool boss = false;
     bool moving = false;
+    bool alive = true, evading = false;
+    int instance = 1;
     float x = 0, y = 0, z = 0;
     Guid GetGUID() const { return {id}; }
     Unit* GetVictim() const { return victim; }
     Player* ToPlayer();
     Unit* ToCreature() { return isPlayer ? nullptr : this; }
     bool IsDungeonBoss() const { return boss; }
-    bool IsAlive() const { return true; }
+    bool IsAlive() const { return alive; }
+    bool IsInEvadeMode() const { return evading; }
+    bool IsPlayer() const { return isPlayer; }
+    bool IsCreature() const { return !isPlayer; }
+    bool IsInMap(Unit const* other) const { return instance == other->instance; }
+    Unit const& GetThreatManager() const { return *this; }
+    float GetThreat(Player const*) const { return 0.0f; }
     bool HasUnitState(int state) const { return state == UNIT_STATE_CHASE_MOVE && moving; }
     bool IsNonMeleeSpellCast(bool) const { return casting; }
     bool IsWithinDistInMap(Unit const* target, float range) const
     {
-        return std::hypot(target->x - x, target->y - y, target->z - z) <= range;
+        return GetExactDist(target) <= range;
     }
+    float GetExactDist(Unit const* target) const { return std::hypot(target->x - x, target->y - y, target->z - z); }
     bool IsWithinMeleeRange(Unit const* target) const { return IsWithinDistInMap(target, 5.0f); }
 };
 using Creature = Unit;
 
 struct Group
 {
-    bool raid = false;
+    bool raid = false, botLed = false;
+    Player* leader = nullptr;
+    std::vector<Player*> members;
     bool isRaidGroup() const { return raid; }
+    bool IsMember(Guid guid) const;
 };
 Group party;
 
@@ -79,14 +94,33 @@ struct Player : Unit
     bool tank = false, healer = false, real = false;
     float health = 100.0f;
     Group* group = &party;
+    std::vector<Unit*> attackers;
     Player() { isPlayer = true; }
     Group* GetGroup() const { return group; }
     float GetHealthPct() const { return health; }
     bool IsWithinMeleeRange(Unit*) const { return inReach; }
     bool IsWithinLOSInMap(Unit*, int) const { return true; }
     bool HasUnitState(int) const { return armed; }
+    auto const& getAttackers() const { return attackers; }
 };
 Player* Unit::ToPlayer() { return isPlayer ? static_cast<Player*>(this) : nullptr; }
+bool Group::IsMember(Guid guid) const
+{
+    for (Player* member : members)
+        if (member->GetGUID() == guid)
+            return true;
+    return false;
+}
+auto const& LiveGroupMembers(Group* group) { return group->members; }
+
+namespace TortoiseBots::aoe
+{
+    bool PlayerLedDungeon(Player* bot)
+    {
+        Group* group = bot->GetGroup();
+        return group && !group->raid && !group->botLed && group->leader && group->leader->real;
+    }
+}
 
 struct SpellInfo
 {
@@ -113,6 +147,7 @@ namespace ai
 {
     bool IsBossUnit(Unit* unit) { return unit->boss; }
     bool PlayerOpeningNeedsContact(Unit*, Player*);
+    Player* PlayerDungeonRealPlayer(PlayerbotAI*, Player* bot, bool) { return bot->GetGroup()->leader; }
 
     struct Event
     {
@@ -194,7 +229,7 @@ struct PlayerbotAI
 
     PlayerbotAI() { values.pick.value = &opener; }
     Player* GetBot() { return bot; }
-    bool IsTank(Player* member) const { return member->tank; }
+    static bool IsTank(Player* member) { return member->tank; }
     bool IsRealPlayer(Unit* member) const { return static_cast<Player*>(member)->real; }
     static bool IsHeal(Player* member) { return member->healer; }
     Player* RecentPlayerChaseVictim(Unit const*) { return recentVictim; }
@@ -259,7 +294,66 @@ int main(int argc, char** argv)
         assert(ai.tank.armed && ai.tank.facing && ai.tank.victim == &ai.opener);
     };
 
-    if (pull == "taunt") // At +2 s, Taunt at +3.1 s, first damage at +4.3 s.
+    if (pull == "orange-side")
+    {
+        Player leader, healer, damage, secondDamage;
+        leader.id = 10;
+        leader.real = true;
+        healer.healer = true;
+        ai.tank.tank = true;
+        party.leader = &leader;
+        party.members = {&leader, &ai.tank, &healer, &damage, &secondDamage};
+        Unit fourth{5};
+        leader.attackers = {&ai.opener, &ai.add, &ai.otherAdd, &fourth};
+        for (Unit* enemy : leader.attackers)
+            enemy->victim = &leader;
+
+        // Relative positions use the two recorded ranges. The other party positions are replay inputs.
+        ai.opener.x = 18.0f;
+        leader.x = -8.0f;
+        leader.victim = &ai.opener; // 27.10 s, shot.
+        ai.values.current.value = &ai.opener; // 27.27 s, selected from 18 yards away.
+        assert(ai.tank.GetExactDist(&ai.opener) == 18.0f);
+        ai.tank.x = 2.0f; // 28.00 s, stopped outside melee reach.
+        assert(ai.tank.GetExactDist(&ai.opener) == 16.0f);
+        assert(!ai.tank.Unit::IsWithinMeleeRange(&ai.opener));
+
+        tbhost::TankTargetGrace<Guid> grace;
+        auto keeps = [&](unsigned ms) {
+            return tbhost::PlayerTankTargetEligible(&ai, ai.values.current.value) &&
+                grace.Keep(ai.values.current.value->GetGUID(), ms);
+        };
+        assert(keeps(28300)); // First recorded invalid target, with the party still under attack.
+        assert(tbhost::PartyMemberUnderAttackNearby(&ai.tank));
+        assert(keeps(28500) && keeps(29700));
+        assert(keeps(31299) && !keeps(31300) && !keeps(31301));
+
+        grace = {};
+        assert(keeps(28300));
+        ai.opener.evading = true;
+        assert(!keeps(28301));
+        ai.opener.evading = false;
+        grace = {};
+        assert(keeps(28300));
+        ai.opener.alive = false;
+        assert(!keeps(28301));
+        assert(tbhost::PartyMemberUnderAttackNearby(&ai.tank)); // The other enemies still attack.
+        ai.opener.alive = true;
+
+        leader.x = 42.0f;
+        assert(tbhost::PartyMemberUnderAttackNearby(&ai.tank));
+        leader.x = 42.1f;
+        assert(!tbhost::PartyMemberUnderAttackNearby(&ai.tank));
+        leader.x = -8.0f;
+        party.raid = true;
+        assert(!tbhost::PlayerTankTargetEligible(&ai, &ai.opener));
+        assert(!tbhost::PartyMemberUnderAttackNearby(&ai.tank));
+        party.raid = false;
+        party.botLed = true;
+        assert(!tbhost::PlayerTankTargetEligible(&ai, &ai.opener));
+        assert(!tbhost::PartyMemberUnderAttackNearby(&ai.tank));
+    }
+    else if (pull == "taunt") // At +2 s, Taunt at +3.1 s, first damage at +4.3 s.
     {
         arrive(2000);
         ai.now = 3100;
@@ -449,12 +543,17 @@ class TankFirstSwingReplay(unittest.TestCase):
             function(ENGINE, "bool PlayerOpeningTauntRescues(", "    "),
             function(ENGINE, "bool PlayerOpeningAllowsAction(", "    "),
             function(SCRIPTS, "static bool IsAnswerDamage("),
+            function(COMBAT, "bool tbhost::PlayerTankTargetEligible("),
+            function(COMBAT, "bool tbhost::PartyMemberUnderAttackNearby("),
             REPLAY,
         )))
         subprocess.run(["g++", "-std=c++17", "-I", str(ROOT), str(cpp), "-o", str(cls.replay)], check=True)
 
     def test_taunt_pull(self):
         subprocess.run([self.replay, "taunt"], check=True)
+
+    def test_orange_side_target_and_combat_survive_a_transient_refusal(self):
+        subprocess.run([self.replay, "orange-side"], check=True)
 
     def test_stun_pull(self):
         subprocess.run([self.replay, "stun"], check=True)

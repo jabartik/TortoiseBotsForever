@@ -276,6 +276,8 @@ The gate watch matches movement refusals to confirmed clicks, checks the floor a
 The lead's ordinary reopening can run after 20 seconds of active waiting. A dead lead clears the hold and leaves queued run work eligible to go out.
 With the optional player-led chase guard enabled, the damage hook records which party member an enemy last hit and when.
 The idle tank walk runs after the engine turn and reads live party attackers even when the tank's core combat flag is clear.
+The player-led dungeon combat host checks whether the leader is fighting the tank's current target and whether a nearby
+party member still has a live attacker. Target validity tracks the three-second allowance per bot and target.
 
 Each visit of a bot in the world pass opens with `BotManager::CheckNewPetSpawn` (before the engine's throttled step, so not only when the AI runs): the first time a bot's current pet guid is seen, the pet's position and line of sight against the owner decide whether it is moved beside the bot once (thresholds in `runtime/policy/pet/PetSpawnPolicy.h`). The check runs before the maps update, so a pet a summon or Call Pet cast created inside the previous map update is moved before its own update can act on the bad spawn.
 

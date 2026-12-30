@@ -19,6 +19,7 @@ namespace ai
             , param(other.param)
             , packet(other.packet)
             , ownerGuid(other.ownerGuid)
+            , diagnosticReason(other.diagnosticReason)
             , playerOrder(other.playerOrder)
             , playerOrderDecided(other.playerOrderDecided)
         {}
@@ -29,6 +30,7 @@ namespace ai
             param = other.param;
             packet = WorldPacket(other.packet);  // copy-construct + move-assign
             ownerGuid = other.ownerGuid;
+            diagnosticReason = other.diagnosticReason;
             playerOrder = other.playerOrder;
             playerOrderDecided = other.playerOrderDecided;
             return *this;
@@ -49,6 +51,8 @@ namespace ai
         ObjectGuid getObject();
         Player* getOwner() const;
         ObjectGuid GetOwnerGuid() const { return ownerGuid; }
+        char const* DiagnosticReason() const { return diagnosticReason; }
+        void SetDiagnosticReason(char const* reason) { diagnosticReason = reason; }
         bool HasOwner() const { return !ownerGuid.IsEmpty(); }
         bool IsOwnerGone() const { return HasOwner() && !getOwner(); }
         // Copies, loans and retries carry the order classification decided at queue time.
@@ -65,6 +69,7 @@ namespace ai
         std::string param;
         WorldPacket packet;
         ObjectGuid ownerGuid;
+        char const* diagnosticReason = nullptr;
         bool playerOrder = false;
         bool playerOrderDecided = false;
 	};

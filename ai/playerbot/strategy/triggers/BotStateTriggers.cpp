@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbPlayerDungeonCombat.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/policy/combat/CombatIdlePolicy.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
@@ -226,6 +227,8 @@ bool CombatEndTrigger::IsActive()
         uint32 const idleSeconds = combatStart ? uint32(time(0) - combatStart) : 0;
         if (!CombatEndDue(hasForeignAttackers, orderHolds, staleOrder,
                 sServerFacade.IsInCombat(bot), idleSeconds))
+            return false;
+        if (tbhost::PartyMemberUnderAttackNearby(bot))
             return false;
         if (anyOrder)
         {
