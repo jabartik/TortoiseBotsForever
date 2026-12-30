@@ -62,6 +62,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - In five-player dungeons you lead, bots focus bosses the dungeon plan says to kill first. The tank takes one melee attacker off the healer at a time and can switch targets if the boss is out of reach.
 - In five-player dungeons you lead, followers joining your trail after a jump check the floor along the whole join.
 - A swimmer that gets stuck short of a recorded point retries the swim after ten seconds without getting two yards nearer.
+- After surfacing for breath, followers dive back to where they left your swim route or try another reachable point.
+- Followers rejoining your swim route check that they can finish a shortened leg before taking it.
 - Swimming followers keep using the entry checks to finish a long join and can try later points if rock blocks it.
 - A refused walk can try another checked route after ten seconds without getting two yards nearer.
 - Followers rest within ten yards on your floor when they can see you or have a formation place.

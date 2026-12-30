@@ -4825,8 +4825,15 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
         }
     }
     float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ());
+    auto* const trail = !reclaim && TortoiseBots::aoe::PlayerLedDungeon(bot) ?
+        ai->GetPlayerSwimTrail(ai->GetAiObjectContext()->GetValue<Unit*>("follow target")->Get()) : nullptr;
+    bool const remember = trail && trail->swimOnTrail && !trail->breathReturn &&
+        trail->swimSpline == bot->movespline->GetId();
+    FollowTrailPoint const takeoff{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
     if (!ai::RunDoorPoint(ai, bot, 0, bot->GetPositionX(), bot->GetPositionY(), surfaceZ, false, "surface for breath"))
         return false;
+    if (remember)
+        trail->breathReturn = takeoff;
     if (reclaim)
         reclaim->OrderSwim(bot->GetPositionX(), bot->GetPositionY(), surfaceZ);
     LogMovementReason(ai, bot, "surface for breath", "MovePoint", bot->GetMapId(),
