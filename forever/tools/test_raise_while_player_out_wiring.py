@@ -88,7 +88,7 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         moves_h = text("ai/playerbot/strategy/actions/MovementActions.h")
         self.assertIn("WalkPartyRaiseLeg(std::vector<WorldPosition> const& route, "
                       "std::vector<ObjectGuid>* blockers = nullptr,", moves_h)
-        self.assertIn("bool raiseMove = true);", moves_h)
+        self.assertIn("bool raiseMove = true, bool retreat = false);", moves_h)
         walk = between(reach_cpp, "bool MovementAction::WalkPartyRaiseLeg", "static std::vector<WorldPosition> ContinueRaisePart")
         self.assertIn("bool raiseMove", walk)
         self.assertIn("if (raiseMove && moved", walk)

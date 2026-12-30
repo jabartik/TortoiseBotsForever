@@ -2255,8 +2255,11 @@ bool ai::HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& s
     return crosses;
 }
 
+enum class HealerPackCheck { Route, Nearby, Retreat };
+
 static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
-    std::vector<ObjectGuid> const* known, bool wholeDrop, bool healerReturn = false);
+    std::vector<ObjectGuid> const* known, bool wholeDrop, bool healerReturn = false,
+    HealerPackCheck check = HealerPackCheck::Route);
 
 static void TrimRaisePath(std::vector<WorldPosition>& route, float length);
 
@@ -2380,10 +2383,10 @@ std::pair<TortoiseBots::partyraise::StandAnswer, TortoiseBots::partyraise::Stand
 
 // A movement hazard can be outside the bot's attack leash, even on the route it is about to walk.
 static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
-    std::vector<ObjectGuid> const* known = nullptr, bool wholeDrop = false, bool healerReturn)
+    std::vector<ObjectGuid> const* known, bool wholeDrop, bool healerReturn, HealerPackCheck check)
 {
     using namespace TortoiseBots;
-    if (route.size() < 2)
+    if (route.empty() || (route.size() < 2 && check != HealerPackCheck::Nearby))
         return {};
     std::vector<ai::StandPullWalkPoint> points;
     for (WorldPosition const& point : route)
@@ -2394,7 +2397,7 @@ static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI* ai, Player* bot, std
         Unit* const unit = ai->GetUnit(guid);
         if (!unit || unit->FindMap() != bot->FindMap() || !unit->InSamePhase(bot))
             return;
-        float const radius = StandPullIdlePackRadius(ai, bot, guid, knownBlocker);
+        float const radius = StandPullIdlePackRadius(ai, bot, guid, knownBlocker || check == HealerPackCheck::Retreat);
         if (radius <= 0.0f)
             return;
         ai::StandPullIdlePack const pack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ(),
@@ -2427,13 +2430,20 @@ static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI* ai, Player* bot, std
                     moving = leader && leader != creature && leader->IsAlive() && formation &&
                         (formation->GroupAI & FLAG_IDLE_IN_FORMATION) && patrols(leader);
                 }
+            if (check == HealerPackCheck::Nearby)
+            {
+                if (partyreturn::HealerPatrolNear(points.front(), pack, moving, sees))
+                    found.push_back(guid);
+                return;
+            }
             std::optional<ai::StandPullWalkPoint> stealthSpawn;
             if (creature->HasAuraType(SPELL_AURA_MOD_STEALTH))
             {
                 Position const spawn = creature->GetRespawnPosition(nullptr);
                 stealthSpawn = ai::StandPullWalkPoint{spawn.GetPositionX(), spawn.GetPositionY(), spawn.GetPositionZ()};
             }
-            if (partyreturn::HealerRouteWakes(points, pack, moving, stealthSpawn, sees))
+            if (check == HealerPackCheck::Retreat ? partyreturn::HealerRetreatWakes(points, pack, moving, stealthSpawn, sees)
+                : partyreturn::HealerRouteWakes(points, pack, moving, stealthSpawn, sees))
                 found.push_back(guid);
         }
         else if (partyraise::RaiseRouteWakes(points, pack,
@@ -2475,7 +2485,7 @@ bool ai::DropWakesPack(PlayerbotAI* ai, Player* bot, WorldPosition const& from, 
     return !RaiseRoutePacks(ai, bot, {from, landing}, nullptr, true).empty();
 }
 
-bool ai::PartyReturnSplineWakes(PlayerbotAI* ai, Player* bot)
+bool ai::PartyReturnSplineWakes(PlayerbotAI* ai, Player* bot, bool retreat)
 {
     std::vector<WorldPosition> route{WorldPosition(bot)};
     auto const& spline = bot->movespline->_Spline();
@@ -2485,7 +2495,8 @@ bool ai::PartyReturnSplineWakes(PlayerbotAI* ai, Player* bot)
         G3D::Vector3 const& p = spline.getPoint(i);
         route.emplace_back(bot->GetMapId(), p.x, p.y, p.z);
     }
-    return !RaiseRoutePacks(ai, bot, route, nullptr, false, true).empty();
+    return !RaiseRoutePacks(ai, bot, route, nullptr, false, true,
+        retreat ? HealerPackCheck::Retreat : HealerPackCheck::Route).empty();
 }
 
 // Shorten a path to a given length along the actual route, including its last partial segment.
@@ -2506,6 +2517,35 @@ static void TrimRaisePath(std::vector<WorldPosition>& route, float length)
         }
         length -= segment;
     }
+}
+
+bool ai::PartyReturnPatrolNear(PlayerbotAI* ai, Player* bot)
+{
+    return !RaiseRoutePacks(ai, bot, {WorldPosition(bot)}, nullptr, false, true, HealerPackCheck::Nearby).empty();
+}
+
+bool ai::PartyReturnRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route)
+{
+    return route.empty() || route.front().distance(WorldPosition(bot)) > 0.5f ||
+        PlayerDungeonShutDoorOnWay(ai, bot, route) ||
+        !RaiseRoutePacks(ai, bot, route, nullptr, false, true).empty();
+}
+
+std::vector<WorldPosition> ai::PartyReturnRetreatLeg(PlayerbotAI* ai, Player* bot, WorldPosition const& entrance)
+{
+    WorldPosition const from(bot);
+    if (from.distance(entrance) <= 1.5f)
+        return {};
+    auto route = from.CanSearchPathTo(entrance) ? entrance.GetPathStepFrom(from, bot, true) :
+        from.GetRaisePathTo(entrance, bot);
+    if (route.size() < 2 || WorldPosition::LastPathStepType() != PATHFIND_NORMAL || !entrance.isPathTo(route, 1.5f))
+        return {};
+    route.front() = from;
+    TrimRaisePath(route, TortoiseBots::partyreturn::kHealerRetreatYd);
+    if (PlayerDungeonShutDoorOnWay(ai, bot, route) || PlayerGroundRouteBlocked(ai, bot, from.toPointsArray(route)) ||
+        !RaiseRoutePacks(ai, bot, route, nullptr, false, true, HealerPackCheck::Retreat).empty())
+        return {};
+    return route;
 }
 
 std::vector<WorldPosition> ai::RaiseCompanyLegFor(PlayerbotAI* ai, Player* bot, Player* healer)
@@ -2533,21 +2573,28 @@ std::vector<WorldPosition> ai::RaiseCompanyLegFor(PlayerbotAI* ai, Player* bot, 
 }
 
 bool MovementAction::WalkPartyRaiseLeg(std::vector<WorldPosition> const& route, std::vector<ObjectGuid>* blockers,
-    bool raiseMove)
+    bool raiseMove, bool retreat)
 {
     if (route.size() < 2)
         return false;
     bool const healerReturn = ai->HealerReturnActive();
+    if (healerReturn && !retreat && ai->HealerReturnHoldsAdvance(route))
+        return false;
     bool blockedByPack = false;
     launchGuard = [&](std::vector<G3D::Vector3> const& points)
     {
+        if (retreat && (points.size() != route.size() ||
+            !std::equal(points.begin() + 1, points.end(), route.begin() + 1,
+                [](G3D::Vector3 const& a, WorldPosition const& b) { return a.x == b.x && a.y == b.y; })))
+            return false;
         std::vector<WorldPosition> walked{WorldPosition(bot)};
         for (std::size_t i = 1; i < points.size(); ++i)
             walked.emplace_back(bot->GetMapId(), points[i].x, points[i].y, points[i].z);
         float const legYd = TortoiseBots::partyraise::RaiseWalkLegYd(sPlayerbotAIConfig.sightDistance);
         bool const wholeDrop = walked.size() == 2 && walked.front().distance(walked.back()) > legYd &&
             ai::GroundDropLeader(ai, bot);
-        auto packs = RaiseRoutePacks(ai, bot, walked, nullptr, wholeDrop, healerReturn);
+        auto packs = RaiseRoutePacks(ai, bot, walked, nullptr, wholeDrop, healerReturn,
+            retreat ? HealerPackCheck::Retreat : HealerPackCheck::Route);
         blockedByPack = !packs.empty();
         if (blockers)
             *blockers = std::move(packs);
@@ -2556,11 +2603,11 @@ bool MovementAction::WalkPartyRaiseLeg(std::vector<WorldPosition> const& route, 
     };
     uint32 const before = bot->movespline->GetId();
     bool const moved = MoveTo2(route.back(), false, false, false, false, nullptr, "move_raise", &route,
-        false, false, nullptr, true);
+        false, false, nullptr, true, false, retreat);
     launchGuard = {};
     if (raiseMove && moved && bot->movespline->GetId() != before)
         ai->NotePartyRaiseMove(bot->movespline->GetId());
-    if (healerReturn && moved && bot->movespline->GetId() != before)
+    if (healerReturn && !retreat && moved && bot->movespline->GetId() != before)
         ai->NoteHealerReturnSpline(bot->movespline->GetId());
     if (!moved && blockedByPack)
     {
@@ -2899,6 +2946,11 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
         legRoute = prefix;
     if (legEnd.distance(prefix[0]) < 0.5f)
         return out;
+    if (healerReturn && ai->HealerReturnHoldsAdvance(legRoute))
+    {
+        out.pending = true;
+        return out;
+    }
 
     out.hasLeg = true;
     out.partial = partial;

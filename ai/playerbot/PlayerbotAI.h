@@ -973,7 +973,8 @@ public:
     bool PartyReturnMarkActive();
     bool PartyReturnHoldsMovement(bool withRaiser = false);
     bool HealerReturnActive();
-    void NoteHealerReturnSpline(uint32 splineId) { partyReturnSpline_ = splineId; }
+    void NoteHealerReturnSpline(uint32 splineId);
+    bool HealerReturnHoldsAdvance(std::vector<WorldPosition> const& route);
     void NoteHealerReturnBlocked();
     Player* PartyRaiseCompanyPlayer();
     Player* PartyRaiseCompanyHealer(bool claimOnly = false);
@@ -1431,6 +1432,12 @@ public:
     unsigned partyReturnDeaths_ = 0;
     uint32 partyReturnSpline_ = 0;
     uint32 partyReturnCheckedMs_ = 0;
+    bool partyReturnBlocked_ = false;
+    bool partyReturnRetreat_ = false;
+    TortoiseBots::partyreturn::HealerReturnClear partyReturnClear_;
+    std::vector<WorldPosition> partyReturnResumeRoute_;
+    bool HealerRetreatRunning() const;
+    void ResetHealerReturnWalk();
     void SyncHealerReturnParty();
     void NotePartyReturnLanding();
     void ClearHealerReturnAttempt();

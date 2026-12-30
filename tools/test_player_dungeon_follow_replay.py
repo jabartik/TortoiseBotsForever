@@ -270,7 +270,8 @@ class ReleasedFollowerReplay(unittest.TestCase):
         planner = body(REACH, "ai::RaiseWalkLeg ai::RaiseWalkLegFor(")
         packs = body(REACH, "static std::vector<ObjectGuid> RaiseRoutePacks(PlayerbotAI* ai, Player* bot, "
                            "std::vector<WorldPosition> const& route,\n"
-                           "    std::vector<ObjectGuid> const* known = nullptr")
+                           "    std::vector<ObjectGuid> const* known, bool wholeDrop, bool healerReturn, "
+                           "HealerPackCheck check)\n{")
         radius = body(REACH, "static float StandPullIdlePackRadius(")
         self.assertIn("IsAlive(unit)", radius)
         self.assertIn("IsHostileTo(unit, bot)", radius)

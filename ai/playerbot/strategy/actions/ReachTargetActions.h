@@ -111,7 +111,10 @@ namespace ai
     bool PlayerDungeonHealer(PlayerbotAI* ai, Player* bot);
     // Whether the way to a party member passes an idle pack, on a path kept for a second (PartyWayPolicy.h).
     bool PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal);
-    bool PartyReturnSplineWakes(PlayerbotAI* ai, Player* bot);
+    bool PartyReturnSplineWakes(PlayerbotAI* ai, Player* bot, bool retreat);
+    bool PartyReturnPatrolNear(PlayerbotAI* ai, Player* bot);
+    bool PartyReturnRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route);
+    std::vector<WorldPosition> PartyReturnRetreatLeg(PlayerbotAI* ai, Player* bot, WorldPosition const& entrance);
     // R1: one checked leg of the walk to a dead party member's stopping point (no step that wakes an idle pack).
     // `pending`: stands around the body are still being tried, a few a call. `deferred`: the tick had no search left.
     struct RaiseWalkLeg

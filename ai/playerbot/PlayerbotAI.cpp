@@ -914,7 +914,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         UpdateOwnerSteps();
     if (ai::UpdatePlayerFollowWalk(this))
         ResetAIInternalUpdateDelay();
-    if (partyReturnSpline_)
+    if (partyReturnSpline_ || partyReturnBlocked_)
         UpdateHealerReturnWalk();
 
     if(aiInternalUpdateDelay > elapsed)
@@ -8887,6 +8887,9 @@ bool PlayerbotAI::CanSurfaceForBreath()
 
 bool PlayerbotAI::CanMove(bool ignoreReturnHold, MovePurpose purpose)
 {
+    if ((purpose == MovePurpose::Ordinary || purpose == MovePurpose::PartyRaise) &&
+        HealerRetreatRunning() && !bot->IsInCombat())
+        return false;
     if (!ignoreReturnHold && PartyReclaimHeld() && purpose != MovePurpose::Hazard && purpose != MovePurpose::Breath &&
         !(purpose == MovePurpose::PartyRaise && !reclaimBreath_.surfaceSinceMs && PartyRaiseOwnsWalk()))
         return false;
@@ -9916,6 +9919,8 @@ bool PlayerbotAI::PartyReturnHoldsMovement(bool withRaiser)
         NoteHealerReturnBlocked();
         return true;
     }
+    if (HealerRetreatRunning())
+        return true;
     Player* const master = GetLiveMaster();
     if (!master || !master->IsAlive() || master->HasPlayerFlag(PLAYER_FLAGS_GHOST))
         return TortoiseBots::partyreturn::Hold(true, false, false, withRaiser);
@@ -9950,6 +9955,8 @@ void PlayerbotAI::SyncHealerReturnParty()
     {
         partyReturnDeaths_ = 0;
         partyReturnToldMs_ = 0;
+        if (partyReturnRetreat_)
+            ResetHealerReturnWalk();
         if (partyReturnWait_ && partyReturnSpotSet_)
             partyReturnRoute_->UpdateEntrance({partyReturnX_, partyReturnY_, partyReturnZ_});
     }
@@ -9989,10 +9996,15 @@ bool PlayerbotAI::HealerReturnActive()
 
 void PlayerbotAI::NoteHealerReturnBlocked()
 {
+    bool const parked = partyReturnDeaths_ >= 2;
+    if (!parked)
+    {
+        partyReturnBlocked_ = true;
+        partyReturnClear_ = {};
+    }
     Player* const master = GetLiveMaster();
     if (!master)
         return;
-    bool const parked = partyReturnDeaths_ >= 2;
     if (!parked)
         ai::NoteFollowPlace(bot, master, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
             "follow-return-pack");
@@ -10004,29 +10016,97 @@ void PlayerbotAI::NoteHealerReturnBlocked()
         PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 }
 
+void PlayerbotAI::NoteHealerReturnSpline(uint32 splineId)
+{
+    ResetHealerReturnWalk();
+    partyReturnSpline_ = splineId;
+}
+
+bool PlayerbotAI::HealerRetreatRunning() const
+{
+    return partyReturnRetreat_ && partyReturnSpline_ && partyReturnSpline_ == bot->movespline->GetId() &&
+        !bot->movespline->Finalized();
+}
+
+bool PlayerbotAI::HealerReturnHoldsAdvance(std::vector<WorldPosition> const& route)
+{
+    if (!partyReturnRetreat_)
+        return false;
+    if (HealerRetreatRunning())
+        return true;
+    if (route.size() < 2)
+        return true;
+    WorldPosition const from(bot);
+    if (partyReturnResumeRoute_.size() != route.size() || partyReturnResumeRoute_.front().distance(from) > 0.5f ||
+        !std::equal(route.begin() + 1, route.end(), partyReturnResumeRoute_.begin() + 1,
+            [](WorldPosition const& a, WorldPosition const& b) { return a.distance(b) <= 0.5f; }))
+    {
+        partyReturnResumeRoute_ = route;
+        partyReturnResumeRoute_.front() = from;
+        partyReturnClear_ = {};
+    }
+    return !partyReturnClear_.Ready(WorldTimer::getMSTime());
+}
+
 void PlayerbotAI::UpdateHealerReturnWalk()
 {
-    if (partyReturnSpline_ != bot->movespline->GetId() || bot->movespline->Finalized() || bot->IsInCombat() ||
-        !bot->IsAlive() || bot->IsBeingTeleported() || !bot->GetCharmerGUID().IsEmpty())
-    {
-        partyReturnSpline_ = 0;
-        return;
-    }
+    using namespace TortoiseBots::partyreturn;
     uint32 const now = WorldTimer::getMSTime();
-    if (now - partyReturnCheckedMs_ < 500)
+    uint32 const previousCheck = partyReturnCheckedMs_;
+    if (now - previousCheck < kHealerReturnCheckMs)
         return;
     partyReturnCheckedMs_ = now;
-    if (!HealerReturnActive())
+    if (!HealerReturnActive() || !PartyReturnMarkActive() || partyReturnDeaths_ >= 2)
     {
-        partyReturnSpline_ = 0;
+        ResetHealerReturnWalk();
         return;
     }
-    if (ai::PartyReturnSplineWakes(this, bot))
+    if (partyReturnSpline_ != bot->movespline->GetId() || bot->movespline->Finalized())
+        partyReturnSpline_ = 0;
+    if (bot->IsInCombat() || !bot->IsAlive() || !bot->GetCharmerGUID().IsEmpty())
     {
+        partyReturnSpline_ = 0;
+        partyReturnClear_ = {};
+        return;
+    }
+    if (partyReturnSpline_)
+    {
+        if (!ai::PartyReturnSplineWakes(this, bot, partyReturnRetreat_))
+            return;
         StopMoving(false);
         ResetAIInternalUpdateDelay();
         partyReturnSpline_ = 0;
         NoteHealerReturnBlocked();
+    }
+    if (!partyReturnBlocked_ || !bot->movespline->Finalized() ||
+        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
+    {
+        partyReturnClear_ = {};
+        return;
+    }
+    if (partyReturnRetreat_ && !partyReturnResumeRoute_.empty())
+    {
+        bool const wasReady = partyReturnClear_.Ready(previousCheck);
+        partyReturnClear_.Observe(!ai::PartyReturnRouteBlocked(this, bot, partyReturnResumeRoute_), now);
+        if (!wasReady && partyReturnClear_.Ready(now))
+            ResetAIInternalUpdateDelay();
+    }
+    if (!partyReturnSpotSet_ || !ai::GroundFollowOnFoot(bot) || HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) ||
+        !CanMove() || !ai::PartyReturnPatrolNear(this, bot))
+        return;
+    WorldPosition const entrance(bot->GetMapId(), partyReturnX_, partyReturnY_, partyReturnZ_);
+    auto const route = ai::PartyReturnRetreatLeg(this, bot, entrance);
+    if (route.empty())
+        return;
+    uint32 const before = bot->movespline->GetId();
+    ai::MovementAction walk(this, "return to entrance");
+    if (walk.WalkPartyRaiseLeg(route, nullptr, false, true) && bot->movespline->GetId() != before &&
+        !bot->movespline->Finalized())
+    {
+        partyReturnSpline_ = bot->movespline->GetId();
+        partyReturnRetreat_ = true;
+        partyReturnClear_ = {};
+        partyReturnResumeRoute_.clear();
     }
 }
 
@@ -10054,7 +10134,7 @@ void PlayerbotAI::SetPartyReturnWaitFor(uint32 mapId, uint32 instanceId)
         }
         SyncHealerReturnParty();
     }
-    partyReturnSpline_ = 0;
+    ResetHealerReturnWalk();
 }
 
 void PlayerbotAI::NotePartyReturnOrder()
@@ -10093,7 +10173,16 @@ void PlayerbotAI::ClearPartyReturnWait()
     partyReturnOrdered_ = false;
     partyReturnMapId_ = 0;
     partyReturnInstanceId_ = 0;
+    ResetHealerReturnWalk();
+}
+
+void PlayerbotAI::ResetHealerReturnWalk()
+{
     partyReturnSpline_ = 0;
+    partyReturnBlocked_ = false;
+    partyReturnRetreat_ = false;
+    partyReturnClear_ = {};
+    partyReturnResumeRoute_.clear();
 }
 
 void PlayerbotAI::ClearHealerReturnAttempt()
@@ -10101,6 +10190,7 @@ void PlayerbotAI::ClearHealerReturnAttempt()
     partyReturnRoute_.reset();
     partyReturnDeaths_ = 0;
     partyReturnToldMs_ = 0;
+    ResetHealerReturnWalk();
 }
 
 void PlayerbotAI::EndPartyRaiseFollowHold()

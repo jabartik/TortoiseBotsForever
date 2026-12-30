@@ -29,6 +29,24 @@ namespace partyreturn
     inline constexpr float kHealerWakeMarginYd = 2.0f;
     inline constexpr float kHealerStealthSpawnYd = 3.0f;
     inline constexpr float kLeftEntranceYd = 10.0f;
+    inline constexpr float kHealerRetreatYd = 15.0f;
+    inline constexpr std::uint32_t kHealerReturnCheckMs = 500;
+    inline constexpr std::uint32_t kHealerResumeClearMs = 5000;
+
+    struct HealerReturnClear
+    {
+        std::optional<std::uint32_t> since;
+
+        void Observe(bool clear, std::uint32_t now)
+        {
+            if (!clear)
+                since.reset();
+            else if (!since)
+                since = now;
+        }
+
+        bool Ready(std::uint32_t now) const { return since && now - *since >= kHealerResumeClearMs; }
+    };
 
     struct HealerReturnRoute
     {
@@ -56,6 +74,20 @@ namespace partyreturn
     };
 
     template <class Sees>
+    bool HealerPackNear(ai::StandPullWalkPoint const& at, ai::StandPullIdlePack const& pack, float reserve, Sees sees)
+    {
+        return pack.radius > 0.0f && (pack.floorYd <= 0.0f || std::fabs(at.z - pack.z) <= pack.floorYd) &&
+            ai::StandPullLeashDistance(at.x, at.y, at.z, pack.x, pack.y, pack.z) <= pack.radius + reserve &&
+            sees(ai::StandPullWalkPoint{pack.x, pack.y, pack.z}, at);
+    }
+
+    template <class Sees>
+    bool HealerPatrolNear(ai::StandPullWalkPoint const& at, ai::StandPullIdlePack const& pack, bool moving, Sees sees)
+    {
+        return moving && HealerPackNear(at, pack, kHealerWakeReserveYd, sees);
+    }
+
+    template <class Sees>
     bool HealerRouteWakes(std::vector<ai::StandPullWalkPoint> const& route, ai::StandPullIdlePack pack, bool moving,
         std::optional<ai::StandPullWalkPoint> const& stealthSpawn, Sees sees)
     {
@@ -75,6 +107,14 @@ namespace partyreturn
         {
             return sees(live, at) && sees(*stealthSpawn, at);
         });
+    }
+
+    template <class Sees>
+    bool HealerRetreatWakes(std::vector<ai::StandPullWalkPoint> const& route, ai::StandPullIdlePack const& pack,
+        bool moving, std::optional<ai::StandPullWalkPoint> const& stealthSpawn, Sees sees)
+    {
+        return route.size() >= 2 && (HealerPackNear(route.front(), pack, 0.0f, sees) ||
+            HealerRouteWakes(route, pack, moving, stealthSpawn, sees));
     }
 
     inline bool Hold(bool marked, bool playerAlive, bool wayFree, bool withRaiser = false)

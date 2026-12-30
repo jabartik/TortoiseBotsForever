@@ -224,13 +224,37 @@ class PartyRaiseWiring(unittest.TestCase):
 
 
 class PartyReturnWiring(unittest.TestCase):
+    def test_waiting_healer_checks_for_patrols_and_uses_a_checked_retreat(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        update = body(ai, "void PlayerbotAI::UpdateAI(", "void PlayerbotAI::UpdateAIInternal(")
+        self.assertRegex(update, r"if \(partyReturnSpline_ \|\| partyReturnBlocked_\)\s*UpdateHealerReturnWalk\(\);")
+        watch = body(ai, "void PlayerbotAI::UpdateHealerReturnWalk()", "\n}\n")
+        self.assertIn("PartyReturnPatrolNear(this, bot)", watch)
+        self.assertIn("PartyReturnRetreatLeg(this, bot, entrance)", watch)
+        self.assertIn("WalkPartyRaiseLeg(route, nullptr, false, true)", watch)
+        self.assertIn("partyReturnDeaths_ >= 2", watch)
+        reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        retreat = body(reach, "ai::PartyReturnRetreatLeg(", "\n}\n")
+        for check in ("GetPathStepFrom(from, bot, true)", "kHealerRetreatYd", "PlayerDungeonShutDoorOnWay(",
+                      "PlayerGroundRouteBlocked(", "HealerPackCheck::Retreat"):
+            self.assertIn(check, retreat)
+
+    def test_return_routes_wait_for_five_seconds_of_clear_checks_after_retreat(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        watch = body(ai, "void PlayerbotAI::UpdateHealerReturnWalk()", "\n}\n")
+        self.assertIn("partyReturnClear_.Observe(", watch)
+        self.assertIn("PartyReturnRouteBlocked(this, bot, partyReturnResumeRoute_)", watch)
+        reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        for start in ("bool MovementAction::WalkPartyRaiseLeg(", "ai::RaiseWalkLeg ai::RaiseWalkLegFor("):
+            self.assertIn("HealerReturnHoldsAdvance(", body(reach, start, "\n}\n"))
+
     def test_healer_return_reserve_depends_on_movement_and_spawn_needs_sight(self):
         policy = text("ai/playerbot/policy/death/PartyReturnPolicy.h")
         hazard = body(policy, "bool HealerRouteWakes(", "\n    }")
         self.assertIn("moving ? kHealerWakeReserveYd : kHealerWakeMarginYd", hazard)
         self.assertIn("sees(live, at) && sees(*stealthSpawn, at)", hazard)
         reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
-        packs = body(reach, "bool wholeDrop = false, bool healerReturn)\n{", "\n}\n")
+        packs = body(reach, "bool wholeDrop, bool healerReturn, HealerPackCheck check)\n{", "\n}\n")
         self.assertIn("!creature->movespline->Finalized()", packs)
         self.assertIn("WAYPOINT_MOTION_TYPE", packs)
 

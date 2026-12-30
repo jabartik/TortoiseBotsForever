@@ -594,8 +594,14 @@ public:
     float partyReturnX_ = 0.0f, partyReturnY_ = 0.0f, partyReturnZ_ = 0.0f;
     std::optional<TortoiseBots::partyreturn::HealerReturnRoute> partyReturnRoute_;
     unsigned partyReturnDeaths_ = 0;
+    bool partyReturnBlocked_ = false, partyReturnRetreat_ = false;
+    TortoiseBots::partyreturn::HealerReturnClear partyReturnClear_;
+    std::vector<WorldPosition> partyReturnResumeRoute_;
     bool IsHeal(Player*) const { return true; }
     bool HealerReturnActive();
+    bool HealerReturnHoldsAdvance(std::vector<WorldPosition> const& route);
+    bool HealerRetreatRunning() const;
+    void ResetHealerReturnWalk();
     void SyncHealerReturnParty();
     void NotePartyReturnLanding();
     void NoteHealerReturnBlocked();
