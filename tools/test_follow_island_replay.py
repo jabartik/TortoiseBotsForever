@@ -13,7 +13,6 @@ FIXTURE = r"""
 #include "ai/playerbot/FormationStationPolicy.h"
 #include "ai/playerbot/MagmaHazardPolicy.h"
 #include "ai/playerbot/RouteReplayPolicy.h"
-#include "ai/playerbot/policy/move/OwnerTrailPolicy.h"
 #include "ai/playerbot/policy/dungeon/LedgeStepDownPolicy.h"
 #include <cassert>
 #include <functional>
@@ -125,10 +124,18 @@ struct Player
 using Unit = Player;
 using WorldObject = Player;
 
+namespace ai
+{
+struct OwnerTrail // the player's recorded steps, as far as the rise rule reads them
+{
+    struct Step { float x, y, z; bool jump = false; };
+    std::vector<Step> steps;
+};
+}
 struct PlayerbotAI
 {
     LastMovement lastMove;
-    OwnerTrail trail;
+    ai::OwnerTrail trail;
     uint32 now = 1000;
     bool playerGateShut = false, pack = false;
     int packReads = 0;
@@ -526,6 +533,9 @@ int main(int argc, char** argv)
         WorldPosition slot(47, rubble.x, rubble.y, rubble.z);
         bot.route = {rubble, leader.feet};
         bot.unsupported = scenario == "rubble-return";
+        if (!bot.unsupported) // he came down these stairs, so his own steps are up there; on the rubble he never was
+            brain.trail.steps.push_back({rubble.x, rubble.y, rubble.z});
+        int const searches = bot.unsupported ? 0 : 1;
         auto const expected = bot.unsupported ? FormationSlotRead::Replaced : FormationSlotRead::Clear;
         for (unsigned int tick = 0; tick < 60; ++tick)
         {
@@ -533,7 +543,7 @@ int main(int argc, char** argv)
             brain.now = 1000 + tick * 1000;
             assert(PlayerDungeonFormationSpot(&brain, &bot, &leader, slot) == expected);
         }
-        assert(bot.pathSearches == 1);
+        assert(bot.pathSearches == searches);
         for (auto const outsideScope : {0, 1})
         {
             bot.botLed = outsideScope == 0;
@@ -541,7 +551,7 @@ int main(int argc, char** argv)
             slot = WorldPosition(47, rubble.x, rubble.y, rubble.z);
             assert(PlayerDungeonFormationSpot(&brain, &bot, &leader, slot) == FormationSlotRead::Clear);
         }
-        assert(bot.pathSearches == 1);
+        assert(bot.pathSearches == searches);
     }
     if (scenario == "refused-floor")
     {
