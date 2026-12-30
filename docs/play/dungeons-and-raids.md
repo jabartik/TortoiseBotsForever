@@ -28,7 +28,8 @@ When you open a dungeon fight while your tank is out of combat, it gives the ene
 The tank faces that enemy and starts swinging as soon as it reaches melee range and can see it.
 It uses an opening taunt only if the enemy is attacking someone else.
 The tank stays on that enemy until it lands a damaging ability or the priority expires, then takes on loose enemies.
-Until then it still taunts an enemy off a healer or a player and interrupts a cast, when it can do so from where it stands.
+Until then it still taunts enemies off healers and interrupts casts. During a trash pull, enemies approaching a healthy
+player do not count as an emergency until they reach or attack the player.
 Damage from a damage shield or a block does not count as its first ability.
 An enemy attacking a healer goes first if your opening target threatens no healer.
 Attack orders and marks take precedence.

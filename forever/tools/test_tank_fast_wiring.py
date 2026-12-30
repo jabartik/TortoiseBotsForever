@@ -81,6 +81,18 @@ class TankPlayerPullWiring(unittest.TestCase):
 
 
 class PlayerOpenedTargetWiring(unittest.TestCase):
+    def test_approaching_enemies_do_not_trigger_rescue_over_a_safe_trash_opening(self):
+        calc = TANK_TARGET.split("Unit* TankTargetValue::Calculate()", 1)[1]
+        rescue = calc[calc.index("unsigned attackers = 0;"):calc.index("if (TankPlayerRescueWanted(")]
+        self.assertIn("!openingNeedsContact || PlayerOpeningAttackerInContact(ai, attacker, leader)", rescue)
+        self.assertIn("PlayerOpeningNeedsContact(opened, leader) &&\n"
+                      "                (bot->IsWithinMeleeRange(opened) || !ReachWalkRefused(opened))", calc)
+
+    def test_an_off_target_taunt_on_an_approaching_enemy_waits_during_a_trash_opening(self):
+        gate = DECIDE.split("bool PlayerOpeningTauntRescues(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("PlayerOpeningAttackerInContact(ai, enemy, victim)", gate)
+        self.assertIn("PlayerbotAI::IsHeal(victim)", gate)
+
     def test_taunt_pull_arms_swing_before_the_action_engine(self):
         # 15:51:27: approached by +2.0 s, Taunt at +3.1 s, first damage at +4.3 s.
         update = ENGINE.split("void PlayerbotAI::UpdateAI(", 1)[1].split("bool PlayerbotAI::UpdateAIReaction(", 1)[0]

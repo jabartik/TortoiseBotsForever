@@ -9,6 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 AI = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
 SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
 ENGINE = (ROOT / "ai/playerbot/strategy/Engine.cpp").read_text()
+TANK = (ROOT / "ai/playerbot/strategy/values/TankTargetValue.cpp").read_text()
 
 
 def function(source, signature, indent=""):
@@ -19,7 +20,9 @@ def function(source, signature, indent=""):
 
 STUBS = r"""
 #include <cassert>
+#include <cmath>
 #include <string_view>
+#include "ai/playerbot/policy/combat/AttackerOfNonTankPolicy.h"
 #include "ai/playerbot/policy/combat/TankPlayerPullPolicy.h"
 
 enum { LINEOFSIGHT_ALL_CHECKS, UNIT_STATE_MELEE_ATTACKING, CAST_ANGLE_IN_FRONT, DIFFICULTY_NONE,
@@ -33,24 +36,44 @@ struct Guid
 };
 
 struct Player;
+struct PlayerbotAI;
 struct Unit
 {
     int id = 0;
     Unit* victim = nullptr;
     bool isPlayer = false;
     bool casting = false;
+    bool boss = false;
+    float x = 0, y = 0, z = 0;
     Guid GetGUID() const { return {id}; }
     Unit* GetVictim() const { return victim; }
     Player* ToPlayer();
+    Unit* ToCreature() { return isPlayer ? nullptr : this; }
+    bool IsDungeonBoss() const { return boss; }
+    bool IsNonMeleeSpellCast(bool) const { return casting; }
+    bool IsWithinMeleeRange(Unit const* target) const
+    {
+        return std::hypot(target->x - x, target->y - y, target->z - z) <= 5.0f;
+    }
 };
+using Creature = Unit;
+
+struct Group
+{
+    bool raid = false;
+    bool isRaidGroup() const { return raid; }
+};
+Group party;
 
 struct Player : Unit
 {
     bool inReach = false, armed = false, facing = false;
     bool tank = false, healer = false, real = false;
-    int group = 1;
+    float health = 100.0f;
+    Group* group = &party;
     Player() { isPlayer = true; }
-    int GetGroup() const { return group; }
+    Group* GetGroup() const { return group; }
+    float GetHealthPct() const { return health; }
     bool IsWithinMeleeRange(Unit*) const { return inReach; }
     bool IsWithinLOSInMap(Unit*, int) const { return true; }
     bool HasUnitState(int) const { return armed; }
@@ -80,6 +103,10 @@ auto* const sSpellMgr = &spells;
 
 namespace ai
 {
+    bool IsBossUnit(Unit* unit) { return unit->boss; }
+    bool PlayerOpeningNeedsContact(Unit*, Player*);
+    bool PlayerOpeningAttackerInContact(PlayerbotAI*, Unit*, Player*);
+
     struct Event
     {
         explicit Event(char const*) {}
@@ -153,6 +180,7 @@ struct PlayerbotAI
     Context* aiObjectContext = &values;
     Unit opener{1}, add{2}, otherAdd{3}, player{4};
     Guid playerPullTarget_{1};
+    Player* recentVictim = nullptr;
     bool playerPullChanged_ = false, waiting = false;
     unsigned now = 0;
 
@@ -161,6 +189,7 @@ struct PlayerbotAI
     bool IsTank(Player* member) const { return member->tank; }
     bool IsRealPlayer(Unit* member) const { return static_cast<Player*>(member)->real; }
     static bool IsHeal(Player* member) { return member->healer; }
+    Player* RecentPlayerChaseVictim(Unit const*) { return recentVictim; }
     Unit* PlayerPullTarget()
     {
         return playerPullTarget_.value && ai::PlayerOpeningPriorityActive(0, now) ? &opener : nullptr;
@@ -250,7 +279,8 @@ int main(int argc, char** argv)
         ai.add.victim = &healer;
         assert(allows(rescue) && allows(fury));
         assert(!allows(offTarget)); // Plain damage still waits.
-        healer.group = 2;
+        Group otherParty;
+        healer.group = &otherParty;
         assert(!allows(rescue));
         ai.add.victim = &leader;
         assert(allows(rescue) && allows(fury));
@@ -260,6 +290,43 @@ int main(int argc, char** argv)
         ai.values.current.value = &ai.add;
         ai.StartPlayerPullSwing();
         assert(ai.values.current.value == &ai.opener && ai.tank.victim == &ai.opener);
+    }
+    else if (pull == "approaching-add")
+    {
+        Player leader;
+        leader.real = true;
+        leader.x = -788.0f;
+        leader.y = 420.0f;
+        leader.z = -272.0f;
+        ai.add.victim = ai.opener.victim = &leader;
+        ai.add.x = -807.5f;
+        ai.add.y = 422.7f;
+        ai.add.z = -271.8f;
+        ai.opener.x = -809.1f;
+        ai.opener.y = 421.3f;
+        ai.opener.z = -271.8f;
+        ai.now = 1820;
+        ai::CastSpellAction offTargetTaunt(&ai.add, 1);
+        assert(!allows(offTargetTaunt));
+        assert(allows(taunt));
+
+        ai.opener.boss = true;
+        assert(allows(offTargetTaunt));
+        ai.opener.boss = false;
+        party.raid = true;
+        assert(allows(offTargetTaunt));
+        party.raid = false;
+        leader.health = 50.0f;
+        assert(allows(offTargetTaunt));
+        leader.health = 100.0f;
+        ai.add.casting = true;
+        assert(allows(offTargetTaunt));
+        ai.add.casting = false;
+        ai.recentVictim = &leader;
+        assert(allows(offTargetTaunt));
+        ai.recentVictim = nullptr;
+        automatic.ordered = true;
+        assert(allows(offTargetTaunt));
     }
     else if (pull == "interrupt") // Another caster starts a cast during the opening.
     {
@@ -323,6 +390,8 @@ class TankFirstSwingReplay(unittest.TestCase):
             function(AI, "void PlayerbotAI::StartPlayerPullSwing()"),
             function(AI, "Unit* PlayerbotAI::PlayerPullPriorityTarget()"),
             function(AI, "void PlayerbotAI::NotePlayerPullHit("),
+            function(TANK, "bool ai::PlayerOpeningNeedsContact("),
+            function(TANK, "bool ai::PlayerOpeningAttackerInContact("),
             function(ENGINE, "bool PlayerOpeningTauntRescues(", "    "),
             function(ENGINE, "bool PlayerOpeningAllowsAction(", "    "),
             function(SCRIPTS, "static bool IsAnswerDamage("),
@@ -341,6 +410,9 @@ class TankFirstSwingReplay(unittest.TestCase):
 
     def test_taunt_off_a_healer_or_a_player(self):
         subprocess.run([self.replay, "rescue"], check=True)
+
+    def test_approaching_add_does_not_spend_the_first_taunt(self):
+        subprocess.run([self.replay, "approaching-add"], check=True)
 
     def test_interrupt_of_another_caster(self):
         subprocess.run([self.replay, "interrupt"], check=True)

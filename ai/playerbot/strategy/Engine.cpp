@@ -20,6 +20,7 @@
 #include "host/run/TbRunPlan.h"
 #include "runtime/policy/OrderGuardPolicy.h"
 #include "playerbot/strategy/values/DpsTargetValue.h"
+#include "playerbot/strategy/values/TankTargetValue.h"
 #include "playerbot/strategy/values/AoeValues.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "../../../runtime/ObservabilityEmitter.h"
@@ -72,14 +73,15 @@ namespace
         return info && bot->GetSpellHistory()->GetRemainingCooldown(info).count() > 0;
     }
 
-    // The player's opening does not hold back a taunt off a healer or a real player of the group (a tank is neither).
-    bool PlayerOpeningTauntRescues(PlayerbotAI* ai, Unit* enemy)
+    // Healers and players under attack can still need a taunt during the opening.
+    bool PlayerOpeningTauntRescues(PlayerbotAI* ai, Unit* opening, Unit* enemy)
     {
         Unit* const hit = enemy->GetVictim();
         Player* const victim = hit ? hit->ToPlayer() : nullptr;
         Player* const bot = ai->GetBot();
         return victim && victim != bot && victim->GetGroup() == bot->GetGroup() && !ai->IsTank(victim) &&
-            (ai->IsRealPlayer(victim) || PlayerbotAI::IsHeal(victim));
+            (PlayerbotAI::IsHeal(victim) || (ai->IsRealPlayer(victim) &&
+                (!ai::PlayerOpeningNeedsContact(opening, victim) || ai::PlayerOpeningAttackerInContact(ai, enemy, victim))));
     }
 
     bool PlayerOpeningAllowsAction(PlayerbotAI* ai, Unit* opening, ai::Action* action, ai::Event const& event)
@@ -94,7 +96,7 @@ namespace
         bool const taunt = spell && (cast->IsTaunt() || spell->HasAura(SPELL_AURA_MOD_TAUNT) ||
             spell->HasEffect(SPELL_EFFECT_ATTACK_ME));
         if (target && target != opening && target != bot && !sServerFacade.IsFriendlyTo(bot, target))
-            return cast && (taunt ? PlayerOpeningTauntRescues(ai, target) : cast->StopsCastOf(target));
+            return cast && (taunt ? PlayerOpeningTauntRescues(ai, opening, target) : cast->StopsCastOf(target));
 
         if (!taunt)
             return true;

@@ -301,6 +301,20 @@ bool ai::PlayerOpeningYieldsToHealer(PlayerbotAI* ai, Unit* opened, Unit* candid
     return PlayerOpeningYieldsToHealer(LooseAddVictimRank(ai, bot, opened), LooseAddVictimRank(ai, bot, candidate));
 }
 
+bool ai::PlayerOpeningNeedsContact(Unit* opened, Player* victim)
+{
+    Creature* const creature = opened ? opened->ToCreature() : nullptr;
+    Group* const group = creature ? victim->GetGroup() : nullptr;
+    return group && !group->isRaidGroup() && victim->GetHealthPct() >= kTankPlayerRescueHealthPct &&
+        !PlayerbotAI::IsHeal(victim) && !creature->IsDungeonBoss() && !IsBossUnit(opened);
+}
+
+bool ai::PlayerOpeningAttackerInContact(PlayerbotAI* ai, Unit* enemy, Player* victim)
+{
+    return enemy->IsWithinMeleeRange(victim) || enemy->IsNonMeleeSpellCast(false) ||
+        ai->RecentPlayerChaseVictim(enemy) == victim;
+}
+
 // mod-playerbots FindTankTargetSmartStrategy (a63c6b67, refined by 0a76fc1d):
 // bucket attackers by GetIntervalLevel instead of a flat lowest-threat
 // tournament. Loose mobs (nothing held) come first so adds get picked up;
@@ -1010,9 +1024,14 @@ Unit* TankTargetValue::Calculate()
         Player* const leader = ai::PlayerDungeonRealPlayer(ai, bot);
         if (leader && leader->IsAlive() && !leader->IsBeingTeleported())
         {
+            Unit* const opened = ai->PlayerPullTarget();
+            // Linked enemies can all target the leader while still on their way to the party.
+            bool const openingNeedsContact = PlayerOpeningNeedsContact(opened, leader) &&
+                (bot->IsWithinMeleeRange(opened) || !ReachWalkRefused(opened));
             unsigned attackers = 0;
             for (Unit* attacker : leader->getAttackers())
                 if (attacker && attacker->IsCreature() && attacker->IsAlive() && attacker->GetVictim() == leader &&
+                    (!openingNeedsContact || PlayerOpeningAttackerInContact(ai, attacker, leader)) &&
                     ++attackers == 3)
                     break;
             if (TankPlayerRescueWanted(true, true, !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty(),

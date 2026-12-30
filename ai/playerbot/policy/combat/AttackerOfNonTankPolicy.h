@@ -118,11 +118,13 @@ namespace ai
         return victimIsHealer ? 2 : 1;
     }
 
+    constexpr float kTankPlayerRescueHealthPct = 60.0f;
+
     inline bool TankPlayerRescueWanted(bool fivePlayerDungeon, bool realLeader, bool botLed, bool leaderIsTank,
         float leaderHealthPct, unsigned leaderAttackers)
     {
         return fivePlayerDungeon && realLeader && !botLed && !leaderIsTank && leaderAttackers != 0 &&
-            (leaderHealthPct < 60.0f || leaderAttackers >= 3);
+            (leaderHealthPct < kTankPlayerRescueHealthPct || leaderAttackers >= 3);
     }
 
     inline int TankPlayerRescueRank(bool urgent, bool bossHeld, bool nonTankMember, bool leader, bool healer,

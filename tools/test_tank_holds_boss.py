@@ -74,8 +74,9 @@ struct Spline { bool Finalized() const { return true; } };
 struct Group
 {
     ObjectGuid skull;
-    bool isRaidGroup() const { return false; }
-    unsigned GetMembersCount() const { return 5; }
+    unsigned members = 5;
+    bool isRaidGroup() const { return members > 5; }
+    unsigned GetMembersCount() const { return members; }
     ObjectGuid GetTargetIcon(int) const { return skull; }
 };
 struct Player;
@@ -87,7 +88,7 @@ struct Unit
     uint32 map = 329, entry = 0;
     bool alive = true, combat = true, player = false, immune = false, melee = false, walking = false;
     bool attackable = true, visible = true, pathReaches = true, walkRefused = false, wakesPack = false, chaseHeld = false;
-    float healthPct = 100.0f, x = 0;
+    float healthPct = 100.0f, x = 0, y = 0, z = 0;
     Unit* victim = nullptr;
     Spline spline;
     Spline* movespline = &spline;
@@ -107,6 +108,7 @@ struct Unit
     }
     bool IsPlayer() const { return player; }
     bool IsCreature() const { return !player; }
+    Unit* ToCreature() { return player ? nullptr : this; }
     Unit const* ToCreature() const { return player ? nullptr : this; }
     bool IsDungeonBoss() const { return false; }
     int GetTypeId() const { return player ? -1 : TYPEID_UNIT; }
@@ -115,12 +117,14 @@ struct Unit
     float GetHealthPct() const { return healthPct; }
     Unit* GetVictim() const { return victim; }
     bool IsWithinMeleeRange(Unit const*) const { return melee; }
+    bool IsNonMeleeSpellCast(bool) const { return false; }
     bool IsWithinLOSInMap(Unit const* target, int) const { return target->visible; }
     float GetMeleeRange(Unit const*) const { return 5.0f; }
     std::vector<Unit*> const& getAttackers() const { return attackers; }
     ThreatManagerStub const& GetThreatManager() const { return threat; }
     Player* ToPlayer();
 };
+using Creature = Unit;
 struct Player : Unit
 {
     Map mapObject;
@@ -142,7 +146,7 @@ struct Player : Unit
     bool HasSpell(uint32 id) const;
     bool IsBeingTeleported() const { return false; }
     bool IsValidAttackTarget(Unit const* unit) const { return unit->attackable; }
-    float GetDistance(Unit const* u) const { return std::fabs(u->x - x); }
+    float GetDistance(Unit const* u) const { return std::hypot(u->x - x, u->y - y, u->z - z); }
 };
 Player* Unit::ToPlayer() { return player ? static_cast<Player*>(this) : nullptr; }
 
@@ -233,12 +237,14 @@ enum class BotState { BOT_STATE_COMBAT };
 struct PlayerbotAI
 {
     Player* bot;
+    Unit* opening = nullptr;
     AiObjectContext context;
     Player* GetBot() { return bot; }
     AiObjectContext* GetAiObjectContext() { return &context; }
     bool HasStrategy(char const* name, BotState) { return std::string(name) == "boss tactics"; }
     BotState GetState() { return BotState::BOT_STATE_COMBAT; }
-    Unit* PlayerPullTarget() { return nullptr; }
+    Unit* PlayerPullTarget() { return gBotLed || !bot->GetMap()->IsNonRaidDungeon() ? nullptr : opening; }
+    Player* RecentPlayerChaseVictim(Unit const*) { return nullptr; }
     static bool IsTank(Player* p) { return p->tank; }
     static bool IsHeal(Player* p, bool = false) { return p->healer; }
     bool IsRanged(Player*) { return false; }
@@ -433,6 +439,8 @@ Unit* HeldKillFirstBoss(PlayerbotAI* ai, Player* bot, Unit** blockedPlayerBoss =
 bool HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe);
 static Unit* BoundKillFirstBoss(PlayerbotAI*, Player*) { return nullptr; }
 bool PlayerOpeningYieldsToHealer(PlayerbotAI*, Unit*, Unit*);
+bool PlayerOpeningNeedsContact(Unit*, Player*);
+bool PlayerOpeningAttackerInContact(PlayerbotAI*, Unit*, Player*);
 Unit* PlayerKillFirstBoss(PlayerbotAI*, Player*);
 Unit* BossBeforeRangedAdd(PlayerbotAI*, Player*, Unit*);
 static Unit* TankPlayerRescueTarget(PlayerbotAI*) { return nullptr; }
@@ -459,6 +467,7 @@ static Group gGroup;
 static Unit gBoss, gAdd;
 static PlayerbotAI gAi;
 static bool IsBossUnit(Unit* unit) { return unit == &gBoss; }
+#define CHECK(x) do { if (!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failed; } } while (0)
 Unit* RtiTargetValue::CalculateFocus() { return gAi.GetUnit(gGroup.skull); }
 Unit* TankTargetValue::FindTarget(FindNonCcTargetStrategy* strategy)
 {
@@ -504,15 +513,89 @@ static void Scene(uint32 map, uint32 boss, uint32 add, Player& victim)
     gAdd.victim = &victim;
     gAdd.x = 25;
     gTank.attackers = { &gBoss };
+    gTank.x = gTank.y = gTank.z = 0;
     gUnits = { &gBoss, &gAdd };
     gPossible = { gBoss.guid, gAdd.guid };
     gCurrent = &gBoss;
     gAi.bot = &gTank;
+    gAi.opening = nullptr;
     gKey = true;
     gBotLed = true;
     gLeader = nullptr;
     gExplicit = nullptr;
     gGroup.skull.Clear();
+    gGroup.members = 5;
+}
+
+static int PlayerOpeningRescue()
+{
+    struct Point { float x, y, z; };
+    struct Pull { uint32 map; Point tank, shot, nearAdd, otherAdd; };
+    int failed = 0;
+    for (auto const& pull : {
+        Pull{349, {775.3f, -167.0f, -56.0f}, {777.3f, -137.2f, -56.0f},
+            {778.5f, -145.9f, -56.0f}, {771.7f, -141.3f, -56.2f}},
+        Pull{349, {960.4f, -92.7f, -62.4f}, {958.6f, -66.2f, -61.7f},
+            {960.3f, -75.9f, -61.7f}, {952.2f, -69.6f, -61.9f}},
+        Pull{349, {906.2f, -97.3f, -59.9f}, {912.5f, -114.3f, -61.7f},
+            {914.4f, -110.2f, -60.8f}, {921.9f, -118.7f, -62.0f}},
+        Pull{90, {-801.2f, 421.7f, -271.8f}, {-809.1f, 421.3f, -271.8f},
+            {-807.5f, 422.7f, -271.8f}, {-812.0f, 419.7f, -271.8f}},
+    })
+    {
+        Scene(pull.map, 12236, 12222, gMage);
+        gBotLed = false;
+        gLeader = &gMage;
+        gMage.healthPct = 100.0f;
+        gTank.attackers.clear();
+        Unit shot = gAdd, other = gAdd;
+        shot.guid = { 102 };
+        other.guid = { 103 };
+        auto const place = [](Unit& unit, Point point) { unit.x = point.x; unit.y = point.y; unit.z = point.z; };
+        place(gTank, pull.tank);
+        place(shot, pull.shot);
+        place(gAdd, pull.nearAdd);
+        place(other, pull.otherAdd);
+        gUnits = { &shot, &gAdd, &other };
+        gPossible = { shot.guid, gAdd.guid, other.guid };
+        gMage.attackers = gUnits;
+        gCurrent = &gAdd;
+        gAi.opening = &shot;
+        TankTargetValue tank{ &gAi, &gTank };
+
+        CHECK(tank.Calculate() == &shot);
+        CHECK(!tank.rescueActive);
+
+        gAdd.victim = &gPriest;
+        CHECK(tank.Calculate() == &gAdd);
+        gAdd.victim = &gMage;
+
+        shot.chaseHeld = shot.walkRefused = true;
+        CHECK(tank.Calculate() == &gAdd);
+        shot.chaseHeld = shot.walkRefused = false;
+
+        gMage.healthPct = 50.0f;
+        CHECK(tank.Calculate() == &gAdd);
+        CHECK(tank.rescueActive);
+        gMage.healthPct = 100.0f;
+        shot.melee = gAdd.melee = other.melee = true;
+        CHECK(tank.Calculate() == &gAdd);
+        CHECK(tank.rescueActive);
+
+        gTank.attackers = { &gBoss };
+        CHECK(tank.Calculate() == &gBoss);
+        gTank.attackers.clear();
+        shot.melee = gAdd.melee = other.melee = false;
+        gBotLed = true;
+        CHECK(tank.Calculate() == &gAdd);
+        gBotLed = false;
+        gGroup.members = 40;
+        gTank.mapObject.five = false;
+        CHECK(tank.Calculate() == &gAdd);
+        gAi.opening = nullptr;
+        gMage.attackers.clear();
+    }
+    return failed;
 }
 static Unit* TankPicks(std::vector<ObjectGuid> const* refused = nullptr)
 {
@@ -540,7 +623,6 @@ static Unit* EmergencyTankPick(TankTargetValue& value, bool bossHeld)
     }
     return value.PickPlayerRescue(leader, nullptr);
 }
-#define CHECK(x) do { if (!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failed; } } while (0)
 static int PlayerLedFight()
 {
     int failed = 0;
@@ -828,6 +910,7 @@ int main()
     failed += PlayerLedFight();
     failed += BetweenInstantSpells();
     failed += RangedAddDuringBoss();
+    failed += PlayerOpeningRescue();
 
     struct RescueCase { float distance; bool visible; bool pathReaches; bool walkRefused; bool wakesPack; bool rescue; };
     for (auto const& test : { RescueCase{20, false, true, false, false, false},
@@ -981,6 +1064,8 @@ class TankHoldsBossTest(unittest.TestCase):
             block(TANK, "Unit* ai::HeldKillFirstBoss("),
             block(TANK, "bool ai::HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe)"),
             block(TANK, "bool ai::PlayerOpeningYieldsToHealer(PlayerbotAI* ai, Unit* opened, Unit* candidate)"),
+            block(TANK, "bool ai::PlayerOpeningNeedsContact("),
+            block(TANK, "bool ai::PlayerOpeningAttackerInContact("),
             block(TANK, "class FindTankTargetSmartStrategy"),
             "namespace ai {\n" + block(SPELL, "inline bool SpellInCastReach(") + "\n}",
             block(TANK, "bool TankTargetValue::PlayerRescueRefuses("),
