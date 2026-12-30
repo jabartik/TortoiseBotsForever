@@ -81,6 +81,8 @@ A dry follower looks for an entry near the closest point on your recorded swim, 
 Away from your recorded route, a follower can use a complete walk or clear wade to join it, even past 5 yards.
 Beside your recorded route, a follower checks the next point toward you and can try later points if rock blocks its sight.
 It checks floor and water at your recorded height, so it can pass under low rock and enter shallow or deep water from just above the surface.
+Followers walk through shallows and refuse deep water between dry steps.
+If the leg crosses deep water and your recorded step ends in water, they swim the whole leg.
 When a recorded step is refused, the movement trace records the point and the reason.
 After crossing a dry island, the follower resumes your swim from the new shore.
 For five seconds after you enter deep water, dry followers within 20 yards of your edge head only to that edge.
@@ -310,7 +312,8 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
   take priority.
 - After a refused resurrection walk, the healer waits two seconds or until the healer or fallen member moves two yards.
 - In player-led dungeons, ranged companions check for sleeping enemies before stepping off a ledge to reach a target.
-- Outside boss fights, tanks and melee companions can approach visible shooters on paths clear of sleeping groups.
+- Tanks and melee companions can approach visible shooters on clear paths when there is no boss they can damage.
+  Tanks can also go when a shooter attacks a party healer below 35% health.
 - An order ends the [wait after reclaiming outdoors](../dungeons-and-raids.md#dead-bots), so the bot can move as ordered.
 - While waiting after reclaiming outdoors, bots can surface for air or finish escaping magma, then keep waiting.
 - During that wait, a bot can continue its own walk out of a ground hazard when its escape attempt repeats.

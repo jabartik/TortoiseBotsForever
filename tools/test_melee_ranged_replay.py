@@ -26,15 +26,23 @@ def opening_wait(age, *, shooting=False, visible=True):
     return age < deadline and not skips_shooter
 
 
-def chase_refused(distance, *, shooting, visible=True, wakes=False, boss=None, victim_in_melee=False):
+def chase_refused(distance, *, shooting, visible=True, wakes=False, boss=None, victim_in_melee=False,
+                  tank=True, healer_health=None):
     hold = body(REACH, "bool ai::PlayerChaseHeld(")
     if "if (BossBeforeRangedAdd(ai, bot, target))\n        return true;" in hold:
         boss_pick = body(REACH, "Unit* ai::BossBeforeRangedAdd(")
         if boss and shooting and "IsBossUnit(boss)" in boss_pick:
             alive = boss != "dead" or "boss->IsAlive()" not in boss_pick
             engaged = boss != "idle" or "boss->IsInCombat()" not in boss_pick
+            attackable = boss != "unattackable" or "bot->IsValidAttackTarget(boss)" not in boss_pick
+            damageable = boss != "immune" or "!boss->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL)" not in boss_pick
+            rescue = tank and healer_health is not None and re.search(
+                r"if \(tank && victimPlayer &&.+?victimPlayer->GetHealthPct\(\) < ([\d.]+)f.+?return nullptr;",
+                boss_pick, re.S,
+            )
             at_range = not victim_in_melee or "target->IsWithinMeleeRange(victim)" not in boss_pick
-            if alive and engaged and at_range:
+            healer_in_danger = rescue and healer_health < float(rescue[1])
+            if alive and engaged and attackable and damageable and at_range and not healer_in_danger:
                 return True
     known_shooter = "StandingRangedAttacker(" in hold and shooting and visible
     checks_shooter_path = re.search(
@@ -58,6 +66,22 @@ class MeleeRangedReplay(unittest.TestCase):
             for shooter in W10_SHOOTERS:
                 with self.subTest(boss=boss, shooter=shooter):
                     self.assertFalse(chase_refused(math.dist(W10_TANK, shooter) - 5, shooting=True, boss=boss))
+
+    def test_tank_approaches_the_shooter_when_the_boss_cannot_be_hurt(self):
+        for boss in ("unattackable", "immune"):
+            with self.subTest(boss=boss):
+                self.assertFalse(chase_refused(25, shooting=True, boss=boss))
+
+    def test_tank_approaches_the_shooter_only_for_a_healer_below_35_percent(self):
+        for health, held in ((30, False), (35, True), (80, True)):
+            with self.subTest(health=health):
+                self.assertEqual(chase_refused(25, shooting=True, boss="live", healer_health=health), held)
+        self.assertTrue(chase_refused(25, shooting=True, boss="live", healer_health=30, tank=False))
+
+    def test_selected_and_attacking_bosses_use_the_same_attackability_check(self):
+        boss_pick = body(REACH, "Unit* ai::BossBeforeRangedAdd(")
+        self.assertRegex(boss_pick, r"if \(Unit\* const boss = PlayerKillFirstBoss\(ai, bot\); canAttack\(boss\)\)")
+        self.assertRegex(boss_pick, r"Unit\* const boss = ai->GetUnit\(guid\); canAttack\(boss\) &&")
 
     def test_boss_hold_stops_reach_before_movement_and_prefers_the_boss(self):
         wrapper = body(REACH_H, "bool Execute(Event& event) final")

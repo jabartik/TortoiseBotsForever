@@ -15,6 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 TANK = (ROOT / "ai/playerbot/strategy/values/TankTargetValue.cpp").read_text()
 TAUNT = (ROOT / "ai/playerbot/strategy/values/AttackerOfNonTankTargetValue.cpp").read_text()
 SPELL = (ROOT / "ai/playerbot/strategy/actions/GenericSpellActions.h").read_text()
+REACH = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
 
 
 def block(source, start):
@@ -42,6 +43,7 @@ STUBS = r"""
 #include "playerbot/policy/combat/AttackerOfNonTankPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/TankPlayerPullPolicy.h"
+#include "runtime/IdleClearPolicy.h"
 
 using uint32 = std::uint32_t;
 struct ObjectGuid
@@ -105,6 +107,8 @@ struct Unit
     }
     bool IsPlayer() const { return player; }
     bool IsCreature() const { return !player; }
+    Unit const* ToCreature() const { return player ? nullptr : this; }
+    bool IsDungeonBoss() const { return false; }
     int GetTypeId() const { return player ? -1 : TYPEID_UNIT; }
     bool isMoving() const { return walking; }
     bool IsImmunedToDamage(int) const { return immune; }
@@ -196,7 +200,11 @@ struct TacticsStub
     uint32 RequiredAura(uint32, uint32) const { return 0; }
 };
 static TacticsStub GetBossTactics() { return {}; }
-struct ListValue { std::list<ObjectGuid> Get() { return gPossible; } };
+struct ListValue
+{
+    std::list<ObjectGuid> Get() { return gPossible; }
+    std::list<ObjectGuid> const& GetRef() { return gPossible; }
+};
 struct UnitValue { Unit* Get() { return gCurrent; } };
 struct SpellIdValue
 {
@@ -231,7 +239,7 @@ struct PlayerbotAI
     bool HasStrategy(char const* name, BotState) { return std::string(name) == "boss tactics"; }
     BotState GetState() { return BotState::BOT_STATE_COMBAT; }
     Unit* PlayerPullTarget() { return nullptr; }
-    bool IsTank(Player* p) { return p->tank; }
+    static bool IsTank(Player* p) { return p->tank; }
     static bool IsHeal(Player* p, bool = false) { return p->healer; }
     bool IsRanged(Player*) { return false; }
     bool HasAura(std::string const& name, Player* player) { return name == "seal of fury" && player->furySeal; }
@@ -405,6 +413,8 @@ static bool RunnerNotPicked(PlayerbotAI*, Player*, Unit*) { return false; }
 static bool GroundReachHeld(PlayerbotAI*, Unit* unit) { return unit->walkRefused; }
 static bool GroundFightHeld(PlayerbotAI*, Unit*) { return false; }
 static bool PlayerChaseMarked(Player* bot, Unit* unit) { return bot->group->skull == unit->guid; }
+static bool PlayerChaseCandidate(Unit* unit) { return unit && unit->IsCreature(); }
+static Player* PlayerChaseLeader(PlayerbotAI*, Player*) { return gLeader; }
 static bool StandPullPlayerOrdered(PlayerbotAI*, Unit* unit) { return unit == gExplicit; }
 static bool PlayerChaseHeld(PlayerbotAI*, Player*, Unit* unit) { return unit->chaseHeld; }
 static Unit* PlayerChaseStandIn(PlayerbotAI*, Player*, Unit*) { return nullptr; }
@@ -424,6 +434,7 @@ bool HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe);
 static Unit* BoundKillFirstBoss(PlayerbotAI*, Player*) { return nullptr; }
 bool PlayerOpeningYieldsToHealer(PlayerbotAI*, Unit*, Unit*);
 Unit* PlayerKillFirstBoss(PlayerbotAI*, Player*);
+Unit* BossBeforeRangedAdd(PlayerbotAI*, Player*, Unit*);
 static Unit* TankPlayerRescueTarget(PlayerbotAI*) { return nullptr; }
 static bool TankPlayerRescueRefuses(PlayerbotAI*, Unit* unit, bool outsideScan)
 {
@@ -711,6 +722,39 @@ static int BetweenInstantSpells()
     gMage.selection.Clear();
     return failed;
 }
+static int RangedAddDuringBoss()
+{
+    int failed = 0;
+    for (bool selected : {false, true})
+    {
+        Scene(329, 10997, 11054, gMage);
+        gBotLed = false;
+        gLeader = &gMage;
+        gMage.victim = selected ? &gBoss : nullptr;
+        gBoss.combatWith = {&gMage};
+        if (selected)
+            gPossible.clear();
+        auto const hold = [&] { return ai::BossBeforeRangedAdd(&gAi, &gTank, &gAdd); };
+        CHECK(hold() == &gBoss);
+        gBoss.attackable = false;
+        CHECK(hold() == nullptr);
+        gBoss.attackable = true;
+        gBoss.immune = true;
+        CHECK(hold() == nullptr);
+        gBoss.immune = false;
+        gAdd.victim = &gPriest;
+        gPriest.healthPct = 30.0f;
+        CHECK(hold() == nullptr);
+        gTank.tank = false;
+        CHECK(hold() == &gBoss);
+        gTank.tank = true;
+        gPriest.healthPct = 80.0f;
+        CHECK(hold() == &gBoss);
+        gPriest.healthPct = 100.0f;
+        gMage.victim = nullptr;
+    }
+    return failed;
+}
 int main()
 {
     int failed = 0;
@@ -783,6 +827,7 @@ int main()
     CHECK(gRowReads == 0);
     failed += PlayerLedFight();
     failed += BetweenInstantSpells();
+    failed += RangedAddDuringBoss();
 
     struct RescueCase { float distance; bool visible; bool pathReaches; bool walkRefused; bool wakesPack; bool rescue; };
     for (auto const& test : { RescueCase{20, false, true, false, false, false},
@@ -932,6 +977,7 @@ class TankHoldsBossTest(unittest.TestCase):
             "static " + block(TANK, "bool MarkHasTankHoldRow(Unit* mark)"),
             "static " + block(TANK, "bool BossIsFirst(Player* bot, Unit* unit)"),
             block(TANK, "Unit* ai::PlayerKillFirstBoss(PlayerbotAI* ai, Player* bot)"),
+            block(REACH, "Unit* ai::BossBeforeRangedAdd("),
             block(TANK, "Unit* ai::HeldKillFirstBoss("),
             block(TANK, "bool ai::HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe)"),
             block(TANK, "bool ai::PlayerOpeningYieldsToHealer(PlayerbotAI* ai, Unit* opened, Unit* candidate)"),

@@ -3792,15 +3792,24 @@ Unit* ai::BossBeforeRangedAdd(PlayerbotAI* ai, Player* bot, Unit* target)
     if (!PlayerChaseCandidate(target) || !target->IsAlive() || !target->IsInCombat() || !bot->IsValidAttackTarget(target))
         return nullptr;
     Unit* const victim = target->GetVictim();
+    bool const tank = PlayerbotAI::IsTank(bot);
     if (!victim || target->IsWithinMeleeRange(victim) || bot->IsWithinMeleeRange(target) ||
-        !IdleClearHolds(PlayerbotAI::IsTank(bot), ai->IsRanged(bot), PlayerbotAI::IsHeal(bot)) ||
+        !IdleClearHolds(tank, ai->IsRanged(bot), PlayerbotAI::IsHeal(bot)) ||
         !PlayerChaseLeader(ai, bot) || StandPullPlayerOrdered(ai, target) || PlayerChaseMarked(bot, target) ||
         target->ToCreature()->IsDungeonBoss() || IsBossUnit(target))
         return nullptr;
-    if (Unit* const boss = PlayerKillFirstBoss(ai, bot))
+    Player* const victimPlayer = victim->ToPlayer();
+    if (tank && victimPlayer && victimPlayer->GetGroup() == bot->GetGroup() && victimPlayer->GetHealthPct() < 35.0f &&
+        PlayerbotAI::IsHeal(victimPlayer, true))
+        return nullptr;
+    auto const canAttack = [&](Unit* boss) {
+        return boss && bot->IsValidAttackTarget(boss) && !boss->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL);
+    };
+    if (Unit* const boss = PlayerKillFirstBoss(ai, bot); canAttack(boss))
         return boss;
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->GetRef())
-        if (Unit* const boss = ai->GetUnit(guid); boss && boss->IsAlive() && boss->IsInCombat() && IsBossUnit(boss))
+        if (Unit* const boss = ai->GetUnit(guid); canAttack(boss) &&
+            boss->IsAlive() && boss->IsInCombat() && IsBossUnit(boss))
             return boss;
     return nullptr;
 }
