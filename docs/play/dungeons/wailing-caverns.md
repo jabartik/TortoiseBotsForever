@@ -49,7 +49,8 @@ round the cave on foot; the proof ran the earlier 302-step route.
   Grasping Vines at **Verdan the Everliving**. The Fanglords also cast Lightning Bolt.
 - Walk back to the Disciple of Naralex near the entrance after the four Fanglords are dead. Let the healer fill up,
   then talk to the Disciple yourself. The bots won't start the escort.
-- Stay with the Disciple and defend him at each stop and through the ritual waves. If he dies, the event stops.
+- Stay beside the Disciple for the whole escort and defend him at each stop and through the ritual waves.
+  If he dies, the event stops.
   Fight **Mutanus the Devourer** when he appears at the end.
 
 See [Dead bots](../dungeons-and-raids.md#dead-bots) after a death or wipe.

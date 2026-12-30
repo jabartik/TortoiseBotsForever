@@ -67,7 +67,8 @@ self-driven run finished all 4357 steps and all 101 pull groups, with every boss
 - Pull the Deathwalker and mummy packs separately. Let the healer drink between them and interrupt Fear if you can.
   Then fight Jammal'an the Prophet with Ogom.
 - Fight Weaver, Dreamscythe and Morphaz in that order. Before the Shade of Eranikus, check for respawned Nightmare
-  dragonkin and clear them, or they can join the fight. Stop for full mana on the north side of the Shade's room.
+  dragonkin and clear them, or they can join the fight.
+- Rest on the north side of the Shade's room. Get to full mana and have potions ready before you pull the Shade.
 
 See [what happens after a death or wipe](../dungeons-and-raids.md#dead-bots).
 

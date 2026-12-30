@@ -39,6 +39,8 @@ This guide covers the living side of Stratholme (map 329). The `stratholme_live`
 - Gather your four bots within 40 yards of the entrance portal. Wait until everyone is out of combat before you go in.
 - Bring the Scarlet Key or Lockpicking 175. In the streets, pull the walking ghoul on its own and take the nearby
   pack before the Patchwork Horror. Watch for Timmy the Cruel after the Crimson Guardsman dies.
+- In the first yard on the living side, 8 to 10 enemies come in one pull, including two casters who stand still.
+  Start with full mana, shoot from far away and step back out of the casters' sight.
 - Open the *Bastion Door*. Let the healer drink before each pull of guards in the middle hall. Be ready for both
   pairs to come together. Farther down the hall, let a patrol walk past or fight it on its own. Only a run led by a bot
   drinks Invisibility Potions there; the bots you lead don't.
