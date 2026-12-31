@@ -14,6 +14,17 @@ def body(file, signature):
 
 
 class WarlockSingleTarget(unittest.TestCase):
+    def test_raid_tap_recovers_from_the_wand_reserve(self):
+        trigger = body("WarlockTriggers.cpp", "bool LifeTapTrigger::IsActive()")
+        self.assertRegex(trigger, r'if \(!inCombat \|\| !sPlayerbotAIConfig\.warlockRaidRotation\)\s+return urgentBand;')
+        self.assertRegex(trigger, r'if \(!inputs\.knowsLifeTap \|\| inputs\.healthPct <= inputs\.lowHealth\)\s+'
+                                  r'return false;\s+(?://[^\n]*\n\s*)?'
+                                  r'if \(inputs\.manaPct < sPlayerbotAIConfig\.lowMana && HasWandEquipped\(bot\)\)\s+'
+                                  r'return true;\s+uint32 const cost = WarlockShadowBoltCost\(ai\);')
+        strategy = body("WarlockStrategy.cpp", "void WarlockStrategy::InitCombatTriggers(")
+        self.assertRegex(strategy, r'"life tap",\s+NextAction::array\(0, new NextAction\("life tap", ACTION_NORMAL \+ 2\)')
+        self.assertRegex(strategy, r'"wand low mana",\s+NextAction::array\(0, new NextAction\("shoot", ACTION_NORMAL\)')
+
     def test_affliction_keeps_the_medium_health_row_for_tanks_and_pvp(self):
         rotation = body("AfflictionWarlockStrategy.cpp", "void AfflictionWarlockStrategy::InitCombatTriggers(")
         self.assertRegex(rotation, r'"affliction medium health",\s+'
