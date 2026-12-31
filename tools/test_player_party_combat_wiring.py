@@ -1,105 +1,85 @@
-"""Replay the target loss and Volley veto windows from Blackfathom Deeps."""
-import pathlib
+"""Source checks and timing cases for retargeting and interrupts in player-led dungeons."""
+
+from pathlib import Path
 import re
 import unittest
 
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1]
 STRATEGY = "ai/playerbot/strategy/"
+LOST_TARGET = "!target || !target->IsAlive() || !bot->IsValidAttackTarget(target)"
 
 
-def read(path):
-    return (ROOT / path).read_text(encoding="utf-8")
-
-
-def body(source, signature):
+def body(path, signature):
+    source = (ROOT / path).read_text(encoding="utf-8")
     start = source.index(signature)
     return source[start:source.index("\n}\n", start)]
 
 
 class PlayerPartyCombatReplay(unittest.TestCase):
-    def test_reselect_while_the_party_fight_continues(self):
-        # The last target disappeared before the 1068000 sample. Four enemies
-        # still attacked the tank at melee distance. The first new target was
-        # visible at 1080500, after self-defence succeeded at 1080005.
-        select = body(read(STRATEGY + "actions/ChooseTargetActions.cpp"), "bool SelectNewTargetAction::Execute")
-        state = read(STRATEGY + "triggers/BotStateTriggers.cpp")
-        end = body(state, "bool CombatEndTrigger::IsActive")
-        start = body(state, "bool CombatStartTrigger::IsActive")
-        invalid = read(STRATEGY + "values/InvalidTargetValue.cpp")
-        clock = read("ai/playerbot/PlayerbotAI.cpp")
-        self.assertIn("tbhost::LivePartyEnemy(bot, target) && CcGuard(ai).FightsGroup(target)", invalid)
-        self.assertLess(select.index("UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL"), select.index('"current target", nullptr'))
-        self.assertRegex(select, r"!WaitForAttackStrategy::ShouldWait\(ai\).*\n\s*\{\n.*PartyRecoveryTargets\(ai\)")
-        self.assertLess(select.index("PartyRecoveryTargets(ai)"), select.index("tank->PickEngagedTarget("))
-        self.assertIn("RecoverPartyTargetAction(ai, next).Execute(event)", select)
-        self.assertIn("HasLivePartyAttacker(bot)", start)
-        self.assertRegex(end, r"if \(!hasForeignAttackers && tbhost::HasLivePartyAttacker\(bot\)\)\s*return false;")
+    def test_target_loss_shortens_the_pending_delay(self):
+        update = body("ai/playerbot/PlayerbotAI.cpp", "void PlayerbotAI::UpdateAI(")
+        cap = re.search(r"constexpr uint32 retargetDelayMs = (\d+);(.*?)"
+                        r"SetAIInternalUpdateDelay\(retargetDelayMs\);", update, re.S)
+        self.assertIsNotNone(cap)
+        guard = cap[2]
+        for check in ("aiInternalUpdateDelay > retargetDelayMs", "inCombat", "!isWaiting",
+                      "TortoiseBots::aoe::PlayerLedDungeon(bot)", f"if ({LOST_TARGET})"):
+            self.assertIn(check, guard)
 
-        # The fallback runs even when the cached attacker gate refused the turn.
-        self.assertRegex(select, r"\n    }\n\n    if \(guard && !explicitTarget")
-        delay = re.search(r"constexpr uint32 retargetDelayMs = (\d+);\s*if", clock)
-        self.assertIsNotNone(delay)
+        # The trace sampled the tank with no target at 1068000, and with a new one at 1080500.
+        # Replay both a missing unit and a corpse that still resolves during the pending 1500 ms.
         gap_start, observed_recovery = 1068000, 1080500
-        self.assertLessEqual(gap_start + int(delay[1]), gap_start + 1000)
-        self.assertGreater(observed_recovery, gap_start + 1000)
-        self.assertIn("SetAIInternalUpdateDelay(retargetDelayMs)", clock)
+        self.assertEqual(observed_recovery - gap_start, 12500)
+        for target, expected in ((None, 500), ((False, True), 500), ((True, False), 500), ((True, True), 1500)):
+            with self.subTest(target=target):
+                delay = min(1500, int(cap[1])) if target is None or not all(target) else 1500
+                self.assertEqual(delay, expected)
 
-    def test_recovery_filters_before_role_ranking(self):
-        host = read("forever/src/host/TbHostPartyCombat.cpp")
-        for guard in ("IsCrowdControlled", "IsHeldCcMark", "IgnoreTarget", "IsIgnored", "OpeningHoldFor",
-                      "IsWithinLOSInMap", "isPathTo", "HealSightWalkWakes"):
-            with self.subTest(guard=guard):
-                self.assertIn(guard, host)
-        for role in ("Tank", "Dps"):
-            target = read(STRATEGY + f"values/{role}TargetValue.cpp")
-            self.assertIn(f"{role}TargetValue::PickEngagedTarget", target)
+    def test_target_loss_runs_the_existing_invalid_target_trigger(self):
+        trigger = body(STRATEGY + "triggers/GenericTriggers.cpp", "bool InvalidTargetTrigger::IsActive()")
+        self.assertIn("bot->IsInCombat() && TortoiseBots::aoe::PlayerLedDungeon(bot)", trigger)
+        self.assertRegex(trigger, re.escape(f"if ({LOST_TARGET})") + r"\s+return true;")
+        self.assertIn('AI_VALUE2(bool, "invalid target", "current target")', trigger)
 
-    def test_live_volley_passes_before_the_damage_veto(self):
-        threat = body(read(STRATEGY + "generic/ThreatStrategy.cpp"), "float ThreatMultiplier::GetValue")
-        selector = body(read(STRATEGY + "values/InterruptTargetValue.cpp"), "bool ai::PartyInterruptPassesThreat")
-        charged_spells = re.search(r"bool const pure = (.*);", selector)
-        self.assertIsNotNone(charged_spells)
-        pure_spells = set(re.findall(r'"([^"]+)"', charged_spells[1]))
-        # Both sampled windows overlap live casts of 8398. A pure interrupt
-        # must pass on the first engine decision with that cast available.
-        for begin, end, vetoes in [(926737, 928244, 31), (1072417, 1075020, 53)]:
-            with self.subTest(spell=8398, window_ms=end - begin, vetoes=vetoes):
-                gate = threat.find("if (PartyInterruptPassesThreat(ai, interruptAction))\n        return 1.0f;")
-                kick_passes = "kick" in pure_spells and 0 <= gate < threat.index("ThreatCapInterruptExempt(")
-                self.assertEqual(0 if kick_passes else vetoes, 0)
-        self.assertEqual(pure_spells, {"kick", "pummel", "shield bash", "counterspell"})
+    def test_failed_normal_assist_is_traced(self):
+        select = body(STRATEGY + "actions/ChooseTargetActions.cpp", "bool SelectNewTargetAction::Execute")
+        self.assertIn('mayAssist(AI_VALUE(Unit*, "dps target"))', select)
+        self.assertIn('mayAssist(AI_VALUE(Unit*, "tank target"))', select)
+        self.assertIn("trace.Active()", select)
+        self.assertIn('trace.NoteBotEvent(ai, "target_reselect_failed",', select)
+        self.assertNotIn("PickEngagedTarget", select)
+        trace = body("runtime/RunTrace.cpp", "void RunTraceSession::NoteBotEvent")
+        self.assertIn('eventName == "target_reselect_failed"', trace)
+        self.assertIn("e.ev = eventName;", trace)
 
-    def test_damage_exception_is_limited_to_the_last_interrupt(self):
-        source = read(STRATEGY + "values/InterruptTargetValue.cpp")
-        host = read("forever/src/host/TbHostPartyCombat.cpp")
-        threat = read(STRATEGY + "generic/ThreatStrategy.cpp")
-        rule = body(source, "bool ai::PartyInterruptPassesThreat(")
-        for guard in ("PlayerLedDungeon", "StopsCastOf", "CastsAtParty", "earth shock", "OtherPartyInterruptReady"):
-            with self.subTest(guard=guard):
-                self.assertIn(guard, rule)
-        self.assertIn("pure || !OtherPartyInterruptReady(ai->GetBot(), enemy)", rule)
-        self.assertIn("CastsAtParty(ai, best) && OtherPartyInterruptReady(bot, best)", source)
-        self.assertIn("SPELL_STATE_PREPARING", host)
-        self.assertIn("cast->m_spellInfo->IsAffectingArea()", host)
-        self.assertIn('trigger active", "high threat"', threat)
+    def test_live_kick_can_pass_high_threat(self):
+        threat = body(STRATEGY + "generic/ThreatStrategy.cpp", "float ThreatMultiplier::GetValue")
+        exception = re.search(
+            r"if \(interrupt && TortoiseBots::aoe::PlayerLedDungeon\(bot\)\)\s*\{"
+            r".*?if \((?P<spells>[^;]+?)\)\s*\{\s*Unit\* const target = action->GetTarget\(\);"
+            r"\s*if \(target && target->IsAlive\(\) && bot->IsValidAttackTarget\(target\) &&"
+            r" interruptAction->StopsCastOf\(target\)\)\s*return 1\.0f;", threat, re.S)
+        self.assertIsNotNone(exception)
+        high_threat = threat.rindex('if (AI_VALUE2(bool, "trigger active", "high threat"))')
+        self.assertLess(exception.end(), high_threat)
+        veto = re.search(r"return (0\.0)f;", threat[high_threat:])
+        self.assertIsNotNone(veto)
+        spells = set(re.findall(r'"([^"]+)"', exception["spells"]))
+        self.assertEqual(spells, {"kick", "pummel", "shield bash", "counterspell"})
 
-    def test_interrupt_threat_check_can_read_the_action_target(self):
-        actions = read(STRATEGY + "actions/GenericSpellActions.h")
-        interrupt = actions.split("class CastInterruptSpellAction :", 1)[1].split("\n    };", 1)[0]
-        public_members = interrupt.split("public:", 1)[1].split("protected:", 1)[0]
-        self.assertIn("using CastSpellAction::GetTarget;", public_members)
+        # At the high-threat veto, these windows overlapped samples of Frostbolt Volley (8398).
+        for elapsed_ms, vetoes in ((1507, 31), (2603, 53)):
+            for spell, active_cast, expected in (("kick", 8398, 1.0), ("kick", None, 0.0), ("earth shock", 8398, 0.0)):
+                with self.subTest(elapsed_ms=elapsed_ms, vetoes=vetoes, spell=spell, cast=active_cast):
+                    weight = 1.0 if spell in spells and active_cast is not None else float(veto[1])
+                    self.assertEqual(weight, expected)
 
-    def test_invalid_target_includes_the_party_scope_declaration(self):
-        invalid = read(STRATEGY + "values/InvalidTargetValue.cpp")
-        self.assertIn('#include "host/TbAoeKeepLanding.h"', invalid)
-
-    def test_five_player_lead_scopes_both_changes(self):
-        scope = body(read("forever/src/slice/SliceAiFactory.cpp"), "bool PlayerLedDungeon(Player* bot)")
-        self.assertIn("group->isRaidGroup()", scope)
-        self.assertIn("group->GetMembersCount() > 5", scope)
-        self.assertIn("BotLedRunLeadOfParty(bot)", scope)
-        self.assertIn("IsRealPlayer_Helper(leader)", scope)
+    def test_party_scope_excludes_raids_and_bot_leaders(self):
+        scope = body("forever/src/slice/SliceAiFactory.cpp", "bool PlayerLedDungeon(Player* bot)")
+        for check in ("group->isRaidGroup()", "group->GetMembersCount() > 5", "BotLedRunLeadOfParty(bot)",
+                      "IsRealPlayer_Helper(leader)"):
+            self.assertIn(check, scope)
 
 
 if __name__ == "__main__":

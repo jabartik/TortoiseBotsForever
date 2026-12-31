@@ -2,7 +2,6 @@
 #include "playerbot/strategy/Action.h"
 #include "host/TbGuidKey.h"
 #include "host/TbAoeKeepLanding.h"
-#include "host/TbPartyCombat.h"
 #include "host/TbPetHelpers.h"
 #include "ChooseTargetActions.h"
 #include "MovementGenerator.h"
@@ -15,9 +14,6 @@
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/values/TankTargetValue.h"
-#include "playerbot/strategy/values/DpsTargetValue.h"
-#include "playerbot/strategy/generic/CombatStrategy.h"
-#include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/actions/ReachTargetActions.h"
 #include "playerbot/strategy/values/GrindTargetValue.h"
 #include "playerbot/GuildOrderSources.h"
@@ -27,6 +23,7 @@
 #include "playerbot/strategy/values/WorldPvpSeekLog.h"
 #include "playerbot/strategy/warrior/WarriorGapCloser.h"
 #include "../../../../runtime/policy/pvp/WorldPvpFightPolicy.h"
+#include "../../../../runtime/RunTrace.h"
 #include <map>
 
 bool TankAssistAction::Execute(Event& event)
@@ -684,27 +681,8 @@ bool AttackEnemyFlagCarrierAction::isUseful()
     return target && sServerFacade.IsDistanceLessOrEqualThan(sServerFacade.GetDistance2d(bot, target), 75.0f) && (target->HasAura(23333) || target->HasAura(23335));
 }
 
-namespace
-{
-class RecoverPartyTargetAction : public AttackAction
-{
-public:
-    RecoverPartyTargetAction(PlayerbotAI* botAi, Unit* target)
-        : AttackAction(botAi, "select new target"), target(target) {}
-
-    Unit* GetTarget() override { return target; }
-
-private:
-    Unit* const target;
-};
-}
-
 bool SelectNewTargetAction::Execute(Event& event)
 {
-    bool const guard = !event.IsPlayerOrder() && TortoiseBots::aoe::PlayerLedDungeon(bot);
-    if (guard && bot->HasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL))
-        return false;
-
     Unit* target = AI_VALUE(Unit*, "current target");
     if (target && sServerFacade.UnitIsDead(target))
     {
@@ -731,12 +709,11 @@ bool SelectNewTargetAction::Execute(Event& event)
     Unit* explicitTarget = !explicitAttackTarget.IsEmpty() ? ai->GetUnit(explicitAttackTarget) : nullptr;
     // Same wider ceiling as the order itself: a target inside order range must survive
     // reselection so the reach chain can walk the bot to it.
-    if (!explicitAttackTarget.IsEmpty() && (!explicitTarget || (guard && !explicitTarget->IsAlive()) ||
+    if (!explicitAttackTarget.IsEmpty() && (!explicitTarget ||
         !PossibleAttackTargetsValue::IsValid(explicitTarget, bot,
             sPlayerbotAIConfig.reactDistance, false, false)))
     {
         SET_AI_VALUE(ObjectGuid, "explicit attack target", ObjectGuid());
-        explicitTarget = nullptr;
     }
 
     // Save the old target and clear the current target
@@ -751,10 +728,18 @@ bool SelectNewTargetAction::Execute(Event& event)
     ai->InterruptSpell(true, "target_select");
     bot->AttackStop();
 
+    auto const fail = [&](char const* reason) {
+        auto& trace = TortoiseBots::RunTraceService::Instance();
+        if (trace.Active() && !event.IsPlayerOrder() && TortoiseBots::aoe::PlayerLedDungeon(bot) &&
+            (!bot->getAttackers().empty() || ai->IsGroupMemberNearInCombat()))
+            trace.NoteBotEvent(ai, "target_reselect_failed", reason, "");
+        return false;
+    };
 
     bool moreAttackers = false;
     // Check if there is any enemy targets available to attack
-    if (AI_VALUE(bool, "has attackers"))
+    bool const hasAttackers = AI_VALUE(bool, "has attackers");
+    if (hasAttackers)
     {
         if (ai->HasStrategy("pvp", BotState::BOT_STATE_COMBAT) ||
             ai->HasStrategy("duel", BotState::BOT_STATE_COMBAT))
@@ -772,53 +757,28 @@ bool SelectNewTargetAction::Execute(Event& event)
         // here never found one: the action cleared the target and returned, and a bot in combat
         // with a live attacker (an add after the target died, the gray mob it was ordered to
         // attack) stood targetless for as long as the attacker lived.
-        CcGuard cc(ai);
+        bool const guard = !event.IsPlayerOrder() && TortoiseBots::aoe::PlayerLedDungeon(bot);
         auto const mayAssist = [&](Unit* candidate) {
             if (!candidate)
                 return false;
-            if (candidate == explicitTarget || StandPullPlayerOrdered(ai, candidate))
+            if (IsBossUnit(candidate) || StandPullPlayerOrdered(ai, candidate) || PlayerChaseMarked(bot, candidate))
                 return true;
-            return tbhost::PartyRecoveryTargetAllowed(ai, cc, candidate);
+            for (Player* member : LiveGroupMembers(bot->GetGroup()))
+                if (candidate->IsInCombatWith(member) || (ai->IsRealPlayer(member) && member->GetVictim() == candidate))
+                    return true;
+            return candidate->IsInCombat() && CcGuard(ai).FightsGroup(candidate);
         };
         if (ai->HasStrategy("dps assist", BotState::BOT_STATE_COMBAT) &&
             (!guard || mayAssist(AI_VALUE(Unit*, "dps target"))))
         {
             moreAttackers = true;
-            if (ai->DoSpecificAction("dps assist", event, true))
-                return true;
-            if (!guard || explicitTarget)
-                return false;
+            return ai->DoSpecificAction("dps assist", event, true) || fail("dps assist failed");
         }
         else if (ai->HasStrategy("tank assist", BotState::BOT_STATE_COMBAT) &&
             (!guard || mayAssist(AI_VALUE(Unit*, "tank target"))))
         {
             moreAttackers = true;
-            if (ai->DoSpecificAction("tank assist", event, true))
-                return true;
-            if (!guard || explicitTarget)
-                return false;
-        }
-    }
-
-    if (guard && !explicitTarget && !ai->HasStrategy("passive", BotState::BOT_STATE_COMBAT) &&
-        !WaitForAttackStrategy::ShouldWait(ai) && !GuideHoldsTarget(ai))
-    {
-        auto const candidates = tbhost::PartyRecoveryTargets(ai);
-        if (!candidates.empty())
-        {
-            Unit* next = nullptr;
-            if (ai->HasStrategy("tank assist", BotState::BOT_STATE_COMBAT))
-            {
-                if (auto* tank = dynamic_cast<TankTargetValue*>(context->GetValue<Unit*>("tank target")))
-                    next = tank->PickEngagedTarget(candidates);
-            }
-            else if (ai->HasStrategy("dps assist", BotState::BOT_STATE_COMBAT))
-            {
-                if (auto* dps = dynamic_cast<DpsTargetValue*>(context->GetValue<Unit*>("dps target")))
-                    next = dps->PickEngagedTarget(candidates);
-            }
-            if (next && RecoverPartyTargetAction(ai, next).Execute(event))
-                return true;
+            return ai->DoSpecificAction("tank assist", event, true) || fail("tank assist failed");
         }
     }
 
@@ -843,5 +803,5 @@ bool SelectNewTargetAction::Execute(Event& event)
         }
     }
 
-    return false;
+    return fail(hasAttackers ? "no assist target" : "no attackers");
 }

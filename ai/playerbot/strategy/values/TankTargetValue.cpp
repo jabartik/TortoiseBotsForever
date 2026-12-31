@@ -310,9 +310,8 @@ class FindTankTargetSmartStrategy : public FindNonCcTargetStrategy
 {
 public:
     FindTankTargetSmartStrategy(PlayerbotAI* ai, Unit* heldBoss = nullptr, Unit* opening = nullptr,
-        std::vector<ObjectGuid> const* refused = nullptr, Unit* blockedBoss = nullptr, bool engaged = false)
-        : FindNonCcTargetStrategy(ai), heldBoss(heldBoss), opening(opening), refused(refused), blockedBoss(blockedBoss),
-          engaged(engaged) {}
+        std::vector<ObjectGuid> const* refused = nullptr, Unit* blockedBoss = nullptr)
+        : FindNonCcTargetStrategy(ai), heldBoss(heldBoss), opening(opening), refused(refused), blockedBoss(blockedBoss) {}
 
 public:
     virtual void CheckAttacker(Unit* attacker, ThreatManager* /*threatManager*/) override
@@ -347,7 +346,7 @@ public:
         // The tank's pick skips a subject a ranged_only row holds above it (the adds are its fight until it lands).
         if (IsRangedOnlyHeld(ai, ai->GetBot(), attacker)) return;
 
-        if (!engaged && !PossibleAttackTargetsValue::IsValid(attacker, bot))
+        if (!PossibleAttackTargetsValue::IsValid(attacker, bot))
         {
             std::list<ObjectGuid> attackers = AI_VALUE(std::list<ObjectGuid>, "possible attack targets");
             if (std::find(attackers.begin(), attackers.end(), attacker->GetGUID()) == attackers.end())
@@ -470,7 +469,6 @@ private:
     Unit* const opening;
     std::vector<ObjectGuid> const* const refused;
     Unit* const blockedBoss;
-    bool const engaged;
 
 public:
     // An enemy the tank leaves alone: a protected CC mark, or one crowd-controlled now.
@@ -841,14 +839,6 @@ Unit* TankTargetValue::PickPlayerRescue(Player* leader, Unit* heldBoss, Unit* bl
         bestDistance = distance;
     }
     return best;
-}
-
-Unit* TankTargetValue::PickEngagedTarget(std::list<ObjectGuid> const& candidates)
-{
-    Unit* blockedBoss = nullptr;
-    Unit* const heldBoss = HeldKillFirstBoss(ai, bot, &blockedBoss);
-    FindTankTargetSmartStrategy strategy(ai, heldBoss, nullptr, nullptr, blockedBoss, true);
-    return FindTarget(&strategy, &candidates);
 }
 
 Unit* TankTargetValue::Calculate()

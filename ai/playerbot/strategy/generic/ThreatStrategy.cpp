@@ -4,7 +4,6 @@
 #include "playerbot/strategy/actions/FankrissFocusActions.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/values/ThreatValues.h"
-#include "playerbot/strategy/values/InterruptTargetValue.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/InstanceBoss.h"
@@ -16,6 +15,7 @@
 #include "playerbot/BotActionLog.h"
 #include "PlayerbotAIStorage.h"
 #include "host/TbGuidKey.h"
+#include "host/TbAoeKeepLanding.h"
 #include "Group.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
@@ -485,10 +485,6 @@ bool ai::ThreatResetHolds(PlayerbotAI* ai, Player* bot, Unit* target)
 }
 float ThreatMultiplier::GetValue(Action* action)
 {
-    auto* const interruptAction = dynamic_cast<CastInterruptSpellAction*>(action);
-    if (PartyInterruptPassesThreat(ai, interruptAction))
-        return 1.0f;
-
     if (sPlayerbotAIConfig.threatWipeHold && action && WipeInstance(bot) &&
         WipeDamageAction(action) && ThreatWipeHolds(bot, action->GetTarget()))
         return 0.0f;
@@ -561,10 +557,21 @@ float ThreatMultiplier::GetValue(Action* action)
     // while the caster finished. It is measured on the interrupt's own target (the "interrupt target" pick, which can
     // be another mob than the current target) against the core's pull line: the bot's threat plus the interrupt's flat
     // threat (spell threat table) under 110 % of the tank's when the mob can reach the bot in melee, 130 % otherwise
-    // (ThreatCapPolicy.h ThreatCapInterruptExempt). This optional rule keeps Earth Shock and Death Coil gated.
+    // (ThreatCapPolicy.h ThreatCapInterruptExempt). Earth Shock and Death Coil rows stay gated.
     bool const heal = dynamic_cast<CastHealingSpellAction*>(action) != nullptr;
     bool const cure = dynamic_cast<CurePartyMemberAction*>(action) != nullptr;
+    CastInterruptSpellAction const* interruptAction = dynamic_cast<CastInterruptSpellAction*>(action);
     bool const interrupt = interruptAction != nullptr && interruptAction->IgnoresThreatCap();
+    if (interrupt && TortoiseBots::aoe::PlayerLedDungeon(bot))
+    {
+        std::string const& spell = interruptAction->GetSpellName();
+        if (spell == "kick" || spell == "pummel" || spell == "shield bash" || spell == "counterspell")
+        {
+            Unit* const target = action->GetTarget();
+            if (target && target->IsAlive() && bot->IsValidAttackTarget(target) && interruptAction->StopsCastOf(target))
+                return 1.0f;
+        }
+    }
     bool const interruptKey = interrupt && sPlayerbotAIConfig.interruptIgnoresThreat;
     float interruptBotThreat = 0.0f;
     float interruptTankThreat = 0.0f;

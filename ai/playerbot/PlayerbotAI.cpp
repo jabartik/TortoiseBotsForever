@@ -37,7 +37,6 @@
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbGridHelpers.h"
 #include "host/TbHostIdleTank.h"
-#include "host/TbPartyCombat.h"
 #include "host/TbIdCheck.h"
 #include "playerbot/policy/combat/CombatIdlePolicy.h"
 #include "playerbot/policy/combat/PetHoldPolicy.h"
@@ -1385,13 +1384,14 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     StartPlayerPullSwing();
     UpdateOrderedRogueOpener();
 
-    // A long delay booked for the previous action can outlive its target.
     constexpr uint32 retargetDelayMs = 500;
-    if (aiInternalUpdateDelay > retargetDelayMs && inCombat && !isWaiting && bot->movespline->Finalized() &&
-        !bot->IsNonMeleeSpellCast(false) && !bot->HasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL) &&
-        !aiObjectContext->GetValue<Unit*>("current target")->Get() && tbhost::HasLivePartyAttacker(bot))
-        SetAIInternalUpdateDelay(retargetDelayMs);
-
+    if (aiInternalUpdateDelay > retargetDelayMs && inCombat && !isWaiting &&
+        !bot->IsNonMeleeSpellCast(false, false, true) && TortoiseBots::aoe::PlayerLedDungeon(bot))
+    {
+        Unit* const target = AI_VALUE(Unit*, "current target");
+        if (!target || !target->IsAlive() || !bot->IsValidAttackTarget(target))
+            SetAIInternalUpdateDelay(retargetDelayMs);
+    }
     bool doMinimalReaction = minimal || !AllowActivity(REACT_ACTIVITY);
 
 #ifdef PLAYERBOT_ELUNA

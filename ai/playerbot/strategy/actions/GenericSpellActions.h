@@ -209,7 +209,6 @@ namespace ai
     {
     public:
         CastInterruptSpellAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, spell) {}
-        using CastSpellAction::GetTarget;
 
         // A successful cast of a listed cast is the rotation's kick: the run's
         // event is written here, once per cast, not on the value's recalcs.

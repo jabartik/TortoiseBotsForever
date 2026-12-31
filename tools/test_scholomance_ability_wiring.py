@@ -78,8 +78,8 @@ class ScholomanceAbilityWiring(unittest.TestCase):
 
     def test_reselection_checks_the_assist_candidate(self):
         choose = (ACTIONS / "ChooseTargetActions.cpp").read_text().split("bool SelectNewTargetAction::Execute(", 1)[1]
-        for check in ("StandPullPlayerOrdered(ai, candidate)", "PartyRecoveryTargetAllowed(ai, cc, candidate)",
-                      'mayAssist(AI_VALUE(Unit*, "dps target"))',
+        for check in ("StandPullPlayerOrdered(ai, candidate)", "PlayerChaseMarked(bot, candidate)",
+                      "FightsGroup(candidate)", 'mayAssist(AI_VALUE(Unit*, "dps target"))',
                       'mayAssist(AI_VALUE(Unit*, "tank target"))'):
             self.assertIn(check, choose)
 

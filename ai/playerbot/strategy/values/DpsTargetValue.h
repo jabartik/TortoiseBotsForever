@@ -25,10 +25,8 @@ namespace ai
 
     public:
         Unit* Calculate() override;
-        Unit* PickEngagedTarget(std::list<ObjectGuid> const& candidates);
 
     private:
-        Unit* PickTournament(bool skullAllowed, std::list<ObjectGuid> const* candidates = nullptr);
         // The melee tank-enemy fallback clock: per bot and target, reset on a fight end, target change, step or wipe
         // (stuckFightKey is the run/step/step-pass key; 0 outside a run).
         ObjectGuid stuckTarget;

@@ -80,9 +80,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
-- In five-player dungeons you lead, bots that lose their target pick another reachable enemy already fighting your party.
-- In five-player dungeons you lead, threat limits allow Kick, Pummel, Shield Bash and Counterspell against enemy casts.
-  Earth Shock can pass the limit when no other interrupter is ready.
+- In five-player dungeons you lead, bots retry their usual target choice sooner when their enemy dies or is lost.
+- In five-player dungeons you lead, threat limits let Kick, Pummel, Shield Bash and Counterspell stop active casts.
 - In five-player dungeons you lead, tanks stay on the kill-first boss you have selected while you fight it.
 - Only a boss they can damage holds melee companions. Tanks can go after a shooter targeting a party healer below 35% health.
 - In five-player dungeons you lead, bots focus bosses the dungeon plan says to kill first. The tank takes one melee attacker off the healer at a time and can switch targets if the boss is out of reach.
@@ -289,8 +288,6 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For developers
 
-- Fixed build access to the target used by the party interrupt check.
-- Fixed the missing dungeon scope declaration used by the party target check.
 - Expanded dungeon checks and replays cover doors, walking, swimming, portal entry, wipes and resurrection.
 - The follow replay checks a winding corridor with and without sleeping enemies along the route.
 - The water replay uses the shared run role when checking shallow water and a swim around a wall.

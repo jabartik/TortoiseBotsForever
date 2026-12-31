@@ -9,8 +9,6 @@
 #include "EnemyPlayerValue.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
-#include "host/TbAoeKeepLanding.h"
-#include "host/TbPartyCombat.h"
 
 using namespace ai;
 
@@ -126,11 +124,6 @@ bool InvalidTargetValue::Calculate()
         {
             return false;
         }
-        if (qualifier == "current target" && TortoiseBots::aoe::PlayerLedDungeon(bot) &&
-            tbhost::LivePartyEnemy(bot, target) && CcGuard(ai).FightsGroup(target) &&
-            !AttackersValue::IgnoreTarget(target, bot) &&
-            PossibleAttackTargetsValue::IsValid(target, bot, sPlayerbotAIConfig.sightDistance, false, false))
-            return false;
     }
 
     return !validTarget;
