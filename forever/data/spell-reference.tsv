@@ -10,7 +10,7 @@
 1672	1	3	Shield Bash	45.0	45.0	0.000	0.000	1	0	unknown
 1680	0	1	Whirlwind	0.0	0.0	1.000	0.000	1	0	unknown
 1769	0	4	Kick	80.0	80.0	1.000	0.000	1	0	unknown
-2053	0	1	Lesser Heal	156.3	181.7	0.446	0.000	2	2500	unknown
+2053	0	1	Lesser Heal	156.3	181.7	0.714	0.000	2	2500	unknown
 2643	0	1	Multi-Shot	0.0	0.0	0.925	0.000	1	0	unknown
 2764	0	1	Throw	0.0	0.0	1.000	0.000	1	0	unknown
 6064	0	1	Heal	632.6	714.4	0.857	0.000	2	3000	unknown
@@ -152,5 +152,5 @@
 1310222	0	1	Spearing Strike	0.0	0.0	0.287	0.000	1	0	unknown
 1310222	1	1	Spearing Strike	75.0	75.0	0.287	0.000	1	0	unknown
 1310786	0	1	Sniper Shot	590.0	590.0	1.000	0.000	1	4500	unknown
-1326082	0	1	Arcane Wrath	405.7	496.3	1.000	0.000	64	3500	unknown
+1326082	0	1	Arcane Wrath	483.0	591.0	1.000	0.000	64	3500	unknown
 1329549	0	2	Shank	50.0	50.0	1.000	0.000	1	0	unknown

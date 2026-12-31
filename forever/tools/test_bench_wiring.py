@@ -336,6 +336,12 @@ class BenchWiringTest(unittest.TestCase):
         for core in ("SpellHealingBonusDone(", "SpellHealingBonusTaken(", "CalcValueAsInt("):
             self.assertNotIn(core, heal)
 
+    def test_spell_check_expected_uses_caster_healing_percent(self):
+        cpp = read("forever/src/host/cmd/TbSpellCheck.cpp")
+        heal = cpp[cpp.index("Range DataHeal("):cpp.index("Range WeaponHit(")]
+        # RED on the old code: the data-only heal expectation left out the caster's healing percent (SpellHealingPctDone).
+        self.assertIn("SpellHealingPctDone(", heal)
+
     def test_spell_check_adds_warrior_script_attack_power(self):
         pure = read("forever/src/host/cmd/TbSpellCheckPure.h")
         self.assertIn("case 11574: return 0.02 * meleeAp;", pure)
