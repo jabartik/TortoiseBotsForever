@@ -31,52 +31,35 @@ The Drowned City, The Hall of Thanes, The Shaper's Terrace, The Stockade, Uldama
 
 ### In dungeons
 
-- On pulls without bosses in five-player dungeons you lead, your tank keeps the enemy you hit first and returns to
-  it after helping the healer. Boss fights use the usual target priorities, even when the boss attacks a party pet.
-  A plain pull order wins over the opening target, and a tank with no target can pick up the enemy you opened on.
-  A brief pause preserves the target, a fully absorbed hit counts as the first hit, and missed, evaded or immune
-  swings do not. A known shut door can rule out the enemy you opened on.
-- Bots stay in combat while a living enemy attacks a party member within 40 yards. A friendly party member walking
-  toward an ally no longer keeps bots in combat after a fight. Bots retry their target choice sooner after losing
-  an enemy, and your movement orders keep their full duration.
-- Kick, Pummel and Shield Bash can stop active casts through the threat limit, including enemy heals. A healer who
-  dies twice on the same solo return waits at the entrance and asks you to use `.bot summon`. Chat releases a waiting
-  healer only when the message is a command by itself, such as `follow` or `attack`.
-- The Stratholme undead guide shows a leading player how to use a mage against the skeletons. The Onyxia test command
-  no longer stops the server.
+- **The tank goes for your target.** When you open a fight in a dungeon you lead, the tank takes the enemy you hit first.
+  He still helps the healer, and comes back to your target afterwards. A pull order from you always wins.
+- **Bots find their next target faster** when an enemy dies. If you ordered them to move, they finish that first.
+- **Kick, Pummel and Shield Bash** now always go through when an enemy is casting.
+- **The healer comes back after a wipe.** If he dies twice on the way, he waits at the entrance and tells you. Bring him to
+  you with `.bot summon <bot>`.
+- **A fight ends when the last enemy is dead.** A bot that walks to a friend no longer keeps the party in combat.
+- The [Stratholme undead guide](../play/dungeons/stratholme-undead.md) has a new tip for Baron Rivendare.
 
 ### Water
 
-- In dungeons you lead, bots low on breath swim straight up for air even when `AiPlayerbot.DungeonRunSwim` is off.
-  Between fights, a follower can skip a blocked part of the swim using a checked nearby point, even just after joining your route.
-- Bots show a swimming pose in deep water and through shallow moves, and a walking pose with Water Walking at the
-  surface. With party chat on, your bots can ask you for water when they are low on mana and have none to drink.
+- In dungeons you lead, bots that run out of breath swim up for air.
+- Fewer bots stay behind when you swim. They skip a blocked part of your route when the next part is close.
+- Bots now look like they swim in deep water. In shallow water they walk.
 
 ### Quests
 
-- With questing together on, your own nearby bots can take eligible quests when you accept them. Questing together
-  checks that you can use the giver, each bot checks that it can use the giver, and bots in flight skip automatic
-  acceptance. Bots whisper quest refusals when bot texts or party chat are on, and the quest activity log records
-  the quests they take with you.
-- If a bot cannot take a quest reward from the giver you chose, the quest stays ready and the bot leaves other nearby
-  givers alone. Bots explain reward refusals at most once a minute, unless set to silent.
+- A bot with full bags no longer loses a quest reward. It keeps the quest and tells you that it needs space.
+- New, off by default: your own bots can take a quest together with you.
 
 ### 3D view
 
-- Raid frames in the live 3D view are on by default; turn them off under **View → Raid frames**. They show up to
-  40 raid members by group, a tank row with health, power and the enemies targeting them, and a heading with survivors,
-  living tanks and healers, average healer mana and recent deaths. Raid cells flag large health losses, removable
-  effects and enemies targeting someone other than a tank. Hover over a member for details or click to open the unit
-  panel; members keep their places as health changes, and groups of five or fewer keep their party cards. Fold the
-  panel with its heading; on a phone held sideways, members appear as two rows of dots. The 3D view sends you to the
-  login page when you are not logged in.
+- The live 3D view shows a whole raid: up to 40 members in their groups, the tanks, the healers' mana and the last deaths.
+  You can turn it off under **View → Raid frames**.
 
 ### Updating
 
-- A direct update from 0.4.1 saves and switches off edits to shipped routes and boss rules when the route tables have
-  their original columns. If any columns differ, the backup step leaves the routes alone and queues a warning.
-  Startup warnings also name saved custom plans and bosses whose keys the update uses; logging settings decide where
-  they appear. The install guide's steps to restore shipped dungeon rows work after a fresh install or an update.
+- Your own changes to dungeon routes are no longer lost when you update from 0.4.1. The server saves them and names them
+  once at the start.
 
 ## Off until you turn it on
 
@@ -103,10 +86,12 @@ These settings ship as `0`. See the [settings guide](switches.md) for where to s
 
 ## Known limits
 
-The two biggest limits are [water](../play/known-limitations.md#water): a bot can stay behind when you swim or wade;
-and [raids](../play/known-limitations.md#features-that-are-not-on-forevercore-yet): raid routes are drafts and raid
-runs are off by default. In five-player dungeons you lead, bots wait in your copy while you are a ghost and for ten
-minutes after you revive outside. See the [full list of known limits](../play/known-limitations.md).
+The two biggest limits:
+
+- [Water](../play/known-limitations.md#water): a bot can still stay behind when you swim or wade.
+- [Raids](../play/known-limitations.md#features-that-are-not-on-forevercore-yet) are not finished and are off by default.
+
+See the [full list of known limits](../play/known-limitations.md).
 
 ## Thanks
 
