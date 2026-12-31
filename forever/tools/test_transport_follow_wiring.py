@@ -6,6 +6,7 @@ choices that test cannot see: platform types, the dry walk to a stopped ship, th
 and catch-up, summon and hire handling.
 """
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -299,12 +300,49 @@ class TransportFollowWiring(unittest.TestCase):
         walk = function(GROUND, "inline bool WalkToDock(")
         self.assertIn("PATHFIND_NORMAL", walk)
         self.assertIn("PATHFIND_INCOMPLETE", walk)
-        self.assertIn("SegmentRefusedOnMap", walk)
-        self.assertIn("wet == points.end() ? wet : std::next(wet)", walk)
+        self.assertIn("SegmentRefused(", walk)
+        self.assertIn("blocked == points.end() ? blocked : std::next(blocked)", walk)
         self.assertIn("std::min_element(points.begin(), end", walk)
         self.assertIn("points.erase(std::next(land), points.end());", walk)
-        self.assertLess(walk.index("SegmentRefusedOnMap"), walk.index("MovebyPath("))
-        self.assertLess(walk.index("return false;", walk.index("SegmentRefusedOnMap")), walk.index("MovebyPath("))
+        self.assertLess(walk.index("SegmentRefused("), walk.index("MovebyPath("))
+        self.assertLess(walk.index("return false;", walk.index("SegmentRefused(")), walk.index("MovebyPath("))
+
+    def test_a_saved_pier_is_used_once_per_stop_before_trying_nearer_the_deck(self):
+        body = follow_body()
+        wait = body.split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
+        self.assertIn("tries < 4", wait)
+        self.assertIn("WalkToDock(bot, target, ai->GetFollowGround(), tries == 0)", wait)
+        self.assertIn("if (in.routeTransport && !in.platformStopped)\n        dock.Clear();", body)
+        self.assertIn("else if (in.routeTransport && (dock != masterPlatformObject->GetGUID() ||", body)
+        walk = function(GROUND, "inline bool WalkToDock(")
+        self.assertIn("knownPier = firstTry &&", walk)
+        self.assertIn("bot->GetExactDistSq(pier.GetPositionX(), pier.GetPositionY(), pier.GetPositionZ()) > 1.0f", walk)
+        decide = function(POLICY, "inline TransportFollowStep DecideTransportFollow(TransportFollowInput const& in)")
+        self.assertLess(decide.index("if (in.routeTransport && !in.platformStopped)"),
+                        decide.index("if (in.distance2d <= kBoardReachYd"))
+
+    def test_a_running_dock_spline_keeps_its_try_until_it_stalls_or_ends(self):
+        wait = follow_body().split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
+        self.assertNotIn("IsStopped()", wait)
+        self.assertIn("spline == bot->movespline->GetId() && !bot->movespline->Finalized()", wait)
+        active, retry = wait.split("if (tries < 4", 1)
+        self.assertRegex(active, r"GroundWalkDistance\(lastProgress, ai::GroundFollowPoint\(bot\)\) >= 0\.1f\)\s+"
+                                 r"progress = \{ai::GroundFollowPoint\(bot\), now\};")
+        self.assertRegex(active, r"if \(now - progressMs < 3000\)\s+return true;")
+        self.assertLess(active.index("return true;"), active.index("tries += spline.has_value();"))
+        self.assertRegex(retry, r"spline = bot->movespline->GetId\(\);\s+"
+                                r"progress = \{ai::GroundFollowPoint\(bot\), now\};\s+return true;")
+        self.assertRegex(retry, r"spline\.reset\(\);\s+if \(tries < 4\)\s+\+\+tries;")
+
+    def test_combined_path_flags_still_require_a_supported_dry_prefix(self):
+        walk = function(GROUND, "inline bool WalkToDock(")
+        self.assertNotIn("path.GetPathType() != PATHFIND_NORMAL", walk)
+        self.assertRegex(walk, r"usable = PATHFIND_NORMAL \| PATHFIND_INCOMPLETE;")
+        self.assertRegex(walk, r"!\(type & usable\) \|\| \(type & ~\(usable \| PATHFIND_FARFROMPOLY_END\)\)")
+        self.assertNotRegex(walk, r"type\s*==\s*PATHFIND_\w+")
+        self.assertIn("!GroundStopOnFoot(bot)", walk)
+        self.assertRegex(walk, re.compile(r"PointRefusedOnMap.*!GroundStopFloor.*SegmentRefused\(.*unsafe.*MovebyPath",
+                                          re.S))
 
     def test_a_ship_passenger_is_followed_before_ground_formation_movement(self):
         execute = function(FOLLOW, "bool FollowAction::ExecuteFollow(Unit* followTarget)")

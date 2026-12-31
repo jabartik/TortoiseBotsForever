@@ -178,7 +178,7 @@ namespace ai
         virtual std::string GetRpgActionName() const override { return "selling items to"; };
     private:
         virtual std::string ActionName() override { return "sell"; }
-        virtual Event ActionEvent(Event event) override { return Event("rpg action", "vendor"); }
+        Event ActionEvent(Event event) override { return Event("rpg action", "vendor", event.GetOwnerGuid()); }
     };
 
     class RpgAHSellAction : public RpgSubAction

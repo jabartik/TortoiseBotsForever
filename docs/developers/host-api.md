@@ -380,12 +380,14 @@ Auction, vendor, repair and trainer charges use the same guild order spending ch
 
 Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
 For followers at a stopped boat or zeppelin, the host can check whether a deck point is within boarding reach of the dock.
-A follower outside boarding reach can use the host's land walk, which stops the approach before the first wet segment.
+A follower outside boarding reach can use the host's land walk from the saved pier toward the deck within a four-attempt limit per stop.
+The walk accepts usable partial paths and ends before the first wet or unsupported segment.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 When the startup logger accepts warnings, the host submits pending route backup and skip notices and marks them as shown.
 The route backup notice read and write both use the world database schema guards.
 
 `TbHostSocial` clears an ordinary owned bot's master when that player leaves a surviving group and keeps the bot in it.
+The host can restore the master when the owner rejoins the group in world, allowing the normal AI startup path to run.
 
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |
@@ -550,6 +552,9 @@ For a long rest walk, the host checks that the path reaches the point and that e
 The run uses the lead bot's movement and stay position to confirm a stop before resting.
 
 ### Body-pull routes
+
+The host checks a tank's route to a loose enemy while its taunt recovers. It checks doors, sleeping packs and the
+distance from each path segment to crowd-controlled enemies.
 
 The host reads the navmesh, enemy waking ranges and sight lines. The run policy owns the choice and return.
 The host launches the checked points through the core's movement spline API. A refused return pauses the run

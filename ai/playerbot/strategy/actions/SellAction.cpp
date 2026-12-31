@@ -6,6 +6,7 @@
 #include "host/TbTownHelpers.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbSaleMoney.h"
+#include "host/player/TbPlayerCommander.h"
 #include "runtime/GearEffectiveLevelPolicy.h"
 #include "runtime/PoolGearTopUpPolicy.h"
 #include "playerbot/strategy/ItemVisitors.h"
@@ -82,6 +83,9 @@ bool SellAction::Execute(Event& event)
     static uint8 maxAutoSellPercentageOfBag = 80;
 
 
+    if (event.IsPlayerOrder() && event.getSource() != "tb order" &&
+        !TortoiseBots::player::cmdr::MayOrderSell(event.GetOwner(), bot))
+        return false;
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
 
     if (event.getSource() == "vendor between runs")

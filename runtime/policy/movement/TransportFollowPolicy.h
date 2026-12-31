@@ -162,6 +162,8 @@ namespace ai::TransportFollowPolicy
             // A bot already riding stays on its own platform: boarding is for a bot on its own feet.
             if (in.botAboard)
                 return TransportFollowStep::Wait;
+            if (in.routeTransport && !in.platformStopped)
+                return TransportFollowStep::Wait;
             // Within the relocation's reach the board is taken now, also when the platform has just left its stop: the
             // board lands on the master's own deck offset, and a lift's stopped window is shorter than one follow tick
             // per bot (live round 6: one bot of three boarded at the Great Lift's bottom stop).

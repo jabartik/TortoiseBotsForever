@@ -124,7 +124,7 @@ class FightTetherWiringTest(unittest.TestCase):
     def test_hunter_kite_and_flee_land_inside_the_bound(self):
         kite = body(HUNTER, "bool HunterStepOutAction::Execute(Event& event)")
         self.assertIn("ai::FightTetherAllowsPoint(ai, bot, cand.getX(), cand.getY(), cand.getZ())", kite)
-        flee = body(MOVE, "bool MovementAction::FleeStepAway(Unit* target, float distance)")
+        flee = body(MOVE, "bool MovementAction::FleeStepAway(Unit* target, float distance, float spellRange)")
         self.assertIn("ai::FightTetherAllowsPoint(ai, bot, cand.getX(), cand.getY(), cand.getZ())", flee)
 
     def test_read_is_dungeon_only_and_never_the_tank(self):

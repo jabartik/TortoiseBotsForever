@@ -98,6 +98,8 @@ owner's Battle.net account and every bot already on it is that owner's alt. A bo
 account's real session begins loading, so an owner reclaiming the character keeps it.
 
 Ordinary party adoption checks the owned bot's cached Battle.net account or the hire registry's hirer character.
+Party leadership passes to a real member, with preference for the bot's owner.
+The host can bind a masterless owned bot to its returning owner before the bot's AI restarts.
 The movement fallback can follow the party while the bot waits for an eligible master.
 
 ## 4. One world thread
@@ -168,7 +170,8 @@ reusing saved positions. A reload retires earlier searches and picks, and the pi
 
 Boat and zeppelin graph nodes sit on walkable docks at timed stops, with directed ride costs for one lap.
 The world-thread ride tick checks the bot's movement spline before starting the walk onto the deck.
-When a followed player boards a stopped boat or zeppelin, a follower outside boarding reach looks for a dry path to the pier.
+When a followed player boards a boat or zeppelin, a follower can try the saved pier and then approach the deck up to four times total per stop.
+Dock walks can use partial paths and end before the first wet or unsupported segment.
 The optional startup ship route upgrade writes its changes in one transaction and keeps existing nodes and walk links.
 Outdoor walk repair saves its unfinished maps and failed pairs by node ID in the same transaction as the graph changes.
 During startup, the travel graph tracks the navigation tiles it opens, including during the saved ship upgrade.
@@ -479,6 +482,8 @@ ordinary rescue checks. A damaging ability or the timer ends that preference.
 The action engine uses that choice for queued and direct actions. Attack and pull orders take precedence.
 The opening lock covers temporary target invalidation and allows target selection when the tank has no target or victim.
 Combat exit still checks nearby hostile attackers once the opening ends.
+Tank assist checks the taunt cooldown, threat lead and approach route before approving a switch to a loose enemy
+on a healer or caster. A successful switch starts the four-second pause.
 
 The patrol wait can end a pull as uncleared while a patrol is alive. Later patrol checks can still see it.
 If an enemy still holds loot the route needs, the run handles that enemy before skipping the pull.

@@ -5482,6 +5482,8 @@ void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)
                 inReach && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS), inRun))
             return;
     }
+    if (hostile && bot->GetClass() == CLASS_MAGE && !SightCastSees(bot, target))
+        return;
     lm.reachWalkSplineId = 0;
     ai->StopMoving();
     ai->ClearActionClock();

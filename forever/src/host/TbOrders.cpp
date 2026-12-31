@@ -8,6 +8,7 @@
 #include "host/TbSavedCharKey.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbH3.h"
+#include "host/player/TbPlayerCommander.h"
 #include "host/player/TbPlayerGmContext.h"
 #include "host/player/TbTbPlayerCmd.h"
 #include "host/player/TbTbPlayerScopePure.h"
@@ -4467,6 +4468,11 @@ bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             emit(rec);
         };
 
+        if (verb == "sell" && sender && !player::cmdr::MayOrderSell(sender, bot))
+        {
+            refuse("not-allowed", "Only the owner or hirer can order a bot to sell.");
+            continue;
+        }
         PlayerbotAI* ai = AiOf(bot);
         if (!ai || !ai->GetAiObjectContext())
         {
