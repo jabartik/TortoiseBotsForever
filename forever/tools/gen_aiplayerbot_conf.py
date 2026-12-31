@@ -108,6 +108,8 @@ UNSET_DEFAULTS = {
 
 # Keys whose name alone does not say what the switch does: one short line above the key in aiplayerbot.conf.dist.
 TEMPLATE_NOTES = {
+    "AiPlayerbot.SyncQuestWithPlayer": "Changes quest looting and talk range. Quest credit follows normal gameplay.",
+    "AiPlayerbot.SyncQuestForPlayer": "Reserved setting. Quest credit follows normal gameplay.",
     "AiPlayerbot.DungeonRunPackClearRepulls":
         "Only re-pulls without a kill of the pack count in bot-led five-player dungeons, up to 12 re-pulls per step.",
     "AiPlayerbot.HireMinAccountSecurity":

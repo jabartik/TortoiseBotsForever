@@ -208,10 +208,11 @@ ranged attack power at the tick. The healing hook supplies the raw amount before
 
 ## 5. World tick
 
-The server packet hook reads quest acceptance clicks from a copy and checks the owner's interaction and quest eligibility.
-It queues eligible clicks under a lock.
+The server packet hook reads quest acceptance and reward clicks from a copy and checks the owner's interaction.
+It queues eligible accepts and queues a reward click only after the core sends the same player and quest's completion reply.
 The world thread distributes the notes to eligible party bots. Each queue keeps up to eight notes per player or bot.
-On the next engine step each bot checks the player's quest state and whether it can use the giver in the original instance.
+On the next engine step each bot rechecks its eligibility in the original instance. It checks the player's quest state on
+accepts. Hand-ins require a finished bot copy and use the reward path shared with `talk`.
 The bot records one quest ledger event on acceptance. If refusal messages are enabled, it whispers the owner.
 Notes expire after five seconds.
 

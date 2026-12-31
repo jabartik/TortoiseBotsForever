@@ -444,7 +444,7 @@ The addon talks to the server as addon messages prefixed `TBM`, and the server a
 
 An invalid quest number or quest link in `doquest` leaves the bot's current quest choice in place.
 
-See [Questing with your bots](../quests.md) for sharing and accepting quests together.
+See [Questing with your bots](../quests.md) for sharing quests and accepting or handing them in together.
 
 A bot keeps a completed quest ready to turn in if the rewards do not fit or requirements are missing.
 When that happens at your chosen quest giver, the bot leaves other nearby quest givers alone.

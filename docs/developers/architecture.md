@@ -170,10 +170,10 @@ The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` an
 
 The engine and the battleground objective step yield during an active banner Opening cast and interrupt it if its target is gone or unselectable.
 
-The packet hook checks the player's interaction and quest eligibility before queueing an acceptance click.
-The world thread finds the eligible party bots. Each bot's next engine step checks the player's quest result and whether
-the bot can use the giver at the extended range. The step logs successful accepts and whispers any enabled refusals to
-the owner.
+The packet hooks check the player's interaction before queueing an acceptance click or a confirmed hand-in.
+The world thread finds eligible party bots. The bot's next engine step checks whether it can use the giver at the extended
+range. It checks the player's quest result before taking a quest and uses the `talk` reward path for a finished copy.
+The step logs successful accepts and whispers any enabled accept refusals to the owner.
 
 The pool checks both registry lists against their counts before loading the roster. Reconciliation, pruning and reset
 verification use the same complete read. The account limit uses a fresh, complete read of the account list.

@@ -8,10 +8,12 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/actions/AcceptQuestAction.h"
+#include "playerbot/strategy/actions/TalkToQuestGiverAction.h"
 #include "runtime/WorldThreadQueue.h"
 
 #include <deque>
 #include <map>
+#include <optional>
 
 namespace tbhost::quests_with_player
 {
@@ -21,7 +23,10 @@ struct Click
 {
     ObjectGuid player, giver;
     uint32 questId, captured, mapId, instanceId;
+    bool reward;
 };
+// The reward reply is sent on the packet handler's thread, even for repeatable quests.
+thread_local std::optional<Click> rewardClick;
 constexpr unsigned MaxClicks = 8;
 TortoiseBots::WorldThreadQueue<Click> playerClicks{MaxClicks};
 std::map<ObjectGuid, std::deque<Click>> botClicks; // World thread only.
@@ -56,6 +61,16 @@ bool GiverAvailable(WorldObject* giver, Player* bot)
     return object && object->isSpawned() && !object->HasFlag(GO_FLAG_NOT_SELECTABLE);
 }
 
+void HandIn(PlayerbotAI* ai, Player* bot, Quest const* quest, WorldObject* giver)
+{
+    uint32 const questId = quest->GetQuestId();
+    if (bot->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE || !GiverAvailable(giver, bot) ||
+        !InQuestShareRange(bot->GetDistance(giver)) || !giver->hasInvolvedQuest(questId) ||
+        questId == 80388 || giver->GetEntry() == 81030 || giver->GetEntry() == 62609)
+        return;
+    ::ai::TalkToQuestGiverAction::RewardFinishedQuest(ai, quest, giver);
+}
+
 char const* Accept(PlayerbotAI* ai, Player* bot, Quest const* quest, WorldObject* giver)
 {
     uint32 const questId = quest->GetQuestId();
@@ -81,25 +96,45 @@ char const* Accept(PlayerbotAI* ai, Player* bot, Quest const* quest, WorldObject
 
 void OnPacket(WorldSession* session, WorldPacket const& packet) try
 {
-    if (packet.GetOpcode() != CMSG_QUEST_GIVER_ACCEPT_QUEST || !sPlayerbotAIConfig.questsWithPlayer ||
+    rewardClick.reset();
+    bool const reward = packet.GetOpcode() == CMSG_QUEST_GIVER_CHOOSE_REWARD;
+    if ((!reward && packet.GetOpcode() != CMSG_QUEST_GIVER_ACCEPT_QUEST) || !sPlayerbotAIConfig.questsWithPlayer ||
         !session || session->IsBot())
         return;
     Player* owner = session->GetPlayer();
     if (!owner || !owner->IsInWorld())
         return;
     WorldPacket copy(packet);
-    Click click{owner->GetGUID(), {}, 0, uint32(GameTime::GetGameTimeMS()), owner->GetMapId(), owner->GetInstanceId()};
+    Click click{owner->GetGUID(), {}, 0, uint32(GameTime::GetGameTimeMS()),
+        owner->GetMapId(), owner->GetInstanceId(), reward};
     copy >> click.giver >> click.questId;
-    copy.ReadBit();
+    if (!reward)
+        copy.ReadBit();
     WorldObject* giver = nullptr;
     if (click.giver.IsAnyTypeCreature())
         giver = owner->GetNPCIfCanInteractWith(click.giver, UNIT_NPC_FLAG_QUESTGIVER, UNIT_NPC_FLAG_2_NONE);
     else if (click.giver.IsGameObject())
         giver = owner->GetGameObjectIfCanInteractWith(click.giver);
     Quest const* quest = sObjectMgr->GetQuestTemplate(click.questId);
-    if (giver && quest && giver->hasQuest(click.questId) && owner->GetQuestStatus(click.questId) == QUEST_STATUS_NONE &&
+    if (reward && giver && quest && giver->hasInvolvedQuest(click.questId))
+        rewardClick = click;
+    else if (!reward && giver && quest && giver->hasQuest(click.questId) &&
+        owner->GetQuestStatus(click.questId) == QUEST_STATUS_NONE &&
         owner->CanTakeQuest(quest, false) && owner->CanAddQuest(quest, false))
         playerClicks.Enqueue(click.player.GetCounter(), click);
+}
+catch (ByteBufferException const&) {}
+
+void OnPacketSent(WorldSession* session, WorldPacket const& packet) try
+{
+    if (!rewardClick || packet.GetOpcode() != SMSG_QUEST_GIVER_QUEST_COMPLETE || !sPlayerbotAIConfig.questsWithPlayer ||
+        !session || !session->GetPlayer() || session->GetPlayer()->GetGUID() != rewardClick->player)
+        return;
+    WorldPacket copy(packet);
+    if (copy.read<uint32>() != rewardClick->questId)
+        return;
+    playerClicks.Enqueue(rewardClick->player.GetCounter(), *rewardClick);
+    rewardClick.reset();
 }
 catch (ByteBufferException const&) {}
 
@@ -125,7 +160,7 @@ void Update(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
     auto batch = botClicks.extract(bot->GetGUID());
-    if (batch.empty())
+    if (batch.empty() || !sPlayerbotAIConfig.questsWithPlayer)
         return;
     for (Click const& click : batch.mapped())
     {
@@ -134,6 +169,12 @@ void Update(PlayerbotAI* ai)
             bot->GetMapId() != click.mapId || bot->GetInstanceId() != click.instanceId)
             continue;
         Quest const* quest = sObjectMgr->GetQuestTemplate(click.questId);
+        if (click.reward)
+        {
+            if (quest)
+                HandIn(ai, bot, quest, ObjectAccessor::GetWorldObject(*bot, click.giver));
+            continue;
+        }
         if (!quest || !SuccessfulClick(quest->IsRepeatable(), owner->IsActiveQuest(click.questId),
                           owner->GetQuestStatus(click.questId) == QUEST_STATUS_REWARDED))
             continue;
