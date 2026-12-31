@@ -259,7 +259,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Raid members keep their places as health changes. Groups of five or fewer keep their party cards.
 - Fold the raid panel with its heading. On a phone held sideways the members appear as two rows of dots.
 
-- From 0.4.1, back up and update the module, the pinned ForeverCore 0.1.45 build and the core database files together. See the [update guide](docs/server/install.md#updating).
+- From 0.4.1, back up and update the module, the pinned ForeverCore 0.1.45.1 build and the core database files together. See the [update guide](docs/server/install.md#updating).
 - The first start applies pending module SQL when the updater is enabled. For a manual update, include `2026_12_27_00_tb_character_row_audit.sql` so character cleanup can finish.
 - A direct update from 0.4.1 saves and switches off edits to shipped routes and boss rules when the route tables
   have their original columns. If any columns differ, the backup step leaves the routes alone and queues a warning.
