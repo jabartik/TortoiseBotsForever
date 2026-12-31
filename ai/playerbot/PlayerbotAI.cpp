@@ -25,6 +25,7 @@
 #include "playerbot/playerbot.h"
 #include "Corpse.h"
 #include "host/TbAoeKeepLanding.h"
+#include "host/bg/TbBgObjective.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbOnyxiaGround.h"
 #include "host/TbPerfGuard.h"
@@ -8940,6 +8941,8 @@ bool PlayerbotAI::CanSurfaceForBreath()
 
 bool PlayerbotAI::CanMove(bool ignoreReturnHold, MovePurpose purpose)
 {
+    if (TortoiseBots::bg::BgObjectiveWalkHolds(bot))
+        return false;
     if ((purpose == MovePurpose::Ordinary || purpose == MovePurpose::PartyRaise) &&
         healerReturn_ && healerReturn_->deaths >= 2 && !PartyRaiseCanCome())
         return false;

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "host/TbGameObjectUse.h"
+#include "TbBotMgr.h"
 
 #include "ai/playerbot/policy/bg/BgIds.h"
 #include "ai/playerbot/policy/bg/BgLimits.h"
@@ -28,6 +29,7 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "PlayerbotAIStorage.h"
+#include "runtime/WhyTrace.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #endif
 
@@ -67,7 +69,10 @@ struct ObjectiveState
     std::uint32_t failedAtMs = 0;
     std::pair<ObjectGuid, std::uint32_t> bannerRefusal;
     bool routeFailed = false;
-    bool movesInCombat = false;       // this walk belongs to a step that outranks the combat engine's chase
+    bool carrying = false;
+    BgPoint sample{};
+    std::uint32_t stillSince = 0;
+    char const* pathResult = "none";
 };
 
 std::map<std::uint32_t, ObjectiveState>& ObjectiveStates()
@@ -270,6 +275,7 @@ WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCom
         path.GetPathType() == PATHFIND_NORMAL;
     if (!routed)
     {
+        state.pathResult = "no-complete-path";
         RefuseObjectiveMove(bot, state, target, now);
         return WalkStart::Refused;
     }
@@ -278,7 +284,10 @@ WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCom
     // be another layer's movement (the search rounds the destination to the nearest point on its polygon).
     Movement::PointsArray const& route = path.GetPath();
     if (route.size() < 2 || (route.back() - route.front()).squaredLength() <= kMoveSampleYd * kMoveSampleYd)
+    {
+        state.pathResult = "zero-length";
         return WalkStart::Arrived;
+    }
 
     // A combat walk starts over the engine's normal movement: a chase generator left active would re-launch its spline and cancel
     // this route on its next update. Only the normal priority goes: fear, confusion and the other highest-priority generators
@@ -291,6 +300,7 @@ WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCom
     init.MovebyPath(route);
     if (!init.Launch())
     {
+        state.pathResult = "launch-failed";
         // The core refused the route it just searched (an empty or invalid path): like no route at all, and never recorded as
         // this layer's walk, or a later cancel would stop whatever movement the bot has by then.
         RefuseObjectiveMove(bot, state, target, now);
@@ -298,7 +308,7 @@ WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCom
     }
     state.routeFailed = false;
     state.target = target;
-    state.movesInCombat = movesInCombat;
+    state.pathResult = "launched";
     state.splineId = bot->movespline ? bot->movespline->GetId() : 0;
     return state.splineId != 0 ? WalkStart::Started : WalkStart::Refused;
 }
@@ -393,10 +403,12 @@ GameObject* NearestGameObjectEntry(Player* bot, std::uint32_t entry, float searc
 
 bool BgObjectiveWalkHolds(Player* bot)
 {
-    if (!bot)
+    if (!bot || bot->GetMapId() != kWsgMapId || !bot->InBattleground() || !bot->IsInWorld() || !bot->IsAlive())
         return false;
     ObjectiveState* state = FindObjectiveState(bot);
-    return state && state->movesInCombat && IsObjectiveWalkActive(bot, *state);
+    return state && state->carrying && !CrowdControlled(bot) &&
+        (bot->HasAura(kWsgCarrierAuraWarsong) || bot->HasAura(kWsgCarrierAuraSilverwing)) &&
+        BotMgr::Instance().IsFreeBot(bot->GetGUID());
 }
 
 void ClearBgObjective(Player* bot)
@@ -434,6 +446,35 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     // A bot under crowd control can only fight where it stands: no walk starts under it, and one this layer already had is
     // dropped so it never holds the engine's chase off the bot.
     bool const crowdControlled = CrowdControlled(bot);
+
+    // CarryHome owns movement even while waiting for our flag or retrying a route.
+    // Drop the previous order before a failed search can preserve its unrelated walk.
+    bool const carrying = step.movesInCombat && bot->GetMapId() == kWsgMapId;
+    ObjectiveState* previous = FindObjectiveState(bot);
+    if (previous && previous->carrying != carrying)
+        ClearObjectiveMove(bot);
+    if (carrying)
+    {
+        ObjectiveState& home = ObjectiveStates()[bot->GetGUID().GetCounter()];
+        home.lastMs = now;
+        if (!home.carrying || Distance3d(bot, home.sample) > kMoveSampleYd)
+        {
+            home.sample = {bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+            home.stillSince = now;
+        }
+        home.carrying = true;
+        MotionMaster* mm = bot->GetMotionMaster();
+        if (!crowdControlled && mm)
+        {
+            // A queued point can survive the pickup or replace our spline between ticks.
+            if (mm->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE ||
+                mm->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
+                mm->Clear(MOTION_PRIORITY_NORMAL);
+            if (!IsObjectiveWalkActive(bot, home) && bot->movespline && !bot->movespline->Finalized() &&
+                mm->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE)
+                bot->StopMoving();
+        }
+    }
 
     if (step.click.kind != BgClickKind::None)
     {
@@ -525,6 +566,24 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
         if (BgStepEndsOtherWalk(acted, routeRefused, IsObjectiveWalkActive(bot, *walk), Distance2d(walk->target, moveTarget)))
             StopObjectiveWalk(bot, *walk);
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (carrying && WhyTraceService::Instance().Active())
+    {
+        ObjectiveState& home = ObjectiveStates().at(bot->GetGUID().GetCounter());
+        PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+        if (getMSTimeDiff(home.stillSince, now) >= 20000 && WhyTraceService::Instance().Traces(ai))
+        {
+            home.stillSince = now;
+            MotionMaster* mm = bot->GetMotionMaster();
+            char const* veto = crowdControlled ? "control" : !wantsMove ? "stand" : refused ? "backoff" :
+                routeRefused ? "route" : !mm ? "no-motion" : acted ? "none" :
+                IsObjectiveWalkActive(bot, home) ? "walking" : "no-start";
+            WhyTraceService::Instance().Note(ai, "wsg-carrier", "order=carry-home generator=" +
+                std::to_string(mm ? int(mm->GetCurrentMovementGeneratorType()) : -1) +
+                " spline=" + std::to_string(home.splineId) + " path=" + home.pathResult + " veto=" + veto);
+        }
+    }
+#endif
     if (step.result)
     {
         step.result->acted = acted;

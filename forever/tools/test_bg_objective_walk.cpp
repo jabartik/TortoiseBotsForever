@@ -13,6 +13,7 @@
 #include "PathGenerator.h"
 #include "Player.h"
 #include "Timer.h"
+#include "TbBotMgr.h"
 
 #include <cstdio>
 
@@ -36,6 +37,9 @@ bg::BgObjectiveStep CarryHomeStep(bg::BgObjectiveResult& result)
 
 void Reset(Player& bot)
 {
+    bot.inBattleground = true;
+    bot.mapId = 489;
+    bot.aura = 23333;
     bot.x = 0.0f;
     bot.y = 0.0f;
     bot.z = 0.0f;
@@ -265,8 +269,70 @@ void CheckUnlockedFlag()
 
 } // namespace
 
+static void CheckCarrierOwnership()
+{
+    Player bot;
+    Reset(bot);
+    bot.guidLow = 91;
+    bot.inCombat = false;
+    bg::BgObjectiveResult result;
+    auto step = CarryHomeStep(result);
+    CHECK(bg::ApplyBgObjective(&bot, step));
+    bot.x = step.point.x;
+    bot.movespline->finalized = true;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(bg::BgObjectiveWalkHolds(&bot));
+
+    // A point already queued before arrival must not take him off the stand.
+    bot.motionMaster.currentType = POINT_MOTION_TYPE;
+    ++bot.movespline->id;
+    bot.movespline->finalized = false;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.motionMaster.currentType == IDLE_MOTION_TYPE);
+    CHECK(bot.movespline->Finalized());
+
+    bot.x -= 25;
+    bot.motionMaster.currentType = POINT_MOTION_TYPE;
+    bot.movespline->finalized = false;
+    auto foreignId = bot.movespline->id;
+    CHECK(bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.movespline->GetId() != foreignId);
+    CHECK(bg::BgObjectiveWalkHolds(&bot));
+    // Failed paths still own the wait. The retry launches only after backoff.
+    bot.movespline->finalized = true;
+    bgtest::pathOk = false;
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    CHECK(bg::BgObjectiveWalkHolds(&bot));
+    bgtest::pathOk = true;
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    bgtest::nowMs += bg::kAvObjectiveRouteRetryMs;
+    CHECK(bg::ApplyBgObjective(&bot, step));
+    bot.aura = 0;
+    CHECK(!bg::BgObjectiveWalkHolds(&bot));
+    bot.aura = 23335;
+    CHECK(bg::BgObjectiveWalkHolds(&bot));
+    bot.alive = false;
+    CHECK(!bg::BgObjectiveWalkHolds(&bot));
+    bot.alive = true;
+    bot.inBattleground = false;
+    CHECK(!bg::BgObjectiveWalkHolds(&bot));
+    bot.inBattleground = true;
+    TortoiseBots::BotMgr::Instance().free = false;
+    CHECK(!bg::BgObjectiveWalkHolds(&bot));
+    TortoiseBots::BotMgr::Instance().free = true;
+    bot.aura = 0;
+    bot.inCombat = true;
+    step.movesInCombat = false;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.movespline->Finalized());
+    bot.aura = 23335;
+    CHECK(!bg::BgObjectiveWalkHolds(&bot));
+    bg::ClearBgObjective(&bot);
+}
+
 int main()
 {
+    CheckCarrierOwnership();
     // ---- a stunned or rooted carrier cannot walk home and is free to fight where it stands ----
     CheckNoWalkUnderControl(UNIT_STATE_STUNNED);
     CheckNoWalkUnderControl(UNIT_STATE_ROOT);

@@ -38,6 +38,8 @@ public:
     Map* GetMap() { return &map; }
     bool InBattleground() const { return inBattleground; }
 
+    uint32_t aura = 0;
+    bool HasAura(uint32_t id) const { return aura == id; }
     bool IsInWorld() const { return inWorld; }
     bool IsAlive() const { return alive; }
     bool IsInCombat() const { return inCombat; }

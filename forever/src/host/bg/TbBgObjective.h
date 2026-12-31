@@ -7,7 +7,7 @@
 // launches itself, only when that search found a complete route on the terrain: a point move would fall back to a direct line
 // through whatever stands between the bot and an unreachable target. A walk normally does not start in combat (the engine's own
 // fight movement keeps the bot), unless the step says it moves in combat: a flag carrier running the flag home keeps its walk
-// through the fight, and `BgObjectiveWalkHolds` keeps the engine's chase off it until the walk ends. A bot already following its
+// through the fight, and `BgObjectiveWalkHolds` keeps the engine's chase off it until the carrier loses the flag. A bot already following its
 // objective walk is not re-pathed every second, and it takes up its next point when that walk ends or another layer's point walk
 // takes over.
 #pragma once
@@ -57,8 +57,7 @@ struct BgObjectiveStep
     BgPoint point;
     BgClickSpec click;
     BgObjectiveResult* result = nullptr;
-    // The step's walk outranks the combat engine's chase: it starts and keeps its walk while the bot is in combat (a flag
-    // carrier running the flag home, a defender returning a stolen flag). The engine's chase is held for that walk.
+    // Only CarryHome owns movement through combat and while waiting at the stand.
     bool movesInCombat = false;
 };
 
@@ -90,7 +89,7 @@ GameObject* NearestAbNodeBanner(Player* bot, std::int32_t node);
 // flags are used through the core's object handler, not clicked directly.
 GameObject* NearestGameObjectEntry(Player* bot, std::uint32_t entry, float searchYd);
 
-// True while this layer's walk is a step that moves in combat (BgObjectiveStep::movesInCombat). The legacy engine asks this
+// True while a free carrier owns movement, including arrival and retries. The legacy engine asks this
 // before its own chase or point walk would cancel the carrier's route home.
 bool BgObjectiveWalkHolds(Player* bot);
 bool BgObjectiveCastHolds(Player* bot);
