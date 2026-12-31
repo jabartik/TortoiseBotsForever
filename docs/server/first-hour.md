@@ -31,7 +31,7 @@ If a template is missing, check the install folder and [configuration file instr
 
 On a fresh install, [import the core databases and restart the database service](install.md#first-import-on-a-fresh-install)
 before adding any module SQL. Set [the realm and client login settings](install.md#realm-and-client-login).
-The default realm in ForeverCore 0.1.45.1 needs `RealmID = 70` in `worldserver.conf` before it can start.
+The default realm in ForeverCore 0.1.45.2 needs `RealmID = 70` in `worldserver.conf` before it can start.
 
 Follow [SQL delivery](install.md#delivering-it-through-the-core-updater) for all three folders under `forever/sql/`.
 With the updater, check for the copied files under `<SourceDirectory>/sql/tortoisebots/` and the matching
