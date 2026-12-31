@@ -230,6 +230,7 @@ void CheckBannerCastRefusals()
     banner.flags = 0;
     step.movesInCombat = false;
     bot.inCombat = false;
+    banner.x = 0.0f;                                     // right at the banner: nothing to walk
     bot.hasLineOfSight = false;
     CHECK(!bg::ApplyBgObjective(&bot, step));
     CHECK(result.atNode && !result.clickSent && bot.castCalls == 1 && bot.stopCalls == 1);
