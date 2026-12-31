@@ -355,9 +355,6 @@ bool RollAction::Execute(Event& event)
     if (AI_VALUE(LootRollMap, "active rolls").empty())
         return false;
 
-    if (AI_VALUE(uint8, "bag space") >= 100 && (type == "need" || type == "greed"))
-        return false;
-
     if (type != "need" && type != "greed" && type != "pass" && type != "auto")
     {
         ai->TellPlayerNoFacing(requester, "Please give a correct roll type. need, greed, pass or auto. See " + ChatHelper::formatValue("help", "action:roll", "roll help") + " for more information.");
@@ -398,6 +395,9 @@ bool RollAction::Execute(Event& event)
             std::string orderReason = std::string("ordered by ") + (requester ? requester->GetName() : "?");
             if (!StoreLootAction::IsLootAllowed(itemQualifier, PlayerbotAIStorage::Instance().GetAI(bot)))
                 orderReason += " (can not be looted)";
+            LootItem const* item = tbhost::loot::ItemOfSlot(LootOfGuidCompat(bot, roll.first), roll.second);
+            if (doVote != ROLL_PASS && item && tbhost::loot::BagFloor(bot, item->itemid, item->count))
+                ai->TellPlayerNoFacing(requester, "No bag space. I will pass on " + ChatHelper::formatItem(itemQualifier));
             rolledItems += RollOnItemInSlot(doVote, roll.first, roll.second, itemQualifier, orderReason);
         }
     }
