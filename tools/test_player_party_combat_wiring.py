@@ -15,12 +15,14 @@ COMBAT_FIXTURE = r'''
 #include <cassert>
 #include <initializer_list>
 #include "ai/playerbot/policy/combat/ReachArrivalPolicy.h"
+#include "ai/playerbot/policy/combat/TankPlayerPullPolicy.h"
 
 struct Player;
 struct Unit
 {
     bool alive = true;
     bool casting = false;
+    bool inMelee = true;
     Player* ToPlayer() { return nullptr; }
     Unit* GetVictim() { return nullptr; }
     bool IsAlive() const { return alive; }
@@ -28,24 +30,32 @@ struct Unit
 struct Player : Unit
 {
     Unit* victim = nullptr;
+    bool tank = true;
     Unit* GetVictim() { return victim; }
     void* GetGroup() { return nullptr; }
     bool IsValidAttackTarget(Unit* target) { return target->IsAlive(); }
+    bool IsWithinMeleeRange(Unit* target) { return target->inMelee; }
     bool IsNonMeleeSpellCast(bool, bool, bool) { return false; }
 };
 struct { bool IsFriendlyTo(Player*, Unit*) { return false; } } sServerFacade;
 struct Action { bool ready; bool isPossible() { return ready; } };
 struct ShieldBash : Action { bool StopsCastOf(Unit* target) { return target->casting; } };
 namespace TortoiseBots::aoe { bool PlayerLedDungeon(Player*) { return true; } }
-enum { BOT_STATE_COMBAT };
-int GetState() { return BOT_STATE_COMBAT; }
+bool IsTank(Player* bot) { return bot->tank; }
+namespace WorldTimer { unsigned getMSTime() { return 10000; } }
 #define AI_VALUE(type, name) currentTarget
 
-unsigned ApproachDelay(Player* bot, Unit* currentTarget, bool inCombat)
+unsigned ApproachDelay(Player* bot, Unit* currentTarget, bool inCombat, bool opened = true, unsigned startedMs = 9999)
 {
     unsigned aiInternalUpdateDelay = 3000;
     bool const retargetableCombatSleep_ = true, isWaiting = false;
     unsigned const arrivalSleepSerial_ = 1, sleepSerial = 1;
+    struct { bool empty; bool IsEmpty() const { return empty; } } playerPullTarget_{!opened};
+    unsigned const playerPullStartedMs_ = startedMs;
+    bool playerPullEnded_ = false;
+    auto const UpdatePlayerPull = [] {};
+    auto const StartPlayerPullSwing = [&] { playerPullEnded_ = !currentTarget || !currentTarget->IsAlive(); };
+    auto const UpdateOrderedRogueOpener = [] {};
     TARGET_LOSS_GATE
     return aiInternalUpdateDelay;
 }
@@ -64,6 +74,12 @@ int main()
     opener.alive = false; // The leader killed it from range before the tank reached melee.
     assert(ApproachDelay(&tank, &opener, false) == 500);
     assert(ApproachDelay(&tank, &add, false) == 3000);
+    assert(ApproachDelay(&tank, &opener, false, false) == 3000);
+    assert(ApproachDelay(&tank, &opener, false, true, 2000) == 3000);
+    tank.tank = false;
+    assert(ApproachDelay(&tank, nullptr, false) == 3000);
+    assert(ApproachDelay(&tank, &opener, true, false) == 500);
+    tank.tank = true;
 
     opener.alive = true;
     ShieldBash bash{{true}};
@@ -77,12 +93,12 @@ int main()
         assert(!AllowsOtherEnemy(&tank, &opener, &add, &movement, nullptr));
     }
     bash.ready = false;
+    assert(AllowsOtherEnemy(&tank, &opener, &add, &bash, &bash));
+    add.inMelee = false;
     assert(!AllowsOtherEnemy(&tank, &opener, &add, &bash, &bash));
+    add.inMelee = true;
     bash.ready = true;
     add.casting = false;
-    assert(!AllowsOtherEnemy(&tank, &opener, &add, &bash, &bash));
-    add.alive = false;
-    add.casting = true;
     assert(!AllowsOtherEnemy(&tank, &opener, &add, &bash, &bash));
 }
 '''
@@ -112,8 +128,11 @@ class PlayerPartyCombatWiring(unittest.TestCase):
         update = body("ai/playerbot/PlayerbotAI.cpp", "void PlayerbotAI::UpdateAI(")
         gate = re.search(r"if \(aiInternalUpdateDelay > ai::kRetargetDelayMs[^\n]+", update)
         self.assertIsNotNone(gate)
-        self.assertIn("GetState() == BOT_STATE_COMBAT", gate[0])
-        self.assertNotIn("inCombat", gate[0])
+        self.assertIn("(inCombat || hadOpening)", gate[0])
+        opening = update[update.index("bool const hadOpening"):update.index("UpdatePlayerPull();")]
+        for check in ("!playerPullEnded_", "!playerPullTarget_.IsEmpty()", "IsTank(bot)",
+                      "PlayerOpeningPriorityActive(playerPullStartedMs_, WorldTimer::getMSTime())"):
+            self.assertIn(check, opening)
 
     def test_only_own_hostile_approaches_allow_retargeting(self):
         duration = body("ai/playerbot/PlayerbotAI.cpp", "void PlayerbotAI::SetActionDuration(")
@@ -123,6 +142,11 @@ class PlayerPartyCombatWiring(unittest.TestCase):
         self.assertRegex(duration[own_combat:], r"dynamic_cast<ReachTargetAction\*>\(action\) &&\s+"
                          r"TortoiseBots::aoe::PlayerLedDungeon\(bot\) \? action->GetTarget\(\) : nullptr;")
         self.assertIn("|| (reachTarget && bot->IsHostileTo(reachTarget));", duration[own_combat:])
+
+    def test_only_hostile_spells_allow_retargeting(self):
+        duration = body("ai/playerbot/PlayerbotAI.cpp", "void PlayerbotAI::SetActionDuration(")
+        self.assertIn("dynamic_cast<CastSpellAction const*>(action) ? action->GetTarget() : nullptr", duration)
+        self.assertIn("spellTarget && bot->IsHostileTo(spellTarget)", duration)
 
     def test_target_loss_runs_the_existing_invalid_target_trigger(self):
         trigger = body(STRATEGY + "triggers/GenericTriggers.cpp", "bool InvalidTargetTrigger::IsActive()")
@@ -155,16 +179,12 @@ class PlayerPartyCombatWiring(unittest.TestCase):
         self.assertIn("return 0.0f;", threat[high_threat:])
         self.assertIn("ThreatCapInterruptExempt(interrupt, sPlayerbotAIConfig.interruptIgnoresThreat,", threat)
 
-    def test_opening_allows_a_ready_shield_bash_on_another_enemy(self):
+    def test_opening_allows_an_interrupt_in_melee_without_checking_readiness(self):
         opening = body(STRATEGY + "Engine.cpp", "bool PlayerOpeningAllowsAction(")
-        other_enemy = opening.split("if (target && target != opening", 1)[1]
-        interrupt = re.search(r"if \(cast && (?P<checks>.*?)\)\s+return true;", other_enemy, re.S)
-        self.assertIsNotNone(interrupt)
-        for check in ("target->IsAlive()", "bot->IsValidAttackTarget(target)",
-                      "cast->StopsCastOf(target)", "action->isPossible()"):
-            self.assertIn(check, interrupt["checks"])
-        self.assertNotIn("GetVictim()", interrupt["checks"])
-        self.assertIn("return taunt && bot->GetVictim() == opening", other_enemy[interrupt.end():])
+        other_enemy = opening.split("if (target && target != opening", 1)[1].split("if (!taunt", 1)[0]
+        self.assertIn("(cast && cast->StopsCastOf(target) && bot->IsWithinMeleeRange(target)) ||", other_enemy)
+        self.assertIn("(taunt && bot->GetVictim() == opening", other_enemy)
+        self.assertNotIn("isPossible()", opening)
 
     def test_enemy_healer_interrupts_expose_their_spell_and_cast_target(self):
         actions = (ROOT / (STRATEGY + "actions/GenericSpellActions.h")).read_text(encoding="utf-8")
@@ -198,8 +218,8 @@ class PlayerPartyCombatWiring(unittest.TestCase):
 class PlayerPartyCombatReplay(unittest.TestCase):
     def test_opening_kill_and_shield_bash(self):
         update = body("ai/playerbot/PlayerbotAI.cpp", "void PlayerbotAI::UpdateAI(")
-        target_loss = update[update.index("if (aiInternalUpdateDelay > ai::kRetargetDelayMs"):
-                             update.index("bool doMinimalReaction")]
+        opening_update = update.rindex("\n\n", 0, update.index("UpdatePlayerPull();"))
+        target_loss = update[opening_update:update.index("bool doMinimalReaction")]
         opening = body(STRATEGY + "Engine.cpp", "bool PlayerOpeningAllowsAction(")
         other_enemy = opening[opening.index("if (target && target != opening"):
                               opening.index("if (!taunt || target != opening)")]

@@ -37,11 +37,12 @@ If you open on an encounter boss or one is fighting a party member or a nearby p
 In a boss fight, a damaging ability on the opening enemy or the eight-second limit ends the opening preference.
 The tank can pick up the opening enemy from a targetless start. It starts swinging in melee range with line of sight and can
 still taunt and interrupt without changing targets.
-During the opening, the tank can also stop another enemy's cast if its interrupt is ready and in range.
+During the opening, the tank can stop another enemy's cast if the enemy is within melee reach and the interrupt is ready.
 Bots stay in combat while a living enemy is attacking a party member within 40 yards of them.
 In five-player dungeons you lead, bots retry their usual target choice sooner after losing an enemy, including while
 approaching it on their own. They still respect ordered movement, the opening wait and crowd control.
 If ranged damage kills the first enemy during the tank's approach, the tank can look for another enemy within half a second.
+Heals, shields and buffs keep their full pause.
 In a five-player dungeon you lead, when you attack a boss the dungeon plan says to kill first, damage dealers stay on your target. The tank stays with the boss while it can reach it or already holds it. If the tank switches to a helper attacking the healer in melee, it keeps that target while the helper is still attacking the healer in melee.
 In a player-led five-player dungeon, bots treat enemies attacking a friendly, active escort within 25 yards of the leader as attackers of the party.
 In a player-led five-player dungeon, the bot tank can leave enemies it already holds to help the non-tank leader below 60% health or under attack by at least three enemies, giving a healer below 40% health first priority and taking a clear route of up to 40 yards while staying with any boss it already holds.

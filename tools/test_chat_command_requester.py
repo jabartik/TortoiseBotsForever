@@ -304,7 +304,8 @@ int main()
         assert(!ai.healerReturn_);
     }
     std::pair<char const*, char const*> const commands[] = {
-        {"follow", "follow"}, {"attack", "attack"}, {"stay", "stay"}, {"  FoLLoW  ", "follow"},
+        {"follow", "follow"}, {"follow me now", "follow"}, {"attack", "attack"}, {"stay", "stay"},
+        {"  FoLLoW  ", "follow"},
         {"  FoLLoW TaRGeT  ", "follow target"},
     };
     for (unsigned deaths : {1u, 2u})
@@ -312,10 +313,17 @@ int main()
         ai.healerReturn_ = deaths;
         // HandleCommand queues this trigger name when a raid warning mentions the bot.
         party("warning", CHAT_MSG_RAID_WARNING);
-        assert(ai.healerReturn_ == deaths && ran.empty());
-        for (char const* chatter : {"follow me now", "all dead again", "all good", "dead again", "no mana",
-                                    "low mana here", "brb a minute", "questitem"})
+        assert(!ai.healerReturn_ && ran.size() == 1 && ran[0].first == "warning");
+        for (char const* line : {"nc +follow", "nc ?"})
         {
+            ai.healerReturn_ = deaths;
+            party(line);
+            assert(ran.size() == 1 && ran[0].first == "nc" && ran[0].second == &leader);
+        }
+        for (char const* chatter : {"all dead again", "all good", "dead again", "no mana", "low mana here",
+                                    "brb a minute", "questitem"})
+        {
+            ai.healerReturn_ = deaths;
             party(chatter);
             assert(ai.healerReturn_ == deaths);
             assert(ran.empty() || ran[0].first != "follow");
@@ -339,17 +347,13 @@ class ChatCommandRequester(unittest.TestCase):
     def test_order_scope_at_execution(self):
         self.play(ORDERS)
 
-    def test_only_chat_commands_end_the_healers_return_wait(self):
+    def test_chat_commands_and_follow_prefix_end_the_healers_return_wait(self):
         self.play(HEALER)
 
-    def test_tracked_return_guards_follow_prefix_before_dispatch(self):
-        queue = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
-        parse = cut(queue, "helper.ParseChatCommand(", "ClearPartyReclaimHold();")
-        self.assertIn(", healerReturn_.has_value())", parse)
+    def test_chat_prefix_dispatch_has_no_healer_return_guard(self):
         helper = (ROOT / "ai/playerbot/strategy/ExternalEventHelper.h").read_text()
         prefix = cut(helper, "i = found - 1;", "if (HandleCommand(name, param")
-        self.assertRegex(prefix, r'if \(protectHealerReturn && .*\bname == "follow"')
-        self.assertIn("return true;", prefix)
+        self.assertEqual(prefix.strip(), "i = found - 1;")
 
     def play(self, main):
         header = (ROOT / "ai/playerbot/PlayerbotAI.h").read_text()

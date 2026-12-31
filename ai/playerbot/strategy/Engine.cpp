@@ -87,13 +87,10 @@ namespace
             spell->HasEffect(SPELL_EFFECT_ATTACK_ME));
         if (target && target != opening && target != bot && !sServerFacade.IsFriendlyTo(bot, target))
         {
-            if (cast && target->IsAlive() && bot->IsValidAttackTarget(target) &&
-                cast->StopsCastOf(target) && action->isPossible())
-                return true;
             Unit* const hit = target->GetVictim();
             Player* const victim = hit ? hit->ToPlayer() : nullptr;
-            return taunt && bot->GetVictim() == opening && victim && victim != bot &&
-                victim->GetGroup() == bot->GetGroup();
+            return (cast && cast->StopsCastOf(target) && bot->IsWithinMeleeRange(target)) ||
+                (taunt && bot->GetVictim() == opening && victim && victim != bot && victim->GetGroup() == bot->GetGroup());
         }
 
         if (!taunt || target != opening)

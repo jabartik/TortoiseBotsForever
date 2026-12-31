@@ -1387,12 +1387,13 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         }
     }
 
+    bool const hadOpening = !inCombat && !playerPullEnded_ && !playerPullTarget_.IsEmpty() && IsTank(bot) &&
+        ai::PlayerOpeningPriorityActive(playerPullStartedMs_, WorldTimer::getMSTime());
     UpdatePlayerPull();
     StartPlayerPullSwing();
     UpdateOrderedRogueOpener();
 
-    if (aiInternalUpdateDelay > ai::kRetargetDelayMs && GetState() == BOT_STATE_COMBAT &&
-        TortoiseBots::aoe::PlayerLedDungeon(bot))
+    if (aiInternalUpdateDelay > ai::kRetargetDelayMs && (inCombat || hadOpening) && TortoiseBots::aoe::PlayerLedDungeon(bot))
     {
         Unit* const target = AI_VALUE(Unit*, "current target");
         aiInternalUpdateDelay = ai::DelayAfterTargetLoss(aiInternalUpdateDelay,
@@ -2362,8 +2363,9 @@ void PlayerbotAI::SetActionDuration(Action* action, bool playerOrdered)
             {
                 Unit* const reachTarget = dynamic_cast<ReachTargetAction*>(action) &&
                     TortoiseBots::aoe::PlayerLedDungeon(bot) ? action->GetTarget() : nullptr;
+                Unit* const spellTarget = dynamic_cast<CastSpellAction const*>(action) ? action->GetTarget() : nullptr;
                 retargetableCombatSleep_ = dynamic_cast<AttackAction const*>(action) ||
-                    dynamic_cast<CastSpellAction const*>(action) || (reachTarget && bot->IsHostileTo(reachTarget));
+                    (spellTarget && bot->IsHostileTo(spellTarget)) || (reachTarget && bot->IsHostileTo(reachTarget));
             }
         }
     }
@@ -4256,8 +4258,6 @@ void PlayerbotAI::HandleCommands()
         bool const realSender = owner && owner != bot && session && !session->IsBot();
         if (realSender && holder.IsPlayerOrder() && !CheckQueuedChatCommand(*owner, command, holder.GetType()))
             continue;
-        if (healerReturn_ && holder.GetType() == CHAT_MSG_RAID_WARNING && command == "warning")
-            continue;
 
         lastOrderWord = TortoiseBots::orderguard::FirstWord(command);
         if (realSender && holder.IsPlayerOrder() && !groupStrategyChanges.empty() &&
@@ -4274,7 +4274,7 @@ void PlayerbotAI::HandleCommands()
         }
         else if (bool chatCommand = false; helper.ParseChatCommand(command, owner, holder.IsLinked(), chatCommand,
             healerReturn_ && realSender && holder.IsPlayerOrder()
-                ? TortoiseBots::RemoteCommander::LowerAscii(command) : command, healerReturn_.has_value()))
+                ? TortoiseBots::RemoteCommander::LowerAscii(command) : command))
         {
             if (realSender && (holder.GetType() != CHAT_MSG_RAID_WARNING || command != "warning"))
                 ClearPartyReclaimHold();
