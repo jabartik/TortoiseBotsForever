@@ -49,7 +49,6 @@
 #include "playerbot/strategy/values/MountValues.h"
 #include "playerbot/MountDismountPolicy.h"
 #include "DB2Stores.h"
-#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "BotActionLog.h"
 #include "playerbot/SchoolSwitchCast.h"
@@ -638,27 +637,14 @@ bool CastSpellAction::isPossible()
             ? ai->CanCastSpell(spellId, spellTarget, 0, true, nullptr, true, false, false, &result)
             : ai->CanCastSpell(spellName, spellTarget, 0, nullptr, true, false, false, &result);
     };
-    // The probe can stop a free bot before returning SPELL_FAILED_MOVING.
-    uint32 const splineId = bot->movespline->GetId();
     bool castable = checkCast();
-    if (!castable && result == SPELL_FAILED_MOVING && spellTarget != bot &&
+    if (!castable && result == SPELL_FAILED_MOVING && spellTarget != bot && InWaterForApproach(bot) &&
+        GetReachActionName() == "reach party member to heal" && SightCastSees(bot, spellTarget) &&
         !ai->IsJumping() && !bot->IsFalling() && !SurfacingForBreath(ai) && !ai::ExitLatchBlocks(ai, bot) &&
         !TortoiseBots::bg::BgObjectiveWalkHolds(bot))
     {
-        LastMovement const& walk = AI_VALUE(LastMovement&, "last movement");
-        bool const sameWalk = splineId && walk.reachWalkSplineId == splineId &&
-            walk.reachWalkTarget == spellTarget->GetGUID();
-        bool const sameChase = ai->IsRanged(bot) &&
-            bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE &&
-            sServerFacade.GetChaseTarget(bot) == spellTarget;
-        bool const combatReach = range > ATTACK_DISTANCE && bot->GetClass() != CLASS_HUNTER &&
-            (sameWalk || sameChase) && sServerFacade.IsHostileTo(bot, spellTarget);
-        bool const waterHeal = InWaterForApproach(bot) && GetReachActionName() == "reach party member to heal";
-        if ((combatReach || waterHeal) && SightCastSees(bot, spellTarget))
-        {
-            ai->StopMoving();
-            castable = checkCast();
-        }
+        ai->StopMoving();
+        castable = checkCast();
     }
     if (!castable)
     {

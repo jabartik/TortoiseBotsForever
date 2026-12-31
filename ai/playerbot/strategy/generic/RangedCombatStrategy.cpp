@@ -17,9 +17,7 @@ void RangedCombatStrategy::InitCombatTriggers(std::list<TriggerNode*> &triggers)
     // kits chain through ClassStrategy and the ranged kit is the "ranged"
     // strategy, so the rule lives here and melee specs (which own a
     // higher-relevance "reach melee") are left untouched.
-    // A caster's actual spell can reach beyond the generic approach range.
-    float const reachPriority = ai->GetBot()->GetClass() == CLASS_HUNTER ? ACTION_HIGH : ACTION_IDLE - 0.1f;
     triggers.push_back(new TriggerNode(
         "enemy out of spell",
-        NextAction::array(0, new NextAction("reach spell", reachPriority), NULL)));
+        NextAction::array(0, new NextAction("reach spell", ACTION_HIGH), NULL)));
 }

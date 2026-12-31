@@ -458,7 +458,6 @@ The party action, commander and hiring pages describe the full design. Where a p
 
 Servers can let ranged bots and healers hold their casting position when their target turns. See [Ranged chase settings](../../server/settings/combat.md#aiplayerbotrangedchaseownside).
 Servers can also set [where a ranged chase starts](../../server/settings/combat.md#aiplayerbotchasekeepsside).
-When a caster's next spell is ready and the enemy is in range and in sight, the caster can stop its approach and cast.
 
 In dungeons, bots step over a checked ledge edge and then down to the checked landing.
 Only a step that starts moving counts toward the limit on ledge steps.

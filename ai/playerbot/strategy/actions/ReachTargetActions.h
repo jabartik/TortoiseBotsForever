@@ -1851,18 +1851,13 @@ namespace ai
                         return false;
 
                     {
-                        bool const rangedReach = range > ATTACK_DISTANCE && !RequiresAttackableTarget();
-                        if (rangedReach && !spellName.empty() && bot->GetClass() != CLASS_HUNTER &&
-                            sServerFacade.IsHostileTo(bot, target) && IsWithinReach(target) &&
-                            bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
-                            return false;
-
                         // Check if the spell for which the reach action is used for can be casted
                         if (!spellName.empty() && !ai->CanCastSpell(spellName, target, true, nullptr, true, true, true))
                         {
                             return false;
                         }
 
+                        bool const rangedReach = range > ATTACK_DISTANCE && !RequiresAttackableTarget();
                         bool const waterSupport = sServerFacade.IsFriendlyTo(bot, target) &&
                             (InWaterForApproach(bot) || InWaterForApproach(target));
                         bool const inLos = waterSupport ? SightCastSees(bot, target) :
