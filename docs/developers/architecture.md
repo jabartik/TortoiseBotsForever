@@ -110,6 +110,7 @@ The player-led chase guard builds one idle-enemy list per bot update and shares 
 An idle tank in a player-led dungeon party of up to five can launch a checked ground route toward a party attacker while the engine retains control of targeting.
 The opening hold shares a spatial read across action checks for 250 ms per bot. Teleports discard that read and preserve the bot's fight clock. The chase supervisor matches the active chase generator's target to the target recorded when the bot installed the chase. This works before or after the core starts its movement.
 Player-led dungeon and raid walks check the final route for unsupported drops of more than two yards before launch.
+In player-led dungeons, a refused swim leg can rejoin a later wet sample between fights after checking the full line.
 If the height check misses, ground walks and landings can use a walkable mesh polygon within half a yard
 horizontally and two yards vertically.
 Native follow and chase check for mesh near the floor before starting and during the existing movement checks.

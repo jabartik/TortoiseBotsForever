@@ -28,6 +28,7 @@
 #include "playerbot/FollowShutDoorGlue.h"
 #include "host/run/TbRunPlan.h"      // RunRoleOf
 #include "host/TbGroundFollowWalk.h"
+#include "host/TbPlayerSwimFollow.h"
 #include "host/TbAoeKeepLanding.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunTuning.h"
@@ -1001,6 +1002,21 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
             TryPlayerSwimEntry(followTarget, first));
     if (moved)
         return true;
+    if (wetAhead && !retryHeld && trail.swimOnTrail && trail.swimWaypoint && !trail.swimJoin && !holdStanding &&
+        !ai->HasStrategy("guard", ai->GetState()) && !ai->RunHoldActive() && !ai->SightHoldActive() &&
+        !bot->IsFalling() && !ai->IsJumping() && InSwimmableWater(bot) &&
+        !followTarget->IsInCombat() && !ai->IsGroupMemberNearInCombat())
+    {
+        // The line to a later point leaves the recorded segment and must stay in water throughout.
+        recorded = false;
+        char const* const legRefusal = refusal;
+        if (TryRejoinWetTrail(trail, here, arrival, maxLeg, [&](FollowTrailPoint const& point) {
+            WorldPosition const waypoint = position(point);
+            return clear(waypoint) && swim(waypoint);
+        }))
+            return true;
+        refusal = legRefusal;
+    }
     if (retryHeld)
         trail.ResetProgress();
     trail.failedSince = now;
