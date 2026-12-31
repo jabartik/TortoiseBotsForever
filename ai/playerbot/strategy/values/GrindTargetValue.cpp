@@ -388,6 +388,8 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
 
     // A solo pool bot with nobody to share a pull with: the pack rule below applies to it alone.
     bool const soloPool = !group && sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster() && !bot->InBattleground();
+    bool const checkCamp = !group && !ai->HasRealPlayerMaster() && !bot->GetMap()->Instanceable();
+    int bestHelpers = 2;
 
     std::unordered_map<uint32, bool> needForQuestCache;
     std::unordered_map<uint32, bool> orderPreyCache;
@@ -614,6 +616,9 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
             newdistance += GetTargetingPlayerCount(unit) * 5;
         }
 
+        auto const helpers = checkCamp && creature ? TortoiseBots::units::GrindCampHelpers(creature, bot, targets,
+            bestHelpers, [this](ObjectGuid const& guid) { return ai->GetUnit(guid); }) : std::optional<int>{0};
+        if (!helpers) continue;
         // Elite camps: same data-only gate as the idle fallback below — a
         // mob standing next to a same-band-or-above elite is skipped for a
         // solo masterless pool bot before it becomes the best candidate
@@ -622,7 +627,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         // the index query); groups and real-player-mastered bots keep
         // today's behaviour. Self-defence (the attackers loop above) still
         // answers anything already fighting the bot.
-        if ((!result || newdistance < distance) &&
+        if ((!result || *helpers < bestHelpers || newdistance < distance) &&
             ai::EliteCampDangerApplies(sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster(),
                 ai->HasRealPlayerMaster(), bot->GetGroup() != nullptr, bot->GetLevel()))
         {
@@ -649,7 +654,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
 
         // Packs (ai::PackPullVerdict): the idle hostiles beside the mob join the pull. Counted from the candidate
         // list already in hand, so no extra world search; only a mob that could still win pays the count.
-        if (soloPool && (!result || newdistance < distance))
+        if (!checkCamp && soloPool && (!result || newdistance < distance))
         {
             int idleNear = 0;
             for (ObjectGuid const& otherGuid : targets)
@@ -691,9 +696,10 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         }
         else
         {
-            if (!result || (isRareHunt && !resultIsRare) ||
+            if (!result || *helpers < bestHelpers || (isRareHunt && !resultIsRare) ||
                 (isRareHunt == resultIsRare && newdistance < distance && urand(0, abs(distance - newdistance)) > sPlayerbotAIConfig.sightDistance * 0.1))
             {
+                bestHelpers = *helpers;
                 distance = newdistance;
                 result = unit;
                 resultIsRare = isRareHunt;
@@ -762,6 +768,7 @@ Unit* GrindTargetValue::FindIdleFallbackTarget()
     int const maxLevelOver = MaxGrindLevelOverBot(bot, ai);
     Unit* best = nullptr;
     float bestDist = 0.0f;
+    int bestHelpers = 2;
 
     // Read once per scan, and only if a candidate gets this far: the value walks the whole target list itself.
     std::optional<Unit*> dangerousElite;
@@ -820,7 +827,9 @@ Unit* GrindTargetValue::FindIdleFallbackTarget()
             continue;
 
         float const dist = sServerFacade.GetDistance2d(bot, unit);
-        if (best && !(dist < bestDist))
+        auto const helpers = !bot->GetGroup() && !bot->GetMap()->Instanceable() ? TortoiseBots::units::GrindCampHelpers(
+            creature, bot, units, bestHelpers, [](Unit* unit) { return unit; }) : std::optional<int>{0};
+        if (!helpers || (best && *helpers == bestHelpers && !(dist < bestDist)))
             continue;
 
         // Above the starter band the fallback walks into real camps, so the
@@ -860,6 +869,7 @@ Unit* GrindTargetValue::FindIdleFallbackTarget()
 
         best = unit;
         bestDist = dist;
+        bestHelpers = *helpers;
     }
 
     return best;

@@ -7,6 +7,7 @@
 
 #include "Cell.h"
 #include "CellImpl.h"
+#include "CreatureGroups.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "ObjectGuid.h"
@@ -15,8 +16,10 @@
 #include "Player.h"
 #include "ThreatManager.h"
 #include "Unit.h"
+#include "World.h"
 
 #include <list>
+#include <optional>
 #include <vector>
 
 namespace TortoiseBots
@@ -88,6 +91,30 @@ inline void VisitUnfriendlyUnits(Player* bot, float range, std::list<Unit*>& uni
     Trinity::AnyUnfriendlyUnitInObjectRangeCheck check(bot, bot, range);
     Trinity::UnitListSearcher<Trinity::AnyUnfriendlyUnitInObjectRangeCheck> searcher(bot, units, check);
     Cell::VisitAllObjects(bot, searcher, range);
+}
+
+template <class Range, class Resolve>
+std::optional<int> GrindCampHelpers(Creature* target, Player* bot, Range const& units, int bestHelpers, Resolve resolve)
+{
+    int const limit = bot->GetHealthPct() < 60.0f ||
+        (bot->GetMaxPower(POWER_MANA) && bot->GetPowerPct(POWER_MANA) < 40.0f) ? 1 : 2;
+    float const range = sWorld->getFloatConfig(CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS);
+    auto const* link = target->GetFormation() ? sFormationMgr->GetFormationInfo(target->GetSpawnId()) : nullptr;
+    int count = 0;
+    for (auto const& entry : units)
+    {
+        Creature* other = dynamic_cast<Creature*>(resolve(entry));
+        if (!other || other == target || !other->IsAlive() || other->IsInCombat() ||
+            other->GetStandState() == UNIT_STAND_STATE_SLEEP || other->HasUnitState(UNIT_STATE_STUNNED))
+            continue;
+        bool const linked = link && target->GetFormation() == other->GetFormation() &&
+            (link->GroupAI & (target->GetSpawnId() == link->LeaderSpawnId ? 1 : 2)) &&
+            (link->GroupAI & (other->GetSpawnId() == link->LeaderSpawnId ? 2 : 1));
+        if (((linked && other->IsValidAttackTarget(bot)) || (range > 0.0f && target->IsWithinDistInMap(other, range) &&
+            other->CanAssistTo(target, bot) && target->IsWithinLOSInMap(other))) && (++count > limit || count > bestHelpers))
+            return std::nullopt;
+    }
+    return count;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
