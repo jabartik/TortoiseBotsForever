@@ -29,16 +29,13 @@ class FuryRotationWiringTest(unittest.TestCase):
         self.assertIn("ai->IsTank(bot) ||", trigger)
         self.assertIn("HeroicStrikeTrigger::IsActive()", trigger)
 
-    def test_only_death_wish_adds_the_fury_elite_exception(self):
+    def test_death_wish_and_recklessness_rows_keep_their_boost_wiring(self):
         self.assertIn('creators["fury death wish"] = [](PlayerbotAI* ai) { return new FuryDeathWishTrigger(ai); };',
                       self.context)
         self.assertRegex(self.strategy, r'"fury death wish",\s*NextAction::array\(0, new NextAction\("death wish"')
         self.assertRegex(self.strategy, r'"recklessness",\s*NextAction::array\(0, new NextAction\("recklessness"')
-        elite = body(self.triggers, "bool FuryDeathWishTrigger::IsBonusTarget(Unit* target) const")
-        self.assertIn("BoostTrigger::IsBonusTarget(target)", elite)
-        self.assertIn("creature->IsElite()", elite)
-        self.assertIn("bot->IsWithinMeleeRange(creature)", elite)
-        self.assertIn("!ai->IsTank(bot)", elite)
+        fight = body(self.triggers, "bool FuryDeathWishTrigger::IsBonusTarget(Unit* target) const")
+        self.assertIn("return target != nullptr;", fight)
         reckless = body(self.triggers, "bool RecklessnessTrigger::IsBonusTarget(Unit* target) const")
         self.assertIn("!ai->IsTank(bot) && BoostTrigger::IsBonusTarget(target)", reckless)
 
