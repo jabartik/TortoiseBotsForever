@@ -54,6 +54,25 @@ class BuffOrderWiring(unittest.TestCase):
         self.assertIn("std::find(buffTargets.begin(), buffTargets.end()", order)
         self.assertIn("buffTargets.emplace_back(spellId, slot.guid)", order)
 
+    def test_buff_target_fit_applies_at_selection_and_cast(self):
+        order = self.order_body()
+        self.assertIn("spellName = TortoiseBots::h3::Lower(TbSpellHelpers::SpellName(info))", order)
+        eligible = function_body(order, "auto eligible =")
+        self.assertIn("ai::BuffTargetFits(spellName, member->GetPowerType() == POWER_MANA,", eligible)
+        self.assertIn("member->GetMaxPower(POWER_MANA)", eligible)
+        self.assertIn("if (!eligible(GetUnit(slot.guid)))", order)
+        self.assertIn("eligible(member) && CastSpell(info->Id, member)", order)
+
+    def test_group_variant_requires_quorum_of_eligible_members(self):
+        order = self.order_body()
+        members = function_body(order, "for (Group::MemberSlot const& slot")
+        self.assertRegex(members, r"if \(!eligible\(GetUnit\(slot.guid\)\)\)\s+continue;\s+\+\+missing;")
+        self.assertRegex(order, r"if \(variant.empty\(\) \|\| !ai::ShouldUpgradeToGroupBuff\(true, true, missing\)\)"
+                         r"\s+return true;")
+        quorum = order.index("!ai::ShouldUpgradeToGroupBuff(")
+        self.assertLess(order.index("buffTargets.emplace_back"), quorum)
+        self.assertLess(quorum, order.index("DoSpecificAction("))
+
     def test_group_variant_uses_upkeep_rules(self):
         order = self.order_body()
         self.assertIn("GroupBuffVariantFor(", order)
