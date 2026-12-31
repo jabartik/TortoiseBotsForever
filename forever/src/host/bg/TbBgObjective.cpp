@@ -15,6 +15,7 @@
 
 #include "GameObject.h"
 #include "GameObjectData.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
@@ -42,8 +43,7 @@ constexpr std::uint32_t kObjectiveStateStaleMs = 60000;
 
 // The leash key BG2's target order reads (ai/playerbot/strategy/values/EnemyPlayerValue.cpp, PickInBattleground).
 constexpr char const* kObjectiveKey = "bg objective";
-constexpr std::uint32_t kBgBannerLock = 1479;
-constexpr std::uint32_t kBgBannerOpenSpell = 21651;
+constexpr std::uint32_t kBgBannerLock = 1479, kBgBannerOpenSpell = 21651;
 
 // What starting a walk came to: the bot walks the route, it already stands at the point (a zero-length route is not launched,
 // the core would stop whatever movement it has), or there is no route to the point for now.
@@ -64,6 +64,7 @@ struct ObjectiveState
     BgPoint target{};
     BgPoint failedTarget{};
     std::uint32_t failedAtMs = 0;
+    std::pair<ObjectGuid, std::uint32_t> bannerRefusal;
     bool routeFailed = false;
     bool movesInCombat = false;       // this walk belongs to a step that outranks the combat engine's chase
 };
@@ -195,19 +196,25 @@ bool CrowdControlled(Player* bot)
     return bot->HasUnitState(UNIT_STATE_CONTROLLED | UNIT_STATE_ROOT) || bot->IsCharmed() || bot->isPossessed();
 }
 
-bool ClickBgObject(Player* bot, GameObject* target)
+bool OpenBanner(Player* bot, GameObject* target, std::uint32_t now)
 {
-    if (target->GetGOInfo()->GetLockId() != kBgBannerLock)
-        return tbhost::UseGameObject(bot, target);
-    if (CrowdControlled(bot) || bot->IsNonMeleeSpellCast(false, false, true) ||
-        !bot->GetGameObjectIfCanInteractWith(target->GetGUID()))
+    if (bot->IsNonMeleeSpellCast(false, false, true) || !bot->GetGameObjectIfCanInteractWith(target->GetGUID()))
         return false;
-    bot->GetMotionMaster()->Clear(MOTION_PRIORITY_NORMAL);
+    ObjectiveState& state = ObjectiveStates()[bot->GetGUID().GetCounter()];
+    if (state.bannerRefusal.first == target->GetGUID() && getMSTimeDiff(state.bannerRefusal.second, now) < 5000)
+        return false;
     bot->StopMoving();
     bot->RemoveAurasByType(SPELL_AURA_MOUNTED);
+    if (bot->CastSpell(target, kBgBannerOpenSpell, CastSpellExtraArgs(TRIGGERED_NONE)) != SPELL_CAST_OK)
+    {
+        state.bannerRefusal = { target->GetGUID(), now };
+        state.lastMs = now;
+        return false;
+    }
+    bot->GetMotionMaster()->Clear(MOTION_PRIORITY_NORMAL);
     bot->AttackStop();
     bot->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
-    return bot->CastSpell(target, kBgBannerOpenSpell, CastSpellExtraArgs(TRIGGERED_NONE)) == SPELL_CAST_OK;
+    return true;
 }
 
 bool ShouldStartObjectiveMove(Player* bot, BgPoint const& target, bool crowdControlled, std::uint32_t now)
@@ -397,18 +404,21 @@ void ClearBgObjective(Player* bot)
 
 bool BgObjectiveCastHolds(Player* bot)
 {
-    Spell const* cast = (bot->GetMapId() == kAbMapId || bot->GetMapId() == kAvMapId)
-        ? bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) : nullptr;
-    return cast && cast->GetSpellInfo()->Id == kBgBannerOpenSpell && bot->IsNonMeleeSpellCast(false, false, true);
+    Spell const* cast = bot->InBattleground() ? bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) : nullptr;
+    if (!cast || cast->GetSpellInfo()->Id != kBgBannerOpenSpell || !bot->IsNonMeleeSpellCast(false, false, true))
+        return false;
+    GameObject const* target = bot->GetMap()->GetGameObject(cast->m_targets.GetGOTargetGUID());
+    if (target && target->IsInWorld() && target->isSpawned() && !target->HasFlag(GO_FLAG_NOT_SELECTABLE))
+        return true;
+    bot->InterruptSpell(CURRENT_GENERIC_SPELL);
+    return false;
 }
 
 bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
 {
     if (step.result)
         *step.result = BgObjectiveResult{};
-    if (!bot || !bot->IsInWorld() || !bot->IsAlive())
-        return false;
-    if (BgObjectiveCastHolds(bot))
+    if (!bot || !bot->IsInWorld() || !bot->IsAlive() || BgObjectiveCastHolds(bot))
         return false;
 
     std::uint32_t const now = getMSTime();
@@ -421,9 +431,6 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     // A bot under crowd control can only fight where it stands: no walk starts under it, and one this layer already had is
     // dropped so it never holds the engine's chase off the bot.
     bool const crowdControlled = CrowdControlled(bot);
-    if (crowdControlled)
-        if (ObjectiveState* held = FindObjectiveState(bot))
-            StopObjectiveWalk(bot, *held);
 
     if (step.click.kind != BgClickKind::None)
     {
@@ -439,7 +446,10 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
         bool const nearPoint = Distance2d(bot, step.point) <= kAvClickYd;
         if (target)
         {
-            if (ClickBgObject(bot, target))
+            bool const locked = target->GetGOInfo()->GetLockId() == kBgBannerLock;
+            bool const blocked = locked && (!bot->CanUseBattlegroundObject() || target->HasFlag(GO_FLAG_NOT_SELECTABLE) ||
+                !target->IsInWorld() || !target->isSpawned());
+            if (!blocked && (locked ? !crowdControlled && OpenBanner(bot, target, now) : tbhost::UseGameObject(bot, target)))
             {
                 ClearObjectiveMove(bot);
                 WriteObjective(bot, step.point);
@@ -459,6 +469,8 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
                 step.result->atNode = nearPoint ||
                     bot->GetExactDist(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()) <= kAvClickYd;
             }
+            if (blocked)
+                return false;
         }
         else if (step.result)
         {
@@ -466,6 +478,8 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
         }
     }
 
+    if (ObjectiveState* held = crowdControlled ? FindObjectiveState(bot) : nullptr)
+        StopObjectiveWalk(bot, *held);
     // Nothing to walk when the bot already stands at the point: a route of zero length would only make the core stop whatever
     // movement the bot has.
     bool const atTarget = Distance3d(bot, moveTarget) <= kMoveSampleYd;

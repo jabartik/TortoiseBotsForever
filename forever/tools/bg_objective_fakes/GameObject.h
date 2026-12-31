@@ -36,6 +36,8 @@ enum LootState : uint8_t
     GO_JUST_DEACTIVATED = 3,
 };
 
+enum { GO_FLAG_NOT_SELECTABLE = 0x10 };
+
 class GameObject
 {
 public:
@@ -48,6 +50,9 @@ public:
 
     uint8_t GetGoState() const { return goState; }
     uint8_t getLootState() const { return lootState; }
+    bool IsInWorld() const { return inWorld; }
+    bool isSpawned() const { return spawned; }
+    bool HasFlag(uint32_t flag) const { return (flags & flag) != 0; }
 
     GameObjectData* GetGameObjectData() const { return &data; }
     GameObjectTemplate const* GetGOInfo() const { return &info; }
@@ -59,6 +64,9 @@ public:
     float z = 0.0f;
     uint8_t goState = GO_STATE_READY;
     uint8_t lootState = GO_READY;
+    bool inWorld = true;
+    bool spawned = true;
+    uint32_t flags = 0;
     mutable GameObjectData data;
     GameObjectTemplate info;
 };

@@ -163,7 +163,7 @@ It releases those tiles before dropping its terrain references.
 
 The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` and then the pool, battleground, dashboard and (in the slice build) run/feed/trace services. Bots with a master and owned bots are visited first and whole; the rest form a turn queue that the per-tick budget may cut. Bot sessions that are still loading, teleporting or logging out are never cut.
 
-The engine and the battleground objective step yield while the core reports an active banner Opening cast.
+The engine and the battleground objective step yield during an active banner Opening cast and interrupt it if its target is gone or unselectable.
 
 The packet hook checks the player's interaction and quest eligibility before queueing an acceptance click.
 The world thread finds the eligible party bots. Each bot's next engine step checks the player's quest result and whether

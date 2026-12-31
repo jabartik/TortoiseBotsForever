@@ -2,8 +2,8 @@
 // step, once a second: the bot's leash key is the objective point, the bot walks to the point when it is farther than
 // kAvObjectiveMoveYd, and it uses the banner or flag the step names when it has come within kAvClickYd of it.
 //
-// World thread only. Locked node banners take an Opening cast, and flags use the core's game object handler.
-// Movement is a path this layer computes with the core's path search and
+// World thread only. Locked banners take Opening. Flags use `tbhost::UseGameObject` (the core's handler, which runs the
+// gossip hook), never a spell or a hand-built click. Movement is a path this layer computes with the core's path search and
 // launches itself, only when that search found a complete route on the terrain: a point move would fall back to a direct line
 // through whatever stands between the bot and an unreachable target. A walk normally does not start in combat (the engine's own
 // fight movement keeps the bot), unless the step says it moves in combat: a flag carrier running the flag home keeps its walk
