@@ -94,7 +94,8 @@ inline void VisitUnfriendlyUnits(Player* bot, float range, std::list<Unit*>& uni
 }
 
 template <class Range, class Resolve>
-std::optional<int> GrindCampHelpers(Creature* target, Player* bot, Range const& units, int bestHelpers, Resolve resolve)
+std::optional<int> GrindCampHelpers(Creature* target, Player* bot, Range const& units, int bestHelpers, Resolve resolve,
+    float approachRadius = 0.0f)
 {
     int const limit = bot->GetHealthPct() < 60.0f ||
         (bot->GetMaxPower(POWER_MANA) && bot->GetPowerPct(POWER_MANA) < 40.0f) ? 1 : 2;
@@ -110,8 +111,13 @@ std::optional<int> GrindCampHelpers(Creature* target, Player* bot, Range const& 
         bool const linked = link && target->GetFormation() == other->GetFormation() &&
             (link->GroupAI & (target->GetSpawnId() == link->LeaderSpawnId ? 1 : 2)) &&
             (link->GroupAI & (other->GetSpawnId() == link->LeaderSpawnId ? 2 : 1));
-        if (((linked && other->IsValidAttackTarget(bot)) || (range > 0.0f && target->IsWithinDistInMap(other, range) &&
-            other->CanAssistTo(target, bot) && target->IsWithinLOSInMap(other))) && (++count > limit || count > bestHelpers))
+        bool const nearbyHostile = approachRadius > 0.0f &&
+            other->IsHostileTo(bot) && target->IsWithinDist(other, approachRadius);
+        bool const linkedHelper = linked && other->IsValidAttackTarget(bot);
+        if ((nearbyHostile || linkedHelper ||
+            (range > 0.0f && target->IsWithinDistInMap(other, range, true, false, false) &&
+                other->CanAssistTo(target, bot) && target->IsWithinLOSInMap(other))) &&
+            (++count > limit || count > bestHelpers))
             return std::nullopt;
     }
     return count;
