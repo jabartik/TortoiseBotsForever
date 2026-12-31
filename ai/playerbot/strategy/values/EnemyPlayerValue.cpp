@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include <algorithm>
 #include "EnemyPlayerValue.h"
 #include "host/bg/TbBgWsg.h"
 #include "WorldPvpSeekChecks.h"
@@ -64,6 +65,19 @@ std::list<ObjectGuid> EnemyPlayersValue::Calculate()
             {
                 result = AI_VALUE(std::list<ObjectGuid>, "possible targets");
                 ApplyFilter(result, getOne, true);
+            }
+            // A local attacker fills the combat list before the proximity scan runs.
+            // Let the existing carrier-first ranking see a passing carrier as well.
+            else if (!getOne && TortoiseBots::bg::WsgLocalFightActive(bot))
+            {
+                uint32 const aura = TortoiseBots::bg::WsgEnemyCarrierAura(AiSide(bot));
+                for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "possible targets"))
+                {
+                    Unit* enemy = ai->GetUnit(guid);
+                    if (enemy && enemy->HasAura(aura) && IsValid(enemy, bot) && CanEngageFromHere(enemy) &&
+                        std::find(result.begin(), result.end(), guid) == result.end())
+                        result.push_back(guid);
+                }
             }
 
             // Outside battlegrounds only bots holding the open-world PvP seek
@@ -156,7 +170,9 @@ bool EnemyPlayersValue::CanEngageFromHere(Unit* target) const
     auto const fight = TortoiseBots::bg::WsgEngagement(bot, target);
     if (fight != TortoiseBots::bg::WsgEngage::Standard)
         return fight == TortoiseBots::bg::WsgEngage::Local;
-    float const seekRange = bot->GetHealth() > target->GetHealth() ?
+    bool const passingCarrier = target->HasAura(TortoiseBots::bg::WsgEnemyCarrierAura(AiSide(bot))) &&
+        TortoiseBots::bg::WsgLocalFightActive(bot);
+    float const seekRange = passingCarrier || bot->GetHealth() > target->GetHealth() ?
         EnemyPlayerValue::GetMaxAttackDistance(bot) : 20.0f;
     if (!bot->IsWithinDist(target, seekRange))
         return false;

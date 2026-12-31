@@ -248,6 +248,40 @@ void CheckBannerCastRefusals()
     CHECK(result.clickSent && bot.castCalls == 2);
 }
 
+void CheckLocalFightFlags()
+{
+    Player bot;
+    bot.guidLow = 95;
+    bot.mapId = bg::kWsgMapId;
+    bot.inBattleground = true;
+    bg::BgObjectiveResult result;
+    bg::BgObjectiveStep step;
+    step.result = &result;
+    step.point = {100, 0, 0};
+    bgtest::path = {G3D::Vector3(0, 0, 0), G3D::Vector3(100, 0, 0)};
+    CHECK(bg::ApplyBgObjective(&bot, step));
+    bg::PauseBgObjectiveWalk(&bot);
+    CHECK(bot.movespline->Finalized());
+    step.deferWalk = true;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.movespline->Finalized());
+    bot.inCombat = true;
+    step.deferWalk = false;
+    CHECK(!bg::ApplyBgObjective(&bot, step)); // the engine owns movement in combat
+    for (auto entry : {bg::kWsgSilverwingFlagDropped, bg::kWsgWarsongFlagDropped})
+    {
+        GameObject flag;
+        flag.entry = entry;
+        bot.nearbyGameObjects = {&flag};
+        step.point = {};
+        step.click = {bg::BgClickKind::Entry, -1, entry, 10.0f};
+        CHECK(bg::ApplyBgObjective(&bot, step));
+        CHECK(result.clickSent && result.acted);
+    }
+    CHECK(bot.useCalls == 2);
+    bg::ClearBgObjective(&bot);
+}
+
 void CheckUnlockedFlag()
 {
     Player bot;
@@ -720,6 +754,7 @@ int main()
     CheckBannerBecomesUnavailable();
     CheckBannerCastRefusals();
     CheckUnlockedFlag();
+    CheckLocalFightFlags();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

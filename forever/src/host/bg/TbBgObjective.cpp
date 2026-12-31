@@ -445,6 +445,12 @@ GameObject* NearestGameObjectEntry(Player* bot, std::uint32_t entry, float searc
     return NearestReadyGameObject(bot, &one, 1, searchYd, [](GameObject*) { return true; });
 }
 
+void PauseBgObjectiveWalk(Player* bot)
+{
+    if (ObjectiveState* state = FindObjectiveState(bot))
+        StopObjectiveWalk(bot, *state);
+}
+
 bool BgObjectiveWalkHolds(Player* bot)
 {
     if (!bot || bot->GetMapId() != kWsgMapId || !bot->InBattleground() || !bot->IsInWorld() || !bot->IsAlive())
@@ -600,7 +606,7 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     // Nothing to walk when the bot already stands at the point: a route of zero length would only make the core stop whatever
     // movement the bot has.
     bool const atTarget = Distance3d(bot, moveTarget) <= kMoveSampleYd;
-    bool const wantsMove = BgStepWantsMove(atTarget, bot->IsInCombat(), step.movesInCombat, approachBanner,
+    bool const wantsMove = !step.deferWalk && BgStepWantsMove(atTarget, bot->IsInCombat(), step.movesInCombat, approachBanner,
         Distance3d(bot, moveTarget));
     ObjectiveState const* state = FindObjectiveState(bot);
     bool const refused = wantsMove && state && RouteBackedOff(*state, moveTarget, now);

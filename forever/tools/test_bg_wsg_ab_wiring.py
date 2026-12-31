@@ -296,6 +296,19 @@ class BgWsgAbWiringTest(unittest.TestCase):
         for call in ("order->Set(ObjectGuid::Empty)", "current->Set(nullptr)", "AttackStop()", "StopMoving()"):
             self.assertIn(call, release)
 
+    def test_local_fight_keeps_flag_steps(self):
+        host = sources()[WSG]
+        tick = host.split("void TickWsgTactics(", 1)[1].split("\n}", 1)[0]
+        self.assertNotRegex(tick, r"if \(KeepWsgFight.*\)\s*return;")
+        self.assertIn("ApplyBgObjective(player, step)", tick)
+        self.assertNotIn("ClearBgObjective(player)", host.split("void StartWsgFight(", 1)[1].split("\n}", 1)[0])
+
+    def test_local_fight_checks_passing_carrier(self):
+        enemy = read(ROOT / "ai/playerbot/strategy/values/EnemyPlayerValue.cpp")
+        scan = enemy.split("EnemyPlayersValue::Calculate()", 1)[1].split("\n}", 1)[0]
+        self.assertIn("WsgLocalFightActive(bot)", scan)
+        self.assertIn("WsgEnemyCarrierAura", scan)
+
     def test_status_roles(self):
         check_status_roles(sources())
 

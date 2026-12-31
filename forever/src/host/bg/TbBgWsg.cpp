@@ -249,7 +249,7 @@ bool KeepWsgFight(Player* bot, WsgFight& fight)
         fight = {};
         return false;
     }
-    if (!fight.Blocks(fight.enemy, Here(bot), Here(enemy)))
+    if (enemy->GetVictim() == bot || !fight.Blocks(fight.enemy, Here(bot), Here(enemy)))
         return true;
 
     fight.stopped = true;
@@ -282,21 +282,26 @@ WsgEngage WsgEngagement(Player* player, Unit* enemy)
         enemy->HasAura(kWsgCarrierAuraWarsong) || enemy->HasAura(kWsgCarrierAuraSilverwing))
         return WsgEngage::Standard;
     WsgFight const& fight = found->second.fight;
-    if (fight.Blocks(enemy->GetGUID().GetCounter(), Here(player), Here(enemy)))
-        return WsgEngage::Refuse;
-    if (enemy->GetVictim() == player && (!fight.enemy || fight.stopped))
-        return WsgEngage::Standard;
     float const distance = player->GetExactDist(enemy);
-    return WsgInFightRange(distance, player->GetPositionZ() - enemy->GetPositionZ(),
-        distance <= kBgNearYd && player->IsWithinLOSInMap(enemy, LINEOFSIGHT_ALL_CHECKS))
-        ? WsgEngage::Local : WsgEngage::Refuse;
+    return fight.Engagement(enemy->GetGUID().GetCounter(), Here(player), Here(enemy), enemy->GetVictim() == player,
+        distance, distance <= kBgNearYd && player->IsWithinLOSInMap(enemy, LINEOFSIGHT_ALL_CHECKS));
+}
+
+bool WsgLocalFightActive(Player* player)
+{
+    if (player->GetMapId() != kWsgMapId || !player->InBattleground())
+        return false;
+    auto const found = Lanes().find(player->GetGUID().GetCounter());
+    return found != Lanes().end() && found->second.instanceId == player->GetInstanceId() &&
+        found->second.fight.enemy && !found->second.fight.stopped && BotMgr::Instance().IsFreeBot(player->GetGUID()) &&
+        !player->HasAura(kWsgCarrierAuraWarsong) && !player->HasAura(kWsgCarrierAuraSilverwing);
 }
 
 void StartWsgFight(Player* player, Unit* enemy)
 {
     auto& fight = Lanes().at(player->GetGUID().GetCounter()).fight;
     fight.Start(enemy->GetGUID().GetCounter(), Here(player));
-    ClearBgObjective(player);
+    PauseBgObjectiveWalk(player);
 }
 
 void TickWsgTactics(Player* player, std::uint32_t now)
@@ -362,8 +367,7 @@ void TickWsgTactics(Player* player, std::uint32_t now)
     LogStep(lane, player, facts.role, objective.why);
     if (!facts.inProgress || !WsgMayIntercept(facts.role, facts.bound, facts.carriesEnemyFlag))
         lane.fight = {};
-    else if (KeepWsgFight(player, lane.fight))
-        return;
+    bool const localFight = KeepWsgFight(player, lane.fight);
     if (objective.action == WsgAction::None)
     {
         // A bot that just got a master stops walking its old objective; the human's orders take over.
@@ -374,6 +378,9 @@ void TickWsgTactics(Player* player, std::uint32_t now)
 
     BgObjectiveStep step;
     step.point = { objective.point.x, objective.point.y, objective.point.z };
+    // The initial approach to a player can precede combat. Keep the flag clicks and
+    // objective leash live even then, and let a flag return or carrier chase take priority.
+    step.deferWalk = localFight && objective.click == WsgClick::None && objective.why != WsgWhy::Chase;
     // The carrier's route home outranks the fight: stopping to fight would otherwise leave the flag in the enemy flag room. A
     // defender's chase does not: the engine's own chase follows the moving carrier, while this walk would run to where it last
     // stood and hold the chase off until it re-paths.

@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include "ai/playerbot/policy/bg/WsgObjectivePolicy.h"
 
 class Player;
 class Unit;
@@ -20,7 +21,7 @@ namespace bg
 void TickWsgTactics(Player* player, std::uint32_t now);
 
 // Recheck cached enemy orders at dispatch. Only a successful attack starts the leash.
-enum class WsgEngage { Standard, Local, Refuse };
+bool WsgLocalFightActive(Player* player);
 WsgEngage WsgEngagement(Player* player, Unit* enemy);
 void StartWsgFight(Player* player, Unit* enemy);
 

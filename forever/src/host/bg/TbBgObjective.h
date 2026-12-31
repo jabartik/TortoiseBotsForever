@@ -59,6 +59,7 @@ struct BgObjectiveStep
     BgObjectiveResult* result = nullptr;
     // Only CarryHome owns movement through combat and while waiting at the stand.
     bool movesInCombat = false;
+    bool deferWalk = false;          // keep clicks and the leash while approaching a local opponent
 };
 
 // Whether a step that cannot walk to its own point (no route, or backing off the last failed search) keeps the walk this layer
@@ -91,6 +92,9 @@ GameObject* NearestAbNodeBanner(Player* bot, std::int32_t node);
 // The nearest ready game object of `entry` within `searchYd` of the bot, or nullptr. Warsong Gulch's flag stands and dropped
 // flags are used through the core's object handler, not clicked directly.
 GameObject* NearestGameObjectEntry(Player* bot, std::uint32_t entry, float searchYd);
+
+// Pause only the walk. Other enemies still need the objective distance for target selection.
+void PauseBgObjectiveWalk(Player* bot);
 
 // True while a free carrier owns movement, including arrival and retries. The legacy engine asks this
 // before its own chase or point walk would cancel the carrier's route home.
