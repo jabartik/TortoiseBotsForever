@@ -311,8 +311,7 @@ class TransportFollowWiring(unittest.TestCase):
         body = follow_body()
         wait = body.split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
         self.assertIn("tries < 4", wait)
-        self.assertIn("WalkToDock(bot, target, ai->GetFollowGround(), tries++ == 0)", wait)
-        self.assertLess(wait.index("!bot->movespline->Finalized() && !bot->IsStopped()"), wait.index("tries < 4"))
+        self.assertIn("WalkToDock(bot, target, ai->GetFollowGround(), tries == 0)", wait)
         self.assertIn("if (in.routeTransport && !in.platformStopped)\n        dock.Clear();", body)
         self.assertIn("else if (in.routeTransport && (dock != masterPlatformObject->GetGUID() ||", body)
         walk = function(GROUND, "inline bool WalkToDock(")
@@ -321,6 +320,19 @@ class TransportFollowWiring(unittest.TestCase):
         decide = function(POLICY, "inline TransportFollowStep DecideTransportFollow(TransportFollowInput const& in)")
         self.assertLess(decide.index("if (in.routeTransport && !in.platformStopped)"),
                         decide.index("if (in.distance2d <= kBoardReachYd"))
+
+    def test_a_running_dock_spline_keeps_its_try_until_it_stalls_or_ends(self):
+        wait = follow_body().split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
+        self.assertNotIn("IsStopped()", wait)
+        self.assertIn("spline == bot->movespline->GetId() && !bot->movespline->Finalized()", wait)
+        active, retry = wait.split("if (tries < 4", 1)
+        self.assertRegex(active, r"GroundWalkDistance\(lastProgress, ai::GroundFollowPoint\(bot\)\) >= 0\.1f\)\s+"
+                                 r"progress = \{ai::GroundFollowPoint\(bot\), now\};")
+        self.assertRegex(active, r"if \(now - progressMs < 3000\)\s+return true;")
+        self.assertLess(active.index("return true;"), active.index("tries += spline.has_value();"))
+        self.assertRegex(retry, r"spline = bot->movespline->GetId\(\);\s+"
+                                r"progress = \{ai::GroundFollowPoint\(bot\), now\};\s+return true;")
+        self.assertRegex(retry, r"spline\.reset\(\);\s+if \(tries < 4\)\s+\+\+tries;")
 
     def test_combined_path_flags_still_require_a_supported_dry_prefix(self):
         walk = function(GROUND, "inline bool WalkToDock(")

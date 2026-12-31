@@ -1595,7 +1595,7 @@ private:
     bool TrackedDiveFinishing();
     std::vector<FollowTrailPoint> leadTrail;
     std::tuple<ObjectGuid, Map const*, Position> followGround;
-    std::tuple<ObjectGuid, Position, uint32, unsigned> followDock;
+    std::tuple<ObjectGuid, Position, std::optional<uint32>, unsigned, std::pair<ai::TrailStep, uint32>> followDock;
     std::vector<FollowTrailPoint> ownTrail;
     uint32 ownTrailInstance = 0, ownTrailMap = 0;
     ai::OwnerTrail recentFollowTrail;

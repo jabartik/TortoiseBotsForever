@@ -11538,12 +11538,12 @@ bool MovementAction::FollowOnTransport(Unit* target)
     // The master's platform must stand at its stop before the bot is put on it; an unreadable platform reads as moving.
     if (masterPlatformObject)
         in.platformStopped = tbhost::ride::PlatformStopped(masterPlatformObject);
-    auto& [dock, stop, spline, tries] = ai->GetFollowDock();
+    auto& [dock, stop, spline, tries, progress] = ai->GetFollowDock();
     if (in.routeTransport && !in.platformStopped)
         dock.Clear();
     else if (in.routeTransport && (dock != masterPlatformObject->GetGUID() ||
         masterPlatformObject->GetExactDistSq(stop.GetPositionX(), stop.GetPositionY(), stop.GetPositionZ()) > 1.0f))
-        ai->GetFollowDock() = {masterPlatformObject->GetGUID(), masterPlatformObject->GetPosition(), 0, 0};
+        ai->GetFollowDock() = {masterPlatformObject->GetGUID(), masterPlatformObject->GetPosition(), {}, 0, {}};
     if (in.routeTransport && in.platformStopped && !in.botAboard &&
         (in.distance2d > ai::TransportFollowPolicy::kBoardReachYd ||
             in.levelGap > ai::TransportFollowPolicy::kBoardLevelYd))
@@ -11574,13 +11574,25 @@ bool MovementAction::FollowOnTransport(Unit* target)
         case ai::TransportFollowPolicy::TransportFollowStep::Wait:
             if (in.routeTransport && in.platformStopped && !in.botAboard && ai->CanMove())
             {
-                if (spline && spline == bot->movespline->GetId() && !bot->movespline->Finalized() && !bot->IsStopped())
-                    return true;
-                if (tries < 4 && ai::WalkToDock(bot, target, ai->GetFollowGround(), tries++ == 0))
+                uint32 const now = WorldTimer::getMSTime();
+                if (spline == bot->movespline->GetId() && !bot->movespline->Finalized())
+                {
+                    auto const& [lastProgress, progressMs] = progress;
+                    if (ai::GroundWalkDistance(lastProgress, ai::GroundFollowPoint(bot)) >= 0.1f)
+                        progress = {ai::GroundFollowPoint(bot), now};
+                    if (now - progressMs < 3000)
+                        return true;
+                }
+                tries += spline.has_value();
+                if (tries < 4 && ai::WalkToDock(bot, target, ai->GetFollowGround(), tries == 0))
                 {
                     spline = bot->movespline->GetId();
+                    progress = {ai::GroundFollowPoint(bot), now};
                     return true;
                 }
+                spline.reset();
+                if (tries < 4)
+                    ++tries;
             }
             // Out of reach, a moving platform, or a falling master: a HOLD,
             // not a hand-off (review of 3cd066baa): the core follow checks
