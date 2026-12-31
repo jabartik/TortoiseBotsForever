@@ -191,7 +191,7 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot maintenance <bot>` | Restocks the bot's reagents, potions, food and water, class consumable, bandages, ammo and thrown weapon, then repairs and saves it, when upkeep is enabled. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot role <self\|bot> <tank\|healer\|dps\|clear\|spec>` | Sets the combat role or a class spec; the combat kit, gear scoring and autogear follow at once. A spec word is refused while a dungeon run, a group fill or the dungeon finder holds the bot's role. | [Roster and Hiring](roster-and-hiring.md#roles-and-specs) |
 | `.bot talents <bot> [reset]` | Spends the bot's free talent points along its build, or with `reset` wipes the build and re-spends it (a respec). | [Roster and Hiring](roster-and-hiring.md#roles-and-specs) |
-| `.bot autogear <bot> [quality\|ilvl]` | Gears your own bot in level-appropriate items. | [Roster and Hiring](roster-and-hiring.md) |
+| `.bot autogear <bot> [quality\|ilvl]` | Gears your own bot in level-appropriate items and says when its gear is already right. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot regear <bot\|all>` | Re-rolls a companion's gear within the same strength (with `AiPlayerbot.VariedCompanionGear`). | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot behavior <bot\|party\|raid> <toggle> <on\|off>` (also `behaviour`) | Turns a persistent behaviour on or off (loot, AoE, auto CC, mana saving, potions, and more). | [Bot Panel](bot-panel.md) |
 | `.bot totem <bot\|party\|raid> ...` | Pins a shaman's totems per element, sets them as a set, or shows them. | [Bot Panel](bot-panel.md) |
