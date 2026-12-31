@@ -198,6 +198,7 @@ struct Facade
     bool IsFriendlyTo(Player*, Unit* unit) const { return unit->friendly; }
 } sServerFacade;
 
+struct PossibleTriggersValue { static bool IsHazardOnly(Unit const*) { return false; } };
 bool CanEndCombat(Player* bot)
 {
 @NEARBY_ATTACK_CHECK@
