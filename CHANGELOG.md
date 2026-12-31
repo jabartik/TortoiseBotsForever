@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
+- Bots can capture locked banners in Arathi Basin and Alterac Valley, resume acting when a banner disappears, and keep fighting when immunity prevents capture.
 - In Warsong Gulch, bots pick up the flag again. ForeverCore 0.1.45 changed the numbers for where a flag is.
 - In dungeons you lead, bots low on breath swim straight up for air even when `AiPlayerbot.DungeonRunSwim` is off.
 - A test command for Onyxia no longer stops the server.
