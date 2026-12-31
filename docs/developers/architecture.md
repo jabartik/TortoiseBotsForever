@@ -257,6 +257,7 @@ instance, normal portal follow gets the rest of the wait.
 The bot manager records the source instance when a catch-up teleport takes a bot outside. It clears the record on instance
 arrival, a change of master or dismissal. The optional portal return extends the door range for the recorded dungeon copy.
 The bot manager groups out-of-reach portal notices for two seconds and checks the dungeon copy and followers before sending.
+Cross-map catch-up keeps the bot's engine and taxi movement in place until the flight lands.
 Battlegrounds, arenas and test fights cancel pending automatic portal walks and block automatic entry and catch-up teleports.
 Party checks and engine startup still run, and the post-wipe return also skips portal entry during a fight.
 A checked portal walk into a player-led five-player dungeon waits for movement control and stands the bot up before moving.

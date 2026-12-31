@@ -1,6 +1,7 @@
 """Regression for the approach and retreat recorded below an outdoor slope."""
 import math
 from pathlib import Path
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,7 +56,18 @@ class SlopeCastWiringTest(unittest.TestCase):
         self.assertRegex(flee, r"spellSpacing && bot->GetClass\(\) == CLASS_MAGE &&\s*"
                                r"bot->IsWithinLOSInMap\(target, LINEOFSIGHT_ALL_CHECKS\)")
         self.assertIn("target->GetDistance(cand.getX(), cand.getY(), candZ) > spellRange + bot->GetCombatReach()", step)
-        self.assertIn("target->IsWithinLOS(cand.getX(), cand.getY(), candZ + bot->GetCollisionHeight()", step)
+
+    def test_retreat_rejects_a_crest_that_blocks_the_cast(self):
+        step = section(MOVE, "bool MovementAction::FleeStepAway(", "void MovementAction::ClearIdleState(")
+        sight = re.search(r"target->IsWithinLOS\(cand\.getX\(\), cand\.getY\(\), "
+                          r"(candZ(?: \+ bot->GetCollisionHeight\(\))?)[,)]", step)
+        self.assertIsNotNone(sight)
+        # At mid-ray the old, raised ray passes above the crest.
+        cand_z = 0.0
+        caster_height, target_height = 2.0, 2.0
+        supplied_z = {"candZ": cand_z, "candZ + bot->GetCollisionHeight()": cand_z + caster_height}[sight[1]]
+        self.assertLess((target_height + supplied_z + target_height) / 2, 2.5)
+        self.assertIn("candZ, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::M2", step)
 
 
 if __name__ == "__main__":

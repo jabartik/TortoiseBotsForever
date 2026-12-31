@@ -28,6 +28,13 @@ class BotInFlightHold(unittest.TestCase):
         mgr = MGR.read_text(encoding="utf-8")
         self.assertIn('else if (master->IsInFlight())\n            reason = "master in flight";', mgr)
 
+    def test_cross_map_cleanup_waits_for_taxi_landing(self):
+        mgr = MGR.read_text(encoding="utf-8")
+        blocked = mgr[mgr.index("        if (wanted)\n"):mgr.index("    // The engine: once")]
+        cross_map = blocked[blocked.index("if (!sameMap)\n"):]
+        self.assertRegex(cross_map, r"else if \(!kept && !me->IsInFlight\(\)\)\s*\{[^{}]+"
+                                    r"\{[^{}]+\{\s*me->GetMotionMaster\(\)->Clear\(\);")
+
     def test_summon_keeps_its_own_flight_refusals(self):
         # Side finding: `.bot summon` refuses the caller in flight and the shared teleport refuses either side in flight.
         cmd = SUMMON.read_text(encoding="utf-8")

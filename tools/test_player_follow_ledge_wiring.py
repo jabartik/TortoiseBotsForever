@@ -637,22 +637,6 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         for check in ("move.followGroundTrailSpline", "move.gapDropSpline", "GroundSplineOnMapLink(", "GroundStopOnFoot("):
             self.assertIn(check, recovery)
 
-    def test_gnomeregan_distant_footing_return_yields_to_walkable_ground(self):
-        before = (-383.6, 44.2, -154.1)
-        old_spot = (-357.1, 10.4, -152.1)
-        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
-        recover = update[update.index("if (GroundFloorMissing(ai, bot))"):update.index("if ((!GroundStopOnFoot(bot)")]
-        short = limit(recover, "kShortFootingReturnYd")
-        self.assertEqual(short, 8.0)
-        self.assertAlmostEqual(math.dist(before, old_spot), 43.0, places=1)
-        self.assertIn("GroundWalkDistance(from, safe) > kShortFootingReturnYd", recover)
-        self.assertRegex(recover, r"TryFollowGroundTrail\([^\n]+\)\)\s*return true;")
-        self.assertRegex(recover, r"if \(far\)\s*\{[^}]+GroundFollowFloor\(mesh, from\.x, from\.y, from\.z\) \|\|\s*"
-                                  r"DungeonFollowFloorReaches\(ai, bot, \{from\.x, from\.y, from\.z\}, "
-                                  r"dungeonLeader, false, true\)\)\s*"
-                                  r"\{\s*footing\.anchor = \{\};\s*return false;")
-        self.assertLess(recover.index("DungeonFollowFloorReaches("), recover.index("NearTeleportTo("))
-
     def test_footing_recovery_can_walk_the_trail_beyond_the_short_landing(self):
         walk = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
         self.assertNotRegex(walk, r"else if \(recoverFooting\)\s*return false;")
@@ -744,6 +728,24 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         restore = body(GROUND, "inline bool RestoreGroundStop(")
         self.assertIn("anchor.Remember(feet, support)", restore)
         self.assertIn("GroundAnchorFloor(mesh, feet)", restore)
+
+    def test_floor_above_feet_and_stalled_recovery_keep_the_old_rescue_available(self):
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        rescue = update[update.index("if (GroundFloorMissing("):update.index("auto& fight = move.groundFight")]
+        self.assertEqual(limit(rescue, "kShortFootingReturnYd"), 8.0)
+        self.assertIn("GroundWalkDistance(from, safe) > kShortFootingReturnYd", rescue)
+        self.assertRegex(rescue, r"if \(auto const floor = mesh\(from\); floor && \*floor <= from\.z")
+        self.assertEqual(rescue.count("footing.anchor = {};"), 1)
+        self.assertNotIn("DungeonFollowFloorReaches(", rescue)
+        self.assertRegex(rescue, r"!recovering && .*\n\s*MovementAction.*TryFollowGroundTrail.*\n\s*\{\s*"
+                                 r"footing\.recoveryProgress = from;\s*footing\.recoveryProgressMs = now;")
+        self.assertRegex(update, r"if \(GroundWalkDistance\(footing\.recoveryProgress, from\) >= 0\.5f\)\s*\{\s*"
+                                 r"footing\.recoveryProgress = from;\s*footing\.recoveryProgressMs = now;")
+        self.assertRegex(update, r"if \(now - \*footing\.recoveryProgressMs >= kDungeonFollowStallMs\)\s+"
+                                 r"move\.followGroundTrailSpline\.reset\(\);\s*\}\s*if \(GroundFloorMissing\(")
+        self.assertIn("NearTeleportTo(safe.x, safe.y, safe.z", rescue)
+        anchor = body(MOVE, "static ai::GroundStopAnchor<ai::TrailStep>* PlayerGroundStopAnchor(")
+        self.assertRegex(anchor, r"footing\.recoveryProgressMs && !GroundTrailWalkArrived\(bot, move\)\)\s+return nullptr;")
 
     def test_running_chase_is_checked_before_waiting_for_the_next_action(self):
         start, enemy = (-63.0, -318.2, 71.3), (-60.0, -320.7, 72.0)
