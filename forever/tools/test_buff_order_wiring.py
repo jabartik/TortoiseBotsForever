@@ -1,8 +1,10 @@
 """Order 4173 wiring checks for the cast action and the tactical rebuff reply."""
 
 from pathlib import Path
+import sys
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_tactics_wiring import function_body
 
 
