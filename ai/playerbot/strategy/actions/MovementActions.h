@@ -68,7 +68,7 @@ namespace ai
     // this gate, so only a bot that floats is asked to.
     bool DeepWaterUnder(Player* bot, float& level, float& groundZ);
 
-    // The liquid under the bot's own point, as the core reads it for the bot's own IsUnderWater (vmap liquid, then the map grid):
+    // Terrain liquid at the bot's own point (model liquid, then the map grid):
     // `level` is the surface, `floorZ` the liquid's floor, `hazard` is true for lava or slime. False when there is no water at the
     // bot's point or it stands above it. It does not need a loaded map grid, so it holds in model-only dungeons (Blackfathom Deeps).
     bool BotLiquidRead(Player* bot, float& level, float& floorZ, bool& hazard, bool combinedStatus = false);

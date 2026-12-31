@@ -4707,10 +4707,7 @@ bool ai::BotLiquidRead(Player* bot, float& level, float& floorZ, bool& hazard, b
     TerrainInfo const* const terrain = map ? map->GetTerrain() : nullptr;
     if (!terrain)
         return false;
-    // The liquid under the bot's own point, read the way the core reads it for the bot's own IsUnderWater (vmap liquid first, then
-    // the map grid). The earlier read asked the terrain's water-or-ground level, which answers only where the map GRID is loaded: a
-    // dungeon built of models alone (Blackfathom Deeps) has no grid, so it answered "invalid height" with the ground left at 0 and
-    // every bot there read as "not in deep water", whatever the core said (live: 38 BreathWatchSeen rows, all deep=0, breath 0 ms).
+    // Model liquid can be present in dungeons that have no terrain grid.
     LiquidData liquid;
     ZLiquidStatus const status = const_cast<TerrainInfo*>(terrain)->GetLiquidStatus(bot->GetPhaseShift(), terrain->GetId(),
         bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), Optional<map_liquidHeaderTypeFlags>(), &liquid,
@@ -4828,10 +4825,9 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     }
     if (reclaim && !ai->CanSurfaceForBreath())
         return false;
-    float level = 0.0f, groundZ = 0.0f;
-    bool haveLevel = !reclaim && DeepWaterUnder(bot, level, groundZ);
     bool const submerged = bot->IsUnderWater();
-    if (!reclaim && !haveLevel && !submerged && !surfaceSinceMs)
+    float level = 0.0f, groundZ = 0.0f;
+    if (!reclaim && !submerged && !surfaceSinceMs && !DeepWaterUnder(bot, level, groundZ))
         return false;
     uint32 const nowMs = WorldTimer::getMSTime();
     int32 const breathLeft = bot->GetMirrorTimerLeft(BREATH_TIMER);
@@ -4880,15 +4876,7 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     }
     if (reclaim && ai::ExitLatchBlocks(ai, bot))
         return false;
-    if (reclaim)
-        haveLevel = DeepWaterUnder(bot, level, groundZ);
-    if (!haveLevel)
-    {
-        bool hazard = false;
-        if (!BotLiquidRead(bot, level, groundZ, hazard) || level <= bot->GetPositionZ())
-            return false;
-    }
-    float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(level, groundZ, bot->GetCollisionHeight());
+    float const surfaceZ = TortoiseBots::swim::BreathSurfaceZ(*bot, false);
     auto* const trail = !reclaim && TortoiseBots::aoe::PlayerLedDungeon(bot) ?
         ai->GetPlayerSwimTrail(ai->GetAiObjectContext()->GetValue<Unit*>("follow target")->Get()) : nullptr;
     // A follower who waits beside the player, swims straight to him or fights has no recorded leg, but still needs the way back down.
@@ -5051,6 +5039,9 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     }
     f.endGroundYd = std::sqrt(startPos.sqDistance2d(endPos));
     float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(here.level, here.depth_level, bot->GetCollisionHeight());
+    bool const riseFirst = ai::SwimOutNeedsRise(startPos.getZ(), here.level);
+    WorldPosition const surface(bot->GetMapId(), startPos.getX(), startPos.getY(), surfaceZ);
+    WorldPosition const& outwardStart = riseFirst ? surface : startPos;
     f.endFromSurfaceYd = f.swimmableHere ? endPos.getZ() - here.level : 1000.0f;
     // Round 1: the swim-out end must have ground under it (a floor query within 1 yd below it).
     if (f.swimmableHere && !f.endSwimmable)
@@ -5061,10 +5052,10 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     else
         f.endHasGround = false;
     f.surfaceLineClear = f.swimmableHere &&
-        MapLineOfSight(map, startPos.getX(), startPos.getY(), startPos.getZ() + 0.5f,
-            startPos.getX(), startPos.getY(), surfaceZ, true) &&
-        MapLineOfSight(map, startPos.getX(), startPos.getY(), surfaceZ,
-            endPos.getX(), endPos.getY(), endPos.getZ() + 0.5f, true);
+        (!riseFirst || MapLineOfSight(map, startPos.getX(), startPos.getY(), startPos.getZ(),
+            surface.getX(), surface.getY(), surface.getZ(), true)) &&
+        MapLineOfSight(map, outwardStart.getX(), outwardStart.getY(), outwardStart.getZ(),
+            endPos.getX(), endPos.getY(), endPos.getZ(), true);
     ai::SwimHandoff const kind = ai::ChooseSwimHandoff(f);
     // Round 1: name the stall the hand-off will not take (the brief's "model on the line, over
     // 100 yd" cases), rate-limited on the hand-off stamp. Anything else silent stays silent: it is
@@ -5209,8 +5200,8 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     }
     else
     {
-        if (ai::SwimOutNeedsRise(startPos.getZ(), surfaceZ))
-            linePoints.push_back(WorldPosition(bot->GetMapId(), startPos.getX(), startPos.getY(), surfaceZ));
+        if (riseFirst)
+            linePoints.push_back(surface);
         linePoints.push_back(endPos);
     }
     // Fix 2: the 0x11 shortcut is a straight swim line like 0x81: same ClipPath, and the magma/slime guard below

@@ -262,6 +262,7 @@ namespace ai
     constexpr float kSwimHandoffMaxLineYd = 100.0f;
     constexpr float kSwimOutMaxGroundYd = 30.0f;
     constexpr float kSwimOutSurfaceBandYd = 3.0f;
+    constexpr float kSwimOutSurfaceDepthYd = 0.5f;
     // Round 1 (Codex + Opus review 2026-10-25): the hand-off ran before ClipPath, so it skipped
     // the pack hold and the enemy/hazard clipping; the 0x1 magma guard read the chord, not the
     // walked path. Now a follow that holds before packs never hands off; a 0x1 answer walks its
@@ -318,9 +319,10 @@ namespace ai
         return SwimHandoff::None;
     }
 
-    inline bool SwimOutNeedsRise(float botZ, float surfaceZ)
+    // The swimmer's body height changes the waypoint without changing when the rise is needed.
+    inline bool SwimOutNeedsRise(float botZ, float waterLevel)
     {
-        return surfaceZ - botZ > 1.0f;
+        return (waterLevel - kSwimOutSurfaceDepthYd) - botZ > 1.0f;
     }
 
     // A member's swim hand-off whose core route the clip cut to nothing (MovementActions.cpp "core path: clipped"): swim the

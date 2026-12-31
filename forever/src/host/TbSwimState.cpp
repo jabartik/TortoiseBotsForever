@@ -40,6 +40,23 @@ void Update(Player* bot, bool freshPosition)
         bot->SetSwim(swimming);
 }
 
+float BreathSurfaceZ(Player const& bot, bool avoidHazard)
+{
+    float const z = bot.GetPositionZ();
+    if (auto* const map = bot.FindMap())
+    {
+        LiquidData liquid{};
+        auto const status = map->GetLiquidStatus(bot.GetPhaseShift(), bot.GetPositionX(), bot.GetPositionY(),
+            z, {}, &liquid);
+        using Flag = map_liquidHeaderTypeFlags;
+        if (status != LIQUID_MAP_NO_WATER && liquid.level > z &&
+            (!avoidHazard || (!liquid.type_flags.HasFlag(Flag::Magma) && !liquid.type_flags.HasFlag(Flag::Slime))))
+            return ai::BotSwimPolicy::SurfaceTargetZ(liquid.level, liquid.depth_level, bot.GetCollisionHeight());
+    }
+    constexpr float kEmergencyRiseYd = 8.0f;
+    return z + kEmergencyRiseYd;
+}
+
 float SplineSpeed(Player const& bot)
 {
     return bot.GetSpeed(bot.HasUnitMovementFlag(MOVEMENTFLAG_BACKWARD) ? MOVE_SWIM_BACK : MOVE_SWIM);

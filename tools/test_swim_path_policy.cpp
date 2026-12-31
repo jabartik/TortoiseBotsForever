@@ -576,9 +576,9 @@ static void TestSwimOutRises()
     constexpr float level = 202.2f, floor = 191.9f;
     float const rise = BotSwimPolicy::SurfaceTargetZ(level, floor, 2.0f);
     CHECK(rise < level && rise > floor);
-    CHECK(SwimOutNeedsRise(floor, rise));
-    CHECK(!SwimOutNeedsRise(201.5f, rise));
-    CHECK(!SwimOutNeedsRise(rise - 0.9f, rise));
+    CHECK(SwimOutNeedsRise(floor, level));
+    CHECK(!SwimOutNeedsRise(level - 1.5f, level));
+    CHECK(SwimOutNeedsRise(level - 2.1f, level));
 }
 
 // D2 (#908 live hand-off): a member's core route clipped to nothing falls back to the lead's live line when the lead is
