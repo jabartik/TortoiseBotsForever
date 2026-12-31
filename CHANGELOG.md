@@ -8,6 +8,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - In dungeons you lead, bots low on breath swim straight up for air even when `AiPlayerbot.DungeonRunSwim` is off.
 - A test command for Onyxia no longer stops the server.
+- With party chat enabled, your bots can ask for water when they are low on mana and have none to drink.
 - Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
 - Followers can use a complete walking route on stairs when the height data misses the floor.
 - Your tank and melee bots fight Cannon Master Willey's riflemen without stepping away from the harmless cannonball between them.

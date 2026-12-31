@@ -8,6 +8,7 @@ Run: python3 -m unittest forever/tools/test_party_chat_sql.py
 """
 import pathlib
 import re
+import sqlite3
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -77,6 +78,21 @@ class PartyChatSql(unittest.TestCase):
         sources = read(HOST) + read(GIVE) + read(RELEASE) + read(LOOT)
         for key in EXPECTED:
             self.assertIn(f'"{key}"', sources, f"{key} is shipped but never read")
+
+    def test_missing_water_is_seeded_separately_and_preserves_server_text(self):
+        migration = SQL.with_name("2026_12_31_01_tortoisebots_party_chat_water.sql")
+        self.assertTrue(migration.is_file())
+        source = read(migration)
+        self.assertIn('"party_chat_missing_water"', read(HOST))
+        with sqlite3.connect(":memory:") as db:
+            columns = ["name", "text", "say_type", "reply_type"] + [f"text_loc{i}" for i in range(1, 9)]
+            db.execute(f"CREATE TABLE ai_playerbot_texts ({', '.join(columns)})")
+            db.execute(source)
+            read_rows = "SELECT name, text FROM ai_playerbot_texts"
+            self.assertEqual(db.execute(read_rows).fetchall(), [("party_chat_missing_water", "I have no water. %restock")])
+            db.execute("UPDATE ai_playerbot_texts SET text = 'edited server text'")
+            db.execute(source)
+            self.assertEqual(db.execute(read_rows).fetchall(), [("party_chat_missing_water", "edited server text")])
 
 
 if __name__ == "__main__":

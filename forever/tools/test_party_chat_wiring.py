@@ -69,6 +69,34 @@ def function_body(source, name):
 
 
 class PartyChatWiring(unittest.TestCase):
+    def test_owned_low_mana_bot_reports_missing_water_once_per_ten_minutes(self):
+        host = read(HOST_CPP)
+        process = function_body(host, "ProcessGroup")
+        self.assertIn("ReportMissingWater(member, ai, facts, groupFacts, nowMs)", process)
+        notice = function_body(host, "ReportMissingWater")
+        for guard in ("!facts.alive", "!facts.usesMana", "facts.inCombat", "facts.drinkingNow",
+                      "facts.manaPct >= 40", "BotCheatMask::item", "IsOwnedBot(", "IsPoolBot(",
+                      "BotLedRunLeadOfParty(", "IsGroupMemberNearInCombat("):
+            self.assertIn(guard, notice)
+        inventory = notice.index('"inventory items", "drink"')
+        self.assertLess(notice.index("nowMs - last->second < kMissingWaterRepeatMs"), inventory)
+        self.assertRegex(host, r"kMissingWaterRepeatMs\s*=\s*600000\b")
+        self.assertLess(inventory, notice.index("SayPartyLine("))
+        self.assertIn("bool const running = run::BotInRunningRun(member)", notice)
+        self.assertIn("PartyWaterMage(group, member)", notice)
+        self.assertIn("trade me water after the run", notice)
+        self.assertIn("Please trade me water.", notice)
+        self.assertIn(".bot service ", notice)
+        self.assertIn(" conjure water.", notice)
+        self.assertIn("!running && upkeep::IsEnabled()", notice)
+        self.assertIn(".bot maintenance", notice)
+        self.assertIn("server owner enables maintenance", notice)
+        self.assertRegex(notice, r"(?s)if \(SayPartyLine\([^;]+\)\s+s_missingWaterMs\[guid\] = nowMs;")
+        mage = function_body(host, "PartyWaterMage")
+        self.assertIn("member->HasSpell(row.spellId)", mage)
+        self.assertIn("kConjureWaterRanks", mage)
+        self.assertIn("IsBotPlayer(member)", mage)
+
     def test_pure_header_exists_and_is_core_free(self):
         self.assertTrue(PURE_H.is_file(), "TbPartyChatPure.h is missing")
         text = read(PURE_H)

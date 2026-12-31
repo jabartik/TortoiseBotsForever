@@ -9,8 +9,11 @@
 #include "host/TbH3.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbSpellHelpers.h"
+#include "host/player/TbUpkeep.h"
+#include "host/run/TbRunHooks.h"
 #include "host/text/TbBotTexts.h"
 #include "host/text/TbBotTextsPure.h"
+#include "TbBotMgr.h"
 
 #include "Bag.h"
 #include "ChatPackets.h"
@@ -33,11 +36,13 @@
 #include "WorldSession.h"
 
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/policy/item/ConjuredTradePolicy.h"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <list>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -53,6 +58,7 @@ namespace
 {
 std::int64_t constexpr kTickMs = 1000;
 std::int64_t constexpr kStateIdleMs = 600000;
+std::int64_t constexpr kMissingWaterRepeatMs = 600000;
 std::uint8_t constexpr kStatePruneTicks = 60;
 
 std::atomic<bool> s_enabled{false};
@@ -76,6 +82,7 @@ struct GroupState
 
 std::unordered_map<ObjectGuid, BotState> s_bots;
 std::unordered_map<ObjectGuid, GroupState> s_groups;
+std::unordered_map<ObjectGuid, std::int64_t> s_missingWaterMs;
 
 std::int64_t s_tickAccumMs = 0;
 std::uint8_t s_tickCount = 0;
@@ -89,6 +96,21 @@ bool IsBotPlayer(Player* player)
 {
     WorldSession* session = player ? player->GetSession() : nullptr;
     return session != nullptr && session->IsBot();
+}
+
+// A bot in the party that can conjure water for its owner with `.bot service <bot> conjure water`.
+Player* PartyWaterMage(Group* group, Player* self)
+{
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        Player* member = ObjectAccessor::FindPlayer(slot.guid);
+        if (!member || member == self || !member->IsInWorld() || !member->IsAlive() || !IsBotPlayer(member))
+            continue;
+        for (ai::ConjuredRankRow const& row : ai::kConjureWaterRanks)
+            if (member->HasSpell(row.spellId))
+                return member;
+    }
+    return nullptr;
 }
 
 static_assert(pure::kClassPaladin == CLASS_PALADIN && pure::kClassPriest == CLASS_PRIEST &&
@@ -264,6 +286,49 @@ void ClearState()
     s_tickCount = 0;
 }
 
+void ReportMissingWater(Player* member, PlayerbotAI* ai, pure::DrinkFacts const& facts,
+    pure::GroupFacts const& groupFacts, std::int64_t nowMs)
+{
+    if (!facts.alive || !facts.usesMana || facts.inCombat || facts.drinkingNow || facts.manaPct >= 40 ||
+        ai->HasCheat(BotCheatMask::item) || !pure::LineAllowed(groupFacts, pure::LineKind::MissingWater))
+        return;
+
+    ObjectGuid const guid = member->GetGUID();
+    auto const last = s_missingWaterMs.find(guid);
+    if (last != s_missingWaterMs.end() && nowMs - last->second < kMissingWaterRepeatMs)
+        return;
+
+    auto const& bots = BotMgr::Instance();
+    Group* const group = member->GetGroup();
+    if (!group || bots.IsPoolBot(guid) || !bots.IsOwnedBot(guid) || bots.IsBot(group->GetLeaderGUID()) ||
+        !run::BotLedRunLeadOfParty(member).IsEmpty() || ai->IsGroupMemberNearInCombat())
+        return;
+
+    Player* const owner = ai->GetLiveMaster();
+    auto const ownerBnet = bots.OwnerBnetOf(guid);
+    if (!owner || !owner->IsInWorld() || owner->GetGroup() != group || IsBotPlayer(owner) ||
+        !owner->GetSession() || !ownerBnet || ownerBnet != owner->GetSession()->GetBattlenetAccountId())
+        return;
+
+    if (!ai->GetAiObjectContext()->GetValue<std::list<Item*>>("inventory items", "drink")->Get().empty())
+        return;
+
+    bool const running = run::BotInRunningRun(member);
+    bool const commands = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Commands", true, true);
+    std::string restock = running ? "Please trade me water after the run." : "Please trade me water.";
+    if (!running && commands)
+    {
+        if (Player* const mage = PartyWaterMage(group, member))
+            restock += " Or use .bot service " + mage->GetName() + " conjure water.";
+    }
+    if (!running && upkeep::IsEnabled() && commands)
+        restock += " Or use .bot maintenance " + member->GetName() + " (only if the server owner enables maintenance).";
+
+    if (SayPartyLine(member, pure::LineKind::MissingWater, "party_chat_missing_water",
+            "I have no water. %restock", {{"%restock", restock}}))
+        s_missingWaterMs[guid] = nowMs;
+}
+
 void ProcessGroup(Group* group, pure::GroupFacts const& groupFacts, std::int64_t nowMs)
 {
     if (!group)
@@ -312,6 +377,7 @@ void ProcessGroup(Group* group, pure::GroupFacts const& groupFacts, std::int64_t
         facts.playerFarOrMovingAway = AllRealPlayersFarOrMovingAway(state, member, realPlayers);
         facts.manaPct = ManaPct(member);
 
+        ReportMissingWater(member, ai, facts, groupFacts, nowMs);
         pure::DrinkVerdict const verdict = pure::DecideDrink(facts, groupFacts, state.log, nowMs);
         if (verdict != pure::DrinkVerdict::None)
         {
@@ -439,6 +505,11 @@ void ProcessGroup(Group* group, pure::GroupFacts const& groupFacts, std::int64_t
 
 void PruneState(std::int64_t nowMs)
 {
+    for (auto it = s_missingWaterMs.begin(); it != s_missingWaterMs.end();)
+        if (nowMs - it->second >= kMissingWaterRepeatMs)
+            it = s_missingWaterMs.erase(it);
+        else
+            ++it;
     for (auto it = s_bots.begin(); it != s_bots.end();)
     {
         if (nowMs - it->second.touchedMs > kStateIdleMs)
