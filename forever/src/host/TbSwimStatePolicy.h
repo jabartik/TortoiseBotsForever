@@ -15,10 +15,8 @@ namespace TortoiseBots::swim
             (inWater || (z >= surface && z <= surface + kWaterEdgeYd && z > floor + kWaterEdgeYd));
     }
 
-    inline float BreathSurfaceZ(bool haveLevel, float level, float z, float bodyHeight)
+    inline bool KeepSwimWhileMoving(bool touchesWater, bool pointMove, bool splineRunning)
     {
-        float const base = ai::BotSwimPolicy::SurfaceTargetZ(haveLevel, level, z);
-        float const cap = level - ai::BotSwimPolicy::kSwimFrac * bodyHeight;
-        return haveLevel && cap >= z + 0.5f ? std::min(base, cap) : base;
+        return touchesWater && (pointMove || splineRunning);
     }
 }

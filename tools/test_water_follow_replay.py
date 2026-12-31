@@ -25,7 +25,6 @@ FIXTURE = r"""
 #include "ai/playerbot/policy/move/OwnerShorePolicy.h"
 #include "ai/playerbot/policy/move/OwnerTrailPolicy.h"
 #include "ai/playerbot/policy/move/UnderwaterShorePolicy.h"
-#include "forever/src/host/TbSwimStatePolicy.h"
 #include <cassert>
 #include <cstdio>
 #include <functional>
@@ -389,7 +388,6 @@ OwnerRunRole TortoiseBots::run::RunRoleOf(Unit* bot)
 namespace ai
 {
     bool ExitLatchBlocks(PlayerbotAI*, Unit*) { return false; }
-    bool DamagingLiquidAtPoint(Player*, float, float, float) { return false; }
     bool DungeonRunSwimOn(int map) { return map == 48; }
     bool RunDoorPoint(PlayerbotAI*, Unit* bot, uint32, float x, float y, float z, bool, char const*)
     {
@@ -2092,7 +2090,7 @@ static void TestW4dBreathReturn(std::string_view replay)
         assert(SurfaceForBreath(&brain, &bot));
         assert(!follow.Execute(event));
         arrive();
-        assert(bot.x == takeoff.x && bot.y == takeoff.y && std::fabs(bot.z + 57.2f) < 0.01f);
+        assert(bot.x == takeoff.x && bot.y == takeoff.y && bot.z == -55);
         WorldTimer::now += 5500;
         bot.breathMs = -1;
         assert(!SurfaceForBreath(&brain, &bot));

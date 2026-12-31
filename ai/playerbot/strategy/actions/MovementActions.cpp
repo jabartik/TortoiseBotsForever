@@ -63,7 +63,6 @@
 #include "host/TbAreaTriggerUse.h"
 #include "host/TbPerfGuard.h"
 #include "host/TbSwimState.h"
-#include "host/TbSwimStatePolicy.h"
 #include "host/run/TbRunFollowLiquid.h"
 #include "host/run/TbRunLiquid.h"
 #include "host/run/TbRunHooks.h"      // BotInLiveRun
@@ -4888,19 +4887,17 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     // the deep rule refuses), else a point well above the bot (the move ends at the surface).
     if (reclaim)
         haveLevel = DeepWaterUnder(bot, level, groundZ);
-    bool hazard = false;
     if (!haveLevel)
     {
         float lvl = 0.0f, floorZ = 0.0f;
+        bool hazard = false;
         if (BotLiquidRead(bot, lvl, floorZ, hazard) && lvl > bot->GetPositionZ())
         {
             level = lvl;
             haveLevel = true;
         }
     }
-    hazard = hazard || DamagingLiquidAtPoint(bot, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
-    float const surfaceZ = hazard ? BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ()) :
-        TortoiseBots::swim::BreathSurfaceZ(haveLevel, level, bot->GetPositionZ(), bot->GetCollisionHeight());
+    float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ());
     auto* const trail = !reclaim && TortoiseBots::aoe::PlayerLedDungeon(bot) ?
         ai->GetPlayerSwimTrail(ai->GetAiObjectContext()->GetValue<Unit*>("follow target")->Get()) : nullptr;
     // A follower who waits beside the player, swims straight to him or fights has no recorded leg, but still needs the way back down.

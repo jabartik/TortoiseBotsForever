@@ -321,7 +321,7 @@ class BreathWatchWiringTest(unittest.TestCase):
         self.assertIn("BotSwimPolicy::BreathWatchStep(true, breathLeft, nowMs,", surface)
         self.assertIn("underwaterSinceMs, surfaceSinceMs, retrySinceMs", surface)
         self.assertIn("getMSTime()", surface)
-        self.assertIn("swim::BreathSurfaceZ(haveLevel, level, bot->GetPositionZ(),", surface)
+        self.assertIn("BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ())", surface)
         self.assertIn("BotLiquidRead(bot, lvl, floorZ, hazard)", surface)
         self.assertIn('"TortoiseBots: surface for breath: %s breath %d s"', surface)
         self.assertIn("if (!bot || (!reclaim && !ai::DungeonRunSwimOn(bot->GetMapId())) || !bot->IsAlive()", surface)

@@ -1,6 +1,5 @@
 #include "../forever/src/host/TbSwimStatePolicy.h"
 
-#include <cmath>
 #include <cstdlib>
 #include <iostream>
 
@@ -16,11 +15,15 @@ namespace
 struct Bot
 {
     bool swimming = false;
+    bool pointMove = false;
+    bool splineRunning = false;
     int starts = 0;
     int stops = 0;
 
     void Update(bool inWater, float z, float floor, bool alive = true, bool underWater = false, bool hasLiquid = true)
     {
+        if (alive && swimming && TortoiseBots::swim::KeepSwimWhileMoving(inWater || underWater, pointMove, splineRunning))
+            return;
         bool const next = alive && (underWater ||
             (hasLiquid ? TortoiseBots::swim::ShouldSwim(inWater, z, 10.0f, floor, 2.0f, floor) : inWater));
         if (next == swimming)
@@ -84,21 +87,35 @@ static void TestSubmergedLedge()
     CHECK(ShouldSwim(true, 8.75f, 10.0f, 2.0f, 2.0f, 7.75f));
 }
 
-static void TestBreathAscent()
+static void TestShallowMovement()
 {
-    using TortoiseBots::swim::BreathSurfaceZ;
-    CHECK(std::fabs(BreathSurfaceZ(true, -56.0f, -65.0f, 1.2f) + 56.72f) < 0.001f);
-    CHECK(std::fabs(BreathSurfaceZ(true, -56.0f, -65.0f, 2.0f) + 57.2f) < 0.001f);
-    CHECK(std::fabs(BreathSurfaceZ(true, -56.0f, -65.0f, 3.0f) + 57.8f) < 0.001f);
-    CHECK(BreathSurfaceZ(true, 2.0f, 0.0f, 2.5f) == 0.5f);
-    CHECK(BreathSurfaceZ(true, 1.5f, 0.0f, 2.0f) == 2.5f);
-    CHECK(BreathSurfaceZ(true, 0.5f, 0.0f, 2.0f) == 1.5f);
-    CHECK(BreathSurfaceZ(false, 0.0f, 0.0f, 2.0f) == 8.0f);
+    Bot bot;
+    bot.Update(true, 9.0f, 7.0f);
+
+    bot.pointMove = true;
+    bot.Update(true, 9.0f, 9.0f);
+    CHECK(bot.swimming && bot.starts == 1 && bot.stops == 0);
+
+    bot.pointMove = false;
+    bot.splineRunning = true;
+    bot.Update(true, 9.0f, 9.0f);
+    CHECK(bot.swimming && bot.starts == 1 && bot.stops == 0);
+
+    bot.splineRunning = false;
+    bot.Update(true, 9.0f, 9.0f);
+    bot.Update(true, 9.0f, 9.0f);
+    CHECK(!bot.swimming && bot.starts == 1 && bot.stops == 1);
+
+    bot.Update(true, 9.0f, 7.0f);
+    bot.splineRunning = true;
+    bot.Update(false, 11.0f, 10.5f);
+    bot.Update(false, 11.0f, 10.5f);
+    CHECK(!bot.swimming && bot.starts == 2 && bot.stops == 2);
 }
 
 int main()
 {
     TestTransitions();
     TestSubmergedLedge();
-    TestBreathAscent();
+    TestShallowMovement();
 }

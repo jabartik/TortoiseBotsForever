@@ -6,9 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
-- Bots use the swimming pose in deep water and stand in the shallows, including over submerged ledges.
-- Bots coming up for air rise above magma, slime and liquids with damage spells, including while gathering.
-- Straight swims on dungeon runs start at swim speed even in the shallows and respond to changes in swim speed.
+- Bots show the swimming pose in deep water, keep it through shallow moves and wade when they stop in the shallows.
 - Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
 - Followers can use a complete walking route on stairs when the height data misses the floor.
 - Your tank and melee bots fight Cannon Master Willey's riflemen without stepping away from the harmless cannonball between them.

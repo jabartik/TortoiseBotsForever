@@ -37,7 +37,6 @@ WORLD = r"""
 #include "ai/playerbot/PlayerSwimFollowPolicy.h"
 #include "ai/playerbot/policy/move/BotSwimPolicy.h"
 #include "ai/playerbot/policy/death/ReclaimMovementPolicy.h"
-#include "forever/src/host/TbSwimStatePolicy.h"
 
 #include <cstdint>
 #include <iostream>
@@ -129,7 +128,6 @@ struct Player
     float GetPositionX() const { return 1.0f; }
     float GetPositionY() const { return 2.0f; }
     float GetPositionZ() const { return underWater ? -9.0f : -1.0f; }
-    float GetCollisionHeight() const { return 2.0f; }
     MotionMaster* GetMotionMaster() { return &motion; }
 };
 
@@ -217,9 +215,6 @@ static struct { void logEvent(PlayerbotAI*, char const*, char const*, std::strin
 // The deep-water probe and the bot's own liquid read, as the pool answers them.
 static bool gProbeSaysDeep = true;
 static bool gLiquidRead = true;
-static bool gLiquidHazard = false;
-static bool gLiquidHasDamageSpell = false;
-static float gLiquidLevel = 0.0f;
 static bool gRunSwimOn = true;
 static bool gExitLatch = false;
 
@@ -227,7 +222,6 @@ namespace ai
 {
     static bool DungeonRunSwimOn(uint32) { return gRunSwimOn; }
     static bool ExitLatchBlocks(PlayerbotAI*, Player*) { return gExitLatch; }
-    static bool DamagingLiquidAtPoint(Player*, float, float, float) { return gLiquidHasDamageSpell; }
     static bool DeepWaterUnder(Player*, float& level, float& groundZ)
     {
         level = 0.0f;
@@ -236,9 +230,9 @@ namespace ai
     }
     static bool BotLiquidRead(Player*, float& level, float& floorZ, bool& hazard)
     {
-        level = gLiquidLevel;
+        level = 0.0f;
         floorZ = -20.0f;
-        hazard = gLiquidHazard;
+        hazard = false;
         return gLiquidRead;
     }
     static void LogMovementReason(PlayerbotAI*, Player*, char const*, char const*, uint32, float, float, float) {}
@@ -256,7 +250,7 @@ CASES = r"""
 static int failed = 0;
 #define CHECK(x, what) do { if (!(x)) { std::cout << "FAIL line " << __LINE__ << ": " << what << "\n"; ++failed; } } while (0)
 
-// Low breath: hold near the surface until the timer refills.
+// Low breath: up to a yard above the surface, held until the timer is full again; then the bot is free.
 static void SurfacesAndComesBack()
 {
     Player bot;
@@ -265,7 +259,7 @@ static void SurfacesAndComesBack()
     CHECK(!ai::SurfaceForBreath(&ai, &bot) && !bot.motion.moves, "air enough: left alone");
     bot.breathMs = 5000;
     CHECK(ai::SurfaceForBreath(&ai, &bot), "low breath: the watchdog takes the move");
-    CHECK(bot.motion.moves == 1 && std::fabs(bot.motion.z + 1.2f) < 0.001f, "ordered below the surface, z " << bot.motion.z);
+    CHECK(bot.motion.moves == 1 && bot.motion.z == 1.0f, "ordered above the surface, z " << bot.motion.z);
     CHECK(ai::SurfacingForBreath(&ai), "its queued orders wait");
     bot.underWater = false;
     bot.breathMs = 20000; // the head is out, the timer still fills
@@ -290,36 +284,17 @@ static void SurfacesAndComesBack()
 static void SurfacesWhereTheProbeSaysShallow()
 {
     gProbeSaysDeep = false;
-    struct Sample { bool read; bool hazard; float liquidLevel; float expectedZ; };
-    Sample const samples[] = {
-        {true, false, 0.0f, -1.2f}, {false, false, 0.0f, -1.0f}, {true, false, -8.5f, -7.5f}, {true, true, 0.0f, 1.0f}
-    };
-    for (Sample const& sample : samples)
+    for (bool read : { true, false })
     {
-        gLiquidRead = sample.read;
-        gLiquidHazard = sample.hazard;
-        gLiquidLevel = sample.liquidLevel;
+        gLiquidRead = read;
         Player bot;
         bot.breathMs = 5000;
         PlayerbotAI ai(&bot);
         CHECK(ai::SurfaceForBreath(&ai, &bot), "under water with low breath");
-        CHECK(std::fabs(bot.motion.z - sample.expectedZ) < 0.001f, "target z " << bot.motion.z);
+        CHECK(bot.motion.z == (read ? 1.0f : -1.0f), "target z " << bot.motion.z);
     }
     gProbeSaysDeep = true;
     gLiquidRead = true;
-    gLiquidHazard = false;
-    gLiquidLevel = 0.0f;
-}
-
-static void SurfacesAboveDeepLiquidWithDamageSpell()
-{
-    gLiquidHasDamageSpell = true;
-    Player bot;
-    bot.breathMs = 5000;
-    PlayerbotAI ai(&bot);
-    CHECK(ai::SurfaceForBreath(&ai, &bot), "under water with low breath");
-    CHECK(std::fabs(bot.motion.z - 1.0f) < 0.001f, "target above damaging liquid: " << bot.motion.z);
-    gLiquidHasDamageSpell = false;
 }
 
 // A surfacing that can no longer end (the bot died, or left the water) stops holding its orders.
@@ -507,7 +482,6 @@ int main()
 {
     SurfacesAndComesBack();
     SurfacesWhereTheProbeSaysShallow();
-    SurfacesAboveDeepLiquidWithDamageSpell();
     StaleFlagIsDropped();
     SwimGoesOnAfterItsSplineStarts();
     ReclaimWait();

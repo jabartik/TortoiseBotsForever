@@ -8,7 +8,6 @@
 #include "host/TbAutoToolsPure.h"
 #include "host/TbHostCraftOrderPure.h"
 #include "host/TbHostTown.h"
-#include "host/TbSwimStatePolicy.h"
 #include "host/run/TbRunTasks.h"
 #include "playerbot/policy/profession/ProfessionPickPolicy.h"
 #include "playerbot/policy/profession/GatherNodePolicy.h"
@@ -1163,11 +1162,7 @@ void TickErrands(Player* bot, uint32_t diffMs)
                 float floorZ = 0.0f;
                 bool hazard = false;
                 bool const haveLevel = ai::BotLiquidRead(bot, level, floorZ, hazard) && !hazard;
-                bool const damaging = hazard ||
-                    ai::DamagingLiquidAtPoint(bot, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
-                float const surfaceZ = damaging ? ai::BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ()) :
-                    TortoiseBots::swim::BreathSurfaceZ(haveLevel, level,
-                        bot->GetPositionZ(), bot->GetCollisionHeight());
+                float const surfaceZ = ai::BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ());
                 if (watch == ai::BotSwimPolicy::BreathWatch::Surface)
                     TC_LOG_INFO("tortoisebots", "[W7] gather-surface bot={} node={} breath={} z={}",
                         bot->GetName(), g.nodeEntry, bot->GetMirrorTimerLeft(BREATH_TIMER), surfaceZ);

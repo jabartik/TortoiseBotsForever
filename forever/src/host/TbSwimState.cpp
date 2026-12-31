@@ -3,6 +3,8 @@
 
 #include "Map.h"
 #include "Maps/TerrainMgr.h"
+#include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "Player.h"
 #include "WorldSession.h"
 
@@ -26,6 +28,10 @@ void Update(Player* bot, bool startingStraightSwim)
             bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_FALLING);
             bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_FALLING_FAR);
         }
+        if (wasSwimming && KeepSwimWhileMoving(inWater || bot->GetLiquidStatus() == LIQUID_MAP_WATER_WALK,
+            bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE, !bot->movespline->Finalized()))
+            return;
+
         if (!underWater && (wasSwimming || bot->GetLiquidStatus() != LIQUID_MAP_NO_WATER))
         {
             auto* const map = bot->GetMap();

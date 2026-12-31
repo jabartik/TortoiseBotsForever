@@ -43,7 +43,7 @@ The module is built by this repository's root CMake (`BUILD_TORTOISEBOTS=1`). Th
 
 The host synchronizes a bot's swim pose through the core's movement API from the world-thread session update, including
 when the bot has no active engine. A local floor probe detects submerged ledges shallow enough to wade on.
-That same API sets the swim flag before a checked straight swim so the core selects swim speed at launch.
+A checked straight swim sets the pose before launch. Water contact preserves it through queued moves and active splines.
 
 ## The four invariants
 
