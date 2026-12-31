@@ -1,5 +1,6 @@
 #pragma once
 #include "Trigger.h"
+#include "triggers/ChatCommandTrigger.h"
 #include "triggers/WorldPacketTrigger.h"
 #include "playerbot/ChatHelper.h"
 
@@ -10,9 +11,10 @@ namespace ai
     public:
         ExternalEventHelper(AiObjectContext* aiObjectContext) : aiObjectContext(aiObjectContext) {}
 
-        bool ParseChatCommand(std::string const& command, Player* owner, bool forceCommand)
+        bool ParseChatCommand(std::string const& command, Player* owner, bool forceCommand, bool& chatCommand,
+                              std::string const& exact)
         {
-            if (HandleCommand(command, "", owner, forceCommand))
+            if (HandleCommand(exact, "", owner, forceCommand, &chatCommand))
                 return true;
 
             size_t i = std::string::npos;
@@ -27,7 +29,7 @@ namespace ai
 
                 i = found - 1;
 
-                if (HandleCommand(name, param, owner, forceCommand))
+                if (HandleCommand(name, param, owner, forceCommand, &chatCommand))
                     return true;
             }
 
@@ -36,7 +38,7 @@ namespace ai
 
             if (command.find("Hvalue:help") != std::string::npos || command.find("[h:") != std::string::npos)
             {
-                HandleCommand("help", command, owner);
+                HandleCommand("help", command, owner, false, &chatCommand);
                 return true;
             }
 
@@ -70,12 +72,15 @@ namespace ai
             return true;
         }
 
-        bool HandleCommand(std::string name, std::string param, Player* owner = NULL, bool forceCommand = false)
+        bool HandleCommand(std::string name, std::string param, Player* owner = NULL, bool forceCommand = false,
+                           bool* chatCommand = nullptr)
         {
             Trigger* trigger = aiObjectContext->GetTrigger(name);
             if (!trigger)
                 return false;
 
+            if (chatCommand)
+                *chatCommand = param.empty() && dynamic_cast<ChatCommandTrigger*>(trigger) != nullptr;
             if(!forceCommand)
                 trigger->ExternalEvent(param, owner);
             else

@@ -252,6 +252,8 @@ is used when the script has an inside safe location. The portal's own landing ca
 An outside survivor returning from a death in that copy uses the existing checked portal entry. The 60-second entry
 window starts when the leader returns to the original copy. Logout or a different copy cancels the recovery.
 If the returning bot enters combat, the entry job leaves knockback motion intact.
+A healer who dies twice on a solo return waits after landing at the same entrance and is skipped when choosing a raiser.
+The healer keeps the attempt through ordinary conversation and clears it when a player command is recognized.
 
 An outdoor corpse reclaim or automatic self-resurrection in a player's party starts a movement hold of up to 60 seconds.
 The bot manager keeps the engine running for defense and skips the sight wait for catch-up. A successful catch-up, an

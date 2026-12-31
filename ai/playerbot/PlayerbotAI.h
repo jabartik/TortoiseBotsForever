@@ -984,6 +984,8 @@ public:
     void NotePartyRaiseWay(std::vector<TortoiseBots::partyraise::RaiseSpot> way) { raiseClaimWay_ = std::move(way); }
     bool PartyRaiseYields(TortoiseBots::partyraise::RaiseTargetKey const& death) const;
     bool PartyRaiseOtherCanGo(Player* player);
+    bool PartyRaiseCanCome();
+    void ClearHealerReturn() { healerReturn_.reset(); }
     void NotePartyRaiseMove(uint32 splineId) { partyRaiseSpline_ = splineId; }
     void StopPartyRaiseMove();
     void NotePartyRaiseCompanyOrder();
@@ -1423,6 +1425,7 @@ public:
     uint32 partyReturnToldMs_ = 0;
     bool partyReturnSpotSet_ = false;       // where the bot came back, for the words of the wait
     float partyReturnX_ = 0.0f, partyReturnY_ = 0.0f, partyReturnZ_ = 0.0f;
+    std::optional<TortoiseBots::partyreturn::HealerReturnAttempt> healerReturn_;
     // The spirit-healer graveyard chosen for the current death when the
     // ordinary pick sits in a hostile camp (SpiritHealerAction): the
     // world_safe_locs id to walk to (0 = keep the ordinary pick), the corpse

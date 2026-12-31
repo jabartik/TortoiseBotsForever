@@ -443,5 +443,71 @@ class PartyReturnWiring(unittest.TestCase):
         self.assertIn('"I am at the entrance, enemies are between us. Come here or use .bot summon."', src)
 
 
+class HealerReturnWiring(unittest.TestCase):
+    def test_only_a_handled_death_counts_and_only_a_release_arms_parking(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        death = body(ai, "void PlayerbotAI::OnDeath()", "void PlayerbotAI::OnResurrected()")
+        self.assertLess(death.index("++deathSerial_;"), death.index("healerReturn_->Died(deathSerial_);"))
+        revive = body(ai, "void PlayerbotAI::OnResurrected()", "\n}\n")
+        self.assertIn("healerReturn_->releaseDeath != deathSerial_", revive)
+        release = body(ai, "void PlayerbotAI::SetPartyReturnWaitFor(", "\n}\n")
+        for needle in ("IsHeal(bot)", "isRaidGroup()", "HasNetworkTransportCompat(leader->GetSession())",
+                       "healerReturn_->copy != copy", "releaseDeath = deathSerial_", "landing = true"):
+            self.assertIn(needle, release)
+
+    def test_parking_is_checked_before_follow_and_the_old_enemy_scan(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        update = body(ai, "void PlayerbotAI::UpdateAI(uint32 elapsed", "if (!groupStrategyChanges.empty())")
+        self.assertIn("if (healerReturn_)\n        PartyRaiseCanCome();", update)
+        come = body(ai, "bool PlayerbotAI::PartyRaiseCanCome()", "\n}\n")
+        self.assertLess(come.index("IsBeingTeleported()"), come.index(".Land("))
+        self.assertLess(come.index(".Land("), come.index(".deaths < 2"))
+        move = body(ai, "bool PlayerbotAI::PartyReturnHoldsMovement(", "\n}\n")
+        self.assertLess(move.index("PartyRaiseCanCome()"), move.index("PartyReturnWayWakes(master)"))
+
+    def test_chat_clears_the_attempt_only_when_a_player_command_is_recognized(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        chat = body(ai, "void PlayerbotAI::HandleCommand(", "void PlayerbotAI::PublishChatGate()")
+        before_dispatch = body(chat, "CheckBotCommandAuth(fromPlayer, filtered, silentDeny)", "if (order->queued)")
+        self.assertNotIn("healerReturn_.reset()", before_dispatch)
+        self.assertNotIn("ClearHealerReturn()", before_dispatch)
+        commands = body(ai, "void PlayerbotAI::HandleCommands()", "void PlayerbotAI::UpdateAIInternal(")
+        parsed = body(commands, "helper.ParseChatCommand(", "else if (holder.GetType() == CHAT_MSG_WHISPER)")
+        self.assertIn("ClearHealerReturn();", parsed)
+        self.assertIn("&& chatCommand &&", parsed)
+        helper = text("ai/playerbot/strategy/ExternalEventHelper.h")
+        lookup = body(helper, "if (!ChatHelper::parseable(command))", "bool HandlePacket(")
+        self.assertIn('HandleCommand("c", command, owner);', lookup)
+        self.assertIn('HandleCommand("t", command, owner);', lookup)
+        for start, end in zip(('filtered.compare(0, 6, "debug ")', 'filtered.compare(0, 3, "do ")',
+                               'filtered == "reset"', 'filtered == "logout"', 'filtered == "logout cancel"',
+                               'filtered.substr(0, 5) == "wait "'),
+                              ("// Issue #294 single choke-point", 'else if (filtered == "reset")',
+                               'else if (filtered == "logout")', 'else if (filtered == "logout cancel")',
+                               'filtered.substr(0, 5) == "wait "', 'SC_LOG("chat-cmd queued')):
+            with self.subTest(command=start):
+                self.assertIn("ClearHealerReturn();", body(chat, start, end))
+
+    def test_parser_reports_only_whole_chat_commands(self):
+        helper = text("ai/playerbot/strategy/ExternalEventHelper.h")
+        dispatch = helper[helper.index("bool HandleCommand("):]
+        self.assertIn("*chatCommand = param.empty() && dynamic_cast<ChatCommandTrigger*>(trigger)", dispatch)
+
+    def test_first_place_and_fallback_orders_clear_the_attempt_before_dispatch(self):
+        place = text("forever/src/host/cmd/TbPlace.cpp")
+        self.assertIn('ApplyPlan(reply, "place", plan, picked, anchor, true, false, rows, failed)', place)
+        self.assertIn('ApplyPlan(reply, "fallback", plan, picked, facts, false, true, rows, failed)', place)
+        self.assertIn("PassiveOwner(row), seq, code, detail, true)", place)
+        run = body(text("forever/src/host/TbOrders.cpp"), "std::string Run(Player* bot,", "\n}\n")
+        self.assertRegex(run, r"if \(!o\.fromRun && !o\.placeMaintenance && o\.owner != bot->GetGUID\(\)\)"
+                              r"\s+ai->ClearHealerReturn\(\);\s+std::string const result = RunOrderDispatch\(")
+
+    def test_movement_and_summon_clear_the_attempt(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        self.assertIn("healerReturn_.reset();", body(ai, "void PlayerbotAI::NotePartyReturnOrder()", "\n}\n"))
+        summon = text("forever/src/host/TbHostSummon.cpp")
+        self.assertIn('NoteMovementOrder(bot, "summon")', summon)
+
+
 if __name__ == "__main__":
     unittest.main()

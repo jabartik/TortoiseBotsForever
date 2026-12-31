@@ -2747,6 +2747,8 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
     // judged inside the verb.
     if (!o.placed && !o.disengage && !o.placeMaintenance && ai::FollowDrinkHoldOrderClears(o.fromRun, o.verb))
         BotMgr::Instance().NotePlayerOrder(bot, o.verb);
+    if (!o.fromRun && !o.placeMaintenance && o.owner != bot->GetGUID())
+        ai->ClearHealerReturn();
     std::string const result = RunOrderDispatch(o.verb,
         [&](uint32& directSleepMs) { return RunVerb(bot, ai, o, directSleepMs); },
         [&] { return bot->IsInCombat(); },

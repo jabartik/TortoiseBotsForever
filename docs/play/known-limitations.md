@@ -35,8 +35,9 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
 - **Stratholme, undead side, Slaughter Square.** The abominations keep coming before the healer can drink, so the party
   often dies here, and Baron Rivendare is just as hard. Bring level 60 bots in good gear and plenty of mana and healing
   potions. A party of five bots that leads itself clears both.
-- **A dead healer on the way back.** After a death the healer walks back from the entrance alone. When enemies are still
-  alive on that way, the healer stops there or dies again. Type `.bot summon <bot>` when you are out of combat.
+- **A dead healer on the way back.** Living enemies can kill a healer twice on the same solo return. After the second
+  death, the healer waits at the entrance. Type the chat command by itself in any case, or use `.bot summon <bot>`
+  out of combat if you need to add other words.
 - **The tank picks another enemy first.** In a big pack the tank can need ten seconds before he goes for your target. Give
   him time before you attack.
 

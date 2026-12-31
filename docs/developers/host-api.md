@@ -433,6 +433,9 @@ Order rules a script can see:
 | Follow / assist member | The named character must be in the world, another member of the bot's own party, and not the bot itself. A follow of a named member also needs the `follow target` action at hand-off, the same as `.tb order`. |
 | Outcome store | The newest word of at most 4096 orders is kept. Past that, the oldest order ends `fail:evicted` immediately instead of timing out as `lost`. |
 
+Player orders, including the first `place` and `fallback`, lift a healer's entrance wait before dispatch.
+Automatic placement repeats and run leader orders preserve the wait.
+
 The provider reads no database and keeps no `Player` pointer across ticks; `snapshot`, `submit`, `outcomes`, `takeRunEvents`, `takeRunHooks` and `noteRunHookError` run on the world thread.
 
 ## 8. Data helpers

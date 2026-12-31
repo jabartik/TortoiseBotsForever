@@ -197,12 +197,19 @@ enum DeathState { CORPSE = 2 };
 struct Group
 {
     std::vector<Player*> members;
+    ObjectGuid guid{1}, leader;
+    bool raid = false;
+    ObjectGuid GetGUID() const { return guid; }
+    ObjectGuid GetLeaderGUID() const { return leader; }
+    bool isRaidGroup() const { return raid; }
 };
 static std::vector<Player*> LiveGroupMembers(Group* group) { return group ? group->members : std::vector<Player*>{}; }
 
 struct Player : Unit
 {
-    bool IsBeingTeleported() const { return false; }
+    bool teleporting = false;
+    bool IsBeingTeleported() const { return teleporting; }
+    Player const* GetSession() const { return this; }
     struct MoveSpline
     {
         uint32 id = 0;
@@ -231,6 +238,21 @@ struct Player : Unit
     inline static Map g_map;
     inline static Map g_otherMap;
 };
+
+namespace ObjectAccessor
+{
+    static Group const* returnParty = nullptr;
+    Player* FindPlayer(ObjectGuid guid)
+    {
+        if (returnParty)
+            for (Player* member : returnParty->members)
+                if (member->GetGUID() == guid)
+                    return member;
+        return nullptr;
+    }
+}
+
+static bool HasNetworkTransportCompat(Player const* player) { return player && player->realPlayer; }
 
 Player* Unit::ToPlayer() { return dynamic_cast<Player*>(this); }
 Map* Unit::FindMap() { return mapId || instanceId != 1 ? &Player::g_otherMap : &Player::g_map; }
@@ -509,10 +531,11 @@ public:
     void ClearPartyRaiseWalkGoal();
     bool PartyRaiseLegDue() const;
     bool PartyRaiseOwnsWalk();
+    bool PartyRaiseCanCome();
     void PartyRaiseSayManaOnce(Unit* target);
     void PartyRaiseSayEnemiesOnce(Unit* target, std::vector<ObjectGuid> const& packs);
     void PartyRaiseSayNoWayOnce(Unit* target, bool stalled = false, bool shutDoor = false);
-    void TellPlayer(Player* recipient, std::string line, PlayerbotSecurityLevel, bool,
+    bool TellPlayer(Player* recipient, std::string line, PlayerbotSecurityLevel, bool,
         bool = false, std::string_view recipientSuffix = {})
     {
         if (recipient == master)
@@ -521,6 +544,7 @@ public:
         saidEnemies += line.find("enemies") != std::string::npos;
         saidShutDoor += line.find("a shut door is in between") != std::string::npos;
         saidNoWay += line.find("I find no way there.") != std::string::npos;
+        return true;
     }
     void PartyRaiseManaHoldReset() {}
     bool PartyRaiseWalkPaused(Unit* target)
@@ -560,6 +584,13 @@ public:
     void PartyRaiseClearUnreachable(Unit* target);
     bool PartyRaiseUnreachable(Unit* target);
     bool PartyReturnMarkActive() { return false; }
+    bool partyReturnWait_ = false, partyReturnOrdered_ = false, partyReturnSpotSet_ = false;
+    uint32 partyReturnMapId_ = 0, partyReturnInstanceId_ = 0, partyReturnToldMs_ = 0, deathSerial_ = 0;
+    std::optional<TortoiseBots::partyreturn::HealerReturnAttempt> healerReturn_;
+    bool IsHeal(Player*) const { return true; }
+    void ClearHealerReturn() { healerReturn_.reset(); }
+    void SetPartyReturnWaitFor(uint32 mapId, uint32 instanceId);
+    void NotePartyReturnOrder();
     bool PartyReturnWayWakes(Unit* target);
     void NotePartyRaiseMemberState(Player*) {}
 };
@@ -1826,6 +1857,139 @@ struct HealersOfPlayer
     }
 };
 
+static void LandAtEntrance(Stage& healer, float x = 0.0f)
+{
+    healer.ai.SetPartyReturnWaitFor(healer.bot.GetMapId(), healer.bot.GetInstanceId());
+    healer.bot.teleporting = true;
+    CHECK(healer.ai.PartyRaiseCanCome());
+    healer.bot.x = x;
+    healer.bot.alive = true;
+    healer.bot.teleporting = false;
+}
+
+static void DieOnReturn(Stage& healer)
+{
+    healer.bot.x = 30.0f;
+    healer.bot.alive = false;
+    ++healer.ai.deathSerial_;
+    CHECK(healer.ai.healerReturn_.has_value());
+    if (healer.ai.healerReturn_)
+        healer.ai.healerReturn_->Died(healer.ai.deathSerial_);
+    CHECK(healer.ai.PartyRaiseCanCome());
+}
+
+static void ASecondDeathParksOnlyAtTheSameEntrance()
+{
+    for (float entrance : {10.0f, 11.0f})
+    {
+        HealersOfPlayer party(45.0f);
+        Stage& healer = party.b;
+        party.a.group.leader = party.a.player.GetGUID();
+        ObjectAccessor::returnParty = &party.a.group;
+        LandAtEntrance(healer);
+        CHECK(healer.ai.PartyRaiseCanCome());
+        DieOnReturn(healer);
+        LandAtEntrance(healer, 5.0f);
+        CHECK(healer.ai.PartyRaiseCanCome());
+        CHECK(healer.ai.said.empty());
+        DieOnReturn(healer);
+        LandAtEntrance(healer, entrance);
+        bool const parked = entrance == 10.0f;
+        CHECK(healer.ai.PartyRaiseCanCome() == !parked);
+        g_now += 180000;
+        CHECK(healer.ai.PartyRaiseCanCome() == !parked);
+        CHECK(healer.ai.said.size() == (parked ? 1u : 0u));
+        if (parked && !healer.ai.said.empty())
+            CHECK(healer.ai.said.front() == TortoiseBots::partyreturn::kHealerParkedLine);
+        ObjectAccessor::returnParty = nullptr;
+    }
+}
+
+static void AHealerStopsWaitingWhenTheReturnEnds()
+{
+    for (auto const& release : std::vector<void (*)(HealersOfPlayer&)>{
+        [](HealersOfPlayer& p) { p.b.ai.NotePartyReturnOrder(); },
+        [](HealersOfPlayer& p) { p.a.player.alive = true; p.a.player.x = 0.0f; p.a.player.y = 15.0f; },
+        [](HealersOfPlayer& p) { p.a.bot.y = 15.0f; },
+        [](HealersOfPlayer& p) { ++p.b.bot.instanceId; },
+        [](HealersOfPlayer& p) { p.a.group.leader = p.a.bot.GetGUID(); },
+        [](HealersOfPlayer& p) { ++p.a.group.guid.id; },
+        [](HealersOfPlayer& p) { p.b.bot.group = nullptr; },
+        [](HealersOfPlayer& p) { p.a.group.raid = true; }})
+    {
+        HealersOfPlayer party(45.0f);
+        party.a.group.leader = party.a.player.GetGUID();
+        ObjectAccessor::returnParty = &party.a.group;
+        LandAtEntrance(party.b);
+        for (int death = 0; death < 2; ++death)
+        {
+            CHECK(party.b.ai.PartyRaiseCanCome());
+            DieOnReturn(party.b);
+            LandAtEntrance(party.b);
+        }
+        CHECK(!party.b.ai.PartyRaiseCanCome());
+        release(party);
+        CHECK(party.b.ai.PartyRaiseCanCome());
+        CHECK(!party.b.ai.healerReturn_);
+        ObjectAccessor::returnParty = nullptr;
+    }
+}
+
+static void OnlyFirstPlayerPlacementOrdersReleaseAWaitingHealer()
+{
+    for (bool fallback : {false, true})
+        for (bool maintenance : {false, true})
+            for (bool fromRun : {false, true})
+            {
+                HealersOfPlayer party(45.0f);
+                Stage& healer = party.b;
+                party.a.group.leader = party.a.player.GetGUID();
+                ObjectAccessor::returnParty = &party.a.group;
+                LandAtEntrance(healer);
+                for (int death = 0; death < 2; ++death)
+                {
+                    CHECK(healer.ai.PartyRaiseCanCome());
+                    DieOnReturn(healer);
+                    LandAtEntrance(healer);
+                }
+                CHECK(!healer.ai.PartyRaiseCanCome());
+                Player* const bot = &healer.bot;
+                PlayerbotAI* const ai = &healer.ai;
+                struct
+                {
+                    bool placed, disengage, placeMaintenance, fromRun;
+                    ObjectGuid owner;
+                } const o{!fallback, fallback, maintenance, fromRun, party.a.player.GetGUID()};
+#include "healer_return_order.inc"
+                CHECK(healer.ai.PartyRaiseCanCome() == (!maintenance && !fromRun));
+                ObjectAccessor::returnParty = nullptr;
+            }
+}
+
+static void AWaitingHealerLeavesTheOtherFreeToRaise()
+{
+    HealersOfPlayer party(45.0f);
+    Stage& a = party.a;
+    Stage& b = party.b;
+    a.group.leader = a.player.GetGUID();
+    ObjectAccessor::returnParty = &a.group;
+    LandAtEntrance(b);
+    for (int death = 0; death < 2; ++death)
+    {
+        CHECK(b.ai.PartyRaiseCanCome());
+        DieOnReturn(b);
+        LandAtEntrance(b);
+    }
+    b.ai.raiseCompanyBody_ = b.ai.PartyRaiseDeathKey(&a.player);
+    CHECK(!b.ai.PartyRaiseOwnsWalk());
+    CHECK(!b.ai.StartPartyRaiseCompany(&a.player));
+    CHECK(!a.ai.PartyRaiseCompanyHealer(true));
+    CHECK(!a.ai.PartyRaiseOtherCanGo(&a.player));
+    CHECK(!a.ai.PartyRaiseCompanyWait(&a.player));
+    CHECK(a.WalksWithin(4));
+    ObjectAccessor::returnParty = nullptr;
+}
+
 // The hand-over: A claims and walks, the door shuts on her way, her refusal gives the claim back, B (a free way) goes.
 static void ARefusedHealerHandsTheClaimToTheSecondOne()
 {
@@ -2537,6 +2701,10 @@ static void AFarSearchThatFindsNothingIsMadeOnceASecond()
 
 int main()
 {
+    ASecondDeathParksOnlyAtTheSameEntrance();
+    AHealerStopsWaitingWhenTheReturnEnds();
+    OnlyFirstPlayerPlacementOrdersReleaseAWaitingHealer();
+    AWaitingHealerLeavesTheOtherFreeToRaise();
     TheNextRaiseLegStartsWhenTheLastOneStops(false);
     TheNextRaiseLegStartsWhenTheLastOneStops(true);
     AReleasedPlayerEndsTheRaiseWalk();
