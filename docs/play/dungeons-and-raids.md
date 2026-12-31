@@ -54,6 +54,7 @@ After your pull ends, an idle tank in your dungeon party (up to five) waits five
 While its taunt recovers, a tank can switch to an enemy on a healer or caster within 25 yards once every four seconds
 if its threat lead is secure or its current enemy is at 10% health or less. The route must avoid crowd-controlled
 enemies and sleeping packs. Opening targets, dungeon stand rules and pull holds still take priority.
+The four-second pause starts after the tank successfully switches targets.
 
 | You want | Order | What happens |
 | :--- | :--- | :--- |

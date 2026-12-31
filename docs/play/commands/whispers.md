@@ -130,7 +130,7 @@ The item is a link, a name from the bags or bank, or a bag/bank search; a bare `
 
 | Word | Parameters | Tier | What it does |
 | :--- | :--- | :--- | :--- |
-| `s` | `[gray\|all\|<item>]` | Owner or GM | Sells junk (`s gray`), everything sellable (`s all`) or the named item at an open vendor. |
+| `s` | `[gray\|all\|<item>]` | Only the owner or hirer can order a bot to sell. | Sells junk, all or one item at a vendor. |
 | `b` | `vendor\|<item link or ID>` | Owner or GM | Buys the item from a nearby vendor. `vendor` buys useful upgrades and supplies. |
 | `bb` | `<item link or name>` | Owner or GM | Buys back an item sold by mistake. |
 | `t` / `nt` | `[<item link or name>] [count]` | Owner or GM | Opens a trade with you (or with the player whose link you sent) and hands over the named items and any typed money. |

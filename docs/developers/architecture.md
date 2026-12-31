@@ -98,6 +98,8 @@ owner's Battle.net account and every bot already on it is that owner's alt. A bo
 account's real session begins loading, so an owner reclaiming the character keeps it.
 
 Ordinary party adoption checks the owned bot's cached Battle.net account or the hire registry's hirer character.
+Party leadership passes to a real member, with preference for the bot's owner.
+The host can bind a masterless owned bot to its returning owner before the bot's AI restarts.
 The movement fallback can follow the party while the bot waits for an eligible master.
 
 ## 4. One world thread
@@ -475,7 +477,7 @@ The action engine uses that choice for queued and direct actions. Attack and pul
 The opening lock covers temporary target invalidation and allows target selection when the tank has no target or victim.
 Combat exit still checks nearby hostile attackers once the opening ends.
 Tank assist checks the taunt cooldown, threat lead and approach route before approving a switch to a loose enemy
-on a healer or caster.
+on a healer or caster. A successful switch starts the four-second pause.
 
 The patrol wait can end a pull as uncleared while a patrol is alive. Later patrol checks can still see it.
 If an enemy still holds loot the route needs, the run handles that enemy before skipping the pull.

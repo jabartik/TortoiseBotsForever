@@ -137,6 +137,5 @@ bool tbhost::TankRescueDuringTauntCooldown(PlayerbotAI* ai, Unit* current, Unit*
                 if (StandPullSegmentDistanceYd({route[i - 1].x, route[i - 1].y, route[i - 1].z},
                         {route[i].x, route[i].y, route[i].z},
                         {unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ()}) < 5.0f) return false;
-    SET_AI_VALUE2(time_t, "manual time", "last tank assist", WorldTimer::getMSTime());
     return true;
 }

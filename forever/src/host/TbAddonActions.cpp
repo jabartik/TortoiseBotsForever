@@ -611,7 +611,7 @@ void RunActionVerb(Player* requester, std::string_view args, std::string const& 
     {
         if (intent != "sell")
             return player::Decide(caller, facts, player::Tier::Tactical);
-        if (!player::OwnsBnet(caller.account, facts.account) && !player::cmdr::HiredByCaller(requester, bot))
+        if (!player::cmdr::MayOrderSell(requester, bot))
             return player::Verdict::NotYours;
         return facts.inRun && !facts.runOrders ? player::Verdict::InRun : player::Verdict::Allowed;
     };

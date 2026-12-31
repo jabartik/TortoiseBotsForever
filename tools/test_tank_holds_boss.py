@@ -646,6 +646,8 @@ static int LooseEnemiesDuringTauntCooldown()
     CHECK(!rescue(held, gAdd));
     gAdd.wakesPack = false;
     CHECK(rescue(held, gAdd));
+    CHECK(rescue(held, gAdd));
+    gAi.context.lastAssist.Set(WorldTimer::ms);
     Unit other = gAdd;
     other.guid = { 103 };
     gAdd.victim = &gTank;

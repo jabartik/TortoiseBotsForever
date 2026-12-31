@@ -127,6 +127,11 @@ bool HiredByCaller(Player const* hirer, Player const* bot)
     return !recorded.IsEmpty() && recorded == hirer->GetGUID();
 }
 
+bool MayOrderSell(Player const* player, Player const* bot)
+{
+    return player && bot && (HiredByCaller(player, bot) || CallerOwnsBotForChat(*player, *bot));
+}
+
 bool FilledByCaller(Player const* player, Player const* bot)
 {
     if (!player || !bot)

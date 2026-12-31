@@ -384,6 +384,7 @@ When the startup logger accepts warnings, the host submits pending route backup 
 The route backup notice read and write both use the world database schema guards.
 
 `TbHostSocial` clears an ordinary owned bot's master when that player leaves a surviving group and keeps the bot in it.
+The host can restore the master when the owner rejoins the group in world, allowing the normal AI startup path to run.
 
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |

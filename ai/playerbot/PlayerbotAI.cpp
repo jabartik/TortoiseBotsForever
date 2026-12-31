@@ -5582,11 +5582,13 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
             for (Group::MemberSlot const& slot : group->GetMemberSlots())
             {
                 Player* member = ObjectAccessor::FindPlayer(slot.guid);
-                if (member && member->IsInWorld() && IsRealPlayer(member) && mayAdopt(member))
+                if (member && member->IsInWorld() && IsRealPlayer(member) && (!ownerBnet || mayAdopt(member)))
                 {
                     realPlayerGuid = slot.guid;
                     break;
                 }
+                if (realPlayerGuid.IsEmpty() && member && member->IsInWorld() && IsRealPlayer(member))
+                    realPlayerGuid = slot.guid;
             }
             if (!realPlayerGuid.IsEmpty())
                 group->ChangeLeader(realPlayerGuid);

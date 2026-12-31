@@ -258,7 +258,9 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 | Free bot | Its master or party fallback when grouped. | Tactical orders and its master's permitted whispers. |
 
 A masterless own bot or hire in a party can move with the group while it waits for an owner or hirer to return.
-It follows that player again on its own. An ordinary change of party leader leaves a present master in control.
+An owned bot takes its returning owner as master even with its AI stopped and resumes following when it can reach the owner.
+An ordinary bot that gains party leadership passes it to its owner if present, or to the first real player in the party.
+An ordinary change of party leader leaves a present master in control.
 Eligible party members can give tactical orders by whisper or party chat. In a raid, party chat reaches the sender's
 subgroup. A named `follow` order selects a movement target while keeping the master assignment.
 The [autonomous alt invite rules](roster-and-hiring.md#alts-playing-on-their-own) and dungeon run leadership still apply.

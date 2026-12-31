@@ -4497,6 +4497,10 @@ void BotMgr::Think(Bot& bot, Player* me)
     // in its bags on the same hourly cadence (TbFieldKit gates and throttles).
     fieldkit::TickTopUp(me);
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (bot.owned && !bot.free && !bot.brain && bot.master.IsEmpty() && !bot.entry.portal && me->GetGroup())
+        tbhost::social::Tick(me, bot.owned);
+#endif
     Player* const master = bot.free || bot.master.IsEmpty() ? nullptr : ObjectAccessor::FindPlayer(bot.master);
     bool const sameMap = master && me->GetMap() == master->GetMap();
     // A party stands beside the bot when one OTHER member is in the world, not between maps, on the bot's exact map (same

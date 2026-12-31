@@ -1,5 +1,6 @@
 """Wiring for emergency tank protection in a player-led dungeon."""
 import pathlib
+import re
 import unittest
 
 
@@ -33,14 +34,19 @@ class TankPlayerRescueWiringTest(unittest.TestCase):
         self.assertIn("FindNonCcTargetStrategy::IsCrowdControlled(ai, unit)", rescue)
         self.assertRegex(rescue, r"StandPullSegmentDistanceYd\([\s\S]+?\) < 5\.0f\)\s+return false;")
 
-    def test_two_loose_enemies_share_one_switch_clock(self):
+    def test_only_a_successful_rescue_switch_starts_the_clock(self):
         rescue = self.cooldown_rescue()
         clock = 'time_t, "manual time", "last tank assist"'
         self.assertIn("getMSTime() - last < 4000", rescue)
         self.assertIn(f"AI_VALUE2({clock})", rescue)
         stamp = f"SET_AI_VALUE2({clock}, WorldTimer::getMSTime())"
-        self.assertLess(rescue.index("getMSTime() - last < 4000"), rescue.index(stamp))
-        self.assertRegex(rescue[rescue.index(stamp):], r";\s+return true;")
+        self.assertNotIn(stamp, rescue)
+        source = (STRATEGY / "actions/ChooseTargetActions.cpp").read_text()
+        assist = source.split("bool TankAssistAction::Execute(", 1)[1].split("\nbool ", 1)[0]
+        self.assertIn("TankRescueDuringTauntCooldown(ai, current, next, false)", assist)
+        self.assertIn("next != bot->GetVictim()", assist)
+        self.assertRegex(assist, rf"if \(attacked && rescue && bot->GetVictim\(\) == next\)\s+{re.escape(stamp)}")
+        self.assertIn('SET_AI_VALUE(Unit*, "current target", current)', assist)
 
     def test_chase_guard_does_not_promote_marks_over_loose_adds(self):
         source = (STRATEGY / "values/TankTargetValue.cpp").read_text()
