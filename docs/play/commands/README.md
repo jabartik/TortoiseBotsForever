@@ -236,9 +236,30 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 ### Ownership and tiers
 
 - **Your bots** are the characters on your Battle.net account; a GameMaster may name any bot. Ownership is read fresh on every command, so a moved game account stops being yours at once.
-- **Tactical verbs** (`follow`, `stay`, `attack`, `flee`, `action`, `guard`, `free`, `interrupt`, `pullback`, `repair`, `sell`, `rest`/`drink`/`eat`, `formation`, `strategy`, `use`, `who`, `roster`/`list`, `stats`, `status`, `command`, `cc`, `ready`, `loot`, `focus`, `release`, `corpse run`/`corpserun`, `learn`) also accept the bot's master, the player whose binding commands it, and the leader of a group the bot is in. Everything else (`add`, `summon`, `revive`, `goto`, `maintenance`, `autogear`, `role`, `talents`, `trade`, ...) needs the owner, a guild bot the player may control, or a GM; `logout`/`remove`, `summon`, `revive`, `role`, `talents` and `trade` also accept the recorded hirer of a hired companion, and a hire's recorded master may also use `goto` on that hire. `role` and `talents` do not accept the bot's master or a group leader who is not the owner.
+- **Tactical verbs** (`follow`, `stay`, `attack`, `flee`, `action`, `guard`, `free`, `interrupt`, `pullback`, `repair`,
+  `rest`/`drink`/`eat`, `formation`, `strategy`, `use`, `who`, `roster`/`list`, `stats`, `status`, `command`, `cc`,
+  `ready`, `loot`, `focus`, `release`, `corpse run`/`corpserun`, `learn`) also accept the bot's master, the player whose
+  binding commands it, and the leader of a group the bot is in. Other commands such as `add`, `summon`, `revive`, `goto`,
+  `maintenance`, `autogear`, `role`, `talents` and `trade` need the owner, an eligible guild bot controller, or a GM.
+  `logout`/`remove`, `summon`, `revive`, `role`, `talents` and `trade` also accept the recorded hirer. A hire's recorded
+  master may also use `goto` on that hire. `role` and `talents` do not accept a master or group leader on that basis alone.
+- Only the owner or hirer can order a bot to sell.
 - **Place verbs** (`place`, `rally`, `fallback`, `resume`) address the bots you command (your `.tb master` binding or a `.bot commander bind` binding), with the same check as the whisper and party-chat form: a player who commands no bots, even a member of the same group, is refused `not-bound`. During a dungeon run they still move the bots and the run pauses itself (`outside-order`), as in chat.
 - **The usual orders to a bot in a running dungeon run are refused, including orders from a GameMaster.** Pause or stop the run instead, or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (default `0`, the player bot-key switch, which also makes the bots carry the plan's door keys): then player orders such as `.tb order`, `.tb role` and `.bot strategy` can reach eligible bots. A tactical order causes a bot-led run to pause with the outside-order note.
+
+| Bot | Whom it normally follows | Whose orders it takes |
+| :--- | :--- | :--- |
+| Own bot | A player on your Battle.net account. | Your owner orders and eligible tactical orders. |
+| Other player's bot | A player on its owner's Battle.net account. | Its owner's orders and eligible tactical orders. |
+| Hired bot | The player who hired it. | Its hirer's orders and eligible tactical orders. |
+| Free bot | Its master or party fallback when grouped. | Tactical orders and its master's permitted whispers. |
+
+A masterless own bot or hire in a party can move with the group while it waits for an owner or hirer to return.
+It follows that player again on its own. An ordinary change of party leader leaves a present master in control.
+Eligible party members can give tactical orders by whisper or party chat. In a raid, party chat reaches the sender's
+subgroup. A named `follow` order selects a movement target while keeping the master assignment.
+The [autonomous alt invite rules](roster-and-hiring.md#alts-playing-on-their-own) and dungeon run leadership still apply.
+
 - A bot-led run can pull its next pack while a water creature it left behind still keeps the party in combat.
 - The tank steps closer for a second attempt when a nearby pull starts no fight.
 - In bot-led five-player runs, a follow goal over three yards below a lead on foot moves to the lead's feet for that order.

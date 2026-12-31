@@ -1,6 +1,7 @@
 #include "host/TbHostSocial.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/policy/world/FreeSocialPolicy.h"
+#include "runtime/AltBotService.h"
 #include "runtime/BotActivityLease.h"
 #include "runtime/BotManager.h"
 #include "runtime/CommandedGroupQuery.h"
@@ -128,7 +129,10 @@ void Tick(Player* bot, bool ownedBot)
 
     if (ai::social::LeavesWithMaster(masterLeft, true, hired, commanded, dungeonCrew))
     {
-        LeaveGroupNow(bot, GiveBackFreeLife(bot, guid, ownedBot, hired, dungeonCrew));
+        if (ownedBot && !TortoiseBots::AltBotService::Instance().IsAutonomous(guid))
+            ForgetMasterNow(bot, false);
+        else
+            LeaveGroupNow(bot, GiveBackFreeLife(bot, guid, ownedBot, hired, dungeonCrew));
         Seen().erase(key);
         return;
     }

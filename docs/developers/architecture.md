@@ -97,6 +97,9 @@ Quest payouts use the core's eligibility and inventory checks before the core co
 owner's Battle.net account and every bot already on it is that owner's alt. A bot is also logged out when the game
 account's real session begins loading, so an owner reclaiming the character keeps it.
 
+Ordinary party adoption checks the owned bot's cached Battle.net account or the hire registry's hirer character.
+The movement fallback can follow the party while the bot waits for an eligible master.
+
 ## 4. One world thread
 
 The first configuration load tries to sweep saved rows for absent characters before creation or guild order loading.
