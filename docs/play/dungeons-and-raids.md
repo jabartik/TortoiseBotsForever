@@ -32,8 +32,8 @@ Until then it still taunts an enemy off a healer or a player and interrupts a ca
 Damage from a damage shield or a block does not count as its first ability.
 An enemy attacking a healer goes first if your opening target threatens no healer.
 Attack orders and marks take precedence.
-In five-player dungeons you lead, bots retry their usual target choice sooner after their enemy dies, disappears or
-can no longer be attacked. They still respect ordered movement, the opening wait and crowd control.
+In five-player dungeons you lead, bots retry their usual target choice sooner after losing an enemy, including while
+approaching it on their own. They still respect ordered movement, the opening wait and crowd control.
 In a five-player dungeon you lead, when you attack a boss the dungeon plan says to kill first, damage dealers stay on your target. The tank stays with the boss while it can reach it or already holds it. If the tank switches to a helper attacking the healer in melee, it keeps that target while the helper is still attacking the healer in melee.
 In a player-led five-player dungeon, bots treat enemies attacking a friendly, active escort within 25 yards of the leader as attackers of the party.
 In a player-led five-player dungeon, the bot tank can leave enemies it already holds to help the non-tank leader below 60% health or under attack by at least three enemies, giving a healer below 40% health first priority and taking a clear route of up to 40 yards while staying with any boss it already holds.

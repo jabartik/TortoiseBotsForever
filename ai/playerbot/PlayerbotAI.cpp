@@ -2336,7 +2336,7 @@ void PlayerbotAI::UpdateFaceTarget(uint32 elapsed, bool minimal)
     }
 }
 
-void PlayerbotAI::SetActionDuration(const Action* action, bool playerOrdered)
+void PlayerbotAI::SetActionDuration(Action* action, bool playerOrdered)
 {
     if (action)
     {
@@ -2349,8 +2349,14 @@ void PlayerbotAI::SetActionDuration(const Action* action, bool playerOrdered)
             SetAIInternalUpdateDelay(action->GetDuration());
             arrivalTarget_ = action->ArrivalTarget();
             arrivalSleepSerial_ = sleepSerial;
-            retargetableCombatSleep_ = !playerOrdered && GetState() == BOT_STATE_COMBAT &&
-                (dynamic_cast<AttackAction const*>(action) || dynamic_cast<CastSpellAction const*>(action));
+            retargetableCombatSleep_ = false;
+            if (!playerOrdered && GetState() == BOT_STATE_COMBAT)
+            {
+                Unit* const reachTarget = dynamic_cast<ReachTargetAction*>(action) &&
+                    TortoiseBots::aoe::PlayerLedDungeon(bot) ? action->GetTarget() : nullptr;
+                retargetableCombatSleep_ = dynamic_cast<AttackAction const*>(action) ||
+                    dynamic_cast<CastSpellAction const*>(action) || (reachTarget && bot->IsHostileTo(reachTarget));
+            }
         }
     }
 }

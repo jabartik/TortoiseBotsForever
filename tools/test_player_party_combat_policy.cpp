@@ -21,6 +21,10 @@ int main()
     CHECK(ai::DelayAfterTargetLoss(1500, true, false, false, false) == 1500); // ordered retreat
     CHECK(ai::DelayAfterTargetLoss(120, true, true, false, false) == 120);
 
+    CHECK(ai::DelayAfterTargetLoss(3000, true, true, false, false) == 500); // bot's own approach to an enemy
+    CHECK(ai::DelayAfterTargetLoss(3000, true, false, false, false) == 3000); // player-ordered approach
+    CHECK(ai::DelayAfterTargetLoss(3000, true, false, false, false) == 3000); // healer approaching a friend
+
     // Kick was vetoed 31 times in 1507 ms and 53 times in 2603 ms during Frostbolt Volley (8398).
     auto const interruptibleCast = [] { return true; };
     CHECK(ai::PlayerDungeonInterruptExempt("kick", interruptibleCast));

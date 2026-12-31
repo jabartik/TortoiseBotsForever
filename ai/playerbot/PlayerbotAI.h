@@ -1449,7 +1449,7 @@ public:
     uint32 worldPvpSeekRollMs_ = 0;
     uint32 worldPvpSeekNextMs_ = 0;
 
-    void SetActionDuration(const Action* action, bool playerOrdered = false);
+    void SetActionDuration(Action* action, bool playerOrdered = false);
     void SetActionDuration(uint32 duration);
 
     // Human orders act now: drop the bot's own action clock instead of letting

@@ -25,11 +25,19 @@ class PlayerPartyCombatWiring(unittest.TestCase):
                       "retargetableCombatSleep_ && arrivalSleepSerial_ == sleepSerial", "isWaiting",
                       "bot->IsNonMeleeSpellCast(false, false, true)"):
             self.assertIn(check, update[update.index("if (aiInternalUpdateDelay > ai::kRetargetDelayMs"):])
-        duration = body(path, "void PlayerbotAI::SetActionDuration(const Action*")
-        self.assertIn("retargetableCombatSleep_ = !playerOrdered", duration)
+        duration = body(path, "void PlayerbotAI::SetActionDuration(")
         self.assertIn("arrivalSleepSerial_ = sleepSerial;", duration)
         engine = body(STRATEGY + "Engine.cpp", "bool Engine::ListenAndExecute(")
         self.assertIn("ai->SetActionDuration(action, event.IsPlayerOrder());", engine)
+
+    def test_only_own_hostile_approaches_allow_retargeting(self):
+        duration = body("ai/playerbot/PlayerbotAI.cpp", "void PlayerbotAI::SetActionDuration(")
+        self.assertIn("dynamic_cast<ReachTargetAction*>(action)", duration)
+        own_combat = duration.index("if (!playerOrdered && GetState() == BOT_STATE_COMBAT)")
+        self.assertIn("retargetableCombatSleep_ = false;", duration[:own_combat])
+        self.assertRegex(duration[own_combat:], r"dynamic_cast<ReachTargetAction\*>\(action\) &&\s+"
+                         r"TortoiseBots::aoe::PlayerLedDungeon\(bot\) \? action->GetTarget\(\) : nullptr;")
+        self.assertIn("|| (reachTarget && bot->IsHostileTo(reachTarget));", duration[own_combat:])
 
     def test_target_loss_runs_the_existing_invalid_target_trigger(self):
         trigger = body(STRATEGY + "triggers/GenericTriggers.cpp", "bool InvalidTargetTrigger::IsActive()")
