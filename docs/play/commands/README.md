@@ -46,6 +46,7 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 
 A movement order such as `come` ends the bot's meal and starts the ordered walk when the route is clear.
 With `follow`, bots walk to the pier, board a stopped boat or zeppelin when in reach and can catch up if they miss it.
+Bots finish their flight path before catching up when you change maps.
 Bots can trade while eating or drinking. A warlock's automatic stone service waits until the meal ends.
 Bots try each open loot roll once per normal voting interval while eating or drinking. The Loot tab shows votes the game accepted.
 Bots pass when they cannot take the item, and tell you why if you ordered need or greed. Items that fit in existing stacks can still be rolled on.
@@ -67,7 +68,7 @@ It can use the walking mesh to pass a floor lookup miss and stop before a later 
 It stops a yard short and checks for enemies, doors and hazards.
 At the same spot or with a gap at its feet, the follower looks for a reachable point on your route at or after its last step.
 Solid walls and floors block the join.
-A follower can walk your recorded trail when it loses footing. A return over eight yards requires missing floor and no usable walk.
+A follower who loses footing keeps its last safe spot and can return there if it has no floor beneath it and its recovery walk cannot start or stalls.
 After ten seconds without progress, separated followers in a five-player dungeon you lead try a checked rescue from scratch and
 keep checking other routes if it fails.
 If the rescue fails and you are more than one yard below the follower, a bot that has yet to walk a checked part of the refused

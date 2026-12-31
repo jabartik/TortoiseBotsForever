@@ -4866,7 +4866,7 @@ void BotMgr::Think(Bot& bot, Player* me)
                         }
                     }
                 }
-                else if (!kept)
+                else if (!kept && !me->IsInFlight())
                 {
                     // An alive bot (or a bot that is not commanded) loses its engine here. Live (N4 boot): a bot raised by its engine while the commander was away
                     // kept the follow generator the engine had set and walked 60 yd through the first room: stop what the dropped engine started.

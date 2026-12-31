@@ -1216,6 +1216,8 @@ static ai::GroundStopAnchor<ai::TrailStep>* PlayerGroundStopAnchor(PlayerbotAI* 
         footing.trailEnd = false;
     if (Player* const leader = PlayerDungeonGroundLeader(ai, bot); leader && ai::GroundStopOnFoot(bot))
     {
+        if (footing.recoveryProgressMs && !GroundTrailWalkArrived(bot, move))
+            return nullptr;
         auto* const trail = FollowWalkTrail(ai, bot, leader);
         if (GroundTrailWalkArrived(bot, move))
         {
@@ -1906,28 +1908,45 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
         if (footing.mapId != bot->GetMapId() || footing.instanceId != bot->GetInstanceId() ||
             (!footing.trailEnd && (spline.isFalling() || move.gapDropSpline == id)))
             footing = {bot->GetMapId(), bot->GetInstanceId(), {}, {}};
+        auto const from = GroundFollowPoint(bot);
+        bool const recovering = footing.recoveryProgressMs.has_value();
+        if (recovering && move.followGroundTrailSpline == id && !spline.Finalized())
+        {
+            if (GroundWalkDistance(footing.recoveryProgress, from) >= 0.5f)
+            {
+                footing.recoveryProgress = from;
+                footing.recoveryProgressMs = now;
+            }
+            // A stalled trail spline would otherwise mask the missing-floor check.
+            if (now - *footing.recoveryProgressMs >= kDungeonFollowStallMs)
+                move.followGroundTrailSpline.reset();
+        }
         if (GroundFloorMissing(ai, bot))
         {
             auto const safe = *footing.anchor.last;
-            if (std::optional<bool> floorReaches; AI_VALUE(Unit*, "follow target") == dungeonLeader &&
+            if (std::optional<bool> floorReaches; !recovering && AI_VALUE(Unit*, "follow target") == dungeonLeader &&
                 MovementAction(ai, "follow").TryFollowGroundTrail(dungeonLeader, floorReaches, true))
+            {
+                footing.recoveryProgress = from;
+                footing.recoveryProgressMs = now;
                 return true;
+            }
             constexpr float kShortFootingReturnYd = 8.0f;
-            auto const from = GroundFollowPoint(bot);
             bool const far = GroundWalkDistance(from, safe) > kShortFootingReturnYd;
             if (far)
             {
                 GroundMeshProbe mesh(bot);
-                if (GroundFollowFloor(mesh, from.x, from.y, from.z) ||
-                    DungeonFollowFloorReaches(ai, bot, {from.x, from.y, from.z}, dungeonLeader, false, true))
+                if (auto const floor = mesh(from); floor && *floor <= from.z && GroundStopFloorNear(from.z, *floor))
                 {
                     footing.anchor = {};
+                    footing.recoveryProgressMs.reset();
                     return false;
                 }
             }
             ai->StopMoving(false);
             if (GroundWalkDistance(from, GroundFollowPoint(bot)) > 0.0f)
                 return true;
+            footing.recoveryProgressMs.reset();
             move.BlockFollow(dungeonLeader->GetGUID(), false, now);
             if (GroundWalkDistance(footing.returnedAnchor, safe) > 0.5f)
                 footing.olderReturn = footing.lastReturn = std::nullopt;
@@ -1946,10 +1965,10 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
                 }
                 bot->NearTeleportTo(safe.x, safe.y, safe.z, bot->GetOrientation());
             }
-            else
-                footing.anchor = {};
             return true;
         }
+        if (spline.Finalized() || move.followGroundTrailSpline != id)
+            footing.recoveryProgressMs.reset();
     }
     if ((!GroundStopOnFoot(bot) || ai->IsJumping()) &&
         (!footing.trailEnd || footing.mapId != bot->GetMapId() || footing.instanceId != bot->GetInstanceId()))
@@ -8266,7 +8285,7 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
     bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
     bool const continuing = playerLedDungeon && bot->movespline->Finalized() &&
         move.followGroundTrailSpline == bot->movespline->GetId();
-    if (continuing)
+    if (continuing && !recoverFooting)
         PlayerGroundStopAnchor(ai);
     auto const refuse = [&](char const* reason, ai::TrailStep const* point = nullptr)
     {
@@ -12216,8 +12235,10 @@ bool MovementAction::FleeStepAway(Unit* target, float distance, float spellRange
             candZ = onMesh.getZ();
         }
         cand.setZ(candZ);
-        if (spellRange > 0.0f && (target->GetDistance(cand.getX(), cand.getY(), candZ) > spellRange + bot->GetCombatReach()
-            || !target->IsWithinLOS(cand.getX(), cand.getY(), candZ + bot->GetCollisionHeight())))
+        // The cast queries from the target and the core lifts the destination itself.
+        if (spellRange > 0.0f && (!target->IsInMap(bot) ||
+            target->GetDistance(cand.getX(), cand.getY(), candZ) > spellRange + bot->GetCombatReach() ||
+            !target->IsWithinLOS(cand.getX(), cand.getY(), candZ, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::M2)))
             continue;
         if (cand.isInWater())
             continue;
