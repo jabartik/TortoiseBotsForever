@@ -73,7 +73,10 @@ class MeshHoleWiringTest(unittest.TestCase):
                       "init.MovebyPath(points)", '"mesh-hole no exit"'):
             self.assertIn(check, escape)
         self.assertNotIn("PathGenerator", escape)
-        self.assertIn('e.ev = "mesh-hole"', TRACE)
+        note = body(TRACE, "void RunTraceSession::NoteBotEvent(")
+        self.assertIn('bool const meshHole = eventName == "mesh-hole";', note)
+        branch = note[note.index("if (targetReselect || meshHole)"):]
+        self.assertIn("e.ev = eventName;", branch[:branch.index("else if")])
 
     def test_escape_checks_the_door_and_the_callers_guard_before_launching(self):
         escape = body(MOVEMENT, "std::optional<bool> MeshHoleEscape(")

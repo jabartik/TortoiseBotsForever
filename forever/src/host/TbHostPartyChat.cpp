@@ -7,6 +7,7 @@
 #include "host/TbHostPartyChat.h"
 #include "host/TbPartyChatPure.h"
 #include "host/TbH3.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbSpellHelpers.h"
 #include "host/player/TbUpkeep.h"
@@ -314,7 +315,7 @@ void ReportMissingWater(Player* member, PlayerbotAI* ai, pure::DrinkFacts const&
         return;
 
     bool const running = run::BotInRunningRun(member);
-    bool const commands = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Commands", true, true);
+    bool const commands = tbhost::livekeys::Get().playerCommands;
     std::string restock = running ? "Please trade me water after the run." : "Please trade me water.";
     if (!running && commands)
     {

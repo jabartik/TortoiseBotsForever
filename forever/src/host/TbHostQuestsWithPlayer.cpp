@@ -1,6 +1,7 @@
 #include "host/TbCoreGlue.h"
 #include "host/TbHostQuestsWithPlayer.h"
 #include "host/TbHostAltBots.h"
+#include "host/TbLiveKeys.h"
 #include "host/text/TbBotTexts.h"
 #include "TbBotMgr.h"
 #include "ScriptedEscortAI.h"
@@ -139,7 +140,7 @@ void Update(PlayerbotAI* ai)
         char const* reason = Accept(ai, bot, quest, ObjectAccessor::GetWorldObject(*bot, click.giver));
         if (!reason)
             continue;
-        bool const partyChat = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.Enable", false, true);
+        bool const partyChat = livekeys::Get().partyChat;
         if ((partyChat || TortoiseBots::bottexts::Enabled()) && !ai->HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT))
             bot->Whisper("I could not take " + quest->GetLogTitle() + ": " + reason + ".", LANG_UNIVERSAL, owner);
     }
