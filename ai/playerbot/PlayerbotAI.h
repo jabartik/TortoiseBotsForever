@@ -1554,6 +1554,14 @@ public:
     SpellCastResult GetLastCastCheckFail() const { return lastCastCheckFail; }
     void ClearLastCastCheckFail() { lastCastCheckFail = SPELL_CAST_OK; }
     void NoteCastCheckFail(SpellCastResult result) { lastCastCheckFail = result; }
+    void NoteRogueStrike(Unit* target, uint32 spell, uint32 rank, SpellCastResult result);
+    struct {
+        ObjectGuid victim;
+        std::pair<ObjectGuid, uint32> whiteHit;
+        std::array<std::pair<std::optional<uint32>, uint32>, 3> failures{};
+        bool traced = false;
+    } rogueStrike;
+    std::optional<uint32> strikeMoveMs;
     // A channel a player ordered: noted after the order ran (`before` is the channel that was running before it, so the
     // bot's own channel is never taken for the player's), and read by the channel checks' target count.
     void NoteOrderedChannel(Spell const* before);

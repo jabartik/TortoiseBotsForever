@@ -2994,6 +2994,7 @@ void PlayerbotAI::StartFightStartHold()
 
 void PlayerbotAI::OnCombatEnded()
 {
+    rogueStrike = {};
     orderedRogueOpenerTarget_.Clear();
     recoveringPets.clear();
     playerChaseHits.clear();

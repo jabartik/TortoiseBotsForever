@@ -40,6 +40,7 @@ Rogues deliver exceptional single-target physical melee DPS, pre-combat crowd co
 ### Combo Points & Finisher Priority
 - Combat builds with *Sinister Strike*. Assassination uses *Mutilate* from level 40 and falls back to *Backstab* or *Sinister Strike*.
 - Subtlety uses *Ghostly Strike* whenever it can cast it, then favors *Hemorrhage* from any side.
+- If *Hemorrhage*, *Sinister Strike*, or *Ghostly Strike* keeps failing for three seconds while normal swings land, the rogue tries a safe spot on the target's level. It tries at most once every five seconds and respects dungeon stands and ledges.
 - Until it learns *Hemorrhage*, Subtlety saves energy for *Backstab* when it knows the spell and is behind its target with a main-hand dagger.
 - Combat puts *Slice and Dice* before *Eviscerate*. Assassination puts *Eviscerate* first.
 - Subtlety refreshes *Slice and Dice* when it is down, at one to three combo points and above 40% target health.

@@ -1643,6 +1643,8 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     // completion signal exists yet (see M1 findings in docs/migration).
     botdiag::BotActionLog::LogCastStart(this, spellId, target->GetGUID(), (uint32)pSpellInfo->CalcCastTime(spell));
     SpellCastResult spellSuccess = spell->prepare(targets);
+    if (bot->GetClass() == CLASS_ROGUE)
+        NoteRogueStrike(target, spellId, TortoiseBots::spells::FirstRank(spellId), spellSuccess);
     // ClassicAutoShot: the first Shoot prepare answers DONT_REPORT from the
     // wind-up gate but has already installed the repeat and started its
     // 500 ms wind-up; _UpdateAutoRepeatSpell fires the shot from there.
