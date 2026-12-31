@@ -4,8 +4,6 @@
 #include "playerbot/strategy/Action.h"
 #include "QuestAction.h"
 
-#include <optional>
-
 namespace ai
 {
     class TalkToQuestGiverAction : public QuestAction
@@ -20,7 +18,6 @@ namespace ai
         // (the caller owns that event and writes QuestAutoHandIn instead).
         // Returns true only when the quest ended up rewarded.
         static bool RewardFinishedQuest(PlayerbotAI* ai, Quest const* quest, WorldObject* questGiver);
-        std::optional<uint32> ClearRewardChoice(Quest const* quest);
 
     protected:
         virtual bool ProcessQuest(Player* requester, Quest const* quest, WorldObject* questGiver) override;

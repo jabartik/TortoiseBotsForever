@@ -208,10 +208,10 @@ ranged attack power at the tick. The healing hook supplies the raw amount before
 
 ## 5. World tick
 
-The server packet hook reads quest accept and reward clicks from a copy into a locked queue.
+The server packet hook reads quest acceptance clicks from a copy into a locked queue.
 The world thread distributes the notes to eligible party bots. Each queue keeps up to eight notes per player or bot.
-On the next engine step the bot checks the player's quest state and the original giver. Notes expire after five seconds.
-The bot reward helper also queues optional quest credit for the original commander after a successful core reward.
+On the next engine step the bot checks the player's quest state and the current availability of the giver in the original instance.
+Notes expire after five seconds.
 
 `WorldScript::OnBeforeMapsUpdate` calls `BotMgr::Update` first; that pass drains the chat arrivals queued since the last tick, confirms pending character creations and then updates the bots. After it the world script runs the pool reset and (slice build) passing buffs, the pool scheduler and character creation, the battleground service, the dashboard, and the slice-build run/feed/trace services.
 

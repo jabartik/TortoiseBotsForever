@@ -1,232 +1,141 @@
 #include "host/TbCoreGlue.h"
 #include "host/TbHostQuestsWithPlayer.h"
 #include "host/TbHostAltBots.h"
-#include "host/TbQuestHelpers.h"
-#include "host/TbRunLent.h"
 #include "host/text/TbBotTexts.h"
-#include "host/TbQuestsWithPlayerPure.h"
 #include "TbBotMgr.h"
+#include "ScriptedEscortAI.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/actions/AcceptQuestAction.h"
-#include "playerbot/strategy/actions/TalkToQuestGiverAction.h"
+#include "runtime/WorldThreadQueue.h"
 
-#include <set>
+#include <deque>
+#include <map>
 
 namespace tbhost::quests_with_player
 {
 namespace
 {
-using TortoiseBots::BotMgr;
-
 struct Click
 {
     ObjectGuid player, giver;
-    uint32 questId, captured;
-    bool reward;
-
-    bool operator==(Click const& other) const
-    {
-        return player == other.player && questId == other.questId && reward == other.reward &&
-            giver.IsEmpty() == other.giver.IsEmpty();
-    }
+    uint32 questId, captured, mapId, instanceId;
 };
-PendingClicks<ObjectGuid, Click> playerClicks, pendingClicks;
-std::map<ObjectGuid, std::set<std::pair<ObjectGuid, uint32>>> reportedHandIns;
+constexpr unsigned MaxClicks = 8;
+TortoiseBots::WorldThreadQueue<Click> playerClicks{MaxClicks};
+std::map<ObjectGuid, std::deque<Click>> botClicks; // World thread only.
 
 bool CanQuestTogether(Player* owner, Player* bot)
 {
     if (!owner || !owner->IsInWorld() || !owner->GetSession() || owner->GetSession()->IsBot() ||
-        !bot || !bot->IsInWorld() || bot->IsBeingTeleported() || owner->IsBeingTeleported())
+        !bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported() || owner->IsBeingTeleported() ||
+        !bot->IsInMap(owner) || !bot->InSamePhase(owner) || !bot->IsInSameRaidWith(owner))
         return false;
-
-    auto& mgr = BotMgr::Instance();
+    auto& mgr = TortoiseBots::BotMgr::Instance();
     ObjectGuid const guid = bot->GetGUID();
     uint32 const ownerAccount = owner->GetSession()->GetBattlenetAccountId();
-    bool const sameMap = bot->FindMap() && bot->FindMap() == owner->FindMap() && bot->InSamePhase(owner);
-    bool const sameOwner = mgr.IsOwnedBot(guid) && ownerAccount != 0 && mgr.OwnerBnetOf(guid) == ownerAccount &&
-        mgr.AddingOwnerBnetOf(guid) == ownerAccount;
-    return mgr.HasBrain(guid) && !mgr.LogoutRequested(guid) && !altbots::IsAutonomous(guid) &&
-        IsNearbyOwnedBot(sameOwner, mgr.MasterOf(guid) == owner->GetGUID(), sameMap, bot->IsAlive(),
-            sameMap ? bot->GetDistance(owner) : QuestShareRange + 1.0f);
+    return mgr.IsOwnedBot(guid) && ownerAccount && mgr.OwnerBnetOf(guid) == ownerAccount &&
+        mgr.AddingOwnerBnetOf(guid) == ownerAccount && mgr.MasterOf(guid) == owner->GetGUID() &&
+        mgr.HasBrain(guid) && !mgr.LogoutRequested(guid) && !altbots::IsAutonomous(guid) &&
+        InQuestShareRange(bot->GetDistance(owner));
 }
 
-CopyStatus StatusOf(Player* player, uint32 questId)
+bool GiverAvailable(WorldObject* giver, Player* bot)
 {
-    switch (player->GetQuestStatus(questId))
+    if (!giver || !giver->IsInWorld() || !giver->InSamePhase(bot))
+        return false;
+    if (Creature* npc = giver->ToCreature())
     {
-        case QUEST_STATUS_INCOMPLETE: return CopyStatus::Incomplete;
-        case QUEST_STATUS_FAILED: return CopyStatus::Failed;
-        case QUEST_STATUS_COMPLETE: return CopyStatus::Complete;
-        case QUEST_STATUS_REWARDED: return CopyStatus::Rewarded;
-        default: return CopyStatus::Missing;
+        auto* escort = dynamic_cast<EscortAI*>(npc->AI());
+        return npc->IsAlive() && npc->HasNpcFlag(UNIT_NPC_FLAG_QUESTGIVER) && !npc->IsHostileTo(bot) &&
+            !npc->HasUnitFlag(UNIT_FLAG_UNINTERACTIBLE) && !(escort && escort->HasEscortState(STATE_ESCORT_ESCORTING));
     }
+    GameObject* object = giver->ToGameObject();
+    return object && object->isSpawned() && !object->HasFlag(GO_FLAG_NOT_SELECTABLE);
 }
 
-void Accept(PlayerbotAI* ai, Player* owner, Quest const* quest, WorldObject* giver)
+char const* Accept(PlayerbotAI* ai, Player* bot, Quest const* quest, WorldObject* giver)
 {
-    Player* bot = ai->GetBot();
     uint32 const questId = quest->GetQuestId();
     if (quest->IsPushedToPartyOnAccept() || bot->IsActiveQuest(questId) ||
         (!bot->GetPlayerSharingQuest().IsEmpty() && bot->GetSharedQuestID() == questId))
-        return;
-
-    char const* reason;
-    if (!giver || !giver->hasQuest(questId))
-    {
-        sLog.outDebug("Quest %u could not be copied because its giver was unavailable.", questId);
-        reason = "the quest giver is unavailable";
-    }
-    else if (!bot->CanTakeQuest(quest, false))
-        reason = "I do not meet the quest requirements";
-    else if (!bot->SatisfyQuestLog(false))
-        reason = "my quest log is full";
-    else if (!bot->CanAddQuest(quest, false))
-        reason = "I cannot carry the quest items";
-    else if (!::ai::AcceptAllQuestsAction::WouldAcceptQuest(ai, bot, quest, giver))
-        reason = "the quest is excluded for bots";
-    else
-    {
-        bot->AddQuestAndCheckCompletion(quest, giver);
-        return;
-    }
-    bool const partyChat = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.Enable", false, true);
-    if (partyChat || TortoiseBots::bottexts::Enabled())
-        ai->TellPlayerNoFacing(owner, "I could not take " + quest->GetLogTitle() + ": " + reason + ".",
-            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, !partyChat);
+        return nullptr;
+    if (!GiverAvailable(giver, bot) || !giver->hasQuest(questId))
+        return "the quest giver is unavailable";
+    if (!bot->CanTakeQuest(quest, false))
+        return "I do not meet the quest requirements";
+    if (!bot->SatisfyQuestLog(false))
+        return "my quest log is full";
+    if (!bot->CanAddQuest(quest, false))
+        return "I cannot carry the quest items";
+    if (!::ai::AcceptAllQuestsAction::WouldAcceptQuest(ai, bot, quest, giver))
+        return "the quest is excluded for bots";
+    bot->AddQuestAndCheckCompletion(quest, giver);
+    return nullptr;
+}
 }
 
-void HandIn(PlayerbotAI* ai, Player* owner, Quest const* quest, WorldObject* giver)
+void OnPacket(WorldSession* session, WorldPacket const& packet) try
 {
-    Player* bot = ai->GetBot();
-    uint32 const questId = quest->GetQuestId();
-    if (!giver || bot->GetDistance(giver) > QuestShareRange || !giver->hasInvolvedQuest(questId))
-        return;
-    if (ShouldCompletePlayerCopy(StatusOf(bot, questId), sPlayerbotAIConfig.syncQuestWithPlayer))
-        bot->CompleteQuest(questId);
-    if (bot->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE || bot->GetQuestRewardStatus(questId) ||
-        !bot->CanRewardQuest(quest, false) ||
-        TortoiseBots::HandsInLent(bot, quest) || TortoiseBots::HandsInRation(bot, quest))
-        return;
-    auto choice = ::ai::TalkToQuestGiverAction(ai).ClearRewardChoice(quest);
-    if (choice && quest->GetRewChoiceItemsCount() && quest->RewardChoiceItemType[*choice] != LootItemType::Item)
-        choice.reset();
-    auto const decision = ChooseHandIn(choice, [&](uint32 index)
-    {
-        return tbhost::quest::CanStoreReward(bot, quest, index, false);
-    });
-    if (decision == HandInDecision::Reward)
-    {
-        if (tbhost::quest::RewardDirect(bot, quest, *choice, giver, true))
-        {
-            sPlayerbotAIConfig.logEvent(ai, "QuestRewarded", quest->GetLogTitle(), std::to_string(questId));
-            if (quest->GetRewChoiceItemsCount() || quest->GetRewItemsCount())
-                ai->DoSpecificAction("equip upgrades");
-        }
-    }
-    else if (reportedHandIns[bot->GetGUID()].emplace(giver->GetGUID(), questId).second)
-    {
-        std::string const room = decision == HandInDecision::MakeRoom ? "Make room in my bags first. " : "";
-        bot->Whisper(quest->GetLogTitle() + " is ready. " + room +
-            "Bring me to the giver and whisper talk.", LANG_UNIVERSAL, owner);
-    }
-}
-}
-
-void OnPacket(WorldSession* session, WorldPacket const& packet)
-{
-    bool const reward = packet.GetOpcode() == CMSG_QUEST_GIVER_CHOOSE_REWARD;
-    if ((!reward && packet.GetOpcode() != CMSG_QUEST_GIVER_ACCEPT_QUEST) || !sPlayerbotAIConfig.questsWithPlayer ||
+    if (packet.GetOpcode() != CMSG_QUEST_GIVER_ACCEPT_QUEST || !sPlayerbotAIConfig.questsWithPlayer ||
         !session || session->IsBot())
         return;
     Player* owner = session->GetPlayer();
     if (!owner || !owner->IsInWorld())
         return;
-
-    ObjectGuid giver;
-    uint32 questId;
-    try
-    {
-        WorldPacket copy(packet); // The socket has already advanced past the opcode.
-        copy >> giver >> questId;
-        if (!reward)
-            copy.ReadBit();
-    }
-    catch (ByteBufferException const&)
-    {
-        return;
-    }
-    if (giver.IsEmpty() || giver.IsPlayer() || !questId)
-        return;
-    CopyStatus const before = StatusOf(owner, questId);
-    if (reward ? before == CopyStatus::Rewarded || owner->IsQuestRewarded(questId) : before != CopyStatus::Missing)
-        return;
-    playerClicks.Push(owner->GetGUID(), { owner->GetGUID(), giver, questId, uint32(GameTime::GetGameTimeMS()), reward });
+    WorldPacket copy(packet);
+    Click click{owner->GetGUID(), {}, 0, uint32(GameTime::GetGameTimeMS()), owner->GetMapId(), owner->GetInstanceId()};
+    copy >> click.giver >> click.questId;
+    copy.ReadBit();
+    if ((click.giver.IsAnyTypeCreature() || click.giver.IsGameObject()) && click.questId &&
+        owner->GetQuestStatus(click.questId) == QUEST_STATUS_NONE)
+        playerClicks.Enqueue(click.player.GetCounter(), click);
 }
+catch (ByteBufferException const&) {}
 
 void DistributeClicks()
 {
     if (!sPlayerbotAIConfig.questsWithPlayer)
         return;
-    for (auto const& [guid, clicks] : playerClicks.Drain())
+    playerClicks.Drain([](uint64, Click const& click)
     {
-        Player* owner = ObjectAccessor::FindPlayer(guid);
-        Group* group = owner && owner->IsInWorld() ? owner->GetGroup() : nullptr;
-        for (Player* bot : LiveGroupMembers(group))
-            if (CanQuestTogether(owner, bot))
-                for (Click const& click : clicks)
-                    pendingClicks.Push(bot->GetGUID(), click);
-    }
-}
-
-void OnBotRewarded(Player* bot, std::uint32_t questId)
-{
-    if (!sPlayerbotAIConfig.questsWithPlayer || !sPlayerbotAIConfig.syncQuestForPlayer ||
-        !BotMgr::Instance().IsOwnedBot(bot->GetGUID()))
-        return;
-    ObjectGuid const owner = BotMgr::Instance().MasterOf(bot->GetGUID());
-    Player* commander = ObjectAccessor::FindPlayer(owner);
-    if (CanQuestTogether(commander, bot) && ShouldCompletePlayerCopy(StatusOf(commander, questId), true))
-        pendingClicks.Push(bot->GetGUID(), { owner, {}, questId, uint32(GameTime::GetGameTimeMS()), true });
+        if (Player* owner = ObjectAccessor::FindPlayer(click.player); owner && owner->IsInWorld())
+            for (Player* bot : LiveGroupMembers(owner->GetGroup()))
+                if (CanQuestTogether(owner, bot))
+                {
+                    auto& notes = botClicks[bot->GetGUID()];
+                    if (notes.size() == MaxClicks)
+                        notes.pop_front();
+                    notes.push_back(click);
+                }
+    });
 }
 
 void Update(PlayerbotAI* ai)
 {
-    if (!sPlayerbotAIConfig.questsWithPlayer)
+    Player* bot = ai->GetBot();
+    auto batch = botClicks.extract(bot->GetGUID());
+    if (batch.empty())
         return;
-    Player* const bot = ai->GetBot();
-    for (Click const& click : pendingClicks.Take(bot->GetGUID()))
+    for (Click const& click : batch.mapped())
     {
         Player* owner = ObjectAccessor::FindPlayer(click.player);
-        if (ClickExpired(click.captured, GameTime::GetGameTimeMS()) || !CanQuestTogether(owner, bot))
+        if (ClickExpired(click.captured, GameTime::GetGameTimeMS()) || !CanQuestTogether(owner, bot) ||
+            bot->GetMapId() != click.mapId || bot->GetInstanceId() != click.instanceId)
             continue;
-        uint32 const questId = click.questId;
-        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
-        if (!quest)
+        Quest const* quest = sObjectMgr->GetQuestTemplate(click.questId);
+        if (!quest || !SuccessfulClick(quest->IsRepeatable(), owner->IsActiveQuest(click.questId),
+                          owner->GetQuestStatus(click.questId) == QUEST_STATUS_REWARDED))
             continue;
-        if (click.giver.IsEmpty())
-        {
-            if (ShouldCompletePlayerCopy(StatusOf(owner, questId), sPlayerbotAIConfig.syncQuestForPlayer))
-                owner->CompleteQuest(questId);
+        char const* reason = Accept(ai, bot, quest, ObjectAccessor::GetWorldObject(*bot, click.giver));
+        if (!reason)
             continue;
-        }
-        if (!SuccessfulClick(quest->IsRepeatable(), click.reward, StatusOf(owner, questId),
-                click.reward && owner->IsQuestRewarded(questId)) || !bot->IsInSameRaidWith(owner))
-            continue;
-        WorldObject* giver = (click.giver.IsAnyTypeCreature() || click.giver.IsGameObject()) ?
-            ObjectAccessor::GetWorldObject(*bot, click.giver) : nullptr;
-        if (giver && (!giver->IsInWorld() || !giver->InSamePhase(bot)))
-            giver = nullptr;
-        if (click.reward)
-            HandIn(ai, owner, quest, giver);
-        else
-            Accept(ai, owner, quest, giver);
+        bool const partyChat = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.Enable", false, true);
+        if (partyChat || TortoiseBots::bottexts::Enabled())
+            ai->TellPlayerNoFacing(owner, "I could not take " + quest->GetLogTitle() + ": " + reason + ".",
+                PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, !partyChat);
     }
 }
 
-void ForgetBot(ObjectGuid const& bot)
-{
-    pendingClicks.Erase(bot);
-    reportedHandIns.erase(bot);
-}
+void ForgetBot(ObjectGuid const& bot) { botClicks.erase(bot); }
 }

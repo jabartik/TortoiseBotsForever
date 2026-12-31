@@ -98,7 +98,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Roster and character commands](play/commands/roster-and-hiring.md) | Adding and logging out your alts, summoning, maintenance and gearing. |
 | [Bot panel](play/commands/bot-panel.md) | Inspection, gear, inventory and behaviour toggles. |
 | [Whisper commands](play/commands/whispers.md) | One-to-one bot orders grouped by combat, rest, trade and town. |
-| [Questing with your bots](play/quests.md) | Sharing quests, taking nearby quests and choosing rewards. |
+| [Questing with your bots](play/quests.md) | Sharing quests and taking nearby quests with your bots. |
 | [Addon (TortoiseBotsForeverManager)](play/commands/addon.md) | The `/tbfm` UI and the `TBM:` message protocol. |
 | [Line of sight query](play/commands/los-query.md) | Ask the server whether two units can see each other, with the distance: `.tb los`. |
 | [Bot snapshot](play/commands/bot-snapshot.md) | What a bot has, as data: talents with their ranks, and worn items with their level, stats, enchant and source. |

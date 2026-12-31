@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Wiring checks for taking and handing in quests with a player's own bots."""
+"""Wiring checks for accepting quests with a player's own bots."""
 
-import re
 import unittest
 from pathlib import Path
 
@@ -16,93 +15,82 @@ def read(path):
 
 class QuestsWithPlayer(unittest.TestCase):
     def test_disabled_in_code_and_shipped_config(self):
-        config = read("ai/playerbot/PlayerbotAIConfig.cpp")
-        self.assertTrue('GetBoolDefault("AiPlayerbot.QuestsWithPlayer", false)' in config)
-        self.assertRegex(read("forever/conf/aiplayerbot.conf.dist"),
-                         re.compile(r"^AiPlayerbot\.QuestsWithPlayer = 0$", re.MULTILINE))
+        self.assertIn('GetBoolDefault("AiPlayerbot.QuestsWithPlayer", false)', read("ai/playerbot/PlayerbotAIConfig.cpp"))
+        self.assertRegex(read("forever/conf/aiplayerbot.conf.dist"), r"(?m)^AiPlayerbot\.QuestsWithPlayer = 0$")
 
-    def test_bot_engine_drains_and_clears_reward_credit(self):
+    def test_bot_engine_drains_and_clears_accept_clicks(self):
         engine = read("forever/src/host/TbEngineBrain.cpp")
         self.assertIn("tbhost::quests_with_player::Update(brain->ai);", engine)
         destroy = engine.split("void Destroy(Brain* brain)", 1)[1].split("namespace", 1)[0]
         self.assertIn("tbhost::quests_with_player::ForgetBot(brain->bot->GetGUID());", destroy)
+        self.assertIn("botClicks.extract(bot->GetGUID())", read(HOST))
+        self.assertIn("botClicks.erase(bot)", read(HOST))
 
-    def test_reward_credit_checks_owner_and_quest_before_completion(self):
+    def test_only_nearby_owned_bots_under_the_players_command_are_eligible(self):
         source = read(HOST)
-        capture, apply = source.split("void Update(PlayerbotAI* ai)", 1)
-        self.assertIn("ShouldCompletePlayerCopy(StatusOf(commander, questId), true)", capture)
-        self.assertIn("mgr.AddingOwnerBnetOf(guid) == ownerAccount", source)
-        self.assertIn("mgr.OwnerBnetOf(guid) == ownerAccount", source)
-        self.assertIn("mgr.MasterOf(guid) == owner->GetGUID()", source)
-        self.assertIn("!altbots::IsAutonomous(guid)", source)
-        self.assertIn("ShouldCompletePlayerCopy(StatusOf(owner, questId), sPlayerbotAIConfig.syncQuestForPlayer)", apply)
-        self.assertIn("owner->CompleteQuest(questId);", apply)
+        for check in ("mgr.IsOwnedBot(guid)", "mgr.AddingOwnerBnetOf(guid) == ownerAccount",
+                      "mgr.OwnerBnetOf(guid) == ownerAccount", "mgr.MasterOf(guid) == owner->GetGUID()",
+                      "!altbots::IsAutonomous(guid)", "!bot->IsInMap(owner)", "!bot->InSamePhase(owner)",
+                      "!bot->IsInSameRaidWith(owner)", "!bot->IsAlive()", "InQuestShareRange(bot->GetDistance(owner))"):
+            self.assertIn(check, source)
 
-    def test_packet_hook_captures_without_reading_group_or_bot_state(self):
+    def test_packet_hook_only_queues_a_creature_or_object_accept_from_a_real_player(self):
         self.assertIn("tbhost::quests_with_player::OnPacket(session, packet);", read("forever/src/TbScripts.cpp"))
-        packet = read(HOST).split("void OnPacket(", 1)[1].split("\nvoid ", 1)[0]
-        self.assertIn("WorldPacket const& packet", packet)
-        self.assertIn("WorldPacket copy(packet);", packet)
-        self.assertRegex(packet, r"copy\s*>>\s*giver\s*>>\s*questId")
-        self.assertIn("CMSG_QUEST_GIVER_ACCEPT_QUEST", packet)
-        self.assertIn("CMSG_QUEST_GIVER_CHOOSE_REWARD", packet)
-        self.assertIn("playerClicks.Push(owner->GetGUID()", packet)
-        self.assertIn("before != CopyStatus::Missing", packet)
-        self.assertNotRegex(packet, r"packet\.rpos\(|\b(?:GetGroup|BotMgr|CanQuestTogether|LiveGroupMembers|CompleteQuest)")
+        source = read(HOST)
+        self.assertIn("TortoiseBots::WorldThreadQueue<Click> playerClicks{MaxClicks};", source)
+        packet = source.split("void OnPacket(", 1)[1].split("\nvoid ", 1)[0]
+        for check in ("WorldPacket const& packet", "WorldPacket copy(packet);", "copy.ReadBit()",
+                      "CMSG_QUEST_GIVER_ACCEPT_QUEST", "session->IsBot()", "click.giver.IsAnyTypeCreature()",
+                      "click.giver.IsGameObject()", "owner->GetQuestStatus(click.questId) == QUEST_STATUS_NONE",
+                      "playerClicks.Enqueue(click.player.GetCounter(), click)"):
+            self.assertIn(check, packet)
+        self.assertRegex(packet, r"copy\s*>>\s*click\.giver\s*>>\s*click\.questId")
+        self.assertNotRegex(packet, r"packet\.rpos\(|CMSG_QUEST_GIVER_CHOOSE_REWARD")
+        self.assertNotRegex(packet, r"\b(?:GetGroup|BotMgr|CanQuestTogether|LiveGroupMembers|AddQuestAndCheckCompletion)")
 
     def test_world_thread_distributes_clicks_before_updating_bots(self):
         manager = read("forever/src/TbBotMgr.cpp").split("void BotMgr::Update(uint32 diff)", 1)[1]
         self.assertLess(manager.index("quests_with_player::DistributeClicks();"), manager.index("auto updateOne"))
         distribute = read(HOST).split("void DistributeClicks()", 1)[1].split("\nvoid ", 1)[0]
-        self.assertIn("playerClicks.Drain()", distribute)
-        self.assertIn("LiveGroupMembers(group)", distribute)
-        self.assertIn("CanQuestTogether(owner, bot)", distribute)
-        self.assertIn("pendingClicks.Push(bot->GetGUID(), click);", distribute)
+        for check in ("playerClicks.Drain(", "LiveGroupMembers(owner->GetGroup())", "CanQuestTogether(owner, bot)",
+                      "botClicks[bot->GetGUID()]", "notes.push_back(click)"):
+            self.assertIn(check, distribute)
 
     def test_accept_checks_core_eligibility_and_keeps_the_core_party_offer(self):
-        source = read(HOST)
-        self.assertIn("void Accept(", source)
-        take = source.split("void Accept(", 1)[1].split("\n}", 1)[0]
-        for check in ("quest->IsPushedToPartyOnAccept()", "bot->GetSharedQuestID() == questId",
-                      "giver->hasQuest(questId)", "bot->CanTakeQuest(quest, false)", "bot->SatisfyQuestLog(false)",
+        take = read(HOST).split("char const* Accept(", 1)[1].split("\n}", 1)[0]
+        for check in ("quest->IsPushedToPartyOnAccept()", "bot->IsActiveQuest(questId)",
+                      "bot->GetSharedQuestID() == questId", "giver->hasQuest(questId)",
+                      "bot->CanTakeQuest(quest, false)", "bot->SatisfyQuestLog(false)",
                       "bot->CanAddQuest(quest, false)", "AcceptAllQuestsAction::WouldAcceptQuest"):
-            self.assertIn(check, take)
             self.assertLess(take.index(check), take.index("bot->AddQuestAndCheckCompletion(quest, giver);"))
 
-    def test_update_consumes_fresh_notes_and_rechecks_the_player_result(self):
+    def test_accept_rechecks_that_the_giver_is_usable(self):
+        available = read(HOST).split("bool GiverAvailable(", 1)[1].split("\n}", 1)[0]
+        for check in ("giver->IsInWorld()", "giver->InSamePhase(bot)", "npc->IsAlive()",
+                      "npc->HasNpcFlag(UNIT_NPC_FLAG_QUESTGIVER)", "!npc->IsHostileTo(bot)",
+                      "escort->HasEscortState(STATE_ESCORT_ESCORTING)", "object->isSpawned()",
+                      "!object->HasFlag(GO_FLAG_NOT_SELECTABLE)"):
+            self.assertIn(check, available)
+        take = read(HOST).split("char const* Accept(", 1)[1].split("\n}", 1)[0]
+        self.assertLess(take.index("!GiverAvailable(giver, bot)"), take.index("bot->AddQuestAndCheckCompletion("))
+
+    def test_fast_turn_in_still_counts_as_an_accept(self):
+        policy = read("forever/src/host/TbHostQuestsWithPlayer.h")
+        self.assertIn("(inLog || rewarded)", policy)
         update = read(HOST).split("void Update(PlayerbotAI* ai)", 1)[1]
-        self.assertIn("ClickExpired(", update)
-        self.assertIn("CanQuestTogether(owner, bot)", update)
-        self.assertIn("SuccessfulClick(quest->IsRepeatable()", update)
-        self.assertIn("pendingClicks.Take(bot->GetGUID())", update)
-        self.assertIn("pendingClicks.Erase(bot);", update)
+        self.assertIn("SuccessfulClick(quest->IsRepeatable(), owner->IsActiveQuest(click.questId),", update)
+        self.assertIn("owner->GetQuestStatus(click.questId) == QUEST_STATUS_REWARDED", update)
 
-    def test_hand_in_uses_completed_copy_and_delivers_the_choice_prompt(self):
-        host = read(HOST)
-        self.assertIn("void HandIn(", host)
-        reward = host.split("void HandIn(", 1)[1].split("\n}", 1)[0]
-        self.assertIn("giver->hasInvolvedQuest(questId)", reward)
-        self.assertIn("ShouldCompletePlayerCopy(StatusOf(bot, questId), sPlayerbotAIConfig.syncQuestWithPlayer)", reward)
-        checks = ("bot->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE", "ClearRewardChoice(quest)",
-                  "CanStoreReward(bot, quest, index, false)", "decision == HandInDecision::Reward",
-                  "RewardDirect(bot, quest, *choice, giver, true)")
-        for check in checks:
-            self.assertIn(check, reward)
-        positions = [reward.index(check) for check in checks]
-        self.assertEqual(positions, sorted(positions))
-        self.assertLess(reward.index(".emplace(giver->GetGUID(), questId).second"), reward.index("bot->Whisper("))
-        self.assertIn("whisper talk", reward)
-        self.assertIn("Make room", reward)
-        self.assertIn("LANG_UNIVERSAL, owner", reward)
-        self.assertNotRegex(reward, r"BOT_TEXT|bottexts::Enabled")
+    def test_update_uses_only_fresh_clicks_from_the_same_instance(self):
+        update = read(HOST).split("void Update(PlayerbotAI* ai)", 1)[1]
+        for check in ("ClickExpired(click.captured,", "CanQuestTogether(owner, bot)",
+                      "bot->GetMapId() != click.mapId", "bot->GetInstanceId() != click.instanceId"):
+            self.assertLess(update.index(check), update.index("Accept(ai, bot, quest,"))
 
-    def test_repeatable_reward_does_not_sync_credit_to_the_owner(self):
-        helpers = read("forever/src/host/TbQuestHelpers.h")
-        reward = helpers.split("inline bool RewardDirect(", 1)[1].split("inline void PushToParty(", 1)[0]
-        before, after = reward.split("bot->RewardQuest(", 1)
-        self.assertNotIn("quests_with_player::OnBotRewarded(", before)
-        self.assertIn("!quest->IsRepeatable()", after)
-        self.assertIn("quests_with_player::OnBotRewarded(bot, questId);", after)
+    def test_bot_explains_refusal_only_when_bot_texts_or_party_chat_are_enabled(self):
+        update = read(HOST).split("void Update(PlayerbotAI* ai)", 1)[1]
+        self.assertLess(update.index("partyChat || TortoiseBots::bottexts::Enabled()"),
+                        update.index("ai->TellPlayerNoFacing(owner,"))
 
 
 if __name__ == "__main__":

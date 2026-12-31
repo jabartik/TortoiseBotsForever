@@ -272,23 +272,6 @@ int64 TalkToQuestGiverAction::RewardGain(uint32 itemId)
     return gain;
 }
 
-std::optional<uint32> TalkToQuestGiverAction::ClearRewardChoice(Quest const* quest)
-{
-    if (quest->GetRewChoiceItemsCount() <= 1)
-        return 0;
-    auto const mode = static_cast<QuestRewardOptionType>(AI_VALUE(uint8, "quest reward"));
-    if (mode != QuestRewardOptionType::QUEST_REWARD_OPTION_AUTO &&
-        (mode != QuestRewardOptionType::QUEST_REWARD_CONFIG_DRIVEN || sPlayerbotAIConfig.autoPickReward != "yes"))
-        return std::nullopt;
-    ItemIds const best = BestRewards(quest);
-    if (best.size() == 1)
-        return *best.begin();
-    std::vector<std::pair<uint32, int64>> scored;
-    for (uint32 index : best)
-        scored.emplace_back(index, RewardGain(quest->RewardChoiceItemId[index]));
-    return ClearQuestReward(scored);
-}
-
 void TalkToQuestGiverAction::RewardMultipleItem(Player* requester, Quest const* quest, WorldObject* questGiver, std::string& out)
 {
     std::map<std::string, std::string> args;

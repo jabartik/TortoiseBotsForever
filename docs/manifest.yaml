@@ -95,7 +95,7 @@ nodes:
   - id: play-quests
     path: play/quests.md
     category: play
-    summary: How to share quests with your bots, ask them to accept nearby quests, and set their reward choices.
+    summary: How to share quests with your bots and take nearby quests together.
   - id: play-commands
     path: play/commands/README.md
     category: play

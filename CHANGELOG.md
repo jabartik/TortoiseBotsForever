@@ -6,10 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
-- With questing together enabled, your nearby bots can take quests when you do and turn in completed copies at the same giver.
-- Bots keep finished quests and whisper you if a reward needs your choice or more bag space.
-- Automatic questing together skips repeatable quests.
-- Separate quest sync settings let your turn-in complete your bots' copies or your bot's turn-in complete yours.
+- With questing together enabled, your own nearby bots can take eligible quests when you accept them.
 - Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
 - Followers can use a complete walking route on stairs when the height data misses the floor.
 - Your tank and melee bots fight Cannon Master Willey's riflemen without stepping away from the harmless cannonball between them.
