@@ -366,7 +366,7 @@ HOTFIXES_DB=hotfixes
 The database commands read the user, password and host from your MySQL option file (`~/.my.cnf`, `[client]` section, readable by you only). A block that starts with `( set -eu` stops at its first failing command, and an empty name stops it too. Its `echo` line prints only when everything before it worked: **do not go on without that line.**
 
 1. **Stop the server.** In the worldserver console type `server shutdown 10`, then stop bnetserver.
-2. **Back up the databases**, all four. Keep about 8 GB free for the whole backup. The block refuses a folder that already exists, so an older backup is never written over.
+2. **Back up the databases**, all four. Keep about 8 GB free for the whole backup. If you keep the core's `sql` folder in a second place, plan 5 GB more: its `old` part alone is about 4.3 GB. The block refuses a folder that already exists, so an older backup is never written over.
    It also saves the ship link counts before the update for the startup check in step 11.
    ```bash
    ( set -eu
