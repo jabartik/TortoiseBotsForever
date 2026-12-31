@@ -2743,6 +2743,8 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         BotMgr::Instance().NotePlayerOrder(bot, o.verb);
     if (!o.fromRun && !o.placeMaintenance && o.owner != bot->GetGUID())
         ai->ClearHealerReturn();
+    bool const comeFromMeal = !o.fromRun && !o.placeMaintenance && o.verb == "come" && !bot->IsInCombat() &&
+        bot->IsSitState() && (ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false));
     std::string const result = RunOrderDispatch(o.verb,
         [&](uint32& directSleepMs) { return RunVerb(bot, ai, o, directSleepMs); },
         [&] { return bot->IsInCombat(); },
@@ -2750,6 +2752,8 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         [&] { bot->SetStandState(UNIT_STAND_STATE_STAND); },
         [&] { ai->ClearActionClock(); },
         [&](uint32 sleepMs) { ai->SetActionDuration(sleepMs); });
+    if (comeFromMeal && result == "ok")
+        ai->DoSpecificAction("return to stay position", Event("tb order", std::string(), o.owner), true);
     // keepsRunStay: the run's `hold` adds `+passive`, which names a movement mode and drops the mark.
     if (keepsRunStay || run::stoppolicy::RunStayStays(runStay, ai->MovementEpoch() != movement,
             ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT)))

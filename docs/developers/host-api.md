@@ -351,6 +351,7 @@ A failed swap after a successful equip check logs once per hire in the same cach
 The offline seller uses the core's cancellation mail in the same transaction as listing removal.
 The seller uses the write confirmation or a later read of the listing to settle the held listing and update counters.
 The trade service reads the active window again after the core handles the trade and only serves the same open window.
+The trade window runs during meals, and the automatic warlock stone service waits until the bot finishes eating or drinking.
 Turning bots off clears the trade window and warlock service state held by the module.
 The refund pass records the remaining guild gold before clearing a repaid order.
 The first configuration load locks, journals and removes saved rows of characters absent from the character table.

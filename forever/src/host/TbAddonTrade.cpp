@@ -384,7 +384,7 @@ void ServeWarlockTrade(Player* bot, Player* trader, TradeData const* trade, std:
     if (!trader->GetSession() || trader->GetSession()->IsBot())
         return;
     PlayerbotAI* botAi = PlayerbotAIStorage::Instance().GetAI(bot);
-    if (!botAi)
+    if (!botAi || (bot->IsSitState() && (botAi->HasSeatedMeal(true) || botAi->HasSeatedMeal(false))))
         return;
 
     WarlockTradeState& state = g_warlockTrade[bot->GetGUID().GetCounter()];

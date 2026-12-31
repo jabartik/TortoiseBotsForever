@@ -44,6 +44,10 @@ Names in `position <name> set` cannot contain an equals sign, a caret, a comma, 
 
 The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc <mark> [bot]`, `cc clear [bot]`, `aoe`, `loot`, `auto cc`, `sap`, `corpse run`, `ready`, `campfire`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use`, `trade`, `raid status`, `raid tankface` and `raid douse`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (the `raid custom` intents, for example).
 
+A movement order such as `come` ends the bot's meal and starts the ordered walk when the route is clear.
+Bots can trade while eating or drinking. A warlock's automatic stone service waits until the meal ends.
+Bots vote on open loot rolls while eating or drinking.
+
 In a five-player dungeon you lead, a pull order takes priority over an enemy you opened on yourself.
 
 See [Swimming with the party](../dungeons-and-raids.md#swimming-with-the-party) for swim poses, following in combat,
