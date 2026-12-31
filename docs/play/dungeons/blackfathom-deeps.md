@@ -42,7 +42,6 @@ with 0 deaths, 0 wipes, 0 pauses and 0 helps. Old Serra'kis is left alone, not k
 - Before you walk through the portal, gather your four bots within 40 yards of it and make sure the party is out of combat.
   A bot farther away, in a fight or told to stay waits outside. Use `.bot summon <name>` to bring it once combat ends.
 - Lead the swim through the entrance pool. Bots swim after you and can surface for breath. Don't swim ahead of them.
-- If a bot waits at a ledge after you cross, show it a walkable route or use `.bot summon <name>` once combat ends.
 - At Ghamoo-ra, keep out of Trample range if you fight at range. Fight Lady Sarevess from the dry ledge and stay out
   of her front if you aren't tanking. Cross back through the pool and clear the cave packs on the way to Gelihast.
 - At Gelihast, watch for his net and keep enemies off the healer if it roots the tank. Stay on the dry ledge to pass

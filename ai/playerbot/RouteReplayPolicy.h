@@ -549,49 +549,6 @@ namespace ai
         return departure;
     }
 
-    template <typename Point, typename At, typename Floor>
-    int32_t FirstUnsupportedFollowClimb(Point from, int32_t first, int32_t end, At at, Floor floor)
-    {
-        constexpr float minRise = 2.5f;
-        constexpr float minSlope = 1.55f; // The climb from the lower pool to the ledge is about 58 degrees.
-        constexpr float floorTolerance = 1.0f;
-        Point unchecked = from;
-        float startZ = from.z;
-        int32_t next = first;
-        for (int32_t i = first; i < end; ++i)
-        {
-            Point const to = at(i);
-            float const rise = to.z - from.z;
-            float const run = std::hypot(to.x - from.x, to.y - from.y);
-            if (rise <= minSlope * run && (rise != 0.0f || run != 0.0f))
-            {
-                startZ = to.z;
-                unchecked = to;
-                next = i + 1;
-            }
-            else if (to.z - startZ > minRise)
-            {
-                for (; next <= i; ++next)
-                {
-                    Point const step = at(next);
-                    int const samples = static_cast<int>(std::ceil(2.0f * GroundWalkDistance(unchecked, step)));
-                    for (int j = 0; j < samples; ++j)
-                    {
-                        float const t = (j + 0.5f) / samples;
-                        float const x = unchecked.x + (step.x - unchecked.x) * t;
-                        float const y = unchecked.y + (step.y - unchecked.y) * t;
-                        float const z = unchecked.z + (step.z - unchecked.z) * t;
-                        if (std::fabs(floor(x, y, z) - z) > floorTolerance)
-                            return next;
-                    }
-                    unchecked = step;
-                }
-            }
-            from = to;
-        }
-        return end;
-    }
-
     // Steeper than anybody can walk: more height than way.
     inline bool GroundWalkLegSteep(float ax, float ay, float az, float bx, float by, float bz)
     {

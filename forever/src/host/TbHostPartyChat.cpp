@@ -36,6 +36,7 @@
 #include "WorldSession.h"
 
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/policy/item/ConjuredTradePolicy.h"
 
 #include <algorithm>
 #include <atomic>
@@ -95,6 +96,21 @@ bool IsBotPlayer(Player* player)
 {
     WorldSession* session = player ? player->GetSession() : nullptr;
     return session != nullptr && session->IsBot();
+}
+
+// A bot in the party that can conjure water for its owner with `.bot service <bot> conjure water`.
+Player* PartyWaterMage(Group* group, Player* self)
+{
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        Player* member = ObjectAccessor::FindPlayer(slot.guid);
+        if (!member || member == self || !member->IsInWorld() || !member->IsAlive() || !IsBotPlayer(member))
+            continue;
+        for (ai::ConjuredRankRow const& row : ai::kConjureWaterRanks)
+            if (member->HasSpell(row.spellId))
+                return member;
+    }
+    return nullptr;
 }
 
 static_assert(pure::kClassPaladin == CLASS_PALADIN && pure::kClassPriest == CLASS_PRIEST &&
@@ -298,10 +314,15 @@ void ReportMissingWater(Player* member, PlayerbotAI* ai, pure::DrinkFacts const&
         return;
 
     bool const running = run::BotInRunningRun(member);
-    std::string restock = running ? "Please trade me some after the run." : "Please trade me some.";
-    if (!running && upkeep::IsEnabled() &&
-        sConfigMgr->GetBoolDefault("TortoiseBots.Player.Commands", true, true))
-        restock += " Or use .bot maintenance " + member->GetName() + ".";
+    bool const commands = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Commands", true, true);
+    std::string restock = running ? "Please trade me water after the run." : "Please trade me water.";
+    if (!running && commands)
+    {
+        if (Player* const mage = PartyWaterMage(group, member))
+            restock += " Or use .bot service " + mage->GetName() + " conjure water.";
+    }
+    if (!running && upkeep::IsEnabled() && commands)
+        restock += " Or use .bot maintenance " + member->GetName() + " (only if the server owner enables maintenance).";
 
     if (SayPartyLine(member, pure::LineKind::MissingWater, "party_chat_missing_water",
             "I have no water. %restock", {{"%restock", restock}}))

@@ -49,7 +49,6 @@ In a dungeon or raid you lead, a bot stuck off the walking mesh can walk toward 
 It checks the floor, doors, sight and hazards along each leg, including harmful clouds at the landing.
 Between fights in a five-player dungeon you lead, bots finish each checked leg of a long route before moving into formation.
 If a leg cannot start, bots can still repair stair paths, follow your recorded trail and warn you if they need to wait.
-Followers in shallow water or more than three yards below you check the ground under steep climbs before walking.
 On stairs, a follower already where the height data misses the floor can use a complete route over the walking mesh.
 A follower can take the checked part of a complete route when the first gap is at least three yards ahead.
 It can use the walking mesh to pass a floor lookup miss and stop before a later gap.
@@ -68,7 +67,6 @@ Buff walks wait if they would take a distant follower farther away.
 Between fights in five-player dungeons you lead, bots check the ground both ways before taking a formation place.
 Formation and spacing destinations more than one yard above you need a step you walked within five yards sideways and one yard of the same height, including when a route shifts the destination.
 Formation height checks and the return to the last level spot also apply while you wade in shallow water.
-In dungeons you lead, bots check the floor along their walks out of shallow water.
 When a walk is blocked, a follower tries checked steps from your route and waits if it finds no safe step.
 After you stand for a second, bots within 10 yards on your floor take at most one place and may step aside once by up to two yards.
 They follow again when you move more than 1.5 yards. A fight, hazard escape or movement order lets them choose a new place.
