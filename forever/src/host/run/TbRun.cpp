@@ -12,6 +12,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 
+#include "StringFormat.h"
 #include "ai/playerbot/BossTacticsMgr.h"
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "ai/playerbot/DungeonFollowHoldPolicy.h"
@@ -32,6 +33,7 @@
 #include <utility>
 
 #include "host/run/TbPlanUnits.h"
+#include "host/TbWorldWrite.h"
 #include "host/run/TbRunSanity.h"
 #include "host/run/TbRunTuning.h"
 #include "host/run/TbRunHoldPure.h"
@@ -7101,6 +7103,36 @@ void LoadPlans()
 {
     ai::LoadDungeonPlans();
     ai::LoadDungeonStepUnits();
+    if (!Log::instance()->ShouldLog("server.loading", LOG_LEVEL_WARN))
+        return;
+    std::set<std::string> const noteColumns{"plan", "map", "boss_entry", "shown"};
+    if (!TbSqlNames::SchemaHas("ai_route_upgrade_note", noteColumns))
+        return;
+    auto notes = TbSqlNames::Query("SELECT `plan`, `map`, `boss_entry` FROM `ai_route_upgrade_note` "
+        "WHERE `shown` = 0 ORDER BY `plan`, `map`, `boss_entry`");
+    if (!notes)
+        return;
+    do
+    {
+        Field* fields = notes->Fetch();
+        std::string plan = fields[0].GetString();
+        uint32 const map = fields[1].GetUInt32();
+        uint32 const boss = fields[2].GetUInt32();
+        if (plan.empty() && map == 0 && boss == 0)
+            Log::instance()->OutMessage("server.loading", LOG_LEVEL_WARN,
+                "The route backup left your saved routes alone because the route table columns differ from 0.4.1.");
+        else
+        {
+            std::string const route = plan.empty() ? Trinity::StringFormat("map {} boss {}", map, boss) : plan;
+            Log::instance()->OutMessage("server.loading", LOG_LEVEL_WARN,
+                "Your own changes to {} before the update are saved in the tables ai_route_upgrade_*. "
+                "Compare them with the rows in use now and put back only what is missing.", route);
+        }
+        TbSqlNames::EscapeString(plan);
+        TbSqlNames::DirectExecuteIfSchema("ai_route_upgrade_note", noteColumns, Trinity::StringFormat(
+            "UPDATE `ai_route_upgrade_note` SET `shown` = 1 WHERE `plan` = '{}' AND `map` = {} AND `boss_entry` = {}",
+            plan, map, boss));
+    } while (notes->NextRow());
 }
 
 void AnnotateStateEnd(h3::Rec& end, Player* member)

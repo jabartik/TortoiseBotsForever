@@ -132,13 +132,8 @@ def values_body(text, start):
 
 def values_bodies(text, table):
     """The VALUES bodies of every INSERT into `table`, ending at a `;` outside quotes (comments carry `;`)."""
-    out = []
-    for match in re.finditer(r"INSERT\s+(?:IGNORE\s+)?INTO\s+`%s`" % re.escape(table), text, re.I):
-        at = text.find("VALUES", match.end())
-        if at < 0:
-            continue
-        out.append(values_body(text, at + len("VALUES")))
-    return out
+    pattern = r"INSERT\s+(?:IGNORE\s+)?INTO\s+`%s`\s*(?:\([^)]*\)\s*)?VALUES\b" % re.escape(table)
+    return [values_body(text, match.end()) for match in re.finditer(pattern, text, re.I)]
 
 
 def ward_row_documented(sql_text, page_text):
@@ -643,6 +638,9 @@ class Core0145TacticRows(unittest.TestCase):
 
 
 class BossTacticsTableDocs(unittest.TestCase):
+    def test_plan_maps_with_route_upgrade_migrations(self):
+        self.assertEqual(plan_maps()["uldaman"], 70)
+
     def test_tactic_row_counts_match_the_sql_replay(self):
         counts = replay_tactic_counts((36, 70, 329, 429))
         self.assertEqual(counts, {36: 6, 70: 18, 329: 8, 429: 6})

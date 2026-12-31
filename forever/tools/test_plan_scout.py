@@ -323,6 +323,15 @@ class C12Tests(unittest.TestCase):
         self.assertIn('boss rows only', help_text)
         self.assertIn('only listed scripted summons', help_text)
 
+    def test_boss_seat_replay_with_route_upgrade_migrations(self):
+        from test_plan_rows_forever import ROUTE_BACKUP_MIGRATIONS
+
+        world = os.path.join(S.ROOT, 'sql', 'world')
+        for name in ROUTE_BACKUP_MIGRATIONS:
+            self.assertTrue(os.path.isfile(os.path.join(world, name)), name)
+        S.load_boss_seats.cache_clear()
+        self.assertEqual(len(S.load_boss_seats()[289, 10432]), 5)
+
     def test_committed_seat_rows_and_raid_map(self):
         seats = S.load_boss_seats()
         self.assertEqual(len(seats[289, 10432]), 5)

@@ -52,6 +52,9 @@ import route_guard  # noqa: E402
 
 
 REPLAY_COUNTS = collections.Counter()
+ROUTE_BACKUP_MIGRATION = '2026_12_06_09_tortoisebots_save_route_edits.sql'
+ROUTE_BACKUP_REPORT = '2026_12_30_08_tortoisebots_report_route_edits.sql'
+ROUTE_BACKUP_MIGRATIONS = {ROUTE_BACKUP_MIGRATION, ROUTE_BACKUP_REPORT}
 
 
 def run_counted_tests():
@@ -271,6 +274,8 @@ def _sql_file_statements(path, with_lines=False, raw=False):
 
 def _file_writes_plan_steps(path, name):
     """`_writes_plan_steps` for a migration file, split once and remembered per file state."""
+    if os.path.basename(path) in ROUTE_BACKUP_MIGRATIONS:
+        return False
     entry = _load_sql_file(path)
     if entry[3] is None:
         # A file that names no step table writes no step rows: skip the splitter on the big data dumps.
@@ -297,6 +302,8 @@ def shipped():
     texts, statements = {}, {}
     defs_by_plan = {}
     for path in sorted(glob.glob(os.path.join(sql_dir, '*.sql'))):
+        if os.path.basename(path) in ROUTE_BACKUP_MIGRATIONS:
+            continue  # This overlay starts from the shipped plans without any owner edits.
         try:
             text = _load_sql_file(path)[1]
         except UnicodeDecodeError:
@@ -29279,10 +29286,11 @@ def test_dire_maul_north_kromcrush_boss_rest():
         for path in sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*.sql'))):
             if path == tactics_path:
                 continue
-            body = open(path, encoding='utf-8').read()
-            if 'ai_boss_tactic' not in body:
+            if 'ai_boss_tactic' not in _load_sql_file(path)[1]:
                 continue
-            if re.search(r"\(\s*429\s*,\s*14325\s*,", body):
+            if any(re.search(r"\(\s*429\s*,\s*14325\s*,", statement)
+                   for statement in _sql_file_statements(path)[1]
+                   if re.match(r"INSERT(?:\s+IGNORE)?\s+INTO\s+`?ai_boss_tactic`?\s*\(", statement, re.I)):
                 problems.append(f'{os.path.basename(path)} writes another ai_boss_tactic row for map 429 / 14325')
 
     # (5) the migration applied twice is the final plan
