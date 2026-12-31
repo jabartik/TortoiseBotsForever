@@ -113,6 +113,8 @@ Player-led dungeon and raid walks check the final route for unsupported drops of
 If the height check misses, ground walks and landings can use a walkable mesh polygon within half a yard
 horizontally and two yards vertically.
 Native follow and chase check for mesh near the floor before starting and during the existing movement checks.
+In a player-led five-player dungeon, wading followers and followers over three yards below the leader check floor support
+under steep climbs on their routes. The same check can stop an active native follow after the core replans it.
 Outside combat in a player-led five-player dungeon, a refused follow leg can add points from connected floor or use a short directed mesh connection.
 On a complete normal route, a follower starting over missing height data can use mesh directly above similarly blind samples.
 On a complete walking route, a follower can step down up to three yards where the height check and connected mesh agree on the floor.

@@ -643,6 +643,29 @@ static void TestStratholmeRefusedFollow()
     CHECK(retry.CanTell(start + 10000));
 }
 
+static void TestUnsupportedFollowClimb()
+{
+    using Point = TrailStep;
+    auto const blocked = [](std::vector<Point> const& path, auto floor)
+    {
+        int32_t const end = static_cast<int32_t>(path.size());
+        return FirstUnsupportedFollowClimb(path.front(), 1, end, [&](int32_t i) { return path[i]; }, floor) != end;
+    };
+    auto const bank = [](float x, float y, float)
+    {
+        return y < 1.0f ? (x < 1.0f ? 0.0f : 4.0f) : 2.0f * x;
+    };
+    CHECK(blocked({{0, 0, 0}, {2, 0, 4}}, bank));
+    CHECK(blocked({{0, 0, 0}, {1, 0, 2}, {2, 0, 4}}, bank));
+    CHECK(!blocked({{0, 2, 0}, {2, 2, 4}}, bank));
+    CHECK(!blocked({{0, 0, 0}, {0, 2, 0}, {2, 2, 4}, {2, 0, 4}}, bank));
+    CHECK(!blocked({{0, 0, 0}, {2, 0, 4}}, [](float x, float, float) { return std::floor(2.0f * x); }));
+    CHECK(blocked({{-346.0f, 30.5f, -59.2f}, {-343.3f, 32.8f, -53.6f}},
+        [](float x, float, float) { return x < -344.0f ? -59.2f : -53.6f; }));
+    CHECK(!blocked({{0, 0, 0}, {1, 0, 2.5f}}, bank));
+    CHECK(!blocked({{2, 0, 4}, {0, 0, 0}}, bank));
+}
+
 static void TestFollowFloorPoints()
 {
     static auto const noLink = [](auto const&, auto const&) { return false; };
@@ -845,6 +868,7 @@ int main()
     TestGroundReachRefusalRetry();
     TestShortRefusedStopsKeepTheDeckHeight();
     TestGroundStopMeshFallback();
+    TestUnsupportedFollowClimb();
     TestFollowFloorPoints();
     TestFollowMapLink();
 

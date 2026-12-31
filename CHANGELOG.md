@@ -6,7 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
-- In dungeons you lead, followers check the ground when walking out of shallow water toward you.
+- In five-player dungeons you lead, followers in shallow water or below you refuse steep climbs without ground support.
 - With party chat enabled, your bots can ask for water when they are low on mana and have none to drink.
 - Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
 - Followers can use a complete walking route on stairs when the height data misses the floor.

@@ -44,24 +44,39 @@ def limit(source, name):
 
 
 class PlayerFollowLedgeTest(unittest.TestCase):
-    def test_wading_follow_and_formation_walks_keep_the_ground_check(self):
+    def test_wall_check_preserves_point_pathfinding(self):
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
-        wading = dispatch.index("Player* const wadingFollow =")
-        path = dispatch.index("std::vector<WorldPosition> path =")
-        self.assertIn('getName() == "follow" || getName() == "formation station"', dispatch[wading:path])
-        self.assertIn("WadingDungeonFollowLeader(ai, bot, followTarget)", dispatch[wading:path])
-        self.assertIn("if (wadingFollow && path.size() == 1)", dispatch[path:])
-        self.assertLess(dispatch.index("if (wadingFollow && path.size() == 1)"), dispatch.index("if (!generatePath)"))
-        self.assertIn("!singlePointMove && following && navmeshPointCount == path.size()", dispatch)
-        self.assertIn("groundLeader && !drop && !GroundWalkSupported", dispatch)
+        self.assertNotIn("path.insert(path.begin(), botPos)", dispatch)
+        self.assertIn("if (singlePointMove)", dispatch)
+        self.assertLess(dispatch.index("FollowPointClimbRefused("), dispatch.index("ai::RunDoorPoint("))
+        self.assertLess(dispatch.index("FollowClimbRefused("), dispatch.index("init.Launch()"))
+        land = body(MOVE, "bool MovementAction::LaunchLandWalk(")
+        self.assertLess(land.index("FollowClimbRefused("), land.index("init.Launch()"))
+        point = body(MOVE, "static bool FollowPointClimbRefused(")
+        self.assertLess(point.index("CalculatePath("), point.index("path.GetPath()"))
+
+    def test_wading_does_not_change_which_follow_uses_formation_landing(self):
+        guarded = body(MOVE, "bool MovementAction::GuardedFollow(")
+        self.assertIn("ai::DungeonFormationLeader(ai, bot, target) : nullptr", guarded)
+        self.assertLess(guarded.index("FollowPointClimbRefused("), guarded.index("MoveFollow("))
         follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
-        self.assertRegex(follow, r"WadingDungeonFollowLeader\(ai, bot, target\)\)\s+return GuardedFollow\(")
+        self.assertRegex(follow, r"if \(ai::PlayerDungeonHasShutDoor\(ai, bot\)\)\s+return GuardedFollow\(")
         brake = body(MOVE, "bool ai::BrakePlayerGroundWalk(")
-        self.assertIn("WadingDungeonFollowLeader(ai, bot, followed)", brake)
-        self.assertIn("GroundSplineBlockedAt(bot, trail, first, end, links)", brake)
-        scope = body(MOVE, "static Player* WadingDungeonFollowLeader(")
+        self.assertIn("FollowClimbRefused(", brake)
+
+    def test_wall_check_is_for_player_led_wading_or_lower_followers(self):
+        scope = body(MOVE, "static Player* FollowClimbLeader(")
+        self.assertIn('action != "follow" && action != "formation station"', scope)
+        self.assertIn("ai::DungeonFormationLeader(ai, bot, target, wading)", scope)
         self.assertIn("ai::FollowLedgeWading(bot)", scope)
-        self.assertIn("ai::DungeonFormationLeader(ai, bot, target, true)", scope)
+        self.assertIn("wading || leader->GetPositionZ() - bot->GetPositionZ() > 3.0f", scope)
+        formation = body(REACH, "Player* ai::DungeonFormationLeader(")
+        self.assertIn("IsNonRaidDungeon()", formation)
+        self.assertIn("group->isRaidGroup() || group->GetMembersCount() > 5", formation)
+        self.assertIn("group->IsLeader(leader->GetGUID())", formation)
+        ground = body(MOVE, "Player* ai::GroundFollowLeader(")
+        self.assertIn("ai->IsRealPlayer(target)", ground)
+        self.assertIn("ai::OwnerRunRole::BotLed", ground)
 
     def test_unsupported_follow_walks_try_mesh_floor_points_before_blocking(self):
         for signature, route in (("bool MovementAction::LaunchLandWalk(", "points"),
@@ -752,7 +767,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertIn("kGroundWalkCheckMs = 300u", POLICY)
         self.assertIn("gapRead.Due(", update)
         self.assertIn("BrakePlayerGroundWalk(ai, true)", update)
-        self.assertLess(guard.index("GroundSplineBlockedAt("), guard.index("StopMoving(false)"))
+        self.assertLess(guard.index("GroundSplineBlockedAt("), guard.index("BrakeGroundFollow("))
         self.assertIn("UpdatePlayerFollowWalk(this)", body(AI, "void PlayerbotAI::UpdateAI("))
         self.assertIn("GroundSplineBlockedAt(", body(MANAGER, "void BotMgr::CheckBasicFollowWalk("))
         for name in ("bool MovementAction::DispatchMovement(", "bool MovementAction::LaunchLandWalk("):

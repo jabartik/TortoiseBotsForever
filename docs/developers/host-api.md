@@ -233,6 +233,7 @@ one mesh ray and one height read per interior sample plus at most 63 reads when 
 With clear sight, the start, landing and half-yard samples each make at most one fallback read.
 An incomplete path can reach the landing if its end gap is under 1.5 yards.
 The basic follower checks for a nearby mesh before it starts native follow or chase and can walk checked legs over the floor.
+The steep-climb check reads the floor along the core path. The usual point and follow generators still control movement.
 A complete normal follower route starting over a deep height miss can use a polygon up to 2.5 yards above a blind sample.
 The complete-path check can accept a descent up to three yards when the sampled floor matches the mesh height and the mesh connects across the step.
 A complete-path mesh check samples at half-yard intervals or less. If it proves more ground than the old floor check, its failure point and path index set the stop for the checked walk.
