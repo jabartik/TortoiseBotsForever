@@ -59,7 +59,7 @@
 #include "host/TbHostGuild.h"
 #include "host/TbHostAddonHint.h"
 #include "host/TbHostRaidChat.h"
-#include "host/TbLootHelpers.h"
+#include "host/TbHireLootTurn.h"
 #include "host/TbHostPartyChat.h"
 #include "host/TbHostQuestsWithPlayer.h"
 #include "host/TbHostAhBot.h"
@@ -928,9 +928,9 @@ public:
         // A bot's own pet dies: the core's corpse update removes it and saves it with its current stance (Unit::Kill runs this hook
         // first), so the stance its holds kept goes on it before that save (Codex r3 high 2: a parked demon saved passive).
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-        tbhost::loot::QueueHireLootTurn(victim->ToCreature());
         if (victim && victim->GetTypeId() == TYPEID_UNIT)
         {
+            tbhost::loot::QueueHireLootTurn(victim->ToCreature());
             if (Player* owner = ObjectAccessor::FindPlayer(victim->GetOwnerGUID()))
             {
                 if (owner->GetPet() == victim && BotMgr::Instance().IsBot(owner->GetGUID()))
