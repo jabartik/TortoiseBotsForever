@@ -33,8 +33,9 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
 ## Hard places when you lead the party
 
 - **Stratholme, undead side, Slaughter Square.** The abominations keep coming before the healer can drink, so the party
-  often dies here, and Baron Rivendare is just as hard. Bring level 60 bots in good gear and plenty of mana and healing
-  potions. A party of five bots that leads itself clears both.
+  often dies here. Bring level 60 bots in good gear and plenty of mana and healing potions. A party of five bots that
+  leads itself clears both. With a mage in the party, a player who leads can follow the skeleton steps in the
+  [Stratholme undead guide](dungeons/stratholme-undead.md#baron-rivendare-when-you-lead).
 - **A dead healer on the way back.** Living enemies can kill a healer twice on the same solo return. After the second
   death, the healer waits at the entrance. Type the chat command by itself in any case, or use `.bot summon <bot>`
   out of combat if you need to add other words.
