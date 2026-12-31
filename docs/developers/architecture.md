@@ -326,6 +326,8 @@ Forever raid groups are module-only: the host converts and seats through the cor
 
 ## Dungeon run movement
 
+The Deathwalker's Spirit uses the creature keep-out ring for all roles while the run continues past it.
+
 On a direct update from 0.4.1 with the original route table schema, the world migrations back up all eight route tables
 and reset shipped routes before applying pending updates. Notices cover keys shipped in 0.4.1 or written by a pending
 file. If updater history still shows 0.4.1 and any route table columns differ, the backup step records a skip notice.

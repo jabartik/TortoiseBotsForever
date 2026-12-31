@@ -6,6 +6,7 @@
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/values/TankTargetValue.h"
+#include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/SeekWalkoutPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/policy/combat/TankPlayerPullPolicy.h"
@@ -236,7 +237,7 @@ bool CombatEndTrigger::IsActive()
                     continue;
                 for (Unit* attacker : member->getAttackers())
                     if (attacker && attacker->IsAlive() && attacker->GetVictim() == member &&
-                        !sServerFacade.IsFriendlyTo(bot, attacker) &&
+                        !sServerFacade.IsFriendlyTo(bot, attacker) && !PossibleTriggersValue::IsHazardOnly(attacker) &&
                         attacker->IsInMap(member) && (!attacker->IsCreature() || !attacker->ToCreature()->IsInEvadeMode()))
                         return false;
             }

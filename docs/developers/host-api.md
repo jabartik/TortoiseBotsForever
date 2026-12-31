@@ -565,6 +565,7 @@ Door movement keeps its existing trail and sampling rules.
 
 ### Instance-data holds and combat
 
+The run treats combat links from the Deathwalker's Spirit as ambient and leaves the spirit out of its target lists.
 The run avoids bystanders with permanent creature flags and the listed scripted prisoner while idle or at his health floor.
 While the run is running, the same target, spell and pet checks also leave calm enemies that repeatedly reset in water alone. The host stops attacks and clears queued targets while the core keeps the combat flags. A pause lifts these checks and the bot AI's water-specific combat reset gate.
 The host checks the same attack paths for other water enemies the run has left and preserves the lead bot's active pull.

@@ -87,6 +87,7 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/values/AttackersValue.h"
+#include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/PullAggroEstimatePolicy.h"
 #include "playerbot/MoveFailNotePolicy.h"
@@ -372,6 +373,8 @@ bool MemberInCombat(Player* bot)
 // these is no fight. The bots' own combat AI leaves them alone, so a party held by one would run the fight ceiling.
 bool IsAmbientCritter(Unit const* unit)
 {
+    if (ai::PossibleTriggersValue::IsHazardOnly(unit))
+        return true;
     return unit && unit->IsCreature() && (unit->GetCreatureType() == CREATURE_TYPE_CRITTER || unit->GetMaxHealth() == 1);
 }
 
@@ -2319,6 +2322,8 @@ void ReadRezRoster(Ctx& c, Facts& f)
 void AddEngaged(Ctx& c, Unit* other, std::unordered_set<ObjectGuid>& seen, std::vector<fx::EngagedObs>& out,
     std::unordered_map<ObjectGuid, std::vector<uint64>> const& victims)
 {
+    if (ai::PossibleTriggersValue::IsHazardOnly(other))
+        return;
     if (!other || !other->IsAlive() || c.partyGuids.count(other->GetGUID()) || sServerFacade.IsFriendlyTo(other, c.lead) || !seen.insert(other->GetGUID()).second)
         return;
     fx::EngagedObs e;
@@ -2887,6 +2892,7 @@ void ReadGuard(Ctx& c, Facts& f)
                         continue;
                     Unit* victim = attacker->GetVictim();
                     if (victim && c.partyGuids.count(victim->GetGUID()) && attacker != target &&
+                        !ai::PossibleTriggersValue::IsHazardOnly(attacker) &&
                         DungeonRun::ReachAggroCounts(attacker->GetDistance(target)) && seen.insert(attacker->GetGUID()).second)
                         ++c.lo.reachAggro;
                 }
@@ -2920,7 +2926,8 @@ void ReadGuard(Ctx& c, Facts& f)
     Unit* nearestHit = nullptr;
     float nearestHitYd = 0.0f;
     for (Unit* attacker : lead->getAttackers())
-        if (attacker && attacker->IsAlive() && attacker->GetVictim() == lead && attacker->IsWithinMeleeRange(lead))
+        if (attacker && attacker->IsAlive() && attacker->GetVictim() == lead && attacker->IsWithinMeleeRange(lead) &&
+            !ai::PossibleTriggersValue::IsHazardOnly(attacker))
         {
             c.lo.hit = true;
             float const yd = lead->GetDistance(attacker);
@@ -2961,6 +2968,7 @@ void ReadGuard(Ctx& c, Facts& f)
         for (Unit* attacker : victim->getAttackers())
         {
             if (!attacker || !attacker->IsAlive() || attacker->GetVictim() != victim ||
+                ai::PossibleTriggersValue::IsHazardOnly(attacker) ||
                 c.partyGuids.count(attacker->GetGUID()) || sServerFacade.IsFriendlyTo(attacker, lead) ||
                 !seen.insert(attacker->GetGUID()).second)
                 continue;
