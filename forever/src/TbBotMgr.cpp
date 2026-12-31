@@ -4686,6 +4686,8 @@ void BotMgr::Think(Bot& bot, Player* me)
             reason = "master aboard";      // #577: a plain teleport would land on the deck (or in the shaft)
         else if (master->IsInFlight())
             reason = "master in flight";
+        else if (me->IsInFlight())
+            reason = "bot in flight";
         else if (sameMap && inInstance)
         {
             // D4 (slice 4): inside an instance the 100-yd distance catch-up is off. A bot that fell behind WALKS (the engine's own follow); nothing is put in `stuck`.
