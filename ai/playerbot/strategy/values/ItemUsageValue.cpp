@@ -1105,7 +1105,7 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     // Compare the items themselves: an enchant on the worn piece is lost on the
     // swap anyway and must not hide a better base item.
     ItemQualifier baseQualifier(itemQualifier.GetId(), itemQualifier.GetRandomPropertyId());
-    uint32 statWeight = sRandomItemMgr.ItemStatWeight(bot, baseQualifier, ai);
+    uint32 statWeight = sRandomItemMgr.ItemStatWeight(bot, baseQualifier, ai, bagItem);
     if (statWeight)
         shouldEquip = true;
 
@@ -1202,7 +1202,7 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     }
 
     ItemQualifier oldBaseQualifier(oldItemProto->GetId(), ItemRandomPropertyIdCompat(oldItem));
-    uint32 oldStatWeight = sRandomItemMgr.ItemStatWeight(bot, oldBaseQualifier, ai);
+    uint32 oldStatWeight = sRandomItemMgr.ItemStatWeight(bot, oldBaseQualifier, ai, oldItem);
 
     // When the weighted scores tie - the common case for low-level gear, since
     // armour-only pieces score 0 for nearly every spec - the sheet value breaks

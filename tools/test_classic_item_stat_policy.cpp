@@ -121,6 +121,15 @@ int main()
     CHECK(ScoreClassicStat(42, 15, false, warriorWeights) == 0);
     std::cout << "  [PASS] spell-damage scores for mage and 0 for warrior\n";
 
+    // 3b. Defense rating (12) is weighted as items carry it directly: a tank
+    //     scale prices it (prot paladin defrtng 8), a caster scale gives 0.
+    std::unordered_map<std::string, uint32_t> const protTankWeights = {
+        {"defrtng", 8}, {"armor", 1}
+    };
+    CHECK(ScoreClassicStat(12, 5, false, protTankWeights) == 40);
+    CHECK(ScoreClassicStat(12, 5, true, frostMageWeights) == 0);
+    std::cout << "  [PASS] defense rating scores for the tank and 0 for the caster\n";
+
     // 4. Healing (41) vs intellect ordering for a holy priest.
     std::unordered_map<std::string, uint32_t> const holyPriestWeights = {
         {"splheal", 61}, {"int", 33}, {"manargn", 26}
