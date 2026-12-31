@@ -25,6 +25,7 @@ FIXTURE = r"""
 #include "ai/playerbot/policy/move/OwnerShorePolicy.h"
 #include "ai/playerbot/policy/move/OwnerTrailPolicy.h"
 #include "ai/playerbot/policy/move/UnderwaterShorePolicy.h"
+#include "forever/src/host/TbSwimStatePolicy.h"
 #include <cassert>
 #include <cstdio>
 #include <functional>
@@ -56,15 +57,7 @@ struct ObjectGuid
 };
 enum class BotState { BOT_STATE_COMBAT };
 namespace VMAP { enum class ModelIgnoreFlags { Nothing }; }
-enum class map_liquidHeaderTypeFlags : uint32 { Magma = kLiquidTypeMagma, Slime = kLiquidTypeSlime };
-struct LiquidFlags
-{
-    uint32 bits;
-    LiquidFlags(uint32 flags) : bits(flags) {}
-    operator uint32() const { return bits; }
-    bool HasFlag(map_liquidHeaderTypeFlags flag) const { return (bits & static_cast<uint32>(flag)) != 0; }
-};
-struct LiquidData { LiquidFlags type_flags = kLiquidTypeWater; float level = 0, depth_level = 0; };
+struct LiquidData { uint32 type_flags = kLiquidTypeWater; float level = 0, depth_level = 0; };
 uint32 ClassicLiquidFlags(uint32 flags) { return flags; }
 struct TerrainInfo
 {
@@ -2380,7 +2373,7 @@ static void TestRecordedEntry()
     follow.followStallWatch.rescuing = true;
     bool moved = false;
     assert(follow.RescueStalledDungeonFollow(&player, moved) && moved && follow.walkEnd.z == player.z);
-    assert(follow.swimEnd.y >= 193.0f && follow.swimEnd.x < bot.x && std::fabs(follow.swimEnd.z + 57.0f) < 0.01f);
+    assert(follow.swimEnd.y >= 193.0f && follow.swimEnd.x < bot.x && follow.swimEnd.z == -55.8f);
 }
 
 static void TestW4WetFollow()
@@ -3625,11 +3618,7 @@ class WaterFollowReplay(unittest.TestCase):
         breath = body(MOVE, "bool ai::SurfaceForBreath(").replace(
             'ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get()', "ai->lastMove"
         )
-        swim_host = (ROOT / "forever/src/host/TbSwimState.cpp").read_text()
-        breath_height = body(swim_host, "float BreathSurfaceZ(")
-        stubs = stubs.replace("SWIM_BREATH", "namespace TortoiseBots::swim {\n"
-                              + "float BreathSurfaceZ(Player const& bot, bool avoidHazard)\n" + breath_height + "\n}\n"
-                              + "bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)\n" + breath)
+        stubs = stubs.replace("SWIM_BREATH", "bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)\n" + breath)
         liquid_policy = (ROOT / "forever/src/host/run/TbRunLiquid.h").read_text()
         start = liquid_policy.index("template <class Refused>\ninline bool SegmentRefused(")
         end = liquid_policy.index("// ---- a MOVE", start)

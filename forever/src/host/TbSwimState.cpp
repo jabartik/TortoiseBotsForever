@@ -8,53 +8,43 @@
 
 namespace TortoiseBots::swim
 {
-void Update(Player* bot, bool freshPosition)
+void Update(Player* bot)
 {
     if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || !bot->GetSession() || !bot->GetSession()->IsBot())
         return;
 
     bool const wasSwimming = bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING);
     bool swimming = false;
-    if (auto* const terrain = bot->GetMap()->GetTerrain(); terrain && bot->IsAlive() && !bot->GetTransport() &&
-        !bot->GetVehicle() && !bot->IsFlying() && !bot->IsInFlight() &&
-        (freshPosition || wasSwimming || bot->GetLiquidStatus() != LIQUID_MAP_NO_WATER))
+    if (bot->IsAlive() && !bot->GetTransport() && !bot->GetVehicle() && !bot->IsFlying() && !bot->IsInFlight())
     {
-        LiquidData liquid{};
-        float const z = bot->GetPositionZ();
-        auto const status = terrain->GetLiquidStatus(bot->GetPhaseShift(), bot->GetMapId(),
-            bot->GetPositionX(), bot->GetPositionY(), z, {}, &liquid, bot->GetCollisionHeight());
-        bool const hasLiquid = status != LIQUID_MAP_NO_WATER;
-        bool const waterWalking = (status & LIQUID_MAP_WATER_WALK) &&
-            bot->HasUnitMovementFlag(MOVEMENTFLAG_WATERWALKING);
-        swimming = ShouldSwim(hasLiquid && !waterWalking, wasSwimming && !freshPosition,
-            z, liquid.level, liquid.depth_level, bot->GetCollisionHeight());
-        auto const wet = status & (LIQUID_MAP_IN_WATER | LIQUID_MAP_UNDER_WATER | LIQUID_MAP_WATER_WALK);
-        if (wet && z <= liquid.level && !ai::BotSwimPolicy::UnderGround(z, liquid.depth_level))
+        bool const underWater = bot->IsUnderWater();
+        bool const inWater = underWater || bot->IsInWater();
+        swimming = inWater;
+        if (inWater)
         {
             bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_FALLING);
             bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_FALLING_FAR);
+        }
+        if (!underWater && (wasSwimming || bot->GetLiquidStatus() != LIQUID_MAP_NO_WATER))
+        {
+            auto* const map = bot->GetMap();
+            auto const& phase = bot->GetPhaseShift();
+            float const x = bot->GetPositionX(), y = bot->GetPositionY(), z = bot->GetPositionZ();
+            float const height = bot->GetCollisionHeight();
+            LiquidData liquid{};
+            if (auto* const terrain = map->GetTerrain(); terrain &&
+                terrain->GetLiquidStatus(phase, bot->GetMapId(), x, y, z, {}, &liquid, height) != LIQUID_MAP_NO_WATER)
+            {
+                swimming = ShouldSwim(inWater, z, liquid.level, liquid.depth_level, height);
+                if (swimming && !inWater)
+                    swimming = !bot->HasUnitMovementFlag(MOVEMENTFLAG_WATERWALKING) &&
+                        z - map->GetHeight(phase, x, y, z + 0.1f, true, kWaterEdgeYd + 0.1f) > kWaterEdgeYd;
+            }
         }
     }
 
     if (swimming != wasSwimming)
         bot->SetSwim(swimming);
-}
-
-float BreathSurfaceZ(Player const& bot, bool avoidHazard)
-{
-    float const z = bot.GetPositionZ();
-    if (auto* const map = bot.FindMap())
-    {
-        LiquidData liquid{};
-        auto const status = map->GetLiquidStatus(bot.GetPhaseShift(), bot.GetPositionX(), bot.GetPositionY(),
-            z, {}, &liquid);
-        using Flag = map_liquidHeaderTypeFlags;
-        if (status != LIQUID_MAP_NO_WATER && liquid.level > z &&
-            (!avoidHazard || (!liquid.type_flags.HasFlag(Flag::Magma) && !liquid.type_flags.HasFlag(Flag::Slime))))
-            return ai::BotSwimPolicy::SurfaceTargetZ(liquid.level, liquid.depth_level, bot.GetCollisionHeight());
-    }
-    constexpr float kEmergencyRiseYd = 8.0f;
-    return z + kEmergencyRiseYd;
 }
 
 float SplineSpeed(Player const& bot)

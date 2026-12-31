@@ -91,8 +91,8 @@ With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), 
 
 ## Swimming with the party
 
-- Bots use the swimming pose in deep water even when they stop moving. They keep their feet in the water while breathing
-  at the surface and stand in shallow water.
+- Bots use the swimming pose in deep water even when they stop moving. They stand in shallow water.
+- Bots coming up for air aim to keep their feet in the water when the surface is known and there is room to rise.
 - When a reach or follow in water cannot move, the bot can try other actions.
 - With no ground route, bots swim toward allies in water, checking the line for walls, shut doors and ledges.
 - In a five-player dungeon you lead, a follower outside combat joins the nearest reachable point within 5 yards

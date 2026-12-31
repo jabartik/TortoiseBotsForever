@@ -4,12 +4,18 @@
 
 namespace TortoiseBots::swim
 {
-    inline constexpr float kWaterEdgeMargin = 0.15f;
+    inline constexpr float kWaterEdgeYd = 1.2f;
 
-    inline bool ShouldSwim(bool hasLiquid, bool wasSwimming, float z, float surface, float floor, float bodyHeight)
+    inline bool ShouldSwim(bool inWater, float z, float surface, float floor, float bodyHeight)
     {
-        float const margin = wasSwimming ? kWaterEdgeMargin : 0.0f;
-        return hasLiquid && z <= surface + margin && !ai::BotSwimPolicy::UnderGround(z, floor) &&
-            ai::BotSwimPolicy::IsDeep(surface, floor, bodyHeight - margin);
+        return ai::BotSwimPolicy::IsDeep(surface, floor, bodyHeight) &&
+            (inWater || (z >= surface && z <= surface + kWaterEdgeYd && z > floor + kWaterEdgeYd));
+    }
+
+    inline float BreathSurfaceZ(bool haveLevel, float level, float z, float bodyHeight)
+    {
+        float const base = ai::BotSwimPolicy::SurfaceTargetZ(haveLevel, level, z);
+        float const cap = level - ai::BotSwimPolicy::kSwimFrac * bodyHeight;
+        return haveLevel && cap >= z + 0.5f ? std::min(base, cap) : base;
     }
 }

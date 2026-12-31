@@ -8,13 +8,14 @@
 #include "host/TbAutoToolsPure.h"
 #include "host/TbHostCraftOrderPure.h"
 #include "host/TbHostTown.h"
-#include "host/TbSwimState.h"
+#include "host/TbSwimStatePolicy.h"
 #include "host/run/TbRunTasks.h"
 #include "playerbot/policy/profession/ProfessionPickPolicy.h"
 #include "playerbot/policy/profession/GatherNodePolicy.h"
 #include "playerbot/policy/profession/CraftForSelfPolicy.h"
 #include "playerbot/policy/move/BotSwimPolicy.h"
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "runtime/GuildOrderSourcesPolicy.h"
 #include "runtime/PlayerbotAIStorage.h"
 
@@ -1156,9 +1157,14 @@ void TickErrands(Player* bot, uint32_t diffMs)
         if (watch == ai::BotSwimPolicy::BreathWatch::Surface ||
             watch == ai::BotSwimPolicy::BreathWatch::Hold)
         {
-            if (underWater)
+            if (bot->IsUnderWater())
             {
-                float const surfaceZ = TortoiseBots::swim::BreathSurfaceZ(*bot, true);
+                float level = 0.0f;
+                float floorZ = 0.0f;
+                bool hazard = false;
+                bool const haveLevel = ai::BotLiquidRead(bot, level, floorZ, hazard) && !hazard;
+                float const surfaceZ = TortoiseBots::swim::BreathSurfaceZ(haveLevel, level,
+                    bot->GetPositionZ(), bot->GetCollisionHeight());
                 if (watch == ai::BotSwimPolicy::BreathWatch::Surface)
                     TC_LOG_INFO("tortoisebots", "[W7] gather-surface bot={} node={} breath={} z={}",
                         bot->GetName(), g.nodeEntry, bot->GetMirrorTimerLeft(BREATH_TIMER), surfaceZ);

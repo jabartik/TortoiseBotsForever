@@ -29,7 +29,7 @@ class SwimStateWiring(unittest.TestCase):
     def test_session_refreshes_swim_after_teleport_and_while_idle(self):
         source = (ROOT / "forever/src/TbBotSession.cpp").read_text()
         self.assertIn("AcknowledgeTeleports();", source)
-        self.assertTrue(re.search(r"AcknowledgeTeleports\(\);\s+swim::Update\(GetPlayer\(\), wasTeleporting\);", source))
+        self.assertRegex(source, r"AcknowledgeTeleports\(\);\s+swim::Update\(GetPlayer\(\)\);")
         self.assertIn("bot->IsAlive()", HELPER.read_text())
 
     def test_jump_landing_preserves_swim_until_the_host_checks_the_new_position(self):
@@ -37,9 +37,24 @@ class SwimStateWiring(unittest.TestCase):
         landing = source[source.index("// normal landing"):source.index("// falling after hitting something")]
         self.assertNotIn("SetMovementFlags(MOVEMENTFLAG_NONE)", landing)
         self.assertIn("GetMovementFlags() & MOVEMENTFLAG_SWIMMING", landing)
-        self.assertIn("swim::Update(bot, true)", landing)
+        self.assertIn("swim::Update(bot)", landing)
         for flag in ("MOVEMENTFLAG_FALLING", "MOVEMENTFLAG_FALLING_FAR"):
             self.assertIn(f"RemoveMovementFlag({flag})", HELPER.read_text())
+
+    def test_core_underwater_state_bypasses_terrain_and_clears_falling(self):
+        source = HELPER.read_text()
+        self.assertIn("bool const underWater = bot->IsUnderWater();", source)
+        self.assertIn("bool const inWater = underWater || bot->IsInWater();", source)
+        self.assertRegex(source, r"if \(!underWater[^\n]*\)\s*\{[\s\S]*?terrain->GetLiquidStatus")
+        self.assertRegex(source, r"if \(inWater\)\s*\{\s*bot->m_movementInfo.RemoveMovementFlag")
+
+    def test_breath_only_adjusts_the_base_target(self):
+        move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
+        gather = (ROOT / "forever/src/host/TbHostProfession.cpp").read_text()
+        for source in (move, gather):
+            self.assertRegex(source, r"swim::BreathSurfaceZ\(haveLevel, level,\s*bot->GetPositionZ\(\),\s*"
+                             r"bot->GetCollisionHeight\(\)\)")
+            self.assertEqual(source.count("swim::BreathSurfaceZ("), 1)
 
 
 if __name__ == "__main__":

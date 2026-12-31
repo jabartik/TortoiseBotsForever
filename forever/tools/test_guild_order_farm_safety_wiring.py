@@ -344,7 +344,7 @@ class FarmSpotWiring(unittest.TestCase):
         self.assertIn("ai::BotSwimPolicy::BreathWatchStep(underWater,", tick)
         self.assertIn("bot->GetMirrorTimerLeft(BREATH_TIMER)", tick)
         self.assertIn("SPELL_AURA_WATER_BREATHING", tick)
-        self.assertIn("TortoiseBots::swim::BreathSurfaceZ(*bot, true)", tick)
+        self.assertIn("ai::BotLiquidRead(bot, level, floorZ, hazard)", tick)
         self.assertIn('"[W7] gather-surface bot={} node={} breath={} z={}"', tick)
         self.assertIn("entry.outcome = { g.orderSeq, \"pending:surfacing\", false };", tick)
         self.assertLess(tick.index("BreathWatchStep("), tick.index("g.phaseElapsedMs += diffMs;"))

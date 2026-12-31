@@ -314,9 +314,7 @@ Buff upkeep reads the run's active pull so it keeps the usual mana reserve while
 Fight-back pulls with an authored kill order and `cc_always` entries use the existing pre-pull Sap wait and opening
 mark dispatch in bot-led five-player runs.
 Short swims to a plan point use the existing move order, arrival check and follower orders.
-The lead's breath hold keeps the floor rescue inactive while the bot refills with its feet below the liquid surface.
-If the map has no liquid level for a submerged bot, the watchdog orders an eight-yard ascent.
-The swim-out hand-off uses the liquid level to decide whether to rise first and checks sight along each leg it launches.
+The lead's breath hold keeps the floor rescue inactive while the bot refills just above the liquid.
 The walk made to open a door ends before the leaf, on the side the opener stands on, within the object's reach.
 The bot with the order to open a gate is not held by the shut-door check of that gate.
 The run policy recalls a fetching tank when the waiting party is attacked or a member dies.

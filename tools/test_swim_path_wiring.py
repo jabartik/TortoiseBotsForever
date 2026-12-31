@@ -26,50 +26,11 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 WORLDPOS = (ROOT / "ai/playerbot/WorldPosition.cpp").read_text()
 # Slice 1 R4C/R4M: the liquid query and the other core calls of WorldPosition.cpp went to compat helpers.
 MOVES = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
-FOLLOW = (ROOT / "ai/playerbot/strategy/actions/FollowActions.cpp").read_text()
-PROFESSION = (ROOT / "forever/src/host/TbHostProfession.cpp").read_text()
 
 
 def body(text, start, end):
     i = text.index(start)
     return text[i:text.index(end, i + len(start))]
-
-
-class SwimSurfaceWiringTest(unittest.TestCase):
-    def test_breath_moves_still_issue_an_ascent_on_a_liquid_miss(self):
-        host = (ROOT / "forever/src/host/TbSwimState.cpp").read_text()
-        target = body(host, "float BreathSurfaceZ(", "\n}\n")
-        self.assertIn("map->GetLiquidStatus(bot.GetPhaseShift(),", target)
-        self.assertLess(target.index("map->GetLiquidStatus("), target.index("return z + kEmergencyRiseYd;"))
-        self.assertIn("kEmergencyRiseYd = 8.0f;", target)
-        breath = body(MOVES, "bool ai::SurfaceForBreath(", "\n}\n")
-        self.assertIn('surfaceZ, false, "surface for breath"', breath)
-        self.assertIn("surfaceZ = TortoiseBots::swim::BreathSurfaceZ(*bot, false);", breath)
-        gather = body(PROFESSION, "void TickErrands(", "\n}\n")
-        self.assertIn("if (underWater)\n            {\n"
-                      "                float const surfaceZ = TortoiseBots::swim::BreathSurfaceZ(*bot, true);", gather)
-        self.assertIn("MovePoint(0, bot->GetPositionX(), bot->GetPositionY(), surfaceZ, false)", gather)
-
-    def test_surface_moves_use_liquid_floor_and_body_height(self):
-        for source, signature, surface in (
-            ((ROOT / "forever/src/host/TbSwimState.cpp").read_text(), "float BreathSurfaceZ(",
-             "liquid.level, liquid.depth_level, bot.GetCollisionHeight()"),
-            (FOLLOW, "bool FollowAction::FollowOwnerShore(", "level, floor, bot->GetCollisionHeight()"),
-            (FOLLOW, "bool MovementAction::FollowClimbOut(", "level, floor, bot->GetCollisionHeight()"),
-            (MOVES, "bool MovementAction::LaunchTrackedShore(",
-             "water.level, water.depth_level, bot->GetCollisionHeight()"),
-            (MOVES, "bool MovementAction::TryPlayerSwimEntry(", "water.level, water.depth_level, height"),
-            (MOVES, "MovementAction::SwimHandoffResult MovementAction::SwimHandoff(",
-             "here.level, here.depth_level, bot->GetCollisionHeight()"),
-            (MOVES, "bool MovementAction::SwimStalledRunFollow(", "level, floor, bot->GetCollisionHeight()"),
-        ):
-            with self.subTest(signature=signature):
-                self.assertIn(f"SurfaceTargetZ({surface})", body(source, signature, "\n}\n"))
-
-    def test_surface_waypoint_does_not_replace_dry_shore(self):
-        climb = body(MOVES, "bool MovementAction::LaunchTrackedShore(", "\n}\n")
-        self.assertLess(climb.index("route.push_back(surface)"), climb.index("route.push_back(edge)"))
-        self.assertIn("MoveTo2(edge,", climb)
 
 
 class SwimPathWiringTest(unittest.TestCase):
@@ -203,18 +164,6 @@ class SwimHandoffWiringTest(unittest.TestCase):
     def setUp(self):
         self.move2 = body(MOVES, "bool MovementAction::MoveTo2(const WorldPosition& endPosRequested,", "\n}\n")
         self.hand = body(MOVES, "MovementAction::SwimHandoffResult MovementAction::SwimHandoff(", "\n}\n")
-
-    def test_swim_out_checks_the_legs_it_launches(self):
-        self.assertIn("SwimOutNeedsRise(startPos.getZ(), here.level)", self.hand)
-        self.assertIn("outwardStart = riseFirst ? surface : startPos;", self.hand)
-        self.assertIn("(!riseFirst || MapLineOfSight(map, startPos.getX(), startPos.getY(), startPos.getZ(),\n"
-                      "            surface.getX(), surface.getY(), surface.getZ(), true))", self.hand)
-        self.assertIn("MapLineOfSight(map, outwardStart.getX(), outwardStart.getY(), outwardStart.getZ(),\n"
-                      "            endPos.getX(), endPos.getY(), endPos.getZ(), true)", self.hand)
-        self.assertIn("if (riseFirst)\n            linePoints.push_back(surface);\n        linePoints.push_back(endPos);",
-                      self.hand)
-        self.assertIn("for (WorldPosition& p : linePoints)\n            points.push_back(p.getVector3());", self.hand)
-        self.assertIn("init.MovebyPath(points);", self.hand)
 
     def test_moveto2_asks_after_the_route_and_in_the_collapse(self):
         resolve = self.move2.index("movePath = ResolveMovePath(startPos, endPos, mover, lastMove, routePending);")
@@ -365,13 +314,15 @@ class BreathWatchWiringTest(unittest.TestCase):
         surface = body(MOVES, "bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)", "\n}\n")
         # The core's under-water state starts the rule, not the deep-water probe (which only gives the surface level to swim to).
         self.assertIn("bool const submerged = bot->IsUnderWater();", surface)
-        self.assertIn("if (!reclaim && !submerged && !surfaceSinceMs && !DeepWaterUnder(bot, level, groundZ))", surface)
+        self.assertIn("if (!reclaim && !haveLevel && !submerged && !surfaceSinceMs)", surface)
         for clock in ("underwater", "surface", "retry"):
             field = clock + "SinceMs"
             self.assertIn(f"reclaim ? reclaim->{field} : lastMove.breath{field[0].upper() + field[1:]}", surface)
         self.assertIn("BotSwimPolicy::BreathWatchStep(true, breathLeft, nowMs,", surface)
         self.assertIn("underwaterSinceMs, surfaceSinceMs, retrySinceMs", surface)
         self.assertIn("getMSTime()", surface)
+        self.assertIn("swim::BreathSurfaceZ(haveLevel, level, bot->GetPositionZ(),", surface)
+        self.assertIn("BotLiquidRead(bot, lvl, floorZ, hazard)", surface)
         self.assertIn('"TortoiseBots: surface for breath: %s breath %d s"', surface)
         self.assertIn("if (!bot || (!reclaim && !ai::DungeonRunSwimOn(bot->GetMapId())) || !bot->IsAlive()", surface)
         self.assertIn("surfaceSinceMs = 0;", surface)

@@ -122,9 +122,8 @@ namespace ai
             return false;
         if ((status & (kLiquidAboveWater | kLiquidWaterWalk)) && !BotSwimPolicy::IsDeep(level, floor, bodyHeight))
             return false;
-        // A swim leg can start just above the surface on a recorded route.
-        constexpr float kAboveSurfaceStartYd = 1.0f;
-        if ((status & kLiquidAboveWater) && z <= level + kAboveSurfaceStartYd + BotSwimPolicy::kRouteLowerSlack)
+        // A swimmer can start a leg at the breath watchdog's landing.
+        if ((status & kLiquidAboveWater) && z <= level + BotSwimPolicy::kSurfaceAbove + BotSwimPolicy::kRouteLowerSlack)
             status = kLiquidWaterWalk;
         return SwimSampleInWater(status, flags, combinedStatus);
     }
@@ -319,7 +318,7 @@ namespace ai
         return SwimHandoff::None;
     }
 
-    // The swimmer's body height changes the waypoint without changing when the rise is needed.
+    // Whether the swim-out rises first: the bot more than 1 yd below kSwimOutSurfaceDepthYd under the level.
     inline bool SwimOutNeedsRise(float botZ, float waterLevel)
     {
         return (waterLevel - kSwimOutSurfaceDepthYd) - botZ > 1.0f;

@@ -982,10 +982,8 @@ bool BotSession::Tick(uint32 diff)
         }
     }
 
-    Player const* const beforeAck = GetPlayer();
-    bool const wasTeleporting = beforeAck && beforeAck->IsBeingTeleported();
     AcknowledgeTeleports();
-    swim::Update(GetPlayer(), wasTeleporting);
+    swim::Update(GetPlayer());
 
     if (_logoutRequested)
     {

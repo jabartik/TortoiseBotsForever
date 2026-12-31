@@ -63,6 +63,7 @@
 #include "host/TbAreaTriggerUse.h"
 #include "host/TbPerfGuard.h"
 #include "host/TbSwimState.h"
+#include "host/TbSwimStatePolicy.h"
 #include "host/run/TbRunFollowLiquid.h"
 #include "host/run/TbRunLiquid.h"
 #include "host/run/TbRunHooks.h"      // BotInLiveRun
@@ -4707,7 +4708,10 @@ bool ai::BotLiquidRead(Player* bot, float& level, float& floorZ, bool& hazard, b
     TerrainInfo const* const terrain = map ? map->GetTerrain() : nullptr;
     if (!terrain)
         return false;
-    // Model liquid can be present in dungeons that have no terrain grid.
+    // The liquid under the bot's own point, read the way the core reads it for the bot's own IsUnderWater (vmap liquid first, then
+    // the map grid). The earlier read asked the terrain's water-or-ground level, which answers only where the map GRID is loaded: a
+    // dungeon built of models alone (Blackfathom Deeps) has no grid, so it answered "invalid height" with the ground left at 0 and
+    // every bot there read as "not in deep water", whatever the core said (live: 38 BreathWatchSeen rows, all deep=0, breath 0 ms).
     LiquidData liquid;
     ZLiquidStatus const status = const_cast<TerrainInfo*>(terrain)->GetLiquidStatus(bot->GetPhaseShift(), terrain->GetId(),
         bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), Optional<map_liquidHeaderTypeFlags>(), &liquid,
@@ -4825,9 +4829,10 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     }
     if (reclaim && !ai->CanSurfaceForBreath())
         return false;
-    bool const submerged = bot->IsUnderWater();
     float level = 0.0f, groundZ = 0.0f;
-    if (!reclaim && !submerged && !surfaceSinceMs && !DeepWaterUnder(bot, level, groundZ))
+    bool haveLevel = !reclaim && DeepWaterUnder(bot, level, groundZ);
+    bool const submerged = bot->IsUnderWater();
+    if (!reclaim && !haveLevel && !submerged && !surfaceSinceMs)
         return false;
     uint32 const nowMs = WorldTimer::getMSTime();
     int32 const breathLeft = bot->GetMirrorTimerLeft(BREATH_TIMER);
@@ -4843,7 +4848,8 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     }
     if (!submerged)
     {
-        // With its head out, a bot can refill its breath while its feet are still in the pool.
+        // Surfaced: the head is out of the water. While the bot is still over the pool (ABOVE_WATER), hold it there until the
+        // breath is full or the minute is spent; over dry land the surfacing ends.
         if (bot->GetLiquidStatus() == LIQUID_MAP_NO_WATER)
         {
             surfaceSinceMs = 0;
@@ -4876,7 +4882,22 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     }
     if (reclaim && ai::ExitLatchBlocks(ai, bot))
         return false;
-    float const surfaceZ = TortoiseBots::swim::BreathSurfaceZ(*bot, false);
+    // The surface to swim to: the deep-water read when it holds, else the bot's own liquid read (a lava or slime pool, or a pool
+    // the deep rule refuses), else a point well above the bot (the move ends at the surface).
+    if (reclaim)
+        haveLevel = DeepWaterUnder(bot, level, groundZ);
+    if (!haveLevel)
+    {
+        float lvl = 0.0f, floorZ = 0.0f;
+        bool hazard = false;
+        if (BotLiquidRead(bot, lvl, floorZ, hazard) && lvl > bot->GetPositionZ())
+        {
+            level = lvl;
+            haveLevel = true;
+        }
+    }
+    float const surfaceZ = TortoiseBots::swim::BreathSurfaceZ(haveLevel, level, bot->GetPositionZ(),
+        bot->GetCollisionHeight());
     auto* const trail = !reclaim && TortoiseBots::aoe::PlayerLedDungeon(bot) ?
         ai->GetPlayerSwimTrail(ai->GetAiObjectContext()->GetValue<Unit*>("follow target")->Get()) : nullptr;
     // A follower who waits beside the player, swims straight to him or fights has no recorded leg, but still needs the way back down.
@@ -5038,10 +5059,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         f.endInWater = ai::SwimSampleInWater(endStatus, ClassicLiquidFlags(endData.type_flags));
     }
     f.endGroundYd = std::sqrt(startPos.sqDistance2d(endPos));
-    float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(here.level, here.depth_level, bot->GetCollisionHeight());
-    bool const riseFirst = ai::SwimOutNeedsRise(startPos.getZ(), here.level);
-    WorldPosition const surface(bot->GetMapId(), startPos.getX(), startPos.getY(), surfaceZ);
-    WorldPosition const& outwardStart = riseFirst ? surface : startPos;
+    float const surfaceZ = here.level - ai::kSwimOutSurfaceDepthYd;
     f.endFromSurfaceYd = f.swimmableHere ? endPos.getZ() - here.level : 1000.0f;
     // Round 1: the swim-out end must have ground under it (a floor query within 1 yd below it).
     if (f.swimmableHere && !f.endSwimmable)
@@ -5052,10 +5070,10 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     else
         f.endHasGround = false;
     f.surfaceLineClear = f.swimmableHere &&
-        (!riseFirst || MapLineOfSight(map, startPos.getX(), startPos.getY(), startPos.getZ(),
-            surface.getX(), surface.getY(), surface.getZ(), true)) &&
-        MapLineOfSight(map, outwardStart.getX(), outwardStart.getY(), outwardStart.getZ(),
-            endPos.getX(), endPos.getY(), endPos.getZ(), true);
+        MapLineOfSight(map, startPos.getX(), startPos.getY(), startPos.getZ() + 0.5f,
+            startPos.getX(), startPos.getY(), surfaceZ, true) &&
+        MapLineOfSight(map, startPos.getX(), startPos.getY(), surfaceZ,
+            endPos.getX(), endPos.getY(), endPos.getZ() + 0.5f, true);
     ai::SwimHandoff const kind = ai::ChooseSwimHandoff(f);
     // Round 1: name the stall the hand-off will not take (the brief's "model on the line, over
     // 100 yd" cases), rate-limited on the hand-off stamp. Anything else silent stays silent: it is
@@ -5200,8 +5218,8 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     }
     else
     {
-        if (riseFirst)
-            linePoints.push_back(surface);
+        if (ai::SwimOutNeedsRise(startPos.getZ(), here.level))
+            linePoints.push_back(WorldPosition(bot->GetMapId(), startPos.getX(), startPos.getY(), surfaceZ));
         linePoints.push_back(endPos);
     }
     // Fix 2: the 0x11 shortcut is a straight swim line like 0x81: same ClipPath, and the magma/slime guard below
@@ -7133,10 +7151,9 @@ bool MovementAction::TryPlayerSwimEntry(Unit* target, std::size_t firstWaypoint)
                     return false;
                 continue;
             }
-            float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(water.level, water.depth_level, height);
-            float const entryZ = wading && !joining ? std::max(start.z, water.depth_level) :
-                std::max({exact ? aim.z : water.level, start.z - kPlayerSwimDryEntryDropYd, water.depth_level});
-            end.z = !deep || entryZ >= water.level ? surfaceZ : entryZ;
+            end.z = !deep ? water.depth_level : wading && !joining ? std::min(start.z, water.level) :
+                std::clamp(exact ? aim.z : water.level,
+                    std::max(start.z - kPlayerSwimDryEntryDropYd, water.depth_level), water.level);
             if (deep)
             {
                 refusal = "swim-entry-refused: line";
@@ -7417,8 +7434,7 @@ bool MovementAction::LaunchTrackedShore(Player* guide, TrackedShoreExit const& t
     if (map->GetLiquidStatus(bot->GetPhaseShift(), edge.x, edge.y, edge.z, {}, &landing) != LIQUID_MAP_NO_WATER &&
         landing.level > edge.z)
         return false;
-    float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(water.level, water.depth_level, bot->GetCollisionHeight());
-    WorldPosition const surface(mapId, wet.x, wet.y, surfaceZ);
+    WorldPosition const surface(mapId, wet.x, wet.y, BotSwimPolicy::SurfaceTargetZ(true, water.level, start.z));
     std::vector<WorldPosition> route{start};
     if (wet.z >= start.z && start.distance(WorldPosition(mapId, wet.x, wet.y, wet.z)) > 0.05f)
         route.emplace_back(mapId, wet.x, wet.y, wet.z);
@@ -7686,12 +7702,9 @@ bool MovementAction::SwimStalledRunFollow(Unit* target, bool probeOnly)
     {
         float level = 0.0f, floor = 0.0f;
         bool hazard = false;
-        if (watch->surfaced || !ai::BotLiquidRead(bot, level, floor, hazard) || hazard)
+        if (watch->surfaced || !ai::BotLiquidRead(bot, level, floor, hazard) || hazard || start.z >= level)
             return false;
-        float const surfaceZ = BotSwimPolicy::SurfaceTargetZ(level, floor, bot->GetCollisionHeight());
-        if (start.z >= surfaceZ)
-            return false;
-        WorldPosition const rise(start.GetMapId(), start.x, start.y, surfaceZ);
+        WorldPosition const rise(start.GetMapId(), start.x, start.y, level);
         if (!SwimLegClear(start, rise, true, true, false, true))
             return false;
         route.push_back(rise);

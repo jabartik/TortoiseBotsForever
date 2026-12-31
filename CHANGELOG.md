@@ -6,9 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
-- Bots swim in deep water, keep their feet below the surface while catching their breath, and stand in the shallows.
-- Bots low on air swim eight yards up if they cannot find the surface, including while gathering underwater.
-- Bots swimming out check for obstructions along the path they take to shore.
+- Bots use the swimming pose in deep water, stand in the shallows, and aim to keep their feet in the water when coming up for air.
 - Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
 - Followers can use a complete walking route on stairs when the height data misses the floor.
 - Your tank and melee bots fight Cannon Master Willey's riflemen without stepping away from the harmless cannonball between them.

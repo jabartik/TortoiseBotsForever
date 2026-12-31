@@ -15,7 +15,6 @@ ROOT = Path(__file__).resolve().parents[2]
 ACTIONS = ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp"
 AI = ROOT / "ai/playerbot/PlayerbotAI.cpp"
 ACTION_HEADER = ACTIONS.with_suffix(".h")
-SWIM_STATE = ROOT / "forever/src/host/TbSwimState.cpp"
 
 
 def func(path, signature):
@@ -38,8 +37,8 @@ WORLD = r"""
 #include "ai/playerbot/PlayerSwimFollowPolicy.h"
 #include "ai/playerbot/policy/move/BotSwimPolicy.h"
 #include "ai/playerbot/policy/death/ReclaimMovementPolicy.h"
+#include "forever/src/host/TbSwimStatePolicy.h"
 
-#include <cmath>
 #include <cstdint>
 #include <iostream>
 #include <string>
@@ -52,38 +51,13 @@ static uint32 gNowMs = 100000;
 namespace WorldTimer { static uint32 getMSTime() { return gNowMs; } }
 
 enum { BREATH_TIMER = 1, SPELL_AURA_WATER_BREATHING = 82, LIQUID_MAP_NO_WATER = 0, LIQUID_MAP_ABOVE_WATER = 1,
-    LIQUID_MAP_IN_WATER = 4, LIQUID_MAP_UNDER_WATER = 8 };
+    LIQUID_MAP_UNDER_WATER = 8 };
 
 namespace G3D { struct Vector3 { float x = 0.0f, y = 0.0f, z = 0.0f; }; }
 
 enum { UNIT_FLAG_FLEEING = 1, UNIT_FLAG_CONFUSED = 2 };
 
-enum class map_liquidHeaderTypeFlags { Water, Magma, Slime };
-struct LiquidData
-{
-    struct Flags
-    {
-        map_liquidHeaderTypeFlags value = map_liquidHeaderTypeFlags::Water;
-        bool HasFlag(map_liquidHeaderTypeFlags flag) const { return value == flag; }
-    } type_flags;
-    float level = 0.0f;
-    float depth_level = -20.0f;
-};
-
-struct Map
-{
-    LiquidData data;
-    bool readable = true;
-    int GetLiquidStatus(int, float, float, float, int, LiquidData* liquid) const
-    {
-        if (!readable)
-            return LIQUID_MAP_NO_WATER;
-        *liquid = data;
-        return LIQUID_MAP_UNDER_WATER;
-    }
-};
-
-// The bot's motion master and spline in one. As on the server, MovePoint only
+// The bot's motion master and spline in one, for one pool whose surface is at z 0. As on the server, MovePoint only
 // queues the walk: its spline (a new id, its end) starts at the next movement update, Update().
 struct MotionMaster
 {
@@ -134,8 +108,6 @@ struct Player
     bool underWater = true;
     bool overPool = true;
     bool waterBreathing = false;
-    Map map;
-    float positionZ = -9.0f;
     int32 breathMs = 60000;
     MotionMaster motion;
     MotionMaster* movespline = &motion;
@@ -149,20 +121,14 @@ struct Player
     bool IsUnderWater() const { return underWater; }
     int32 GetMirrorTimerLeft(int) const { return breathMs; }
     bool HasAuraType(int) const { return waterBreathing; }
-    Map const* FindMap() const { return &map; }
-    int GetPhaseShift() const { return 0; }
     int GetLiquidStatus() const
     {
-        if (!overPool)
-            return LIQUID_MAP_NO_WATER;
-        if (underWater)
-            return LIQUID_MAP_UNDER_WATER;
-        return positionZ < map.data.level ? LIQUID_MAP_IN_WATER : LIQUID_MAP_ABOVE_WATER;
+        return !overPool ? LIQUID_MAP_NO_WATER : underWater ? LIQUID_MAP_UNDER_WATER : LIQUID_MAP_ABOVE_WATER;
     }
     std::string GetName() const { return "Bot"; }
     float GetPositionX() const { return 1.0f; }
     float GetPositionY() const { return 2.0f; }
-    float GetPositionZ() const { return positionZ; }
+    float GetPositionZ() const { return underWater ? -9.0f : -1.0f; }
     float GetCollisionHeight() const { return 2.0f; }
     MotionMaster* GetMotionMaster() { return &motion; }
 };
@@ -248,8 +214,10 @@ struct PlayerbotAI
 static struct { void logEvent(PlayerbotAI*, char const*, char const*, std::string const&) {} } sPlayerbotAIConfig;
 #define TB_LOG_DETAIL(...) ((void)0)
 
-// The terrain-only probe can miss liquid that the map reports.
+// The deep-water probe and the bot's own liquid read, as the pool answers them.
 static bool gProbeSaysDeep = true;
+static bool gLiquidRead = true;
+static float gLiquidLevel = 0.0f;
 static bool gRunSwimOn = true;
 static bool gExitLatch = false;
 
@@ -257,11 +225,18 @@ namespace ai
 {
     static bool DungeonRunSwimOn(uint32) { return gRunSwimOn; }
     static bool ExitLatchBlocks(PlayerbotAI*, Player*) { return gExitLatch; }
-    static bool DeepWaterUnder(Player* bot, float& level, float& groundZ)
+    static bool DeepWaterUnder(Player*, float& level, float& groundZ)
     {
-        level = bot->map.data.level;
-        groundZ = bot->map.data.depth_level;
+        level = 0.0f;
+        groundZ = -20.0f;
         return gProbeSaysDeep;
+    }
+    static bool BotLiquidRead(Player*, float& level, float& floorZ, bool& hazard)
+    {
+        level = gLiquidLevel;
+        floorZ = -20.0f;
+        hazard = false;
+        return gLiquidRead;
     }
     static void LogMovementReason(PlayerbotAI*, Player*, char const*, char const*, uint32, float, float, float) {}
     static bool RunDoorPoint(PlayerbotAI*, Player* bot, uint32 id, float x, float y, float z, bool generatePath, char const*)
@@ -278,22 +253,18 @@ CASES = r"""
 static int failed = 0;
 #define CHECK(x, what) do { if (!(x)) { std::cout << "FAIL line " << __LINE__ << ": " << what << "\n"; ++failed; } } while (0)
 
+// Low breath: hold near the surface until the timer refills.
 static void SurfacesAndComesBack()
 {
     Player bot;
-    bot.positionZ = -65.0f;
-    bot.map.data.level = -56.0f;
-    bot.map.data.depth_level = -66.0f;
     PlayerbotAI ai(&bot);
     bot.breathMs = 60000;
     CHECK(!ai::SurfaceForBreath(&ai, &bot) && !bot.motion.moves, "air enough: left alone");
     bot.breathMs = 5000;
     CHECK(ai::SurfaceForBreath(&ai, &bot), "low breath: the watchdog takes the move");
-    CHECK(bot.motion.moves == 1 && std::fabs(bot.motion.z + 57.2f) < 0.001f, "swim height " << bot.motion.z);
+    CHECK(bot.motion.moves == 1 && std::fabs(bot.motion.z + 1.2f) < 0.001f, "ordered below the surface, z " << bot.motion.z);
     CHECK(ai::SurfacingForBreath(&ai), "its queued orders wait");
-    bot.positionZ = bot.motion.z;
-    bot.underWater = bot.map.data.level - bot.positionZ > bot.GetCollisionHeight();
-    CHECK(bot.GetLiquidStatus() == LIQUID_MAP_IN_WATER, "head out with feet still in the pool");
+    bot.underWater = false;
     bot.breathMs = 20000; // the head is out, the timer still fills
     gNowMs += 1000;
     CHECK(ai::SurfaceForBreath(&ai, &bot) && bot.motion.moves == 1, "held at the surface, no new move");
@@ -311,28 +282,26 @@ static void SurfacesAndComesBack()
     CHECK(!breather.motion.moves, "no move");
 }
 
-static void SurfacingUsesTheMapOrRisesEightYards()
+// The head is under water though the deep-water probe says no: the bot still comes up, by its own liquid read, and well
+// above itself when even that gives nothing.
+static void SurfacesWhereTheProbeSaysShallow()
 {
     gProbeSaysDeep = false;
-    for (bool read : { true, false })
+    struct Sample { bool read; float liquidLevel; float expectedZ; };
+    Sample const samples[] = {{true, 0.0f, -1.2f}, {false, 0.0f, -1.0f}, {true, -8.5f, -7.5f}};
+    for (Sample const& sample : samples)
     {
+        gLiquidRead = sample.read;
+        gLiquidLevel = sample.liquidLevel;
         Player bot;
-        bot.map.readable = read;
         bot.breathMs = 5000;
         PlayerbotAI ai(&bot);
-        CHECK(ai::SurfaceForBreath(&ai, &bot), "low breath always orders a move, map read " << read);
-        CHECK(bot.motion.moves == 1 && ai::SurfacingForBreath(&ai), "the ascent was ordered before waiting");
-        float const expectedZ = read ? -1.2f : bot.positionZ + 8.0f;
-        CHECK(std::fabs(bot.motion.z - expectedZ) < 0.001f, "target z " << bot.motion.z);
+        CHECK(ai::SurfaceForBreath(&ai, &bot), "under water with low breath");
+        CHECK(std::fabs(bot.motion.z - sample.expectedZ) < 0.001f, "target z " << bot.motion.z);
     }
     gProbeSaysDeep = true;
-
-    Player gatherer;
-    gatherer.map.readable = false;
-    CHECK(TortoiseBots::swim::BreathSurfaceZ(gatherer, true) == gatherer.positionZ + 8.0f, "gatherer on a miss");
-    gatherer.map.readable = true;
-    gatherer.map.data.type_flags.value = map_liquidHeaderTypeFlags::Magma;
-    CHECK(TortoiseBots::swim::BreathSurfaceZ(gatherer, true) == gatherer.positionZ + 8.0f, "gatherer in magma");
+    gLiquidRead = true;
+    gLiquidLevel = 0.0f;
 }
 
 // A surfacing that can no longer end (the bot died, or left the water) stops holding its orders.
@@ -519,7 +488,7 @@ static void RemembersTheSwimTrackPlace()
 int main()
 {
     SurfacesAndComesBack();
-    SurfacingUsesTheMapOrRisesEightYards();
+    SurfacesWhereTheProbeSaysShallow();
     StaleFlagIsDropped();
     SwimGoesOnAfterItsSplineStarts();
     ReclaimWait();
@@ -539,7 +508,6 @@ def server_update():
 def build_source():
     """The stand-ins, the real functions and the cases as one translation unit."""
     real = "\n\n".join([
-        "namespace TortoiseBots::swim {\n" + func(SWIM_STATE, "float BreathSurfaceZ(") + "\n}",
         func(AI, "PlayerbotAI::MovePurpose PlayerbotAI::CurrentReclaimWalkPurpose()"),
         func(AI, "bool PlayerbotAI::CanSurfaceForBreath()"),
         func(ACTIONS, "bool ai::SurfacingForBreath(PlayerbotAI* ai)"),

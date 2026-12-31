@@ -1132,7 +1132,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
             // A move the core resumed after a moving jump is running already: the bot runs on instead of stopping.
             if (bot->movespline->Finalized())
                 bot->StopMoving();
-            TortoiseBots::swim::Update(bot, true);
+            TortoiseBots::swim::Update(bot);
         }
         // falling after hitting something
         else
@@ -1169,7 +1169,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
             fallAfterJump = false;
             jumpDestination = WorldPosition(bot->GetMapId(), bot->m_movementInfo.pos.GetPositionX(), bot->m_movementInfo.pos.GetPositionY(), landingHeight);
             sLog.outDetail("%s: Jump: Falling simulated, height: %f, timeToLand %u", bot->GetName().c_str(), landingHeight, jumpTime);
-            TortoiseBots::swim::Update(bot, true);
+            TortoiseBots::swim::Update(bot);
         }
     }
 

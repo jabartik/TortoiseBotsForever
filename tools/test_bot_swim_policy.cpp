@@ -20,17 +20,20 @@ namespace
     constexpr float kBody = 2.03f;
 }
 
-// The float depth follows the body height, with a cap; the head stays out of the water (the depth is under the collision
+// The float depth follows the body height, with a floor and a cap; the head stays out of the water (the depth is under the collision
 // height the core uses for its UNDER_WATER band) and under the snapshot's drowning height.
 static void TestSwimDepthKeepsHeadOut()
 {
     CHECK(std::fabs(SwimDepth(kBody) - kBody * 0.6f) < kClose);
     CHECK(SwimDepth(kBody) < kBody);
     CHECK(SwimDepth(kBody) < 2.03f);
-    CHECK(std::fabs(SwimDepth(0.5f) - 0.3f) < kClose);
+    // A short body is raised to the minimum.
+    CHECK(std::fabs(SwimDepth(0.5f) - kSwimMinDepth) < kClose);
     // A tall body is capped.
     CHECK(std::fabs(SwimDepth(3.0f) - kSwimMaxDepth) < kClose);
     CHECK(SwimDepth(3.0f) < 2.03f);
+    // Never under the minimum, never over the cap.
+    CHECK(SwimDepth(0.0f) == kSwimMinDepth);
     CHECK(SwimDepth(100.0f) == kSwimMaxDepth);
 }
 
@@ -289,24 +292,12 @@ static void TestBreathWatchLiveFacts()
     CHECK(BreathWatchStep(true, 19453, 41000, underwater, surface, retry) == BreathWatch::Surface);
     CHECK(BreathWatchStep(true, 7539, 53000, underwater, surface, retry) == BreathWatch::Hold);
 
+    // The move aims one yard over the surface when the surface is known, else well above the bot; never below the bot.
+    CHECK(SurfaceTargetZ(true, -48.0f, -61.0f) == -47.0f);
+    CHECK(SurfaceTargetZ(false, 0.0f, -61.0f) == -53.0f);
+    CHECK(SurfaceTargetZ(false, 0.0f, -61.0f) > -61.0f);
     // A pool read the way the core reads it: surface -48, floor -66, collision height 2.03: deep, and a bot at -61 is 13 yd down.
     CHECK(IsDeep(-48.0f, -66.0f, 2.03128f));
-}
-
-static void TestSurfaceTargetKeepsFeetInWater()
-{
-    // Blackfathom Deeps: the bot rose from -65 to -55 while the liquid level was about -56.
-    constexpr float level = -56.0f, startZ = -65.0f, floor = -66.0f;
-    struct Body { float height, expectedZ; };
-    Body const bodies[] = {{1.2f, -56.72f}, {2.03128f, -57.218768f}, {3.0f, -57.6f}}; // gnome, human, tauren sizes
-    for (auto const& body : bodies)
-    {
-        float const z = SurfaceTargetZ(level, floor, body.height);
-        CHECK(std::fabs(z - body.expectedZ) < kClose);
-        CHECK(z > startZ && z >= floor && z < level);
-        CHECK(level - z < body.height && level - z < kBody);
-        CHECK(SurfaceTargetZ(level, level - 0.25f, body.height) == level - 0.25f);
-    }
 }
 
 // A surfacing that cannot end is dropped by the order queue's reader: the action that owns the flag does not run while the bot is
@@ -347,7 +338,6 @@ int main()
     TestCombatSettleNeedsLowBreath();
     TestBreathWatchdog();
     TestBreathWatchLiveFacts();
-    TestSurfaceTargetKeepsFeetInWater();
     TestBreathSurfaceStale();
     std::cout << "bot swim policy: all tests passed\n";
     return 0;

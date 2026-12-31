@@ -22,11 +22,12 @@ namespace ai::BotSwimPolicy
     // height and UNDER_WATER past it, so the head stays out; the 1.6 yd cap stays under the 2.03 yd snapshot drowning height
     // whatever the race.
     inline constexpr float kSwimFrac = 0.6f;
+    inline constexpr float kSwimMinDepth = 0.5f;
     inline constexpr float kSwimMaxDepth = 1.6f;
 
     inline float SwimDepth(float collisionHeight)
     {
-        return std::min(collisionHeight * kSwimFrac, kSwimMaxDepth);
+        return std::clamp(collisionHeight * kSwimFrac, kSwimMinDepth, kSwimMaxDepth);
     }
 
     // The z a bot swims at under a surface at `level`.
@@ -40,11 +41,6 @@ namespace ai::BotSwimPolicy
     inline bool IsDeep(float level, float floorZ, float collisionHeight)
     {
         return level - floorZ > collisionHeight;
-    }
-
-    inline float SurfaceTargetZ(float level, float floorZ, float collisionHeight)
-    {
-        return IsDeep(level, floorZ, collisionHeight) ? SwimZ(level, collisionHeight) : floorZ;
     }
 
     // An ask this far above the surface is for something above the water (a bridge, a pier, a deck, a ledge over a pool), not a
@@ -160,7 +156,7 @@ namespace ai::BotSwimPolicy
     // One tick of the watchdog. `underwaterSinceMs`, `surfaceSinceMs` and `retrySinceMs` are the watchdog's clock on the bot
     // (0 = not started); the caller keeps them and passes them back every tick. Under water and no surfacing: the breath below
     // kBreathLowMs starts one (a disabled timer uses the underwater clock and kBreathUnknownMs). Surfacing: hold while under
-    // water, and end when the bot's head is out and the timer is full again (the core stops it: -1) or the minute is spent;
+    // water, and end when the bot is out of the water and the timer is full again (the core stops it: -1) or the minute is spent;
     // a timed-out surfacing leaves a kBreathRetryMs window of normal behaviour. All elapsed times are wrap-safe.
     inline BreathWatch BreathWatchStep(bool underWater, std::int32_t breathLeftMs, std::uint32_t nowMs,
         std::uint32_t& underwaterSinceMs, std::uint32_t& surfaceSinceMs, std::uint32_t& retrySinceMs)
@@ -203,6 +199,15 @@ namespace ai::BotSwimPolicy
             return BreathWatch::None;
         surfaceSinceMs = nowMs ? nowMs : 1;
         return BreathWatch::Surface;
+    }
+
+    // The z the surfacing move aims at: one yard above the liquid surface when the surface is known, else well above the bot (a
+    // bot that is under water has the surface above it, and the move ends there). Never a point under the bot.
+    inline constexpr float kSurfaceAbove = 1.0f;
+    inline constexpr float kSurfaceUnknownRise = 8.0f;
+    inline float SurfaceTargetZ(bool haveLevel, float level, float botZ)
+    {
+        return haveLevel ? level + kSurfaceAbove : botZ + kSurfaceUnknownRise;
     }
 
     // The surfacing flag freezes the bot's queued orders (the run waits while it is set), and the action that owns it does not run
