@@ -14,7 +14,7 @@ inline constexpr char const* kReferenceRows[] = {
     "1672\t1\t3\tShield Bash\t45.0\t45.0\t0.000\t0.000\t1\t0\tunknown",
     "1680\t0\t1\tWhirlwind\t0.0\t0.0\t1.000\t0.000\t1\t0\tunknown",
     "1769\t0\t4\tKick\t80.0\t80.0\t1.000\t0.000\t1\t0\tunknown",
-    "2053\t0\t1\tLesser Heal\t156.3\t181.7\t0.446\t0.000\t2\t2500\tunknown",
+    "2053\t0\t1\tLesser Heal\t156.3\t181.7\t0.714\t0.000\t2\t2500\tunknown",
     "2643\t0\t1\tMulti-Shot\t0.0\t0.0\t0.925\t0.000\t1\t0\tunknown",
     "2764\t0\t1\tThrow\t0.0\t0.0\t1.000\t0.000\t1\t0\tunknown",
     "6064\t0\t1\tHeal\t632.6\t714.4\t0.857\t0.000\t2\t3000\tunknown",
@@ -156,7 +156,7 @@ inline constexpr char const* kReferenceRows[] = {
     "1310222\t0\t1\tSpearing Strike\t0.0\t0.0\t0.287\t0.000\t1\t0\tunknown",
     "1310222\t1\t1\tSpearing Strike\t75.0\t75.0\t0.287\t0.000\t1\t0\tunknown",
     "1310786\t0\t1\tSniper Shot\t590.0\t590.0\t1.000\t0.000\t1\t4500\tunknown",
-    "1326082\t0\t1\tArcane Wrath\t405.7\t496.3\t1.000\t0.000\t64\t3500\tunknown",
+    "1326082\t0\t1\tArcane Wrath\t483.0\t591.0\t1.000\t0.000\t64\t3500\tunknown",
     "1329549\t0\t2\tShank\t50.0\t50.0\t1.000\t0.000\t1\t0\tunknown",
 };
 }

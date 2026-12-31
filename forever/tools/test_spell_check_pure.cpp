@@ -135,6 +135,25 @@ int main()
         CHECK(Judge(agony, why) == Verdict::Pass);
     }
 
+    // A critical tick is the core's integer damage: 106 is 212 with Pandemic's doubled bonus, 247 is 370 with 150 %.
+    // The old bounds multiplied the fractional expected tick and missed these crits.
+    {
+        SpellResult criticalAgony;
+        criticalAgony.dot = true;
+        criticalAgony.tick = { 106.514, 106.514, 106.514 };
+        criticalAgony.critMult = 2.0;
+        CHECK(Fixed(NormalTick(105.0, criticalAgony, 0.5)) == "52.5");
+        CHECK(Fixed(NormalTick(212.0, criticalAgony)) == "106.0");
+        CHECK(Fixed(NormalTick(107.0, criticalAgony)) == "107.0");
+
+        SpellResult criticalSting;
+        criticalSting.dot = true;
+        criticalSting.tick = { 247.5, 247.5, 247.5 };
+        criticalSting.critMult = 1.5;
+        CHECK(Fixed(NormalTick(370.0, criticalSting)) == "246.7");
+        CHECK(Fixed(NormalTick(248.0, criticalSting)) == "248.0");
+    }
+
     {
         for (std::uint32_t spell : { 6064u, 2053u })
         {
@@ -144,11 +163,11 @@ int main()
             priest.heal = priest.direct = true;
             priest.hits = Tally{ 5, 5 * (spell == 6064 ? 1111.2 : 230.0) };
             priest.hit = HealExpected(base, row.coeff, 677, 1.10);
-            CHECK(Fixed(priest.hit.mean) == (spell == 6064 ? "1379.1" : "518.0"));
+            CHECK(Fixed(priest.hit.mean) == (spell == 6064 ? "1379.1" : "717.6"));
             CHECK(Judge(priest, why) == Verdict::Fail);
             double const share = PriestRankShare(spell == 6064 ? 39 : 10, 60);
             priest.hit = HealExpected(base, row.coeff * share, 677, 1.10);
-            CHECK(Fixed(priest.hit.mean) == (spell == 6064 ? "1091.9" : "219.1"));
+            CHECK(Fixed(priest.hit.mean) == (spell == 6064 ? "1091.9" : "239.1"));
             CHECK(Judge(priest, why) == Verdict::Pass);
         }
         CHECK(PriestRankShare(0, 60) == 1.0 && PriestRankShare(60, 60) == 1.0);

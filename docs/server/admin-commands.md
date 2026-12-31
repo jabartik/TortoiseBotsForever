@@ -244,7 +244,9 @@ A normal server does not need these commands. They require the GameMaster permis
 
 Spell check includes the core's extra attack power for Rend, Thunder Clap and Rupture, and the maximum mana bonus for
 Arcane Wrath. It uses the applied Rupture duration, reads ranged attack power at each Serpent Sting tick and judges
-Curse of Agony ticks by their stage. Heal and Lesser Heal use the healing power adjustment for their ranks. Flamestrike
+Curse of Agony ticks by their stage. Heal and Lesser Heal use the healing power adjustment for their ranks. Expected
+hits and ticks take the caster's spell modifiers and critical damage from the core, and heals also use the caster's
+healing percent; the reference carries the core's Lesser Heal coefficient and Arcane Wrath base. Flamestrike
 is judged on its impact. Summon Hawk reads `SKIP ... reason=server-core-fault` and is never cast by this check.
 
 ## Configuration reload

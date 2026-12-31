@@ -550,6 +550,13 @@ class SpellReferenceRows(unittest.TestCase):
     def test_shipped_reference(self):
         self.assertEqual(self.check_snapshot(gen.REFERENCE), gen.REFERENCE_OUTPUT.read_text())
 
+    def test_corrected_reference_rows_match_the_core(self):
+        rows = {tuple(int(c) for c in cells[:2]): cells
+                for cells in (line.split("\t") for line in gen.REFERENCE.read_text().splitlines()
+                              if line and not line.startswith("#"))}
+        self.assertEqual(rows[(2053, 0)][4:7], ["156.3", "181.7", "0.714"])
+        self.assertEqual(rows[(1326082, 0)][4:7], ["483.0", "591.0", "1.000"])
+
     def test_snapshot_coverage(self):
         spells = [*self.class_spells.values(), *range(900000, 900141)]
         cases = (
