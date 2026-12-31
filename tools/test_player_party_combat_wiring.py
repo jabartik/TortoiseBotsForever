@@ -54,18 +54,20 @@ class PlayerPartyCombatReplay(unittest.TestCase):
         self.assertIn("e.ev = eventName;", trace)
 
     def test_live_kick_can_pass_high_threat(self):
-        threat = body(STRATEGY + "generic/ThreatStrategy.cpp", "float ThreatMultiplier::GetValue")
-        exception = re.search(
-            r"if \(interrupt && TortoiseBots::aoe::PlayerLedDungeon\(bot\)\)\s*\{"
-            r".*?if \((?P<spells>[^;]+?)\)\s*\{\s*Unit\* const target = action->GetTarget\(\);"
-            r"\s*if \(target && target->IsAlive\(\) && bot->IsValidAttackTarget\(target\) &&"
-            r" interruptAction->StopsCastOf\(target\)\)\s*return 1\.0f;", threat, re.S)
-        self.assertIsNotNone(exception)
+        threat_path = STRATEGY + "generic/ThreatStrategy.cpp"
+        exception = body(threat_path, "bool PartyInterruptPassesThreat(")
+        self.assertIn("if (!TortoiseBots::aoe::PlayerLedDungeon(bot))", exception)
+        self.assertIn("Unit* const target = action->GetTarget();", exception)
+        self.assertIn("return target && target->IsAlive() && bot->IsValidAttackTarget(target) && cast->StopsCastOf(target);",
+                      exception)
+        threat = body(threat_path, "float ThreatMultiplier::GetValue")
+        exempt = re.search(r"if \(PartyInterruptPassesThreat\(bot, action\)\)\s*return 1\.0f;", threat)
+        self.assertIsNotNone(exempt)
         high_threat = threat.rindex('if (AI_VALUE2(bool, "trigger active", "high threat"))')
-        self.assertLess(exception.end(), high_threat)
+        self.assertLess(exempt.end(), high_threat)
         veto = re.search(r"return (0\.0)f;", threat[high_threat:])
         self.assertIsNotNone(veto)
-        spells = set(re.findall(r'"([^"]+)"', exception["spells"]))
+        spells = set(re.findall(r'spell != "([^"]+)"', exception))
         self.assertEqual(spells, {"kick", "pummel", "shield bash", "counterspell"})
 
         # At the high-threat veto, these windows overlapped samples of Frostbolt Volley (8398).
@@ -74,6 +76,35 @@ class PlayerPartyCombatReplay(unittest.TestCase):
                 with self.subTest(elapsed_ms=elapsed_ms, vetoes=vetoes, spell=spell, cast=active_cast):
                     weight = 1.0 if spell in spells and active_cast is not None else float(veto[1])
                     self.assertEqual(weight, expected)
+
+    def test_enemy_healer_interrupts_use_the_same_threat_exemption(self):
+        actions = (ROOT / (STRATEGY + "actions/GenericSpellActions.h")).read_text(encoding="utf-8")
+        healer_action = actions.split("class CastSpellOnEnemyHealerAction : public CastSpellAction", 1)[1]
+        healer_action = healer_action.split("};", 1)[0]
+        self.assertIn('return "enemy healer target";', healer_action)
+        self.assertIn("ai->IsInterruptableSpellCasting(target, GetSpellName(), true)", healer_action)
+        threat_path = STRATEGY + "generic/ThreatStrategy.cpp"
+        threat = body(threat_path, "float ThreatMultiplier::GetValue")
+        cases = (("rogue", "Rogue", "kick", "Kick"), ("warrior", "Warrior", "pummel", "Pummel"),
+                 ("warrior", "Warrior", "shield bash", "ShieldBash"),
+                 ("mage", "Mage", "counterspell", "Counterspell"))
+        for folder, name, spell, class_spell in cases:
+            with self.subTest(spell=spell):
+                action = f"Cast{class_spell}OnEnemyHealerAction"
+                prefix = STRATEGY + f"{folder}/{name}"
+                context = (ROOT / (prefix + "AiObjectContext.cpp")).read_text(encoding="utf-8")
+                self.assertRegex(context, rf'creators\["{spell} on enemy healer"\].*return new {action}\(ai\);')
+                definition = (ROOT / (prefix + "Actions.h")).read_text(encoding="utf-8")
+                if folder == "warrior":
+                    self.assertIn(f'ENEMY_HEALER_ACTION({action}, "{spell}")', definition)
+                else:
+                    self.assertRegex(definition, rf'(?s)class {action} : public CastSpellOnEnemyHealerAction\b.*?'
+                                     rf'CastSpellOnEnemyHealerAction\(ai, "{spell}"\)')
+                self.assertIn("if (PartyInterruptPassesThreat(bot, action))", threat)
+                exception = body(threat_path, "bool PartyInterruptPassesThreat(")
+                self.assertIn("dynamic_cast<CastSpellAction", exception)
+                self.assertIn(f'spell != "{spell}"', exception)
+                self.assertIn("cast->StopsCastOf(target)", exception)
 
     def test_party_scope_excludes_raids_and_bot_leaders(self):
         scope = body("forever/src/slice/SliceAiFactory.cpp", "bool PlayerLedDungeon(Player* bot)")

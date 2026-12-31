@@ -178,7 +178,7 @@ The follower finishes escaping lava or other damaging liquid before it tries to 
 
 The addon's `interrupt` action picks one party member that can interrupt the current cast and sends it. The engine also interrupts on its own when a dangerous cast is in progress (`AiPlayerbot.InterruptIgnoresThreat`, `AiPlayerbot.InterruptAllowStun`). Healers and hybrid bots dispel what their class can dispel.
 In five-player dungeons you lead, Kick, Pummel, Shield Bash and Counterspell can pass the threat limit when they can
-stop the enemy's current cast.
+stop the enemy's current cast, including when bots target a different enemy to interrupt a heal.
 
 ## Hazards
 

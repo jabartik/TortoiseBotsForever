@@ -46,6 +46,20 @@ bool AutoAttackAction(Action* action)
         action->getName() == "auto shot";
 }
 
+bool PartyInterruptPassesThreat(Player* bot, Action* action)
+{
+    auto const* cast = dynamic_cast<CastSpellAction const*>(action);
+    if (!cast)
+        return false;
+    std::string const& spell = cast->GetSpellName();
+    if (spell != "kick" && spell != "pummel" && spell != "shield bash" && spell != "counterspell")
+        return false;
+    if (!TortoiseBots::aoe::PlayerLedDungeon(bot))
+        return false;
+    Unit* const target = action->GetTarget();
+    return target && target->IsAlive() && bot->IsValidAttackTarget(target) && cast->StopsCastOf(target);
+}
+
 constexpr uint32 kThreatWipePollMs = 100;
 constexpr uint32 kThreatWipeIdleMs = 30000;
 constexpr uint32 kThreatWipeRoleCacheMs = 5000;
@@ -560,18 +574,10 @@ float ThreatMultiplier::GetValue(Action* action)
     // (ThreatCapPolicy.h ThreatCapInterruptExempt). Earth Shock and Death Coil rows stay gated.
     bool const heal = dynamic_cast<CastHealingSpellAction*>(action) != nullptr;
     bool const cure = dynamic_cast<CurePartyMemberAction*>(action) != nullptr;
+    if (PartyInterruptPassesThreat(bot, action))
+        return 1.0f;
     CastInterruptSpellAction const* interruptAction = dynamic_cast<CastInterruptSpellAction*>(action);
     bool const interrupt = interruptAction != nullptr && interruptAction->IgnoresThreatCap();
-    if (interrupt && TortoiseBots::aoe::PlayerLedDungeon(bot))
-    {
-        std::string const& spell = interruptAction->GetSpellName();
-        if (spell == "kick" || spell == "pummel" || spell == "shield bash" || spell == "counterspell")
-        {
-            Unit* const target = action->GetTarget();
-            if (target && target->IsAlive() && bot->IsValidAttackTarget(target) && interruptAction->StopsCastOf(target))
-                return 1.0f;
-        }
-    }
     bool const interruptKey = interrupt && sPlayerbotAIConfig.interruptIgnoresThreat;
     float interruptBotThreat = 0.0f;
     float interruptTankThreat = 0.0f;
