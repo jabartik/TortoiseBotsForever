@@ -19,6 +19,7 @@
 #include "MotionMaster.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
+#include "ObjectGuid.h"
 #include "PathGenerator.h"
 #include "Player.h"
 #include "Spell.h"
