@@ -561,6 +561,8 @@ the door state, existing aggro range read, and current party positions to decide
 For key doors outside the leg's rules, the host reads the door that refused the leader's walk and uses the gate walk and click for nearby members.
 
 The host returns the path type for an accepted member walk so the run can detect an incomplete return path.
+The walk floor check reads existing follow splines on the bot update and final path vertices before an ordinary follow or stay walk launches.
+With `TortoiseBots.Run.StepOffOnMesh` enabled, a plain stand pull can check up to six visible candidates per unit per read.
 In running bot-led five-player dungeons, the host checks the lead's position every update and keeps two minutes of on-foot
 points for stalled followers. A paused run, a missing lead or movement outside the trail rules breaks links between points.
 The recorder usually spaces samples 1.5 yards apart and keeps the lead's exact stop in parties of bots alone.

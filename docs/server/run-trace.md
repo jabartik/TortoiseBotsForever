@@ -279,6 +279,8 @@ The exits are 0 for six passing rules, 1 for a failure and 3 for incomplete evid
 Use `--json` for the same result as a JSON object, with `LOOK` in the reason for each advisory place.
 The tool reads files and writes its report to standard output.
 
+### Climb report
+
 Run `python3 tools/trace_climbs.py TRACE... [--events FILE] [--json]` on saved JSONL traces to list steep climbs and drops.
 It joins consecutive steep rises or falls by living bots, including level travel between them if the stretch stays steep.
 It marks gaps longer than 1.5 seconds as `not judged` and gives their times. It skips released ghosts and moves faster
@@ -293,6 +295,11 @@ Exit 0 means the traces were read, even if there are no hits. Exit 2 identifies 
 With `--events`, the climb report checks for at least five matching pulls and 90% agreement in order within three
 seconds per pull, warns when it can compare fewer than five, stops on damaged or conflicting events or a mismatch,
 and suggests `--events-offset N` if one shift fits.
+
+To check `TortoiseBots.Run.WalkFloorCheck` live, record Lower Blackrock Spire with mode `1` and match
+the `walk-floor ledge would refuse` lines to the climb report and run events. Check steps 4 and 459
+and review every logged walk for false refusals. Repeat those steps with mode `2` and confirm that a
+held companion can try again after six seconds.
 
 ## Combat idle report
 

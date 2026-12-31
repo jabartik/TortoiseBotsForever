@@ -1423,6 +1423,31 @@ static void TestBodyWalkRoutePackVeto()
     CHECK(!od::BodyWalkRoutePackVeto(longLeg, {middle}, margin));
 }
 
+static void TestPlainStepOffMesh()
+{
+    float const arrive = DR::kStandPullStepOffArriveYd;
+    using Pick = od::StepOffMeshPick;
+    // The first visible point is 4.6 yd over the walking floor. Continue to the next visible point.
+    CHECK(od::StepOffOnMesh(0x1, 2, 4.0f, 0.0f, 100.0f, 4.0f, 0.0f, 104.6f, arrive) == Pick::Skip);
+    CHECK(od::StepOffOnMesh(0x1, 2, 6.0f, 0.0f, 100.0f, 6.0f, 0.0f, 101.0f, arrive) == Pick::Snap);
+    // The unit is at z 85. The six-yard sample uses the floor at the stand's z 100.
+    CHECK(od::StepOffOnMesh(0x1, 2, 6.0f, 0.0f, 100.4f, 6.0f, 0.0f, 100.0f, arrive) == Pick::Accept);
+    // A path that ends below the bridge cannot replace the bridge sample.
+    CHECK(od::StepOffOnMesh(0x1, 2, 6.0f, 0.0f, 97.0f, 6.0f, 0.0f, 100.0f, arrive) == Pick::Skip);
+    CHECK(od::StepOffOnMesh(0x1, 2, 6.0f, 0.0f, 100.0f, 6.0f, 0.0f, 100.0f, arrive) == Pick::Accept);
+
+    float const walkLimit = DR::kStandPullStepOffYd;
+    CHECK(od::PlainStepOffCanWalk(6.0f, 6.0f, walkLimit, arrive));
+    CHECK(od::PlainStepOffCanWalk(walkLimit, walkLimit, walkLimit, arrive));
+    CHECK(!od::PlainStepOffCanWalk(10.0f, 10.0f, walkLimit, arrive));
+    CHECK(!od::PlainStepOffCanWalk(6.0f, arrive, walkLimit, arrive));
+
+    DR::RunTuning tuning;
+    CHECK(!tuning.stepOffOnMesh);
+    tuning.stepOffOnMesh = true;
+    CHECK(!(tuning == DR::RunTuning{}));
+}
+
 // bp-strat180-r2-1217: a body pull's step-off point is judged on the navmesh (StepOffOnMesh). The candidate is (10, 0, 5); the path ends at `end`.
 // The refusal's tail says where the way ended (BodyWalkUnreadTail).
 static void TestBodyPullStepOffMesh()
@@ -1516,6 +1541,7 @@ int main()
     TestWadeGate();
     TestBodyWalkRoute();
     TestBodyPullStepOffMesh();
+    TestPlainStepOffMesh();
     TestBodyWalkRoutePackVeto();
 
     if (g_fail)

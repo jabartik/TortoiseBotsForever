@@ -114,6 +114,7 @@ struct RunTuning
     bool standPullAdoptArrival = true;                   // TortoiseBots.Run.StandPullAdoptArrival (off: a fight at the stand before its pullback is no pull)
     float standPullAdoptMaxYd = 0.0f;                    // TortoiseBots.Run.StandPullAdoptMaxYd (0: any distance)
     bool standPullAwayLocate = false;                    // TortoiseBots.Run.StandPullAwayLocate (off: an unlocated off-lap formation pauses at the wait's end)
+    bool stepOffOnMesh = false;                          // TortoiseBots.Run.StepOffOnMesh
     bool standPullLeaveLaterRow = true;                  // TortoiseBots.Run.StandPullLeaveLaterRow (off: an own formation alive only on later rows still waits)
     bool refusedTeleportRetry = false;                   // TortoiseBots.Run.RefusedTeleportRetry (off: a refused skip teleport stays approved on retry)
     bool noPathStepBack = false;                         // TortoiseBots.Run.NoPathStepBack (off: a NOPATH move of the lead bot pauses at once)
@@ -150,6 +151,7 @@ struct RunTuning
     bool respawnedPackClears = false;                    // TortoiseBots.Run.RespawnedPackClears (off: a respawned unit of the row holds it again)
     std::uint32_t pullStepCapMs = 0;                     // TortoiseBots.Run.PullStepCapSec (0: off)
     bool ledgeHold = true;                               // TortoiseBots.Run.LedgeHold (off: a plan row's ledge line holds nothing; on: the stand leash's give-up never releases a ledge row)
+    std::int32_t walkFloorCheck = 0;                      // TortoiseBots.Run.WalkFloorCheck
     bool pullShotStop = false;                           // TortoiseBots.Run.PullShotStop (off: only a kPlanFlagPullShotStop row stops a walking puller for his shot)
     bool sneakWalkOn = false;                            // TortoiseBots.Run.SneakWalkOn
     bool standHoldOwnsTank = true;                       // TortoiseBots.Run.StandHoldOwnsTank (off: the run's own engage, pick-up and focus take a kept tank off its walk back)
@@ -196,6 +198,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.repullSharedSpawns == b.repullSharedSpawns &&
         a.patrollerShotGate == b.patrollerShotGate &&
         a.standPullShotLosAhead == b.standPullShotLosAhead && a.standPullAwayLocate == b.standPullAwayLocate &&
+        a.stepOffOnMesh == b.stepOffOnMesh &&
         a.standPullLeaveLaterRow == b.standPullLeaveLaterRow &&
         a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable &&
         a.tankFetchPath == b.tankFetchPath && a.bodyPullFloorFilter == b.bodyPullFloorFilter &&
@@ -204,6 +207,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.hazardSameSide == b.hazardSameSide &&
         a.gossipWaitCountsFight == b.gossipWaitCountsFight && a.questLootTooFarNext == b.questLootTooFarNext &&
         a.postClearTetherYd == b.postClearTetherYd && a.ledgeHold == b.ledgeHold && a.deferredOpenAnyStep == b.deferredOpenAnyStep &&
+        a.walkFloorCheck == b.walkFloorCheck &&
         a.torchBodyMarginYd == b.torchBodyMarginYd && a.respawnedPackClears == b.respawnedPackClears &&
         a.pullStepCapMs == b.pullStepCapMs && a.pullShotStop == b.pullShotStop &&
         a.sneakWalkOn == b.sneakWalkOn &&

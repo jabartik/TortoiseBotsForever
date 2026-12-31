@@ -116,6 +116,7 @@ When the bag floor blocks taking an item, the regular vote path submits a pass t
 
 The engine checks for a deferred walk round a shut door after the bot's ordinary actions on the world thread.
 The shared shut-door check reads the final launch vertices and the remaining vertices of running movement before the maps update.
+The optional walk floor check samples those paths with up to 60 floor reads per path.
 A stopped round can retry once the bot is idle. The run event queue records the launched spline and its ending as a `gate-wait` event.
 A formation wait rechecks the latest formation spot supplied by follow, or the route to the leader if the spot is cleared.
 A refused return keeps checking the leader's trail during the same wait, including after the door opens.
@@ -341,6 +342,8 @@ hold on a pet still present after a save. A player's stance order takes priority
 Forever raid groups are module-only: the host converts and seats through the core's public `Group` API, and the raid layout reuses the plain-data `runtime/RaidLayoutPolicy.h` unchanged (`forever/docs/RAID-GROUPS.md`).
 
 ## Dungeon run movement
+
+The host selects the step-off point with sight and the run policy decides whether to order the walk.
 
 The Deathwalker's Spirit uses the creature keep-out ring for all roles while the run continues past it.
 
