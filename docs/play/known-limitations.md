@@ -27,7 +27,7 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
   `.bot summon <bot>` with its name to bring it to you. Before a hard fight near water, check that everybody is with you.
 - **Fights under water are risky.** Bots swim up for air and can stay at the surface while you still fight below.
   Fight near the surface or on land where you can, and swim up when they do.
-  After a fight deep under water, a bot can also stay down there and drown. Swim up at once and type `.bot summon <bot>`.
+  A bot under a ceiling can still drown. Swim up and type `.bot summon <bot>` to bring it to you.
 - We are working on this for the final 1.0.
 
 ## Hard places when you lead the party

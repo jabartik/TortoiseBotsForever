@@ -4822,8 +4822,8 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     uint32& underwaterSinceMs = reclaim ? reclaim->underwaterSinceMs : lastMove.breathUnderwaterSinceMs;
     uint32& surfaceSinceMs = reclaim ? reclaim->surfaceSinceMs : lastMove.breathSurfaceSinceMs;
     uint32& retrySinceMs = reclaim ? reclaim->retrySinceMs : lastMove.breathRetrySinceMs;
-    if (!bot || (!reclaim && !ai::DungeonRunSwimOn(bot->GetMapId())) || !bot->IsAlive() || bot->GetTransport() ||
-        bot->IsInFlight() || bot->IsFlying())
+    if (!bot || !bot->IsAlive() || bot->GetTransport() || bot->IsInFlight() || bot->IsFlying() ||
+        (!reclaim && !BreathWatchEnabled(bot, surfaceSinceMs != 0)))
     {
         surfaceSinceMs = 0;
         return false;

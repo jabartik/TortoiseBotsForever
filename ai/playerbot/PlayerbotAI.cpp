@@ -1832,7 +1832,7 @@ bool PlayerbotAI::KeepTrackedShore()
     LastMovement const& movement = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
     bool const reachedDiveEdge = finishedApproach && movement.plannedRouteEndFull;
     int32 const breath = bot->GetMirrorTimerLeft(BREATH_TIMER);
-    if (ai::DungeonRunSwimOn(bot->GetMapId()) && HasStrategy("dungeon", BOT_STATE_NON_COMBAT) &&
+    if (ai::BreathWatchEnabled(bot, movement.breathSurfaceSinceMs != 0) && HasStrategy("dungeon", BOT_STATE_NON_COMBAT) &&
         !(breath < 0 && bot->HasAuraType(SPELL_AURA_WATER_BREATHING)) &&
         BotSwimPolicy::BreathWatchDue(underwater, breath, now, movement.breathUnderwaterSinceMs,
             movement.breathSurfaceSinceMs, movement.breathRetrySinceMs))

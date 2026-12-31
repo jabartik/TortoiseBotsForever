@@ -3,7 +3,6 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/BossPlanTarget.h"
-#include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/BossStandMgr.h"
 #include "playerbot/BossStandReaderPolicy.h"
 #include "playerbot/BossTacticsFiveManPolicy.h"
@@ -3160,8 +3159,8 @@ bool BreathWatchTrigger::IsActive()
     // feeding it even on a tick where the timer has not started yet.
     if (lastMove.breathSurfaceSinceMs)
         return true;
-    if (!bot || !ai::DungeonRunSwimOn(bot->GetMapId()) || !bot->IsAlive() || bot->GetTransport() || bot->IsInFlight() ||
-        bot->IsFlying())
+    if (!bot || !bot->IsAlive() || bot->GetTransport() || bot->IsInFlight() || bot->IsFlying() ||
+        !ai::BreathWatchEnabled(bot, false))
     {
         lastMove.breathUnderwaterSinceMs = 0;
         lastMove.breathRetrySinceMs = 0;

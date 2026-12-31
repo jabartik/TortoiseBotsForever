@@ -555,6 +555,7 @@ The run's ordinary move/come order parks its leader using stay. Tank assist inhe
 
 For a short swim to a plan move point, the host checks the water, sight line and doors at dispatch and before the queued move starts.
 The host checks the lead bot's breath hold again before any off-floor rescue teleport.
+The breath trigger, surfacing action and tracked shore check share the host's breath watch gate.
 
 For a partial revive in a bot-led dungeon, the host checks the actual navmesh path for shut doors, live packs and liquid before sending either walk.
 

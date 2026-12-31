@@ -42,7 +42,7 @@ constexpr float INVALID_HEIGHT = -100000.0f;
 WADE_SAMPLES
 struct Event {};
 enum { LINEOFSIGHT_ALL_CHECKS, FOLLOW_MOTION_TYPE, LIQUID_MAP_NO_WATER = kLiquidNoWater, BREATH_TIMER, MOVE_SWIM,
-    SPELL_AURA_WATER_BREATHING };
+    SPELL_AURA_WATER_BREATHING, FORM_AQUATIC_FORM };
 enum { LIQUID_MAP_IN_WATER = kLiquidInWater, LIQUID_MAP_UNDER_WATER = kLiquidUnderWater,
     LIQUID_MAP_WATER_WALK = kLiquidWaterWalk, MOVEMENTFLAG_SWIMMING = 1 };
 struct ObjectGuid
@@ -169,6 +169,7 @@ struct Unit
     bool IsFlying() const { return false; }
     bool IsFalling() const { return false; }
     bool HasAuraType(int) const { return false; }
+    int GetShapeshiftForm() const { return 0; }
     Unit* ToPlayer() { return this; }
     uint32 GetLiquidStatus() const
     {
@@ -396,6 +397,7 @@ namespace ai
         bot->spline.finalized = false;
         return true;
     }
+    bool BreathWatchEnabled(Player*, bool);
     bool SurfaceForBreath(PlayerbotAI*, Player*);
     bool PathCrossesExit(Unit*, std::vector<WorldPosition> const&) { return false; }
     bool FollowShutDoorRoundHasPriority(PlayerbotAI*, Unit*) { return false; }
@@ -2218,6 +2220,27 @@ static void TestBreathBesideTheWaitingPlayer(bool playerSurfaces, bool fought = 
     assert(SurfaceForBreath(&brain, &bot) && !trail.breathReturn);
 }
 
+static void TestBreathInOpenWater()
+{
+    Map map;
+    map.id = 349;
+    map.terrain.surface = -190.0f;
+    map.terrain.floor = [](float, float) { return -210.0f; };
+    assert(!DungeonRunSwimOn(map.id));
+    WorldTimer::now = 1000;
+    for (float depth : {-207.0f, -200.0f})
+        for (bool fighting : {false, true})
+        {
+            Unit bot{&map, 14, -244, depth};
+            PlayerbotAI brain;
+            brain.movingBot = &bot;
+            bot.fighting = fighting;
+            bot.breathMs = 1000;
+            assert(SurfaceForBreath(&brain, &bot));
+            assert(bot.spline.end.x == bot.x && bot.spline.end.y == bot.y && bot.spline.end.z == -189.0f);
+        }
+}
+
 static void TestSwimRetryInWater()
 {
     Map map;
@@ -2976,6 +2999,8 @@ int main(int argc, char** argv)
             TestBreathBesideTheWaitingPlayer(false, true);
             TestBreathBesideTheWaitingPlayer(true, false, true);
         }
+        else if (replay == "open-water-breath")
+            TestBreathInOpenWater();
         else if (replay == "water-retry")
             TestSwimRetryInWater();
         else if (replay == "retry-direct")
@@ -3617,7 +3642,12 @@ class WaterFollowReplay(unittest.TestCase):
         breath = body(MOVE, "bool ai::SurfaceForBreath(").replace(
             'ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get()', "ai->lastMove"
         )
-        stubs = stubs.replace("SWIM_BREATH", "bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)\n" + breath)
+        liquid_host = (ROOT / "forever/src/host/run/TbRunLiquid.cpp").read_text()
+        gate = (
+            "bool ai::BreathWatchEnabled(Player* bot, bool surfacing)\n"
+            + body(liquid_host, "bool ai::BreathWatchEnabled(")
+        )
+        stubs = stubs.replace("SWIM_BREATH", gate + "\nbool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)\n" + breath)
         liquid_policy = (ROOT / "forever/src/host/run/TbRunLiquid.h").read_text()
         start = liquid_policy.index("template <class Refused>\ninline bool SegmentRefused(")
         end = liquid_policy.index("// ---- a MOVE", start)
@@ -3685,6 +3715,7 @@ class WaterFollowReplay(unittest.TestCase):
                            "w3-measured-stand", "w3-measured-past", "w3-measured-between", "w3-measured-water-walk",
                            "w3-measured-closed", "w3-measured-lava",
                            "w4d-recorded", "w4d-second-breath", "w4d-far", "w4d-closed", "w4d-cut",
+                           "open-water-breath",
                            "w3-ag15-back", "w3-ag15-entry", "w3-ag15-gap", "w3-ag15-leader", "mixed-retry-next",
                            "pending-swim-bound", "pool-bank-entry", "pool-bank-stand"):
                 with self.subTest(replay=replay):
