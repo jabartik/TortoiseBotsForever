@@ -1912,7 +1912,22 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
             if (std::optional<bool> floorReaches; AI_VALUE(Unit*, "follow target") == dungeonLeader &&
                 MovementAction(ai, "follow").TryFollowGroundTrail(dungeonLeader, floorReaches, true))
                 return true;
+            constexpr float kShortFootingReturnYd = 8.0f;
+            auto const from = GroundFollowPoint(bot);
+            bool const far = GroundWalkDistance(from, safe) > kShortFootingReturnYd;
+            if (far)
+            {
+                GroundMeshProbe mesh(bot);
+                if (GroundFollowFloor(mesh, from.x, from.y, from.z) ||
+                    DungeonFollowFloorReaches(ai, bot, {from.x, from.y, from.z}, dungeonLeader, false, true))
+                {
+                    footing.anchor = {};
+                    return false;
+                }
+            }
             ai->StopMoving(false);
+            if (GroundWalkDistance(from, GroundFollowPoint(bot)) > 0.0f)
+                return true;
             move.BlockFollow(dungeonLeader->GetGUID(), false, now);
             if (GroundWalkDistance(footing.returnedAnchor, safe) > 0.5f)
                 footing.olderReturn = footing.lastReturn = std::nullopt;
@@ -1922,6 +1937,13 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
                 footing.olderReturn = footing.lastReturn;
                 footing.lastReturn = now;
                 move.followLevelPlace.reset();
+                if (auto& trace = TortoiseBots::RunTraceService::Instance(); trace.Active())
+                {
+                    using namespace TortoiseBots::RunTrace;
+                    std::string const detail = "from " + FixedStr(from.x, 1) + " " + FixedStr(from.y, 1) + " " +
+                        FixedStr(from.z, 1) + " reason missing floor" + (far ? " and no walk" : "");
+                    trace.NoteFollowPlace(bot, dungeonLeader, safe.x, safe.y, safe.z, kFollowFootingRescue, detail.c_str());
+                }
                 bot->NearTeleportTo(safe.x, safe.y, safe.z, bot->GetOrientation());
             }
             else
@@ -8267,7 +8289,7 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
     }
     auto* const trail = FollowWalkTrail(ai, bot, leader);
     WorldPosition const start(bot), goal(leader);
-    if (continuing && (!ai->CanMove() || ai::ExitLatchBlocks(ai, bot) || !ai::GroundFollowOnFoot(bot) ||
+    if ((continuing || recoverFooting) && (!ai->CanMove() || ai::ExitLatchBlocks(ai, bot) || !ai::GroundFollowOnFoot(bot) ||
         bot->IsFalling() || ai->IsJumping()))
         return refuse("follow-ground-trail-end: held");
     if (continuing && (start.getVector3() - bot->movespline->FinalDestination()).squaredLength() >
@@ -8331,8 +8353,6 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
         }
     if (shortLanding)
         append(*shortLanding, false);
-    else if (recoverFooting)
-        return false;
     while (!shortLanding)
     {
         auto const firstJoin = piece.nextJoin;

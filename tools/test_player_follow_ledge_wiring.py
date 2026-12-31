@@ -637,6 +637,38 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         for check in ("move.followGroundTrailSpline", "move.gapDropSpline", "GroundSplineOnMapLink(", "GroundStopOnFoot("):
             self.assertIn(check, recovery)
 
+    def test_gnomeregan_distant_footing_return_yields_to_walkable_ground(self):
+        before = (-383.6, 44.2, -154.1)
+        old_spot = (-357.1, 10.4, -152.1)
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        recover = update[update.index("if (GroundFloorMissing(ai, bot))"):update.index("if ((!GroundStopOnFoot(bot)")]
+        short = limit(recover, "kShortFootingReturnYd")
+        self.assertEqual(short, 8.0)
+        self.assertAlmostEqual(math.dist(before, old_spot), 43.0, places=1)
+        self.assertIn("GroundWalkDistance(from, safe) > kShortFootingReturnYd", recover)
+        self.assertRegex(recover, r"TryFollowGroundTrail\([^\n]+\)\)\s*return true;")
+        self.assertRegex(recover, r"if \(far\)\s*\{[^}]+GroundFollowFloor\(mesh, from\.x, from\.y, from\.z\) \|\|\s*"
+                                  r"DungeonFollowFloorReaches\(ai, bot, \{from\.x, from\.y, from\.z\}, "
+                                  r"dungeonLeader, false, true\)\)\s*"
+                                  r"\{\s*footing\.anchor = \{\};\s*return false;")
+        self.assertLess(recover.index("DungeonFollowFloorReaches("), recover.index("NearTeleportTo("))
+
+    def test_footing_recovery_can_walk_the_trail_beyond_the_short_landing(self):
+        walk = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
+        self.assertNotRegex(walk, r"else if \(recoverFooting\)\s*return false;")
+        self.assertLess(walk.index("if (shortLanding)"), walk.index("FollowGroundTrailWalk("))
+
+    def test_each_footing_return_traces_its_origin_destination_and_reason(self):
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        trace_start = 'std::string const detail = "from "'
+        self.assertIn(trace_start, update)
+        trace = update[update.index(trace_start):update.index("bot->NearTeleportTo(safe.x")]
+        for check in ("from.x", "from.y", "from.z", "safe.x, safe.y, safe.z", "far", "kFollowFootingRescue"):
+            self.assertIn(check, trace)
+        records = (ROOT / "runtime/RunTraceRecords.h").read_text()
+        self.assertRegex(body(records, "inline uint32_t FollowPlaceIntervalMs("),
+                         r"if \(why == kFollowFootingRescue\)\s*return 0;")
+
     def test_thorn_bridge_between_legs_and_during_combat_uses_recorded_support(self):
         deck = (2064.6, 1557.3, 81.1)
         for seconds, point in ((0, deck), (5, deck), (5, (2066.6, 1557.8, 81.5))):
