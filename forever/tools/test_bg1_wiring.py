@@ -104,6 +104,10 @@ def check_queue_only(src):
 
 def check_port_only(src):
     text = src["forever/src/host/bg/TbBgQueue.cpp"]
+    assert "facts.travelling = player->IsInFlight() || player->IsBeingTeleported();" in text
+    assert "if (facts.travelling)" in text[text.index("bool AcceptUsable("):text.index("void TickInside(")]
+
+    text = src["forever/src/host/bg/TbBgQueue.cpp"]
     assert "HandleBattleFieldPortOpcode(" in text, "an invitation is answered through the core's handler"
     for forbidden in ("SetBattlegroundId(", "SendToBattleground("):
         assert forbidden not in text, f"the module must not enter a battleground itself ({forbidden})"
