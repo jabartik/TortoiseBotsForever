@@ -150,6 +150,11 @@ bool HoldClearOfIdleOn()
     return holdClearOfIdle;
 }
 
+bool HoldClearRunningChaseOn()
+{
+    return DungeonRun::Tuning().holdClearRunningChase;
+}
+
 bool RestChaseClearOn()
 {
     return restChaseClear;
@@ -259,8 +264,11 @@ void LoadConfig()
         clamped);
     tuning.ledgeHold = ledgeHold; // #1265 ledge hold v3: the policy's LedgeRow reads it (the key is read once, above)
     tuning.holdClearOfIdle = holdClearOfIdle;
+    tuning.holdClearRunningChase =
+        sConfigMgr->GetBoolDefault("TortoiseBots.Run.HoldClearRunningChase", defaults.holdClearRunningChase, true);
     tuning.sideRoomGates = sideRoomGates;
     tuning.pullShotStop = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PullShotStop", defaults.pullShotStop, true);
+    tuning.sneakWalkOn = sConfigMgr->GetBoolDefault("TortoiseBots.Run.SneakWalkOn", defaults.sneakWalkOn, true);
     tuning.standHoldOwnsTank = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldOwnsTank", defaults.standHoldOwnsTank, true);
     tuning.restSettleMs = std::uint32_t(Bounded<std::int32_t>("TortoiseBots.Run.RestSettleMs",
         sConfigMgr->GetIntDefault("TortoiseBots.Run.RestSettleMs", std::int32_t(defaults.restSettleMs), true), 0, 30000, clamped));

@@ -1303,8 +1303,8 @@ TortoiseBots.Run.MemberFloorRescue = 0
 #        Description: After a plan's stand pull hold lets the tank go, and until the fight ends, the step changes or the
 #                     lead bot dies, a melee bot or a tank does not start a chase that ends inside the waking range
 #                     (plus 2 yards) of a pack nobody has pulled that has line of sight to that place. Not held: ranged
-#                     bots and healers, a target that is hitting a healer, a player's order, a chase already running. A
-#                     tank whose chase is held takes an enemy in melee reach. When no member has an attacker in reach
+#                     bots and healers, a target that is hitting a healer, a player's order. A tank whose chase is
+#                     held takes an enemy in melee reach. When no member has an attacker in reach
 #                     for 6 s while the party takes damage, the rule is off for the rest of that fight (one log line).
 #                     In every fight of that bot-led dungeon run, tank and rogue side steps (tank face away, rear flank,
 #                     set behind) and a pet's attack walk stay out of a sleeping pack's waking range (plus 2 yards), and
@@ -1318,6 +1318,19 @@ TortoiseBots.Run.MemberFloorRescue = 0
 #
 
 TortoiseBots.Run.HoldClearOfIdle = 1
+
+#
+#    TortoiseBots.Run.HoldClearRunningChase
+#        Description: After a stand pull releases the tank in a bot-led dungeon, the tank stops a running chase
+#                     whose end is within a sleeping pack's waking range plus 2 yards and in its line of sight.
+#                     The enemy must be out of melee reach and attacking the tank or nobody. Player orders come first.
+#                     The tank waits 2 seconds before chasing that enemy again unless it attacks a party member or pet.
+#                     Requires HoldClearOfIdle. Off in raids. Read at load and on .reload config. A running run uses
+#                     the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.HoldClearRunningChase = 0
 
 #
 #    TortoiseBots.Run.HoldLeashTankOnly
@@ -2313,6 +2326,16 @@ TortoiseBots.Run.PullStepCapSec = 0
 #
 
 TortoiseBots.Run.PullShotStop = 0
+
+#
+#    TortoiseBots.Run.SneakWalkOn
+#        Description: With 1, a bot-only dungeon party keeps walking quietly if combat starts during the walk.
+#                     Arrival, timeout, death, a map change or a fighting bot below 35% health ends quiet.
+#                     Read at load and on .reload config. A running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.SneakWalkOn = 0
 
 #
 #    TortoiseBots.Run.RestSettleMs

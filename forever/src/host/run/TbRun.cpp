@@ -76,6 +76,7 @@
 #include "playerbot/FollowShutDoorGlue.h"
 #include "runtime/DecisionCapture.h"
 #include "runtime/FollowShutDoorWaitPolicy.h"
+#include "runtime/IdleClearPolicy.h"
 #include "runtime/BossPlanQuery.h"
 #include "runtime/SystemRunPolicy.h"
 #include "slice/SliceHybridPolicy.h"
@@ -7475,6 +7476,18 @@ bool IdleClearOfMember(Player* member, uint64_t& fight, Player*& lead, bool& res
     std::uint32_t const gen = restRule ? (rec->run.restChaseFightGen | DungeonRun::kFightBackFollowTokenBit) : rec->run.standHoldGen;
     fight = (std::uint64_t(rec->runId) << 32) | std::uint64_t(gen);
     return true;
+}
+
+ai::IdleClearChaseVictim IdleClearChaseVictimOf(Player* bot, Unit* target)
+{
+    Unit* const victim = target->GetVictim();
+    if (!victim)
+        return ai::IdleClearChaseVictim::None;
+    if (victim == bot)
+        return ai::IdleClearChaseVictim::Tank;
+    Player* const owner = victim->GetCharmerOrOwnerPlayerOrPlayerItself();
+    return owner && (owner == bot || bot->IsInSameRaidWith(owner)) ?
+        ai::IdleClearChaseVictim::Party : ai::IdleClearChaseVictim::Other;
 }
 
 bool RunRecallOf(Player* member)

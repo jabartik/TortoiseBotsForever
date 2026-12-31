@@ -78,6 +78,47 @@ int main()
     CHECK(!ai::PlayerChaseChecksPacks(25.0f, 25.0f));
     CHECK(!ai::PlayerChaseHoldsRunner(false, true, 25.0f, 20.0f));
 
+    using Victim = ai::IdleClearChaseVictim;
+    ai::IdleClearChaseMemory chase;
+    std::uint64_t const fight = 7, enemy = 101, other = 202;
+    auto const stops = [&](Victim victim, bool inMelee, bool ordered, Point end, auto packSees) {
+        return ai::IdleClearChaseCanStop(victim, inMelee, ordered) &&
+            ai::IdleClearEndHeld(end, packs, false, false, packSees);
+    };
+    Point const inside{14.0f, 0.0f, 0.0f}, outside{12.0f, 0.0f, 0.0f};
+    CHECK(!stops(Victim::Tank, false, false, outside, seen));
+    CHECK(!stops(Victim::Tank, false, false, inside, walled));
+    CHECK(!stops(Victim::Tank, true, false, inside, seen));
+    CHECK(!stops(Victim::Tank, false, true, inside, seen));
+    CHECK(!stops(Victim::Party, false, false, inside, seen));
+    CHECK(!stops(Victim::Other, false, false, inside, seen));
+    CHECK(stops(Victim::None, false, false, inside, seen));
+    CHECK(stops(Victim::Tank, false, false, inside, seen));
+
+    CHECK(ai::IdleClearChaseLookDue(chase, 1000));
+    CHECK(!ai::IdleClearChaseLookDue(chase, 1499));
+    CHECK(ai::IdleClearChaseLookDue(chase, 1500));
+    ai::IdleClearChaseStopped(chase, fight, enemy, 1500);
+    auto const retry = [&](std::uint64_t target, Victim victim, std::uint32_t now) {
+        return ai::IdleClearChaseRetryPending(chase, fight, target, now) ?
+            ai::IdleClearChaseRetryFor(victim, false, false) : ai::IdleClearChaseRetry::Normal;
+    };
+    for (std::uint32_t now = 1500; now < 3500; now += 100)
+    {
+        // Walking along the edge does not start another chase, even when the end moves out of range.
+        CHECK(retry(enemy, Victim::Tank, now) == ai::IdleClearChaseRetry::Hold);
+        CHECK(retry(enemy, Victim::Party, now) == ai::IdleClearChaseRetry::Allow);
+    }
+    CHECK(ai::IdleClearChaseRetryFor(Victim::Other, false, false) == ai::IdleClearChaseRetry::Hold);
+    CHECK(ai::IdleClearChaseRetryFor(Victim::Tank, true, false) == ai::IdleClearChaseRetry::Normal);
+    CHECK(ai::IdleClearChaseRetryFor(Victim::Tank, false, true) == ai::IdleClearChaseRetry::Normal);
+    CHECK(!ai::IdleClearChaseRetryPending(chase, fight + 1, enemy, 1501));
+    CHECK(retry(other, Victim::Tank, 1501) == ai::IdleClearChaseRetry::Normal);
+    ai::IdleClearChaseStopped(chase, fight, other, 2000);
+    CHECK(ai::IdleClearChaseRetryPending(chase, fight, enemy, 3499));
+    CHECK(retry(enemy, Victim::Tank, 3500) == ai::IdleClearChaseRetry::Normal);
+    CHECK(ai::IdleClearChaseRetryPending(chase, fight, other, 3500));
+
     // No damage, somebody in reach now and then, or a gap in the holds: the rule stays on.
     ai::IdleClearStall calm, reached, gap;
     for (std::uint32_t i = 0; i < 40; ++i)

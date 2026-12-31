@@ -305,6 +305,7 @@ PROVEN = {
     'TortoiseBots.Run.HazardWalkOutFirm': '1',
     'TortoiseBots.Run.HeldLeadJoinsOwnRow': '0',
     'TortoiseBots.Run.HoldClearOfIdle': '1',
+    'TortoiseBots.Run.HoldClearRunningChase': '0',
     'TortoiseBots.Run.HoldLeashTankOnly': '0',
     'TortoiseBots.Run.HoldUnreachableLead': '0',
     'TortoiseBots.Run.HunterLoneWolf': '0',
@@ -339,6 +340,7 @@ PROVEN = {
     'TortoiseBots.Run.PlayerTankGuide': '0',
     'TortoiseBots.Run.PostClearTetherYd': '12',
     'TortoiseBots.Run.PullShotStop': '0',
+    'TortoiseBots.Run.SneakWalkOn': '0',
     'TortoiseBots.Run.PullStallSec': '180',
     'TortoiseBots.Run.PullStepCapSec': '0',
     'TortoiseBots.Run.QuestLootTooFarNext': '0',
@@ -468,6 +470,7 @@ UNPROVEN = (
     'TortoiseBots.Run.FleeFinishJoinerPct',
     'TortoiseBots.Run.GossipWaitCountsFight',
     'TortoiseBots.Run.HeldLeadJoinsOwnRow',
+    'TortoiseBots.Run.HoldClearRunningChase',
     'TortoiseBots.Run.HoldLeashTankOnly',
     'TortoiseBots.Run.HoldUnreachableLead', 'TortoiseBots.Run.HunterLoneWolf',
     'TortoiseBots.Run.IgnoreUnattackable', 'TortoiseBots.Run.JunkAtRests',
@@ -501,6 +504,7 @@ UNPROVEN = (
 
 NEEDED_OFF = {
     'AiPlayerbot.DungeonRunBotKeysForPlayers': "real player doors: the run stops at the lock",
+    'TortoiseBots.Run.SneakWalkOn': "awaiting a live sneak walk with a hit",
 }
 
 OFF_ON_PURPOSE = {}

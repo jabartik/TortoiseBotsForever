@@ -53,6 +53,28 @@ class SneakWiring(unittest.TestCase):
         self.assertNotIn('ReadRunnerPacks', walk)
         self.assertNotIn('BodyWalkRoutePackVeto', walk)
 
+    def test_quiet_walk_preserves_the_hold_before_the_lead_can_attack(self):
+        orders = (RUN.parent / 'TbOrders.cpp').read_text()
+        lift = function(orders, 'void LiftRunHoldInFight(')
+        guard = re.search(r'if\s*\([^;]*sneakWalkOn[^;]*\)\s*return;', lift)
+        self.assertIsNotNone(guard)
+        self.assertIn('sneakState', guard.group())
+        self.assertLess(guard.end(), lift.index('bool const isRunLead'))
+        self.assertLess(guard.end(), lift.index('ai->LiftRunHold('))
+        self.assertLess(guard.end(), lift.index('EngagePartyAttackerForLead('))
+
+    def test_quiet_walk_combat_ticks_reach_the_row_before_normal_combat(self):
+        policy = (ROOT / 'runtime/DungeonRunPolicy.h').read_text()
+        guard = function(policy, 'inline bool SneakGuardTick(')
+        self.assertIn('!f.raid.on && !r.playerLed', guard)
+        self.assertIn('sneak::Guard(r.sneakState, in, current, out, dungeonParty)', guard)
+        self.assertIn('sneak::AnyCombat(in)', guard)
+        self.assertIn('SneakStep(r, f, *s, in, dt, order, true);', guard)
+        step = function(policy, 'inline void SneakStep(')
+        self.assertIn('sneak::Tick(r.sneakState, in, dt, walkOnInCombat)', step)
+        tick = function(policy, 'TB_RUN_FN std::string Tick(Run&')
+        self.assertLess(tick.index('SneakGuardTick('), tick.index('PlanMapFightView('))
+
     def test_drink_checks_everybody_before_anybody_drinks(self):
         body = function(read('TbRunSneak.cpp'), 'Answer Drink(')
         first_cast = body.index('CastItemSpell')
