@@ -9,6 +9,7 @@
 #include "BotState.h"
 #include "PlayerTalentSpec.h"
 #include "host/TbBotGiftPure.h"
+#include <map>
 #include <optional>
 #include <queue>
 #include <set>
@@ -984,6 +985,8 @@ public:
     void NotePartyRaiseWay(std::vector<TortoiseBots::partyraise::RaiseSpot> way) { raiseClaimWay_ = std::move(way); }
     bool PartyRaiseYields(TortoiseBots::partyraise::RaiseTargetKey const& death) const;
     bool PartyRaiseOtherCanGo(Player* player);
+    bool PartyRaiseCanCome();
+    void ClearHealerReturn() { healerReturn_.reset(); }
     void NotePartyRaiseMove(uint32 splineId) { partyRaiseSpline_ = splineId; }
     void StopPartyRaiseMove();
     void NotePartyRaiseCompanyOrder();
@@ -1330,9 +1333,12 @@ public:
     bool HoldPlayerRunner(ObjectGuid target, bool fleeing, float targetYd, float endYd);
     bool WasPlayerRunnerHeld(ObjectGuid target) const { return playerChaseRunners.count(target) != 0; }
     void NotePlayerPull(Player* leader, Unit* target);
-    void NotePlayerPullHit(Unit* target);
+    void NotePlayerPullHit(Unit* target, bool melee);
+    void EndPlayerPull();
+    void NotePlayerPullBossFight() { playerPullBossFight_ = true; }
+    bool PlayerPullBossFight() const { return playerPullBossFight_; }
     Unit* PlayerPullTarget();
-    Unit* PlayerPullPriorityTarget();
+    Unit* PlayerPullPriorityTarget(bool lockOnly = true);
     // Self-defence: the live hostile unit that holds this bot as victim, else the
     // one that damaged it within ai::AttackerAnswerWindowMs. No pick gate.
     Unit* SelfDefenceTarget();
@@ -1423,6 +1429,7 @@ public:
     uint32 partyReturnToldMs_ = 0;
     bool partyReturnSpotSet_ = false;       // where the bot came back, for the words of the wait
     float partyReturnX_ = 0.0f, partyReturnY_ = 0.0f, partyReturnZ_ = 0.0f;
+    std::optional<TortoiseBots::partyreturn::HealerReturnAttempt> healerReturn_;
     // The spirit-healer graveyard chosen for the current death when the
     // ordinary pick sits in a hostile camp (SpiritHealerAction): the
     // world_safe_locs id to walk to (0 = keep the ordinary pick), the corpse
@@ -1449,7 +1456,7 @@ public:
     uint32 worldPvpSeekRollMs_ = 0;
     uint32 worldPvpSeekNextMs_ = 0;
 
-    void SetActionDuration(const Action* action);
+    void SetActionDuration(Action* action, bool playerOrdered = false);
     void SetActionDuration(uint32 duration);
 
     // Human orders act now: drop the bot's own action clock instead of letting
@@ -1674,6 +1681,8 @@ protected:
     ObjectGuid playerPullLeader_;
     ObjectGuid playerPullTarget_;
     uint32 playerPullStartedMs_ = 0;
+    bool playerPullEnded_ = false;
+    bool playerPullBossFight_ = false;
     bool playerPullChanged_ = false;
     void UpdatePlayerPull();
     void StartPlayerPullSwing();
@@ -1683,6 +1692,7 @@ protected:
     // #1296: the channel WaitForSpellCast put the AI to sleep for (0: no channel wait). The sleep is the channel's full
     // duration; once the channel slot is empty (the target died, the channel was broken or cancelled) the AI wakes.
     uint32 channelWaitSpellId = 0;
+    bool retargetableCombatSleep_ = false;
     // The melee reach's sleep, ended on arrival (ReachArrivalPolicy.h): its enemy, and sleepSerial as it was booked.
     ObjectGuid arrivalTarget_;
     uint32 arrivalSleepSerial_ = 0;

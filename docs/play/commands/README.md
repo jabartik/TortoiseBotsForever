@@ -44,7 +44,10 @@ Names in `position <name> set` cannot contain an equals sign, a caret, a comma, 
 
 The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc <mark> [bot]`, `cc clear [bot]`, `aoe`, `loot`, `auto cc`, `sap`, `corpse run`, `ready`, `campfire`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use`, `trade`, `raid status`, `raid tankface` and `raid douse`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (the `raid custom` intents, for example).
 
-See [Swimming with the party](../dungeons-and-raids.md#swimming-with-the-party) for following in combat, swim retries and surface formations.
+In a five-player dungeon you lead, a pull order takes priority over an enemy you opened on yourself.
+
+See [Swimming with the party](../dungeons-and-raids.md#swimming-with-the-party) for swim poses, following in combat,
+swim retries and surface formations.
 In a dungeon or raid you lead, a bot stuck off the walking mesh can walk toward you in checked legs of up to 15 yards.
 It checks the floor, doors, sight and hazards along each leg, including harmful clouds at the landing.
 Between fights in a five-player dungeon you lead, bots finish each checked leg of a long route before moving into formation.
@@ -74,6 +77,7 @@ When no route is found, bots can wait up to a second before checking again.
 In a five-player dungeon you lead, a follower first tries nearby entries on your recorded swim.
 One clear sight line is enough for the short entry. The follower then checks each leg in order, up to 12 yards at a time.
 Once on your route, a follower can rejoin at the next reachable swim point if it drifts away.
+Between fights, a follower can swim to a nearby point on your route if the next leg is blocked, even just after joining.
 It checks a straight swim to you when you are in sight or there are no swim points left ahead.
 After a straight swim, it counts the latest visible point ahead within three yards of where it arrived.
 If there is none, or the swim was cut short, it counts consecutive points within three yards of the leg it swam.
@@ -121,6 +125,7 @@ If the direct swim is blocked, the bot can swim to a reachable point on your rec
 It stays near you until its breath runs low, then comes up for air and waits for a full breath before following again.
 It resumes ordinary follow after three interrupted return dives or ten seconds without getting two yards closer
 to the return point.
+In five-player dungeons you lead, bots with less than 20 seconds of air swim straight up even if follow stalls.
 After the first five seconds, if neither the dive nor the recorded route gives a move, ordinary follow and the swim
 retry can start on the same turn.
 An underwater follower whose dry party member is up to 60 yards away straight, but whose path is over twice as long, swims up to the surface and straight to a walkable edge at most two yards above the water before following on foot. It looks toward the party first and tries again after 3 seconds once the bot or the party member moved more than 5 yards. A formation station, loot or a new follow order waits while a climb-out runs, for at most 10 seconds.
@@ -204,7 +209,11 @@ They wait if the next leg would wake an enemy and check it again within ten seco
 In Uldaman, `release` and `corpse run` skip the back entrance if the Echomok Door is shut or missing.
 Your attack orders and target marks take priority over [the optional chase limit](../dungeons-and-raids.md#pulling).
 Direct orders also take priority over the opening hold near idle enemies in five-player dungeons you lead. Bots can approach an enemy attacking a living party member below 60% health.
+An attack order for a different enemy ends the tank's opening target priority.
 An attack order ends fishing and puts the bot's weapons back before it engages.
+In five-player dungeons you lead, bots retry their target choice sooner after losing an enemy, even on their own approach.
+They honor your movement orders.
+Kick, Pummel and Shield Bash can [pass the threat limit](../dungeons-and-raids.md#interrupts-and-dispels).
 
 A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
 Bots carry out a waiting order only while its original sender is connected.
@@ -430,6 +439,12 @@ The addon talks to the server as addon messages prefixed `TBM`, and the server a
 
 An invalid quest number or quest link in `doquest` leaves the bot's current quest choice in place.
 
+See [Questing with your bots](../quests.md) for sharing and accepting quests together.
+
+A bot keeps a completed quest ready to turn in if the rewards do not fit or requirements are missing.
+When that happens at your chosen quest giver, the bot leaves other nearby quest givers alone.
+It tells you why at most once a minute, even with bot texts off, unless you set the bot to silent.
+
 The words a bot obeys by whisper or party chat, their tiers and their parameters are on the [Whisper Commands](whispers.md) page. On a server that turns on `TortoiseBots.World.GuildAcceptPlayers`, a guildless player can also ask a bot of a bot-run guild for an invite by whispering it `ginv`, `can i join` or `invite me`; that request is answered before the command list and has no tier. The `.bot command <BotName> <words>` proxy hands the words to that bot through the same path as a whisper, so a macro can route an order without addressing the bot ([Whisper Commands](whispers.md#the-bot-command-proxy)).
 
 ## Party-wide commands elsewhere
@@ -448,5 +463,8 @@ Bot-led Shadowfang Keep runs avoid ten gaps in the upper floor's walking map. <!
 - Saved plan points keep their coordinates, including those inside gaps.
 - Bots outside the gaps use their usual approach and sight checks when the spell or pull has a range of at least eight yards.
 - Bots try their next action if a flee would start or end in a gap.
+
+In a dungeon you lead, a new `.bot place` or `.bot fallback` order ends the healer's entrance wait after two return deaths.
+In chat, a command, or a message that starts with one, such as `follow me now`, can end that wait.
 
 Placement order lifetime: any newer per-bot movement order ends that bot's claim before it runs (`guard`, `stay`, `free`, `follow`; a new `stay` is kept, the row's old one is not). A successful `guard` cancels queued automatic walk-backs and replaces the hold; a failed guard keeps it. A refused slot or a failed order leaves that bot's previous hold exactly as it was: it keeps walking back to the slot it already had. A fall back holds its bots passive until they reach their slots, and that hold never delays the walk itself. `resume` waits for its own follow result; once that follow ran the row is cleared on the next tick even when another order is queued. A failed follow keeps the placement and tells the connected commander. Automatic walk-backs and row-release follows do not supersede a pending minimap ping; explicit commands still do. A slot is 3D: a bot knocked onto a ledge or balcony is walked back even while its X/Y still match. A minimap ping from another map or instance answers `other-map` and moves nothing.

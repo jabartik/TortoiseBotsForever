@@ -13,6 +13,8 @@
 
 namespace TbSqlNames
 {
+inline void EscapeString(std::string& text) { WorldDatabase.EscapeString(text); }
+
 inline bool ExecuteIfSchema(std::string const& table, std::set<std::string> const& columns, std::string const& sql)
 {
     if (!SchemaHas(table, columns))

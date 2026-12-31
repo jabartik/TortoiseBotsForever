@@ -19,7 +19,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PIN = (ROOT / "forever/PINNED_CORE").read_text().strip()
 # The pin whose Player.h declares GetEnchantmentTimeLeft and IsQuestTrivial. A pin move must reverify them.
-VERIFIED_PIN = "d4a7d7836248265d9b32bce71543a295c073b12a"
+VERIFIED_PIN = "42a1ca9472ad13ae963732c34a3778cbaa164d01"
 
 
 def read(rel):

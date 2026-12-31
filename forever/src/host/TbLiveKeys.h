@@ -48,6 +48,8 @@ struct Keys
     // The bots' world and orders.
     bool playerKeepClearOfIdle = true;     // TortoiseBots.Player.KeepClearOfIdle
     bool playerHunterDeadZone = false;     // TortoiseBots.Player.HunterDeadZone
+    bool playerCommands = true;            // TortoiseBots.Player.Commands
+    bool partyChat = false;                // TortoiseBots.PartyChat.Enable
     bool engineByDefault = false;           // TortoiseBots.Slice.EngineByDefault, as written (the dashboard shows it)
     std::int32_t restHealthPct = 90;        // TortoiseBots.Slice.RestHealthPct, 0..100
     std::int32_t restManaPct = 80;          // TortoiseBots.Slice.RestManaPct, 0..100

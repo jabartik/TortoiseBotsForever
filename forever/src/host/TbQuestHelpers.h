@@ -260,9 +260,10 @@ inline bool CanStoreReward(Player* bot, Quest const* quest, uint32 rewardIndex, 
     return bot->CanRewardQuest(quest, LootItemType::Item, rewardItemId, msg);
 }
 
-inline bool RewardDirect(Player* bot, Quest const* quest, uint32 rewardIndex, WorldObject* questGiver, bool announce)
+inline bool RewardDirect(Player* bot, Quest const* quest, uint32 rewardIndex, WorldObject* questGiver, bool announce,
+    char const** refusal = nullptr)
 {
-    if (!bot || !quest)
+    if (!CanReward(bot, quest, false))
         return false;
     // Handing in a quest that costs money is a purchase (a hire pays only with what is above its start money).
     int32 const money = RewardOrRequiredMoney(quest);
@@ -276,6 +277,12 @@ inline bool RewardDirect(Player* bot, Quest const* quest, uint32 rewardIndex, Wo
         if (quest->RewardChoiceItemType[rewardIndex] != LootItemType::Item)
             return false;
         rewardItemId = quest->RewardChoiceItemId[rewardIndex];
+    }
+    if (!CanStoreReward(bot, quest, rewardIndex, false))
+    {
+        if (refusal)
+            *refusal = "I need more bag space or need to carry fewer of this reward item.";
+        return false;
     }
     bot->RewardQuest(quest, LootItemType::Item, rewardItemId, questGiver, announce);
     return true;

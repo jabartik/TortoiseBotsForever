@@ -75,9 +75,12 @@ class SwimModeMapWiring(unittest.TestCase):
 
     def test_the_breath_watch_and_route_lowering_use_the_mode(self):
         for rel in ("ai/playerbot/WorldPosition.cpp", "ai/playerbot/strategy/actions/MovementActions.cpp",
-                    "forever/src/slice/SliceBossTactics.cpp", "forever/src/host/run/TbRunStands.cpp",
-                    "forever/src/host/run/TbRun.cpp"):
+                    "forever/src/host/run/TbRunStands.cpp", "forever/src/host/run/TbRun.cpp"):
             self.assertIn("ai::DungeonRunSwimOn(", read(rel), rel)
+        # The breath watch has one rule for all its sites: the run's swim mode, or a dungeon a player leads.
+        for rel in ("ai/playerbot/PlayerbotAI.cpp", "ai/playerbot/strategy/actions/MovementActions.cpp",
+                    "forever/src/slice/SliceBossTactics.cpp"):
+            self.assertIn("BreathWatchEnabled(bot,", read(rel), rel)
 
 
 if __name__ == "__main__":

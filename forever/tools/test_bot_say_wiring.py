@@ -293,7 +293,7 @@ class TestBotSayWiring(unittest.TestCase):
 
         engine = read(ENGINE_CPP)
         self.assertRegex(engine, r"if\s*\(\s*action->ConsumesTurn\(\)\s*\)\s*break;")
-        self.assertRegex(engine, r"if\s*\(\s*action->ConsumesTurn\(\)\s*\)\s*\{\s*ai->SetActionDuration\(action\);")
+        self.assertRegex(engine, r"if\s*\(\s*action->ConsumesTurn\(\)\s*\)\s*\{\s*ai->SetActionDuration\(action, event\.IsPlayerOrder\(\)\);")
 
         # Replay a single combat tick where both say::low mana and usable pummel are queued.
         queue = [("say::low mana", say_priorities["low mana"], False), ("pummel", pummel_prio, True)]

@@ -33,7 +33,9 @@ Give each migration a unique `YYYY_MM_DD_NN_<what>.sql` name and end it with a s
 The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was removed at integration batch 3: it taught Defensive Stance, Taunt and Sunder Armor as trainer rows, which is wrong in Classic (they come from the level-10 warrior quest chain, Path of Defense 8121), and the module teaches them with `.tb learn` / the class skill-line pass of `.tb train` instead (forever/docs/SLICE4-M-NOTES.md section 2, forever/docs/SLICE9-K9-NOTES.md).
 
 **New guarded route updates** check the contents of the committed dungeon plan rows before applying the new route.
-Older route files may replace edited rows. See [Dungeon routes you changed](../../docs/server/install.md#dungeon-routes-you-changed).
+Direct updates from 0.4.1 with the original route schema copy all eight route tables and reset the shipped rows
+before the pending files run. If any route table columns differ from 0.4.1, the backup step records a skip notice.
+See [Dungeon routes you changed](../../docs/server/install.md#dungeon-routes-you-changed).
 The checksum pattern is in [`forever/tools/route_guard.py`](../tools/route_guard.py).
 
 1. One transaction: `START TRANSACTION;` first, `COMMIT;` last. The updater runs a stopped file again, and a half-applied one would then fail its own guard for good. What commits by itself cannot be rolled back (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`, `RENAME`, `PREPARE`), and neither can a change to a MyISAM table: a route file holds none of these.
@@ -43,8 +45,22 @@ The checksum pattern is in [`forever/tools/route_guard.py`](../tools/route_guard
 
 When the guard does not hold the file changes nothing, and later guarded files for that dungeon skip too. A file for one step may instead compare every column of the rows it changes (same rules: one transaction, one guard, guarded inserts and the `record_sql` line), and an `UPDATE` that compares the old value of every column it sets needs no guard. `forever/tools/test_route_guard.py` fails a new file that breaks the pattern or expects other rows than the earlier files leave; with `TB_SCRATCH_MYSQL` set it also runs the guard on a real MySQL 8 or MariaDB. The files merged before the rule are listed in `forever/tools/route_guard_exceptions.txt` and are never edited.
 
+To check the one-time route backup on MySQL 8 or MariaDB 10.6, start with a scratch world database that has the
+0.4.1 files recorded in `updates`. Use `python3 forever/tools/gen_route_upgrade_backup.py --list-files` for the
+pending file order. Run the same script with `--audit` to list writes without a recognized complete old-row check
+and their plan and leg scopes. Compare the result with a clean install by checking all route rows. These queries check the
+saved radius from the Razorfen Kraul edit, the notices and the old guard skips:
+
+```sql
+SELECT radius FROM ai_route_upgrade_ai_dungeon_step WHERE plan = 'razorfen_kraul' AND leg = 0 AND seq = 2;
+SELECT plan, map, boss_entry, shown FROM ai_route_upgrade_note ORDER BY plan, map, boss_entry;
+SELECT file, map FROM ai_route_skip WHERE skipped = 1;
+```
+
 | File | What | Rows |
 |---|---|---|
+| `world/2026_12_30_08_tortoisebots_report_route_edits.sql` | Reports saved edits for keys shipped in 0.4.1 or written by pending updates. | One notice per changed plan or boss |
+| `world/2026_12_06_09_tortoisebots_save_route_edits.sql` | Copies 0.4.1 route columns so replay can run after schema updates. | All eight route tables backed up |
 | `world/2026_12_30_07_tortoisebots_plan_razorfen_kraul_standing_sages.sql` | Razorfen Kraul leg 3 gives the two standing Sages their own pull from a spot with a clear line of sight. Preserves edited routes. | 534 to 536 steps, 123 to 124 pulls, 196 unit rows |
 | `world/2026_12_30_06_tortoisebots_plan_stratholme_live_core_0145.sql` | Moves the first Stratholme Live step clear of the new exit portal in ForeverCore 0.1.45. Preserves edited rows. | 1 walk row updated |
 | `world/2026_12_30_05_tortoisebots_boss_tactics_core_0145.sql` | Removes the old Sleep interrupt for Balnazzar in ForeverCore 0.1.45. Preserves edited rows. | 1 tactic row removed |
@@ -418,6 +434,7 @@ When the guard does not hold the file changes nothing, and later guarded files f
 | `world/2026_12_23_53_tortoisebots_plan_maraudon_orange_step504_508.sql` | Maraudon orange: run steps 504 to 508 no longer wait for a patrol that stands still (TBF #1265); no step added; proven by a full run. |
 | `world/2026_12_23_54_tortoisebots_plan_scarlet_library_core0144.sql` | Scarlet Library: the court is fought through its door from inside the corridor, the last packs in smaller pulls (TBF #1265); 83 -> 91 steps; proven by a full run. |
 | `world/2026_12_24_18_tortoisebots_party_chat_texts.sql` | the party chat lines the bots say to the real players of their party (player-led findings, 24 Dec): nine English rows of `ai_playerbot_texts` (the drink and low-mana lines, Ready, the death lines, the quest/key item take line with the real `.bot use` command, the dungeon entrance release line and the handout line), inserted only when the row name is absent, so a second run adds nothing and a server keeps its own edited wording | 9 rows |
+| `world/2026_12_31_01_tortoisebots_party_chat_water.sql` | Adds the party chat line for an owned bot that needs water (trade water, or a mage's `.bot service <mage> conjure water`; maintenance only when the server owner enables it) and preserves any wording already set for it. | 1 row |
 | `world/2026_12_25_01_tortoisebots_plan_blackrock_depths_doors.sql` | Blackrock Depths (TBF #1265): the four key Doors named in `ai_dungeon_leg_need`, the Supply Room Door 170561 click rows, a full rest outside the Ring of Law before trigger 1526 with its hold and ArenaGate03 161524 wait, and leg 7 rows 42-61 moved behind the Seven (leg 8 seq 25-44). Guarded on the old rows and counts, idempotent | 959 -> 965 steps, 248 pull groups, 928 unit rows |
 | `world/2026_12_25_02_tortoisebots_plan_shadowfang_keep_doors.sql` | Shadowfang Keep (TBF #1265): lever 101812 opens the Courtyard Door 18895 before the leg 5 pulls (the cell detour, its gossip rows and the Cell Door levers 18900/101811 are gone), and leg 7 rows 33-39 moved behind the Sorcerer's Gate 18972 wait. Guarded on the old rows and counts, idempotent | 319 -> 305 steps, 64 pull groups, 138 unit rows |
 | `world/2026_12_25_03_tortoisebots_plan_blackfathom_deeps_doors.sql` | Blackfathom Deeps (TBF #1265): leg 5 rows 33-38 (pull groups 16-19 behind the Portal of Aku'Mai 21117) move behind the wait for the portal (leg 5 seq 45-50). Counts unchanged, guarded and idempotent | 384 steps, 142 pull groups, 196 unit rows |

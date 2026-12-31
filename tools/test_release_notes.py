@@ -98,7 +98,7 @@ def not_off(text):
 
 
 def switched_off():
-    return NOTES.split("\n## Switched off, for you to try\n", 1)[1].split("\n## ", 1)[0]
+    return NOTES.split("\n## Off until you turn it on\n", 1)[1].split("\n## ", 1)[0]
 
 
 class ReleaseNotes(unittest.TestCase):
@@ -126,9 +126,10 @@ class ReleaseNotes(unittest.TestCase):
         self.assertEqual([], not_off(switched_off()))
         self.assertEqual(["TortoiseBots.World.GatherTrips"], not_off("(`TortoiseBots.World.GatherTrips`)"))
 
-    def test_switched_off_names_the_new_trials(self):
+    def test_switched_off_names_the_opt_in_features(self):
         found = NAME.findall(switched_off())
-        for name in ("TortoiseBots.Player.HunterDeadZone", "TortoiseBots.Run.HoldLeashTankOnly"):
+        for name in ("AiPlayerbot.QuestsWithPlayer", "TortoiseBots.PartyChat.Enable",
+                     "AiPlayerbot.DungeonRunRaid"):
             self.assertIn(name, found)
 
     def test_no_change_is_listed_twice_for_1_0(self):

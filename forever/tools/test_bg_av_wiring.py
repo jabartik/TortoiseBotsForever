@@ -405,7 +405,7 @@ class BgAvWiring(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("0 failed", run.stdout)
 
-    def test_crowd_controlled_carrier_does_not_walk(self):
+    def test_objective_walk_and_click(self):
         if shutil.which("g++") is None:
             self.skipTest("no g++")
         source = ROOT / "forever/tools/test_bg_objective_walk.cpp"
@@ -431,6 +431,59 @@ class BgAvWiring(unittest.TestCase):
 
     def test_banner_approach_and_retries(self):
         check_banner_approach_and_retries(sources())
+
+    def test_locked_banner_cast(self):
+        obj = sources()[OBJECTIVE]
+        assert "kBgBannerLock = 1479" in obj
+        assert "kBgBannerOpenSpell = 21651" in obj
+        assert "bot->CastSpell(target, kBgBannerOpenSpell, CastSpellExtraArgs(TRIGGERED_NONE))" in obj
+
+    def test_unlocked_flag_direct_use(self):
+        obj = sources()[OBJECTIVE]
+        assert "locked = target->GetGOInfo()->GetLockId() == kBgBannerLock" in obj
+        assert re.search(r"locked \? [^\n]* : tbhost::UseGameObject\(bot, target\)", obj)
+
+    def test_running_banner_cast_holds(self):
+        obj = sources()[OBJECTIVE]
+        assert "IsNonMeleeSpellCast(false, false, true)" in obj
+        apply = obj[obj.index("bool ApplyBgObjective("):]
+        assert re.search(r"if \([^\n]*BgObjectiveCastHolds\(bot\)\)\s*return false;", apply)
+        engine = read(ROOT / "forever/src/host/TbEngineBrain.cpp")
+        assert re.search(r"if \(!Usable\(brain\) \|\| bg::BgObjectiveCastHolds\(brain->bot\)\)\s*return;", engine)
+
+    def test_banner_cast_releases_invalid_target(self):
+        obj = sources()[OBJECTIVE]
+        hold = obj[obj.index("bool BgObjectiveCastHolds("):obj.index("bool ApplyBgObjective(")]
+        assert re.search(r"GetGameObject\([^;]*GetGOTargetGUID\(\)\)", hold)
+        for check in ("IsInWorld()", "isSpawned()", "GO_FLAG_NOT_SELECTABLE"):
+            assert check in hold
+        assert re.search(r"InterruptSpell\(CURRENT_GENERIC_SPELL\);\s*return false;", hold)
+
+    def test_banner_checks_before_combat_stops(self):
+        obj = sources()[OBJECTIVE]
+        click = obj[obj.index("bool OpenBanner("):obj.index("bool ShouldStartObjectiveMove(")]
+        apply = obj[obj.index("bool ApplyBgObjective("):]
+        assert re.search(r"CanUseBattlegroundObject\(target\)[^;]*GO_FLAG_NOT_SELECTABLE[^;]*;\s*"
+                         r"if \(!blocked &&[^\n]*OpenBanner\(", apply)
+        assert apply.index("if (blocked)") < apply.index("StopObjectiveWalk(")
+        for action in ("AttackStop()", "InterruptSpell(CURRENT_AUTOREPEAT_SPELL)"):
+            assert click.index("CastSpell(") < click.index(action)
+
+    def test_refused_banner_cast_backs_off(self):
+        obj = sources()[OBJECTIVE]
+        click = obj[obj.index("bool OpenBanner("):obj.index("bool ShouldStartObjectiveMove(")]
+        assert re.search(r"target->GetGUID\(\) && getMSTimeDiff\([^;]*\) < 5000\)\s*return false;", click)
+        assert re.search(r"!= SPELL_CAST_OK\)\s*\{[^}]*bannerRefusal = \{ target->GetGUID\(\), now \}", click)
+
+    def test_banner_cast_wiring(self):
+        src = sources()
+        obj = src[OBJECTIVE]
+        apply = obj[obj.index("bool ApplyBgObjective("):]
+        assert "OpenBanner(bot, target, now)" in apply
+        for rel in (AV, "forever/src/host/bg/TbBgAb.cpp", "forever/src/host/bg/TbBgWsg.cpp"):
+            assert "ApplyBgObjective(player, step)" in src[rel]
+        queue = src[QUEUE][src[QUEUE].index("bool Update(std::uint32_t diff)"):]
+        assert re.search(r"(?s)if \(s.accMs < 1000\)\s*return false;\s*s.accMs = 0;.*?TickBots\(now\);", queue)
 
     def test_checked_walk(self):
         check_checked_walk(sources())

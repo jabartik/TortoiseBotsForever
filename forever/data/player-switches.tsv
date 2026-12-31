@@ -78,7 +78,7 @@ AiPlayerbot.HireLoot	group	0.4.1	0	Hired bots can roll on group loot.	Leaves loo
 AiPlayerbot.HunterCarveInReachOnly	group	0.4.1	0	Hunters use Carve only once in melee range.	Opt-in.
 AiPlayerbot.HunterSummonHawk	group	1.0	1	Hunter bots can summon a hawk to help in combat.	approved: Requires ForeverCore 0.1.45 or newer.
 AiPlayerbot.InterruptAllowStun	group	0.4.1	0	Bots can use stuns as interrupts.	Opt-in.
-AiPlayerbot.InterruptIgnoresThreat	group	0.4.1	0	Bots interrupt even at high threat.	Keeps threat checks for interrupts.
+AiPlayerbot.InterruptIgnoresThreat	group	0.4.1	0	Eligible interrupts pass the threat limit below the pull threshold.	In five-player dungeons led by a player, Kick, Pummel and Shield Bash always pass the threat limit when they can stop an enemy's current cast.
 AiPlayerbot.InterruptKeepForListed	group	1.0	0	Bots save interrupts for listed enemy spells.	Opt-in.
 AiPlayerbot.JumpInBg	world	0.4.1	0	Bots can jump in battlegrounds.	Opt-in.
 AiPlayerbot.JumpWithPlayer	group	0.4.1	0	Bots can jump while following a player.	Opt-in.
@@ -100,6 +100,7 @@ AiPlayerbot.PoolBotTradeMode	world	0.4.1	0	Free bots can accept trade from stran
 AiPlayerbot.PoolGearTopUpOnLevel	world	0.4.1	0	Pool bots replace empty or outdated gear when they level.	Opt-in.
 AiPlayerbot.PoolMeleeHoldGround	world	0.4.1	0	Free melee bots stay in losing fights.	They normally back away.
 AiPlayerbot.PoolMoneyTopUp	world	0.4.1	0	Free bots low on money get a refill at level-up.	Opt-in.
+AiPlayerbot.QuestsWithPlayer	group	1.0	0	Your own nearby bots can take quests with you.	Opt-in.
 AiPlayerbot.RaidFollowWedge	group	0.4.1	0	Followers spread out behind the leader in instances.	Opt-in.
 AiPlayerbot.RaidHealerSeatsByClass	group	0.4.1	0	Raid layout assigns some healing duties by class.	Opt-in.
 AiPlayerbot.RaidReactions	group	0.4.1	0	Bots use raid reaction rules for boss mechanics.	Opt-in.

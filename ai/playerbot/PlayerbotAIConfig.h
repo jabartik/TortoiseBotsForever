@@ -1609,6 +1609,7 @@ public:
     // stat weight by this factor to count as an upgrade. Stops epsilon
     // swap churn across audits. 1.0 restores any-gain swaps.
     float equipUpgradeThreshold = 1.1f;
+    bool questsWithPlayer = false;
     bool syncQuestWithPlayer;
     bool syncQuestForPlayer;
     std::string autoTrainSpells;

@@ -129,17 +129,21 @@ bool TalkToQuestGiverAction::TurnInQuest(Player* requester, Quest const* quest, 
     if (!autoHandIn)
         sPlayerbotAIConfig.logEvent(ai, "TalkToQuestGiverAction", (quest)->GetLogTitle(), std::to_string(quest->GetQuestId()));
 
+    // A refused reward still handles this giver, so the action can stop searching.
     if (quest->GetRewChoiceItemsCount() == 0)
     {
-        RewardNoItem(quest, questGiver, out);
+        if (!RewardNoItem(quest, questGiver, out))
+            return true;
     }
     else if (quest->GetRewChoiceItemsCount() == 1)
     {
-        RewardSingleItem(quest, questGiver, out);
+        if (!RewardSingleItem(quest, questGiver, out))
+            return true;
     }
     else
     {
-        RewardMultipleItem(requester, quest, questGiver, out);
+        if (!RewardMultipleItem(requester, quest, questGiver, out))
+            return true;
     }
 
     if(quest->GetRewChoiceItemsCount() || quest->GetRewItemsCount())
@@ -148,24 +152,34 @@ bool TalkToQuestGiverAction::TurnInQuest(Player* requester, Quest const* quest, 
     return true;
 }
 
-void TalkToQuestGiverAction::RewardNoItem(Quest const* quest, WorldObject* questGiver, std::string& out)
+bool TalkToQuestGiverAction::PayReward(Quest const* quest, uint32 index, WorldObject* questGiver, bool announce)
+{
+    char const* line = bot->HasEnoughMoney(static_cast<uint64>(quest->GetClassicRequiredMoney()))
+        ? "I still need to meet this quest's turn-in requirements." : "I need more money to turn in this quest.";
+    if (tbhost::quest::RewardDirect(bot, quest, index, questGiver, announce, &line)) return true;
+    time_t const now = time(nullptr);
+    if (now - AI_VALUE2(time_t, "last said", "quest reward refusal") >= 60 &&
+        ai->TellPlayerNoFacing(GetMaster(), line,
+            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false, false))
+        SET_AI_VALUE2(time_t, "last said", "quest reward refusal", now);
+    return false;
+}
+
+bool TalkToQuestGiverAction::RewardNoItem(Quest const* quest, WorldObject* questGiver, std::string& out)
 {
     std::map<std::string, std::string> args;
     args["%quest"] = chat->formatQuest(quest);
 
-    if (tbhost::quest::CanReward(bot, quest, false))
+    if (PayReward(quest, 0, questGiver, false))
     {
-        tbhost::quest::RewardDirect(bot, quest, 0, questGiver, false);
         sPlayerbotAIConfig.logEvent(ai, "QuestRewarded", (quest)->GetLogTitle(), std::to_string(quest->GetQuestId()));
         out = BOT_TEXT2("quest_status_completed", args);
+        return true;
     }
-    else
-    {
-        out = BOT_TEXT2("quest_status_unable_to_complete", args);
-    }
+    return false;
 }
 
-void TalkToQuestGiverAction::RewardSingleItem(Quest const* quest, WorldObject* questGiver, std::string& out)
+bool TalkToQuestGiverAction::RewardSingleItem(Quest const* quest, WorldObject* questGiver, std::string& out)
 {
     int index = 0;
     ItemTemplate const* item = sObjectMgr->GetItemTemplate((quest)->RewardChoiceItemId[index]);
@@ -174,16 +188,13 @@ void TalkToQuestGiverAction::RewardSingleItem(Quest const* quest, WorldObject* q
     args["%quest"] = chat->formatQuest(quest);
     args["%item"] = chat->formatItem(item);
 
-    if (tbhost::quest::CanRewardWithChoice(bot, quest, index, false))
+    if (PayReward(quest, index, questGiver, true))
     {
-        tbhost::quest::RewardDirect(bot, quest, index, questGiver, true);
         sPlayerbotAIConfig.logEvent(ai, "QuestRewarded", (quest)->GetLogTitle(), std::to_string(quest->GetQuestId()));
         out = BOT_TEXT2("quest_status_complete_single_reward", args);
+        return true;
     }
-    else
-    {
-        out = BOT_TEXT2("quest_status_unable_to_complete", args);
-    }
+    return false;
 }
 
 ItemIds TalkToQuestGiverAction::BestRewards(Quest const* quest)
@@ -272,7 +283,7 @@ int64 TalkToQuestGiverAction::RewardGain(uint32 itemId)
     return gain;
 }
 
-void TalkToQuestGiverAction::RewardMultipleItem(Player* requester, Quest const* quest, WorldObject* questGiver, std::string& out)
+bool TalkToQuestGiverAction::RewardMultipleItem(Player* requester, Quest const* quest, WorldObject* giver, std::string& out)
 {
     std::map<std::string, std::string> args;
     args["%quest"] = chat->formatQuest(quest);
@@ -299,6 +310,7 @@ void TalkToQuestGiverAction::RewardMultipleItem(Player* requester, Quest const* 
                 if (candidate.first == rewardIndex)
                     rewardScore = candidate.second;
         }
+        if (!PayReward(quest, rewardIndex, giver, true)) return false;
         ItemTemplate const* proto = sObjectMgr->GetItemTemplate((quest)->RewardChoiceItemId[rewardIndex]);
         if (proto)
         {
@@ -306,7 +318,6 @@ void TalkToQuestGiverAction::RewardMultipleItem(Player* requester, Quest const* 
             out = BOT_TEXT2("quest_status_complete_single_reward", args);
         }
 
-        tbhost::quest::RewardDirect(bot, quest, rewardIndex, questGiver, true);
         sPlayerbotAIConfig.logEvent(ai, "QuestRewarded", (quest)->GetLogTitle(),
             std::to_string(quest->GetQuestId()) + (bestIds.size() > 1 ? " score " + std::to_string(rewardScore) : ""));
     }
@@ -327,6 +338,7 @@ void TalkToQuestGiverAction::RewardMultipleItem(Player* requester, Quest const* 
         else
         {
             uint32 rewardIndex = bestIds.empty() ? 0 : *bestIds.begin();
+            if (!PayReward(quest, rewardIndex, giver, true)) return false;
             ItemTemplate const* proto = sObjectMgr->GetItemTemplate((quest)->RewardChoiceItemId[rewardIndex]);
             if (proto)
             {
@@ -334,10 +346,10 @@ void TalkToQuestGiverAction::RewardMultipleItem(Player* requester, Quest const* 
                 out = BOT_TEXT2("quest_status_complete_single_reward", args);
             }
 
-            tbhost::quest::RewardDirect(bot, quest, rewardIndex, questGiver, true);
             sPlayerbotAIConfig.logEvent(ai, "QuestRewarded", (quest)->GetLogTitle(), std::to_string(quest->GetQuestId()));
         }
     }
+    return true;
 }
 
 void TalkToQuestGiverAction::AskToSelectReward(Player* requester, Quest const* quest, std::string& out, bool forEquip)

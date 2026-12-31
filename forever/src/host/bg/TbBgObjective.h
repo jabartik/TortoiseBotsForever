@@ -2,7 +2,7 @@
 // step, once a second: the bot's leash key is the objective point, the bot walks to the point when it is farther than
 // kAvObjectiveMoveYd, and it uses the banner or flag the step names when it has come within kAvClickYd of it.
 //
-// World thread only. The click is `tbhost::UseGameObject` (the core's own game object use handler, which runs the banner's
+// World thread only. Locked banners take Opening. Flags use `tbhost::UseGameObject` (the core's handler, which runs the
 // gossip hook), never a spell or a hand-built click. Movement is a path this layer computes with the core's path search and
 // launches itself, only when that search found a complete route on the terrain: a point move would fall back to a direct line
 // through whatever stands between the bot and an unreachable target. A walk normally does not start in combat (the engine's own
@@ -29,7 +29,7 @@ struct BgObjectiveResult
 {
     bool acted = false;
     bool atNode = false;              // bot is within click reach of the objective point or live banner
-    bool clickSent = false;           // tbhost::UseGameObject succeeded (core accepted interaction)
+    bool clickSent = false;           // the core accepted a use or the start of an Opening cast
     bool routeRefused = false;        // no walkable route to the point for now: the step has none to take
 };
 
@@ -93,6 +93,7 @@ GameObject* NearestGameObjectEntry(Player* bot, std::uint32_t entry, float searc
 // True while this layer's walk is a step that moves in combat (BgObjectiveStep::movesInCombat). The legacy engine asks this
 // before its own chase or point walk would cancel the carrier's route home.
 bool BgObjectiveWalkHolds(Player* bot);
+bool BgObjectiveCastHolds(Player* bot);
 
 // Forgets the leash position and cancels any active AV-owned objective MovePoint, leaving unrelated movement untouched.
 void ClearBgObjective(Player* bot);

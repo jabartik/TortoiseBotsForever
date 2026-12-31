@@ -39,6 +39,11 @@ class FarWalkers(unittest.TestCase):
     def audit(self, units=(), formations=(), **kwargs):
         return F.audit('fixture', 999, self.rows, units, self.spawns, self.paths, formations, **kwargs)
 
+    def test_shipped_metadata_with_route_upgrade_migrations(self):
+        bosses, kill_first = F.load_shipped_metadata(F.ROOT / 'forever/sql/world')
+        self.assertIn(11502, bosses[409])
+        self.assertIn('molten_core', kill_first)
+
     def test_script_names_the_file_and_missing_core_is_unknown(self):
         [row] = self.audit(core=CoreScripts(self.core))
         self.assertEqual((row['spawn'], row['far_yd'], row['verdict']), (10, 60, 'script'))

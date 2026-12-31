@@ -31,7 +31,7 @@ namespace ai
         TortoiseBots::DoorWatch::DoorBox const& box, ObjectGuid gate, bool crossing);
     bool RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32_t id, float x, float y, float z, bool generatePath,
         char const* action, MovementWalkRunSpeedSelectionMode mode = MovementWalkRunSpeedSelectionMode::Default,
-        bool meshHoleChecked = false);
+        bool meshHoleChecked = false, bool straightSwim = false);
 
     TortoiseBots::DoorVeto::FollowWalk RunFollowDoorWalk(PlayerbotAI* ai, Player* bot,
         std::vector<WorldPosition> path, char const* action, std::vector<WorldPosition>& track);

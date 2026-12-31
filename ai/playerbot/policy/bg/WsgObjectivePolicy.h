@@ -39,8 +39,8 @@ namespace TortoiseBots
 namespace bg
 {
 
-// The core writes 1 in the flag's "taken" world state while a player carries it, -1 while it lies on the ground, 0 at its stand
-// (battleground_warsong_gulch.cpp, PickUpFlag / HandleFlagDrop / PlaceFlagInBase).
+// Where a flag is. The core's world state for it: 0 before the start, 1 at its stand, 2 carried, 3 on the ground, 4 captured until
+// the flags are placed again (battleground_warsong_gulch.cpp, FlagWorldState).
 enum class WsgFlagState : std::int8_t
 {
     InBase = 0,
@@ -50,7 +50,8 @@ enum class WsgFlagState : std::int8_t
 
 inline constexpr WsgFlagState WsgDecodeFlagState(std::int32_t value)
 {
-    return value > 0 ? WsgFlagState::Carried : value < 0 ? WsgFlagState::Dropped : WsgFlagState::InBase;
+    // Before the start and after a capture the runners wait at the stand, where the flag appears next.
+    return value == 2 ? WsgFlagState::Carried : value == 3 ? WsgFlagState::Dropped : WsgFlagState::InBase;
 }
 
 enum class WsgRole : std::uint8_t

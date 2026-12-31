@@ -46,8 +46,9 @@ This guide covers the undead side of Stratholme (map 329). The `stratholme_undea
   Ice Tomb and Banshee Wail.
 - Wait for each boss to open one of the *ziggurat doors*. Go in and kill the acolytes to destroy its crystal. In the
   trap passage, be ready to fight plagued creatures when the gates close. They reopen by themselves.
-- Slaughter Square and the Baron are the hardest fights here with a player in the lead: see
-  [Known limitations](../known-limitations.md#hard-places-when-you-lead-the-party).
+- Slaughter Square is the hardest fight here with a player in the lead: see
+  [Known limitations](../known-limitations.md#hard-places-when-you-lead-the-party). The Baron fight has its own
+  steps for a leading player below.
 - Rest before entering Slaughter Square. Make sure all three crystals are gone. Kill the abominations to summon
   Ramstein the Gorger. Clear the Mindless Undead, then wait for the Black Guards and the *inner gate* to open.
 - Finish the waves and bring everyone inside before pulling Baron Rivendare. The gate shuts when the fight starts.
@@ -109,7 +110,7 @@ The interrupt spells below are the ones named in the shipped tactics rows.
 | Maleki the Pallid | Ice Tomb (16869). The plan prioritizes the adds and the tactics set positions for the healer, ranged and melee bots. His death opens door 175381, then the run pulls the acolytes inside. |
 | Baroness Anastari | Banshee Wail (16565). Her death opens door 175380. The run waits for the door before pulling the acolytes inside. |
 | Ramstein the Gorger | The last abomination's death opens door 175405 and summons him. The run allows up to 180 seconds for him to appear. |
-| Baron Rivendare | Raise Dead (17473). Starting the fight shuts the inner gate (175796). |
+| Baron Rivendare | Raise Dead (17473) brings six skeletons about every 15 seconds. Starting the fight shuts the inner gate (175796). See [Baron Rivendare when you lead](#baron-rivendare-when-you-lead). |
 
 - **Trap gates.** A nearby non-Game Master player or their pet triggers the pairs at the Scarlet-side passage
   (175351 and 175350) and undead-side passage (175355 and 175354). The script closes both gates of the pair,
@@ -121,6 +122,18 @@ The interrupt spells below are the ones named in the shipped tactics rows.
   releases five Black Guards and opens 175405 and 175796. The run waits for 175796 to open, then pulls and checks
   the courtyard for surviving waves before proceeding.
 - The last approach stops about 38 yards from the boss so bots can set their pets passive before moving inside.
+
+### Baron Rivendare when you lead
+
+This needs a mage in the party. With another damage dealer it is not tested.
+
+1. Leave the tank on the Baron.
+2. He raises six skeletons about every 15 seconds. Each time, target a skeleton and type
+   `.bot command <mage> attack`, then shoot the skeletons yourself. Give the order again for every new wave.
+3. A wave must be dead within about 10 seconds. A skeleton that still stands after about 13 seconds is sacrificed and
+   heals him.
+4. Do not order the whole party onto the Baron during a wave, and do not mark him with a skull then.
+5. Start with full mana: the healer runs low on mana after about 100 seconds.
 
 ## Known limits
 

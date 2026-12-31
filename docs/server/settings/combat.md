@@ -309,10 +309,12 @@ Paces consecutive casts and several item, potion and aura uses so a bot does not
 Lets pure interrupts ignore the threat back-off, the way heals already do.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
+In five-player dungeons led by a player, Kick, Pummel and Shield Bash always pass the threat limit when they can stop an enemy's current cast, regardless of this setting.
+
 <details>
 <summary>How it works in detail</summary>
 
-A bot with the `threat` strategy in a group normally stops single-target spell casts when its threat on the target reaches 80 % of the tank's. That rule also covered interrupt rows (including `on enemy healer`), so a damage dealer over the line let enemy casts finish. With this on, Kick, Pummel, Shield Bash, Bash, Counterspell and Silence are exempt while the bot's threat plus the interrupt's flat threat stays under the pull line (110 % of the tank's threat in melee, 130 % at range). A vetoed interrupt logs a `ThreatCapInterrupt` row. Off by default, so a shipped configuration plays as before. Recommended on.
+A bot with the `threat` strategy in a group normally stops single-target spell casts when its threat on the target reaches 80 % of the tank's. With this setting on, regular Kick, Pummel, Shield Bash, Bash, Counterspell and Silence actions can also pass the threat limit while the bot's threat plus the interrupt's flat threat stays under the pull line (110 % of the tank's threat in melee, 130 % at range). An interrupt vetoed by that check logs a `ThreatCapInterrupt` row. Recommended on.
 
 </details>
 

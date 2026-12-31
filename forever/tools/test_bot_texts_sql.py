@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pins for the bot text table (TBF #305 R1): the delivered rows and the pure lookup.
 
-The engine asks `PlayerbotTextMgr` for 46 text names; 44 of them have rows in the Turtle-era seed (52 rows in all, because
+The engine asks `PlayerbotTextMgr` for 45 text names; 43 of them (and one retired name) have rows in the Turtle-era seed (52 rows in all, because
 `hello`, `goodbye`, `wait_travel_close` and `wait_travel_medium` have several variants). `wandering` and
 `wait_travel_combat` never had a row and still answer empty, so they are the allow list.
 
@@ -42,7 +42,7 @@ USE_ITEM = ROOT / "ai" / "playerbot" / "strategy" / "actions" / "UseItemAction.c
 
 ROW_COUNT = 52
 NAME_COUNT = 44
-USED_KEYS = 46
+USED_KEYS = 45
 ALLOW_MISSING = {"wandering", "wait_travel_combat"}
 
 KEY_CALL = re.compile(r'(?:\bBOT_TEXT2?|\bGetBotText(?:OrDefault)?)\s*\(\s*"([^"]*)"')

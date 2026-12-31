@@ -365,7 +365,7 @@ void CastSpellAt(Player* bot, uint32_t spellId, uint32_t targetFlags, ObjectGuid
 // Every unlooted piece of an open loot window through the core's autostore
 // handler, then its money; the window is released only once nothing is left
 // (an item container is destroyed by that release, DoLootRelease
-// LootHandler.cpp:356-393).
+// LootHandler.cpp:364-401).
 struct LootTake
 {
     bool fullyLooted = false;

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """A queued chat command keeps its sender's GUID and looks him up when it runs.
 
-ChatCommandHolder and PlayerbotAI::HandleCommands are compiled as they stand in the source against small stand-ins:
-the sender logs out before his delayed command is due, and the command is dropped. Compiles with g++ (run it where
-C++ is built).
+Compile the queue, parser and trigger registry against small stand-ins for the game world.
+Run this where C++ is built.
 """
+import re
 import subprocess
 import tempfile
 import unittest
@@ -23,6 +23,7 @@ STUBS = r'''
 #include <cctype>
 #include <cstdint>
 #include <ctime>
+#include <functional>
 #include <list>
 #include <map>
 #include <optional>
@@ -34,7 +35,12 @@ STUBS = r'''
 #include <utility>
 #include <vector>
 #include "runtime/policy/OrderGuardPolicy.h"
+#include "runtime/RemoteCommanderTasks.h"
+using int32 = std::int32_t;
+using uint16 = std::uint16_t;
 using uint32 = std::uint32_t;
+struct PlayerbotAI;
+#include "playerbot/strategy/NamedObjectContext.h"
 static const uint32 CHAT_MSG_WHISPER = 7;
 static const uint32 CHAT_MSG_PARTY = 1;
 static const uint32 CHAT_MSG_PARTY_LEADER = 2;
@@ -49,6 +55,7 @@ struct ObjectGuid
 };
 const ObjectGuid ObjectGuid::Empty{};
 struct Session { bool IsBot() { return false; } };
+bool HasNetworkTransportCompat(Session*) { return true; }
 struct Group
 {
     std::set<int> members;
@@ -83,35 +90,86 @@ struct Security
 {
     bool CheckLevelFor(PlayerbotSecurityLevel, bool, Player* sender) { return sender->group || sender->gm; }
 };
+namespace ai
+{
 struct ChatHelper
 {
+    static bool parseable(std::string const&);
+    static uint32 parseMoney(std::string const& text) { return chatlink::ParseMoney(text); }
     static std::string formatValue(std::string const&, std::string const&, std::string const&, std::string const&);
     static std::string parseValue(std::string const&, std::string const&);
+    inline static const std::map<std::string, uint32> consumableSubClasses, tradeSubClasses, itemQualities;
+    inline static const std::map<std::string, uint32> slots, skills, chats;
 };
+}
+using namespace ai;
+using ChatMsg = uint32;
 std::string& trim(std::string& text)
 {
     auto const first = text.find_first_not_of(" \t\r\n");
     text = first == std::string::npos ? std::string() : text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
     return text;
 }
-struct Event { Event(char const*, char const*, Player*) {} };
+struct WorldPacket { uint16 GetOpcode() const { return 0; } };
+struct Event
+{
+    Event() = default;
+    Event(char const*, char const*, Player*) {}
+    Event(std::string const&, std::string const&, ObjectGuid) {}
+    std::string getSource() const { return {}; }
+};
 static std::map<int, Player*> online;
 namespace ObjectAccessor
 {
     Player* FindConnectedPlayer(ObjectGuid g) { auto i = online.find(g.v); return i == online.end() ? nullptr : i->second; }
 }
 static std::vector<std::pair<std::string, Player*>> ran;
-struct ExternalEventHelper
+namespace ai
 {
-    ExternalEventHelper(int) {}
-    bool ParseChatCommand(std::string const& c, Player* owner, bool) { ran.emplace_back(c, owner); return true; }
+struct Trigger
+{
+    Trigger(PlayerbotAI*, std::string name = {}) : name(std::move(name)) {}
+    virtual ~Trigger() = default;
+    virtual bool CanHoldExternalEvent() const { return false; }
+    virtual void ExternalEvent(std::string, Player*) {}
+    virtual void ExternalEvent(WorldPacket&, Player*) {}
+    virtual Event Check() { return {}; }
+    virtual void Reset() { triggered = false; }
+    void SetExternalEvent(bool) {}
+    void ExternalEventForce(std::string, Player* owner) { ran.emplace_back(name, owner); }
+    std::string const& getName() const { return name; }
+    std::string name, param;
+    ObjectGuid ownerGuid;
+    bool triggered = false;
 };
+struct DeadTrigger : Trigger { using Trigger::Trigger; };
+struct LowManaTrigger : Trigger { using Trigger::Trigger; };
+struct NoManaTrigger : Trigger { using Trigger::Trigger; };
+}
+'''
+
+CONTEXT = r'''
+namespace ai
+{
+struct AiObjectContext
+{
+    AiObjectContext()
+    {
+        triggerContexts.Add(new SliceTriggerContext());
+        triggerContexts.Add(new SliceChatTriggerContext());
+    }
+
+    Trigger* GetTrigger(std::string_view name) { return triggerContexts.GetObject(name, nullptr); }
+    NamedObjectContextList<Trigger> triggerContexts;
+};
+}
 '''
 
 BOT = r'''
 struct PlayerbotAI
 {
-    int aiObjectContext = 0;
+    AiObjectContext context;
+    AiObjectContext* aiObjectContext = &context;
     Player* bot = nullptr;
     std::queue<ChatCommandHolder> chatCommands;
     std::string lastOrderWord;
@@ -127,6 +185,12 @@ struct PlayerbotAI
     Security security;
     void DoSpecificAction(std::string const&, Event) {}
     void ClearPartyReclaimHold() {}
+    std::optional<unsigned> healerReturn_;
+    void ClearHealerReturn() { healerReturn_.reset(); }
+    bool partyReturnWait_ = false;
+    bool partyReturnOrdered_ = false;
+    void NotePartyRaiseCompanyOrder() {}
+    void NotePartyReturnOrder();
     void TellPlayer(Player*, char const*) {}
     void HandleCommands();
 };
@@ -142,18 +206,18 @@ int main()
     online = { { 1, &stays }, { 2, leaves } };
     PlayerbotAI ai;
     ai.bot = &bot;
-    ai.chatCommands.push(ChatCommandHolder("late from the leaver", leaves, CHAT_MSG_WHISPER, 110));
-    ai.chatCommands.push(ChatCommandHolder("late from the other", &stays, CHAT_MSG_WHISPER, 110));
-    ai.chatCommands.push(ChatCommandHolder("no sender", nullptr));
+    ai.chatCommands.push(ChatCommandHolder("attack", leaves, CHAT_MSG_WHISPER, 110));
+    ai.chatCommands.push(ChatCommandHolder("follow", &stays, CHAT_MSG_WHISPER, 110));
+    ai.chatCommands.push(ChatCommandHolder("stay", nullptr));
     ai.HandleCommands();
-    assert(ran.size() == 1 && ran[0].first == "no sender" && !ran[0].second);
+    assert(ran.size() == 1 && ran[0].first == "stay" && !ran[0].second);
     assert(ai.chatCommands.size() == 2);
     online.erase(2);
     delete leaves;
     now = 120;
     ran.clear();
     ai.HandleCommands();
-    assert(ran.size() == 1 && ran[0].first == "late from the other" && ran[0].second == &stays);
+    assert(ran.size() == 1 && ran[0].first == "follow" && ran[0].second == &stays);
     assert(ai.chatCommands.empty());
     return 0;
 }
@@ -185,10 +249,12 @@ int main()
     for (Player& sender : senders)
     {
         online[sender.GetGUID().v] = &sender;
+        bool const ownerOrderAllowed = sender.owner || sender.hirer || sender.gm;
+        assert(ai.CheckBotCommandAuth(sender, "reserved-order", true) == ownerOrderAllowed);
         ran.clear();
-        party("queue queue reserved-order", sender);
+        party("queue queue mail", sender);
         ai.HandleCommands();
-        assert(ran.size() == unsigned(sender.owner || sender.hirer || sender.gm));
+        assert(ran.size() == unsigned(ownerOrderAllowed));
         ran.clear();
         party("queue follow", sender);
         ai.HandleCommands();
@@ -211,6 +277,68 @@ int main()
 }
 '''
 
+HEALER = r'''
+int main()
+{
+    Group group{{1, 8}};
+    Player bot{ ObjectGuid{8}, {}, &group };
+    Player leader{ ObjectGuid{1}, {}, &group, true };
+    online = {{1, &leader}};
+    PlayerbotAI ai;
+    ai.bot = &bot;
+    auto const party = [&](char const* line, uint32 type = CHAT_MSG_PARTY)
+    {
+        ran.clear();
+        auto const order = ResolveChatOrder(line, type);
+        assert(order);
+        ai.chatCommands.emplace(order->text, &leader, type);
+        ai.HandleCommands();
+        // Both shortcuts record a movement order when the trigger reaches them.
+        if (ran.size() == 1 && (ran[0].first == "follow" || ran[0].first == "warning"))
+            ai.NotePartyReturnOrder();
+    };
+    for (char const* line : {"follow me now", "follow"})
+    {
+        party(line);
+        assert(ran.size() == 1 && ran[0].first == "follow" && ran[0].second == &leader);
+        assert(!ai.healerReturn_);
+    }
+    std::pair<char const*, char const*> const commands[] = {
+        {"follow", "follow"}, {"follow me now", "follow"}, {"attack", "attack"}, {"stay", "stay"},
+        {"  FoLLoW  ", "follow"},
+        {"  FoLLoW TaRGeT  ", "follow target"},
+    };
+    for (unsigned deaths : {1u, 2u})
+    {
+        ai.healerReturn_ = deaths;
+        // HandleCommand queues this trigger name when a raid warning mentions the bot.
+        party("warning", CHAT_MSG_RAID_WARNING);
+        assert(!ai.healerReturn_ && ran.size() == 1 && ran[0].first == "warning");
+        for (char const* line : {"nc +follow", "nc ?"})
+        {
+            ai.healerReturn_ = deaths;
+            party(line);
+            assert(ran.size() == 1 && ran[0].first == "nc" && ran[0].second == &leader);
+        }
+        for (char const* chatter : {"all dead again", "all good", "dead again", "no mana", "low mana here",
+                                    "brb a minute", "questitem"})
+        {
+            ai.healerReturn_ = deaths;
+            party(chatter);
+            assert(ai.healerReturn_ == deaths);
+            assert(ran.empty() || ran[0].first != "follow");
+        }
+        for (auto const& [line, command] : commands)
+        {
+            ai.healerReturn_ = deaths;
+            party(line);
+            assert(!ai.healerReturn_);
+            assert(ran.size() == 1 && ran[0].first == command && ran[0].second == &leader);
+        }
+    }
+}
+'''
+
 
 class ChatCommandRequester(unittest.TestCase):
     def test_logout_before_a_delayed_command_drops_it(self):
@@ -219,20 +347,45 @@ class ChatCommandRequester(unittest.TestCase):
     def test_order_scope_at_execution(self):
         self.play(ORDERS)
 
+    def test_chat_commands_and_follow_prefix_end_the_healers_return_wait(self):
+        self.play(HEALER)
+
+    def test_chat_prefix_dispatch_has_no_healer_return_guard(self):
+        helper = (ROOT / "ai/playerbot/strategy/ExternalEventHelper.h").read_text()
+        prefix = cut(helper, "i = found - 1;", "if (HandleCommand(name, param")
+        self.assertEqual(prefix.strip(), "i = found - 1;")
+
     def play(self, main):
         header = (ROOT / "ai/playerbot/PlayerbotAI.h").read_text()
         source = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
-        links = (ROOT / "ai/playerbot/ChatHelper.cpp").read_text()
-        links = cut(links, "std::string ChatHelper::formatValue(", "uint32 ChatHelper::parseItemQuality(")
+        chat = (ROOT / "ai/playerbot/ChatHelper.cpp").read_text()
+        links = cut(chat, "std::string ChatHelper::formatValue(", "uint32 ChatHelper::parseItemQuality(")
+        parseable = (cut(chat, "template<class T>\nstatic bool substrContainsInMap", "ChatHelper::ChatHelper(") +
+                     cut(chat, "bool ChatHelper::parseable(", "\n}") + "\n}\n")
         holder = cut(header, "class ChatCommandHolder", "class PlayerbotAI : public PlayerbotAIBase")
         code = cut(source, "ChatCommandHolder::ChatCommandHolder(", "void PlayerbotAI::UpdateAIInternal(")
+        return_order = cut(source, "void PlayerbotAI::NotePartyReturnOrder()", "void PlayerbotAI::NotePlayerOrder(")
         tiers = cut(source, "bool PlayerbotAI::IsAllowedCommand(", "bool PlayerbotAI::IsBotOwnerOrGm(")
         checks = cut(source, "bool PlayerbotAI::CheckBotCommandAuth(", "void PlayerbotAI::HandleCommand(")
-        program = STUBS + links + holder + BOT + code.replace("time(0)", "fakeTime(0)") + tiers + checks + main
+        strategy = ROOT / "ai/playerbot/strategy"
+        event_helper = (strategy / "ExternalEventHelper.h").read_text().split("namespace ai", 1)[1]
+        chat_trigger = (strategy / "triggers/ChatCommandTrigger.h").read_text().split("namespace ai", 1)[1]
+        registry = (ROOT / "forever/src/slice/SliceAiObjectContext.cpp").read_text()
+        internal = cut(registry, "    class SliceTriggerContext", "    // the registry of ChatTriggerContext")
+        # Keep the actual creator entries for the internal trigger types the fixture can construct.
+        internal = re.sub(r'^.*creators\[.*\n', lambda m: m[0] if re.search(
+            r'new (Dead|NoMana|LowMana)Trigger\(', m[0]) else "", internal, flags=re.MULTILINE)
+        chat_registry = cut(registry, "    class SliceChatTriggerContext",
+                            "    // the registry of WorldPacketTriggerContext")
+        contexts = "namespace ai\n{\n" + internal + chat_registry + "\n}\n" + CONTEXT
+        parser = "namespace ai" + chat_trigger + contexts + "namespace ai" + event_helper
+        program = (STUBS + links + parseable + parser + holder + BOT + code.replace("time(0)", "fakeTime(0)") +
+                   return_order + tiers + checks + main)
         with tempfile.TemporaryDirectory() as tmp:
             src, exe = Path(tmp) / "h.cpp", Path(tmp) / "h"
             src.write_text(program)
-            build = subprocess.run(["g++", "-std=c++17", "-I", str(ROOT), str(src), "-o", str(exe)],
+            build = subprocess.run(["g++", "-std=c++17", "-I", str(ROOT), "-I", str(ROOT / "ai"),
+                                    "-I", str(ROOT / "forever/src"), str(src), "-o", str(exe)],
                                    capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
             run = subprocess.run([str(exe)], capture_output=True, text=True)

@@ -82,8 +82,29 @@ func (s *Store) View3DSlots() []View3DSlot {
 // copy for GET /api/view3d/live. The focus unit is the one the camera follows:
 // the requested guid when it stands there, else the lowest guid, so the set
 // stays put between polls. The frame keeps the nearest limit units to the
-// focus and reports how many were left out.
+// focus, keeping raid members first, and reports how many were left out.
 func (s *Store) View3DFrame(mapID, instance, focus uint32, limit int) model.View3DFrame {
+	out := s.view3DScene(mapID, instance, focus, limit)
+	for _, u := range out.Units {
+		if u.ID != out.Focus || u.GroupID == 0 {
+			continue
+		}
+		// Raid and roster snapshots have separate locks, never held together.
+		s.raids.mu.Lock()
+		defer s.raids.mu.Unlock()
+		if s.now().Sub(s.raids.at) > RaidsStaleAfter {
+			break
+		}
+		row := raidRowByGroup(s.raids.list, u.GroupID, mapID, instance)
+		if row != nil && row.LeaderGUID != 0 {
+			out.Leader = strconv.FormatUint(uint64(row.LeaderGUID), 10)
+		}
+		break
+	}
+	return out
+}
+
+func (s *Store) view3DScene(mapID, instance, focus uint32, limit int) model.View3DFrame {
 	if limit <= 0 || limit > MaxView3DUnits {
 		limit = MaxView3DUnits
 	}
@@ -152,7 +173,34 @@ func (s *Store) View3DFrame(mapID, instance, focus uint32, limit int) model.View
 	focusGUID := matched[focusIdx].GUID
 	focusSnap := matched[focusIdx]
 	out.Focus = strconv.FormatUint(uint64(focusGUID), 10)
+	raid := false
+	if group := focusSnap.GroupID; group != 0 {
+		count := 0
+		for _, entry := range s.bots {
+			if entry.snap.GroupID != group {
+				continue
+			}
+			b := entry.snap
+			count++
+			if b.MapID != mapID || positionInstance(b.Instance) != instance {
+				out.Away = append(out.Away, view3DUnit(b, "party", "", s.races[b.GUID], s.genders[b.GUID], nil))
+			}
+			if count == 40 {
+				break
+			}
+		}
+		raid = count > 5
+		if !raid {
+			out.Away = nil
+		}
+	}
 	sort.SliceStable(matched, func(i, j int) bool {
+		if raid && len(matched) > limit {
+			a, b := matched[i].GroupID == focusSnap.GroupID, matched[j].GroupID == focusSnap.GroupID
+			if a != b {
+				return a
+			}
+		}
 		di := squaredDistance(matched[i].X, matched[i].Y, fx, fy)
 		dj := squaredDistance(matched[j].X, matched[j].Y, fx, fy)
 		if di != dj {
@@ -163,6 +211,9 @@ func (s *Store) View3DFrame(mapID, instance, focus uint32, limit int) model.View
 	if len(matched) > limit {
 		matched = matched[:limit]
 		out.Note = "Showing the nearest " + strconv.Itoa(limit) + " of " + strconv.Itoa(out.Total) + " units."
+		if raid {
+			out.Note = "Showing " + strconv.Itoa(limit) + " of " + strconv.Itoa(out.Total) + " units, raid members first."
+		}
 	}
 
 	out.State = "live"
@@ -237,6 +288,9 @@ func view3DUnit(snap model.BotSnapshot, kind, faction string, race, gender uint8
 		passive = append(passive, "nc")
 	}
 	return model.View3DUnit{
+		GroupID:    snap.GroupID,
+		SubGroup:   snap.SubGroup,
+		Ghost:      snap.Ghost != 0,
 		AIOff:      aiOff,
 		Passive:    strings.Join(passive, " "),
 		ID:         strconv.FormatUint(uint64(snap.GUID), 10),

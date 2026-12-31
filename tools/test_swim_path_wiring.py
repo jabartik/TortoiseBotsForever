@@ -324,7 +324,7 @@ class BreathWatchWiringTest(unittest.TestCase):
         self.assertIn("BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ())", surface)
         self.assertIn("BotLiquidRead(bot, lvl, floorZ, hazard)", surface)
         self.assertIn('"TortoiseBots: surface for breath: %s breath %d s"', surface)
-        self.assertIn("if (!bot || (!reclaim && !ai::DungeonRunSwimOn(bot->GetMapId())) || !bot->IsAlive()", surface)
+        self.assertIn("(!reclaim && !BreathWatchEnabled(bot, surfaceSinceMs != 0))", surface)
         self.assertIn("surfaceSinceMs = 0;", surface)
         # A water-breathing bot cannot drown: a disabled timer from the aura is not the unknown countdown.
         self.assertIn("breathLeft < 0 && bot->HasAuraType(SPELL_AURA_WATER_BREATHING)", surface)

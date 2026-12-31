@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 #include <utility>
 
@@ -21,6 +22,12 @@ namespace ai
     constexpr std::uint32_t kThreatWipeSampleLimitMs = 2000;
     constexpr std::uint32_t kThreatWipeRecoveryMs = 1500;
     constexpr std::uint32_t kThreatWipeLimitMs = 6000;
+
+    template <typename CanStopCast>
+    bool PlayerDungeonInterruptExempt(std::string_view spell, CanStopCast const& canStopCast)
+    {
+        return (spell == "kick" || spell == "pummel" || spell == "shield bash") && canStopCast();
+    }
 
     struct ThreatWipeSample
     {

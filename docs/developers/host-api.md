@@ -208,7 +208,18 @@ ranged attack power at the tick. The healing hook supplies the raw amount before
 
 ## 5. World tick
 
+The server packet hook reads quest acceptance clicks from a copy and checks the owner's interaction and quest eligibility.
+It queues eligible clicks under a lock.
+The world thread distributes the notes to eligible party bots. Each queue keeps up to eight notes per player or bot.
+On the next engine step each bot checks the player's quest state and whether it can use the giver in the original instance.
+The bot records one quest ledger event on acceptance. If refusal messages are enabled, it whispers the owner.
+Notes expire after five seconds.
+
 `WorldScript::OnBeforeMapsUpdate` calls `BotMgr::Update` first; that pass drains the chat arrivals queued since the last tick, confirms pending character creations and then updates the bots. After it the world script runs the pool reset and (slice build) passing buffs, the pool scheduler and character creation, the battleground service, the dashboard, and the slice-build run/feed/trace services.
+
+The battleground objective layer casts Opening on banners with the shared node lock and uses the object handler for unlocked flags.
+It checks the core's battleground eligibility and the banner's selectability before touching movement, and stops attacks only when the cast starts.
+A refused cast puts the banner's GUID on a five-second retry delay in the bot's objective state.
 
 Pool creation confirms ownership for up to 30 seconds. If the check is still unanswered, the pool keeps the unfinished entry
 for reconciliation. It marks a pool character ready after verifying its matching ready account row.
@@ -221,6 +232,13 @@ The resistance-gear tick retries unanswered scans and recovers records for bots 
 own records when the table is available. See [resistance gear recovery](../play/resist-gear.md#surviving-a-crash-or-a-restart).
 
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
+
+The bot session refreshes the swim pose after teleports and while idle. The host uses the core's water state and sends a
+swim update when the pose changes. Above deep water, the pose extends up to 1.2 yards when there is no ground in reach.
+The host uses the supporting floor to check for shallow water in reach of the bot's feet.
+Straight run swims set the flag after the door check. While the bot touches water, the flag stays set through a queued
+point move or an active spline so the core can select swim speed at launch or restart.
+The surface bit counts even when the floor bit is also set. Water Walking excludes the surface case only.
 
 Player-led ground walks check for an unsupported drop of more than two yards before sending the checked spline.
 Walk and stop checks use one local mesh query for height misses. The fallback accepts ground, road or steep ground
@@ -240,6 +258,7 @@ Trail joins with missing floor and mesh can use the line between consecutive wal
 The ten-second rescue can return once to a saved position within eight yards after a harmless drop, checking shut doors, landing hazards and idle enemies. The bot saves its position when it is at most one yard above the player or a walking step within five yards horizontally, and discards it when the leader or instance changes.
 Formation and spacing points more than one yard above the player require a recorded walking step within five yards horizontally and one yard vertically. The check uses the current trail for each choice and adjusted landing.
 Recorded floor above an ordinary liquid surface can support walking. Deep and hazardous liquid still stop the walk.
+A blocked swim leg can rejoin a wet point within 12 yards after a full line check, even just after joining the trail.
 The recorded trail spline skips ground-stop sampling and records the last timestamp reached on arrival.
 Clearing the trail, changing leader or map, teleporting, or starting the ten-second land retry resets that progress.
 For checked player follow, the spline ID carries the approved connection indices into the periodic ground check.
@@ -274,6 +293,8 @@ The gate watch matches movement refusals to confirmed clicks, checks the floor a
 The lead's ordinary reopening can run after 20 seconds of active waiting. A dead lead clears the hold and leaves queued run work eligible to go out.
 With the optional player-led chase guard enabled, the damage hook records which party member an enemy last hit and when.
 The idle tank walk runs after the engine turn and reads live party attackers even when the tank's core combat flag is clear.
+The damage and hit outcome hooks report damaging abilities and landed weapon swings separately for the tank's opening lock.
+Target validity uses the opening lock. Before combat exit, the engine checks nearby party members for live hostile attackers.
 
 Each visit of a bot in the world pass opens with `BotManager::CheckNewPetSpawn` (before the engine's throttled step, so not only when the AI runs): the first time a bot's current pet guid is seen, the pet's position and line of sight against the owner decide whether it is moved beside the bot once (thresholds in `runtime/policy/pet/PetSpawnPolicy.h`). The check runs before the maps update, so a pet a summon or Call Pet cast created inside the previous map update is moved before its own update can act on the bad spawn.
 
@@ -346,6 +367,8 @@ Auction, vendor, repair and trainer charges use the same guild order spending ch
 
 Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.
+When the startup logger accepts warnings, the host submits pending route backup and skip notices and marks them as shown.
+The route backup notice read and write both use the world database schema guards.
 
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |
@@ -362,6 +385,7 @@ Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 | Raid groups | `TbRaidLayout`, `BotMgr::Login`, `BotMgr::JoinParty` | Behind `TortoiseBots.Raid.Enable` (default 0) the host's party joins form raids up to 40: a sixth member converts the party with the core's public `Group::ConvertToRaid`. `.tb layout` applies the legacy `runtime/RaidLayoutPolicy.h` plan through the public `Group` subgroup and member-flag calls. No new core seam; see `forever/docs/RAID-GROUPS.md`. |
 | Raid consumables | `TbRaidConsumables` | The compiled consumable table, the map and mode gate for one bot, and the held/due/uncovered answers `.tb state` prints; every row is checked against the item and spell mirrors at startup, a free cast is chosen from that checked index by the bot's role and category (a weapon row only for the main-hand weapon family the table names), and a weapon slot counts as kept only for one of the table's own temporary enchantments. The brain's due list (the same held/due answers, plus `GroupHasRealPlayer`: a group with a real player in it) drives the `raid consumable` trigger and action; mode 1 uses the bag item the host hands with its target (`BagUseFor`: a weapon row's equipped main hand, refused when the weapon does not fit), mode 2 casts the checked index row; both paths skip a row Forever's stacking would make add nothing (`host/TbConsumableStack.h`: a weaker elixir than the one already up, an elixir whose stat a raid buff covers, unless it carries another effect the stat group does not count such as the Mongoose's critical strike) and take the next row or category, while any aura of the core's one-flask group (the Natural flasks included) fills the flask slot and keeps a second flask from going over it. A use the core refuses is held on one named cooldown (`RefusedUseRetry`, 30 s) so it is not repeated every trigger. |
 | Automations | `TbAutoTrain`, `TbAutoSkillSpells`, `TbClassQuestSpells`, `TbTalents`, `TbAutoProfs`, `TbAutoTools`, `TbAutoHunterPet`, `TbAutoFood`, `TbAutogear`, `TbMountShop` | Login/level syncs that keep bots trained, profession-skilled and specialized, geared, fed and mounted. |
+| Quests | `TbQuestHelpers` | Checks core eligibility and storage for all rewards together before a direct payout. |
 | Rolls/party state | `TbRollVote`, `TbRollWon`, `TbPartyState` | Loot-method votes, won-roll reporting, party state queries. |
 | Alt-bots | `TbHostAltBots`, `TbHostAltLevelZone` | A player's own character playing on its own after it leaves the group, and the one-time move of a starting alt to a zone that fits its level. |
 | Instance tidiness | `TbHostAbandoned`, `TbHostAbandonedPure` | The 15-second sweeps that bring pool and autonomous bots home from an instance no real player is in, and that disband orphaned bot-only parties (skipping bot-only parties explicitly formed with `.tb party`, per `ExplicitPartyPolicy.h`, until disbanded or a real player joins or leaves), plus the map-change pass that lets an owned bot follow its player out of an instance. |
@@ -432,6 +456,9 @@ Order rules a script can see:
 | Place | The player's own refusal code travels back in the verdict. The `cursor` anchor is refused with `cursor-needs-ping`, because it completes on the commander's minimap ping and a script cannot send one; the replies still go to the commander's chat. |
 | Follow / assist member | The named character must be in the world, another member of the bot's own party, and not the bot itself. A follow of a named member also needs the `follow target` action at hand-off, the same as `.tb order`. |
 | Outcome store | The newest word of at most 4096 orders is kept. Past that, the oldest order ends `fail:evicted` immediately instead of timing out as `lost`. |
+
+Player orders, including the first `place` and `fallback`, lift a healer's entrance wait before dispatch.
+Automatic placement repeats and run leader orders preserve the wait.
 
 The provider reads no database and keeps no `Player` pointer across ticks; `snapshot`, `submit`, `outcomes`, `takeRunEvents`, `takeRunHooks` and `noteRunHookError` run on the world thread.
 
@@ -546,7 +573,7 @@ The host checks whether the fish is a planned spawn on its second return to full
 Dungeon combat references can survive a walk away, so the 75-second fallback gives the script time to evade first.
 
 The unit damage hook forwards the party leader's opening hit.
-The spell damage hook ends priority when the tank damages that enemy with an ability.
+The spell damage and melee hit hooks end priority on a damaging ability or a landed swing, including a fully absorbed swing.
 It passes over damage from a spell with a damage shield or proc damage aura.
 
 An instance-data hold with listed creature entries reads those units inside the existing bounded event area as well as the instance completion value. The combat guard needs the awake units even when combat starts before the hold's first non-combat tick. That read enables the event guard; the instance value remains the completion authority. Dormant, immune, evading and held-CC units remain excluded from attack orders. A hold without listed entries and object-completed holds retain their existing read behavior.
@@ -555,6 +582,7 @@ The run's ordinary move/come order parks its leader using stay. Tank assist inhe
 
 For a short swim to a plan move point, the host checks the water, sight line and doors at dispatch and before the queued move starts.
 The host checks the lead bot's breath hold again before any off-floor rescue teleport.
+The breath trigger, surfacing action and tracked shore check share the host's breath watch gate.
 
 For a partial revive in a bot-led dungeon, the host checks the actual navmesh path for shut doors, live packs and liquid before sending either walk.
 
