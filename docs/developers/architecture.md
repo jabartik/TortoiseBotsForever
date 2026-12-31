@@ -69,6 +69,8 @@ The `isBot` flag is read by generic mechanics that must treat a socketless actor
 The arena keeps spell-check casts and damage samples in a module-owned test session. It uses the core's normal spell
 casts and combat hooks while the bot's AI is paused.
 
+Quest payouts use the core's eligibility and inventory checks before the core consumes the quest or its objectives.
+
 ## 3. Module-owned bot sessions
 
 `TortoiseBots::BotSession` subclasses `WorldSession`, uses its public members and sets the core's `isBot` flag. It:

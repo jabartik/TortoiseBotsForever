@@ -19,10 +19,13 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 RUN_TASKS = re.sub(r"//[^\n]*", "", (ROOT / "forever/src/host/run/TbRunTasks.cpp").read_text(encoding="utf-8"))
 HELPERS = (ROOT / "forever/src/host/TbQuestHelpers.h").read_text(encoding="utf-8")
+TALK = (ROOT / "ai/playerbot/strategy/actions/TalkToQuestGiverAction.cpp").read_text(encoding="utf-8")
 
 
 def body(text, head):
-    start = text.index(head)
+    start = text.find(head)
+    if start < 0:
+        raise AssertionError("missing " + head)
     open_at = text.index("{", start)
     depth = 0
     for i in range(open_at, len(text)):
@@ -75,6 +78,42 @@ class QuestTurnInWiring(unittest.TestCase):
         self.assertIn("RewardChoiceItemType[i] != LootItemType::Item", act)
         self.assertIn('"currency-reward"', act)
         self.assertLess(act.index("RewardChoiceItemType[i] != LootItemType::Item"), act.index("RewardDirect"))
+
+    def test_two_fixed_rewards_cannot_share_one_free_slot(self):
+        reward = body(HELPERS, "inline bool RewardDirect(")
+        self.assertRegex(reward, r"if \(!CanStoreReward\(bot, quest, rewardIndex, false\)\)[\s\S]*?return false;")
+        self.assertLess(reward.index("CanStoreReward("), reward.index("bot->RewardQuest("))
+        no_choice = body(TALK, "bool TalkToQuestGiverAction::RewardNoItem(")
+        self.assertIn("PayReward(quest, 0, questGiver, false)", no_choice)
+
+    def test_full_bags_refuse_the_chosen_item_before_success(self):
+        single = body(TALK, "bool TalkToQuestGiverAction::RewardSingleItem(")
+        multiple = body(TALK, "bool TalkToQuestGiverAction::RewardMultipleItem(")
+        self.assertIn("if (PayReward(quest, index, questGiver, true))", single)
+        guard = r"if \(!PayReward\(quest, rewardIndex, giver, true\)\)\s+return false;"
+        self.assertEqual(len(re.findall(guard, multiple)), 2)
+        for action in (single, multiple):
+            self.assertLess(action.index("PayReward("), action.index('"QuestRewarded"'))
+        self.assertEqual(TALK.count("tbhost::quest::RewardDirect("), 1)
+
+    def test_full_bags_do_not_block_a_reward_without_items(self):
+        reward = body(HELPERS, "inline bool RewardDirect(")
+        store = body(HELPERS, "inline bool CanStoreReward(")
+        self.assertIn("CanStoreReward(bot, quest, rewardIndex, false)", reward)
+        self.assertIn("uint32 rewardItemId = 0;", store)
+        self.assertIn("CanRewardQuest(quest, LootItemType::Item, rewardItemId, msg)", store)
+
+    def test_missing_money_or_objectives_refuse_before_payout(self):
+        reward = body(HELPERS, "inline bool RewardDirect(")
+        self.assertRegex(reward, r"if \(!CanReward\(bot, quest, false\)\)\s+return false;")
+        self.assertLess(reward.index("CanReward("), reward.index("bot->RewardQuest("))
+
+    def test_refusal_uses_one_plain_line_per_minute(self):
+        action = body(TALK, "bool TalkToQuestGiverAction::PayReward(")
+        self.assertIn('AI_VALUE2(time_t, "last said", "quest reward refusal") >= 60', action)
+        self.assertIn('SET_AI_VALUE2(time_t, "last said", "quest reward refusal", now)', action)
+        self.assertIn("TellPlayerNoFacing(", action)
+        self.assertNotIn("BOT_TEXT", action)
 
     def test_walking_npc_is_held_for_trade_and_turn_in(self):
         for head in ("ActResult BeginBuyAct(", "ActResult BeginQuestAct("):

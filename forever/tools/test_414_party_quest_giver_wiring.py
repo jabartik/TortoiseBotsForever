@@ -338,6 +338,12 @@ struct Player : WorldObject
     bool canTake = true;
     bool canAdd = true;
     bool canReward = false;
+    uint32 money = 0;
+    bool hasObjectives = true;
+    uint32 freeSlots = 0;
+    uint32 fixedRewardSlots = 0;
+    uint32 packageRewardSlots = 0;
+    uint32 choiceNeedingSlot = 0;
     bool inRaid = true;
     std::unordered_set<uint32> activeQuests;
     std::vector<std::pair<uint32, Object*>> addedQuests;
@@ -366,8 +372,14 @@ struct Player : WorldObject
     }
     void CastSpell(Player*, uint32, bool) { ++castCount; }
     QuestStatus GetQuestStatus(uint32 qid) const { return activeQuests.count(qid) ? QUEST_STATUS_COMPLETE : QUEST_STATUS_NONE; }
-    bool CanRewardQuest(Quest const*, bool) const { return canReward; }
-    bool CanRewardQuest(Quest const*, LootItemType, uint32, bool) const { return canReward; }
+    bool CanRewardQuest(Quest const* q, bool) const
+    {
+        return canReward && hasObjectives && money >= q->GetClassicRequiredMoney();
+    }
+    bool CanRewardQuest(Quest const*, LootItemType, uint32 item, bool) const
+    {
+        return freeSlots >= fixedRewardSlots + packageRewardSlots + (item && item == choiceNeedingSlot);
+    }
     void RewardQuest(Quest const*, LootItemType, uint32, WorldObject*, bool) { ++rewardCalls; }
     ObjectGuid GetPlayerSharingQuest() const { return sharingGuid; }
     uint32 GetSharedQuestID() const { return sharedQuestId; }
@@ -643,8 +655,47 @@ int main()
         assert(!tbhost::quest::RewardDirect(&bot, &q, 1, nullptr, true));
         assert(bot.rewardCalls == 1);
         g_hireMayPay = true;
+        bot.money = 50;
         assert(tbhost::quest::RewardDirect(&bot, &q, 1, nullptr, true));
         assert(bot.rewardCalls == 2);
+    }
+
+    {
+        Player bot;
+        bot.canReward = true;
+        Quest q;
+        q.id = 102;
+        bot.activeQuests.insert(q.id);
+        bot.fixedRewardSlots = 2;
+        bot.freeSlots = 1;
+        assert(!tbhost::quest::RewardDirect(&bot, &q, 0, nullptr, false));
+
+        bot.fixedRewardSlots = 0;
+        bot.freeSlots = 0;
+        q.rewChoiceItemsCount = 2;
+        q.RewardChoiceItemId[0] = 2592;
+        q.RewardChoiceItemType[0] = LootItemType::Item;
+        q.RewardChoiceItemId[1] = 2589;
+        q.RewardChoiceItemType[1] = LootItemType::Item;
+        bot.choiceNeedingSlot = q.RewardChoiceItemId[1];
+        assert(!tbhost::quest::RewardDirect(&bot, &q, 1, nullptr, true));
+
+        q.rewChoiceItemsCount = 0;
+        bot.packageRewardSlots = 1;
+        assert(!tbhost::quest::RewardDirect(&bot, &q, 0, nullptr, false));
+
+        bot.packageRewardSlots = 0;
+        q.requiredMoney = 1;
+        assert(!tbhost::quest::RewardDirect(&bot, &q, 0, nullptr, false));
+        bot.money = 1;
+        bot.hasObjectives = false;
+        assert(!tbhost::quest::RewardDirect(&bot, &q, 0, nullptr, false));
+        assert(bot.rewardCalls == 0);
+        assert(bot.GetQuestStatus(q.id) == QUEST_STATUS_COMPLETE);
+
+        bot.hasObjectives = true;
+        assert(tbhost::quest::RewardDirect(&bot, &q, 0, nullptr, false));
+        assert(bot.rewardCalls == 1);
     }
 
     return 0;

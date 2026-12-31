@@ -202,9 +202,9 @@ struct TalkToQuestGiverAction
     QuestAi* ai = nullptr;
     uint32 rewarded = 0;
     bool TurnInQuest(Player* requester, Quest const* quest, WorldObject* questGiver, std::string& out, bool autoHandIn);
-    void RewardNoItem(Quest const*, WorldObject*, std::string&) { ++rewarded; }
-    void RewardSingleItem(Quest const*, WorldObject*, std::string&) { ++rewarded; }
-    void RewardMultipleItem(Player*, Quest const*, WorldObject*, std::string&) { ++rewarded; }
+    bool RewardNoItem(Quest const*, WorldObject*, std::string&) { ++rewarded; return true; }
+    bool RewardSingleItem(Quest const*, WorldObject*, std::string&) { ++rewarded; return true; }
+    bool RewardMultipleItem(Player*, Quest const*, WorldObject*, std::string&) { ++rewarded; return true; }
 };
 struct QuestLogAi
 {

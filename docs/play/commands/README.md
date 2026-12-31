@@ -430,6 +430,9 @@ The addon talks to the server as addon messages prefixed `TBM`, and the server a
 
 An invalid quest number or quest link in `doquest` leaves the bot's current quest choice in place.
 
+A bot keeps a completed quest ready to turn in if the rewards do not fit or requirements are missing.
+It tells you why at most once a minute, even with bot texts off.
+
 The words a bot obeys by whisper or party chat, their tiers and their parameters are on the [Whisper Commands](whispers.md) page. On a server that turns on `TortoiseBots.World.GuildAcceptPlayers`, a guildless player can also ask a bot of a bot-run guild for an invite by whispering it `ginv`, `can i join` or `invite me`; that request is answered before the command list and has no tier. The `.bot command <BotName> <words>` proxy hands the words to that bot through the same path as a whisper, so a macro can route an order without addressing the bot ([Whisper Commands](whispers.md#the-bot-command-proxy)).
 
 ## Party-wide commands elsewhere
