@@ -35,7 +35,7 @@ class FleeWiringTest(unittest.TestCase):
     def setUp(self):
         self.move = text("ai/playerbot/strategy/actions/MovementActions.cpp")
         self.flee = function_body(self.move, "bool MovementAction::Flee(Unit* target,")
-        self.step = function_body(self.move, "bool MovementAction::FleeStepAway(Unit* target, float distance)")
+        self.step = function_body(self.move, "bool MovementAction::FleeStepAway(Unit* target, float distance, float spellRange)")
         self.trail = function_body(self.move, "bool MovementAction::FleeAlongLeadTrail(Unit* target, float distance, IdleMobVeto const& idleMobs, uint32 nowMs)")
         self.reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
         self.header = text("ai/playerbot/strategy/actions/MovementActions.h")

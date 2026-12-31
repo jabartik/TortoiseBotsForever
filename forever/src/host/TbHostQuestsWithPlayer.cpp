@@ -83,7 +83,7 @@ char const* RefusalReason(Player* bot, Quest const* quest)
     if (!bot->SatisfyQuestRace(quest, false)) return "my race or faction cannot take it";
     if (!bot->SatisfyQuestMinLevel(quest, false))
         return (level = "I need level " + std::to_string(bot->GetQuestMinLevel(quest))).c_str();
-    if (!bot->SatisfyQuestReputation(quest, false)) return "I do not have enough reputation";
+    if (!bot->SatisfyQuestReputation(quest, false)) return "my reputation does not fit this quest";
     if (!bot->SatisfyQuestPreviousQuest(quest, false) || !bot->SatisfyQuestDependentPreviousQuests(quest, false))
         return "a quest before it is missing";
     return "I do not meet the quest requirements";

@@ -178,7 +178,7 @@ class QuestsWithPlayer(unittest.TestCase):
             ("bot->SatisfyQuestClass(quest, false)", "my class cannot take it"),
             ("bot->SatisfyQuestRace(quest, false)", "my race or faction cannot take it"),
             ("bot->SatisfyQuestMinLevel(quest, false)", "I need level "),
-            ("bot->SatisfyQuestReputation(quest, false)", "I do not have enough reputation"),
+            ("bot->SatisfyQuestReputation(quest, false)", "my reputation does not fit this quest"),
             ("bot->SatisfyQuestPreviousQuest(quest, false)", "a quest before it is missing"),
             ("bot->SatisfyQuestDependentPreviousQuests(quest, false)", "a quest before it is missing"),
         ):
