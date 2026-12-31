@@ -91,6 +91,9 @@ The two biggest limits:
 - [Water](../play/known-limitations.md#water): a bot can still stay behind when you swim or wade.
 - [Raids](../play/known-limitations.md#features-that-are-not-on-forevercore-yet) are not finished and are off by default.
 
+Good to know: in five-player dungeons you lead, your bots wait for you while you are a ghost, and for ten minutes after
+you revive outside.
+
 See the [full list of known limits](../play/known-limitations.md).
 
 ## Thanks
