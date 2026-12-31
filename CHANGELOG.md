@@ -289,6 +289,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For developers
 
+- Fixed build access to the target used by the party interrupt check.
+- Fixed the missing dungeon scope declaration used by the party target check.
 - Expanded dungeon checks and replays cover doors, walking, swimming, portal entry, wipes and resurrection.
 - The follow replay checks a winding corridor with and without sleeping enemies along the route.
 - The water replay uses the shared run role when checking shallow water and a swim around a wall.

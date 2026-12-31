@@ -9,6 +9,7 @@
 #include "EnemyPlayerValue.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
+#include "host/TbAoeKeepLanding.h"
 #include "host/TbPartyCombat.h"
 
 using namespace ai;

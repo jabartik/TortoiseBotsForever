@@ -84,6 +84,16 @@ class PlayerPartyCombatReplay(unittest.TestCase):
         self.assertIn("cast->m_spellInfo->IsAffectingArea()", host)
         self.assertIn('trigger active", "high threat"', threat)
 
+    def test_interrupt_threat_check_can_read_the_action_target(self):
+        actions = read(STRATEGY + "actions/GenericSpellActions.h")
+        interrupt = actions.split("class CastInterruptSpellAction :", 1)[1].split("\n    };", 1)[0]
+        public_members = interrupt.split("public:", 1)[1].split("protected:", 1)[0]
+        self.assertIn("using CastSpellAction::GetTarget;", public_members)
+
+    def test_invalid_target_includes_the_party_scope_declaration(self):
+        invalid = read(STRATEGY + "values/InvalidTargetValue.cpp")
+        self.assertIn('#include "host/TbAoeKeepLanding.h"', invalid)
+
     def test_five_player_lead_scopes_both_changes(self):
         scope = body(read("forever/src/slice/SliceAiFactory.cpp"), "bool PlayerLedDungeon(Player* bot)")
         self.assertIn("group->isRaidGroup()", scope)
