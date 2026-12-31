@@ -12,7 +12,7 @@ namespace ai
         ExternalEventHelper(AiObjectContext* aiObjectContext) : aiObjectContext(aiObjectContext) {}
 
         bool ParseChatCommand(std::string const& command, Player* owner, bool forceCommand, bool& chatCommand,
-                              std::string const& exact)
+                              std::string const& exact, bool protectHealerReturn)
         {
             if (HandleCommand(exact, "", owner, forceCommand, &chatCommand))
                 return true;
@@ -29,6 +29,11 @@ namespace ai
 
                 i = found - 1;
 
+                // These actions record a movement order, which clears the healer's return attempt.
+                if (protectHealerReturn && (name == "follow" || name == "stay" || name == "guard" || name == "free" ||
+                    name == "wander" || name == "flee" || name == "runaway" || name == "warning" || name == "grind" ||
+                    name == "attack" || name == "tank attack" || name == "nc"))
+                    return true;
                 if (HandleCommand(name, param, owner, forceCommand, &chatCommand))
                     return true;
             }
