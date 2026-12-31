@@ -20,6 +20,7 @@
 #include "host/player/TbPlayerAuthPure.h"
 #include "runtime/ClaimLifecycle.h"
 #include "runtime/HireLifecycle.h"
+#include "runtime/policy/hire/ClaimedBotPolicy.h"
 #include "runtime/policy/provision/ProfessionSnapshotPolicy.h"
 #include "TbBotMgr.h"
 #include "host/TbEngineBrain.h"
@@ -30,6 +31,7 @@
 #include "host/TbH3.h"
 #include "PlayerbotAIStorage.h"
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/PlayerbotAIConfig.h"
 
 #include "BattlenetAccountMgr.h"
 #include "CharacterCache.h"
@@ -235,8 +237,9 @@ ClaimedRow ToClaimedRow(Player* requester, std::uint32_t guidLow, bool isAlt)
         row.level = entry->Level;
         row.location = "-";
     }
-    // TB's gear lock: a level-60 bot's kit is locked to its master's distribution.
-    row.gearLocked = row.level >= 60 ? 1 : 0;
+    // TB's gear lock: a locked kit stops automatic gear changes and follows player orders.
+    row.gearLocked = TortoiseBots::IsGearLocked(row.level, !isAlt, isAlt,
+        sPlayerbotAIConfig.claimedBotSelfEquip) ? 1 : 0;
     row.state = RosterStateOf(inWorld, BotMgr::Instance().LoginPending(guid),
         BotMgr::Instance().LogoutRequested(guid));
     row.className = ClassName(std::uint8_t(row.classId));
