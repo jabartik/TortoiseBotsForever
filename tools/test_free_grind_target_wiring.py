@@ -151,6 +151,15 @@ class SoloCampWiringTest(unittest.TestCase):
         self.assertIn("*helpers == bestHelpers && !(dist < bestDist)", idle)
         self.assertEqual(idle.count("VisitUnfriendlyUnits("), 1)
 
+    def test_idle_fallback_collects_camp_neighbours_beyond_target_range(self):
+        idle = body(GRIND, "Unit* GrindTargetValue::FindIdleFallbackTarget(", "\n}\n")
+        scan = body(idle, "std::list<Unit*> units;", "bool const soloPool")
+        self.assertIn("VisitUnfriendlyUnits(bot, ai::GRIND_IDLE_FALLBACK_RANGE_YD + campRadius, units);", scan)
+        self.assertRegex(scan, r"campRadius = std::max\(ai::PACK_RADIUS_YD,\s*"
+                               r"sWorld->getFloatConfig\(CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS\)\)")
+        self.assertRegex(idle, r"if \(!PossibleAttackTargetsValue::IsPossibleTarget\("
+                               r"unit, bot, ai::GRIND_IDLE_FALLBACK_RANGE_YD, false\)\)\s+continue;")
+
     def test_idle_fallback_skips_or_penalizes_packs_before_ranking(self):
         idle = body(GRIND, "Unit* GrindTargetValue::FindIdleFallbackTarget(", "\n}\n")
         self.assertIn("PackPullVerdict(", idle)
