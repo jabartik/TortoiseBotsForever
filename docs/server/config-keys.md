@@ -701,7 +701,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.PullDpsJoinDelay` | `10` | int | yes | `forever/src/host/TbOrders.cpp` |
 | `AiPlayerbot.PullBackDpsJoinDelay` | `5` | int | yes | `ai/playerbot/strategy/actions/PullActions.cpp`, `forever/src/host/TbOrders.cpp` |
 | `AiPlayerbot.PullBackMaxReturnTime` | `15` | int | yes | `ai/playerbot/strategy/actions/PullActions.cpp`, `ai/playerbot/strategy/triggers/PullTriggers.cpp` |
-| `AiPlayerbot.RangedPull` | `1` | bool | yes | `ai/playerbot/strategy/actions/BossTacticsActions.h`, `ai/playerbot/strategy/generic/PullStrategy.cpp` |
+| `AiPlayerbot.RangedPull` | `1` | bool | yes | `ai/playerbot/strategy/actions/BossTacticsActions.h`, `ai/playerbot/strategy/actions/ChooseTargetActions.cpp`, `ai/playerbot/strategy/generic/PullStrategy.cpp` |
 | `AiPlayerbot.RangedPullMeleeApproach` | `20.0` | float | yes | `ai/playerbot/strategy/generic/PullStrategy.cpp` |
 | `AiPlayerbot.RandomBotStartLevelMin` | `5` | int | yes | `forever/src/host/pool/TbPoolSpawn.cpp` |
 | `AiPlayerbot.RandomBotStartLevelMax` | `60` | int | yes | `forever/src/host/pool/TbPoolSpawn.cpp` |
