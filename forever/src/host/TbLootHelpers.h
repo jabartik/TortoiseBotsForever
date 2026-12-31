@@ -331,7 +331,7 @@ inline bool CastRollVote(Player* bot, ObjectGuid const& ownerGuid, uint32 slot, 
         return false;
     vote = RollType(TbRollVoteMaskFallback(int(vote), live->GetVoteMask()));
     if (vote != ROLL_PASS && BagFloor(bot, live->GetItem()->itemid, live->GetItem()->count))
-        return false;
+        vote = ROLL_PASS;
     WorldPackets::Loot::LootRoll packet{ WorldPacket(CMSG_LOOT_ROLL) };
     packet.LootObj = lootGuid;
     packet.LootListID = uint8(slot);

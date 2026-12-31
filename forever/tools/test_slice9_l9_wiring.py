@@ -103,15 +103,21 @@ class L9Wiring(unittest.TestCase):
         self.assertIn("RollsInGroupLoot(bot, live->GetLoot())", vote)
         self.assertLess(vote.index("RollsInGroupLoot("), vote.index("HandleLootRoll(packet)"))
 
-    def test_a_roll_vote_respects_the_bag_floor(self):
+    def test_a_roll_vote_passes_when_the_item_fails_the_bag_floor(self):
         vote = body(LOOT_H, "CastRollVote")
         floor = vote.index("BagFloor(bot, live->GetItem()->itemid, live->GetItem()->count)")
         self.assertIn("vote != ROLL_PASS && BagFloor(", vote)
         self.assertLess(vote.index("TbRollVoteMaskFallback("), floor)
         self.assertLess(floor, vote.index("HandleLootRoll(packet)"))
-        self.assertIn("return false;", vote[floor:vote.index("WorldPackets::Loot::LootRoll packet")])
+        self.assertRegex(vote[floor:], r"\)\s*\)\s*vote = ROLL_PASS;\s*WorldPackets::Loot::LootRoll packet")
+        self.assertEqual(vote.count("HandleLootRoll(packet)"), 1)
+
+    def test_ordered_votes_check_the_item_and_explain_the_pass_to_the_requester(self):
         manual = ROLL.split("bool RollAction::Execute(", 1)[1].split("\n}", 1)[0]
-        self.assertIn('"bag space") >= 100 && (type == "need" || type == "greed")', manual)
+        self.assertNotIn('"bag space"', manual)
+        self.assertIn("ItemOfSlot(LootOfGuidCompat(bot, roll.first), roll.second)", manual)
+        self.assertRegex(manual, r"doVote != ROLL_PASS && item && tbhost::loot::BagFloor\(bot, item->itemid, item->count\)"
+                                 r"\)\s+ai->TellPlayerNoFacing\(requester,")
         automatic = ROLL.split("bool AutoLootRollAction::isPossible(", 1)[1].split("\n}", 1)[0]
         self.assertNotIn('"bag space"', automatic)
 
@@ -121,6 +127,8 @@ class L9Wiring(unittest.TestCase):
         self.assertRegex(vote, r"HandleLootRoll\(packet\);\s+return std::exchange\(.*pendingLootVote, previous\) == nullptr;")
         sink = ROLL.split("bool RollAction::RollOnItemInSlot(", 1)[1].split("\n}", 1)[0]
         self.assertLess(sink.index("CastRollVote("), sink.index("LogLootRoll("))
+        self.assertIn("ActiveRolls::CleanUp(bot, lootRolls, lootGuid, slot);", sink)
+        self.assertIn('RollVoteName(vote) + " on "', sink)
         etiquette = ROLL.split("bool RollAction::RollWithEtiquette(", 1)[1].split("\n}", 1)[0]
         self.assertNotIn("LogLootRoll(", etiquette)
         self.assertNotIn("TellPlayerNoFacing(", etiquette)
