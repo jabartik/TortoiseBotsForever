@@ -2,6 +2,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/playerbot.h"
 #include "PartyMemberToHeal.h"
+#include "host/bg/TbBgObjective.h"
 #include "AttackersValue.h"
 #include "playerbot/strategy/actions/FankrissRaidActions.h"
 #include "playerbot/policy/raid/FankrissRaidPolicy.h"
@@ -412,7 +413,7 @@ Unit* PartyMemberToHeal::Calculate()
                 [&](HealingCandidate const& candidate) { return !reachable(candidate); }), candidates.end());
     }
 
-    bool const canReach = ai->CanMove() && !ai->HasStrategy("stay", ai->GetState()) &&
+    bool const canReach = !TortoiseBots::bg::BgObjectiveWalkHolds(bot) && ai->CanMove() && !ai->HasStrategy("stay", ai->GetState()) &&
         !bot->IsNonMeleeSpellCast(true, false, true);
     FilterHealingLineOfSight(candidates, focused, canReach,
         sPlayerbotAIConfig.healerSightWalk && TortoiseBots::run::BotInLiveRun(bot));

@@ -411,6 +411,13 @@ bool BgObjectiveWalkHolds(Player* bot)
         BotMgr::Instance().IsFreeBot(bot->GetGUID());
 }
 
+bool BgCarrierWalkActive(Player* bot)
+{
+    if (!BgObjectiveWalkHolds(bot))
+        return false;
+    return IsObjectiveWalkActive(bot, *FindObjectiveState(bot));
+}
+
 void ClearBgObjective(Player* bot)
 {
     ClearObjectiveMove(bot);

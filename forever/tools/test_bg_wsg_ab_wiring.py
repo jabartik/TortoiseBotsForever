@@ -235,6 +235,22 @@ class BgWsgAbWiringTest(unittest.TestCase):
     def test_dispatch(self):
         check_dispatch(sources())
 
+    def test_carrier_does_not_fail_the_update_stop_gate(self):
+        ai = read(ROOT / "ai/playerbot/PlayerbotAI.cpp")
+        gate = ai.split("bool PlayerbotAI::CanMove(", 1)[1].split("\n}", 1)[0]
+        self.assertNotIn("BgObjectiveWalkHolds", gate)
+        movement = read(ROOT / MOVEMENT)
+        for name in ("isPossible", "LaunchLandWalk", "MoveTo2", "ChaseTo", "Flee"):
+            body = movement.split("bool MovementAction::" + name + "(", 1)[1].split("\n}", 1)[0]
+            self.assertIn("BgObjectiveWalkHolds(bot)", body, name)
+
+    def test_carrier_facing_keeps_the_home_spline(self):
+        facade = read(ROOT / "ai/playerbot/ServerFacade.cpp")
+        facing = facade.split("void ServerFacade::SetFacingTo(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("BgCarrierWalkActive(unit->ToPlayer())", facing)
+        self.assertLess(facing.index("BgCarrierWalkActive"), facing.index("unit->SetFacingTo"))
+        self.assertNotIn("BgObjectiveWalkHolds", facing)
+
     def test_status_roles(self):
         check_status_roles(sources())
 

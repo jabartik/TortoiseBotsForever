@@ -92,6 +92,8 @@ GameObject* NearestGameObjectEntry(Player* bot, std::uint32_t entry, float searc
 // True while a free carrier owns movement, including arrival and retries. The legacy engine asks this
 // before its own chase or point walk would cancel the carrier's route home.
 bool BgObjectiveWalkHolds(Player* bot);
+// Facing can replace a running spline, but is safe while the carrier waits on the stand.
+bool BgCarrierWalkActive(Player* bot);
 bool BgObjectiveCastHolds(Player* bot);
 
 // Forgets the leash position and cancels any active AV-owned objective MovePoint, leaving unrelated movement untouched.

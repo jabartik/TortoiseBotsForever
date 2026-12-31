@@ -278,10 +278,13 @@ static void CheckCarrierOwnership()
     bg::BgObjectiveResult result;
     auto step = CarryHomeStep(result);
     CHECK(bg::ApplyBgObjective(&bot, step));
+    CHECK(bg::BgCarrierWalkActive(&bot));
     bot.x = step.point.x;
     bot.movespline->finalized = true;
     CHECK(!bg::ApplyBgObjective(&bot, step));
     CHECK(bg::BgObjectiveWalkHolds(&bot));
+
+    CHECK(!bg::BgCarrierWalkActive(&bot));   // free to turn while waiting
 
     // A point already queued before arrival must not take him off the stand.
     bot.motionMaster.currentType = POINT_MOTION_TYPE;
@@ -294,9 +297,11 @@ static void CheckCarrierOwnership()
     bot.x -= 25;
     bot.motionMaster.currentType = POINT_MOTION_TYPE;
     bot.movespline->finalized = false;
+    CHECK(!bg::BgCarrierWalkActive(&bot));
     auto foreignId = bot.movespline->id;
     CHECK(bg::ApplyBgObjective(&bot, step));
     CHECK(bot.movespline->GetId() != foreignId);
+    CHECK(bg::BgCarrierWalkActive(&bot));
     CHECK(bg::BgObjectiveWalkHolds(&bot));
     // Failed paths still own the wait. The retry launches only after backoff.
     bot.movespline->finalized = true;
