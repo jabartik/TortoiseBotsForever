@@ -1556,7 +1556,7 @@ bool Engine::ListenAndExecute(Action* action, Event& event)
         {
             if (action->ConsumesTurn())
             {
-                ai->SetActionDuration(action);
+                ai->SetActionDuration(action, event.IsPlayerOrder());
                 lastExecutedAction = action;
                 lastExecutedTrigger = event.getSource();
             }

@@ -169,7 +169,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.HireLoot` | `0` | Hired bots can roll on group loot. | Leaves loot for players. | Set `1`. |
 | `AiPlayerbot.HunterCarveInReachOnly` | `0` | Hunters use Carve only once in melee range. | Opt-in. | Set `1`. |
 | `AiPlayerbot.InterruptAllowStun` | `0` | Bots can use stuns as interrupts. | Opt-in. | Set `1`. |
-| `AiPlayerbot.InterruptIgnoresThreat` | `0` | Bots interrupt even at high threat. | Keeps threat checks for interrupts. | Set `1`. |
+| `AiPlayerbot.InterruptIgnoresThreat` | `0` | Eligible interrupts pass the threat limit below the pull threshold. | In five-player dungeons led by a player, Kick, Pummel and Shield Bash always pass the threat limit when they can stop an enemy's current cast. | Set `1`. |
 | `AiPlayerbot.InterruptKeepForListed` | `0` | Bots save interrupts for listed enemy spells. | Opt-in. | Set `1`. |
 | `AiPlayerbot.JumpWithPlayer` | `0` | Bots can jump while following a player. | Opt-in. | Set `1`. |
 | `AiPlayerbot.MagmaChaseRouteGuard` | `0` | Melee bots avoid chasing through magma in instances. | Opt-in. | Set `1`. |

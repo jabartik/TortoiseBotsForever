@@ -721,18 +721,13 @@ void RunTraceSession::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName
         return;
     RunTrace::Event e;
     e.a = guid;
-    if (targetReselect)
+    if (targetReselect || meshHole)
     {
-        uint32_t& next = tracks_[guid].nextTargetReselectMs;
-        if (elapsedMs_ < next)
+        if (targetReselect && elapsedMs_ < tracks_[guid].nextTargetReselectMs)
             return;
-        next = elapsedMs_ + 1000;
+        if (targetReselect)
+            tracks_[guid].nextTargetReselectMs = elapsedMs_ + 1000;
         e.ev = eventName;
-        e.s = info1;
-    }
-    else if (meshHole)
-    {
-        e.ev = "mesh-hole";
         e.s = info1;
         e.s2 = info2;
     }

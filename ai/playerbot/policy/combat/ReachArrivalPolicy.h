@@ -22,4 +22,11 @@ namespace ai
             return delayMs;
         return reactDelayMs;
     }
+
+    constexpr std::uint32_t kRetargetDelayMs = 500;
+    inline std::uint32_t DelayAfterTargetLoss(std::uint32_t delayMs, bool targetLost, bool combatSleep,
+        bool waiting, bool casting)
+    {
+        return delayMs > kRetargetDelayMs && targetLost && combatSleep && !waiting && !casting ? kRetargetDelayMs : delayMs;
+    }
 }

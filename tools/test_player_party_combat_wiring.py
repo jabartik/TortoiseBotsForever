@@ -1,4 +1,4 @@
-"""Source checks and timing cases for retargeting and interrupts in player-led dungeons."""
+"""Wiring checks for retargeting and interrupts in player-led dungeons."""
 
 from pathlib import Path
 import re
@@ -16,25 +16,20 @@ def body(path, signature):
     return source[start:source.index("\n}\n", start)]
 
 
-class PlayerPartyCombatReplay(unittest.TestCase):
+class PlayerPartyCombatWiring(unittest.TestCase):
     def test_target_loss_shortens_the_pending_delay(self):
-        update = body("ai/playerbot/PlayerbotAI.cpp", "void PlayerbotAI::UpdateAI(")
-        cap = re.search(r"constexpr uint32 retargetDelayMs = (\d+);(.*?)"
-                        r"SetAIInternalUpdateDelay\(retargetDelayMs\);", update, re.S)
-        self.assertIsNotNone(cap)
-        guard = cap[2]
-        for check in ("aiInternalUpdateDelay > retargetDelayMs", "inCombat", "!isWaiting",
-                      "TortoiseBots::aoe::PlayerLedDungeon(bot)", f"if ({LOST_TARGET})"):
-            self.assertIn(check, guard)
-
-        # The trace sampled the tank with no target at 1068000, and with a new one at 1080500.
-        # Replay both a missing unit and a corpse that still resolves during the pending 1500 ms.
-        gap_start, observed_recovery = 1068000, 1080500
-        self.assertEqual(observed_recovery - gap_start, 12500)
-        for target, expected in ((None, 500), ((False, True), 500), ((True, False), 500), ((True, True), 1500)):
-            with self.subTest(target=target):
-                delay = min(1500, int(cap[1])) if target is None or not all(target) else 1500
-                self.assertEqual(delay, expected)
+        path = "ai/playerbot/PlayerbotAI.cpp"
+        update = body(path, "void PlayerbotAI::UpdateAI(")
+        self.assertIn("aiInternalUpdateDelay = ai::DelayAfterTargetLoss(aiInternalUpdateDelay,", update)
+        for check in ("TortoiseBots::aoe::PlayerLedDungeon(bot)", LOST_TARGET,
+                      "retargetableCombatSleep_ && arrivalSleepSerial_ == sleepSerial", "isWaiting",
+                      "bot->IsNonMeleeSpellCast(false, false, true)"):
+            self.assertIn(check, update[update.index("if (aiInternalUpdateDelay > ai::kRetargetDelayMs"):])
+        duration = body(path, "void PlayerbotAI::SetActionDuration(const Action*")
+        self.assertIn("retargetableCombatSleep_ = !playerOrdered", duration)
+        self.assertIn("arrivalSleepSerial_ = sleepSerial;", duration)
+        engine = body(STRATEGY + "Engine.cpp", "bool Engine::ListenAndExecute(")
+        self.assertIn("ai->SetActionDuration(action, event.IsPlayerOrder());", engine)
 
     def test_target_loss_runs_the_existing_invalid_target_trigger(self):
         trigger = body(STRATEGY + "triggers/GenericTriggers.cpp", "bool InvalidTargetTrigger::IsActive()")
@@ -53,38 +48,26 @@ class PlayerPartyCombatReplay(unittest.TestCase):
         self.assertIn('eventName == "target_reselect_failed"', trace)
         self.assertIn("e.ev = eventName;", trace)
 
-    def test_live_kick_can_pass_high_threat(self):
-        threat_path = STRATEGY + "generic/ThreatStrategy.cpp"
-        exception = body(threat_path, "bool PartyInterruptPassesThreat(")
-        self.assertIn("if (!TortoiseBots::aoe::PlayerLedDungeon(bot))", exception)
-        self.assertIn("Unit* const target = action->GetTarget();", exception)
-        self.assertIn("return target && target->IsAlive() && bot->IsValidAttackTarget(target) && cast->StopsCastOf(target);",
-                      exception)
-        threat = body(threat_path, "float ThreatMultiplier::GetValue")
-        exempt = re.search(r"if \(PartyInterruptPassesThreat\(bot, action\)\)\s*return 1\.0f;", threat)
+    def test_active_interrupt_exemption_precedes_high_threat(self):
+        threat = body(STRATEGY + "generic/ThreatStrategy.cpp", "float ThreatMultiplier::GetValue")
+        self.assertIn("spellAction = dynamic_cast<CastSpellAction const*>(action)", threat)
+        exempt = re.search(r"if \(spellAction && PlayerDungeonInterruptExempt\(spellAction->GetSpellName\(\),"
+                           r".*?return 1\.0f;", threat, re.S)
         self.assertIsNotNone(exempt)
+        self.assertIn("TortoiseBots::aoe::PlayerLedDungeon(bot) ? action->GetTarget() : nullptr", exempt[0])
+        self.assertIn("target && target->IsAlive() && bot->IsValidAttackTarget(target) && spellAction->StopsCastOf(target)",
+                      exempt[0])
         high_threat = threat.rindex('if (AI_VALUE2(bool, "trigger active", "high threat"))')
         self.assertLess(exempt.end(), high_threat)
-        veto = re.search(r"return (0\.0)f;", threat[high_threat:])
-        self.assertIsNotNone(veto)
-        spells = set(re.findall(r'spell != "([^"]+)"', exception))
-        self.assertEqual(spells, {"kick", "pummel", "shield bash", "counterspell"})
+        self.assertIn("return 0.0f;", threat[high_threat:])
+        self.assertIn("ThreatCapInterruptExempt(interrupt, sPlayerbotAIConfig.interruptIgnoresThreat,", threat)
 
-        # At the high-threat veto, these windows overlapped samples of Frostbolt Volley (8398).
-        for elapsed_ms, vetoes in ((1507, 31), (2603, 53)):
-            for spell, active_cast, expected in (("kick", 8398, 1.0), ("kick", None, 0.0), ("earth shock", 8398, 0.0)):
-                with self.subTest(elapsed_ms=elapsed_ms, vetoes=vetoes, spell=spell, cast=active_cast):
-                    weight = 1.0 if spell in spells and active_cast is not None else float(veto[1])
-                    self.assertEqual(weight, expected)
-
-    def test_enemy_healer_interrupts_use_the_same_threat_exemption(self):
+    def test_enemy_healer_interrupts_expose_their_spell_and_cast_target(self):
         actions = (ROOT / (STRATEGY + "actions/GenericSpellActions.h")).read_text(encoding="utf-8")
         healer_action = actions.split("class CastSpellOnEnemyHealerAction : public CastSpellAction", 1)[1]
         healer_action = healer_action.split("};", 1)[0]
         self.assertIn('return "enemy healer target";', healer_action)
         self.assertIn("ai->IsInterruptableSpellCasting(target, GetSpellName(), true)", healer_action)
-        threat_path = STRATEGY + "generic/ThreatStrategy.cpp"
-        threat = body(threat_path, "float ThreatMultiplier::GetValue")
         cases = (("rogue", "Rogue", "kick", "Kick"), ("warrior", "Warrior", "pummel", "Pummel"),
                  ("warrior", "Warrior", "shield bash", "ShieldBash"),
                  ("mage", "Mage", "counterspell", "Counterspell"))
@@ -100,11 +83,6 @@ class PlayerPartyCombatReplay(unittest.TestCase):
                 else:
                     self.assertRegex(definition, rf'(?s)class {action} : public CastSpellOnEnemyHealerAction\b.*?'
                                      rf'CastSpellOnEnemyHealerAction\(ai, "{spell}"\)')
-                self.assertIn("if (PartyInterruptPassesThreat(bot, action))", threat)
-                exception = body(threat_path, "bool PartyInterruptPassesThreat(")
-                self.assertIn("dynamic_cast<CastSpellAction", exception)
-                self.assertIn(f'spell != "{spell}"', exception)
-                self.assertIn("cast->StopsCastOf(target)", exception)
 
     def test_party_scope_excludes_raids_and_bot_leaders(self):
         scope = body("forever/src/slice/SliceAiFactory.cpp", "bool PlayerLedDungeon(Player* bot)")

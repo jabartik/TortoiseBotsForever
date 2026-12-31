@@ -46,20 +46,6 @@ bool AutoAttackAction(Action* action)
         action->getName() == "auto shot";
 }
 
-bool PartyInterruptPassesThreat(Player* bot, Action* action)
-{
-    auto const* cast = dynamic_cast<CastSpellAction const*>(action);
-    if (!cast)
-        return false;
-    std::string const& spell = cast->GetSpellName();
-    if (spell != "kick" && spell != "pummel" && spell != "shield bash" && spell != "counterspell")
-        return false;
-    if (!TortoiseBots::aoe::PlayerLedDungeon(bot))
-        return false;
-    Unit* const target = action->GetTarget();
-    return target && target->IsAlive() && bot->IsValidAttackTarget(target) && cast->StopsCastOf(target);
-}
-
 constexpr uint32 kThreatWipePollMs = 100;
 constexpr uint32 kThreatWipeIdleMs = 30000;
 constexpr uint32 kThreatWipeRoleCacheMs = 5000;
@@ -512,6 +498,12 @@ float ThreatMultiplier::GetValue(Action* action)
     if (action == NULL)
         return 1.0f;
 
+    auto const* spellAction = dynamic_cast<CastSpellAction const*>(action);
+    if (spellAction && PlayerDungeonInterruptExempt(spellAction->GetSpellName(), [&] {
+        Unit* const target = TortoiseBots::aoe::PlayerLedDungeon(bot) ? action->GetTarget() : nullptr;
+        return target && target->IsAlive() && bot->IsValidAttackTarget(target) && spellAction->StopsCastOf(target);
+    }))
+        return 1.0f;
     // AiPlayerbot.DungeonRunThreatResetWindow: around each expected Cause Insanity, a damage dealer at or above the
     // row's stop percent of the best tank that does not hold Hakkar stops every damage action on him, white damage
     // included, so the reset hands him to a tank. Heals and cures are never held, and an action aimed at another
@@ -574,8 +566,6 @@ float ThreatMultiplier::GetValue(Action* action)
     // (ThreatCapPolicy.h ThreatCapInterruptExempt). Earth Shock and Death Coil rows stay gated.
     bool const heal = dynamic_cast<CastHealingSpellAction*>(action) != nullptr;
     bool const cure = dynamic_cast<CurePartyMemberAction*>(action) != nullptr;
-    if (PartyInterruptPassesThreat(bot, action))
-        return 1.0f;
     CastInterruptSpellAction const* interruptAction = dynamic_cast<CastInterruptSpellAction*>(action);
     bool const interrupt = interruptAction != nullptr && interruptAction->IgnoresThreatCap();
     bool const interruptKey = interrupt && sPlayerbotAIConfig.interruptIgnoresThreat;

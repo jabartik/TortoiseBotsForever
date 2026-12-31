@@ -205,8 +205,8 @@ In Uldaman, `release` and `corpse run` skip the back entrance if the Echomok Doo
 Your attack orders and target marks take priority over [the optional chase limit](../dungeons-and-raids.md#pulling).
 Direct orders also take priority over the opening hold near idle enemies in five-player dungeons you lead. Bots can approach an enemy attacking a living party member below 60% health.
 An attack order ends fishing and puts the bot's weapons back before it engages.
-In five-player dungeons you lead, bots retry their usual target choice sooner after they lose their target.
-Kick, Pummel, Shield Bash and Counterspell can [pass the threat limit](../dungeons-and-raids.md#interrupts-and-dispels).
+In five-player dungeons you lead, bots retry their usual target choice sooner after losing their target and honor ordered movement.
+Kick, Pummel and Shield Bash can [pass the threat limit](../dungeons-and-raids.md#interrupts-and-dispels).
 
 A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
 Bots carry out a waiting order only while its original sender is connected.
