@@ -198,7 +198,9 @@ bool CrowdControlled(Player* bot)
 
 bool OpenBanner(Player* bot, GameObject* target, std::uint32_t now)
 {
-    if (bot->IsNonMeleeSpellCast(false, false, true) || !bot->GetGameObjectIfCanInteractWith(target->GetGUID()))
+    // Every hit breaks the cast: a bot in a fight ends the fight first.
+    if (bot->IsInCombat() || bot->IsNonMeleeSpellCast(false, false, true) ||
+        !bot->GetGameObjectIfCanInteractWith(target->GetGUID()))
         return false;
     ObjectiveState& state = ObjectiveStates()[bot->GetGUID().GetCounter()];
     if (state.bannerRefusal.first == target->GetGUID() && getMSTimeDiff(state.bannerRefusal.second, now) < 5000)
