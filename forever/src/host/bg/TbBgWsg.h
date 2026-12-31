@@ -9,6 +9,7 @@
 #include <cstdint>
 
 class Player;
+class Unit;
 
 namespace TortoiseBots
 {
@@ -17,6 +18,11 @@ namespace bg
 
 // One second of the WSG objective round for one bot. Called only inside a Warsong Gulch match; inert for any other map.
 void TickWsgTactics(Player* player, std::uint32_t now);
+
+// Recheck cached enemy orders at dispatch. Only a successful attack starts the leash.
+enum class WsgEngage { Standard, Local, Refuse };
+WsgEngage WsgEngagement(Player* player, Unit* enemy);
+void StartWsgFight(Player* player, Unit* enemy);
 
 // The role, objective and step why word the round last gave this bot, for `.tb bg status`; WSG steps have no node. False when
 // the round has no lane for it yet.

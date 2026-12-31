@@ -5,6 +5,7 @@
 // 10 yd; the leash drops a non-carrier chase at 41 yd; a bound bot assists its human's target.
 #include "ai/playerbot/policy/bg/BgTargetPolicy.h"
 
+#include "ai/playerbot/policy/bg/WsgObjectivePolicy.h"
 #include <cstdio>
 #include <vector>
 
@@ -32,6 +33,38 @@ static bg::BgTargetPick Pick(std::vector<bg::BgTargetCandidate> const& list, boo
 
 int main()
 {
+    // A free midfielder should intercept here, even on the way to a distant objective.
+    {
+        auto enemy = Enemy(1, 25);
+        enemy.objectiveDistanceYd = 100;
+        auto intercept = [&](bg::WsgRole role, float distance, bool los, bool bound = false, bool carrying = false)
+        {
+            enemy.distanceYd = distance;
+            enemy.localFight = bg::WsgMayIntercept(role, bound, carrying) && bg::WsgInFightRange(distance, 0, los);
+            return Pick({enemy}, false, true).found;
+        };
+        CHECK(intercept(bg::WsgRole::Midfielder, 25, true));
+        CHECK(intercept(bg::WsgRole::Defender, 30, true));
+        CHECK(!intercept(bg::WsgRole::Midfielder, 31, true));
+        CHECK(!intercept(bg::WsgRole::Carrier, 25, true));
+        CHECK(!intercept(bg::WsgRole::Defender, 25, false));
+        CHECK(!intercept(bg::WsgRole::Defender, 25, true, false, true));
+        CHECK(!bg::WsgMayIntercept(bg::WsgRole::Midfielder, true, false));
+        bg::WsgFight fight;
+        fight.Start(1, {100, 200, 0});
+        fight.Start(1, {120, 200, 0});
+        CHECK(!fight.Outside({130, 200, 0}));
+        CHECK(fight.Outside({131, 200, 0}));
+        CHECK(fight.Outside({100, 225, 20}));
+        CHECK(fight.Blocks(1, {120, 200, 0}, {131, 200, 0}));
+        CHECK(fight.Blocks(1, {131, 200, 0}, {120, 200, 0}));
+        fight.stopped = true;
+        CHECK(fight.Blocks(1, {125, 200, 0}, {131, 200, 0}));
+        CHECK(!fight.Blocks(2, {125, 200, 0}, {135, 200, 0}));
+        fight.Start(2, {125, 200, 0});
+        CHECK(!fight.Blocks(2, {125, 200, 0}, {135, 200, 0}));
+    }
+
     // Nothing to pick.
     CHECK(!Pick({}).found);
 

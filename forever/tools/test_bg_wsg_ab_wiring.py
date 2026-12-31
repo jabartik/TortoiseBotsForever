@@ -279,6 +279,22 @@ class BgWsgAbWiringTest(unittest.TestCase):
         self.assertIn("BgCarrierWalkActive(unit->ToPlayer())", facing)
         self.assertLess(facing.index("BgCarrierWalkActive"), facing.index("unit->SetFacingTo"))
         self.assertNotIn("BgObjectiveWalkHolds", facing)
+    def test_local_fight(self):
+        enemy = read(ROOT / "ai/playerbot/strategy/values/EnemyPlayerValue.cpp")
+        attack = read(ROOT / "ai/playerbot/strategy/actions/ChooseTargetActions.cpp")
+        action = attack[attack.index("bool AttackEnemyPlayerAction::Execute"):].split("\n}", 1)[0]
+        host = sources()[WSG]
+        self.assertIn("WsgEngagement(bot, target)", enemy.split("bool EnemyPlayersValue::CanEngageFromHere")[1].split("\n}", 1)[0])
+        self.assertIn("candidate.localFight = fight == TortoiseBots::bg::WsgEngage::Local", enemy)
+        self.assertIn("player->GetMapId() != kWsgMapId", host)
+        self.assertIn("player->IsWithinLOSInMap(enemy, LINEOFSIGHT_ALL_CHECKS)", host)
+        self.assertLess(action.index("WsgEngagement("), action.index("AttackAction::Execute(event)"))
+        self.assertLess(action.index("AttackAction::Execute(event)"), action.index("StartWsgFight("))
+        self.assertLess(action.index("StartWsgFight("), action.index("CommitEnemyPlayerOrder("))
+        self.assertIn("KeepWsgFight(player, lane.fight)", host)
+        release = host.split("fight.stopped = true;", 1)[1].split("\n}", 1)[0]
+        for call in ("order->Set(ObjectGuid::Empty)", "current->Set(nullptr)", "AttackStop()", "StopMoving()"):
+            self.assertIn(call, release)
 
     def test_status_roles(self):
         check_status_roles(sources())

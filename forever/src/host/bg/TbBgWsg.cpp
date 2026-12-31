@@ -21,6 +21,11 @@
 
 #include "Battleground.h"
 #include "Log.h"
+#include "MotionMaster.h"
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "PlayerbotAIStorage.h"
+#include "playerbot/strategy/values/PositionValue.h"
+#endif
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -81,6 +86,7 @@ struct Lane
     std::uint32_t instanceId = 0;
     std::uint32_t lastTickMs = 0;
     bool bound = false;
+    WsgFight fight;
     WsgRole role = WsgRole::Midfielder;
     WsgWhy why = WsgWhy::None;
 };
@@ -208,7 +214,90 @@ void LogStep(Lane& lane, Player* player, WsgRole role, WsgWhy why)
         LogObjectiveEvent(player, "bg ws", WsgWhyWord(why), -1);
 }
 
+WsgPoint Here(Unit* unit)
+{
+    return {unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ()};
+}
+
+// Release only our own attack order. A newer victim or a control effect owns its movement.
+bool KeepWsgFight(Player* bot, WsgFight& fight)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (!fight.enemy)
+        return false;
+    if (fight.stopped)
+    {
+        Player* old = ObjectAccessor::GetPlayer(*bot, ObjectGuid::Create<HighGuid::Player>(fight.enemy));
+        if (!old || !old->IsAlive() || bot->GetExactDist(old) > kBgNearYd ||
+            (!fight.Outside(Here(bot)) && !fight.Outside(Here(old))))
+            fight = {};
+        return false;
+    }
+    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+    auto* context = ai ? ai->GetAiObjectContext() : nullptr;
+    if (!context)
+    {
+        fight = {};
+        return false;
+    }
+    auto* current = context->GetValue<Unit*>("current target");
+    auto* order = context->GetValue<ObjectGuid>("attack target");
+    Unit* enemy = current->Get();
+    if (!enemy || !enemy->IsPlayer() || enemy->GetGUID().GetCounter() != fight.enemy ||
+        !enemy->IsAlive() || enemy->HasAura(kWsgCarrierAuraWarsong) || enemy->HasAura(kWsgCarrierAuraSilverwing))
+    {
+        fight = {};
+        return false;
+    }
+    if (!fight.Blocks(fight.enemy, Here(bot), Here(enemy)))
+        return true;
+
+    fight.stopped = true;
+    if (order->Get() == enemy->GetGUID())
+        order->Set(ObjectGuid::Empty);
+    current->Set(nullptr);
+    if (bot->GetVictim() == enemy)
+        bot->AttackStop();
+    if (!bot->GetVictim() && !bot->HasUnitState(UNIT_STATE_CONTROLLED | UNIT_STATE_ROOT) &&
+        !bot->IsCharmed() && !bot->isPossessed())
+    {
+        bot->GetMotionMaster()->Clear(MOTION_PRIORITY_NORMAL);
+        bot->StopMoving();
+    }
+#endif
+    return false;
+}
+
 } // namespace
+
+WsgEngage WsgEngagement(Player* player, Unit* enemy)
+{
+    if (!enemy || !enemy->IsPlayer() || player->GetMapId() != kWsgMapId || !player->InBattleground())
+        return WsgEngage::Standard;
+    auto const found = Lanes().find(player->GetGUID().GetCounter());
+    if (found == Lanes().end() || found->second.instanceId != player->GetInstanceId() ||
+        found->second.why == WsgWhy::Start || !BotMgr::Instance().IsFreeBot(player->GetGUID()) ||
+        !WsgMayIntercept(found->second.role, found->second.bound,
+            player->HasAura(kWsgCarrierAuraWarsong) || player->HasAura(kWsgCarrierAuraSilverwing)) ||
+        enemy->HasAura(kWsgCarrierAuraWarsong) || enemy->HasAura(kWsgCarrierAuraSilverwing))
+        return WsgEngage::Standard;
+    WsgFight const& fight = found->second.fight;
+    if (fight.Blocks(enemy->GetGUID().GetCounter(), Here(player), Here(enemy)))
+        return WsgEngage::Refuse;
+    if (enemy->GetVictim() == player && (!fight.enemy || fight.stopped))
+        return WsgEngage::Standard;
+    float const distance = player->GetExactDist(enemy);
+    return WsgInFightRange(distance, player->GetPositionZ() - enemy->GetPositionZ(),
+        distance <= kBgNearYd && player->IsWithinLOSInMap(enemy, LINEOFSIGHT_ALL_CHECKS))
+        ? WsgEngage::Local : WsgEngage::Refuse;
+}
+
+void StartWsgFight(Player* player, Unit* enemy)
+{
+    auto& fight = Lanes().at(player->GetGUID().GetCounter()).fight;
+    fight.Start(enemy->GetGUID().GetCounter(), Here(player));
+    ClearBgObjective(player);
+}
 
 void TickWsgTactics(Player* player, std::uint32_t now)
 {
@@ -238,6 +327,8 @@ void TickWsgTactics(Player* player, std::uint32_t now)
         lane = Lane{};
         lane.instanceId = battleground->GetInstanceID();
     }
+    if (now - lane.lastTickMs > 3000)
+        lane.fight = {};
     lane.lastTickMs = now;
 
     BgSide const side = player->GetBGTeam() == ALLIANCE ? BgSide::Alliance : BgSide::Horde;
@@ -269,6 +360,10 @@ void TickWsgTactics(Player* player, std::uint32_t now)
     WsgObjective const objective = WsgChooseObjective(facts);
     lane.bound = facts.bound;
     LogStep(lane, player, facts.role, objective.why);
+    if (!facts.inProgress || !WsgMayIntercept(facts.role, facts.bound, facts.carriesEnemyFlag))
+        lane.fight = {};
+    else if (KeepWsgFight(player, lane.fight))
+        return;
     if (objective.action == WsgAction::None)
     {
         // A bot that just got a master stops walking its old objective; the human's orders take over.

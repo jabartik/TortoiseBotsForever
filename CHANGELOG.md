@@ -26,6 +26,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - This version uses ForeverCore 0.1.45.2. Update the core's source and its world database too: creatures' fire and ice on the ground no longer hits far too hard, and the quests The Defias Brotherhood and In Dreams can be finished again.
 - Warsong Gulch flag carriers wait on their stand for the return and head back if displaced.
+- Free Warsong Gulch midfielders and defenders engage nearby enemies on the way to an objective and break off pursuit 30 yards from where the fight began.
 
 ## v1.0.0 (2026-12-31)
 

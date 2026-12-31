@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "EnemyPlayerValue.h"
+#include "host/bg/TbBgWsg.h"
 #include "WorldPvpSeekChecks.h"
 #include "TargetValue.h"
 #include "PositionValue.h"
@@ -152,6 +153,9 @@ bool EnemyPlayersValue::CanEngageFromHere(Unit* target) const
     // The scan behind it ("possible targets") has none of these, so a player behind
     // a wall, down in the flag-room tunnel or across the field qualified, and the
     // bot stood still holding an order it could never carry out.
+    auto const fight = TortoiseBots::bg::WsgEngagement(bot, target);
+    if (fight != TortoiseBots::bg::WsgEngage::Standard)
+        return fight == TortoiseBots::bg::WsgEngage::Local;
     float const seekRange = bot->GetHealth() > target->GetHealth() ?
         EnemyPlayerValue::GetMaxAttackDistance(bot) : 20.0f;
     if (!bot->IsWithinDist(target, seekRange))
@@ -361,6 +365,10 @@ Unit* EnemyPlayerValue::PickInBattleground(std::list<ObjectGuid> const& enemyPla
             continue;
 
         TortoiseBots::bg::BgTargetCandidate candidate;
+        auto const fight = TortoiseBots::bg::WsgEngagement(bot, enemy);
+        if (fight == TortoiseBots::bg::WsgEngage::Refuse)
+            continue;
+        candidate.localFight = fight == TortoiseBots::bg::WsgEngage::Local;
         candidate.handle = uint32(units.size());
         candidate.distanceYd = enemy->GetDistance(bot);
         if (policyContext.hasObjective)
