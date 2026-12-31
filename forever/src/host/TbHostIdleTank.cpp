@@ -101,3 +101,42 @@ std::uint32_t tbhost::WalkIdleTank(PlayerbotAI* ai, std::uint32_t since)
     }
     return now;
 }
+
+bool tbhost::TankRescueDuringTauntCooldown(PlayerbotAI* ai, Unit* current, Unit* target, bool ordinary)
+{
+    using namespace ::ai;
+    Player* const bot = ai->GetBot();
+    Player* const victim = target->GetVictim() ? target->GetVictim()->ToPlayer() : nullptr;
+    if (Group* const group = bot->GetGroup(); !group || group->isRaidGroup() || bot->GetMap()->IsRaid() ||
+        bot->GetMap()->IsBattlegroundOrArena() || !ai->IsTank(bot) || !current->IsAlive() || !victim ||
+        victim->GetGroup() != group || ai->IsTank(victim) || IsBossUnit(current) || IsBossUnit(target) ||
+        !(PlayerbotAI::IsHeal(victim) || (ai->IsRanged(victim) && victim->GetClass() != CLASS_HUNTER)))
+        return ordinary;
+    AiObjectContext* const context = ai->GetAiObjectContext();
+    uint32 const taunt = AI_VALUE2(uint32, "spell id", bot->GetClass() == CLASS_WARRIOR ? "taunt" :
+        bot->GetClass() == CLASS_DRUID ? "growl" : bot->GetClass() == CLASS_PALADIN ? "judgement" : "earthshaker slam");
+    uint32 const last = AI_VALUE2(time_t, "manual time", "last tank assist");
+    if (last && WorldTimer::getMSTime() - last < 4000) return false;
+    if (!taunt || !bot->GetSpellHistory()->HasCooldown(taunt)) return ordinary;
+    if (ai->PlayerPullTarget() || ai->HasPullWindow() || ai->RunHoldActive() || ai->SightHoldActive() ||
+        StandLeashHoldsMember(ai, bot) || WaitForAttackStrategy::ShouldWait(ai) || bot->GetExactDist(target) > 25.0f ||
+        (current->GetHealthPct() > 10.0f && current->GetVictim() != bot)) return false;
+    if (current->GetHealthPct() > 10.0f)
+        for (Unit* enemy : bot->getAttackers())
+            for (ThreatReference const* ref : enemy->GetThreatManager().GetSortedThreatList())
+                if (ref->GetVictim() != bot && enemy->GetThreatManager().GetThreat(bot) <= 1.3f * ref->GetThreat())
+                    return false;
+    WorldPosition const to(target);
+    auto const route = to.getPathStepFrom(WorldPosition(bot), bot);
+    auto const points = to.toPointsArray(route);
+    if (WorldPosition::LastPathStepType() != PATHFIND_NORMAL || !to.isPathTo(route, bot->GetMeleeRange(target)) ||
+        PlayerDungeonFollowRouteBlocked(ai, bot, points, to) || HealSightWalkWakes(ai, bot, to, &points)) return false;
+    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "possible targets no los"))
+        if (Unit* unit = ai->GetUnit(guid); unit && FindNonCcTargetStrategy::IsCrowdControlled(ai, unit))
+            for (std::size_t i = 1; i < route.size(); ++i)
+                if (StandPullSegmentDistanceYd({route[i - 1].x, route[i - 1].y, route[i - 1].z},
+                        {route[i].x, route[i].y, route[i].z},
+                        {unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ()}) < 5.0f) return false;
+    SET_AI_VALUE2(time_t, "manual time", "last tank assist", WorldTimer::getMSTime());
+    return true;
+}

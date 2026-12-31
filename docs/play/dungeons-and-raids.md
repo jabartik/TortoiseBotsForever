@@ -51,6 +51,9 @@ While holding a boss in that emergency, the tank can use a ready taunt on an ene
 The tank keeps attacking the boss and skips taunts that require moving or target an enemy already ruled out for rescue.
 Warrior tanks holding the boss during that emergency skip Charge and Intercept.
 After your pull ends, an idle tank in your dungeon party (up to five) waits five seconds, then walks toward the nearest enemy attacking the party if it has a complete, safe route. Your orders and marks take priority.
+While its taunt recovers, a tank can switch to an enemy on a healer or caster within 25 yards once every four seconds
+if its threat lead is secure or its current enemy is at 10% health or less. The route must avoid crowd-controlled
+enemies and sleeping packs. Opening targets, dungeon stand rules and pull holds still take priority.
 
 | You want | Order | What happens |
 | :--- | :--- | :--- |

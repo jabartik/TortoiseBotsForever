@@ -547,6 +547,9 @@ The run uses the lead bot's movement and stay position to confirm a stop before 
 
 ### Body-pull routes
 
+The host checks a tank's route to a loose enemy while its taunt recovers. It checks doors, sleeping packs and the
+distance from each path segment to crowd-controlled enemies.
+
 The host reads the navmesh, enemy waking ranges and sight lines. The run policy owns the choice and return.
 The host launches the checked points through the core's movement spline API. A refused return pauses the run
 and releases the party's attack hold.
