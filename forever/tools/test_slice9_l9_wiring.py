@@ -20,6 +20,8 @@ LOOT = (ROOT / "ai/playerbot/strategy/actions/LootAction.cpp").read_text()
 TRIGGER = (ROOT / "ai/playerbot/strategy/triggers/WorldPacketTrigger.h").read_text()
 I2 = (ROOT / "forever/src/host/TbLootActionHelpers.h").read_text()
 LOOT_H = (ROOT / "forever/src/host/TbLootHelpers.h").read_text()
+SESSION = (ROOT / "forever/src/TbBotSession.cpp").read_text()
+VALUES = (ROOT / "ai/playerbot/strategy/values/LootValues.cpp").read_text()
 V2 = (ROOT / "forever/src/host/TbLootValueHelpers.h").read_text()
 GEN = (ROOT / "forever/tools/slice_gen_context.py").read_text()
 
@@ -104,9 +106,31 @@ class L9Wiring(unittest.TestCase):
     def test_a_roll_vote_respects_the_bag_floor(self):
         vote = body(LOOT_H, "CastRollVote")
         floor = vote.index("BagFloor(bot, live->GetItem()->itemid, live->GetItem()->count)")
+        self.assertIn("vote != ROLL_PASS && BagFloor(", vote)
+        self.assertLess(vote.index("TbRollVoteMaskFallback("), floor)
         self.assertLess(floor, vote.index("HandleLootRoll(packet)"))
-        # a refused floor is NO vote: it returns before the packet is built (not a pass, not a greed)
         self.assertIn("return false;", vote[floor:vote.index("WorldPackets::Loot::LootRoll packet")])
+        manual = ROLL.split("bool RollAction::Execute(", 1)[1].split("\n}", 1)[0]
+        self.assertIn('"bag space") >= 100 && (type == "need" || type == "greed")', manual)
+        automatic = ROLL.split("bool AutoLootRollAction::isPossible(", 1)[1].split("\n}", 1)[0]
+        self.assertNotIn('"bag space"', automatic)
+
+    def test_vote_reports_require_the_cores_reply(self):
+        vote = body(LOOT_H, "CastRollVote")
+        self.assertRegex(SESSION, r"packet->GetOpcode\(\) == SMSG_LOOT_ROLL\)\s+pendingLootVote = nullptr;")
+        self.assertRegex(vote, r"HandleLootRoll\(packet\);\s+return std::exchange\(.*pendingLootVote, previous\) == nullptr;")
+        sink = ROLL.split("bool RollAction::RollOnItemInSlot(", 1)[1].split("\n}", 1)[0]
+        self.assertLess(sink.index("CastRollVote("), sink.index("LogLootRoll("))
+        etiquette = ROLL.split("bool RollAction::RollWithEtiquette(", 1)[1].split("\n}", 1)[0]
+        self.assertNotIn("LogLootRoll(", etiquette)
+        self.assertNotIn("TellPlayerNoFacing(", etiquette)
+
+    def test_voting_on_slot_zero_keeps_other_items_pending(self):
+        cleanup = VALUES.split("void ActiveRolls::CleanUp(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("if (!guid.IsEmpty() && roll->second != slot)", cleanup)
+        auto_roll = ROLL.split("bool AutoLootRollAction::Execute(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("for (auto const& roll : lootRolls)", auto_roll)
+        self.assertEqual(auto_roll.count("RollWithEtiquette(roll.first, roll.second)"), 1)
 
     def test_the_item_take_uses_the_core_handlers(self):
         self.assertIn("HandleAutostoreLootItemOpcode(packet)", body(LOOT_H, "Autostore"))

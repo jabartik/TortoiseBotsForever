@@ -98,6 +98,11 @@ class MealSleepWiring(unittest.TestCase):
         self.assertNotIn("SetActionDuration", meal_roll)
         self.assertIn("if ((drinking || eating) && (!drinking || manaFull) &&", ENGINE)
 
+    def test_meal_rolls_use_the_normal_trigger_clock(self):
+        meal_roll = BRAIN.split("void TickMealLootRolls(", 1)[1].split("void Tick(Brain* brain", 1)[0]
+        self.assertIn('context->GetTrigger("very often")', meal_roll)
+        self.assertLess(meal_roll.index("timer->needCheck()"), meal_roll.index("roll->Execute(rollEvent);"))
+
     def test_trade_driver_accepts_and_warlock_service_keeps_the_meal(self):
         service = TRADE.split("void ServeWarlockTrade(", 1)[1].split("bool IsMasterlessPoolBot(", 1)[0]
         self.assertIn("bot->IsSitState() && (botAi->HasSeatedMeal(true) || botAi->HasSeatedMeal(false))", service)
