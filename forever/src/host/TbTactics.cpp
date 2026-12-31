@@ -40,11 +40,12 @@
 #include "playerbot/strategy/values/Stances.h"
 #include "PlayerbotAIStorage.h"
 
-bool PlayerbotAI::PartyBuffOrder(uint32 spellId)
+bool PlayerbotAI::PartyBuffOrder(uint32 spellId, Player* requester)
 {
     Group* group = bot->GetGroup();
     SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId ? spellId : buffTargets.front().first, DIFFICULTY_NONE);
     if (spellId && (!group || !info || !bot->HasSpell(spellId) || !info->IsPositive() || info->GetMaxRange(true) <= 0 ||
+        spellId == 6346 || info->CalcDuration(bot) < 300'000 || // Fear Ward is situational even when it lasts longer.
         !info->HasEffect(SPELL_EFFECT_APPLY_AURA) || info->HasAreaAuraEffect() ||
         !(info->GetExplicitTargetMask() & (TARGET_FLAG_UNIT | TARGET_FLAG_UNIT_ALLY | TARGET_FLAG_UNIT_PARTY))))
         return false;
@@ -55,6 +56,11 @@ bool PlayerbotAI::PartyBuffOrder(uint32 spellId)
             !HasAura(TbSpellHelpers::SpellName(info), member) && (variant.empty() || !HasAura(variant, member));
     };
     if (spellId) {
+        if (requester && std::none_of(group->GetMemberSlots().begin(), group->GetMemberSlots().end(),
+            [&](auto const& slot) { return eligible(GetUnit(slot.guid)); })) {
+            bot->Whisper("Nobody in range needs that buff.", LANG_UNIVERSAL, requester);
+            return true;
+        }
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
             if (eligible(GetUnit(slot.guid)) &&
                 std::find(buffTargets.begin(), buffTargets.end(), std::make_pair(spellId, slot.guid)) == buffTargets.end())

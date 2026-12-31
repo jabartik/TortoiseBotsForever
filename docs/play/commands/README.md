@@ -48,7 +48,7 @@ A movement order such as `come` ends the bot's meal and starts the ordered walk 
 Bots can trade while eating or drinking. A warlock's automatic stone service waits until the meal ends.
 Bots vote on open loot rolls while eating or drinking.
 
-- Clear your target to order a buff for the bot's own group. [Cast orders](whispers.md#training-spells-and-strategies)
+- Clear your target to order a long buff for the bot's group. [Cast orders](whispers.md#training-spells-and-strategies)
 - `rebuff` reports when automatic buffing is off. [Party actions](party-actions.md#addon-action-buttons)
 
 In a five-player dungeon you lead, a pull order takes priority over an enemy you opened on yourself.

@@ -18,8 +18,23 @@ class BuffOrderWiring(unittest.TestCase):
         cast = function_body(read("ai/playerbot/strategy/actions/CastCustomSpellAction.cpp"),
                              "bool CastCustomSpellAction::Execute(")
         self.assertRegex(cast, r"ordered && owner && owner->GetTarget\(\).IsEmpty\(\)")
-        self.assertLess(cast.index("PartyBuffOrder(spellId)"), cast.index("ai->CastSpell(spellId, target)"))
+        self.assertLess(cast.index("PartyBuffOrder(spellId, owner)"), cast.index("ai->CastSpell(spellId, target)"))
         self.assertIn("!castreq::CastsOnSelf(event.getSource())", cast)
+
+    def test_renew_keeps_the_single_cast_path(self):
+        order = self.order_body()
+        self.assertRegex(order, r"if \(spellId && \([^;]*info->CalcDuration\(bot\) < 300'000[^;]*return false;")
+
+    def test_fear_ward_keeps_the_single_cast_path(self):
+        self.assertRegex(self.order_body(), r"if \(spellId && \([^;]*spellId == 6346[^;]*return false;")
+
+    def test_arcane_intellect_replies_when_no_member_needs_it(self):
+        order = self.order_body()
+        self.assertRegex(order, r"std::none_of\([^\n]+\n\s+\[&\]\(auto const& slot\) "
+                         r"\{ return eligible\(GetUnit\(slot.guid\)\); \}\)\)\s*\{\s*"
+                         r'bot->Whisper\("Nobody in range needs that buff\.", LANG_UNIVERSAL, requester\);\s*'
+                         r"return true;")
+        self.assertLess(order.index("std::none_of("), order.index("buffTargets.emplace_back"))
 
     def test_party_pass_is_bounded_and_runs_before_automatic_actions(self):
         update = read("ai/playerbot/PlayerbotAI.cpp")

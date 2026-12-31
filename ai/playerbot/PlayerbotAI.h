@@ -733,7 +733,7 @@ public:
     // The rank the two casts by name above use: `spellId`, or in combat one rank lower for an unpayable HoT or shield.
     uint32 PayableRank(uint32 spellId) const;
     bool CastSpell(uint32 spellId, Unit* target, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
-    bool PartyBuffOrder(uint32 spellId = 0);
+    bool PartyBuffOrder(uint32 spellId = 0, Player* requester = nullptr);
     bool CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
     bool CastSpell(uint32 spellId, float x, float y, float z, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
     bool CastPetSpell(uint32 spellId, Unit* target);

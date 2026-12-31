@@ -158,7 +158,7 @@ bool CastCustomSpellAction::Execute(Event& event)
     bool const ordered = ai::IsPlayerOrder(owner != nullptr, owner == bot,
         owner && (!owner->GetSession() || owner->GetSession()->IsBot()), event.getSource() == "tb run order");
     if (ordered && owner && owner->GetTarget().IsEmpty() && !castreq::CastsOnSelf(event.getSource()) &&
-        ai->PartyBuffOrder(spellId))
+        ai->PartyBuffOrder(spellId, owner))
         return true;
     // `cast seal of ...` from a player: no rule of the bot replaces that Seal while it lasts.
     if (ordered)
