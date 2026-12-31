@@ -87,6 +87,7 @@ struct HazardRestCandidate
     bool crossesCloud = false; // the walk enters an effect's circle, or goes deeper into one: taken only when no other serves
     bool doorBlocked = false;
     bool doorEdge = false;
+    bool pathCrossesCloud = false; // Also read for the same-side preference when firm escape is off.
 };
 
 
