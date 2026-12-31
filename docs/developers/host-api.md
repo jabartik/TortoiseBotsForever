@@ -214,7 +214,8 @@ It queues eligible accepts and queues a reward click only after the core sends t
 The world thread distributes the notes to eligible party bots. Each queue keeps up to eight notes per player or bot.
 On the next engine step each bot rechecks its eligibility in the original instance. It checks the player's quest state on
 accepts. Hand-ins require a finished bot copy and use the reward path shared with `talk`.
-The bot records one quest ledger event on acceptance. If refusal messages are enabled, it whispers the owner.
+The bot records one quest ledger event on acceptance. If refusal messages are enabled, it whispers the owner the reason
+once per bot and quest.
 Notes expire after five seconds.
 
 `WorldScript::OnBeforeMapsUpdate` calls `BotMgr::Update` first; that pass drains the chat arrivals queued since the last tick, confirms pending character creations and then updates the bots. After it the world script runs the pool reset and (slice build) passing buffs, the pool scheduler and character creation, the battleground service, the dashboard, and the slice-build run/feed/trace services.
