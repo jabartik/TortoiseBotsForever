@@ -105,6 +105,9 @@ The resistance-gear host checks recovery records before moving gear and replaces
 The world tick retries unanswered guild order store reads. See [the host tick](host-api.md#5-world-tick).
 The auction buyer keeps at most 2,000 failed account lookups in its retry cache.
 
+An accepted player `come` can start the stay walk after waking the bot from a meal, before regular action selection.
+Open group loot rolls use the regular vote rules during a meal and preserve the meal's action clock.
+
 The engine checks for a deferred walk round a shut door after the bot's ordinary actions on the world thread.
 The shared shut-door check reads the final launch vertices and the remaining vertices of running movement before the maps update.
 A stopped round can retry once the bot is idle. The run event queue records the launched spline and its ending as a `gate-wait` event.

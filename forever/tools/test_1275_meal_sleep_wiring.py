@@ -16,10 +16,12 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ENGINE = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
 ENGINE_H = (ROOT / "ai/playerbot/PlayerbotAI.h").read_text()
+BRAIN = (ROOT / "forever/src/host/TbEngineBrain.cpp").read_text()
 USE_CPP = (ROOT / "ai/playerbot/strategy/actions/UseItemAction.cpp").read_text()
 USE_H = (ROOT / "ai/playerbot/strategy/actions/UseItemAction.h").read_text()
 ORDERS = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
 DISPATCH = (ROOT / "forever/src/host/TbOrderDispatchPure.h").read_text()
+TRADE = (ROOT / "forever/src/host/TbAddonTrade.cpp").read_text()
 DRUID = (ROOT / "ai/playerbot/strategy/druid/DruidTriggers.cpp").read_text()
 PULL = (ROOT / "ai/playerbot/strategy/actions/PullActions.cpp").read_text()
 
@@ -71,6 +73,36 @@ class MealSleepWiring(unittest.TestCase):
         self.assertIn("if (ai::OrderStandsBot(verb) && sitting() && !inCombat())", DISPATCH)
         self.assertIn("clearActionClock();", DISPATCH)
         self.assertIn("[&] { ai->ClearActionClock(); },", ORDERS)
+
+    def test_player_come_dispatches_the_walk_after_waking_from_a_meal(self):
+        run = ORDERS.split("std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)", 1)[1]
+        run = run.split("// Queues one order for one bot.", 1)[0]
+        self.assertIn('!o.fromRun && !o.placeMaintenance && o.verb == "come"', run)
+        self.assertIn("bot->IsSitState() && (ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false))", run)
+        walk = 'if (comeFromMeal && result == "ok")\n        ai->DoSpecificAction("return to stay position",'
+        self.assertIn(walk, run)
+        self.assertLess(run.index("[&] { ai->ClearActionClock(); },"), run.index(walk))
+
+    def test_open_loot_roll_is_serviced_without_waking_the_meal(self):
+        tick = BRAIN.split("void Tick(Brain* brain, uint32 diff)", 1)[1]
+        self.assertIn("TickMealLootRolls(brain->ai, brain->bot);", tick)
+        self.assertLess(tick.index("TickMealLootRolls("), tick.index("brain->ai->UpdateAI(diff, false);"))
+        meal_roll = BRAIN.split("void TickMealLootRolls(", 1)[1].split("void Tick(Brain* brain", 1)[0]
+        self.assertIn('!ai->HasStrategy("roll", BotState::BOT_STATE_NON_COMBAT)', meal_roll)
+        self.assertIn("(!ai->HasSeatedMeal(true) && !ai->HasSeatedMeal(false))", meal_roll)
+        self.assertIn('context->GetTrigger("loot start roll")', meal_roll)
+        self.assertIn("record->Execute(event);", meal_roll)
+        self.assertIn('context->GetAction("auto loot roll")', meal_roll)
+        self.assertIn("roll->Execute(rollEvent);", meal_roll)
+        self.assertNotIn("SetStandState", meal_roll)
+        self.assertNotIn("SetActionDuration", meal_roll)
+        self.assertIn("if ((drinking || eating) && (!drinking || manaFull) &&", ENGINE)
+
+    def test_trade_driver_accepts_and_warlock_service_keeps_the_meal(self):
+        service = TRADE.split("void ServeWarlockTrade(", 1)[1].split("bool IsMasterlessPoolBot(", 1)[0]
+        self.assertIn("bot->IsSitState() && (botAi->HasSeatedMeal(true) || botAi->HasSeatedMeal(false))", service)
+        driver = TRADE.split("void OnUpdate(uint32", 1)[1].split("void RegisterAddonVerbsTrade(", 1)[0]
+        self.assertLess(driver.index("HandleAcceptTradeOpcode(accept);"), driver.index("ServeWarlockTrade(bot,"))
 
     def test_a_players_chat_command_wakes_the_bot(self):
         self.assertIn("bool const fromRealPlayer = &fromPlayer != bot && fromSession && !fromSession->IsBot();", ENGINE)
