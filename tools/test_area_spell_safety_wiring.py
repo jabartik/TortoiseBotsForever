@@ -15,6 +15,7 @@ TARGET = (AI / "strategy/values/TargetValue.cpp").read_text()
 AOE = (AI / "strategy/values/AoeValues.cpp").read_text()
 TRIGGERS = (AI / "strategy/triggers/GenericTriggers.cpp").read_text()
 POLICY = (AI / "policy/combat/AreaSpellSafetyPolicy.h").read_text()
+KEEP = (AI / "policy/combat/AreaChannelKeepPolicy.h").read_text()
 CHARM = (ROOT / "forever/src/slice/SliceCharmYield.cpp").read_text()
 # The definition, not the forward declaration above the action veto.
 CHARM_AREA_VETO = ("bool BlocksAreaSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* target, bool explicitDst,\n"
@@ -200,10 +201,22 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
         self.assertIn("ai->NoteOrderedChannel(channelBefore)", CUSTOM)
         stop = body(TARGET, "bool CcGuard::AreaChannelStop(")
         self.assertIn("ai->OrderedChannelSpared(spell)", stop)
-        for name, trigger in (("mage", "Blizzard"), ("hunter", "Volley"), ("warlock", "RainOfFire")):
-            check = body(CHANNELS[name], "bool %sChannelCheckTrigger::IsActive()" % trigger)
-            self.assertRegex(check, r"return !ai->OrderedChannelSpared\(spell\) &&[^;]*< 2;",
-                             trigger + ": the '< 2 targets' rule stops a player's channel at once")
+        volley = body(CHANNELS["hunter"], "bool VolleyChannelCheckTrigger::IsActive()")
+        self.assertRegex(volley, r"return !ai->OrderedChannelSpared\(spell\) &&[^;]*< 2;")
+
+    def test_blizzard_and_rain_of_fire_count_the_pack_in_the_running_area(self):
+        for name, trigger in (("mage", "Blizzard"), ("warlock", "RainOfFire")):
+            with self.subTest(spell=trigger):
+                check = body(CHANNELS[name], "bool %sChannelCheckTrigger::IsActive()" % trigger)
+                self.assertIn("return ccGuard.AreaChannelStop(spell, kAreaChannelKeepEnemies);", check)
+                self.assertNotIn("attackers count", check)
+                self.assertNotIn("AoeCountValue::CountFor", check)
+        stop = body(TARGET, "bool CcGuard::AreaChannelStop(")
+        self.assertIn("FightingInArea(info, x, y, z, mapId, radius, minimum) >= minimum", stop)
+
+    def test_two_enemies_keep_a_cast_from_replacing_the_area_channel(self):
+        self.assertRegex(KEEP, r"kAreaChannelKeepEnemies\s*=\s*2;")
+        self.assertIn("facts.enemiesInside >= kAreaChannelKeepEnemies", KEEP)
 
     def test_the_fight_counts_master_and_controlled_units(self):
         fights = body(TARGET, "bool CcGuard::FightsGroup(")
@@ -219,7 +232,7 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
         self.assertIn("f.combatReach = unit->GetCombatReach();", scan)
         stop = body(TARGET, "bool CcGuard::AreaChannelStop(")
         # The stop asks the area's one enemy count, which the own channel's kept casts read too.
-        self.assertIn("FightingInArea(info, x, y, z, mapId, radius, 1) > 0", stop)
+        self.assertIn("FightingInArea(info, x, y, z, mapId, radius, minimum)", stop)
         self.assertIn("ai::CountsAsFightingInChannel(", body(TARGET, "uint32 CcGuard::FightingInArea("))
         veto = body(GENERIC, "bool UninvolvedEnemyInArea(")
         self.assertIn("ai::IsEmergencyAreaSpell(info->Id) && HitInMelee(ai, bot)", veto)
@@ -238,7 +251,7 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
 
     def test_every_area_channel_check_calls_the_one_stop(self):
         for name, text in CHANNELS.items():
-            self.assertIn("ccGuard.AreaChannelStop(spell)", text, name)
+            self.assertIn("ccGuard.AreaChannelStop(spell", text, name)
         stop = body(TARGET, "bool CcGuard::AreaChannelStop(")
         self.assertIn("ai::AreaChannelShouldStop(watch, info->Id, now,", stop)
         self.assertIn("look.fightingEnemyInside = FightingInArea(", stop)
@@ -281,7 +294,8 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
         self.assertIn("FindMaxDensity(bot, range, countSpell)", aoe)
         self.assertIn('AI_VALUE2(uint32, "spell id", qualifier)', aoe)
         self.assertIn("AoeCountValue::CountFor(bot, spell->m_spellInfo)", CHANNELS["hunter"])
-        self.assertIn("AoeCountValue::CountFor(bot, spell->m_spellInfo)", CHANNELS["warlock"])
+        self.assertIn("!AoeCountValue::ImmuneToAreaSpell(bot, unit, info)",
+                      body(TARGET, "uint32 CcGuard::FightingInArea("))
 
 
 if __name__ == "__main__":

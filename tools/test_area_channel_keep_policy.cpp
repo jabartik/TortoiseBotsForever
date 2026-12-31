@@ -30,7 +30,7 @@ namespace
 
 int main()
 {
-    CHECK(ai::kAreaChannelKeepEnemies == 3);
+    CHECK(ai::kAreaChannelKeepEnemies == 2);
 
     struct Row
     {
@@ -41,7 +41,8 @@ int main()
     std::vector<Row> const rows = {
         { "five enemies", [](AreaChannelCastFacts&) {}, true },
         { "three enemies", [](AreaChannelCastFacts& f) { f.enemiesInside = 3; }, true },
-        { "two enemies only", [](AreaChannelCastFacts& f) { f.enemiesInside = 2; }, false },
+        { "two enemies", [](AreaChannelCastFacts& f) { f.enemiesInside = 2; }, true },
+        { "one enemy left", [](AreaChannelCastFacts& f) { f.enemiesInside = 1; }, false },
         { "no enemy left", [](AreaChannelCastFacts& f) { f.enemiesInside = 0; }, false },
         { "a sheep inside the area", [](AreaChannelCastFacts& f) { f.ccInArea = true; }, false },
         { "low health", [](AreaChannelCastFacts& f) { f.lowHealth = true; }, false },

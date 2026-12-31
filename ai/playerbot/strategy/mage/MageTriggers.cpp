@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "host/TbSpellHelpers.h"
+#include "playerbot/policy/combat/AreaChannelKeepPolicy.h"
 #include "playerbot/policy/class/FlamestrikeWindowPolicy.h"
 #include "playerbot/policy/class/MageAoeSafetyPolicy.h"
 #include "playerbot/strategy/values/LastSpellCastValue.h"
@@ -439,15 +440,7 @@ bool BlizzardChannelCheckTrigger::IsActive()
                 // (CcGuard::AreaChannelStop), on the same reach the start
                 // check used.
                 CcGuard ccGuard(ai);
-                if (ccGuard.AreaChannelStop(spell))
-                    return true;
-                // Pack thinned below a blizzard's worth: stop channeling.
-                // NOTE: the donor reads singular "attacker count", which is
-                // NOT registered here (only "attackers count" plural is) —
-                // the singular name null-derefs in AI_VALUE. Do not "fix"
-                // this back to the donor spelling.
-                // Not at the start of a channel a player ordered: its damage has not pulled the pack yet.
-                return !ai->OrderedChannelSpared(spell) && AI_VALUE(uint8, "attackers count") < 2;
+                return ccGuard.AreaChannelStop(spell, kAreaChannelKeepEnemies);
             }
         }
     }

@@ -8,7 +8,7 @@
 
 namespace ai
 {
-    inline constexpr unsigned kAreaChannelKeepEnemies = 3;
+    inline constexpr unsigned kAreaChannelKeepEnemies = 2;
 
     struct AreaChannelCastFacts
     {
