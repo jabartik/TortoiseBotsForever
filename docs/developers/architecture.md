@@ -158,6 +158,7 @@ A mesh-only stop keeps a known floor within three yards as the fallback for a la
 A refused native follow or chase waits at least two seconds before retrying the same unit.
 A refused raise walk and its cast share a two-second retry. A two-yard move by the healer or body wakes it earlier.
 Combat approach checks for a supported path when an enemy is over six yards higher or lower. Ranged bots can still attack in sight, and melee recovery looks for a reachable target or a safe crossing.
+Rogue strike recovery uses the ordinary nearby-position search and walk guards, with a final landing check against the target's height.
 In player-led five-player dungeons, new and running melee chases across gaps need a complete path or same-height support from the player's recorded trail.
 In those dungeons, a bot that sinks more than 1.5 yards from supported ground or a completed walk returns there if no floor is within three yards below and the trail does not support its feet.
 Off-mesh follow checks floor, sight, doors and hazards again for each leg of up to 15 yards.
