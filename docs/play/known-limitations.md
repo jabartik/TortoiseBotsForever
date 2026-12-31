@@ -40,6 +40,9 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
   [Stratholme undead guide](dungeons/stratholme-undead.md#baron-rivendare-when-you-lead).
 - **A dead healer on the way back.** Living enemies can kill a healer twice on the same solo return. After the second
   death, the healer waits at the entrance. Type `.bot summon <bot>` when you are out of combat to bring the healer to you.
+- **The first big room in Scholomance.** The groups stand close together, and one shot can wake two of them. A mage or
+  another ranged bot who is attacked can also run too close to a sleeping group. Pull one group back into the corridor
+  with `.bot pullback`, and wait until everybody has mana again.
 - **The ledges in Lower Blackrock Spire.** When you jump down, the healer can stay at the top and says that there is no safe
   way. Type `.bot summon <bot>` before the next fight.
 - **Sludges on the orange side of Maraudon.** The tank steps out of poison and can reach your target late.
