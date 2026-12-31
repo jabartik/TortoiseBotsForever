@@ -16,7 +16,6 @@
 #include "host/TbHostTaxi.h"
 #include "host/TbHostTown.h"
 #include "host/TbHostTransport.h"
-#include "host/TbSwimState.h"
 #include "host/TbGuidKey.h"  // #1116 f2: the guarded-walk table's key for a bot's guid
 #include "host/TbIgnore.h"   // I13: explicit orders take a listed mob off the commander's ignore list
 #include "host/TbHostDowntime.h"     // an accepted order ends a downtime errand window
@@ -2072,7 +2071,7 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
             if (bot->IsSitState())
                 bot->SetStandState(UNIT_STAND_STATE_STAND);
             if (!ai::RunDoorPoint(ai, bot, 0, o.x, o.y, o.z, false, "run swim",
-                    MovementWalkRunSpeedSelectionMode::ForceRun, true, swim::SplineSpeed(*bot)))
+                    MovementWalkRunSpeedSelectionMode::ForceRun, true, true))
                 return "fail:shut-door";
             float const length = ai::PlanDistance(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
                 o.x, o.y, o.z);

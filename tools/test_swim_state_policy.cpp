@@ -22,7 +22,7 @@ struct Bot
     void Update(bool inWater, float z, float floor, bool alive = true, bool underWater = false, bool hasLiquid = true)
     {
         bool const next = alive && (underWater ||
-            (hasLiquid ? TortoiseBots::swim::ShouldSwim(inWater, z, 10.0f, floor, 2.0f) : inWater));
+            (hasLiquid ? TortoiseBots::swim::ShouldSwim(inWater, z, 10.0f, floor, 2.0f, floor) : inWater));
         if (next == swimming)
             return;
         swimming = next;
@@ -75,6 +75,15 @@ static void TestTransitions()
     CHECK(bot.swimming && bot.starts == 6 && bot.stops == 5);
 }
 
+static void TestSubmergedLedge()
+{
+    using TortoiseBots::swim::ShouldSwim;
+    CHECK(!ShouldSwim(true, 9.75f, 10.0f, 2.0f, 2.0f, 9.0f));
+    CHECK(ShouldSwim(true, 9.75f, 10.0f, 2.0f, 2.0f, 8.5f));
+    CHECK(ShouldSwim(true, 9.75f, 10.0f, 2.0f, 2.0f, 10.0f));
+    CHECK(ShouldSwim(true, 8.75f, 10.0f, 2.0f, 2.0f, 7.75f));
+}
+
 static void TestBreathAscent()
 {
     using TortoiseBots::swim::BreathSurfaceZ;
@@ -90,5 +99,6 @@ static void TestBreathAscent()
 int main()
 {
     TestTransitions();
+    TestSubmergedLedge();
     TestBreathAscent();
 }

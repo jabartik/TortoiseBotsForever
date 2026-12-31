@@ -42,7 +42,7 @@ flowchart TD
 The module is built by this repository's root CMake (`BUILD_TORTOISEBOTS=1`). The bot engine is a separate option, `TORTOISEBOTS_SLICE1`, which adds the `ai/playerbot` files listed in `forever/SLICE-W4.txt`.
 
 The host synchronizes a bot's swim pose through the core's movement API from the world-thread session update, including
-when the bot has no active engine.
+when the bot has no active engine. A local floor probe detects submerged ledges shallow enough to wade on.
 
 ## The four invariants
 

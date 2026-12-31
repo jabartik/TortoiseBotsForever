@@ -2729,7 +2729,7 @@ static void ResumeMeshHolePoint(PlayerbotAI* ai, Player* bot, uint32 id, mesh::P
 }
 
 bool ai::RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32 id, float x, float y, float z, bool generatePath,
-    char const* action, MovementWalkRunSpeedSelectionMode mode, bool meshHoleChecked, std::optional<float> swimSpeed)
+    char const* action, MovementWalkRunSpeedSelectionMode mode, bool meshHoleChecked, bool straightSwim)
 {
     if (generatePath && ai && ai->KeepTrackedShore())
         return true;
@@ -2753,7 +2753,7 @@ bool ai::RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32 id, float x, float y,
             generatePath = true;
         }
     }
-    if (!swimSpeed && GroundWalkLeader(ai, bot))
+    if (!straightSwim && GroundWalkLeader(ai, bot))
     {
         bool const walk = mode == MovementWalkRunSpeedSelectionMode::ForceWalk ||
             (mode == MovementWalkRunSpeedSelectionMode::Default && bot->HasUnitMovementFlag(MOVEMENTFLAG_WALKING));
@@ -2793,7 +2793,7 @@ bool ai::RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32 id, float x, float y,
     else if (ai && bot && !TortoiseBots::run::BotInRunningRun(bot) && TortoiseBots::run::BotRunNearGates(bot, true))
         ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().runDoorAction.clear();
     MotionMaster& mm = *bot->GetMotionMaster();
-    mm.MovePoint(id, x, y, z, generatePath, {}, swimSpeed, mode);
+    mm.MovePoint(id, x, y, z, generatePath, {}, {}, mode);
     return true;
 }
 
@@ -4886,18 +4886,18 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
     // the deep rule refuses), else a point well above the bot (the move ends at the surface).
     if (reclaim)
         haveLevel = DeepWaterUnder(bot, level, groundZ);
+    bool hazard = false;
     if (!haveLevel)
     {
         float lvl = 0.0f, floorZ = 0.0f;
-        bool hazard = false;
         if (BotLiquidRead(bot, lvl, floorZ, hazard) && lvl > bot->GetPositionZ())
         {
             level = lvl;
             haveLevel = true;
         }
     }
-    float const surfaceZ = TortoiseBots::swim::BreathSurfaceZ(haveLevel, level, bot->GetPositionZ(),
-        bot->GetCollisionHeight());
+    float const surfaceZ = hazard ? BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ()) :
+        TortoiseBots::swim::BreathSurfaceZ(haveLevel, level, bot->GetPositionZ(), bot->GetCollisionHeight());
     auto* const trail = !reclaim && TortoiseBots::aoe::PlayerLedDungeon(bot) ?
         ai->GetPlayerSwimTrail(ai->GetAiObjectContext()->GetValue<Unit*>("follow target")->Get()) : nullptr;
     // A follower who waits beside the player, swims straight to him or fights has no recorded leg, but still needs the way back down.

@@ -35,10 +35,11 @@ void Update(Player* bot)
             if (auto* const terrain = map->GetTerrain(); terrain &&
                 terrain->GetLiquidStatus(phase, bot->GetMapId(), x, y, z, {}, &liquid, height) != LIQUID_MAP_NO_WATER)
             {
-                swimming = ShouldSwim(inWater, z, liquid.level, liquid.depth_level, height);
+                float const support = map->GetHeight(phase, x, y, z + kFloorProbeRaiseYd, true,
+                    kWaterEdgeYd + kFloorProbeRaiseYd);
+                swimming = ShouldSwim(inWater, z, liquid.level, liquid.depth_level, height, support);
                 if (swimming && !inWater)
-                    swimming = !bot->HasUnitMovementFlag(MOVEMENTFLAG_WATERWALKING) &&
-                        z - map->GetHeight(phase, x, y, z + 0.1f, true, kWaterEdgeYd + 0.1f) > kWaterEdgeYd;
+                    swimming = !bot->HasUnitMovementFlag(MOVEMENTFLAG_WATERWALKING) && z - support > kWaterEdgeYd;
             }
         }
     }

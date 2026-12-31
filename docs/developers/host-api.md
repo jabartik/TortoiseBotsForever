@@ -224,7 +224,9 @@ Bot scheduling and the per-tick budget are described in [Strategy Engine & Actio
 
 The bot session refreshes the swim pose after teleports and while idle. The host uses the core's water state and sends a
 swim update when the pose changes. Above deep water, the pose extends up to 1.2 yards when there is no ground in reach.
-The breath and gathering watchdogs lower the ascent target when the liquid level is known and at least half a yard of rise is available.
+The host uses the supporting floor to check for shallow water in reach of the bot's feet.
+The watchdogs lower the ascent target in safe water when the level is known and at least half a yard of rise is available.
+The breath watchdog aims one yard above a known magma or slime surface. The core selects speed for straight run swims.
 
 Player-led ground walks check for an unsupported drop of more than two yards before sending the checked spline.
 Walk and stop checks use one local mesh query for height misses. The fallback accepts ground, road or steep ground

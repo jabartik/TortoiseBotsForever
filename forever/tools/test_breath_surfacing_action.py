@@ -217,6 +217,7 @@ static struct { void logEvent(PlayerbotAI*, char const*, char const*, std::strin
 // The deep-water probe and the bot's own liquid read, as the pool answers them.
 static bool gProbeSaysDeep = true;
 static bool gLiquidRead = true;
+static bool gLiquidHazard = false;
 static float gLiquidLevel = 0.0f;
 static bool gRunSwimOn = true;
 static bool gExitLatch = false;
@@ -235,7 +236,7 @@ namespace ai
     {
         level = gLiquidLevel;
         floorZ = -20.0f;
-        hazard = false;
+        hazard = gLiquidHazard;
         return gLiquidRead;
     }
     static void LogMovementReason(PlayerbotAI*, Player*, char const*, char const*, uint32, float, float, float) {}
@@ -287,11 +288,14 @@ static void SurfacesAndComesBack()
 static void SurfacesWhereTheProbeSaysShallow()
 {
     gProbeSaysDeep = false;
-    struct Sample { bool read; float liquidLevel; float expectedZ; };
-    Sample const samples[] = {{true, 0.0f, -1.2f}, {false, 0.0f, -1.0f}, {true, -8.5f, -7.5f}};
+    struct Sample { bool read; bool hazard; float liquidLevel; float expectedZ; };
+    Sample const samples[] = {
+        {true, false, 0.0f, -1.2f}, {false, false, 0.0f, -1.0f}, {true, false, -8.5f, -7.5f}, {true, true, 0.0f, 1.0f}
+    };
     for (Sample const& sample : samples)
     {
         gLiquidRead = sample.read;
+        gLiquidHazard = sample.hazard;
         gLiquidLevel = sample.liquidLevel;
         Player bot;
         bot.breathMs = 5000;
@@ -301,6 +305,7 @@ static void SurfacesWhereTheProbeSaysShallow()
     }
     gProbeSaysDeep = true;
     gLiquidRead = true;
+    gLiquidHazard = false;
     gLiquidLevel = 0.0f;
 }
 

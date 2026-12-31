@@ -48,6 +48,12 @@ class SwimStateWiring(unittest.TestCase):
         self.assertRegex(source, r"if \(!underWater[^\n]*\)\s*\{[\s\S]*?terrain->GetLiquidStatus")
         self.assertRegex(source, r"if \(inWater\)\s*\{\s*bot->m_movementInfo.RemoveMovementFlag")
 
+    def test_swim_depth_uses_the_supporting_floor_even_in_water(self):
+        source = HELPER.read_text()
+        self.assertRegex(source, r"float const support = map->GetHeight\(phase, x, y, z \+ kFloorProbeRaiseYd, true,\s*"
+                         r"kWaterEdgeYd \+ kFloorProbeRaiseYd\);\s*swimming = ShouldSwim\(inWater, z, liquid\.level, "
+                         r"liquid\.depth_level, height, support\);")
+
     def test_breath_only_adjusts_the_base_target(self):
         move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
         gather = (ROOT / "forever/src/host/TbHostProfession.cpp").read_text()
@@ -55,6 +61,13 @@ class SwimStateWiring(unittest.TestCase):
             self.assertRegex(source, r"swim::BreathSurfaceZ\(haveLevel, level,\s*bot->GetPositionZ\(\),\s*"
                              r"bot->GetCollisionHeight\(\)\)")
             self.assertEqual(source.count("swim::BreathSurfaceZ("), 1)
+
+    def test_hazardous_liquid_keeps_the_base_ascent(self):
+        move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
+        move = move.split("bool ai::SurfaceForBreath(", 1)[1].split("Unit* MovementAction::GetMover(", 1)[0]
+        self.assertRegex(move, r"BotLiquidRead\(bot, lvl, floorZ, hazard\)[\s\S]*?float const surfaceZ = hazard \? "
+                         r"BotSwimPolicy::SurfaceTargetZ\(haveLevel, level, bot->GetPositionZ\(\)\) :\s*"
+                         r"TortoiseBots::swim::BreathSurfaceZ\(")
 
 
 if __name__ == "__main__":

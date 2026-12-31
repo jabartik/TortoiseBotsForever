@@ -227,7 +227,7 @@ class RunWalkDoorWiring(unittest.TestCase):
 
     def test_clear_point_keeps_native_path_fallbacks(self):
         scoped, point = function_body(read(MOVES), r"bool ai::RunDoorPoint\(").split("if (RunWalkDoorGate(", 1)
-        self.assertIn("if (!swimSpeed && GroundWalkLeader(ai, bot))", scoped)
+        self.assertIn("if (!straightSwim && GroundWalkLeader(ai, bot))", scoped)
         self.assertRegex(scoped, r"if \(generatePath\)\s*return MovementAction::LaunchLandWalk\(")
         self.assertLess(scoped.index("PlayerGroundRouteBlocked("), scoped.index("init.Launch("))
         self.assertLess(scoped.index("RunWalkDoorVetoed("), scoped.index("init.Launch("))
@@ -238,7 +238,7 @@ class RunWalkDoorWiring(unittest.TestCase):
         self.assertEqual(point.count("return false;"), 1)
         self.assertRegex(point, r"if \(RunWalkDoorVetoed\([^;]+\)\)\s*return false;")
         self.assertIn("points.assign(path.GetPath().begin(), path.GetPath().end());", point)
-        self.assertRegex(point, r"mm\.MovePoint\(id, x, y, z, generatePath, \{\}, swimSpeed, mode\);\s*return true;")
+        self.assertRegex(point, r"mm\.MovePoint\(id, x, y, z, generatePath, \{\}, \{\}, mode\);\s*return true;")
         self.assertNotIn("init.Launch(", point)
 
     def test_clear_dispatched_point_keeps_core_relaunch(self):
