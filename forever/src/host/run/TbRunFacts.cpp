@@ -3345,6 +3345,28 @@ std::uint32_t WalkedPathId(std::uint32_t spawnId, std::uint32_t entry, Creature*
     return addon ? addon->PathId : 0;
 }
 
+bool StandPullBodyStill(Creature* body)
+{
+    if (!body->GetCreatureData() || body->IsInCombat() || body->IsInEvadeMode() || body->isMoving() ||
+        body->HasUnitState(UNIT_STATE_FLEEING) ||
+        body->GetDefaultMovementType() != IDLE_MOTION_TYPE ||
+        body->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE ||
+        WalkedPathId(body->GetSpawnId(), body->GetEntry(), body))
+        return false;
+    Position const& home = body->GetHomePosition();
+    if (body->GetExactDist(home.GetPositionX(), home.GetPositionY(), home.GetPositionZ()) > 5.0f)
+        return false;
+    CreatureGroup* const group = body->GetFormation();
+    FormationInfo const* const info = group ? nullptr : sFormationMgr->GetFormationInfo(body->GetSpawnId());
+    auto const leaderSpawn = group ? group->GetLeaderSpawnId() : (info ? info->LeaderSpawnId : 0);
+    if (!leaderSpawn || leaderSpawn == body->GetSpawnId())
+        return true;
+    Creature* const leader = group ? group->GetLeader() : body->GetMap()->GetCreatureBySpawnId(leaderSpawn);
+    return leader && !leader->isMoving() && leader->GetDefaultMovementType() == IDLE_MOTION_TYPE &&
+        leader->GetMotionMaster()->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE &&
+        !WalkedPathId(leader->GetSpawnId(), leader->GetEntry(), leader);
+}
+
 bool PathCycleMs(std::uint32_t spawnId, std::uint32_t entry, Creature* creature, std::uint32_t& cycleMs)
 {
     std::uint32_t const pathId = WalkedPathId(spawnId, entry, creature);
@@ -3848,6 +3870,8 @@ public:
         // One observation of a body: its formation, whether it lives, and (a stand-pull pull row only) whether the WHOLE formation is
         // stealthed, read over the configured members (ReadFormationStealth), once per formation. A dead body (a corpse still
         // loaded) takes the same read, so a surviving stealthed escort counts whether the corpse is loaded or gone.
+        bool const readStill = standPullRow && DungeonRun::Tuning().standPullAwayLocate && !IsPlayerLed(*_c.rec) &&
+            !_c.rec->raid && _c.map && _c.map->IsDungeon() && !_c.map->IsRaid() && !_f.anyInCombat;
         auto fillBody = [&](fx::StandPullOwnObs& o, Creature* body)
         {
             if (!body || !body->IsAlive())
@@ -3862,6 +3886,7 @@ public:
             o.evading = body->IsInEvadeMode();
             o.health = body->GetHealth();
             o.maxHealth = body->GetMaxHealth();
+            o.still = readStill && StandPullBodyStill(body);
         };
         // The distance to the row's point is the stealth bait's note alone (Facts::standPullOwnNearestYd): read on a bait row only,
         // and a formation's members are listed once per read (FormationMembers scans the spawn data).
@@ -4025,9 +4050,10 @@ public:
                 {
                     if (o.formation != row.formation || !o.bodyGuid)
                         continue;
-                    if (DungeonRun::StandPullAwayBodyEligible(run, _f, fx::StandPullOwnBodyOf(o)) &&
-                        ai::PlanDistance(step.x, step.y, step.z, o.x, o.y, o.z) >= DungeonRun::kAwayLocateMinYd &&
-                        ai::PlanDistance(step.x, step.y, step.z, o.x, o.y, o.z) <= DungeonRun::kAwayLocateMaxYd)
+                    DungeonRun::StandPullOwnBody const body = fx::StandPullOwnBodyOf(o);
+                    float const yd = ai::PlanDistance(step.x, step.y, step.z, o.x, o.y, o.z);
+                    if (DungeonRun::StandPullAwayBodyEligible(run, _f, body) &&
+                        DungeonRun::StandPullAwayBodyInWindow(run, _f, body, yd))
                     {
                         eligible = true;
                         break;

@@ -2569,6 +2569,7 @@ struct StandPullOwnObs
     bool evading = false;
     std::uint32_t health = 0;
     std::uint32_t maxHealth = 0;
+    bool still = false;
 };
 
 // The StandPullOwnObs -> StandPullOwnBody view used by FillStandPullOwn and the host's escort fallback.
@@ -2586,6 +2587,7 @@ inline DungeonRun::StandPullOwnBody StandPullOwnBodyOf(StandPullOwnObs const& o)
     b.stealthed = o.bodyStealthed;
     b.health = o.health;
     b.maxHealth = o.maxHealth;
+    b.still = o.still;
     return b;
 }
 
@@ -2738,12 +2740,15 @@ inline void FillStandPullOwn(Facts& f, DungeonRun::Run const& run, std::vector<S
         auto const rank = [&](StandPullOwnObs const& o)
         {
             bool const pullable = o.attackable && !o.evading && !o.bodyStealthed;
-            bool const eligible = DungeonRun::StandPullAwayBodyEligible(run, f, StandPullOwnBodyOf(o));
+            StandPullOwnBody const body = StandPullOwnBodyOf(o);
+            bool const eligible = DungeonRun::StandPullAwayBodyEligible(run, f, body);
+            if (run.standPullEarly && o.bodyGuid == run.standPullAwayPullGuid)
+                return 6;
             if (eligible && run.standPullStill.failed && run.standPullStill.ms >= DungeonRun::kStandPullStillMs &&
                 o.bodyGuid == run.standPullStill.guid)
                 return 5;
             float const yd = ai::PlanDistance(rowX, rowY, rowZ, o.x, o.y, o.z);
-            bool const inWindow = yd >= DungeonRun::kAwayLocateMinYd && yd <= DungeonRun::kAwayLocateMaxYd;
+            bool const inWindow = DungeonRun::StandPullAwayBodyInWindow(run, f, body, yd);
             if (eligible && inWindow)
                 return 4;
             if (eligible)
@@ -2765,19 +2770,7 @@ inline void FillStandPullOwn(Facts& f, DungeonRun::Run const& run, std::vector<S
         }
         if (!pick)
             continue;
-        StandPullOwnBody body;
-        body.formation = pick->formation;
-        body.guid = pick->bodyGuid;
-        body.entry = pick->entry;
-        body.x = pick->x;
-        body.y = pick->y;
-        body.z = pick->z;
-        body.attackable = pick->attackable;
-        body.evading = pick->evading;
-        body.stealthed = pick->bodyStealthed;
-        body.health = pick->health;
-        body.maxHealth = pick->maxHealth;
-        f.standPullOwnBodies.push_back(body);
+        f.standPullOwnBodies.push_back(StandPullOwnBodyOf(*pick));
     }
     // TortoiseBots.Run.StandPullLeaveLaterRow: a formation whose own spawns of the row are all read dead while every
     // configured member is read and every living member belongs to a unit row of a later step (laterRow), out of combat
@@ -4736,7 +4729,7 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
             f.restWalkBlockReachYd = route.blockReachYd;
         }
     }
-    bool const stillPull = run.standPullStill.failed &&
+    bool const stillPull = !run.standPullEarly && run.standPullStill.failed &&
         (!run.standPullStill.tried || run.standPullAwayPullGuid == run.standPullStill.guid);
     if (run.standPullAwayLocateWanted && (DungeonRun::Tuning().standPullAwayLocate || stillPull) &&
         (!f.anyInCombat || (stillPull && DungeonRun::StandPullStillCombatQuiet(run, f))))

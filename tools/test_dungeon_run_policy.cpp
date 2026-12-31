@@ -113980,6 +113980,177 @@ static void TestWalkCoverRequiresSentMovementAndKeepsLiquidExit()
     CHECK(Tuning() == BeforeOnePointOh()); // restored
 }
 
+static void TestStandPullStillAwayLocate()
+{
+    TuningGuard guard;
+    RunTuning tuned = Tuning();
+    tuned.standPullAwayLocate = true;
+    SetTuning(tuned);
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[0].x = plan.steps[1].x - 27.5f;
+    plan.steps[0].y = plan.steps[1].y;
+    plan.steps[0].z = plan.steps[1].z;
+    Facts f = PatrolPullFacts(37.0f);
+    f.tanksTotal = f.healersTotal = 1;
+    f.leadX = plan.steps[0].x;
+    f.leadY = plan.steps[0].y;
+    f.leadZ = plan.steps[0].z;
+    f.pullStand = false;
+    f.standPatrols.clear();
+    f.units = {PatrolUnit(999, 11368, 37.0f, 100)};
+    f.units.front().x = f.leadX + 37.0f;
+    f.units.front().y = f.leadY;
+    f.units.front().patrols = false;
+    f.standPullOwnRead = f.standPullOwnAlive = {100};
+    StandPullOwnBody body;
+    body.formation = 100;
+    body.guid = 999;
+    body.entry = 11368;
+    body.x = f.units.front().x;
+    body.y = f.leadY;
+    body.z = f.leadZ;
+    body.attackable = body.still = true;
+    f.standPullOwnBodies = {body};
+
+    auto start = [&]()
+    {
+        Run r = Start(&plan, 1);
+        r.passed.insert(body.guid);
+        r.pullTries[body.guid] = kPullTriesPerUnit;
+        return r;
+    };
+    auto readRoute = [](const Run& r, Facts& facts)
+    {
+        facts.standPullAwayLocateFor = r.standPullAwayLocateWanted;
+        facts.standPullAwayLocateRead = facts.standPullAwayLocateFor != 0;
+    };
+    auto tick = [&](Run& r, Facts& facts)
+    {
+        readRoute(r, facts);
+        return Tick(r, facts);
+    };
+    f.standPullAwayLocatePathOk = true;
+    Run r = start();
+    std::string order;
+    for (std::uint32_t ms = 0; order.empty() && ms < 3000; ms += kTickMs)
+        order = tick(r, f);
+    CHECK(order == "pullback 999");
+    CHECK(r.state == State::Running && r.step == 1 && r.pulls == 1);
+    CHECK(r.pullTries.at(body.guid) == kPullTriesPerUnit + 1);
+
+    // The short distance is allowed during the walk too. A newly blocked route stops the tank and restores the wait.
+    for (int i = 0; i < 4; ++i)
+    {
+        CHECK(tick(r, f).empty());
+        CHECK(r.step == 1 && r.pullGuid == body.guid);
+    }
+    f.standPullAwayLocateBlocked = true;
+    order.clear();
+    for (std::uint32_t ms = 0; order.empty() && ms <= kAwayPullRecheckMs + kTickMs; ms += kTickMs)
+        order = tick(r, f);
+    CHECK(order == "stay");
+    CHECK(r.state == State::Running && r.step == 1 && r.notCleared.count(1) == 0);
+
+    // Make room under the shared target cap to prove the row still cannot retry the passed unit again.
+    --r.pullTries.at(body.guid);
+    f.standPullAwayLocateBlocked = false;
+    for (std::uint32_t ms = 0; ms < 3000; ms += kTickMs)
+        CHECK(tick(r, f).empty());
+    CHECK(r.state == State::Running && r.step == 1 && r.pulls == 1 && r.passed.count(body.guid) == 1);
+
+    auto wait = [&](Run run, Facts facts, bool request)
+    {
+        bool asked = false;
+        std::uint32_t const before = run.standPullMs;
+        for (std::uint32_t ms = 0; ms < 3000; ms += kTickMs)
+        {
+            readRoute(run, facts);
+            CHECK(StandPullAwayWait(run, facts, kTickMs, &order) == StandPullAwayOutcome::Wait);
+            CHECK(order.empty() && run.state == State::Running && run.step == 1 && run.pulls == 0);
+            asked = asked || run.standPullAwayLocateWanted == body.formation;
+        }
+        CHECK(asked == request);
+        CHECK(run.standPullMs == before + 3000);
+    };
+    order.clear();
+    Facts evading = f;
+    evading.standPullOwnBodies.front().still = false;
+    evading.standPullOwnBodies.front().evading = true;
+    evading.units.front().evading = true;
+    wait(start(), evading, false);
+    Facts walker = f;
+    walker.standPullOwnBodies.front().still = false;
+    walker.units.front().patrols = true;
+    wait(start(), walker, false);
+    Facts blocked = f;
+    blocked.standPullAwayLocateBlocked = true;
+    wait(start(), blocked, true);
+    Facts noPath = f;
+    noPath.standPullAwayLocatePathOk = false;
+    wait(start(), noPath, true);
+    Facts closed = f;
+    closed.standPullOwnBodies.front().attackable = false;
+    closed.units.front().attackable = false;
+    wait(start(), closed, false);
+    Run exhausted = start();
+    exhausted.pullTries.at(body.guid) = kMaxPullsPerTarget;
+    wait(exhausted, f, false);
+    Facts raid = f;
+    raid.raid.on = true;
+    raid.total = raid.alive = 40;
+    raid.tanksTotal = 4;
+    raid.healersTotal = 10;
+    wait(start(), raid, false);
+    Run playerLed = start();
+    playerLed.playerLed = true;
+    wait(playerLed, f, false);
+
+    plan.steps.push_back(BossStep(0, body.entry));
+    wait(start(), f, false);
+    plan.steps.pop_back();
+    tuned.standPullLeaveLaterRow = true;
+    SetTuning(tuned);
+    Facts later = f;
+    later.standPullOwnLaterRow = {{body.formation, 1, body.entry, 0, 2}};
+    Run left = start();
+    CHECK(StandPullAwayWait(left, later, kTickMs, &order) == StandPullAwayOutcome::None);
+    CHECK(order.empty() && left.standPullAwayLocateWanted == 0);
+
+    for (const char* answer : {"unreachable: no path", "invalid-target: the group cannot attack it"})
+    {
+        Run refused = start();
+        for (std::uint32_t ms = 0; order.empty() && ms < 3000; ms += kTickMs)
+            order = tick(refused, f);
+        CHECK(order == "pullback 999");
+        OrderRefused(refused, order, answer);
+        order.clear();
+        CHECK(refused.state == State::Running && refused.step == 1 && refused.pullGuid == 0);
+        CHECK(refused.unreachable.count(body.guid) == 0 && refused.notCleared.count(1) == 0);
+        wait(refused, f, false);
+    }
+
+    tuned.standPullAwayLocate = false;
+    SetTuning(tuned);
+    Run off = start();
+    Run baseline = start();
+    Facts baselineFacts = walker;
+    baselineFacts.units = f.units;
+    for (std::uint32_t ms = 0; off.state == State::Running && ms < kStandPullWaitMs + 2 * kTickMs; ms += kTickMs)
+    {
+        CHECK(tick(off, f) == tick(baseline, baselineFacts));
+        CHECK(off.note == baseline.note && off.standPullAwayWhy == baseline.standPullAwayWhy);
+        CHECK(off.runEvents.size() == baseline.runEvents.size());
+        for (std::size_t i = 0; i < off.runEvents.size(); ++i)
+        {
+            CHECK(off.runEvents[i].name == baseline.runEvents[i].name);
+            CHECK(off.runEvents[i].why == baseline.runEvents[i].why);
+        }
+    }
+    CHECK(off.state == State::Paused && off.step == 1 && off.pulls == 0);
+    CHECK(off.standPullMs == kStandPullWaitMs);
+    CHECK(off.note.find("is alive but did not come within sight of the stand in 600 s") != std::string::npos);
+}
+
 static void TestStandPullStillPack()
 {
     TuningGuard guard;
@@ -133415,6 +133586,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestRunTuningRescueArrivalCancel)
     RUN_CASE(TestRunTuningReplanWalkToStand)
     RUN_CASE(TestRunTuningReviveStandRead)
+    RUN_CASE(TestStandPullStillAwayLocate)
     RUN_CASE(TestStandPullStillPack)
     RUN_CASE(TestStandPullStandingBodyTimeout)
     RUN_CASE(TestStandPullRetriesMissingFormationOnACheckedRoute)

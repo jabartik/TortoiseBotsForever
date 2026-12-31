@@ -2464,8 +2464,9 @@ TortoiseBots.Run.ChasePathCache = 1
 #    TortoiseBots.Run.StandPullAwayLocate
 #        Description: A dungeon party can look for its own missing pack when the wait at the firing point ends. 1 lets
 #                     the run find and pull a surviving member of the pack when a complete route keeps clear of other
-#                     enemies. If it cannot do so, the run skips the pack and records it as uncleared. At 0 the run
-#                     pauses. Apply with .reload config. A run uses the new value on its next tick.
+#                     enemies. A stationary enemy in a bot-led five-player dungeon can be checked before the wait ends.
+#                     Walking enemies keep their patrol wait. If the pack cannot be pulled when the wait ends, the run
+#                     skips it and records it as uncleared. At 0 the run pauses. Apply with .reload config.
 #        Default:     0
 #
 

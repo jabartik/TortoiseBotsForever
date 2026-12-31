@@ -180,7 +180,8 @@ class PolicyUse(unittest.TestCase):
 
     def test_review_fixes_are_wired(self):
         offlap = function_body(self.policy, "StandPullAwayBodyEligible")
-        for part in ("r.residueOutOfReach.count(b.guid)", "r.spawnPatrolGaveUp.count(b.guid)", "Pullable(r, f, u)"):
+        for part in ("r.residueOutOfReach.count(b.guid)", "r.spawnPatrolGaveUp.count(b.guid)",
+                     "PullableIgnoringPassed(r, f, u)"):
             self.assertIn(part, offlap)
         wait = function_body(self.policy, "StandPullAwayWait")
         self.assertIn("bool const locateAway = !locateStill && offLap && Tuning().standPullAwayLocate && order;", wait)
@@ -214,26 +215,44 @@ class PolicyUse(unittest.TestCase):
                       self.policy)
         self.assertIn("bool StandPullAwayBodyEligible(const Run& r, const Facts& f, const StandPullOwnBody& b);",
                       text("runtime/DungeonRunApi.gen.h"))
+        api = text("runtime/DungeonRunApi.gen.h")
+        self.assertIn("bool StandPullAwayBodyInWindow(const Run& r, const Facts& f, const StandPullOwnBody& b, float yd);",
+                      api)
 
 
 class HostGlue(unittest.TestCase):
+    def test_stationary_body_read_excludes_walkers_and_uses_the_locate_switch(self):
+        glue = text("forever/src/host/run/TbRunFacts.cpp")
+        still = function_body(glue, "StandPullBodyStill")
+        for part in ("GetDefaultMovementType() != IDLE_MOTION_TYPE",
+                     "GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE", "IsInCombat()", "IsInEvadeMode()",
+                     "UNIT_STATE_FLEEING", "GetHomePosition()", "GetLeaderSpawnId()", "GetFormationInfo(",
+                     "WalkedPathId(body->", "WalkedPathId(leader->"):
+            self.assertIn(part, still)
+        self.assertRegex(glue, r"readStill = standPullRow && DungeonRun::Tuning\(\)\.standPullAwayLocate")
+        self.assertIn("o.still = readStill && StandPullBodyStill(body);", glue)
+        pure = text("forever/src/host/run/TbRunFactsPure.h")
+        self.assertIn("b.still = o.still;", function_body(pure, "StandPullOwnBodyOf"))
+        self.assertIn("StandPullOwnBodyOf(*pick)", function_body(pure, "FillStandPullOwn"))
+
     def test_own_read_keeps_a_living_body(self):
         glue = text("forever/src/host/run/TbRunFacts.cpp")
         pure = text("forever/src/host/run/TbRunFactsPure.h")
         self.assertIn("std::uint64_t bodyGuid = 0;", pure)
         self.assertIn("o.bodyGuid = _c.H(body->GetGUID());", glue)
         fill = function_body(pure, "FillStandPullOwn")
-        self.assertIn("f.standPullOwnBodies.push_back(body);", fill)
+        self.assertIn("f.standPullOwnBodies.push_back(StandPullOwnBodyOf(*pick));", fill)
         # The formation's living escorts are read when no listed body is eligible; FillStandPullOwn ranks all of them.
         self.assertIn("m.formationStealthed = row.formationStealthed;", glue)
-        self.assertIn("DungeonRun::StandPullAwayBodyEligible(run, _f, fx::StandPullOwnBodyOf(o))", glue)
+        self.assertIn("DungeonRun::StandPullAwayBodyEligible(run, _f, body)", glue)
+        self.assertIn("DungeonRun::StandPullAwayBodyInWindow(run, _f, body, yd)", glue)
         self.assertIn("for (std::uint32_t member : FormationMembers(row.leaderSpawn))", glue)
         self.assertNotIn("fillBody(o, alive);", glue)
         # The body's health is carried to the synthetic pull unit so the runner leash reads it.
         self.assertIn("o.health = body->GetHealth();", glue)
         self.assertIn("o.maxHealth = body->GetMaxHealth();", glue)
-        self.assertIn("body.health = pick->health;", pure)
-        self.assertIn("body.maxHealth = pick->maxHealth;", pure)
+        self.assertIn("b.health = o.health;", pure)
+        self.assertIn("b.maxHealth = o.maxHealth;", pure)
         dispatch = function_body(text("runtime/DungeonRunPolicy.h"), "StandPullAwayDispatch")
         self.assertIn("u.health = body.health;", dispatch)
         self.assertIn("u.maxHealth = body.maxHealth;", dispatch)
@@ -264,9 +283,8 @@ class HostGlue(unittest.TestCase):
         self.assertIn("p.points.back()", helper)
         self.assertIn("DungeonRun::kArriveYd", helper)
         fill = function_body(text("forever/src/host/run/TbRunFactsPure.h"), "FillStandPullOwn")
-        self.assertIn("kAwayLocateMinYd", fill)
-        self.assertIn("kAwayLocateMaxYd", fill)
-        self.assertIn("DungeonRun::StandPullAwayBodyEligible(run, f, StandPullOwnBodyOf(o))", fill)
+        self.assertIn("DungeonRun::StandPullAwayBodyInWindow(run, f, body, yd)", fill)
+        self.assertIn("DungeonRun::StandPullAwayBodyEligible(run, f, body)", fill)
 
 
     def test_far_body_retry_reads_the_same_pack_scan_and_keeps_the_return(self):
