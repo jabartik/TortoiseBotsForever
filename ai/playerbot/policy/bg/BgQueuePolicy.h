@@ -40,6 +40,7 @@ enum class BgRefusal : std::uint8_t
     Deserter,
     OutOfBracket,
     InCombat,
+    Travelling,
     MaxInstances,   // Bg.MaxInstancesWithBots reached by the instances already holding bots
     MaxBots,        // Bg.MaxBots reached by the bots already inside
 };
@@ -58,6 +59,7 @@ inline char const* BgRefusalName(BgRefusal refusal)
         case BgRefusal::InRun: return "in-run";
         case BgRefusal::Deserter: return "deserter";
         case BgRefusal::OutOfBracket: return "out-of-bracket";
+        case BgRefusal::Travelling: return "travelling";
         case BgRefusal::InCombat: return "in-combat";
         case BgRefusal::MaxInstances: return "max-instances";
         case BgRefusal::MaxBots: return "max-bots";
@@ -153,6 +155,7 @@ struct BgQueueFacts
     bool inBracket = false;     // the map has a bracket row for the bot's level
     bool inCombat = false;
     BgQueueCaps caps;
+    bool travelling = false;
 };
 
 // The first fact that refuses, in the spec's order. A free pool bot in the world with no other claim is None.
@@ -178,6 +181,8 @@ inline BgRefusal BgQueueRefusalOf(BgQueueFacts const& facts)
         return BgRefusal::OutOfBracket;
     if (facts.inCombat)
         return BgRefusal::InCombat;
+    if (facts.travelling)
+        return BgRefusal::Travelling;
     // A candidate joining a bucket the module already counts (its human's own match, or a running match the autonomous seeder
     // tops up) adds no instance: only Bg.MaxBots decides.
     if (!facts.caps.ownBucketCounted && !facts.caps.ownBucketRunning &&
@@ -476,7 +481,7 @@ inline bool BgSeededQueueYields(bool autonomous, bool autonomousOn, bool invited
 // entry (BattleGroundHandler.cpp:506), so declining for either only costs the slot and another queue round.
 inline bool BgAcceptEligible(BgQueueFacts const& facts)
 {
-    return facts.pool && facts.free && !facts.inRun && !facts.inBattleground && !facts.deserter;
+    return facts.pool && facts.free && !facts.inRun && !facts.inBattleground && !facts.deserter && !facts.travelling;
 }
 
 // An invitation only ever enters an instance that already exists, so the instance cap is not asked again: it was paid when the

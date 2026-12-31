@@ -21,10 +21,9 @@ namespace TortoiseBots
 {
 namespace bg
 {
-// The walk test names no AbNode click, so the banner lookup only has to link.
 BgMapInfo const* BgMapByMapId(std::uint32_t)
 {
-    static BgMapInfo info;
+    static BgMapInfo const info{BgMapKind::Ab, kAbMapId, kAbListId, "Arathi Basin", true, {}};
     return &info;
 }
 }

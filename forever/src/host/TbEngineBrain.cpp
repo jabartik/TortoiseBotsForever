@@ -12,6 +12,7 @@
 #include "host/TbIdCheck.h"
 #include "TbEngineBrain.h"
 #include "TbBotSession.h"
+#include "host/bg/TbBgObjective.h"
 #include "host/TbAutoCc.h"
 #include "host/TbH3.h"
 #include "host/TbCc.h"
@@ -1008,7 +1009,7 @@ constexpr uint32 kMinEngineStepMs = 50;
 void Tick(Brain* brain, uint32 diff)
 {
     // World thread, from BotMgr::Update (WorldScript::OnBeforeMapsUpdate): the maps are not updating at this moment.
-    if (!Usable(brain))
+    if (!Usable(brain) || bg::BgObjectiveCastHolds(brain->bot))
         return;
     // On every world pass, not only on a full engine step: a summon or Call Pet cast finished inside the last maps update, and
     // the pet's own update in this pass would act on a spawn the bot cannot use. The step below is throttled; this is not.

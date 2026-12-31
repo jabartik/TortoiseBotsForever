@@ -1,4 +1,4 @@
-// Behaviour test of the shared objective layer's walk (forever/src/host/bg/TbBgObjective.cpp), compiled against
+// Behaviour test of the shared objective layer (forever/src/host/bg/TbBgObjective.cpp), compiled against
 // forever/tools/bg_objective_fakes. Build (one line):
 //   g++ -std=c++17 -O1 -Wall -Wextra -Iforever/tools/bg_objective_fakes -I. -Iforever/src test_bg_objective_walk.cpp
 //       forever/src/host/bg/TbBgObjective.cpp forever/tools/bg_objective_fakes/bg_objective_fakes.cpp -o /tmp/test_bg_objective_walk
@@ -12,6 +12,7 @@
 #include "MotionMaster.h"
 #include "PathGenerator.h"
 #include "Player.h"
+#include "Timer.h"
 
 #include <cstdio>
 
@@ -67,6 +68,199 @@ void CheckNoWalkUnderControl(uint32_t state)
     CHECK(bot.motionMaster.fullClears == 0);
     CHECK(bot.motionMaster.priorityClears == 0);
     CHECK(!bg::BgObjectiveWalkHolds(&bot));   // the fight in place is the engine's, not held off
+}
+
+void AddBanner(Player& bot, GameObject& banner)
+{
+    bot.mapId = bg::kAbMapId;
+    bot.inBattleground = true;
+    bot.nearbyGameObjects.push_back(&banner);
+    bot.map.objects.emplace(banner.guidLow, &banner);
+}
+
+bg::BgObjectiveStep BannerStep(bg::BgObjectiveResult& result)
+{
+    bg::BgObjectiveStep step;
+    step.click = { bg::BgClickKind::AbNode, 0 };
+    step.result = &result;
+    return step;
+}
+
+GameObject LockedBanner()
+{
+    GameObject banner;
+    banner.guidLow = 1;
+    banner.entry = bg::kAbNodeBanners[0];
+    banner.info.lockId = 1479;
+    return banner;
+}
+
+void CheckLockedBanner()
+{
+    Player bot;
+    Reset(bot);
+    bot.movespline->finalized = false;
+    bot.motionMaster.chaseActive = true;
+    bot.attacking = bot.autoRepeating = bot.mounted = true;
+    GameObject banner = LockedBanner();
+    AddBanner(bot, banner);
+    bg::BgObjectiveResult result;
+    bg::BgObjectiveStep const step = BannerStep(result);
+
+    bot.spell.info.Id = 1;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(result.atNode && !result.clickSent && bot.castCalls == 0);
+    bot.spell.info.Id = 0;
+
+    CHECK(!bg::ApplyBgObjective(&bot, step));            // in a fight: the fight goes on, no cast
+    CHECK(!result.clickSent && bot.castCalls == 0 && bot.stopCalls == 0 && bot.attacking && bot.mounted);
+    bot.inCombat = false;
+
+    CHECK(bg::ApplyBgObjective(&bot, step));
+    CHECK(result.atNode && result.clickSent && result.acted);
+    CHECK(bot.castCalls == 1 && bot.useCalls == 0);
+    CHECK(bot.castObject == &banner && bot.spell.info.Id == 21651);
+    CHECK(bot.movespline->Finalized() && !bot.motionMaster.chaseActive);
+    CHECK(!bot.attacking && !bot.autoRepeating && !bot.mounted);
+    CHECK(bg::BgObjectiveCastHolds(&bot));
+
+    bgtest::nowMs += 1000;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(!result.clickSent && bot.castCalls == 1);
+    CHECK(!bg::ApplyBgObjective(&bot, CarryHomeStep(result)));
+    CHECK(bot.lastLaunchedPath.empty());
+
+    bot.spell.info.Id = 0;
+    bot.state = UNIT_STATE_STUNNED;
+    bgtest::nowMs += 1000;
+    CHECK(!bg::BgObjectiveCastHolds(&bot));
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(result.atNode && !result.clickSent && bot.castCalls == 1);
+    bot.state = 0;
+    bot.inCombat = true;                                 // hit during the cast: no new try before the fight is over
+    bgtest::nowMs += 1000;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(!result.clickSent && bot.castCalls == 1);
+    bot.inCombat = false;
+    bgtest::nowMs += 1000;
+    CHECK(bg::ApplyBgObjective(&bot, step));
+    CHECK(result.clickSent && bot.castCalls == 2);
+}
+
+void CheckStaggeredBannerCasts()
+{
+    Player first, second;
+    Reset(first);
+    Reset(second);
+    first.inCombat = second.inCombat = false;
+    second.guidLow = 2;
+    GameObject banner = LockedBanner();
+    AddBanner(first, banner);
+    AddBanner(second, banner);
+    bg::BgObjectiveResult result;
+    bg::BgObjectiveStep const step = BannerStep(result);
+
+    CHECK(bg::ApplyBgObjective(&first, step));
+    bgtest::nowMs += 4000;
+    CHECK(bg::ApplyBgObjective(&second, step));
+    CHECK(bg::BgObjectiveCastHolds(&second));
+
+    bgtest::nowMs += 6000;
+    first.spell = Spell{};
+    second.map.objects.erase(banner.guidLow);
+    second.nearbyGameObjects.clear();
+    CHECK(bg::ApplyBgObjective(&second, CarryHomeStep(result)));
+    CHECK(!bg::BgObjectiveCastHolds(&second) && second.spell.info.Id == 0);
+    CHECK(second.castCalls == 1 && !second.movespline->Finalized());
+    bg::ClearBgObjective(&second);
+}
+
+void CheckBannerBecomesUnavailable()
+{
+    Player bot;
+    GameObject banner = LockedBanner();
+    AddBanner(bot, banner);
+    bg::BgObjectiveResult result;
+    bg::BgObjectiveStep const step = BannerStep(result);
+    CHECK(bg::ApplyBgObjective(&bot, step));
+    Spell const opening = bot.spell;
+
+    banner.inWorld = false;
+    CHECK(!bg::BgObjectiveCastHolds(&bot) && bot.spell.info.Id == 0);
+    banner.inWorld = true;
+    banner.spawned = false;
+    bot.spell = opening;
+    CHECK(!bg::BgObjectiveCastHolds(&bot) && bot.spell.info.Id == 0);
+    banner.spawned = true;
+    banner.flags = GO_FLAG_NOT_SELECTABLE;
+    bot.spell = opening;
+    CHECK(!bg::BgObjectiveCastHolds(&bot) && bot.spell.info.Id == 0);
+}
+
+void CheckBannerCastRefusals()
+{
+    Player bot;
+    Reset(bot);
+    bot.movespline->finalized = false;
+    bot.motionMaster.chaseActive = true;
+    bot.attacking = bot.autoRepeating = bot.mounted = true;
+    bot.canUseBattlegroundObject = false;
+    GameObject banner = LockedBanner();
+    banner.x = 4.0f;
+    AddBanner(bot, banner);
+    bg::BgObjectiveResult result;
+    bg::BgObjectiveStep step = BannerStep(result);
+    step.movesInCombat = true;
+
+    for (int tick = 0; tick < 2; ++tick)
+    {
+        CHECK(!bg::ApplyBgObjective(&bot, step));
+        CHECK(result.atNode && !result.clickSent && bot.castCalls == 0 && bot.stopCalls == 0);
+        CHECK(bot.attacking && bot.autoRepeating && bot.mounted && bot.motionMaster.chaseActive);
+        CHECK(!bot.movespline->Finalized() && bot.lastLaunchedPath.empty());
+        bgtest::nowMs += 1000;
+    }
+    bot.canUseBattlegroundObject = true;
+    banner.flags = GO_FLAG_NOT_SELECTABLE;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(result.atNode && !result.clickSent && bot.castCalls == 0 && bot.stopCalls == 0);
+    CHECK(bot.attacking && bot.autoRepeating && bot.mounted && bot.motionMaster.chaseActive);
+    CHECK(!bot.movespline->Finalized() && bot.lastLaunchedPath.empty());
+
+    banner.flags = 0;
+    step.movesInCombat = false;
+    bot.inCombat = false;
+    banner.x = 0.0f;                                     // right at the banner: nothing to walk
+    bot.hasLineOfSight = false;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(result.atNode && !result.clickSent && bot.castCalls == 1 && bot.stopCalls == 1);
+    CHECK(bot.attacking && bot.autoRepeating && bot.motionMaster.chaseActive);
+    bot.hasLineOfSight = true;
+    bgtest::nowMs += 4000;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.castCalls == 1 && bot.stopCalls == 1);
+    bgtest::nowMs += 1000;
+    CHECK(bg::ApplyBgObjective(&bot, step));
+    CHECK(result.clickSent && bot.castCalls == 2);
+}
+
+void CheckUnlockedFlag()
+{
+    Player bot;
+    bot.mapId = bg::kWsgMapId;
+    bot.inBattleground = true;
+    GameObject flag;
+    flag.entry = bg::kWsgWarsongFlag;
+    bot.nearbyGameObjects.push_back(&flag);
+    bg::BgObjectiveResult result;
+    bg::BgObjectiveStep step;
+    step.click = { bg::BgClickKind::Entry, -1, flag.entry, 10.0f };
+    step.result = &result;
+
+    CHECK(bg::ApplyBgObjective(&bot, step));
+    CHECK(result.atNode && result.clickSent && result.acted);
+    CHECK(bot.useCalls == 1 && bot.castCalls == 0);
+    CHECK(!bg::BgObjectiveCastHolds(&bot));
 }
 
 } // namespace
@@ -156,6 +350,11 @@ int main()
         CHECK(bg::BgObjectiveWalkHolds(&bot));      // the carrier keeps its walk through the fight
     }
 
+    CheckLockedBanner();
+    CheckStaggeredBannerCasts();
+    CheckBannerBecomesUnavailable();
+    CheckBannerCastRefusals();
+    CheckUnlockedFlag();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }
