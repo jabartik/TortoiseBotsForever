@@ -27,6 +27,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Each bot checks whether it can use the giver. Bots in flight skip automatic acceptance.
 - Bots whisper quest refusals to you when bot texts or party chat are enabled.
 - The quest activity log records quests your bots take with you.
+- If a bot cannot take a quest reward from your chosen giver, the quest stays ready and the bot leaves other nearby givers alone.
+- Bots explain quest reward refusals at most once a minute, except when set to silent.
 - Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
 - Followers can use a complete walking route on stairs when the height data misses the floor.
 - Your tank and melee bots fight Cannon Master Willey's riflemen without stepping away from the harmless cannonball between them.
