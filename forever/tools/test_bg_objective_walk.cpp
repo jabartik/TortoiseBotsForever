@@ -112,6 +112,10 @@ void CheckLockedBanner()
     CHECK(result.atNode && !result.clickSent && bot.castCalls == 0);
     bot.spell.info.Id = 0;
 
+    CHECK(!bg::ApplyBgObjective(&bot, step));            // in a fight: the fight goes on, no cast
+    CHECK(!result.clickSent && bot.castCalls == 0 && bot.stopCalls == 0 && bot.attacking && bot.mounted);
+    bot.inCombat = false;
+
     CHECK(bg::ApplyBgObjective(&bot, step));
     CHECK(result.atNode && result.clickSent && result.acted);
     CHECK(bot.castCalls == 1 && bot.useCalls == 0);
@@ -133,6 +137,11 @@ void CheckLockedBanner()
     CHECK(!bg::ApplyBgObjective(&bot, step));
     CHECK(result.atNode && !result.clickSent && bot.castCalls == 1);
     bot.state = 0;
+    bot.inCombat = true;                                 // hit during the cast: no new try before the fight is over
+    bgtest::nowMs += 1000;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(!result.clickSent && bot.castCalls == 1);
+    bot.inCombat = false;
     bgtest::nowMs += 1000;
     CHECK(bg::ApplyBgObjective(&bot, step));
     CHECK(result.clickSent && bot.castCalls == 2);
@@ -143,6 +152,7 @@ void CheckStaggeredBannerCasts()
     Player first, second;
     Reset(first);
     Reset(second);
+    first.inCombat = second.inCombat = false;
     second.guidLow = 2;
     GameObject banner = LockedBanner();
     AddBanner(first, banner);
@@ -219,6 +229,7 @@ void CheckBannerCastRefusals()
 
     banner.flags = 0;
     step.movesInCombat = false;
+    bot.inCombat = false;
     bot.hasLineOfSight = false;
     CHECK(!bg::ApplyBgObjective(&bot, step));
     CHECK(result.atNode && !result.clickSent && bot.castCalls == 1 && bot.stopCalls == 1);
