@@ -342,7 +342,6 @@ struct Player : WorldObject
     bool hasObjectives = true;
     uint32 freeSlots = 0;
     uint32 fixedRewardSlots = 0;
-    uint32 packageRewardSlots = 0;
     uint32 choiceNeedingSlot = 0;
     bool inRaid = true;
     std::unordered_set<uint32> activeQuests;
@@ -378,7 +377,7 @@ struct Player : WorldObject
     }
     bool CanRewardQuest(Quest const*, LootItemType, uint32 item, bool) const
     {
-        return freeSlots >= fixedRewardSlots + packageRewardSlots + (item && item == choiceNeedingSlot);
+        return freeSlots >= fixedRewardSlots + (item && item == choiceNeedingSlot);
     }
     void RewardQuest(Quest const*, LootItemType, uint32, WorldObject*, bool) { ++rewardCalls; }
     ObjectGuid GetPlayerSharingQuest() const { return sharingGuid; }
@@ -651,11 +650,11 @@ int main()
 
         // A hand-in that costs money the hire may not spend does not happen.
         q.requiredMoney = 50;
+        bot.money = 50;
         g_hireMayPay = false;
         assert(!tbhost::quest::RewardDirect(&bot, &q, 1, nullptr, true));
         assert(bot.rewardCalls == 1);
         g_hireMayPay = true;
-        bot.money = 50;
         assert(tbhost::quest::RewardDirect(&bot, &q, 1, nullptr, true));
         assert(bot.rewardCalls == 2);
     }
@@ -681,10 +680,6 @@ int main()
         assert(!tbhost::quest::RewardDirect(&bot, &q, 1, nullptr, true));
 
         q.rewChoiceItemsCount = 0;
-        bot.packageRewardSlots = 1;
-        assert(!tbhost::quest::RewardDirect(&bot, &q, 0, nullptr, false));
-
-        bot.packageRewardSlots = 0;
         q.requiredMoney = 1;
         assert(!tbhost::quest::RewardDirect(&bot, &q, 0, nullptr, false));
         bot.money = 1;

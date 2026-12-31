@@ -108,12 +108,23 @@ class QuestTurnInWiring(unittest.TestCase):
         self.assertRegex(reward, r"if \(!CanReward\(bot, quest, false\)\)\s+return false;")
         self.assertLess(reward.index("CanReward("), reward.index("bot->RewardQuest("))
 
+    def test_refused_reward_still_handles_the_chosen_giver(self):
+        turn_in = body(TALK, "bool TalkToQuestGiverAction::TurnInQuest(")
+        for action in ("RewardNoItem", "RewardSingleItem", "RewardMultipleItem"):
+            with self.subTest(action=action):
+                self.assertRegex(turn_in, rf"if \(!{action}\([^\n]+\)\)\s+return true;")
+
     def test_refusal_uses_one_plain_line_per_minute(self):
         action = body(TALK, "bool TalkToQuestGiverAction::PayReward(")
         self.assertIn('AI_VALUE2(time_t, "last said", "quest reward refusal") >= 60', action)
         self.assertIn('SET_AI_VALUE2(time_t, "last said", "quest reward refusal", now)', action)
         self.assertIn("TellPlayerNoFacing(", action)
         self.assertNotIn("BOT_TEXT", action)
+
+    def test_refusal_respects_silent_bots(self):
+        action = body(TALK, "bool TalkToQuestGiverAction::PayReward(")
+        self.assertRegex(action, r"TellPlayerNoFacing\(GetMaster\(\), line,\s*"
+                                 r"PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false, false\)")
 
     def test_walking_npc_is_held_for_trade_and_turn_in(self):
         for head in ("ActResult BeginBuyAct(", "ActResult BeginQuestAct("):

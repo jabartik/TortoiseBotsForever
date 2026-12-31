@@ -129,17 +129,21 @@ bool TalkToQuestGiverAction::TurnInQuest(Player* requester, Quest const* quest, 
     if (!autoHandIn)
         sPlayerbotAIConfig.logEvent(ai, "TalkToQuestGiverAction", (quest)->GetLogTitle(), std::to_string(quest->GetQuestId()));
 
+    // A refused reward still handles this giver, so the action can stop searching.
     if (quest->GetRewChoiceItemsCount() == 0)
     {
-        if (!RewardNoItem(quest, questGiver, out)) return false;
+        if (!RewardNoItem(quest, questGiver, out))
+            return true;
     }
     else if (quest->GetRewChoiceItemsCount() == 1)
     {
-        if (!RewardSingleItem(quest, questGiver, out)) return false;
+        if (!RewardSingleItem(quest, questGiver, out))
+            return true;
     }
     else
     {
-        if (!RewardMultipleItem(requester, quest, questGiver, out)) return false;
+        if (!RewardMultipleItem(requester, quest, questGiver, out))
+            return true;
     }
 
     if(quest->GetRewChoiceItemsCount() || quest->GetRewItemsCount())
@@ -155,7 +159,8 @@ bool TalkToQuestGiverAction::PayReward(Quest const* quest, uint32 index, WorldOb
     if (tbhost::quest::RewardDirect(bot, quest, index, questGiver, announce, &line)) return true;
     time_t const now = time(nullptr);
     if (now - AI_VALUE2(time_t, "last said", "quest reward refusal") >= 60 &&
-        ai->TellPlayerNoFacing(GetMaster(), line, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false, true))
+        ai->TellPlayerNoFacing(GetMaster(), line,
+            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false, false))
         SET_AI_VALUE2(time_t, "last said", "quest reward refusal", now);
     return false;
 }
