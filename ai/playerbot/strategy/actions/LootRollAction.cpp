@@ -397,7 +397,7 @@ bool RollAction::Execute(Event& event)
                 orderReason += " (can not be looted)";
             LootItem const* item = tbhost::loot::ItemOfSlot(LootOfGuidCompat(bot, roll.first), roll.second);
             if (doVote != ROLL_PASS && item && tbhost::loot::BagFloor(bot, item->itemid, item->count))
-                ai->TellPlayerNoFacing(requester, "No bag space. I will pass on " + ChatHelper::formatItem(itemQualifier));
+                ai->TellPlayerNoFacing(requester, "I cannot take " + ChatHelper::formatItem(itemQualifier) + ", so I pass.");
             rolledItems += RollOnItemInSlot(doVote, roll.first, roll.second, itemQualifier, orderReason);
         }
     }
@@ -624,7 +624,8 @@ bool RollAction::RollOnItemInSlot(BotRollVote vote, ObjectGuid lootGuid, uint32 
 
     // Same entry point the client uses via CMSG_LOOT_ROLL. The core checks
     // eligibility and resolves the roll once everyone has voted.
-    if (!tbhost::loot::CastRollVote(bot, lootGuid, slot, vote))
+    bool bagFloor = false;
+    if (!tbhost::loot::CastRollVote(bot, lootGuid, slot, vote, &bagFloor))
         return false;
 
     LootRollMap lootRolls = AI_VALUE(LootRollMap, "active rolls");
@@ -645,9 +646,10 @@ bool RollAction::RollOnItemInSlot(BotRollVote vote, ObjectGuid lootGuid, uint32 
     }
     SET_AI_VALUE(LootVoteMap, "seen need rolls", seenVotes);
 
-    LogLootRoll(ai, item, vote, reason);
+    std::string const voteReason = bagFloor ? "because I cannot take it." : reason;
+    LogLootRoll(ai, item, vote, voteReason);
     if (AI_VALUE2(bool, "manual bool", "roll feedback"))
-        ai->TellPlayerNoFacing(GetMaster(), RollVoteName(vote) + " on " + ChatHelper::formatItem(item) + " " + reason);
+        ai->TellPlayerNoFacing(GetMaster(), RollVoteName(vote) + " on " + ChatHelper::formatItem(item) + " " + voteReason);
     return true;
 }
 

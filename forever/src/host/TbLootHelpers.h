@@ -300,8 +300,10 @@ inline bool BagFloor(Player* bot, uint32 itemId, uint32 count)
 // LootRoll::PlayerVote, which refuses a vote the roll's mask does not offer (NEED on a greed-only item dies there), so a
 // refused vote falls back NEED -> GREED -> PASS. `ownerGuid` is the owner (corpse or chest) the engine keys its rolls by;
 // the packet wants the Loot's own guid. False when the bot holds no roll on that slot (any more).
-inline bool CastRollVote(Player* bot, ObjectGuid const& ownerGuid, uint32 slot, RollType& vote)
+inline bool CastRollVote(Player* bot, ObjectGuid const& ownerGuid, uint32 slot, RollType& vote, bool* bagFloor = nullptr)
 {
+    if (bagFloor)
+        *bagFloor = false;
     if (!bot || !bot->GetSession() || !bot->IsInWorld() || slot > 255)
         return false;
     Loot* loot = nullptr;
@@ -330,8 +332,11 @@ inline bool CastRollVote(Player* bot, ObjectGuid const& ownerGuid, uint32 slot, 
     if (!RollsInGroupLoot(bot, live->GetLoot()))
         return false;
     vote = RollType(TbRollVoteMaskFallback(int(vote), live->GetVoteMask()));
-    if (vote != ROLL_PASS && BagFloor(bot, live->GetItem()->itemid, live->GetItem()->count))
+    bool const floor = vote != ROLL_PASS && BagFloor(bot, live->GetItem()->itemid, live->GetItem()->count);
+    if (floor)
         vote = ROLL_PASS;
+    if (bagFloor)
+        *bagFloor = floor;
     WorldPackets::Loot::LootRoll packet{ WorldPacket(CMSG_LOOT_ROLL) };
     packet.LootObj = lootGuid;
     packet.LootListID = uint8(slot);

@@ -47,7 +47,7 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 A movement order such as `come` ends the bot's meal and starts the ordered walk when the route is clear.
 Bots can trade while eating or drinking. A warlock's automatic stone service waits until the meal ends.
 Bots try each open loot roll once per normal voting interval while eating or drinking. The Loot tab shows votes the game accepted.
-Bots pass when they lack bag space for the item, and explain why if you ordered need or greed. Items that fit in existing stacks can still be rolled on.
+Bots pass when they cannot take the item, and tell you why if you ordered need or greed. Items that fit in existing stacks can still be rolled on.
 
 - Clear your target to order a long buff for eligible group members. [Cast orders](whispers.md#training-spells-and-strategies)
 - `rebuff` reports when automatic buffing is off. [Party actions](party-actions.md#addon-action-buttons)
