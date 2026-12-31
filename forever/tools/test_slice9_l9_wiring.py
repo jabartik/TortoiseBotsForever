@@ -103,21 +103,33 @@ class L9Wiring(unittest.TestCase):
         self.assertIn("RollsInGroupLoot(bot, live->GetLoot())", vote)
         self.assertLess(vote.index("RollsInGroupLoot("), vote.index("HandleLootRoll(packet)"))
 
-    def test_a_roll_vote_passes_when_the_item_fails_the_bag_floor(self):
+    def test_a_roll_vote_passes_when_the_item_fails_the_bag_floor_and_tells_the_caller(self):
         vote = body(LOOT_H, "CastRollVote")
+        self.assertIn("bool* bagFloor = nullptr", vote)
         floor = vote.index("BagFloor(bot, live->GetItem()->itemid, live->GetItem()->count)")
         self.assertIn("vote != ROLL_PASS && BagFloor(", vote)
         self.assertLess(vote.index("TbRollVoteMaskFallback("), floor)
         self.assertLess(floor, vote.index("HandleLootRoll(packet)"))
-        self.assertRegex(vote[floor:], r"\)\s*\)\s*vote = ROLL_PASS;\s*WorldPackets::Loot::LootRoll packet")
+        self.assertIn("vote = ROLL_PASS;", vote[floor:vote.index("WorldPackets::Loot::LootRoll packet")])
+        self.assertIn("*bagFloor = floor;", vote[floor:])
         self.assertEqual(vote.count("HandleLootRoll(packet)"), 1)
+
+    def test_a_bag_floor_pass_names_its_reason_in_the_log_and_feedback(self):
+        sink = ROLL.split("bool RollAction::RollOnItemInSlot(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("CastRollVote(bot, lootGuid, slot, vote, &bagFloor)", sink)
+        self.assertLess(sink.index("CastRollVote("), sink.index("LogLootRoll("))
+        self.assertIn('bagFloor ? "because I cannot take it." : reason', sink)
+        self.assertIn("LogLootRoll(ai, item, vote, voteReason);", sink)
+        self.assertIn('RollVoteName(vote) + " on " + ChatHelper::formatItem(item) + " " + voteReason', sink)
 
     def test_ordered_votes_check_the_item_and_explain_the_pass_to_the_requester(self):
         manual = ROLL.split("bool RollAction::Execute(", 1)[1].split("\n}", 1)[0]
         self.assertNotIn('"bag space"', manual)
+        self.assertNotIn("No bag space", ROLL)
         self.assertIn("ItemOfSlot(LootOfGuidCompat(bot, roll.first), roll.second)", manual)
         self.assertRegex(manual, r"doVote != ROLL_PASS && item && tbhost::loot::BagFloor\(bot, item->itemid, item->count\)"
-                                 r"\)\s+ai->TellPlayerNoFacing\(requester,")
+                                 r"\)\s+ai->TellPlayerNoFacing\(requester, \"I cannot take \" \+ "
+                                 r"ChatHelper::formatItem\(itemQualifier\) \+ \", so I pass\.\"\);")
         automatic = ROLL.split("bool AutoLootRollAction::isPossible(", 1)[1].split("\n}", 1)[0]
         self.assertNotIn('"bag space"', automatic)
 
