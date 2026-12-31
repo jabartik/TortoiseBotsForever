@@ -240,11 +240,9 @@ struct WsgFight
 
     bool Blocks(std::uint64_t id, WsgPoint bot, WsgPoint target) const
     {
-        if (id != enemy)
-            return false;
         // After giving up, keep the old opponent from immediately starting the same chase.
         if (stopped)
-            return true;
+            return id == enemy;
         return Outside(bot) || Outside(target);
     }
 
@@ -256,7 +254,7 @@ struct WsgFight
             return WsgEngage::Standard;
         bool const blocked = Blocks(id, bot, target);
         if (blocked)
-            return WsgEngage::Refuse;
+            return id == enemy ? WsgEngage::Refuse : WsgEngage::Standard;
         return WsgInFightRange(distance, bot.z - target.z, visible)
             ? WsgEngage::Local : WsgEngage::Standard;
     }

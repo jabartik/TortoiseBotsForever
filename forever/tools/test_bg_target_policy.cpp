@@ -97,6 +97,19 @@ int main()
         CHECK(Pick({local, enemy}, false, true).rule == bg::BgTargetRule::FlagCarrier);
     }
 
+    // An active fight's origin circle applies to another opponent too: outside it is
+    // Standard, inside it is Local. A stopped fight blocks only its own opponent.
+    {
+        bg::WsgFight fight;
+        fight.Start(1, {0, 0, 0});
+        CHECK(fight.Engagement(2, {29, 0, 0}, {58, 0, 0}, false, 29, true) == bg::WsgEngage::Standard);
+        CHECK(fight.Engagement(2, {10, 0, 0}, {20, 0, 0}, false, 10, true) == bg::WsgEngage::Local);
+        CHECK(fight.Engagement(1, {25, 0, 0}, {50, 0, 0}, false, 25, true) == bg::WsgEngage::Refuse);
+        fight.Stop(100);
+        CHECK(fight.Engagement(1, {25, 0, 0}, {50, 0, 0}, false, 25, true) == bg::WsgEngage::Refuse);
+        CHECK(fight.Engagement(2, {25, 0, 0}, {50, 0, 0}, false, 25, true) == bg::WsgEngage::Local);
+    }
+
     // The stopped-opponent block expires after ten seconds, including across tick wrap.
     {
         bg::WsgFight fight;
