@@ -2904,6 +2904,21 @@ bool MovementAction::isPossible()
     return !TortoiseBots::bg::BgObjectiveWalkHolds(bot) && ai->CanMove(false, WalkPurpose());
 }
 
+bool AvoidAoeAction::isPossible()
+{
+    return !TortoiseBots::bg::BgObjectiveWalkHolds(bot) && ai->CanMove(false, PlayerbotAI::MovePurpose::Hazard);
+}
+
+bool LeaveMagmaAction::isPossible()
+{
+    return !TortoiseBots::bg::BgObjectiveWalkHolds(bot) && ai->CanMove(true);
+}
+
+bool SurfaceForBreathAction::isPossible()
+{
+    return !TortoiseBots::bg::BgObjectiveWalkHolds(bot) && ai->CanSurfaceForBreath();
+}
+
 bool MovementAction::isUseful()
 {
     return !ai->HasStrategy("stay", ai->GetState());

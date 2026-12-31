@@ -243,6 +243,21 @@ class BgWsgAbWiringTest(unittest.TestCase):
         for name in ("isPossible", "LaunchLandWalk", "MoveTo2", "ChaseTo", "Flee"):
             body = movement.split("bool MovementAction::" + name + "(", 1)[1].split("\n}", 1)[0]
             self.assertIn("BgObjectiveWalkHolds(bot)", body, name)
+    def test_carrier_hazard_reactions_stay_off_the_home_walk(self):
+        movement = read(ROOT / MOVEMENT)
+        header = read(ROOT / "ai/playerbot/strategy/actions/MovementActions.h")
+        expected = {
+            "AvoidAoeAction": "return !TortoiseBots::bg::BgObjectiveWalkHolds(bot) && ai->CanMove(false, PlayerbotAI::MovePurpose::Hazard);",
+            "LeaveMagmaAction": "return !TortoiseBots::bg::BgObjectiveWalkHolds(bot) && ai->CanMove(true);",
+            "SurfaceForBreathAction": "return !TortoiseBots::bg::BgObjectiveWalkHolds(bot) && ai->CanSurfaceForBreath();",
+        }
+        for cls, line in expected.items():
+            header_class = header.split("class " + cls + " : public MovementAction", 1)[1].split("\n    };", 1)[0]
+            self.assertIn("bool isPossible() override;", header_class, cls)
+            self.assertNotIn("isPossible() override {", header_class, cls)
+            body = movement.split("bool " + cls + "::isPossible()", 1)[1].split("\n}", 1)[0]
+            self.assertIn(line, body, cls)
+
 
     def test_carrier_facing_keeps_the_home_spline(self):
         facade = read(ROOT / "ai/playerbot/ServerFacade.cpp")
