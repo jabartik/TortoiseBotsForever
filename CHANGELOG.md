@@ -2,7 +2,7 @@
 
 All notable changes to TortoiseBotsForever are documented here.
 
-## Unreleased (1.0)
+## v1.0.0 (2026-12-31)
 
 ### For players
 
@@ -347,6 +347,14 @@ All notable changes to TortoiseBotsForever are documented here.
 - The server clears old records from area spell checks and walks to buff party members.
 - The route guard tools run on Python 3.9.
 - Release checks cover saved settings, pool work, travel, gear, guild orders and refunds, and shutdown.
+
+- Install page: what to do when the update stops at Blackrock Depths [!1427](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1427)
+- Install page: added rows in Uldaman and Zul'Farrak can stop the update [!1429](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1429)
+- Raise the dev version to 1.0.0-pre.1 [!1428](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1428)
+- Install page: remove the enemy rows of an added route step too [!1430](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1430)
+- The last repairs for 1.0, on ForeverCore 0.1.45.1 [!1431](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1431)
+- Final state of 1.0.0: battleground repairs, version and release notes [!1433](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1433)
+- Merge main into dev before the 1.0 release [!1434](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1434)
 
 ## v0.4.1 (2026-12-10)
 
