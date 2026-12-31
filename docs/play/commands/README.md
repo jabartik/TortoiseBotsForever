@@ -66,6 +66,7 @@ It can use the walking mesh to pass a floor lookup miss and stop before a later 
 It stops a yard short and checks for enemies, doors and hazards.
 At the same spot or with a gap at its feet, the follower looks for a reachable point on your route at or after its last step.
 Solid walls and floors block the join.
+A follower can walk your recorded trail when it loses footing. A return over eight yards requires missing floor and no usable walk.
 After ten seconds without progress, separated followers in a five-player dungeon you lead try a checked rescue from scratch and
 keep checking other routes if it fails.
 If the rescue fails and you are more than one yard below the follower, a bot that has yet to walk a checked part of the refused
