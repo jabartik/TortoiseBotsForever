@@ -236,6 +236,7 @@ bool CombatEndTrigger::IsActive()
                     continue;
                 for (Unit* attacker : member->getAttackers())
                     if (attacker && attacker->IsAlive() && attacker->GetVictim() == member &&
+                        !sServerFacade.IsFriendlyTo(bot, attacker) &&
                         attacker->IsInMap(member) && (!attacker->IsCreature() || !attacker->ToCreature()->IsInEvadeMode()))
                         return false;
             }

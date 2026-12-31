@@ -29,6 +29,7 @@
 #include "TargetChangeNote.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
+#include "Pet.h"
 #include "Spell.h"
 #include "SpellHistory.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
@@ -856,13 +857,18 @@ Unit* TankTargetValue::Calculate()
             return enemy && enemy->IsAlive() && enemy->IsCreature() &&
                 (enemy->ToCreature()->IsDungeonBoss() || IsBossUnit(enemy));
         };
+        auto const bossAttacks = [&](Unit* victim)
+        {
+            return std::any_of(victim->getAttackers().begin(), victim->getAttackers().end(),
+                [&](Unit* enemy) { return enemy && enemy->GetVictim() == victim && isBoss(enemy); });
+        };
         if (isBoss(opened))
             ai->NotePlayerPullBossFight();
         else
             for (Player* member : LiveGroupMembers(bot->GetGroup()))
-                if (member->IsAlive() && member->IsInMap(bot) &&
-                    std::any_of(member->getAttackers().begin(), member->getAttackers().end(),
-                        [&](Unit* enemy) { return enemy && enemy->GetVictim() == member && isBoss(enemy); }))
+                if (Unit* const pet = member->GetPet(); member->IsAlive() && member->IsInMap(bot) &&
+                    (bossAttacks(member) || (pet && pet->IsAlive() &&
+                        bot->IsWithinDistInMap(pet, sPlayerbotAIConfig.sightDistance) && bossAttacks(pet))))
                 {
                     ai->NotePlayerPullBossFight();
                     break;
@@ -975,10 +981,10 @@ Unit* TankTargetValue::Calculate()
             !opened->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) && !AttackersValue::IsKeepoutSetAside(opened, bot) &&
             !CcGuard(ai).IsHeldCcMark(opened) && !FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, opened) &&
             !IsRangedOnlyHeld(ai, bot, opened) && !RunnerNotPicked(ai, bot, opened) &&
+            !ai::PlayerDungeonEnemyBehindDoor(ai, bot, opened, true) &&
             (bot->IsWithinMeleeRange(opened) || !ReachWalkRefused(opened)))
         {
             FindTankTargetSmartStrategy healerTargets(ai, heldBoss, opened, &refusedRescues, blockedBoss);
-            bool healerAttacked = false;
             for (Player* member : LiveGroupMembers(bot->GetGroup()))
             {
                 if (!member->IsAlive() || !member->IsInMap(bot) || !PlayerbotAI::IsHeal(member, true))
@@ -987,7 +993,6 @@ Unit* TankTargetValue::Calculate()
                 {
                     if (!enemy || !enemy->IsAlive() || enemy->GetVictim() != member)
                         continue;
-                    healerAttacked = true;
                     if (enemy == opened)
                         rescueVictim = member->GetGUID();
                     else
@@ -995,13 +1000,12 @@ Unit* TankTargetValue::Calculate()
                 }
             }
 
-            if (!healerAttacked || !rescueVictim.IsEmpty())
-                return pick(opened, targetchange::TargetPick::TankPick);
-            if (Unit* const healerTarget = healerTargets.GetResult())
+            if (Unit* const healerTarget = healerTargets.GetResult(); healerTarget && rescueVictim.IsEmpty())
             {
                 rescueVictim = healerTarget->GetVictim()->GetGUID();
                 return pick(healerTarget, targetchange::TargetPick::TankPick, true);
             }
+            return pick(opened, targetchange::TargetPick::TankPick);
         }
     }
     if (opened && !bossFight)

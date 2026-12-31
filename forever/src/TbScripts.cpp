@@ -867,7 +867,7 @@ public:
         TortoiseBots::arena::OnDamageSpell(attacker, victim, damage, spellInfo);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         if (damage && spellInfo && !IsAnswerDamage(spellInfo))
-            tbhost::botai::NoteDungeonPullHit(attacker, victim, true);
+            tbhost::botai::NoteDungeonPullHit(attacker, victim, tbhost::botai::DungeonPullHit::Ability);
 #endif
         if (spellInfo && victim)
             TortoiseBots::engine::NoteHazardDamage(victim->ToPlayer(), spellInfo->Id, damage);
@@ -899,8 +899,8 @@ public:
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         bool const landed = outcome != HIT_OUTCOME_MISS && outcome != HIT_OUTCOME_DODGE &&
             outcome != HIT_OUTCOME_PARRY && outcome != HIT_OUTCOME_RESIST;
-        if (!spellId && landed)
-            tbhost::botai::NoteDungeonPullHit(attacker, victim, true);
+        if (!spellId && landed && outcome != HIT_OUTCOME_OTHER)
+            tbhost::botai::NoteDungeonPullHit(attacker, victim, tbhost::botai::DungeonPullHit::Melee);
         if (attacker && victim && victim->IsCreature())
             if (Player* player = attacker->ToPlayer())
                 if (auto* session = dynamic_cast<TortoiseBots::BotSession*>(player->GetSession());

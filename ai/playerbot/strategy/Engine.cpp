@@ -76,10 +76,10 @@ namespace
     {
         if (!opening || event.IsPlayerOrder())
             return true;
-        if (action->getName() == "select new target")
-            return false;
-
         Player* const bot = ai->GetBot();
+        if (action->getName() == "select new target")
+            return !bot->GetVictim() && !ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
+
         Unit* const target = action->GetTarget();
         auto const* cast = dynamic_cast<ai::CastSpellAction const*>(action);
         SpellInfo const* const spell = cast ? sSpellMgr->GetSpellInfo(cast->GetSpellID(), DIFFICULTY_NONE) : nullptr;

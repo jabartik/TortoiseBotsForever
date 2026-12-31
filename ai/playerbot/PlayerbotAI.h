@@ -1331,7 +1331,7 @@ public:
     bool HoldPlayerRunner(ObjectGuid target, bool fleeing, float targetYd, float endYd);
     bool WasPlayerRunnerHeld(ObjectGuid target) const { return playerChaseRunners.count(target) != 0; }
     void NotePlayerPull(Player* leader, Unit* target);
-    void NotePlayerPullHit(Unit* target);
+    void NotePlayerPullHit(Unit* target, bool melee);
     void EndPlayerPull();
     void NotePlayerPullBossFight() { playerPullBossFight_ = true; }
     bool PlayerPullBossFight() const { return playerPullBossFight_; }

@@ -41,7 +41,7 @@ void FilterPlayerLedCharmDamage(Unit* attacker, Unit* victim, std::uint32_t& dam
         damage = 0;
 }
 
-void NoteDungeonPullHit(Unit* attacker, Unit* victim, bool ability)
+void NoteDungeonPullHit(Unit* attacker, Unit* victim, DungeonPullHit hit)
 {
     Player* const player = attacker ? attacker->ToPlayer() : nullptr;
     Map* const map = player ? player->FindMap() : nullptr;
@@ -50,14 +50,15 @@ void NoteDungeonPullHit(Unit* attacker, Unit* victim, bool ability)
 
     if (player->GetSession()->IsBot())
     {
-        if (ability)
+        if (hit != DungeonPullHit::Damage)
             if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(player))
-                botAI->NotePlayerPullHit(victim);
+                botAI->NotePlayerPullHit(victim, hit == DungeonPullHit::Melee);
         return;
     }
 
     Group* const group = player->GetGroup();
-    if (ability || !group || group->isRaidGroup() || group->GetMembersCount() > 5 || !group->IsLeader(player->GetGUID()))
+    if (hit != DungeonPullHit::Damage || !group || group->isRaidGroup() ||
+        group->GetMembersCount() > 5 || !group->IsLeader(player->GetGUID()))
         return;
     for (Player* member : LiveGroupMembers(group))
         if (member != player && member->FindMap() == map && member->IsInWorld() && !member->IsInCombat())

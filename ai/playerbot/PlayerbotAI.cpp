@@ -2710,9 +2710,9 @@ void PlayerbotAI::NotePlayerPull(Player* leader, Unit* target)
     playerPullChanged_ = true;
 }
 
-void PlayerbotAI::NotePlayerPullHit(Unit* target)
+void PlayerbotAI::NotePlayerPullHit(Unit* target, bool melee)
 {
-    if (playerPullTarget_ == target->GetGUID())
+    if (playerPullTarget_ == target->GetGUID() && (!melee || !playerPullBossFight_))
         EndPlayerPull();
 }
 
@@ -2740,7 +2740,8 @@ Unit* PlayerbotAI::PlayerPullTarget()
     if (!group || !group->IsLeader(playerPullLeader_) || !bot->IsAlive() || !target || !target->IsAlive() ||
         target->IsInEvadeMode() || target->IsCharmed() || isWaiting || !TortoiseBots::aoe::PlayerLedDungeon(bot) ||
         !ai::PlayerOpeningPriorityActive(playerPullStartedMs_, WorldTimer::getMSTime()) ||
-        (pull && pull->IsCommandActive() && pull->GetTarget() != target) ||
+        (pull && (pull->IsCommandActive() || (pull->IsPullPlayerOrdered() && pull->HasTarget())) &&
+            pull->GetTarget() != target) ||
         !bot->IsWithinDistInMap(target, sPlayerbotAIConfig.sightDistance))
     {
         EndPlayerPull();

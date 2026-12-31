@@ -27,14 +27,16 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 When you open a fight without a boss in a five-player dungeon you lead, your tank sticks to the enemy you hit for up
 to eight seconds.
 Its first landed swing or damaging ability on that enemy ends the priority, even if the swing is fully absorbed.
-Damage reflected by a shield or a block does not count.
-The tank gives up its opening target if the enemy dies, evades or is charmed, or if an approach rule bars the route.
+Misses, evades, immune swings and damage reflected by a shield or a block leave the priority in place.
+The tank gives up its opening target if the enemy dies, evades or is charmed, or if a known shut door or another
+approach rule bars the route.
 A brief pause before retrying its movement preserves the target.
-The tank can leave to protect a healer under attack and return to your target within the same eight seconds.
-Helping you below 60% health, attack orders and marks take precedence.
-If you open on an encounter boss or one is fighting the party, the usual target priorities apply, including the boss
-rules below.
-The tank can still taunt and interrupt without changing targets. It starts swinging as soon as it reaches melee range and can see the enemy.
+The tank can leave to fight an eligible enemy attacking the healer and return to your target within the same eight seconds.
+Helping you below 60% health, attack orders, pull orders and marks take precedence.
+If you open on an encounter boss or one is fighting a party member or a nearby party pet, the usual target priorities apply.
+In a boss fight, a damaging ability on the opening enemy or the eight-second limit ends the opening preference.
+The tank can pick up the opening enemy from a targetless start. It starts swinging in melee range with line of sight and can
+still taunt and interrupt without changing targets.
 Bots stay in combat while a living enemy is attacking a party member within 40 yards of them.
 In a five-player dungeon you lead, when you attack a boss the dungeon plan says to kill first, damage dealers stay on your target. The tank stays with the boss while it can reach it or already holds it. If the tank switches to a helper attacking the healer in melee, it keeps that target while the helper is still attacking the healer in melee.
 In a player-led five-player dungeon, bots treat enemies attacking a friendly, active escort within 25 yards of the leader as attackers of the party.

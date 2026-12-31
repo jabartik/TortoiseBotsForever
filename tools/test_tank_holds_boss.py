@@ -92,7 +92,7 @@ struct Unit
     uint32 map = 329, entry = 0;
     bool alive = true, combat = true, player = false, immune = false, melee = false, walking = false;
     bool attackable = true, visible = true, pathReaches = true, walkRefused = false, wakesPack = false, chaseHeld = false;
-    bool reachRetry = false, fightRetry = false;
+    bool reachRetry = false, fightRetry = false, behindShutDoor = false;
     float healthPct = 100.0f, x = 0, y = 0, z = 0;
     bool casting = false;
     Unit* victim = nullptr;
@@ -142,6 +142,7 @@ struct Player : Unit
     Map mapObject;
     ObjectGuid selection;
     Group* group = nullptr;
+    Unit* pet = nullptr;
     Spell* shot = nullptr;
     bool tank = false, healer = false;
     bool furySeal = false;
@@ -152,6 +153,7 @@ struct Player : Unit
     ObjectGuid GetTarget() const { return selection; }
     int GetClass() const { return tankClass; }
     Group* GetGroup() const { return group; }
+    Unit* GetPet() const { return pet; }
     Spell* GetCurrentSpell(int type) const { return type == CURRENT_AUTOREPEAT_SPELL ? shot : nullptr; }
     SpellHistory* GetSpellHistory();
     bool HasAura(uint32) const { return false; }
@@ -325,6 +327,7 @@ struct ConfigStub
 {
     bool dungeonRunAuraTactics = true, dungeonRunTauntGate = false, dungeonRunTankPostKeepsUnit = false;
     float contactDistance = 0.5f;
+    float sightDistance = 60.0f;
 } sPlayerbotAIConfig;
 enum class SizeFactor { CombatReach, CombatReachWithMelee };
 namespace tbhost
@@ -346,7 +349,7 @@ namespace guid { static std::uint64_t Key(ObjectGuid const& g) { return g.v; } }
 struct PossibleAttackTargetsValue
 {
     static std::list<ObjectGuid> WithImmune(PlayerbotAI*) { return gPossible; }
-    static bool IsValid(Unit*, Player*) { return true; }
+    static bool IsValid(Unit* unit, Player*) { return !unit->behindShutDoor; }
     static bool LeftAsImmune(Unit* unit, Player*) { return unit->immune; }
 };
 struct AttackersValue
@@ -446,6 +449,10 @@ static bool PlayerChaseCandidate(Unit* unit) { return unit && unit->IsCreature()
 static Player* PlayerChaseLeader(PlayerbotAI*, Player*) { return gLeader; }
 static bool StandPullPlayerOrdered(PlayerbotAI*, Unit* unit) { return unit == gExplicit; }
 static bool PlayerChaseHeld(PlayerbotAI*, Player*, Unit* unit) { return unit->chaseHeld; }
+static bool PlayerDungeonEnemyBehindDoor(PlayerbotAI*, Player*, Unit* unit, bool notedOnly)
+{
+    return notedOnly && unit->behindShutDoor;
+}
 static Unit* PlayerChaseStandIn(PlayerbotAI*, Player*, Unit*) { return nullptr; }
 static Unit* PlayerChaseReturnedRunner(PlayerbotAI*, Player*) { return nullptr; }
 static Player* PlayerDungeonRealPlayer(PlayerbotAI*, Player*, bool leaderOnly = false)
@@ -612,10 +619,25 @@ static int PlayerOpeningLock()
         gTank.attackers.clear();
         gAi.openingBossFight = false;
 
+        Unit pet;
+        pet.map = gMage.map;
+        place(pet, pull.switched.tank);
+        gMage.pet = &pet;
+        pet.attackers = { &gBoss };
+        gBoss.victim = &pet;
+        tank.Calculate();
+        CHECK(gAi.opening == &shot && gAi.PlayerPullBossFight());
+        gBoss.victim = &gTank;
+        gMage.pet = nullptr;
+        gAi.openingBossFight = false;
+
         gAi.opening = &shot;
         gAdd.victim = &gPriest;
         gPriest.attackers = { &gAdd };
         CHECK(tank.Calculate() == &gAdd && gAi.opening == &shot);
+        gAdd.immune = true;
+        CHECK(tank.Calculate() == &shot && gAi.opening == &shot);
+        gAdd.immune = false;
         gPriest.attackers.clear();
         gAdd.victim = &gMage;
 
@@ -632,6 +654,15 @@ static int PlayerOpeningLock()
         shot.chaseHeld = shot.walkRefused = true;
         CHECK(tank.Calculate() == &gAdd && !gAi.opening);
         shot.chaseHeld = shot.walkRefused = false;
+
+        gAi.opening = &shot;
+        shot.behindShutDoor = true;
+        shot.melee = false;
+        gPossible.remove(shot.guid);
+        CHECK(tank.Calculate() == &gAdd && !gAi.opening);
+        gPossible.push_front(shot.guid);
+        shot.behindShutDoor = false;
+        shot.melee = true;
 
         gAi.opening = &shot;
         gMage.healthPct = 60.0f;

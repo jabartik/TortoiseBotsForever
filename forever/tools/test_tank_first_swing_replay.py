@@ -45,7 +45,7 @@ struct Unit
 {
     int id = 0;
     Unit* victim = nullptr;
-    bool isPlayer = false;
+    bool isPlayer = false, friendly = false;
     bool casting = false;
     bool boss = false;
     bool moving = false;
@@ -115,12 +115,6 @@ namespace TortoiseBots::aoe
         Group* group = bot->GetGroup();
         return group && !group->raid && !group->botLed && group->leader && group->leader->real;
     }
-}
-
-bool CanEndCombat(Player* bot)
-{
-@NEARBY_ATTACK_CHECK@
-    return true;
 }
 
 namespace TortoiseBots::BotCommands
@@ -201,8 +195,15 @@ struct Facade
 {
     bool isInFront(Player* bot, Unit*, float, int) const { return bot->facing; }
     void SetFacingTo(Player* bot, Unit*, bool) const { bot->facing = true; }
-    bool IsFriendlyTo(Player*, Unit*) const { return false; }
+    bool IsFriendlyTo(Player*, Unit* unit) const { return unit->friendly; }
 } sServerFacade;
+
+bool CanEndCombat(Player* bot)
+{
+@NEARBY_ATTACK_CHECK@
+    return true;
+}
+
 struct Config { float sightDistance = 60; } sPlayerbotAIConfig;
 
 template <class T> struct Value
@@ -246,6 +247,7 @@ struct PlayerbotAI
         party.leader = &player;
     }
     Player* GetBot() { return bot; }
+    Context* GetAiObjectContext() { return aiObjectContext; }
     static bool IsTank(Player* member) { return member->tank; }
     bool HasStrategy(char const*, BotState) const { return false; }
     Unit* PlayerPullTarget();
@@ -260,15 +262,18 @@ struct PlayerbotAI
     bool CanMove(bool) const { return true; }
     void StartPlayerPullSwing();
     Unit* PlayerPullPriorityTarget(bool lockOnly = true);
-    void NotePlayerPullHit(Unit* target);
+    void NotePlayerPullHit(Unit* target, bool melee);
 };
 
 struct WorldTimer { static unsigned getMSTime() { return PlayerbotAI::now; } };
 struct PullStrategy
 {
     Unit* target = nullptr;
+    bool commandActive = false, playerOrdered = false;
     static PullStrategy* Get(PlayerbotAI*) { static PullStrategy pull; return &pull; }
-    bool IsCommandActive() const { return target != nullptr; }
+    bool IsCommandActive() const { return commandActive; }
+    bool IsPullPlayerOrdered() const { return playerOrdered; }
+    bool HasTarget() const { return target != nullptr; }
     Unit* GetTarget() const { return target; }
 };
 struct WaitForAttackStrategy { static bool ShouldWait(PlayerbotAI const* ai) { return ai->waiting; } };
@@ -331,22 +336,24 @@ int main(int argc, char** argv)
         ai.opener.x = 18.0f;
         leader.x = -8.0f;
         leader.victim = &ai.opener; // 27.10 s, shot.
+        ai.now = 27100;
+        ai::Action select(nullptr, "select new target"), defend(&ai.add, "defend self");
+        assert(allows(select) && !allows(defend));
         ai.values.current.value = &ai.opener; // 27.27 s, selected from 18 yards away.
         assert(ai.tank.GetExactDist(&ai.opener) == 18.0f);
         ai.tank.x = 2.0f; // 28.00 s, stopped outside melee reach.
         assert(ai.tank.GetExactDist(&ai.opener) == 16.0f);
         assert(!ai.tank.Unit::IsWithinMeleeRange(&ai.opener));
 
-        ai::Action select(nullptr, "select new target"), defend(&ai.add, "defend self");
         for (unsigned ms : {28300u, 28500u, 29700u})
         {
             ai.now = ms;
             assert(!allows(select) && !allows(defend));
             assert(!CanEndCombat(&ai.tank));
         }
-        ai.NotePlayerPullHit(&ai.add);
+        ai.NotePlayerPullHit(&ai.add, true);
         assert(!allows(defend));
-        ai.NotePlayerPullHit(&ai.opener);
+        ai.NotePlayerPullHit(&ai.opener, true);
         assert(allows(select) && allows(defend));
         assert(!CanEndCombat(&ai.tank));
 
@@ -359,6 +366,11 @@ int main(int argc, char** argv)
         assert(CanEndCombat(&ai.tank));
         party.raid = false;
         party.botLed = true;
+        assert(CanEndCombat(&ai.tank));
+        party.botLed = false;
+        healer.friendly = true;
+        healer.victim = &leader;
+        leader.attackers = {&healer};
         assert(CanEndCombat(&ai.tank));
     }
     else if (pull == "taunt") // At +2 s, Taunt at +3.1 s, first damage at +4.3 s.
@@ -382,7 +394,7 @@ int main(int argc, char** argv)
         assert(ai.tank.armed);
         assert(!allows(offTarget));
         assert(allows(strike));
-        ai.NotePlayerPullHit(&ai.opener);
+        ai.NotePlayerPullHit(&ai.opener, false);
         assert(allows(offTarget));
     }
     else if (pull == "boss")
@@ -390,6 +402,10 @@ int main(int argc, char** argv)
         ai.playerPullBossFight_ = true;
         arrive(2000);
         assert(allows(offTarget));
+        ai.NotePlayerPullHit(&ai.opener, true);
+        assert(ai.PlayerPullPriorityTarget(false) == &ai.opener);
+        ai.NotePlayerPullHit(&ai.opener, false);
+        assert(!ai.PlayerPullTarget());
     }
     else if (pull == "taunt-without-switching")
     {
@@ -430,7 +446,14 @@ int main(int argc, char** argv)
         check(party.raid);
         check(party.botLed);
         ai.playerPullEnded_ = false;
-        PullStrategy::Get(&ai)->target = &ai.add;
+        PullStrategy* ordered = PullStrategy::Get(&ai);
+        ordered->target = &ai.add;
+        assert(!allows(offTarget) && !ai.playerPullEnded_);
+        ordered->playerOrdered = true;
+        assert(allows(offTarget) && ai.playerPullEnded_);
+        ai.playerPullEnded_ = false;
+        ordered->playerOrdered = false;
+        ordered->commandActive = true;
         assert(allows(offTarget) && ai.playerPullEnded_);
     }
     else if (pull == "interrupt") // Another caster starts a cast during the opening.
@@ -453,7 +476,7 @@ int main(int argc, char** argv)
         holyShield.block = true;
         auto hit = [&](SpellInfo const& spell) {
             if (!IsAnswerDamage(&spell))
-                ai.NotePlayerPullHit(&ai.opener);
+                ai.NotePlayerPullHit(&ai.opener, false);
         };
         hit(thorns);
         hit(holyShield);

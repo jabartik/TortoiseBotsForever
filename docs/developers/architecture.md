@@ -424,10 +424,13 @@ The tank remembers the enemy the player opened on and arms its melee swing in re
 On pulls without a boss, the opening enemy takes priority until the tank lands a swing or damaging ability,
 or eight seconds pass.
 Ground reach and fight retries pause movement while the opening timer continues.
-Healer rescue can take priority during that window and keeps the tank in combat.
-Boss fights use the existing opening preference after orders, marks and ordinary rescue checks.
-The action engine uses that choice for queued and direct actions. The opening lock covers temporary target invalidation.
-Combat exit still checks nearby attackers once the opening ends.
+A known shut door rules out the opening enemy.
+Healer rescue takes priority during that window when the selector finds an eligible enemy and keeps the tank in combat.
+Boss fights include bosses attacking nearby party pets. They use the existing opening preference after orders, marks and
+ordinary rescue checks. A damaging ability or the timer ends that preference.
+The action engine uses that choice for queued and direct actions. Attack and pull orders take precedence.
+The opening lock covers temporary target invalidation and allows target selection when the tank has no target or victim.
+Combat exit still checks nearby hostile attackers once the opening ends.
 
 The patrol wait can end a pull as uncleared while a patrol is alive. Later patrol checks can still see it.
 If an enemy still holds loot the route needs, the run handles that enemy before skipping the pull.
