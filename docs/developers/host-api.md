@@ -240,6 +240,7 @@ Trail joins with missing floor and mesh can use the line between consecutive wal
 The ten-second rescue can return once to a saved position within eight yards after a harmless drop, checking shut doors, landing hazards and idle enemies. The bot saves its position when it is at most one yard above the player or a walking step within five yards horizontally, and discards it when the leader or instance changes.
 Formation and spacing points more than one yard above the player require a recorded walking step within five yards horizontally and one yard vertically. The check uses the current trail for each choice and adjusted landing.
 Recorded floor above an ordinary liquid surface can support walking. Deep and hazardous liquid still stop the walk.
+A blocked swim leg can rejoin a wet point within 12 yards after a full line check, even just after joining the trail.
 The recorded trail spline skips ground-stop sampling and records the last timestamp reached on arrival.
 Clearing the trail, changing leader or map, teleporting, or starting the ten-second land retry resets that progress.
 For checked player follow, the spline ID carries the approved connection indices into the periodic ground check.

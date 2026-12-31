@@ -97,6 +97,7 @@ With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), 
   of your recorded swim, including from a wet ledge.
 - One clear sight line is enough for the short entry. The follower can rejoin the next reachable recorded swim point.
   It checks the whole line before swimming directly to you when you are in sight or there are no swim points left ahead.
+- Between fights, a follower can skip a blocked leg via a reachable water point, even just after joining your swim.
 - After a straight swim, the follower counts the latest visible point ahead within three yards of where it arrived.
   If there is none, or the swim was cut short, it counts consecutive points within three yards of the leg it swam.
 - The follower keeps the latest 120 track points, including after you leave the water. If it catches up while you are
