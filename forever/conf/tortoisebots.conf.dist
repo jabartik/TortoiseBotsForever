@@ -2509,7 +2509,8 @@ TortoiseBots.Run.ChasePathCache = 1
 #                     the run find and pull a surviving member of the pack when a complete route keeps clear of other
 #                     enemies. A stationary enemy in a bot-led five-player dungeon can be checked before the wait ends.
 #                     Walking enemies keep their patrol wait. If the pack cannot be pulled when the wait ends, the run
-#                     skips it and records it as uncleared. At 0 the run pauses. Apply with .reload config.
+#                     skips it and records it as uncleared. At 0 the run pauses.
+#                     Read at config load and on .reload config. A running run uses the new value on its next tick.
 #        Default:     0
 #
 
