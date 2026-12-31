@@ -13,7 +13,7 @@ relates_to:
 
 # TortoiseBotsForever 1.0.0 release notes
 
-DATE
+31 December 2026
 
 ## What's new for players
 
