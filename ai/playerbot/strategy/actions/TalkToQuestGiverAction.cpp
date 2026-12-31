@@ -81,16 +81,18 @@ bool TalkToQuestGiverAction::ProcessQuest(Player* requester, Quest const* quest,
     return isCompleted;
 }
 
-bool TalkToQuestGiverAction::RewardFinishedQuest(PlayerbotAI* ai, Quest const* quest, WorldObject* questGiver)
+bool TalkToQuestGiverAction::RewardFinishedQuest(PlayerbotAI* ai, Quest const* quest, WorldObject* giver, Player* requester)
 {
-    if (!ai || !ai->GetBot() || !quest || !questGiver)
+    if (!ai || !ai->GetBot() || !quest || !giver)
         return false;
 
     // A local instance: this path only reads ai/bot/chat, none of which the engine
     // owns, and it is never registered or run as a normal tick.
     TalkToQuestGiverAction action(ai);
     std::string out;
-    action.TurnInQuest(ai->GetMaster(), quest, questGiver, out, true);
+    action.TurnInQuest(requester ? requester : ai->GetMaster(), quest, giver, out, true);
+    if (requester)
+        ai->TellPlayerNoFacing(requester, out, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 
     return ai->GetBot()->GetQuestRewardStatus(quest->GetQuestId());
 }

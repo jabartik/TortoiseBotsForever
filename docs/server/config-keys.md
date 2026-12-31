@@ -770,7 +770,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.DungeonRunBetweenRunsVendor` | `0` | bool | yes | `ai/playerbot/strategy/actions/SellAction.cpp` |
 | `AiPlayerbot.ClaimedBotSelfEquip` | `1` | bool | yes | `ai/playerbot/strategy/actions/EquipAction.cpp`, `forever/src/host/TbCommandedEquip.cpp`, `forever/src/host/TbCommandedEquipPure.h` +1 more |
 | `AiPlayerbot.EquipUpgradeThreshold` | `1.1` | float | yes | `ai/playerbot/strategy/values/ItemUsageValue.cpp` |
-| `AiPlayerbot.SyncQuestWithPlayer` | `0` | bool | yes | `ai/playerbot/strategy/actions/LootAction.cpp`, `ai/playerbot/strategy/actions/LootRollAction.cpp`, `ai/playerbot/strategy/actions/QuestAction.cpp` +2 more |
+| `AiPlayerbot.SyncQuestWithPlayer` | `0` | bool | yes | `ai/playerbot/strategy/actions/LootAction.cpp`, `ai/playerbot/strategy/actions/LootRollAction.cpp`, `ai/playerbot/strategy/actions/QuestAction.cpp` +3 more |
 | `AiPlayerbot.SyncQuestForPlayer` | `0` | bool | yes | `ai/playerbot/strategy/actions/TalkToQuestGiverAction.cpp`, `forever/src/host/TbHostQuestsWithPlayer.cpp` |
 | `AiPlayerbot.AutoTrainSpells` | `yes` | string | yes | `ai/playerbot/strategy/actions/TrainerAction.cpp`, `forever/src/slice/SliceLinkStubs.cpp` |
 | `AiPlayerbot.AutoPickTalents` | `full` | string | no | **not wired** — nothing in the Forever build reads it |

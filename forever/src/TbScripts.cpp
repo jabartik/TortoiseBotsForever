@@ -60,6 +60,7 @@
 #include "host/TbHostAddonHint.h"
 #include "host/TbHostRaidChat.h"
 #include "host/TbHostPartyChat.h"
+#include "host/TbHostQuestsWithPlayer.h"
 #include "host/TbHostAhBot.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildOrderDisenchant.h"
@@ -1396,6 +1397,7 @@ public:
         tbhost::altguild::OnPacket(session, packet);
         // #1283: the role a player picked in LFG (CMSG_PERKS_PROGRAM_REQUEST_REFUND) or with CMSG_SET_ROLE.
         TortoiseBots::lfgroles::OnPacket(session, packet);
+        tbhost::quests_with_player::OnPacket(session, packet);
         // A player's own raid icon is never taken for the run's (host/TbHostBossPlanFight.cpp).
         TortoiseBots::bossplan::OnRaidTargetPacket(session, packet);
 #endif

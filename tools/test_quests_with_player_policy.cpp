@@ -15,4 +15,16 @@ static_assert(!ShouldCompletePlayerCopy(CopyStatus::Complete, true));
 static_assert(!ShouldCompletePlayerCopy(CopyStatus::Missing, true));
 static_assert(!ShouldCompletePlayerCopy(CopyStatus::Incomplete, false));
 
+static_assert(!AcceptedClick(CopyStatus::Missing));
+static_assert(AcceptedClick(CopyStatus::Incomplete));
+static_assert(AcceptedClick(CopyStatus::Complete));
+static_assert(!AcceptedClick(CopyStatus::Rewarded));
+static_assert(!RewardedClick(CopyStatus::Complete, false));
+static_assert(!RewardedClick(CopyStatus::Missing, false));
+static_assert(RewardedClick(CopyStatus::Rewarded, false));
+static_assert(RewardedClick(CopyStatus::Missing, true));
+static_assert(!ClickExpired(10, 5009));
+static_assert(ClickExpired(10, 5010));
+static_assert(!ClickExpired(UINT32_MAX, 0));
+
 int main() {}

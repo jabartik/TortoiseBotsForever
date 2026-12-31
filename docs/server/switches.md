@@ -186,7 +186,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.PlayerAutogearForAll` | `0` | Players can use autogear on themselves. | Normally reserved for admins. | Set `1`. |
 | `AiPlayerbot.PlayerGotoOwnBot` | `0` | You can teleport to one of your own bots. | Teleporting is opt-in. | Set `1`. |
 | `AiPlayerbot.PlayerGraveyardRevive` | `0` | Stranded party bots can revive at a spirit healer. | Opt-in. | Set `1`. |
-| `AiPlayerbot.QuestsWithPlayer` | `0` | Your own bots can give you quest credit. | Enable with SyncQuestForPlayer to complete your copy. | Set `1`. |
+| `AiPlayerbot.QuestsWithPlayer` | `0` | Your own nearby bots can take and turn in quests with you. | Opt-in. | Set `1`. |
 | `AiPlayerbot.RaidFollowWedge` | `0` | Followers spread out behind the leader in instances. | Opt-in. | Set `1`. |
 | `AiPlayerbot.RaidHealerSeatsByClass` | `0` | Raid layout assigns some healing duties by class. | Opt-in. | Set `1`. |
 | `AiPlayerbot.RaidReactions` | `0` | Bots use raid reaction rules for boss mechanics. | Opt-in. | Set `1`. |
@@ -202,7 +202,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.SpellFacingPrecheck` | `0` | Bots check their facing before casting. | Opt-in. | Set `1`. |
 | `AiPlayerbot.SyncAltLevelToMaster` | `0` | Your grouped bots gain levels to match yours. | Opt-in. | Set `1`. |
 | `AiPlayerbot.SyncQuestForPlayer` | `0` | You get quest credit when your bot turns it in. | Opt-in. | Set `1`. |
-| `AiPlayerbot.SyncQuestWithPlayer` | `0` | Changes which quest items bots pick up. | Automatic quest credit is pending. | Set `1`. |
+| `AiPlayerbot.SyncQuestWithPlayer` | `0` | Your own bots can complete unfinished copies when you turn in quests together. | Quest completion requires QuestsWithPlayer. | Set `1`. |
 | `AiPlayerbot.TeleportLandingFall` | `0` | A bot teleported into midair falls to the floor. | Opt-in. | Set `1`. |
 | `AiPlayerbot.ThreatWipeHold` | `0` | Damage bots ease off after a boss wipes tank threat. | Opt-in. | Set `1`. |
 | `AiPlayerbot.VariedCompanionGear` | `0` | Similar companions can get varied gear. | Keeps a preset for each class and spec. | Set `1`. |

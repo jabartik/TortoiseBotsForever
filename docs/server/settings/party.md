@@ -49,8 +49,8 @@ read from both files, depending on how the summon starts.
 | [`AiPlayerbot.PlayerGotoOwnBotCostCopper`](#aiplayerbotplayergotoownbotcostcopper) | `0` | Copper charged for one `.bot goto` trip. |
 | [`AiPlayerbot.RollBadItemsWithPlayer`](#aiplayerbotrollbaditemswithplayer) | `0` | Lets bots need-roll filler equipment instead of greeding it. |
 | [`AiPlayerbot.SyncQuestForPlayer`](#aiplayerbotsyncquestforplayer) | `0` | Completes your copy of a quest when your bot turns it in. |
-| [`AiPlayerbot.SyncQuestWithPlayer`](#aiplayerbotsyncquestwithplayer) | `0` | Changes quest-item loot and how far a bot can talk to a quest giver. |
-| [`AiPlayerbot.QuestsWithPlayer`](#aiplayerbotquestswithplayer) | `0` | Enables quest credit with a player's own bots. |
+| [`AiPlayerbot.SyncQuestWithPlayer`](#aiplayerbotsyncquestwithplayer) | `0` | Completes your bots' unfinished copies when you hand in a quest together and changes quest-item loot. |
+| [`AiPlayerbot.QuestsWithPlayer`](#aiplayerbotquestswithplayer) | `0` | Lets your own bots take and turn in quests with you. |
 | [`AiPlayerbot.AltBots`](#aiplayerbotaltbots) | `0` | Lets one of your own alts keep playing when it leaves your party. |
 | [`AiPlayerbot.AltBotsLogoutWithOwner`](#aiplayerbotaltbotslogoutwithowner) | `0` | Logs your alts that play on their own out when you log out. |
 
@@ -399,19 +399,21 @@ same map and instance, your incomplete or failed copy is completed. You collect 
 </details>
 
 ### `AiPlayerbot.SyncQuestWithPlayer`
-Changes quest-item loot and allows bots to talk to quest givers from farther away.
+Completes your bots' unfinished copies when you hand in a quest together.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
 
-The automatic completion path is pending. With this setting on, bots skip some quest items, including quest starters.
+Automatic completion requires `AiPlayerbot.QuestsWithPlayer = 1`. The usual reward requirements still apply.
+This setting also changes quest-item loot, including quest starters, and allows bots to talk to quest givers from farther away.
 
 </details>
 
 ### `AiPlayerbot.QuestsWithPlayer`
 
-Enables quest credit with your own bots under your command.
+Lets your own nearby bots under your command take quests and turn in completed copies with you. See
+[Questing with your bots](../../play/quests.md) for range, sharing and reward choices.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
 
 ## Alt-bots
