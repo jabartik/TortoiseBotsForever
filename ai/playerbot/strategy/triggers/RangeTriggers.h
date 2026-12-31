@@ -73,7 +73,8 @@ namespace ai
 
                 float const combatReach = bot->GetMeleeRange(target);
                 float const minDistance = ai->GetRange("spell") + combatReach;
-                float const targetDistance = sServerFacade.GetDistance2d(bot, target) + combatReach;
+                float const targetDistance = (bot->GetClass() == CLASS_MAGE && bot->IsWithinLOSInMap(target)
+                    ? bot->GetDistance(target) : sServerFacade.GetDistance2d(bot, target)) + combatReach;
 
                 // No need to move if the target is rooted and you can shoot
                 if (!canMove && (targetDistance > minDistance))

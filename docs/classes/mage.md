@@ -24,6 +24,8 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 
 ## What the bot does in combat
 
+On a slope, a mage with a clear line of sight casts from its current spot when the enemy is in range.
+
 Outside bot-led runs, a mage grouped with a player in a dungeon or raid skips *Blink* when the spell would land more than 5 yards above or below the mage or when the floor cannot be read. It checks the intended direction, away from the attacker for *Blink Back*, using the spell's distance and where walls stop it. This check is skipped while floating, falling or swimming.
 
 With `TortoiseBots.Player.KeepClearOfIdle = 1` (the default), mages in a five-player dungeon you lead skip their own

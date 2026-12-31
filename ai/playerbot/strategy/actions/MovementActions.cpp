@@ -11638,7 +11638,7 @@ static bool HealsOtherInNeed(PlayerbotAI* botAi, Player* bot)
     return false;
 }
 
-bool MovementAction::Flee(Unit *target, bool ordered)
+bool MovementAction::Flee(Unit* target, bool ordered, bool spellSpacing)
 {
     // dmn-r10: every flee walk (the lead trail, the step away, the manager's spot, the walk to a member) is the Flee source.
     LeashSourceScope const leashScope(*this, ai::StandLeashSource::Flee);
@@ -11725,6 +11725,8 @@ bool MovementAction::Flee(Unit *target, bool ordered)
             return true;
         };
 
+    if (spellSpacing && bot->GetClass() == CLASS_MAGE && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+        return FleeStepAway(target, ai->GetRange("flee"), ai->GetRange("spell") - sPlayerbotAIConfig.contactDistance);
     const bool isHealer = ai->IsHeal(bot);
     const bool isTank = ai->IsTank(bot);
     const bool isDps = !isHealer && !isTank;
@@ -12120,7 +12122,7 @@ void MovementAction::NoteFleeDispatch(Unit* target, float heading, float startDi
     fleeIdleRefusedMs = 0;
 }
 
-bool MovementAction::FleeStepAway(Unit* target, float distance)
+bool MovementAction::FleeStepAway(Unit* target, float distance, float spellRange)
 {
     LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
     uint32 const nowMs = WorldTimer::getMSTime();
@@ -12184,6 +12186,9 @@ bool MovementAction::FleeStepAway(Unit* target, float distance)
             candZ = onMesh.getZ();
         }
         cand.setZ(candZ);
+        if (spellRange > 0.0f && (target->GetDistance(cand.getX(), cand.getY(), candZ) > spellRange + bot->GetCombatReach()
+            || !target->IsWithinLOS(cand.getX(), cand.getY(), candZ + bot->GetCollisionHeight())))
+            continue;
         if (cand.isInWater())
             continue;
 
@@ -12712,7 +12717,8 @@ bool MovementAction::GeneratePathAvoidingHazards(std::vector<WorldPosition>& mov
 
 bool FleeAction::Execute(Event& event)
 {
-    return Flee(AI_VALUE(Unit*, "current target"), event.IsPlayerOrder());
+    return Flee(AI_VALUE(Unit*, "current target"), event.IsPlayerOrder(),
+        !event.IsPlayerOrder() && event.getSource() == "enemy too close for spell");
 }
 
 bool FleeAction::isUseful()
@@ -15264,6 +15270,9 @@ bool JumpAction::Execute(ai::Event &event)
         {
             Unit* chaseTarget = AI_VALUE(Unit*, "current target");
             if (!chaseTarget || !ai->IsSafe(chaseTarget) || GroundFightBlocksDrop(ai, bot, chaseTarget))
+                return false;
+            if (!owner && bot->GetClass() == CLASS_MAGE &&
+                bot->IsWithinLOSInMap(chaseTarget, LINEOFSIGHT_ALL_CHECKS))
                 return false;
 
             if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE &&

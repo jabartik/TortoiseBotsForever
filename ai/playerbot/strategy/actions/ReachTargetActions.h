@@ -947,7 +947,9 @@ namespace ai
                 return false;
             bool const partyHunter = bot->GetClass() == CLASS_HUNTER && GetMaster() && bot->GetGroup();
             bool const inDungeonGroup = map->IsDungeon() && bot->GetGroup();
-            if (!UseRangedApproach(map->IsDungeon() || partyHunter, distance, ATTACK_DISTANCE))
+            bool const mageWithSight = bot->GetClass() == CLASS_MAGE && bot->IsHostileTo(target) &&
+                bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+            if (!UseRangedApproach(map->IsDungeon() || partyHunter || mageWithSight, distance, ATTACK_DISTANCE))
                 return false;
 
             if (!bot->IsStopped() && !bot->movespline->Finalized())
@@ -1017,7 +1019,7 @@ namespace ai
                     goal.x, goal.y, goal.z + targetHeight, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
             };
 
-            float const stop = distance;
+            float const stop = distance + (mageWithSight ? bot->GetCombatReach() + target->GetCombatReach() : 0.0f);
             RangedApproachChoice choice = SelectRangedApproachPoint(points, goal, stop, seesTarget, startInSight);
             if (!choice.valid)
                 return failApproach();
@@ -1863,7 +1865,7 @@ namespace ai
                         bool const inLos = waterSupport ? SightCastSees(bot, target) :
                             bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
                         bool walks = true;
-                        if (waterSupport)
+                        if (waterSupport || (inLos && bot->GetClass() == CLASS_MAGE && bot->IsHostileTo(target)))
                             walks = !inLos || !IsWithinReach(target);
                         else if (rangedReach && UsesOwnSideReach(range))
                         {
