@@ -167,6 +167,7 @@ During startup, the travel graph tracks the navigation tiles it opens, including
 It releases those tiles before dropping its terrain references.
 
 The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` and then the pool, battleground, dashboard and (in the slice build) run/feed/trace services. Bots with a master and owned bots are visited first and whole; the rest form a turn queue that the per-tick budget may cut. Bot sessions that are still loading, teleporting or logging out are never cut.
+The hired companion loot handler releases Group Loot turns for hires with looting disabled on the world thread after the core creates the corpse's loot. Items, rolls and money stay with the core's normal loot handlers.
 
 The engine and the battleground objective step yield during an active banner Opening cast and interrupt it if its target is gone or unselectable.
 
