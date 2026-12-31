@@ -14,6 +14,7 @@
 #include "playerbot/CharmYieldPolicy.h"
 #include "runtime/policy/OrderGuardPolicy.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/ReactionCastGuardPolicy.h"
 #include "playerbot/policy/combat/AutoCcPolicy.h"
 #include "playerbot/policy/combat/MealSleepPolicy.h"
@@ -2720,22 +2721,28 @@ void PlayerbotAI::NotePlayerPull(Player* leader, Unit* target)
 {
     if (isWaiting || !bot->IsAlive() || !IsTank(bot) || !bot->IsWithinDistInMap(target, sPlayerbotAIConfig.sightDistance) ||
         !bot->IsValidAttackTarget(target) || !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty() ||
-        PlayerPullTarget() || playerPullTarget_ == target->GetGUID())
+        PlayerPullTarget() || (!playerPullTarget_.IsEmpty() && (playerPullTarget_ == target->GetGUID() ||
+            ai::PlayerOpeningPriorityActive(playerPullStartedMs_, WorldTimer::getMSTime()))))
         return;
 
     playerPullLeader_ = leader->GetGUID();
     playerPullTarget_ = target->GetGUID();
     playerPullStartedMs_ = WorldTimer::getMSTime();
+    playerPullEnded_ = false;
+    playerPullBossFight_ = false;
     playerPullChanged_ = true;
 }
 
-void PlayerbotAI::NotePlayerPullHit(Unit* target)
+void PlayerbotAI::NotePlayerPullHit(Unit* target, bool melee)
 {
-    if (playerPullTarget_ == target->GetGUID())
-    {
-        playerPullTarget_.Clear();
-        playerPullChanged_ = true;
-    }
+    if (playerPullTarget_ == target->GetGUID() && (!melee || !playerPullBossFight_))
+        EndPlayerPull();
+}
+
+void PlayerbotAI::EndPlayerPull()
+{
+    if (!playerPullEnded_ && !playerPullTarget_.IsEmpty())
+        playerPullChanged_ = playerPullEnded_ = true;
 }
 
 Unit* PlayerbotAI::PlayerPullTarget()
@@ -2746,25 +2753,33 @@ Unit* PlayerbotAI::PlayerPullTarget()
     Group* const group = bot->GetGroup();
     Unit* const unit = GetUnit(playerPullTarget_);
     Creature* const target = unit ? unit->ToCreature() : nullptr;
+    // Keep a spent opener until the enemy drops combat so another hit cannot restart the lock.
+    if (playerPullEnded_ && (!target || !target->IsAlive() || !target->IsInCombat() || target->IsInEvadeMode()))
+        playerPullTarget_.Clear();
+    if (playerPullEnded_)
+        return nullptr;
+
+    PullStrategy const* const pull = PullStrategy::Get(this);
     if (!group || !group->IsLeader(playerPullLeader_) || !bot->IsAlive() || !target || !target->IsAlive() ||
-        !target->IsInCombat() || target->IsInEvadeMode() ||
+        target->IsInEvadeMode() || target->IsCharmed() || isWaiting || !TortoiseBots::aoe::PlayerLedDungeon(bot) ||
+        !ai::PlayerOpeningPriorityActive(playerPullStartedMs_, WorldTimer::getMSTime()) ||
+        (pull && (pull->IsCommandActive() || (pull->IsPullPlayerOrdered() && pull->HasTarget())) &&
+            pull->GetTarget() != target) ||
         !bot->IsWithinDistInMap(target, sPlayerbotAIConfig.sightDistance))
     {
-        playerPullTarget_.Clear();
+        EndPlayerPull();
         return nullptr;
     }
-
-    // Keep the expired target so another hit on it cannot restart its priority.
-    if (!ai::PlayerOpeningPriorityActive(playerPullStartedMs_, WorldTimer::getMSTime()))
-        return nullptr;
 
     ai::TankWatchFacts watch;
     watch.tank = IsTank(bot);
     watch.stay = HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || HasStrategy("stay", BotState::BOT_STATE_COMBAT);
     watch.passive = HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT) ||
         HasStrategy("passive", BotState::BOT_STATE_COMBAT) || HasStrategy("passive", BotState::BOT_STATE_REACTION);
-    watch.botLedRun = !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
-    return !isWaiting && ai::TankWatchesPlayers(watch) ? target : nullptr;
+    if (ai::TankWatchesPlayers(watch))
+        return target;
+    EndPlayerPull();
+    return nullptr;
 }
 
 void PlayerbotAI::UpdatePlayerPull()
@@ -2786,10 +2801,11 @@ void PlayerbotAI::UpdatePlayerPull()
         ResetAIInternalUpdateDelay();
 }
 
-Unit* PlayerbotAI::PlayerPullPriorityTarget()
+Unit* PlayerbotAI::PlayerPullPriorityTarget(bool lockOnly)
 {
     Unit* const opened = PlayerPullTarget();
-    return opened && aiObjectContext->GetValue<Unit*>("tank target")->Get() == opened ? opened : nullptr;
+    return opened && aiObjectContext->GetValue<Unit*>("tank target")->Get() == opened && !playerPullEnded_ &&
+        (!lockOnly || !playerPullBossFight_) ? opened : nullptr;
 }
 
 void PlayerbotAI::StartPlayerPullSwing()
@@ -2801,12 +2817,13 @@ void PlayerbotAI::StartPlayerPullSwing()
 
     bool const facing = sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT);
     if (bot->GetVictim() == target && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING) && facing &&
+        bot->GetTarget() == target->GetGUID() &&
         aiObjectContext->GetValue<Unit*>("current target")->Get() == target)
         return;
 
     // A spell turn can take the first decision after a reach, even though it never starts the swing.
     TankAssistAction attack(this);
-    if (!attack.isPossible() || PlayerPullPriorityTarget() != target)
+    if (!attack.isPossible() || PlayerPullPriorityTarget(false) != target)
         return;
 
     Event event("player pull arrival");

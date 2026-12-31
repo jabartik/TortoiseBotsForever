@@ -44,6 +44,8 @@ Names in `position <name> set` cannot contain an equals sign, a caret, a comma, 
 
 The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc <mark> [bot]`, `cc clear [bot]`, `aoe`, `loot`, `auto cc`, `sap`, `corpse run`, `ready`, `campfire`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use`, `trade`, `raid status`, `raid tankface` and `raid douse`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (the `raid custom` intents, for example).
 
+In a five-player dungeon you lead, a pull order takes priority over an enemy you opened on yourself.
+
 See [Swimming with the party](../dungeons-and-raids.md#swimming-with-the-party) for swim poses, following in combat,
 swim retries and surface formations.
 In a dungeon or raid you lead, a bot stuck off the walking mesh can walk toward you in checked legs of up to 15 yards.
@@ -207,6 +209,7 @@ They wait if the next leg would wake an enemy and check it again within ten seco
 In Uldaman, `release` and `corpse run` skip the back entrance if the Echomok Door is shut or missing.
 Your attack orders and target marks take priority over [the optional chase limit](../dungeons-and-raids.md#pulling).
 Direct orders also take priority over the opening hold near idle enemies in five-player dungeons you lead. Bots can approach an enemy attacking a living party member below 60% health.
+An attack order for a different enemy ends the tank's opening target priority.
 An attack order ends fishing and puts the bot's weapons back before it engages.
 In five-player dungeons you lead, bots retry their target choice sooner after losing an enemy, even on their own approach.
 They honor your movement orders.

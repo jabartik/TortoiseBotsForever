@@ -282,6 +282,8 @@ The gate watch matches movement refusals to confirmed clicks, checks the floor a
 The lead's ordinary reopening can run after 20 seconds of active waiting. A dead lead clears the hold and leaves queued run work eligible to go out.
 With the optional player-led chase guard enabled, the damage hook records which party member an enemy last hit and when.
 The idle tank walk runs after the engine turn and reads live party attackers even when the tank's core combat flag is clear.
+The damage and hit outcome hooks report damaging abilities and landed weapon swings separately for the tank's opening lock.
+Target validity uses the opening lock. Before combat exit, the engine checks nearby party members for live hostile attackers.
 
 Each visit of a bot in the world pass opens with `BotManager::CheckNewPetSpawn` (before the engine's throttled step, so not only when the AI runs): the first time a bot's current pet guid is seen, the pet's position and line of sight against the owner decide whether it is moved beside the bot once (thresholds in `runtime/policy/pet/PetSpawnPolicy.h`). The check runs before the maps update, so a pet a summon or Call Pet cast created inside the previous map update is moved before its own update can act on the bad spawn.
 
@@ -557,7 +559,7 @@ The host checks whether the fish is a planned spawn on its second return to full
 Dungeon combat references can survive a walk away, so the 75-second fallback gives the script time to evade first.
 
 The unit damage hook forwards the party leader's opening hit.
-The spell damage hook ends priority when the tank damages that enemy with an ability.
+The spell damage and melee hit hooks end priority on a damaging ability or a landed swing, including a fully absorbed swing.
 It passes over damage from a spell with a damage shield or proc damage aura.
 
 An instance-data hold with listed creature entries reads those units inside the existing bounded event area as well as the instance completion value. The combat guard needs the awake units even when combat starts before the hold's first non-combat tick. That read enables the event guard; the instance value remains the completion authority. Dormant, immune, evading and held-CC units remain excluded from attack orders. A hold without listed entries and object-completed holds retain their existing read behavior.

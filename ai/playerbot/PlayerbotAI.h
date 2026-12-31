@@ -9,6 +9,7 @@
 #include "BotState.h"
 #include "PlayerTalentSpec.h"
 #include "host/TbBotGiftPure.h"
+#include <map>
 #include <optional>
 #include <queue>
 #include <set>
@@ -1332,9 +1333,12 @@ public:
     bool HoldPlayerRunner(ObjectGuid target, bool fleeing, float targetYd, float endYd);
     bool WasPlayerRunnerHeld(ObjectGuid target) const { return playerChaseRunners.count(target) != 0; }
     void NotePlayerPull(Player* leader, Unit* target);
-    void NotePlayerPullHit(Unit* target);
+    void NotePlayerPullHit(Unit* target, bool melee);
+    void EndPlayerPull();
+    void NotePlayerPullBossFight() { playerPullBossFight_ = true; }
+    bool PlayerPullBossFight() const { return playerPullBossFight_; }
     Unit* PlayerPullTarget();
-    Unit* PlayerPullPriorityTarget();
+    Unit* PlayerPullPriorityTarget(bool lockOnly = true);
     // Self-defence: the live hostile unit that holds this bot as victim, else the
     // one that damaged it within ai::AttackerAnswerWindowMs. No pick gate.
     Unit* SelfDefenceTarget();
@@ -1677,6 +1681,8 @@ protected:
     ObjectGuid playerPullLeader_;
     ObjectGuid playerPullTarget_;
     uint32 playerPullStartedMs_ = 0;
+    bool playerPullEnded_ = false;
+    bool playerPullBossFight_ = false;
     bool playerPullChanged_ = false;
     void UpdatePlayerPull();
     void StartPlayerPullSwing();

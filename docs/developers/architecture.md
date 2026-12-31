@@ -114,6 +114,7 @@ An escape from a listed creature aura keeps its movement until arrival, an unsaf
 Its shut-door fallback adds near-edge candidates to the current scan and shares that scan's expiry and read budget.
 Each dungeon run tick uses the existing combat facts and queued guard actions to record what happened to fleeing enemies.
 The player-led chase guard builds one idle-enemy list per bot update and shares it across chase and fallback movement checks.
+Player-led dungeon combat exit checks live party attackers before clearing the engine's combat targets.
 An idle tank in a player-led dungeon party of up to five can launch a checked ground route toward a party attacker while the engine retains control of targeting.
 The opening hold shares a spatial read across action checks for 250 ms per bot. Teleports discard that read and preserve the bot's fight clock. The chase supervisor matches the active chase generator's target to the target recorded when the bot installed the chase. This works before or after the core starts its movement.
 Player-led dungeon and raid walks check the final route for unsupported drops of more than two yards before launch.
@@ -431,9 +432,16 @@ The last enemy out of sight on a fight-back pull can use the same checked path a
 On resume, a gathered party at the firing stand can retry there when the regroup has seen no deaths or owed wipe return.
 
 The tank remembers the enemy the player opened on and arms its melee swing in reach before the combat engine runs.
-The opening priority lasts until a damaging ability lands or eight seconds pass.
-Healer protection and player rescue take precedence.
-A taunt off a healer or real player and an interrupt of a running cast pass the priority; walking into reach does not.
+On pulls without a boss, the opening enemy takes priority until the tank lands a swing or damaging ability,
+or eight seconds pass.
+Ground reach and fight retries pause movement while the opening timer continues.
+A known shut door rules out the opening enemy.
+Healer rescue takes priority during that window when the selector finds an eligible enemy and keeps the tank in combat.
+Boss fights include bosses attacking nearby party pets. They use the existing opening preference after orders, marks and
+ordinary rescue checks. A damaging ability or the timer ends that preference.
+The action engine uses that choice for queued and direct actions. Attack and pull orders take precedence.
+The opening lock covers temporary target invalidation and allows target selection when the tank has no target or victim.
+Combat exit still checks nearby hostile attackers once the opening ends.
 
 The patrol wait can end a pull as uncleared while a patrol is alive. Later patrol checks can still see it.
 If an enemy still holds loot the route needs, the run handles that enemy before skipping the pull.

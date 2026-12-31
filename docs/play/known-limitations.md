@@ -38,6 +38,7 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
   [Stratholme undead guide](dungeons/stratholme-undead.md#baron-rivendare-when-you-lead).
 - **A dead healer on the way back.** Living enemies can kill a healer twice on the same solo return. After the second
   death, the healer waits at the entrance. Type `.bot summon <bot>` when you are out of combat to bring the healer to you.
+- **Sludges on the orange side of Maraudon.** The tank steps out of poison and can reach your target late.
 - **The tank picks another enemy first.** In a big pack the tank can need ten seconds before he goes for your target. Give
   him time before you attack.
 

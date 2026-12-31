@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbAoeKeepLanding.h"
 #include "playerbot/FankrissGauntletPolicy.h"
 #include "InvalidTargetValue.h"
 #include "playerbot/BossTacticsStand.h"
@@ -19,6 +20,9 @@ bool InvalidTargetValue::Calculate()
     {
         return true;
     }
+    if (qualifier == "current target" && !target->IsAlive() && PlayerbotAI::IsTank(bot) &&
+        TortoiseBots::aoe::PlayerLedDungeon(bot))
+        return true;
 
     // Reject before explicit orders or the cached attacker fallback can retain it.
     if (IgnoreFankrissGauntlet(bot, target))
@@ -52,6 +56,8 @@ bool InvalidTargetValue::Calculate()
     }
 
     // The creature's path failure describes its own victim. An ordered rogue already in reach can still try it.
+    if (qualifier == "current target" && target == ai->PlayerPullPriorityTarget())
+        return false;
     if (creature && creature->CanNotReachTarget() &&
         (qualifier != "current target" || !ai->OrderedRogueTargetInReach(target)))
     {
