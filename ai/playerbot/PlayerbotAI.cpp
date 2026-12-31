@@ -162,6 +162,7 @@
 #include "strategy/ItemVisitors.h"
 #include "strategy/values/LootValues.h"
 #include "strategy/values/AttackersValue.h"
+#include "strategy/values/PossibleTargetsValue.h"
 #include "Transport.h"
 #include "GuildMgr.h"
 #include "ChannelMgr.h"
@@ -3404,7 +3405,7 @@ bool PlayerbotAI::WalkIgnoresUnattackable(Unit* target)
 {
     if (!bot || !target)
         return false;
-    if (TortoiseBots::run::AvoidHeldTarget(bot, target))
+    if (PossibleTriggersValue::IsHazardOnly(target) || TortoiseBots::run::AvoidHeldTarget(bot, target))
         return true;
     if (!TortoiseBots::DungeonRun::Tuning().ignoreUnattackable)
         return false;

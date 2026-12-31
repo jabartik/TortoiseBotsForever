@@ -253,7 +253,7 @@ bool PossibleTargetsValue::IsValid(Unit* target, Player* player, bool ignoreLos)
         }
 
         // If the target can't be attacked
-        if (!IsAttackable(target, player))
+        if (PossibleTriggersValue::IsHazardOnly(target) || !IsAttackable(target, player))
         {
             return false;
         }
@@ -336,6 +336,12 @@ bool PossibleTriggersValue::AcceptUnit(Unit* unit)
         return false;
     });
     return spinning;
+}
+
+bool PossibleTriggersValue::IsHazardOnly(Unit const* unit)
+{
+    auto const* row = unit && unit->IsCreature() ? FindCreatureAuraKeepout(unit->GetMapId(), unit->GetEntry()) : nullptr;
+    return row && row->hazardOnly;
 }
 
 CreatureAuraKeepout const* PossibleTriggersValue::KeepoutFor(Unit* unit)

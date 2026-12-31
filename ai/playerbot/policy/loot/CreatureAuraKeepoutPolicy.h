@@ -44,6 +44,7 @@ namespace ai
         // chase is never held at it): true where the creature only chips
         // (sludge, 200 per tick), false where one hit is lethal (Explode).
         bool tankExempt;
+        bool hazardOnly = false;
     };
 
     // Extra yards the movement hazard reaches past the keep-out radius, so a
@@ -79,6 +80,8 @@ namespace ai
         // pulse is 5 yd and the keep-out matches the sludge's 8 yd. Not
         // tank-exempt: a slowed tank cannot anchor the boss to a crystal.
         { 509, 15428, 25160, 5.0f, 8.0f, false },
+        // The Deathwalker's Spirit keeps full health until it expires. Use its melee range as the pulse.
+        { 109, 8317, 0, 5.0f, 8.0f, false, true },
     };
 
     inline CreatureAuraKeepout const* FindCreatureAuraKeepout(uint32_t mapId, uint32_t creatureEntry)
@@ -142,7 +145,7 @@ namespace ai
     inline bool CreatureAuraKeepoutApplies(bool toggleOn, CreatureAuraKeepout const* row,
         bool alive, bool hasAura, bool isExplicitAttackTarget)
     {
-        return toggleOn && row && alive && hasAura && !isExplicitAttackTarget;
+        return toggleOn && row && alive && hasAura && (!isExplicitAttackTarget || row->hazardOnly);
     }
 
     // Step out while inside the keep-out radius. Both this and the movement
