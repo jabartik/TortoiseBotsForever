@@ -1015,7 +1015,8 @@ static void TickMealLootRolls(PlayerbotAI* ai, Player* bot)
                     record->Execute(event);
             start->Reset();
         }
-    if (ai::Action* roll = context->GetAction("auto loot roll"); roll && roll->isPossible())
+    ai::Trigger* const timer = context->GetTrigger("very often");
+    if (ai::Action* roll = context->GetAction("auto loot roll"); roll && roll->isPossible() && timer && timer->needCheck())
     {
         ai::Event rollEvent("auto loot roll");
         roll->Execute(rollEvent);

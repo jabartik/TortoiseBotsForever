@@ -46,7 +46,7 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 
 A movement order such as `come` ends the bot's meal and starts the ordered walk when the route is clear.
 Bots can trade while eating or drinking. A warlock's automatic stone service waits until the meal ends.
-Bots vote on open loot rolls while eating or drinking.
+Bots try each open loot roll once per normal voting interval while eating or drinking. They can pass even with full bags. The Loot tab shows votes the game accepted.
 
 In a five-player dungeon you lead, a pull order takes priority over an enemy you opened on yourself.
 
