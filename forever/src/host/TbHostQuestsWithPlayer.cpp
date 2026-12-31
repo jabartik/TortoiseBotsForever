@@ -14,6 +14,8 @@
 #include <deque>
 #include <map>
 #include <optional>
+#include <set>
+#include <string>
 
 namespace tbhost::quests_with_player
 {
@@ -30,6 +32,7 @@ thread_local std::optional<Click> rewardClick;
 constexpr unsigned MaxClicks = 8;
 TortoiseBots::WorldThreadQueue<Click> playerClicks{MaxClicks};
 std::map<ObjectGuid, std::deque<Click>> botClicks; // World thread only.
+std::map<ObjectGuid, std::set<uint32>> refusalTold; // World thread only.
 
 bool CanQuestTogether(Player* owner, Player* bot)
 {
@@ -71,6 +74,21 @@ void HandIn(PlayerbotAI* ai, Player* bot, Quest const* quest, WorldObject* giver
     ::ai::TalkToQuestGiverAction::RewardFinishedQuest(ai, quest, giver);
 }
 
+char const* RefusalReason(Player* bot, Quest const* quest)
+{
+    thread_local std::string level;
+    if (!bot->SatisfyQuestStatus(quest, false))
+        return bot->GetQuestStatus(quest->GetQuestId()) == QUEST_STATUS_REWARDED ? "I have already done it" : nullptr;
+    if (!bot->SatisfyQuestClass(quest, false)) return "my class cannot take it";
+    if (!bot->SatisfyQuestRace(quest, false)) return "my race or faction cannot take it";
+    if (!bot->SatisfyQuestMinLevel(quest, false))
+        return (level = "I need level " + std::to_string(bot->GetQuestMinLevel(quest))).c_str();
+    if (!bot->SatisfyQuestReputation(quest, false)) return "I do not have enough reputation";
+    if (!bot->SatisfyQuestPreviousQuest(quest, false) || !bot->SatisfyQuestDependentPreviousQuests(quest, false))
+        return "a quest before it is missing";
+    return "I do not meet the quest requirements";
+}
+
 char const* Accept(PlayerbotAI* ai, Player* bot, Quest const* quest, WorldObject* giver)
 {
     uint32 const questId = quest->GetQuestId();
@@ -80,7 +98,7 @@ char const* Accept(PlayerbotAI* ai, Player* bot, Quest const* quest, WorldObject
     if (!GiverAvailable(giver, bot) || !giver->hasQuest(questId))
         return "the quest giver is unavailable";
     if (!bot->CanTakeQuest(quest, false))
-        return "I do not meet the quest requirements";
+        return RefusalReason(bot, quest);
     if (!bot->SatisfyQuestLog(false))
         return "my quest log is full";
     if (!bot->CanAddQuest(quest, false))
@@ -182,10 +200,11 @@ void Update(PlayerbotAI* ai)
         if (!reason)
             continue;
         bool const partyChat = livekeys::Get().partyChat;
-        if ((partyChat || TortoiseBots::bottexts::Enabled()) && !ai->HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT))
+        if ((partyChat || TortoiseBots::bottexts::Enabled()) && !ai->HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT) &&
+            refusalTold[bot->GetGUID()].insert(click.questId).second)
             bot->Whisper("I could not take " + quest->GetLogTitle() + ": " + reason + ".", LANG_UNIVERSAL, owner);
     }
 }
 
-void ForgetBot(ObjectGuid const& bot) { botClicks.erase(bot); }
+void ForgetBot(ObjectGuid const& bot) { botClicks.erase(bot); refusalTold.erase(bot); }
 }
