@@ -62,6 +62,7 @@
 #include "host/TbGameObjectUse.h"
 #include "host/TbAreaTriggerUse.h"
 #include "host/TbPerfGuard.h"
+#include "host/TbSwimState.h"
 #include "host/run/TbRunFollowLiquid.h"
 #include "host/run/TbRunLiquid.h"
 #include "host/run/TbRunHooks.h"      // BotInLiveRun
@@ -2727,7 +2728,7 @@ static void ResumeMeshHolePoint(PlayerbotAI* ai, Player* bot, uint32 id, mesh::P
 }
 
 bool ai::RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32 id, float x, float y, float z, bool generatePath,
-    char const* action, MovementWalkRunSpeedSelectionMode mode, bool meshHoleChecked)
+    char const* action, MovementWalkRunSpeedSelectionMode mode, bool meshHoleChecked, bool straightSwim)
 {
     if (generatePath && ai && ai->KeepTrackedShore())
         return true;
@@ -2751,7 +2752,7 @@ bool ai::RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32 id, float x, float y,
             generatePath = true;
         }
     }
-    if (GroundWalkLeader(ai, bot))
+    if (!straightSwim && GroundWalkLeader(ai, bot))
     {
         bool const walk = mode == MovementWalkRunSpeedSelectionMode::ForceWalk ||
             (mode == MovementWalkRunSpeedSelectionMode::Default && bot->HasUnitMovementFlag(MOVEMENTFLAG_WALKING));
@@ -2791,6 +2792,8 @@ bool ai::RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32 id, float x, float y,
     else if (ai && bot && !TortoiseBots::run::BotInRunningRun(bot) && TortoiseBots::run::BotRunNearGates(bot, true))
         ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().runDoorAction.clear();
     MotionMaster& mm = *bot->GetMotionMaster();
+    if (straightSwim)
+        TortoiseBots::swim::Update(bot, true);
     mm.MovePoint(id, x, y, z, generatePath, {}, {}, mode);
     return true;
 }
@@ -4626,17 +4629,14 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
             pointPath.back().z, speedMode));
     }
 
-    bool const enteredSwim = swimLeg && !bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING);
-    if (enteredSwim)
-        bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_SWIMMING);
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(pointPath);
     init.SetWalk(moveMode == FORCED_MOVEMENT_WALK);
+    if (swimLeg)
+        init.SetVelocity(TortoiseBots::swim::SplineSpeed(*bot));
     int32 const launchMs = init.Launch();
     if (recordRunFollowLaunch)
         runFollowLaunch.Record(pointPath, launchMs);
-    if (launchMs <= 0 && enteredSwim)
-        bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_SWIMMING);
     dispatchLaunched = launchMs > 0;
     if ((repair || refusedPrefix) && !dispatchLaunched)
         return false;
@@ -6776,17 +6776,8 @@ bool MovementAction::Follow(Unit* target, float distance)
 
 void MovementAction::UpdateMovementState()
 {
-    if (bot->IsInWater() || sServerFacade.IsUnderwater(bot))
-    {
-		bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_SWIMMING);
-        bot->UpdateSpeed(MOVE_SWIM);
-    }
-    else
-    {
-		bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_SWIMMING);
-        bot->UpdateSpeed(MOVE_SWIM);
-    }
-
+    TortoiseBots::swim::Update(bot);
+    bot->UpdateSpeed(MOVE_SWIM);
 }
 
 bool ai::InWaterForApproach(Unit* unit)

@@ -222,6 +222,13 @@ own records when the table is available. See [resistance gear recovery](../play/
 
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
 
+The bot session refreshes the swim pose after teleports and while idle. The host uses the core's water state and sends a
+swim update when the pose changes. Above deep water, the pose extends up to 1.2 yards when there is no ground in reach.
+The host uses the supporting floor to check for shallow water in reach of the bot's feet.
+Straight run swims set the flag after the door check. While the bot touches water, the flag stays set through a queued
+point move or an active spline so the core can select swim speed at launch or restart.
+The surface bit counts even when the floor bit is also set. Water Walking excludes the surface case only.
+
 Player-led ground walks check for an unsupported drop of more than two yards before sending the checked spline.
 Walk and stop checks use one local mesh query for height misses. The fallback accepts ground, road or steep ground
 within half a yard horizontally and two yards vertically. Each missed sample makes one nearest-polygon read.

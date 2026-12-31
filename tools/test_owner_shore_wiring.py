@@ -244,7 +244,7 @@ class OwnerShoreWiring(unittest.TestCase):
         replay = body(FOLLOW, "bool FollowAction::FollowOwnerShore(")
         self.assertIn("if (wet || !shore.TrySurface())", replay)
         self.assertNotIn("return wet || shore.resume || shore.stallTick;", replay)
-        self.assertRegex(replay, r"if \(init.Launch\(\) <= 0\)\s*\{[^}]+\}\s*shore.ResetStall\(\);")
+        self.assertRegex(replay, r"if \(init.Launch\(\) <= 0\)\s*return inRange\(\);\s*shore.ResetStall\(\);")
         self.assertEqual(replay.count("shore.ResetStall();"), 1)
 
     def test_a_short_wet_track_yields_to_ordinary_follow_when_the_depth_move_fails(self):

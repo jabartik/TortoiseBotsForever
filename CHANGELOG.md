@@ -10,6 +10,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A test command for Onyxia no longer stops the server.
 - With party chat enabled, your bots can ask for water when they are low on mana and have none to drink.
 - Between fights, a follower can skip a blocked swim leg using a checked nearby point, even just after joining your route.
+- Bots show a swimming pose in deep water and through shallow moves, and a walking pose with Water Walking at the surface.
 - Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
 - Followers can use a complete walking route on stairs when the height data misses the floor.
 - Your tank and melee bots fight Cannon Master Willey's riflemen without stepping away from the harmless cannonball between them.

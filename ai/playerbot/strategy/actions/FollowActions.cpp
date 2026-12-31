@@ -29,6 +29,7 @@
 #include "host/run/TbRunPlan.h"      // RunRoleOf
 #include "host/TbGroundFollowWalk.h"
 #include "host/TbPlayerSwimFollow.h"
+#include "host/TbSwimState.h"
 #include "host/TbAoeKeepLanding.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunTuning.h"
@@ -566,19 +567,14 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
     bot->GetMotionMaster()->Update(0); // Let idle stop the previous move before launching this spline.
     if (bot->IsSitState())
         bot->SetStandState(UNIT_STAND_STATE_STAND);
-    bool const enteredSwim = InWaterForApproach(bot) && !bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING);
-    if (enteredSwim)
-        bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_SWIMMING);
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(points);
     init.SetUncompressed();
     init.SetWalk(false);
+    if (InWaterForApproach(bot))
+        init.SetVelocity(TortoiseBots::swim::SplineSpeed(*bot));
     if (init.Launch() <= 0)
-    {
-        if (enteredSwim)
-            bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_SWIMMING);
         return inRange();
-    }
     shore.ResetStall();
     shore.spline = bot->movespline->GetId();
     shore.swimming = wet;
