@@ -767,6 +767,7 @@ Unit* GrindTargetValue::FindIdleFallbackTarget()
     std::list<Unit*> units;
     TortoiseBots::units::VisitUnfriendlyUnits(bot, ai::GRIND_IDLE_FALLBACK_RANGE_YD, units);
 
+    bool const soloPool = !bot->GetGroup();
     int const maxLevelOver = MaxGrindLevelOverBot(bot, ai);
     Unit* best = nullptr;
     float bestDist = 0.0f;
@@ -828,9 +829,24 @@ Unit* GrindTargetValue::FindIdleFallbackTarget()
         if (!bot->isHonorOrXPTarget(unit))
             continue;
 
-        float const dist = sServerFacade.GetDistance2d(bot, unit);
+        bool const needForQuest = soloPool && AI_VALUE2(bool, "need for quest", std::to_string(unit->GetEntry()));
+        float const approachRadius = soloPool && !ai->IsRanged(bot) && !needForQuest &&
+            (int)unit->GetLevel() > (int)bot->GetLevel() - ai::PACK_SAFE_LEVELS_BELOW ? ai::PACK_RADIUS_YD : 0.0f;
+        float dist = sServerFacade.GetDistance2d(bot, unit);
         auto const helpers = !bot->GetGroup() && !bot->GetMap()->Instanceable() ? TortoiseBots::units::GrindCampHelpers(
-            creature, bot, units, bestHelpers, [](Unit* unit) { return unit; }) : std::optional<int>{0};
+            creature, bot, units, bestHelpers, [](Unit* unit) { return unit; }, approachRadius) : std::optional<int>{0};
+        if (helpers && soloPool)
+        {
+            int idleNear = 0;
+            for (Unit* other : units)
+                if (other && other != unit && other->IsCreature() && sServerFacade.IsAlive(other) && !other->IsInCombat() &&
+                    other->IsHostileTo(bot) && unit->IsWithinDist(other, ai::PACK_RADIUS_YD))
+                    ++idleNear;
+            auto const pack = ai::PackPullVerdict(idleNear, (int)unit->GetLevel(), bot->GetLevel(), needForQuest);
+            if (pack == ai::PackVerdict::Skip) continue;
+            if (pack == ai::PackVerdict::Penalize)
+                dist += ai::PACK_NEIGHBOUR_PENALTY_YD;
+        }
         if (!helpers || (best && *helpers == bestHelpers && !(dist < bestDist)))
             continue;
 

@@ -101,6 +101,8 @@ What a destination is for is read from the world database at boot: a trainer wit
 - Creatures the core reports as unreachable or evading are skipped.
 - For an automatic pull in the open world, a bot on its own picks the target with the fewest nearby creatures that would join. It skips targets with more than two helpers, or more than one when below 60% health or 40% mana.
 - Free bots still avoid packs of nearby hostiles, even across factions. A melee bot counts each threat only once when choosing an ordinary pull.
+- A free bot hunting alone uses the same pack checks for more distant prey, including quest and level exceptions. It can
+  resume travel if it finds no safe fight.
 - Calls for help use the distance between creatures without extending it for combat reach, so distant creatures do not block a ranged bot's quest pull.
 - Rare creatures of the bot's level within sight distance are preferred when [`AiPlayerbot.HuntRares`](../server/settings/world-population.md#aiplayerbothuntrares) is on.
 
