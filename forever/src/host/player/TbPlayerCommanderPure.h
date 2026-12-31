@@ -80,6 +80,7 @@ struct BindFacts
     bool inPartyWord = false;                  // the trailing `inparty`
     bool partyWord = false;                    // `bind party [<LeadBot>]`: the caller's whole party, inPartyWord set too
     bool raidWord = false;                     // the trailing `raid`
+    bool raidGuide = false;
     std::string leadName;
     std::size_t nameCount = 0;                 // the lead plus every named bot
     bool callerInBg = false;
@@ -297,7 +298,9 @@ inline BindDecision JudgeBind(BindFacts const& facts)
         return decision;
     };
 
-    if (facts.nameCount == 0 || facts.nameCount > kMaxParty)
+    bool const raidGuide = facts.raidGuide && facts.partyWord && facts.inPartyWord && facts.partyIsRaid;
+    std::size_t const maxSize = raidGuide ? RC::kMaxRaidBindSize : kMaxParty;
+    if (facts.nameCount == 0 || facts.nameCount > maxSize)
         return fixed(BindRefusal::Usage, "usage", ".bot commander bind party [<LeadBot>] | .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
     if (facts.raidWord)
         return fixed(BindRefusal::Unsupported, "unsupported", BotOrGmText(facts.callerGm,
@@ -322,7 +325,7 @@ inline BindDecision JudgeBind(BindFacts const& facts)
     if (!facts.inPartyWord && facts.partySize < kMinRemoteParty)
         return fixed(BindRefusal::NotGrouped, "not-grouped",
             facts.leadName + " leads a party of one; invite the bots it commands first.");
-    if (facts.partyIsRaid || facts.partySize > kMaxParty)
+    if ((!raidGuide && facts.partyIsRaid) || facts.partySize > maxSize)
         return fixed(BindRefusal::Raid, "raid",
             "The lead bot's party is a raid, or holds more than five characters; a commanded party is two to five.");
     if (!facts.inPartyWord && facts.callerInLeadParty)
@@ -335,7 +338,8 @@ inline BindDecision JudgeBind(BindFacts const& facts)
         return fixed(BindRefusal::NotInParty, "not-in-party", facts.namedNotInParty + " is not in the lead bot's party.");
     // The party form also stands with the lead bot leading: the in-party lifecycle accepts either, and a promote made for an
     // earlier bot-led run must not be undone first.
-    if (facts.inPartyWord ? !(facts.callerLeadsParty || (facts.partyWord && facts.leadLeadsParty)) : !facts.leadLeadsParty)
+    if (facts.inPartyWord ? !(facts.callerLeadsParty || (facts.partyWord && facts.leadLeadsParty && !raidGuide)) :
+            !facts.leadLeadsParty)
         return fixed(BindRefusal::NotLeader, "not-leader", facts.partyWord
             ? "You or " + facts.leadName + " must lead the party."
             : facts.inPartyWord

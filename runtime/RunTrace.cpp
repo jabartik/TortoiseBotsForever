@@ -19,8 +19,10 @@
 #include "../ai/playerbot/strategy/Value.h"
 #include "../host/ModuleLog.h"
 #include "../host/ModuleVersion.h"
+#include "DungeonRunTuning.h"
 #include "Creature.h"
 #include "Group.h"
+#include "Map.h"
 #include "ObjectMgr.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -1141,16 +1143,23 @@ void RunTraceSession::Sample()
     }
     digest_.NoteFrame(elapsedMs_, members);
 
-    // Hostiles: what each bot fights, targets, or is attacked by.
-    auto addHostile = [&](Player* bot, ObjectGuid guid)
+    bool const raidFrame = DungeonRun::Tuning().raidTrace && std::any_of(bots.begin(), bots.end(), [](Player* bot)
     {
-        uint64_t const raw = GuidKeyCompat(guid);
-        if (mobSamples.size() >= RunTrace::kMaxMobsPerFrame || guid.IsEmpty() ||
-            frameMobs.count(raw))
-            return;
-        Unit* unit = SeenHostile(bot, guid);
-        if (!unit || !frameMobs.insert(raw).second)
-            return;
+        Group const* const group = bot->GetGroup();
+        Map const* const map = bot->FindMap();
+        return group && group->isRaidGroup() && map && map->IsRaid();
+    });
+    struct MetHostile
+    {
+        Player* bot;
+        ObjectGuid guid;
+        Unit* unit;
+        uint64_t raw;
+    };
+    static std::vector<MetHostile> met;
+    met.clear();
+    auto sampleHostile = [&](Player* bot, ObjectGuid guid, Unit* unit, uint64_t raw)
+    {
         if (bossGuids_.size() < RunTrace::kMaxBosses * 2 && !bossGuids_.count(raw))
         {
             // The plan's boss, a boss of a plan on this map, or any world-boss rank unit: its death is a boss kill.
@@ -1212,6 +1221,21 @@ void RunTraceSession::Sample()
         mobSamples.push_back(std::move(m));
     };
 
+    // Hostiles: what each bot fights, targets, or is attacked by.
+    auto addHostile = [&](Player* bot, ObjectGuid guid)
+    {
+        uint64_t const raw = GuidKeyCompat(guid);
+        if ((!raidFrame && mobSamples.size() >= RunTrace::kMaxMobsPerFrame) || guid.IsEmpty() || frameMobs.count(raw))
+            return;
+        Unit* unit = SeenHostile(bot, guid);
+        if (!unit || !frameMobs.insert(raw).second)
+            return;
+        if (raidFrame)
+            met.push_back({ bot, guid, unit, raw });
+        else
+            sampleHostile(bot, guid, unit, raw);
+    };
+
     for (Player* bot : bots)
     {
         if (!bot->IsInWorld() || !bot->IsAlive())
@@ -1225,6 +1249,17 @@ void RunTraceSession::Sample()
         ReadCachedGuidList(PlayerbotAIStorage::Instance().GetAI(bot), "attackers", cached);
         for (ObjectGuid const& guid : cached)
             addHostile(bot, guid);
+    }
+    if (raidFrame)
+    {
+        auto const isBoss = [&](MetHostile const& hostile)
+        {
+            Creature const* const creature = hostile.unit->ToCreature();
+            return digest_.IsTrackedBoss(hostile.unit->GetEntry(),
+                creature && CreatureRankCompat(creature) == CREATURE_ELITE_WORLDBOSS);
+        };
+        for (MetHostile const& hostile : RunTrace::FrameMobOrder(met, isBoss, raidFrame))
+            sampleHostile(hostile.bot, hostile.guid, hostile.unit, hostile.raw);
     }
 
     CheckBossKills(bots);

@@ -53,8 +53,8 @@ void NoteRunnerGuard(Player* member, ObjectGuid target, RunnerWatch::RunnerNote 
     std::uint32_t spell = 0, std::string reason = {});
 
 // TortoiseBots.Run.PlayerTankGuide: what the bots' hold on an enemy reads (TbRunGuidePure.h MayHarm). GuidePlayerOf: the player
-// of `bot`'s guide run while he is alive and within reach, else null (nothing is held).
-Player* GuidePlayerOf(Player* bot);
+// of `bot`'s guide run while he is alive in range of a party bot or inside the same raid instance.
+Player* GuidePlayerOf(Player* bot, bool* raid = nullptr);
 bool GuideHitSince(Player* player, Unit* enemy, std::uint32_t& sinceMs);
 std::uint32_t GuideOnWeakMs(Player* member, Unit* enemy);
 bool GuideNearestMelee(Player* bot, Unit* enemy);

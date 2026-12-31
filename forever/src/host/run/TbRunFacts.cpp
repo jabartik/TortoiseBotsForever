@@ -1245,7 +1245,8 @@ DungeonRun::HazardHold HazardHoldOf(PlayerbotAI* memberAi, Player* bot)
 }
 
 void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::vector<DungeonRun::HazardCloud>& clouds,
-    DungeonRun::Run::HazardWatch const* tried, std::optional<ai::AoePoint> const& hazardLead)
+    DungeonRun::Run::HazardWatch const* tried, DungeonRun::Run::RaidCloudMember const* cloud,
+    std::optional<ai::AoePoint> const& hazardLead)
 {
     if (!memberAi || !bot || !bot->IsAlive() || !bot->GetMap())
     {
@@ -1417,6 +1418,14 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
         return DungeonRun::HazardRestScanTick(scan.points, scan.next, scan.readMs, now, inside, insideMs, readWalk, recheck,
             pending, checkOwed, line.on ? &hereClearYd : nullptr, hereClearYd, addDoorEdge, preferClearWalk);
     };
+    // TortoiseBots.Run.RaidCloudWalk: a spot the host refused him a walk to is not offered again: he gets the next one.
+    std::vector<std::size_t> refused;
+    for (std::size_t i = 0; cloud && i < scan.points.size(); ++i)
+        if (scan.points[i].floorOk && DungeonRun::RaidCloudSpotRefused(*cloud, scan.points[i].x, scan.points[i].y))
+        {
+            scan.points[i].floorOk = false;
+            refused.push_back(i);
+        }
     // TortoiseBots.Run.HazardWalkOutFirm: about to be ordered again after standing still, he gets the next landing, not the same one,
     // if that one is clean; else he keeps it (never traded for a spot beside a sleeping pack).
     std::vector<std::size_t> skipped;
@@ -1432,6 +1441,8 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
         scan.points[i].floorOk = true;
     if (!skipped.empty() && (pick < 0 || !DungeonRun::HazardRestIsClean(scan.points[static_cast<std::size_t>(pick)])))
         pick = search();
+    for (std::size_t const i : refused)
+        scan.points[i].floorOk = true;
     if (checkOwed)
         sHazardReads.Owe(bot->GetGUID().GetCounter());
     if (pick < 0)
@@ -1798,6 +1809,7 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
     f.unreadMemberSlots = 0;
     Group* const group = lead->GetGroup();
     bool const raidRun = c.rec->raid && group && group->isRaidGroup();
+    // When both switches are on, RaidCloudWalk decides in a raid and HazardSameSide (a party rule) in a party.
     std::optional<ai::AoePoint> hazardLead;
     if (DungeonRun::Tuning().hazardSameSide && !IsPlayerLed(*c.rec) && !c.rec->raid &&
         c.map->IsDungeon() && !c.map->IsRaid() && lead->IsAlive())
@@ -1850,6 +1862,19 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
     f.directJoinSupported = true;
     f.directJoinRead = joinWanted;
     std::map<ObjectGuid, RunRec::RaidRole> roles;   // this tick's last known raid roles (a raid run only)
+    // TortoiseBots.Run.RaidCloudWalk: the walk reads of a tick are few (DungeonRun::HazardReadBudget), so a raid reads the
+    // healers' ways out first and the tanks' last: after the loop, in that order.
+    bool const ranked = raidRun && DungeonRun::Tuning().raidCloudWalk && !IsPlayerLed(*c.rec);
+    struct CloudRead { int rank; std::size_t at; PlayerbotAI* memberAi; Player* bot; };
+    std::vector<CloudRead> cloudReads;
+    auto const readHazard = [&](PlayerbotAI* memberAi, Player* bot, fx::PartyEntry& e)
+    {
+        auto const watch = c.rec->run.hazardFirm.find(e.name);
+        auto const cloud = c.rec->run.raidCloud.find(e.name);
+        ReadMemberHazard(memberAi, bot, e.fact, f.hazardClouds,
+            watch == c.rec->run.hazardFirm.end() ? nullptr : &watch->second,
+            ranked && cloud != c.rec->run.raidCloud.end() ? &cloud->second : nullptr, hazardLead);
+    };
     for (size_t i = 0; i < order.size(); ++i)
     {
         Player* bot = i == 0 ? lead : ObjectAccessor::FindPlayer(order[i]);
@@ -2070,9 +2095,10 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         m.inCombat = e.inCombat;
         if (DungeonRun::Tuning().hazardRest && sameMap && !e.inCombat)
         {
-            auto const watch = c.rec->run.hazardFirm.find(e.name);
-            ReadMemberHazard(memberAi, bot, m, f.hazardClouds,
-                watch == c.rec->run.hazardFirm.end() ? nullptr : &watch->second, hazardLead);
+            if (ranked)
+                cloudReads.push_back({e.tank ? 2 : e.healer ? 0 : 1, party.size(), memberAi, bot});
+            else
+                readHazard(memberAi, bot, e);
         }
         m.pullHeld = memberAi && memberAi->HasPullWindow(); // #1016: still in the pull's join window
         m.spirit = bot->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION);
@@ -2168,6 +2194,10 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         }
         party.push_back(e);
     }
+    std::stable_sort(cloudReads.begin(), cloudReads.end(),
+        [](CloudRead const& a, CloudRead const& b) { return a.rank < b.rank; });
+    for (CloudRead const& later : cloudReads)
+        readHazard(later.memberAi, later.bot, party[later.at]);
     // Bounded: a clock is dropped after kParticipationForgetMs unseen, and the oldest ones once the map is full.
     if (c.state->participation.size() > DungeonRun::kParticipationClocksMax)
         DungeonRun::PruneParticipationClocks(c.state->participation, c.nowMs);

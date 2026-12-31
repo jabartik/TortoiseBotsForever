@@ -28,6 +28,7 @@
 // trace started). GUIDs are "0x..." hex strings (a 64-bit GUID does not survive
 // a JSON double).
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -63,6 +64,7 @@ constexpr uint32_t kMinMaxFileMb = 1;
 constexpr uint32_t kMaxMaxFileMb = 1024;
 // Hostiles per frame, and units in the registry, per run.
 constexpr size_t kMaxMobsPerFrame = 24;
+constexpr size_t kMaxMobsPerRaidFrame = 64;
 constexpr size_t kMaxRegistryMobs = 1024;
 // Threat entries kept per engaged hostile.
 constexpr size_t kThreatTopN = 3;
@@ -85,6 +87,27 @@ inline uint32_t ClampMaxFileMb(int64_t mb)
     if (mb > static_cast<int64_t>(kMaxMaxFileMb))
         return kMaxMaxFileMb;
     return static_cast<uint32_t>(mb);
+}
+
+template <class T, class IsBoss>
+std::vector<T> FrameMobOrder(std::vector<T> const& met, IsBoss const& isBoss, bool raidFrame)
+{
+    if (!raidFrame)
+        return std::vector<T>(met.begin(), met.begin() + std::min(met.size(), kMaxMobsPerFrame));
+
+    std::vector<T> picked;
+    picked.reserve(std::min(met.size(), kMaxMobsPerRaidFrame));
+    for (bool const bosses : {true, false})
+    {
+        for (T const& mob : met)
+        {
+            if (isBoss(mob) == bosses)
+                picked.push_back(mob);
+            if (picked.size() == kMaxMobsPerRaidFrame)
+                return picked;
+        }
+    }
+    return picked;
 }
 
 // A run id becomes a file name: letters, digits, '.', '_' and '-', 1..64

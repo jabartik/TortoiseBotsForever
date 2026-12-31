@@ -105,7 +105,7 @@ class Wiring(unittest.TestCase):
     def test_master_and_player_bind_share_one_body(self):
         master = function_body(self.orders, r"bool HandleMaster\(ChatHandler\* handler, Trinity::ChatCommands::Tail tail\)\s*\{")
         self.assertIn("ApplyMaster(commander, who.bots, who.leader, rows)", master)
-        bind = function_body(self.handler, r"Outcome Bind\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
+        bind = function_body(self.handler, r"Outcome Bind\([^)]*bool raidGuide = false\)\s*\{")
         self.assertIn("h3::ApplyMaster(player, attempt.bots, lead, rows)", bind)
         # The shared body is the only place the host writes a binding, notes the card or rebuilds a kit.
         apply_body = function_body(self.orders, r"void ApplyMaster\(Player\* commander, std::vector<Player\*> const& bots, Player\* leader, std::vector<MasterRow>& rows\)\s*\{")
@@ -118,7 +118,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("struct MasterRow", self.orders_hdr)
 
     def test_bind_is_all_or_nothing(self):
-        bind = function_body(self.handler, r"Outcome Bind\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
+        bind = function_body(self.handler, r"Outcome Bind\([^)]*bool raidGuide = false\)\s*\{")
         # Every bound row is released when one row failed, before the refusal answers, and the release keeps the caller's
         # master (the bots are its own characters).
         self.assertIn("ReleaseBinding(boundBots)", bind)
@@ -228,7 +228,7 @@ class Wiring(unittest.TestCase):
     def test_the_owner_rule_covers_every_member(self):
         # The lead is members[0]; FirstNotOwned walks all of them, so the failing case (only a non-lead member foreign)
         # is caught before any write.
-        bind = function_body(self.handler, r"Outcome Bind\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
+        bind = function_body(self.handler, r"Outcome Bind\([^)]*bool raidGuide = false\)\s*\{")
         self.assertLess(bind.index("JudgeBind(attempt.facts)"), bind.index("h3::ApplyMaster(player"))
         self.assertIn("Tier::Owner", self.handler)
         first = function_body(self.pure, r"inline Member const\* FirstNotOwned\(BindFacts const& facts\)\s*\{")
@@ -312,7 +312,7 @@ class Wiring(unittest.TestCase):
     def test_the_refusal_order_is_the_table(self):
         judge = function_body(self.pure, r"inline BindDecision JudgeBind\(BindFacts const& facts\)\s*\{")
         order = [
-            "facts.nameCount == 0 || facts.nameCount > kMaxParty",
+            "facts.nameCount == 0 || facts.nameCount > maxSize",
             "facts.raidWord",
             "RC::BindingKindEnabled(kind, facts.gates)",
             "facts.callerInBg || facts.leadInBg",
@@ -320,11 +320,11 @@ class Wiring(unittest.TestCase):
             "!facts.leadFound",
             "!facts.leadIsBot",
             "!facts.leadGrouped",
-            "facts.partyIsRaid || facts.partySize > kMaxParty",
+            "(!raidGuide && facts.partyIsRaid) || facts.partySize > maxSize",
             "facts.callerInLeadParty",
             "!facts.callerInLeadParty",
             "!facts.namedNotInParty.empty()",
-            "!(facts.callerLeadsParty || (facts.partyWord && facts.leadLeadsParty)) : !facts.leadLeadsParty",
+            "!(facts.callerLeadsParty || (facts.partyWord && facts.leadLeadsParty && !raidGuide))",
             "facts.otherPlayerInRemoteParty",
             "facts.unnamedBotInParty",
             "FirstNotOwned(facts)",

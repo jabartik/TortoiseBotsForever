@@ -113992,7 +113992,7 @@ static void TestStandPullStillAwayLocate()
     plan.steps[0].y = plan.steps[1].y;
     plan.steps[0].z = plan.steps[1].z;
     Facts f = PatrolPullFacts(37.0f);
-    f.tanksTotal = f.healersTotal = 1;
+    f.raid.tanksTotal = f.raid.healersTotal = 1;
     f.leadX = plan.steps[0].x;
     f.leadY = plan.steps[0].y;
     f.leadZ = plan.steps[0].z;
@@ -114099,8 +114099,8 @@ static void TestStandPullStillAwayLocate()
     Facts raid = f;
     raid.raid.on = true;
     raid.total = raid.alive = 40;
-    raid.tanksTotal = 4;
-    raid.healersTotal = 10;
+    raid.raid.tanksTotal = 4;
+    raid.raid.healersTotal = 10;
     wait(start(), raid, false);
     Run playerLed = start();
     playerLed.playerLed = true;
@@ -129990,6 +129990,364 @@ static void TestHazardFirmStandingMemberIsOrderedAgain()
 
 // ROUND6-TESTS-END
 
+// ---- TortoiseBots.Run.RaidCloudWalk: a raid walks several members out of a cloud a tick ----
+// A raid of `tanks` tanks (the lead bot, "Tanky", is one), `healers` healers and `dps` others, all up beside the lead.
+static Facts RaidOf(std::uint32_t tanks, std::uint32_t healers, std::uint32_t dps)
+{
+    Facts f = Party(0);
+    f.total = f.alive = tanks + healers + dps;
+    f.raid.on = true;
+    f.raid.tanksTotal = tanks;
+    f.raid.healersTotal = healers;
+    auto const add = [&f](std::string const& name, bool tank, bool healer)
+    {
+        MemberFact m = Mem(name, 0.0f);
+        m.tank = tank;
+        m.healer = healer;
+        m.core = tank || healer;
+        f.members.push_back(m);
+    };
+    for (std::uint32_t i = 0; i < tanks; ++i)
+        add(i ? "Tank" + std::to_string(i) : std::string("Tanky"), true, false);
+    for (std::uint32_t i = 0; i < healers; ++i)
+        add("Heal" + std::to_string(i), false, true);
+    for (std::uint32_t i = 0; i < dps; ++i)
+        add("Dps" + std::to_string(i), false, false);
+    return f;
+}
+struct RaidCloudGuard
+{
+    explicit RaidCloudGuard(bool on)
+    {
+        RunTuning tuned = BeforeOnePointOh();
+        tuned.hazardRest = true;
+        tuned.raidCloudWalk = on;
+        SetTuning(tuned);
+    }
+    ~RaidCloudGuard() { SetTuning(saved); }
+
+    RunTuning saved = Tuning();
+};
+
+// The member `name` stands inside a cloud. `known`: the glue has read it a way out; else the way is still being read.
+static void PutInCloud(Facts& f, const std::string& name, bool known = true)
+{
+    for (MemberFact& m : f.members)
+        if (m.name == name)
+        {
+            m.hazard = m.hazardInside = true;
+            m.hazardSpell = 17742;
+            m.hazardDistYd = 2.0f;
+            m.hazardOutKnown = known;
+            m.hazardOutPending = !known;
+            m.hazardOutX = 20.0f;
+            m.hazardOutZ = 1.0f;
+        }
+}
+
+static std::vector<std::string> MemberNames(Facts const& f)
+{
+    std::vector<std::string> names;
+    for (MemberFact const& m : f.members)
+        names.push_back(m.name);
+    return names;
+}
+
+// A run whose members have all stood still: the walk-out goes only to an idle one.
+static Run CloudRun(const DungeonPlan& plan, Facts const& f)
+{
+    Run r = Start(&plan);
+    for (MemberFact const& m : f.members)
+    {
+        Run::StillState still;
+        still.x = m.x;
+        still.ms = 5000;
+        r.still[m.name] = still;
+    }
+    return r;
+}
+
+// One walk-out tick: the names walked (the tick's order first, then the further ones). `held`: the walk ended the tick.
+static std::vector<std::string> CloudTick(Run& r, Facts const& f, bool* held = nullptr)
+{
+    std::string order;
+    bool const ends = HazardWalkOutTick(r, f, kTickMs, order);
+    std::vector<std::string> names;
+    CHECK(ends == !order.empty());
+    if (ends)
+        names.push_back(WalkOrderBot(order));
+    for (Run::RaidCloudOrder const& walk : r.raidCloudOrders)
+        names.push_back(WalkOrderBot(walk.order));
+    if (held)
+        *held = ends;
+    return names;
+}
+
+// 40 members in clouds: at most four a tick, the healers first, the tanks last, the lowest health first in each group.
+static void TestRaidCloudWalkOrdersFortyByRole()
+{
+    RaidCloudGuard guard(true);
+    DungeonPlan plan = HazardRestPlan();
+    Facts const whole = RaidOf(4, 10, 26);
+    Facts f = whole;
+    for (std::string const& name : MemberNames(whole))
+        PutInCloud(f, name);
+    for (MemberFact& m : f.members)
+        if (m.name == "Dps5" || m.name == "Heal7")
+            m.healthPct = 20;
+    Run r = CloudRun(plan, f);
+    std::vector<std::string> inOrder;
+    for (int tick = 0; tick < 10; ++tick)
+    {
+        std::vector<std::string> const walked = CloudTick(r, f);
+        CHECK(walked.size() == kRaidCloudOrdersPerTick);
+        for (std::string const& name : walked)
+        {
+            inOrder.push_back(name);
+            for (MemberFact& m : f.members)
+                if (m.name == name)
+                    m.hazard = m.hazardInside = m.hazardOutKnown = false; // he walked out
+        }
+    }
+    CHECK(inOrder.size() == 40);
+    if (inOrder.size() != 40)
+        return;
+    CHECK(inOrder[0] == "Heal7");
+    for (std::size_t i = 0; i < 10; ++i)
+        CHECK(inOrder[i].compare(0, 4, "Heal") == 0);
+    CHECK(inOrder[10] == "Dps5");
+    for (std::size_t i = 36; i < 40; ++i)
+        CHECK(inOrder[i].compare(0, 4, "Tank") == 0);
+}
+
+// The glue reads the ways a few at a time (here one a tick, the healers first): the time a member waits for his way to be
+// read is none of his 25 s, so everybody is walked, also those whose way is known only after 25 s.
+static void TestRaidCloudWalkGivesNobodyUpBeforeHisFirstWalk()
+{
+    RaidCloudGuard guard(true);
+    DungeonPlan plan = HazardRestPlan();
+    Facts const whole = RaidOf(4, 10, 26);
+    std::vector<std::string> readOrder;
+    for (char const* role : {"Heal", "Dps", "Tank"})
+        for (std::string const& name : MemberNames(whole))
+            if (name.compare(0, std::string(role).size(), role) == 0)
+                readOrder.push_back(name);
+    CHECK(readOrder.size() == 40);
+    Run r = CloudRun(plan, whole);
+    std::vector<std::string> sent;
+    for (int tick = 0; tick < 45; ++tick)
+    {
+        Facts f = whole;
+        for (std::size_t i = 0; i < readOrder.size(); ++i)
+            if (std::find(sent.begin(), sent.end(), readOrder[i]) == sent.end())
+                PutInCloud(f, readOrder[i], i <= static_cast<std::size_t>(tick));
+        for (std::string const& name : CloudTick(r, f))
+            sent.push_back(name);
+    }
+    CHECK(sent == readOrder);
+    for (Run::EventNote const& event : r.runEvents)
+        CHECK(event.why.find("no more walks for him") == std::string::npos);
+}
+
+// A refused walk: that spot is not sent to him again, the next free spot the glue reads is; the others are walked meanwhile.
+static void TestRaidCloudWalkRefusedTriesTheNextSpot()
+{
+    RaidCloudGuard guard(true);
+    DungeonPlan plan = HazardRestPlan();
+    Facts const whole = RaidOf(1, 1, 3);
+    Facts f = whole;
+    for (std::string const& name : MemberNames(whole))
+        PutInCloud(f, name);
+    Run r = CloudRun(plan, f);
+    std::string order;
+    CHECK(HazardWalkOutTick(r, f, kTickMs, order));
+    CHECK(r.raidCloudOrders.size() == 3);
+    if (r.raidCloudOrders.size() != 3)
+        return;
+    // Every walk of a member inside moves him at once (HazardWalkOutFirm), the tick's own and the further ones.
+    CHECK(r.hazardWalkOrder == order && !r.hazardWalkFirm);
+    for (Run::RaidCloudOrder const& walk : r.raidCloudOrders)
+        CHECK(walk.moveNow && !walk.firm);
+    std::string const further = r.raidCloudOrders.front().order;
+    OrderRefused(r, further, "unreachable", &f);
+    OrderRefused(r, order, "unreachable", &f);
+    CHECK(r.state == State::Running);
+    std::set<std::string> later;
+    for (int tick = 0; tick < 12; ++tick)
+        for (std::string const& name : CloudTick(r, f))
+            later.insert(name);
+    CHECK(later.size() == 3);
+    CHECK(!later.count(WalkOrderBot(further)) && !later.count(WalkOrderBot(order)));
+    CHECK(r.state == State::Running);
+    for (MemberFact& m : f.members)
+        if (m.name == WalkOrderBot(further) || m.name == WalkOrderBot(order))
+            m.hazardOutY = 20.0f; // the next free spot
+    std::vector<std::string> const next = CloudTick(r, f);
+    CHECK(std::find(next.begin(), next.end(), WalkOrderBot(further)) != next.end());
+    CHECK(std::find(next.begin(), next.end(), WalkOrderBot(order)) != next.end());
+}
+
+// The whole tick with a rest owed: clouds that keep coming, one member after the other and never 3 s clear, hold the raid's
+// rest for 25 s in all and then the rest goes on. No pause.
+static void TestRaidCloudWalkRepeatedCloudsNeverPauseARest()
+{
+    RaidCloudGuard guard(true);
+    DungeonPlan plan = HazardRestPlan();
+    Facts whole = RaidOf(1, 1, 3);
+    whole.minHealthPct = 40; // a rest is owed
+    std::vector<std::string> const names = MemberNames(whole);
+    Run r = CloudRun(plan, whole);
+    r.restDue = true;
+    int const cap = static_cast<int>(kHazardRestCapMs / kTickMs);
+    int firstRest = -1;
+    for (int tick = 0; tick < 60; ++tick)
+    {
+        Facts f = whole;
+        PutInCloud(f, names[static_cast<std::size_t>(tick) % names.size()]);
+        if (Tick(r, f) == "rest" && firstRest < 0)
+            firstRest = tick;
+        CHECK(r.state == State::Running);
+    }
+    CHECK(firstRest >= cap && firstRest < 2 * cap);
+    int ends = 0;
+    for (Run::EventNote const& event : r.runEvents)
+        ends += event.why.find("the raid was held") != std::string::npos ? 1 : 0;
+    CHECK(ends == 1);
+}
+
+// The whole tick with a rest owed: one member whose walk the host refused stays in the cloud. No pause, the rest goes on.
+static void TestRaidCloudWalkRefusedWalkNeverPausesARest()
+{
+    RaidCloudGuard guard(true);
+    DungeonPlan plan = HazardRestPlan();
+    Facts whole = RaidOf(1, 1, 3);
+    whole.minHealthPct = 40;
+    Facts f = whole;
+    PutInCloud(f, "Dps0");
+    Run r = CloudRun(plan, f);
+    r.restDue = true;
+    int const cap = static_cast<int>(kHazardRestCapMs / kTickMs);
+    int walks = 0, firstRest = -1;
+    for (int tick = 0; tick < 60; ++tick)
+    {
+        std::string const order = Tick(r, f);
+        if (order.compare(0, 9, "walk Dps0") == 0)
+        {
+            ++walks;
+            OrderRefused(r, order, "unreachable", &f);
+        }
+        else if (order == "rest" && firstRest < 0)
+            firstRest = tick;
+        CHECK(r.state == State::Running);
+    }
+    CHECK(walks == 1); // the refused spot is not sent again
+    CHECK(firstRest >= cap && firstRest < 2 * cap);
+}
+
+// Clouds that keep coming: the walks hold the raid's other rules for 25 s in all, then go out beside them.
+static void TestRaidCloudWalkHoldsTheOtherRulesNoLongerThanTheCap()
+{
+    RaidCloudGuard guard(true);
+    DungeonPlan plan = HazardRestPlan();
+    Facts const whole = RaidOf(4, 10, 26);
+    std::vector<std::string> const names = MemberNames(whole);
+    Run r = CloudRun(plan, whole);
+    std::uint32_t held = 0, walks = 0, clouded = 0;
+    for (int tick = 0; tick < 70; ++tick)
+    {
+        Facts f = whole;
+        bool const gap = (tick >= 15 && tick < 20) || (tick >= 40 && tick < 45); // over 3 s with nobody in a cloud
+        if (!gap)
+        {
+            PutInCloud(f, names[static_cast<std::size_t>(tick) % names.size()]);
+            ++clouded;
+        }
+        bool ends = false;
+        walks += static_cast<std::uint32_t>(CloudTick(r, f, &ends).size());
+        held += ends ? 1u : 0u;
+    }
+    CHECK(held == kHazardRestCapMs / kTickMs);
+    CHECK(clouded > held && walks == clouded); // every one of them was still walked
+}
+
+// Each member has his own 25 s: one who has stood in it that long gets no more walks, one who walks in later does.
+static void TestRaidCloudWalkClocksEachMember()
+{
+    RaidCloudGuard guard(true);
+    DungeonPlan plan = HazardRestPlan();
+    Facts const whole = RaidOf(1, 1, 3);
+    Facts f = whole;
+    PutInCloud(f, "Dps0");
+    Run r = CloudRun(plan, f);
+    for (int tick = 0; tick < 30; ++tick)
+        CloudTick(r, f);
+    for (int tick = 0; tick < 10; ++tick)
+        CHECK(CloudTick(r, f).empty());
+    PutInCloud(f, "Dps1");
+    std::vector<std::string> const walked = CloudTick(r, f);
+    CHECK(walked.size() == 1 && walked.front() == "Dps1");
+    CHECK(r.state == State::Running);
+}
+
+// A party takes no new branch, and a raid with the key off is walked as a party is: the same orders, notes and events.
+static void TestRaidCloudWalkLeavesAPartyAndTheKeyOffAlone()
+{
+    DungeonPlan plan = HazardRestPlan();
+    Facts raid = RaidOf(1, 1, 3);
+    for (std::string const& name : MemberNames(raid))
+        PutInCloud(raid, name);
+    Facts party = raid;
+    party.raid = RaidFacts{};
+    std::vector<std::string> seen[3];
+    for (int variant = 0; variant < 3; ++variant)
+    {
+        // 0: a party with the key off; 1: a party with it on; 2: a raid with it off.
+        RaidCloudGuard guard(variant == 1);
+        Facts const& f = variant == 2 ? raid : party;
+        Run r = CloudRun(plan, f);
+        for (int tick = 0; tick < 40; ++tick)
+        {
+            std::string order;
+            bool const ends = HazardWalkOutTick(r, f, kTickMs, order);
+            seen[variant].push_back(order + " | " + r.note + " | " + r.hazardWalkOrder + (ends ? " | ends" : "") +
+                " | " + std::to_string(r.raidCloudOrders.size()));
+            for (Run::EventNote const& event : r.runEvents)
+                seen[variant].push_back(event.name + " | " + event.why);
+            r.runEvents.clear();
+        }
+    }
+    CHECK(seen[0] == seen[1]);
+    CHECK(seen[0] == seen[2]);
+    CHECK(std::find(seen[0].begin(), seen[0].end(),
+        "hazard-rest-end | hazard rest: still in the effect after 25 s, the walks stop") != seen[0].end());
+}
+
+// Both switches on: RaidCloudWalk decides in a raid (four at a time); a party keeps HazardSameSide and one walk a tick.
+static void TestRaidCloudWalkDecidesWhenBothSwitchesAreOn()
+{
+    RaidCloudGuard guard(true);
+    RunTuning both = Tuning();
+    both.hazardSameSide = true;
+    SetTuning(both);
+    DungeonPlan plan = HazardRestPlan();
+    for (bool const raid : {true, false})
+    {
+        for (Facts const& base : {RaidOf(1, 1, 3), RaidOf(4, 10, 26)})
+        {
+            Facts whole = base;
+            if (!raid)
+                whole.raid = RaidFacts{};
+            Facts f = whole;
+            for (std::string const& name : MemberNames(whole))
+                PutInCloud(f, name);
+            Run r = CloudRun(plan, f);
+            std::vector<std::string> const walked = CloudTick(r, f);
+            CHECK(RaidCloudWalkOn(f) == raid);
+            CHECK(walked.size() == (raid ? kRaidCloudOrdersPerTick : 1u));
+        }
+    }
+}
+
 // The plan flag `kill order` (32768 on a pull or boss row, ai::kPlanFlagKillOrder).
 constexpr std::uint32_t kKillOrderRowFlag = 32768;
 
@@ -136474,6 +136832,15 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestHazardRestAnUnreadLastCheckWaitsOneTick)
     RUN_CASE(TestHazardRestOwedReadsAreServedInOrder)
     RUN_CASE(TestHazardFirmStandingMemberIsOrderedAgain)
+    RUN_CASE(TestRaidCloudWalkOrdersFortyByRole)
+    RUN_CASE(TestRaidCloudWalkGivesNobodyUpBeforeHisFirstWalk)
+    RUN_CASE(TestRaidCloudWalkRefusedTriesTheNextSpot)
+    RUN_CASE(TestRaidCloudWalkRepeatedCloudsNeverPauseARest)
+    RUN_CASE(TestRaidCloudWalkRefusedWalkNeverPausesARest)
+    RUN_CASE(TestRaidCloudWalkHoldsTheOtherRulesNoLongerThanTheCap)
+    RUN_CASE(TestRaidCloudWalkClocksEachMember)
+    RUN_CASE(TestRaidCloudWalkLeavesAPartyAndTheKeyOffAlone)
+    RUN_CASE(TestRaidCloudWalkDecidesWhenBothSwitchesAreOn)
     RUN_CASE(TestBrdLyceumKeyDefaults)
     RUN_CASE(TestBrdLyceumTorchHeldIsCurrent)
     RUN_CASE(TestBrdLyceumDeferredOpenReturnsAtAnyStep)

@@ -146,6 +146,7 @@ struct RunTuning
     bool hazardRest = true;                              // TortoiseBots.Run.HazardRest (off: a rest starts and runs inside a hostile ground effect)
     bool hazardSameSide = false;                         // TortoiseBots.Run.HazardSameSide
     bool hazardWalkOutFirm = true;                       // TortoiseBots.Run.HazardWalkOutFirm
+    bool raidCloudWalk = false;
     bool deferredOpenAnyStep = true;                     // TortoiseBots.Run.DeferredOpenAnyStep (off: a deferred open returns only at a later loot row, one at a time, and a stale hold blocks the torch hand-over)
     float torchBodyMarginYd = 8.0f;                      // TortoiseBots.Run.TorchBodyMarginYd (8 = kLiveHostileMarginYd: the old veto; only loot rows a later open needs read it)
     bool respawnedPackClears = false;                    // TortoiseBots.Run.RespawnedPackClears (off: a respawned unit of the row holds it again)
@@ -168,6 +169,7 @@ struct RunTuning
     bool holdClearRunningChase = false;                  // TortoiseBots.Run.HoldClearRunningChase
     bool sideRoomGates = true;                           // TortoiseBots.Run.SideRoomGates (off: no side-room gate rule)
     bool ownStepsShutDoorsRaid = false;
+    bool raidTrace = false;
     bool fightBackPassIdle = false;                      // TortoiseBots.Run.FightBackPassIdle (off: an idle enemy by the firing stand holds the fight-back return)
     bool holdLeashTankOnly = false;                      // TortoiseBots.Run.HoldLeashTankOnly (off: a hold calls all back)
 };
@@ -220,6 +222,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.playerRunnerGuard == b.playerRunnerGuard && a.holdClearOfIdle == b.holdClearOfIdle &&
         a.holdClearRunningChase == b.holdClearRunningChase &&
         a.sideRoomGates == b.sideRoomGates && a.ownStepsShutDoorsRaid == b.ownStepsShutDoorsRaid &&
+        a.raidCloudWalk == b.raidCloudWalk && a.raidTrace == b.raidTrace &&
         a.fightBackPassIdle == b.fightBackPassIdle &&
         a.holdLeashTankOnly == b.holdLeashTankOnly;
 }

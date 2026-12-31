@@ -21,7 +21,8 @@ namespace TortoiseBots
 namespace run
 {
 namespace guide { enum class Progress : std::uint8_t; }
-std::vector<midbind::StepObs> ReadMidBindSteps(Map* map, ai::DungeonPlan const& plan, Player* lead, Group* group);
+std::vector<midbind::StepObs> ReadMidBindSteps(Map* map, ai::DungeonPlan const& plan, Player* lead, Group* group,
+    std::vector<Player*> const* roster = nullptr);
 guide::Progress ReadGuideInteraction(Player* player, ai::DungeonPlan const& plan, std::size_t i, std::size_t next,
     std::vector<midbind::StepObs> const& obs, bool wasActive, bool recovering);
 std::string MidBindStepName(ai::PlanStep const& step);

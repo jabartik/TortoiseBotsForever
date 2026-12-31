@@ -214,6 +214,8 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot cmd <order> [arguments]` | Orders the group you command: the GameMaster `.tb cmd` order set (`move`, `attack`, `stay`, `follow`, `place`, `rally`, `fallback`, `state`, ...), with every member checked as yours when the order is given. A running dungeon run refuses the order; pause it first. | [Commander Commands](commander.md#orders-bot-cmd) |
 | `.bot run start [<plan>] ...` / `.bot run stop\|pause\|resume\|skip\|status\|events\|list\|mode\|here` | Starts, controls or reads a dungeon run over the group you command (a start with no binding binds your party first, the lead being `tank <Bot>` or the one bot that can tank): the binding's lead bot leads a bot-led plan, or `lead=player` makes you lead and the tank pull. `until boss\|step N\|leg L` stops before a step; `skip` leaves the current step out and goes on. A running run refuses `.bot cmd` orders; pause it first (or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` to have an order obeyed and the run pause itself). | [Commander Commands](commander.md#player-runs-bot-run) |
 
+With both player-tank guide settings on, a raid leader in a raid instance can use `.bot run start [<plan>] tank <your name>`.
+
 After a wipe in a dungeon you lead, use `.bot summon` if a bot reports that it could not return through the entrance.
 Bots revived at the entrance walk back in short legs, using paths that reach only partway when needed.
 They wait if the next leg would wake an enemy and check it again within ten seconds.

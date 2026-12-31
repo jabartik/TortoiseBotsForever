@@ -230,6 +230,7 @@ void LoadConfig()
     RunTuning const defaults{};
     RunTuning tuning = defaults;
     tuning.ownStepsShutDoorsRaid = tbhost::livekeys::Get().ownStepsShutDoorsRaid;
+    tuning.raidTrace = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RaidTrace", false, true);
     std::string clamped;
     followShutDoorWaitSec = Bounded<std::int32_t>("TortoiseBots.Run.FollowShutDoorWaitSec",
         sConfigMgr->GetIntDefault("TortoiseBots.Run.FollowShutDoorWaitSec", 30, true), 0, 600, clamped);
@@ -329,6 +330,7 @@ void LoadConfig()
     tuning.packMopUp = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PackMopUp", defaults.packMopUp, true);
     tuning.hazardRest = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HazardRest", defaults.hazardRest, true);
     tuning.hazardSameSide = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HazardSameSide", defaults.hazardSameSide, true);
+    tuning.raidCloudWalk = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RaidCloudWalk", false, true);
     tuning.hazardWalkOutFirm = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HazardWalkOutFirm", defaults.hazardWalkOutFirm, true);
     tuning.ledgeLetGo = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LedgeLetGo", defaults.ledgeLetGo, true);
     tuning.crewSweepInsideRadius = sConfigMgr->GetBoolDefault("TortoiseBots.Run.CrewSweepInsideRadius", defaults.crewSweepInsideRadius, true);

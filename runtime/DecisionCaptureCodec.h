@@ -206,6 +206,8 @@ inline std::string TuningJson(const DungeonRun::RunTuning& tuning)
     out += ",\"sideRoomGates\":" + std::string(tuning.sideRoomGates ? "true" : "false");
     out += ",\"ownStepsShutDoorsRaid\":";
     out += tuning.ownStepsShutDoorsRaid ? "true" : "false";
+    out += ",\"raidCloudWalk\":";
+    out += tuning.raidCloudWalk ? "true" : "false";
     out += ",\"retryRefusedMove\":" + std::string(tuning.retryRefusedMove ? "true" : "false");
     out += ",\"fightBackRangedFollow\":" + std::string(tuning.fightBackRangedFollow ? "true" : "false");
     out += ",\"standHoldOwnsTank\":" + std::string(tuning.standHoldOwnsTank ? "true" : "false");
