@@ -22,6 +22,11 @@ All notable changes to TortoiseBotsForever are documented here.
 - Missed, evaded and immune swings do not count as the tank's first hit.
 - During a boss fight, a regular weapon swing leaves the existing opening preference in place.
 - Boss fights use the usual target priorities even when the boss is attacking a party pet.
+- With questing together enabled, your own nearby bots can take eligible quests when you accept them.
+- Questing together checks that you can use the giver before passing your acceptance to your bots.
+- Each bot checks whether it can use the giver. Bots in flight skip automatic acceptance.
+- Bots whisper quest refusals to you when bot texts or party chat are enabled.
+- The quest activity log records quests your bots take with you.
 - Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
 - Followers can use a complete walking route on stairs when the height data misses the floor.
 - Your tank and melee bots fight Cannon Master Willey's riflemen without stepping away from the harmless cannonball between them.

@@ -208,6 +208,13 @@ ranged attack power at the tick. The healing hook supplies the raw amount before
 
 ## 5. World tick
 
+The server packet hook reads quest acceptance clicks from a copy and checks the owner's interaction and quest eligibility.
+It queues eligible clicks under a lock.
+The world thread distributes the notes to eligible party bots. Each queue keeps up to eight notes per player or bot.
+On the next engine step each bot checks the player's quest state and whether it can use the giver in the original instance.
+The bot records one quest ledger event on acceptance. If refusal messages are enabled, it whispers the owner.
+Notes expire after five seconds.
+
 `WorldScript::OnBeforeMapsUpdate` calls `BotMgr::Update` first; that pass drains the chat arrivals queued since the last tick, confirms pending character creations and then updates the bots. After it the world script runs the pool reset and (slice build) passing buffs, the pool scheduler and character creation, the battleground service, the dashboard, and the slice-build run/feed/trace services.
 
 Pool creation confirms ownership for up to 30 seconds. If the check is still unanswered, the pool keeps the unfinished entry

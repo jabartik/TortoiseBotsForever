@@ -50,6 +50,7 @@ read from both files, depending on how the summon starts.
 | [`AiPlayerbot.RollBadItemsWithPlayer`](#aiplayerbotrollbaditemswithplayer) | `0` | Lets bots need-roll filler equipment instead of greeding it. |
 | [`AiPlayerbot.SyncQuestForPlayer`](#aiplayerbotsyncquestforplayer) | `0` | Completes your copy of a quest when your bot turns it in. |
 | [`AiPlayerbot.SyncQuestWithPlayer`](#aiplayerbotsyncquestwithplayer) | `0` | Completes a bot's quest when you turn it in. |
+| [`AiPlayerbot.QuestsWithPlayer`](#aiplayerbotquestswithplayer) | `0` | Lets your own nearby bots take quests with you. |
 | [`AiPlayerbot.AltBots`](#aiplayerbotaltbots) | `0` | Lets one of your own alts keep playing when it leaves your party. |
 | [`AiPlayerbot.AltBotsLogoutWithOwner`](#aiplayerbotaltbotslogoutwithowner) | `0` | Logs your alts that play on their own out when you log out. |
 
@@ -406,6 +407,11 @@ Completes a bot's quest when you turn it in.
 When the master has a quest complete and the bot's copy is still incomplete or failed, the bot's copy is completed at its next turn-in. Bots then do not pick up quest items they no longer need.
 
 </details>
+
+### `AiPlayerbot.QuestsWithPlayer`
+
+Lets your own nearby bots under your command take quests with you. See [Questing with your bots](../../play/quests.md).
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
 
 ## Alt-bots
 

@@ -186,6 +186,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.PlayerAutogearForAll` | `0` | Players can use autogear on themselves. | Normally reserved for admins. | Set `1`. |
 | `AiPlayerbot.PlayerGotoOwnBot` | `0` | You can teleport to one of your own bots. | Teleporting is opt-in. | Set `1`. |
 | `AiPlayerbot.PlayerGraveyardRevive` | `0` | Stranded party bots can revive at a spirit healer. | Opt-in. | Set `1`. |
+| `AiPlayerbot.QuestsWithPlayer` | `0` | Your own nearby bots can take quests with you. | Opt-in. | Set `1`. |
 | `AiPlayerbot.RaidFollowWedge` | `0` | Followers spread out behind the leader in instances. | Opt-in. | Set `1`. |
 | `AiPlayerbot.RaidHealerSeatsByClass` | `0` | Raid layout assigns some healing duties by class. | Opt-in. | Set `1`. |
 | `AiPlayerbot.RaidReactions` | `0` | Bots use raid reaction rules for boss mechanics. | Opt-in. | Set `1`. |

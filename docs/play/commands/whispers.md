@@ -164,6 +164,8 @@ In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`
 
 ### Quests
 
+See [Questing with your bots](../quests.md) for sharing from your quest log and taking quests together.
+
 | Word | Parameters | Tier | What it does |
 | :--- | :--- | :--- | :--- |
 | `quests` | none | Owner or GM | Lists active quests and objective progress. |
