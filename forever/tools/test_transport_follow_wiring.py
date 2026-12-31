@@ -263,6 +263,32 @@ class TransportFollowWiring(unittest.TestCase):
         follow = MOVE[MOVE.index("if (FollowOnTransport(target))"):][:60]
         self.assertIn("return true;", follow)
 
+    def test_a_docked_ship_uses_its_near_deck_for_boarding_and_holds_out_of_reach(self):
+        decide = function(POLICY, "inline TransportFollowStep DecideTransportFollow(TransportFollowInput const& in)")
+        dock = ("if (in.routeTransport)\n"
+                "                return in.dockDeckInReach ? TransportFollowStep::Board : TransportFollowStep::Wait;")
+        self.assertIn(dock, decide)
+        self.assertLess(decide.index("if (in.distance2d <= kBoardReachYd"), decide.index(dock))
+        self.assertLess(decide.index("if (!in.platformStopped)"), decide.index(dock))
+        self.assertLess(decide.index(dock), decide.index("return TransportFollowStep::None;", decide.index(dock)))
+        body = follow_body()
+        self.assertIn("in.routeTransport = dynamic_cast<Transport*>(masterPlatform) != nullptr;", body)
+        self.assertIn("if (in.routeTransport && in.platformStopped && !in.botAboard &&", body)
+        self.assertIn("in.dockDeckInReach = tbhost::ride::DockDeckInReach(bot, masterPlatformObject);", body)
+        reach = function(SEAM, "bool DockDeckInReach(Player const* bot, WorldObject const* platform)")
+        self.assertIn("bot->IsInWater() || bot->IsUnderWater()", reach)
+        self.assertIn("FindBoardingPoint(bot, platform, deck)", reach)
+        self.assertIn("Dist2D(bot->GetPositionX(), bot->GetPositionY(), deck.x, deck.y) <= kDirectStepYd", reach)
+
+    def test_a_ship_passenger_is_followed_before_ground_formation_movement(self):
+        execute = function(FOLLOW, "bool FollowAction::ExecuteFollow(Unit* followTarget)")
+        self.assertIn("FollowOnTransport(followTarget)", execute)
+        self.assertLess(execute.index("FollowOnTransport(followTarget)"), execute.index("Formation* formation"))
+        useful = function(FOLLOW, "bool FollowAction::isUseful()")
+        self.assertLess(useful.index("TransportOfCompat(followTarget)"), useful.index("FormationStationOwns("))
+        station = function(FOLLOW, "bool FormationStationAction::isUseful()")
+        self.assertIn("!bot->GetTransport() && TransportOfCompat(leader)", station)
+
 
 
 class CatchUpOtherFloor(unittest.TestCase):

@@ -373,6 +373,7 @@ Stores with 32-bit keys also skip those characters.
 Auction, vendor, repair and trainer charges use the same guild order spending check.
 
 Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
+For followers at a stopped boat or zeppelin, the host can check whether a deck point is within boarding reach of the dock.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 When the startup logger accepts warnings, the host submits pending route backup and skip notices and marks them as shown.
 The route backup notice read and write both use the world database schema guards.

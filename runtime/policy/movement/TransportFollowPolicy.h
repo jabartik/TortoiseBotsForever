@@ -65,6 +65,8 @@ namespace ai::TransportFollowPolicy
         // The master's platform stands at its stop (the ride's own FindByGuid(...).stopped): a moving deck is never
         // boarded, whatever the distance.
         bool platformStopped = false;
+        bool routeTransport = false;
+        bool dockDeckInReach = false;
         // A bot that is itself a passenger rides its own platform until that platform stops.
         bool botPlatformStopped = true;
     };
@@ -165,10 +167,11 @@ namespace ai::TransportFollowPolicy
             // per bot (live round 6: one bot of three boarded at the Great Lift's bottom stop).
             if (in.distance2d <= kBoardReachYd && in.levelGap <= kBoardLevelYd)
                 return TransportFollowStep::Board;
-            // Out of reach: never walk toward a deck under way. At a stop, ordinary following walks the bot to the pier
-            // or the station edge.
             if (!in.platformStopped)
                 return TransportFollowStep::Wait;
+            // The navmesh can lead under a ship's deck instead of onto it.
+            if (in.routeTransport)
+                return in.dockDeckInReach ? TransportFollowStep::Board : TransportFollowStep::Wait;
             return TransportFollowStep::None;
         }
 
