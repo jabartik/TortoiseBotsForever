@@ -333,7 +333,7 @@ nodes:
   - id: server-release-notes-1.0
     path: server/release-notes-1.0.md
     category: server
-    summary: Draft release notes for 1.0, with update steps, player changes and known limits.
+    summary: Release notes for 1.0.0, with update steps, changes since 1.0.0-pre.1 and known limits.
   - id: server-configuration
     path: server/configuration.md
     category: server
