@@ -51,6 +51,10 @@ The Drowned City, The Hall of Thanes, The Shaper's Terrace, The Stockade, Uldama
 - A bot with full bags no longer loses a quest reward. It keeps the quest and tells you that it needs space.
 - New, off by default: your own bots can take a quest together with you.
 
+### Battlegrounds
+
+- Bots pick up the flag in Warsong Gulch again. In 1.0.0-pre.1 on ForeverCore 0.1.45 they walked to it and stood there.
+
 ### 3D view
 
 - The live 3D view shows a whole raid: up to 40 members in their groups, the tanks, the healers' mana and the last deaths.
