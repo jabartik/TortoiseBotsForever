@@ -11490,6 +11490,7 @@ bool MovementAction::FollowOnTransport(Unit* target)
     ai::TransportFollowPolicy::TransportFollowInput in;
     in.botAboard = botPlatform != nullptr;
     in.masterAboard = masterPlatform != nullptr;
+    in.routeTransport = dynamic_cast<Transport*>(masterPlatform) != nullptr;
     in.sameTransport = botPlatform == masterPlatform;
     in.botStaleTransport = !bot->GetTransport() && !bot->m_movementInfo.transport.guid.IsEmpty();
     // Feet to feet (review of 1139adb93): GetDistance subtracts both combat reaches.
@@ -11498,6 +11499,10 @@ bool MovementAction::FollowOnTransport(Unit* target)
     // The master's platform must stand at its stop before the bot is put on it; an unreadable platform reads as moving.
     if (masterPlatformObject)
         in.platformStopped = tbhost::ride::PlatformStopped(masterPlatformObject);
+    if (in.routeTransport && in.platformStopped && !in.botAboard &&
+        (in.distance2d > ai::TransportFollowPolicy::kBoardReachYd ||
+            in.levelGap > ai::TransportFollowPolicy::kBoardLevelYd))
+        in.dockDeckInReach = tbhost::ride::DockDeckInReach(bot, masterPlatformObject);
     // A bot aboard its own platform rides it until that platform stops; an unreadable platform never lets it off.
     in.botPlatformStopped = !in.botAboard;
     if (in.botAboard)
@@ -11518,8 +11523,13 @@ bool MovementAction::FollowOnTransport(Unit* target)
             // it here, without a teleport, and let ordinary following resume.
             LogFollowRide(bot, target, FollowRideDetach, in.distance2d, in.levelGap);
             ClearStaleTransportStateCompat(bot);
-            return false;
+            if (in.routeTransport)
+                HoldTransportFollow();
+            return in.routeTransport;
         case ai::TransportFollowPolicy::TransportFollowStep::Wait:
+            if (in.routeTransport && in.platformStopped && !in.botAboard && ai->CanMove() &&
+                ai::WalkToDock(bot, target, ai->GetFollowGround()))
+                return true;
             // Out of reach, a moving platform, or a falling master: a HOLD,
             // not a hand-off (review of 3cd066baa): the core follow checks
             // neither transports nor a falling target, so ordinary following

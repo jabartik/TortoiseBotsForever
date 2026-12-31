@@ -18,6 +18,7 @@
 #include <iterator>
 #include <limits>
 #include <string_view>
+#include <tuple>
 
 namespace ai
 {
@@ -159,6 +160,33 @@ inline bool GroundStopOnFoot(Player* bot, bool allowShallowWater = false)
         !bot->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING) &&
         bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != EFFECT_MOTION_TYPE &&
         (!bot->movespline || !bot->movespline->isFalling() || bot->movespline->Finalized());
+}
+
+inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Map const*, Position> const& ground)
+{
+    auto const& [owner, map, pier] = ground;
+    bool const knownPier = owner == guide->GetGUID() && map == guide->FindMap() &&
+        guide->GetExactDist(pier.GetPositionX(), pier.GetPositionY(), pier.GetPositionZ()) <= 40.0f;
+    Position const goal = knownPier ? pier : guide->GetPosition();
+    G3D::Vector3 const destination(goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ());
+    PathGenerator path(bot);
+    if (!GroundFollowOnFoot(bot) || !path.CalculatePath(destination.x, destination.y, destination.z) ||
+        path.GetPath().size() < 2 || (path.GetPathType() != PATHFIND_NORMAL && path.GetPathType() != PATHFIND_INCOMPLETE))
+        return false;
+    auto points = path.GetPath();
+    points.front() = {bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+    auto const wet = std::adjacent_find(points.begin(), points.end(), [&](auto const& a, auto const& b)
+        { return TortoiseBots::run::liquid::SegmentRefusedOnMap(bot->GetMap(), a.x, a.y, a.z, b.x, b.y, b.z); });
+    auto const end = wet == points.end() ? wet : std::next(wet);
+    auto const land = knownPier ? std::prev(end) : std::min_element(points.begin(), end, [&](auto const& a, auto const& b)
+        { return (a - destination).squaredLength() < (b - destination).squaredLength(); });
+    if ((points.front() - *land).squaredLength() <= 1.0f)
+        return false;
+    points.erase(std::next(land), points.end());
+    bot->GetMotionMaster()->Clear();
+    Movement::MoveSplineInit init(bot);
+    init.MovebyPath(points);
+    return init.Launch() > 0;
 }
 
 inline void RememberGroundStop(Player* bot, GroundStopAnchor<TrailStep>& anchor)

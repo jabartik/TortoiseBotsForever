@@ -392,6 +392,7 @@ public:
     // when the leader camps at the entrance, so the trail still covers the
     // ground the bot walked in on.
     std::vector<FollowTrailPoint> const& GetLeadTrail() const { return leadTrail; }
+    auto const& GetFollowGround() const { return followGround; }
     // The bot's own steps, oldest first; kept only with AiPlayerbot.AvoidAoePackGuard.
     std::vector<FollowTrailPoint> const& GetOwnTrail() const { return ownTrail; }
 
@@ -1592,6 +1593,7 @@ private:
     bool TrackedDiveFighting(Player* guide);
     bool TrackedDiveFinishing();
     std::vector<FollowTrailPoint> leadTrail;
+    std::tuple<ObjectGuid, Map const*, Position> followGround;
     std::vector<FollowTrailPoint> ownTrail;
     uint32 ownTrailInstance = 0, ownTrailMap = 0;
     ai::OwnerTrail recentFollowTrail;

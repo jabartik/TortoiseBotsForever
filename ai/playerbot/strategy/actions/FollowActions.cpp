@@ -213,6 +213,9 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         return true;
     if (ai->IsFollowDrinkHold() && bot->IsSitState() && ai->HasSeatedMeal(true))
         return false;
+    if (!bot->GetTransport() && ai->IsSafe(followTarget) && TransportOfCompat(followTarget) &&
+        !ai::ExitLatchBlocks(ai, bot) && !ai::StandLeashHoldsMember(ai, bot) && FollowOnTransport(followTarget))
+        return true;
     if (ai->KeepTrackedShore())
         return true;
     if (wetTrail && TryPlayerSwimEntry(followTarget))
@@ -1250,6 +1253,8 @@ bool FollowAction::isUseful()
         return false;
     if (ai->PartyFlightActive())
         return false;
+    if (!bot->GetTransport() && ai->IsSafe(followTarget) && TransportOfCompat(followTarget))
+        return CanDeadFollow(followTarget);
     if (ai->PartyReturnWaitMarked() && followTarget && followTarget == ai->GetLiveMaster() &&
         followTarget->FindMap() == bot->FindMap() && !bot->IsInCombat() && !followTarget->IsInCombat())
         return true;
@@ -2331,7 +2336,8 @@ bool FormationStationAction::isUseful()
     // A held drinker keeps his seat: the slot walk would stand him and end the drink (FollowDrinkHoldPolicy.h).
     if (ai->IsFollowDrinkHold())
         return false;
-    if (ai->PartyHoldFollow(AI_VALUE(Unit*, "follow target")))
+    Unit* const leader = AI_VALUE(Unit*, "follow target");
+    if (ai->PartyHoldFollow(leader) || (leader && !bot->GetTransport() && TransportOfCompat(leader)))
         return false;
     TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
     if (travelTarget && ai::TbTravelSuppressesGroupMovement(travelTarget->IsTbPinned()))

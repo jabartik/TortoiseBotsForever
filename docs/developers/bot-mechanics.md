@@ -71,15 +71,17 @@ Checks on channeled area spells discard records for stopped channels and expire 
 Transport following handles boats, zeppelins, the Deeprun Tram and city lifts. When the master is on another
 platform, a bot on foot within 20 yd horizontally and 12 yd vertically is put beside the master's deck position
 using the platform's own coordinates and becomes a passenger. It can board a moving platform within reach. Out
-of reach it waits if the platform is moving, or follows toward the pier or station edge if it is stopped.
+of reach, a bot on a pier or tower can still board a stopped boat or zeppelin if its own feet are within 10 yd of
+a deck point at about the same height. A distant follower walks toward the player's last dry spot, or follows the dry
+part of the path toward the ship if that spot is unavailable. A bot that misses the boat can catch up after the player gets off.
+For a stopped tram or lift, distant bots still follow toward the station edge.
 
 A passenger waits for its own platform to stop. When the master is off every transport, has moved less than
 one yard for at least one second, is neither falling nor teleporting, and is within 30 yd horizontally and 15 yd
 vertically, the bot leaves the platform and teleports to the master's position on the same map. Otherwise it
-stays aboard and checks again; the host's ordinary catch-up handles a master who walked away. The follow code
-uses no deck point sample or path at the boundary, where the navmesh can answer with the mesa over the Great Lift,
-the coast beside the Theramore pier or the floor under the tram. Vehicle seats stay under core control. Stale
-transport state with no transport behind it is cleared. Each changed follow decision is logged as
+stays aboard and checks again; the host's ordinary catch-up handles a master who walked away. The boat and
+zeppelin fallback samples the platform's own model because a land path to the deck can lead into the water.
+Vehicle seats stay under core control. Stale transport state is cleared. Each changed follow decision is logged as
 `[W5] follow-ride`. See `runtime/policy/movement/TransportFollowPolicy.h` and `MovementActions.cpp`.
 
 With `AiPlayerbot.MovementReasonLog = 1` (default `0`), an out-of-combat grouped bot writes at most one point-move line

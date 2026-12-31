@@ -2,9 +2,8 @@
 """Wiring of the follow step onto transports (#577; runtime/policy/movement/TransportFollowPolicy.h).
 
 The pure decision has its own standalone test (tools/test_transport_follow_policy.cpp). These checks pin the core-side
-choices that test cannot see: both ForeverCore platform implementations count and a vehicle seat does not; the board and
-the leave are relocations onto the master's own spot at the transport boundary, never a walk, a navmesh query or a
-static-height probe; and catch-up/summon/hire never land on a moving platform.
+choices that test cannot see: platform types, the dry walk to a stopped ship, the relocations at the transport boundary,
+and catch-up, summon and hire handling.
 """
 import pathlib
 import unittest
@@ -16,6 +15,8 @@ FOLLOW = (ROOT / "ai/playerbot/strategy/actions/FollowActions.cpp").read_text()
 POLICY = (ROOT / "runtime/policy/movement/TransportFollowPolicy.h").read_text()
 SEAM = (ROOT / "forever/src/host/TbHostTransport.cpp").read_text()
 SEAM_HEADER = (ROOT / "forever/src/host/TbHostTransport.h").read_text()
+AI = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
+GROUND = (ROOT / "forever/src/host/TbGroundFollowWalk.h").read_text()
 
 
 def function(text, signature):
@@ -77,7 +78,7 @@ class TransportFollowWiring(unittest.TestCase):
 
     def test_no_ground_probes_for_the_follow(self):
         # Live rounds 4 and 5: the static height around a lift station answers the mesa or the pit, and the tram's
-        # platform is not static terrain either. The follow consults neither static height nor a deck sample.
+        # platform is not static terrain either. The follow does not probe static height at the boundary.
         body = follow_body()
         for gone in ("StaticGroundUnder", "StandsOnStaticGround", "StandsOnDeck", "FindDeckEdgePoint",
                      "GetStaticHeight", "LeaveHere", "ApproachStepFits", "BotStopOnGround", "masterGrounded"):
@@ -262,6 +263,57 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertIn("bot->StopMoving();", hold)
         follow = MOVE[MOVE.index("if (FollowOnTransport(target))"):][:60]
         self.assertIn("return true;", follow)
+
+    def test_a_docked_ship_boards_from_the_pier_when_its_deck_is_in_reach(self):
+        decide = function(POLICY, "inline TransportFollowStep DecideTransportFollow(TransportFollowInput const& in)")
+        dock = ("if (in.routeTransport)\n"
+                "                return in.dockDeckInReach ? TransportFollowStep::Board : TransportFollowStep::Wait;")
+        self.assertIn(dock, decide)
+        self.assertLess(decide.index("if (in.distance2d <= kBoardReachYd"), decide.index(dock))
+        self.assertLess(decide.index("if (!in.platformStopped)"), decide.index(dock))
+        self.assertLess(decide.index(dock), decide.index("return TransportFollowStep::None;", decide.index(dock)))
+        body = follow_body()
+        self.assertIn("in.routeTransport = dynamic_cast<Transport*>(masterPlatform) != nullptr;", body)
+        self.assertIn("if (in.routeTransport && in.platformStopped && !in.botAboard &&", body)
+        self.assertIn("in.dockDeckInReach = tbhost::ride::DockDeckInReach(bot, masterPlatformObject);", body)
+        reach = function(SEAM, "bool DockDeckInReach(Player const* bot, WorldObject const* platform)")
+        self.assertIn("bot->IsInWater() || bot->IsUnderWater()", reach)
+        self.assertIn("FindBoardingPoint(bot, platform, deck)", reach)
+        self.assertIn("Dist2D(bot->GetPositionX(), bot->GetPositionY(), deck.x, deck.y) <= kDirectStepYd", reach)
+
+    def test_a_follower_forty_yards_back_walks_to_the_players_last_dry_place(self):
+        trail = function(AI, "void PlayerbotAI::UpdateLeadTrail()")
+        self.assertIn("GroundStopOnFoot(guide->ToPlayer())", trail)
+        self.assertLess(trail.index("followGround ="), trail.index("map->IsDungeon()"))
+        wait = follow_body().split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
+        self.assertIn("in.routeTransport && in.platformStopped && !in.botAboard", wait)
+        self.assertIn("WalkToDock(", wait)
+        self.assertIn("GetFollowGround(", wait)
+        self.assertLess(wait.index("WalkToDock("), wait.index("HoldTransportFollow()"))
+        walk = function(GROUND, "inline bool WalkToDock(")
+        self.assertIn("owner == guide->GetGUID() && map == guide->FindMap()", walk)
+        self.assertIn("knownPier ? pier : guide->GetPosition()", walk)
+
+    def test_a_path_with_no_dry_progress_holds_the_follower(self):
+        self.assertTrue("inline bool WalkToDock(" in GROUND, "Missing the dry dock approach")
+        walk = function(GROUND, "inline bool WalkToDock(")
+        self.assertIn("PATHFIND_NORMAL", walk)
+        self.assertIn("PATHFIND_INCOMPLETE", walk)
+        self.assertIn("SegmentRefusedOnMap", walk)
+        self.assertIn("wet == points.end() ? wet : std::next(wet)", walk)
+        self.assertIn("std::min_element(points.begin(), end", walk)
+        self.assertIn("points.erase(std::next(land), points.end());", walk)
+        self.assertLess(walk.index("SegmentRefusedOnMap"), walk.index("MovebyPath("))
+        self.assertLess(walk.index("return false;", walk.index("SegmentRefusedOnMap")), walk.index("MovebyPath("))
+
+    def test_a_ship_passenger_is_followed_before_ground_formation_movement(self):
+        execute = function(FOLLOW, "bool FollowAction::ExecuteFollow(Unit* followTarget)")
+        self.assertIn("FollowOnTransport(followTarget)", execute)
+        self.assertLess(execute.index("FollowOnTransport(followTarget)"), execute.index("Formation* formation"))
+        useful = function(FOLLOW, "bool FollowAction::isUseful()")
+        self.assertLess(useful.index("TransportOfCompat(followTarget)"), useful.index("FormationStationOwns("))
+        station = function(FOLLOW, "bool FormationStationAction::isUseful()")
+        self.assertIn("!bot->GetTransport() && TransportOfCompat(leader)", station)
 
 
 

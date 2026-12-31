@@ -137,7 +137,7 @@ class RunWalkDoorWiring(unittest.TestCase):
             ACTIONS + "/GenericActions.cpp": {"MoveFollow": 1},
             "forever/src/TbBotMgr.cpp": {"MovePoint": 5, "MoveChase": 2, "MoveFollow": 1, "Launch": 2},
             "forever/src/host/TbActionHelpers.h": {"MovePoint": 1, "MoveFollow": 1, "MoveChase": 2, "Launch": 1},
-            "forever/src/host/TbGroundFollowWalk.h": {"Launch": 3},
+            "forever/src/host/TbGroundFollowWalk.h": {"Launch": 4},
             "forever/src/host/TbHostAhMarket.cpp": {"MovePoint": 3},
             "forever/src/host/TbHostCapitalErrands.cpp": {"MovePoint": 3},
             "forever/src/host/TbHostDowntime.cpp": {"MovePoint": 1},

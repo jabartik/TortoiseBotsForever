@@ -1540,6 +1540,10 @@ bool PlayerbotAI::UpdateAIReaction(uint32 elapsed, bool minimal, bool isStunned)
 void PlayerbotAI::UpdateLeadTrail()
 {
     Map* map = bot ? bot->FindMap() : nullptr;
+    if (Unit* guide = map && bot->GetGroup() && aiObjectContext ?
+        aiObjectContext->GetValue<Unit*>("follow target")->Get() : nullptr;
+        guide && guide->IsPlayer() && guide->FindMap() == map && ai::GroundStopOnFoot(guide->ToPlayer()))
+        followGround = {guide->GetGUID(), map, guide->GetPosition()};
     if (!bot || !map || !bot->GetGroup() || !(map->IsDungeon() || map->IsRaid()) || !aiObjectContext)
     {
         leadTrail.clear();
