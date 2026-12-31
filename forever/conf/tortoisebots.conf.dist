@@ -2561,6 +2561,17 @@ TortoiseBots.Run.PackMopUp = 1
 TortoiseBots.Run.HazardRest = 1
 
 #
+#    TortoiseBots.Run.HazardSameSide
+#        Description: With HazardRest on in a bot-led five-player dungeon, prefer up to 3 exits on the lead tank's side.
+#                     Preferred exits need 4 yd of hazard clearance, 2 yd of aggro clearance and a clear straight line.
+#                     The tank must be within 25 yd of the hazard's centre, within 6 yd of its height and at least
+#                     half a yard from its centre horizontally. Reload config to apply the setting to new searches.
+#        Default:     0
+#
+
+TortoiseBots.Run.HazardSameSide = 0
+
+#
 #    TortoiseBots.Run.HazardWalkOutFirm
 #        Description: With HazardRest on, a member INSIDE an effect who is ordered out is moved at once (the stay walk
 #                     rests while he is inside a ring). Not 1 yd farther out in 1.5 s: event "hazard-stuck" with the

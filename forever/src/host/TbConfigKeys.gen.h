@@ -158,6 +158,7 @@ inline constexpr char const* kConfigKeys[] = {
     "TortoiseBots.Run.GmObserver",
     "TortoiseBots.Run.GossipWaitCountsFight",
     "TortoiseBots.Run.HazardRest",
+    "TortoiseBots.Run.HazardSameSide",
     "TortoiseBots.Run.HazardWalkOutFirm",
     "TortoiseBots.Run.HeldLeadJoinsOwnRow",
     "TortoiseBots.Run.HoldClearOfIdle",

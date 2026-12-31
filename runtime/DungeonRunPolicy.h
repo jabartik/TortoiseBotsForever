@@ -145,6 +145,8 @@ constexpr std::uint32_t kHazardSendWaitMs = 30000;
 constexpr std::uint32_t kHazardRewalkMs = 10000;
 constexpr std::uint32_t kHazardRestFallbackWaitMs = 1000; // the longest a member inside waits for the exits still unread
 constexpr float kHazardRestShortWalkYd = 15.0f; // a walk this short is preferred to any longer one that is as clean
+constexpr std::ptrdiff_t kHazardSameSideFirstReads = 3;
+constexpr std::ptrdiff_t kHazardSameSideWaitReads = 6;
 // The test speed (`.bot run start ... speed=<x>`, owner request 2026-10-25): bot-only test runs only; a clear is 1.0.
 constexpr float kTestSpeedMax = 3.0f;
 constexpr std::uint32_t kSpeedSettleMs = 2000; // the walking rule holds this long without a break before the rate goes up
@@ -1716,6 +1718,7 @@ static_assert(RunTuning{}.ignoreUnattackable == false, "TortoiseBots.Run.IgnoreU
 static_assert(RunTuning{}.standPullAwayLocate == false, "TortoiseBots.Run.StandPullAwayLocate default is off");
 static_assert(RunTuning{}.postClearTetherYd == 12.0f, "TortoiseBots.Run.PostClearTetherYd default is 12");
 static_assert(RunTuning{}.hazardRest == true, "TortoiseBots.Run.HazardRest default is on");
+static_assert(!RunTuning{}.hazardSameSide, "TortoiseBots.Run.HazardSameSide default is off");
 static_assert(RunTuning{}.hazardWalkOutFirm == true, "TortoiseBots.Run.HazardWalkOutFirm default is on");
 static_assert(RunTuning{}.crewSweepInsideRadius == false, "TortoiseBots.Run.CrewSweepInsideRadius default is off");
 static_assert(RunTuning{}.gossipWaitCountsFight == false, "TortoiseBots.Run.GossipWaitCountsFight default is off");
@@ -65059,7 +65062,7 @@ TB_RUN_FN std::uint64_t HazardRestCloudsKey(const std::vector<HazardCloud>& clou
 // and along its whole walk (the smaller of hostileSlackYd and routeSlackYd). A clean point whose walk is at most kHazardRestShortWalkYd comes
 // first (the first in the glue's order, the member's own bearing first), then a clean one with a longer walk; failing both the one with the
 // most slack that is still outside every effect's edge and every reach; -1 when none (the party then rests where it stands).
-TB_RUN_FN int HazardRestPickPoint(const std::vector<HazardRestCandidate>& points)
+TB_RUN_FN int HazardRestPickPoint(const std::vector<HazardRestCandidate>& points, bool preferClearWalk = false)
 {
     // Clean: short, long; then the same over walks that cross a circle (a short crossing beats standing).
     int clean[4] = {-1, -1, -1, -1};
@@ -65070,7 +65073,7 @@ TB_RUN_FN int HazardRestPickPoint(const std::vector<HazardRestCandidate>& points
         const HazardRestCandidate& c = points[i];
         if (c.doorEdge || !c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd)
             continue;
-        std::size_t const over = c.crossesCloud ? 1u : 0u;
+        std::size_t const over = (c.crossesCloud || (preferClearWalk && c.pathCrossesCloud)) ? 1u : 0u;
         float const slack = std::min(c.hostileSlackYd, c.routeSlackYd);
         if (HazardRestIsClean(c))
         {
@@ -65216,18 +65219,30 @@ TB_RUN_FN int HazardRestNearEdge(std::vector<HazardRestCandidate>& points, std::
 // with none to take, the near-edge points are read too (HazardRestNearEdge).
 // A shut door can extend an exhausted scan with a ring near the edge. This fallback requires aggro clearance.
 // A scan is kept while the member moves, so every pick needs a walk read this tick from where he stands now.
+// A reordered scan gives a member outside the hazard six walks to find a clear route before taking a usable fallback.
 TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::size_t& next, std::vector<std::uint32_t>& readMs,
     std::uint32_t nowMs, bool inside, std::uint32_t insideMs, const std::function<bool(std::size_t)>& read,
     const std::function<void(std::size_t)>& recheck, bool& pending, bool& checkOwed, const float* lineHereClearYd,
-    float hereClearYd = 0.0f, const std::function<void()>& addDoorEdge = nullptr)
+    float hereClearYd = 0.0f, const std::function<void()>& addDoorEdge = nullptr, bool preferClearWalk = false)
 {
     checkOwed = false;
+    preferClearWalk = preferClearWalk && !inside;
+    auto const walksRead = [&readMs]
+    {
+        return std::count_if(readMs.begin(), readMs.end(), [](std::uint32_t ms) { return ms != 0; });
+    };
+    auto const isClean = [preferClearWalk](const HazardRestCandidate& c)
+    {
+        return HazardRestIsClean(c) && !c.crossesCloud && !(preferClearWalk && c.pathCrossesCloud);
+    };
     std::uint32_t reads = 0;
     for (;;)
     {
-        bool clean = std::any_of(points.begin(), points.end(),
-            [](const HazardRestCandidate& c) { return HazardRestIsClean(c) && !c.crossesCloud; });
-        for (; !clean && next < points.size() && (inside || reads < 1); ++next)
+        bool clean = std::any_of(points.begin(), points.end(), isClean);
+        // Keep the tick's one walk read for the final check if a usable fallback is already known.
+        bool const waitedOut =
+            preferClearWalk && walksRead() >= kHazardSameSideWaitReads && HazardRestPickPoint(points, true) >= 0;
+        for (; !clean && !waitedOut && next < points.size() && (inside || reads < 1); ++next)
         {
             if (points[next].cloudClearYd <= kHazardRestEdgeYd)
                 continue;
@@ -65235,10 +65250,16 @@ TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::
                 break; // the rest of the points next tick
             readMs[next] = nowMs;
             ++reads;
-            clean = HazardRestIsClean(points[next]) && !points[next].crossesCloud;
+            clean = isClean(points[next]);
         }
         bool const allRead = next >= points.size();
-        int pick = HazardRestChoosePoint(points, inside, allRead, insideMs);
+        if (preferClearWalk && !clean && !allRead && walksRead() < kHazardSameSideWaitReads)
+        {
+            pending = true;
+            return -1;
+        }
+        int pick = preferClearWalk ? HazardRestPickPoint(points, true)
+                                  : HazardRestChoosePoint(points, inside, allRead, insideMs);
         if (pick < 0 && allRead && inside && lineHereClearYd)
         {
             pick = HazardRestNearEdge(points, readMs, nowMs, *lineHereClearYd, read, pending);

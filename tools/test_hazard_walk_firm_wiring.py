@@ -92,7 +92,8 @@ class HazardWalkFirmWiring(unittest.TestCase):
 
     def test_the_walk_reads_the_clouds_and_the_next_landing_must_be_clean(self):
         facts = text("forever/src/host/run/TbRunFacts.cpp")
-        self.assertIn("c.crossesCloud = ai::AoeWalkCrosses(circles,", facts)
+        self.assertIn("c.pathCrossesCloud = ai::AoeWalkCrosses(circles,", facts)
+        self.assertIn("c.crossesCloud = firm && c.pathCrossesCloud;", facts)
         self.assertIn("!DungeonRun::HazardRestIsClean(scan.points[static_cast<std::size_t>(pick)])", facts)
         self.assertIn("if (target && target != bot && target->GetHealthPct()", facts)
 

@@ -291,6 +291,8 @@ Hazard rest checks their live state in dungeons and raids even when the follow w
 The escape hold checks for a real party leader in a five-player dungeon. Existing ground-effect geometry keeps its run-based default.
 It records door refusals per candidate walk so the scan can check nearer exits when the normal search finds no clean one.
 Checking an escape candidate can report a shut door without queuing a recovery walk.
+The optional same-side rule uses the live mesh route even with firm escape off.
+Stationary bots outside unchanged hazards can resume expired scans.
 The gate watch matches movement refusals to confirmed clicks, checks the floor at separate stand and crossing points, and uses the ordinary object action for the nearest eligible bot.
 The lead's ordinary reopening can run after 20 seconds of active waiting. A dead lead clears the hold and leaves queued run work eligible to go out.
 With the optional player-led chase guard enabled, the damage hook records which party member an enemy last hit and when.

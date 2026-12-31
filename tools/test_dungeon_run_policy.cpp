@@ -2,6 +2,7 @@
 // g++ -std=c++17 -I. -Iruntime -Wall -Wextra tools/test_dungeon_run_policy.cpp -o /tmp/test_dungeon_run_policy
 // python3 tools/run_dungeon_run_policy.py /tmp/test_dungeon_run_policy
 #include "../runtime/DungeonRunPolicy.h"
+#include "../runtime/HazardSameSidePolicy.h"
 #include "../runtime/OwnStepDoorVetoPolicy.h"
 #include "../runtime/RemoteCommanderPolicy.h"
 #include "../ai/playerbot/BossTacticsPolicy.h"
@@ -129227,6 +129228,297 @@ static void TestHazardRestLikelyExitsAreReadFirst()
     CHECK(HazardRestLikelierFirst(farClear, 25.0f, farClear, 400.0f));
 }
 
+static HazardRestCandidate SameSideLanding(ai::AoeHazardCircle const& cloud, float x, float y, float slack)
+{
+    auto point = HazardPoint(ai::AoeHazardDistance(cloud, x, y, 0.0f) - cloud.radius, slack, true, false);
+    point.x = x;
+    point.y = y;
+    return point;
+}
+
+static void SortHazardLandings(std::vector<HazardRestCandidate>& points, ai::AoePoint const& member)
+{
+    auto const distanceSq = [&](HazardRestCandidate const& point)
+    {
+        float const dx = point.x - member.x, dy = point.y - member.y;
+        return dx * dx + dy * dy;
+    };
+    std::stable_sort(points.begin(), points.end(), [&](HazardRestCandidate const& a, HazardRestCandidate const& b)
+    {
+        return HazardRestLikelierFirst(a, distanceSq(a), b, distanceSq(b));
+    });
+}
+
+static HazardRestCandidate ScanOneHazardWalkPerTick(std::vector<HazardRestCandidate> points, ai::AoePoint const& member,
+    std::vector<ai::AoeHazardCircle> const& circles, bool inside, std::uint32_t expectedTicks,
+    bool preferClearWalk = false, std::function<void(HazardRestCandidate&)> const& observeWalk = nullptr)
+{
+    std::size_t next = 0;
+    std::vector<std::uint32_t> readMs(points.size(), 0);
+    auto const recheck = [](std::size_t) {};
+    for (std::uint32_t tick = 0; tick < expectedTicks; ++tick)
+    {
+        bool walkRead = false, pending = false, owed = false;
+        auto const read = [&](std::size_t index)
+        {
+            if (walkRead)
+                return false;
+            walkRead = true;
+            auto& point = points[index];
+            point.pathOk = true;
+            point.pathLenYd = std::hypot(point.x - member.x, point.y - member.y);
+            point.crossesCloud = ai::AoeWalkCrosses(circles, member.x, member.y, member.z, point.x, point.y);
+            if (observeWalk)
+                observeWalk(point);
+            return true;
+        };
+        int const pick = HazardRestScanTick(points, next, readMs, 1000 + tick * 500, inside, tick * 500, read, recheck,
+            pending, owed, nullptr, 0.0f, nullptr, preferClearWalk);
+        CHECK(walkRead);
+        if (tick + 1 == expectedTicks)
+        {
+            CHECK(pick >= 0 && !pending && !owed);
+            return points[static_cast<std::size_t>(pick)];
+        }
+        CHECK(pick == -1 && pending);
+    }
+    std::abort();
+}
+
+static void TestHazardSameSideOneRead()
+{
+    std::vector<ai::AoeHazardCircle> const circles = {{0.0f, 0.0f, 0.0f, 8.0f}};
+    auto const& cloud = circles.front();
+    ai::AoePoint const lead{-12.0f, 0.0f, 0.0f};
+    struct Case
+    {
+        ai::AoePoint member;
+        HazardRestCandidate own, shared;
+        bool inside, prefersShared;
+    };
+    for (Case const& row : {
+        Case{{9.5f, 0.0f, 0.0f}, SameSideLanding(cloud, 12.5f, 0.0f, 2.0f),
+            SameSideLanding(cloud, -12.5f, 0.0f, 2.0f), false, false},
+        Case{{0.0f, 9.5f, 0.0f}, SameSideLanding(cloud, 4.0f, 12.0f, 2.0f),
+            SameSideLanding(cloud, -6.0f, 12.0f, 1.0f), false, false},
+        Case{{0.0f, 9.5f, 0.0f}, SameSideLanding(cloud, 4.0f, 12.0f, 2.0f),
+            SameSideLanding(cloud, -4.0f, 11.0f, 2.0f), false, false},
+        Case{{0.0f, 9.5f, 0.0f}, SameSideLanding(cloud, 4.0f, 12.0f, 2.0f),
+            SameSideLanding(cloud, -6.0f, 12.0f, 2.0f), false, true},
+        Case{{0.0f, 7.0f, 0.0f}, SameSideLanding(cloud, 4.0f, 12.0f, -1.0f),
+            SameSideLanding(cloud, -6.0f, 12.0f, -1.0f), true, false},
+    })
+    {
+        std::vector<HazardRestCandidate> points = {row.shared, row.own};
+        SortHazardLandings(points, row.member);
+        // The shorter fallback needs a fresh walk read after the second tick spends its read on the other exit.
+        std::uint32_t const ticks = row.inside ? 3 : 1;
+        auto const base = ScanOneHazardWalkPerTick(points, row.member, circles, row.inside, ticks);
+        CHECK(base.x == row.own.x);
+        bool const preferred = TortoiseBots::run::PreferHazardSameSide(points, row.member, circles, cloud, lead);
+        auto const pick = ScanOneHazardWalkPerTick(points, row.member, circles, row.inside, ticks, preferred);
+        CHECK(!pick.crossesCloud && pick.x == (row.prefersShared ? row.shared.x : base.x));
+    }
+}
+
+static void TestHazardSameSideChecksTheWalkBeforeTakingAFallback()
+{
+    std::vector<ai::AoeHazardCircle> const circles = {{0.0f, 0.0f, 0.0f, 8.0f}};
+    auto const& cloud = circles.front();
+    ai::AoePoint const lead{-12.0f, 0.0f, 0.0f};
+    ai::AoePoint const member{0.0f, 9.5f, 0.0f};
+    auto const firstShared = SameSideLanding(cloud, -6.0f, 12.0f, 2.0f);
+    auto const secondShared = SameSideLanding(cloud, -8.0f, 12.0f, 2.0f);
+    auto const own = SameSideLanding(cloud, 4.0f, 12.0f, 2.0f);
+    std::vector<HazardRestCandidate> points = {firstShared, secondShared, own};
+    SortHazardLandings(points, member);
+    auto const off = points;
+    CHECK(TortoiseBots::run::PreferHazardSameSide(points, member, circles, cloud, lead));
+    CHECK(points[0].x == firstShared.x && points[1].x == secondShared.x && points[2].x == own.x);
+
+    for (bool const firm : {false, true})
+    {
+        std::vector<float> readX;
+        auto const observeWalk = [&](HazardRestCandidate& point)
+        {
+            readX.push_back(point.x);
+            if (point.x == firstShared.x)
+            {
+                // The mesh detours via a point inside the cloud although the direct line stays outside.
+                point.pathCrossesCloud = ai::AoeWalkCrosses(circles, member.x, member.y, member.z, 0.0f, 5.0f);
+                point.crossesCloud = firm && point.pathCrossesCloud;
+            }
+            if (point.x == secondShared.x)
+                point.routeSlackYd = 1.0f;
+        };
+        CHECK(ScanOneHazardWalkPerTick(off, member, circles, false, 1, false, observeWalk).x == own.x);
+        CHECK((readX == std::vector<float>{own.x}));
+        readX.clear();
+        CHECK(ScanOneHazardWalkPerTick(points, member, circles, false, 3, true, observeWalk).x == own.x);
+        CHECK((readX == std::vector<float>{firstShared.x, secondShared.x, own.x}));
+    }
+    CHECK(ScanOneHazardWalkPerTick(points, member, circles, false, 1, true).x == firstShared.x);
+
+    ai::AoePoint const inside{0.0f, 7.0f, 0.0f};
+    auto const noCleanWalk = [&](HazardRestCandidate& point)
+    {
+        point.routeSlackYd = point.x == firstShared.x ? 1.0f : -1.0f;
+        point.pathCrossesCloud = point.x == firstShared.x;
+    };
+    auto const oldEscape = ScanOneHazardWalkPerTick(points, inside, circles, true, 1, false, noCleanWalk);
+    auto const newEscape = ScanOneHazardWalkPerTick(points, inside, circles, true, 1, true, noCleanWalk);
+    CHECK(oldEscape.x == firstShared.x);
+    DungeonPlan plan = HazardRestPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    auto const firstOrder = [&](HazardRestCandidate const& point)
+    {
+        Run run = Start(&plan);
+        HazardIdle(run);
+        Facts facts = HazardRestFacts(true);
+        auto& m = facts.members[1];
+        m.hazardInside = true;
+        m.hazardOutX = point.x;
+        m.hazardOutY = point.y;
+        m.hazardOutZ = point.z;
+        std::string const order = Tick(run, facts);
+        CHECK(order == HazardWalk(m));
+        return order;
+    };
+    std::string const oldOrder = firstOrder(oldEscape);
+    CHECK(firstOrder(newEscape) == oldOrder);
+    SetTuning(saved);
+}
+
+// The glue's two full rings, the bearing from the member first.
+static std::vector<HazardRestCandidate> SameSideRings(ai::AoeHazardCircle const& cloud, ai::AoePoint const& member)
+{
+    std::vector<HazardRestCandidate> points;
+    float const bearing = std::atan2(member.y - cloud.y, member.x - cloud.x);
+    for (float const ringYd : {cloud.radius + kHazardRestClearYd + 0.5f, cloud.radius + kHazardRestClearYd + 4.5f})
+        for (int k = 0; k < 19; ++k)
+        {
+            int const step = (k + 1) / 2;
+            float const heading = bearing + (k % 2 == 0 ? 1.0f : -1.0f) * float(step) * 20.0f * 3.14159265f / 180.0f;
+            points.push_back(SameSideLanding(cloud, cloud.x + ringYd * std::cos(heading),
+                cloud.y + ringYd * std::sin(heading), 2.0f));
+        }
+    return points;
+}
+
+// Return the tick that orders the walk, or -1 if no order is given within the scan window.
+static int SameSideOrderTick(std::vector<HazardRestCandidate>& points,
+    std::function<void(HazardRestCandidate&, std::size_t)> const& observeWalk, HazardRestCandidate& picked)
+{
+    std::size_t next = 0;
+    std::vector<std::uint32_t> readMs(points.size(), 0);
+    std::size_t walks = 0;
+    auto const recheck = [](std::size_t) {};
+    for (int tick = 0; tick <= 8; ++tick)
+    {
+        bool walkRead = false, pending = false, owed = false;
+        auto const read = [&](std::size_t index)
+        {
+            if (walkRead)
+                return false;
+            walkRead = true;
+            points[index].pathOk = true;
+            points[index].pathLenYd = 20.0f;
+            observeWalk(points[index], walks++);
+            return true;
+        };
+        int const pick = HazardRestScanTick(points, next, readMs, 1000 + tick * 1000, false, 0, read, recheck,
+            pending, owed, nullptr, 0.0f, nullptr, true);
+        if (pick >= 0)
+        {
+            picked = points[static_cast<std::size_t>(pick)];
+            return tick;
+        }
+        CHECK(pending);
+    }
+    return -1;
+}
+
+static void TestHazardSameSideReachesTheOwnSideAndTheOldWayInTime()
+{
+    std::vector<ai::AoeHazardCircle> const circles = {{0.0f, 0.0f, 0.0f, 8.0f}};
+    auto const& cloud = circles.front();
+    ai::AoePoint const lead{-12.0f, 0.0f, 0.0f};
+    ai::AoePoint const member{2.0f, 9.3f, 0.0f};
+    std::vector<HazardRestCandidate> points = SameSideRings(cloud, member);
+    SortHazardLandings(points, member);
+    CHECK(TortoiseBots::run::PreferHazardSameSide(points, member, circles, cloud, lead));
+    CHECK(points[0].x < 0.0f && points[1].x < 0.0f && points[2].x < 0.0f && points[3].x > 0.0f);
+    CHECK(std::count_if(points.begin() + 4, points.end(), [](auto const& p) { return p.x < 0.0f; }) > 3);
+
+    // Every walk to the tank's side goes through the cloud: the member's own side after three reads.
+    auto ownClean = points;
+    std::vector<float> readX;
+    HazardRestCandidate picked;
+    CHECK(SameSideOrderTick(ownClean, [&](HazardRestCandidate& point, std::size_t)
+    {
+        readX.push_back(point.x);
+        point.pathCrossesCloud = point.x < 0.0f;
+    }, picked) == 3);
+    CHECK(readX.size() == 4 && readX[2] < 0.0f && readX[3] > 0.0f && picked.x == readX[3]);
+
+    // Every walk passes too close to a sleeping group: the old rule takes the best of those read.
+    auto allBad = points;
+    std::size_t walksRead = 0;
+    CHECK(SameSideOrderTick(allBad, [&](HazardRestCandidate& point, std::size_t walk)
+    {
+        walksRead = walk + 1;
+        point.routeSlackYd = walk == 0 ? 1.5f : 1.0f;
+    }, picked) == 6);
+    CHECK(picked.x == points[0].x && picked.y == points[0].y && walksRead == 7); // six exits, the pick's walk again
+
+    // No way at all among the first walks: they are read on, one a tick, up to the first usable one.
+    auto lateWay = points;
+    CHECK(SameSideOrderTick(lateWay, [](HazardRestCandidate& point, std::size_t walk)
+    {
+        point.pathOk = walk >= 7;
+        point.routeSlackYd = 1.0f;
+    }, picked) == 7);
+    CHECK(picked.x == points[7].x && picked.y == points[7].y);
+}
+
+static void TestHazardSameSideOffKeepsOrderEventsAndLogText()
+{
+    std::vector<ai::AoeHazardCircle> const circles = {{0.0f, 0.0f, 0.0f, 8.0f}};
+    auto const& cloud = circles.front();
+    ai::AoePoint const member{0.0f, 9.5f, 0.0f};
+    std::vector<HazardRestCandidate> base = {SameSideLanding(cloud, -6.0f, 12.0f, 2.0f),
+        SameSideLanding(cloud, 4.0f, 12.0f, 2.0f)};
+    SortHazardLandings(base, member);
+    auto off = base;
+    CHECK(!RunTuning{}.hazardSameSide);
+    CHECK(!TortoiseBots::run::PreferHazardSameSide(off, member, circles, cloud, std::nullopt));
+    CHECK(std::equal(off.begin(), off.end(), base.begin(), base.end(),
+        [](auto const& a, auto const& b) { return a.x == b.x && a.y == b.y && a.z == b.z; }));
+
+    DungeonPlan plan = HazardRestPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run baseRun = Start(&plan), offRun = Start(&plan);
+    HazardIdle(baseRun);
+    HazardIdle(offRun);
+    auto const tick = [&](Run& run, std::vector<HazardRestCandidate> const& points)
+    {
+        auto const pick = ScanOneHazardWalkPerTick(points, member, circles, false, 1);
+        Facts facts = HazardRestFacts(true);
+        facts.members[1].hazardOutX = pick.x;
+        facts.members[1].hazardOutY = pick.y;
+        return Tick(run, facts);
+    };
+    std::string const baseOrder = tick(baseRun, base);
+    CHECK(!baseOrder.empty() && tick(offRun, off) == baseOrder);
+    CHECK(CountEvents(baseRun, "hazard-rest") == 1);
+    CHECK(std::equal(offRun.runEvents.begin(), offRun.runEvents.end(), baseRun.runEvents.begin(), baseRun.runEvents.end(),
+        [](auto const& a, auto const& b) { return a.name == b.name && a.why == b.why; }));
+    CHECK(offRun.note == baseRun.note);
+    SetTuning(saved);
+}
+
 // #1265 round 11: the second a member inside waits for the unread exits counts from when he went in, not from a rebuilt scan.
 static void TestHazardRestAMovingCloudDoesNotExtendTheSecond()
 {
@@ -135998,6 +136290,10 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestHazardRestALongWayRoundIsNotClean)
     RUN_CASE(TestHazardRestAnotherEffectStartsANewScan)
     RUN_CASE(TestHazardRestLikelyExitsAreReadFirst)
+    RUN_CASE(TestHazardSameSideOneRead)
+    RUN_CASE(TestHazardSameSideChecksTheWalkBeforeTakingAFallback)
+    RUN_CASE(TestHazardSameSideReachesTheOwnSideAndTheOldWayInTime)
+    RUN_CASE(TestHazardSameSideOffKeepsOrderEventsAndLogText)
     RUN_CASE(TestHazardRestAMovingCloudDoesNotExtendTheSecond)
     RUN_CASE(TestHazardRestAFarCloudIsNoPartOfTheSet)
     RUN_CASE(TestHazardRestAGapWithoutAReadStartsTheSecondOver)

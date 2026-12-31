@@ -467,6 +467,7 @@ UNPROVEN = (
     'TortoiseBots.Run.CorpseLootPathCache', 'TortoiseBots.Run.CrewSweepInsideRadius',
     'TortoiseBots.Run.FleeFinishJoinerPct',
     'TortoiseBots.Run.GossipWaitCountsFight',
+    'TortoiseBots.Run.HazardSameSide',
     'TortoiseBots.Run.HeldLeadJoinsOwnRow',
     'TortoiseBots.Run.HoldLeashTankOnly',
     'TortoiseBots.Run.HoldUnreachableLead', 'TortoiseBots.Run.HunterLoneWolf',
