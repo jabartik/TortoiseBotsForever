@@ -54,6 +54,9 @@ The Drowned City, The Hall of Thanes, The Shaper's Terrace, The Stockade, Uldama
 ### Battlegrounds
 
 - Bots pick up the flag in Warsong Gulch again. In 1.0.0-pre.1 on ForeverCore 0.1.45 they walked to it and stood there.
+- Bots capture the bases in Arathi Basin again. ForeverCore 0.1.45 wants a short cast at the banner instead of a click.
+- A bot that is on a flight lands before it accepts an invitation. Before, it never arrived, and its team was short of
+  players. Thanks to Waterys for this repair. The wait in the queue can be a little longer.
 
 ### 3D view
 
