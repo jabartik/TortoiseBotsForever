@@ -834,7 +834,7 @@ static int PlayerLedFight()
     CHECK(tank.Calculate() == &gAdd);
     gExplicit = nullptr;
     gBoss.victim = &gMage;
-    gBoss.walkRefused = true;
+    gBoss.walkRefused = gBoss.reachRetry = true;
     gBoss.melee = false;
     gAdd.victim = &gRogue;
     CHECK(tank.Calculate() == &gAdd);
@@ -842,7 +842,7 @@ static int PlayerLedFight()
     gGroup.skull = gBoss.guid;
     CHECK(tank.Calculate() == &gBoss);
     gGroup.skull.Clear();
-    gBoss.walkRefused = false;
+    gBoss.walkRefused = gBoss.reachRetry = false;
     CHECK(tank.Calculate() == &gBoss);
 
     Scene(429, 14325, 11450, gRogue);
@@ -897,6 +897,8 @@ static int BetweenInstantSpells()
     gExplicit = &wave[1];
     CHECK(tank.Calculate() == &wave[1]);
     gExplicit = nullptr;
+    gAi.opening = nullptr;
+    gAi.openingBossFight = false;
     gTank.mapObject.five = false;
     CHECK(tank.Calculate() != &gBoss);
     gTank.mapObject.five = true;
