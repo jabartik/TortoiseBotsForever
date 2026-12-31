@@ -220,7 +220,7 @@ WsgPoint Here(Unit* unit)
 }
 
 // Release only our own attack order. A newer victim or a control effect owns its movement.
-bool KeepWsgFight(Player* bot, WsgFight& fight)
+bool KeepWsgFight(Player* bot, WsgFight& fight, std::uint32_t now)
 {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     if (!fight.enemy)
@@ -229,7 +229,7 @@ bool KeepWsgFight(Player* bot, WsgFight& fight)
     {
         Player* old = ObjectAccessor::GetPlayer(*bot, ObjectGuid::Create<HighGuid::Player>(fight.enemy));
         if (!old || !old->IsAlive() || bot->GetExactDist(old) > kBgNearYd ||
-            (!fight.Outside(Here(bot)) && !fight.Outside(Here(old))))
+            (!fight.Outside(Here(bot)) && !fight.Outside(Here(old))) || fight.StoppedExpired(now))
             fight = {};
         return false;
     }
@@ -252,7 +252,7 @@ bool KeepWsgFight(Player* bot, WsgFight& fight)
     if (enemy->GetVictim() == bot || !fight.Blocks(fight.enemy, Here(bot), Here(enemy)))
         return true;
 
-    fight.stopped = true;
+    fight.Stop(now);
     if (order->Get() == enemy->GetGUID())
         order->Set(ObjectGuid::Empty);
     current->Set(nullptr);
@@ -276,7 +276,8 @@ WsgEngage WsgEngagement(Player* player, Unit* enemy)
         return WsgEngage::Standard;
     auto const found = Lanes().find(player->GetGUID().GetCounter());
     if (found == Lanes().end() || found->second.instanceId != player->GetInstanceId() ||
-        found->second.why == WsgWhy::Start || !BotMgr::Instance().IsFreeBot(player->GetGUID()) ||
+        found->second.why == WsgWhy::Start || found->second.why == WsgWhy::ReturnFlag ||
+        found->second.why == WsgWhy::Chase || !BotMgr::Instance().IsFreeBot(player->GetGUID()) ||
         !WsgMayIntercept(found->second.role, found->second.bound,
             player->HasAura(kWsgCarrierAuraWarsong) || player->HasAura(kWsgCarrierAuraSilverwing)) ||
         enemy->HasAura(kWsgCarrierAuraWarsong) || enemy->HasAura(kWsgCarrierAuraSilverwing))
@@ -367,7 +368,7 @@ void TickWsgTactics(Player* player, std::uint32_t now)
     LogStep(lane, player, facts.role, objective.why);
     if (!facts.inProgress || !WsgMayIntercept(facts.role, facts.bound, facts.carriesEnemyFlag))
         lane.fight = {};
-    bool const localFight = KeepWsgFight(player, lane.fight);
+    bool const localFight = KeepWsgFight(player, lane.fight, now);
     if (objective.action == WsgAction::None)
     {
         // A bot that just got a master stops walking its old objective; the human's orders take over.

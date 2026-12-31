@@ -291,8 +291,8 @@ class BgWsgAbWiringTest(unittest.TestCase):
         self.assertLess(action.index("WsgEngagement("), action.index("AttackAction::Execute(event)"))
         self.assertLess(action.index("AttackAction::Execute(event)"), action.index("StartWsgFight("))
         self.assertLess(action.index("StartWsgFight("), action.index("CommitEnemyPlayerOrder("))
-        self.assertIn("KeepWsgFight(player, lane.fight)", host)
-        release = host.split("fight.stopped = true;", 1)[1].split("\n}", 1)[0]
+        self.assertIn("KeepWsgFight(player, lane.fight, now)", host)
+        release = host.split("fight.Stop(now);", 1)[1].split("\n}", 1)[0]
         for call in ("order->Set(ObjectGuid::Empty)", "current->Set(nullptr)", "AttackStop()", "StopMoving()"):
             self.assertIn(call, release)
 
@@ -308,6 +308,18 @@ class BgWsgAbWiringTest(unittest.TestCase):
         scan = enemy.split("EnemyPlayersValue::Calculate()", 1)[1].split("\n}", 1)[0]
         self.assertIn("WsgLocalFightActive(bot)", scan)
         self.assertIn("WsgEnemyCarrierAura", scan)
+
+    def test_priority_objectives_keep_standard_engagement(self):
+        host = sources()[WSG]
+        engagement = host.split("WsgEngage WsgEngagement(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("found->second.why == WsgWhy::ReturnFlag", engagement)
+        self.assertIn("found->second.why == WsgWhy::Chase", engagement)
+
+    def test_stopped_fight_has_timed_release(self):
+        host = sources()[WSG]
+        stopped = host.split("if (fight.stopped)", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("fight.StoppedExpired(now)", stopped)
+        self.assertIn("fight.Stop(now)", host)
 
     def test_status_roles(self):
         check_status_roles(sources())

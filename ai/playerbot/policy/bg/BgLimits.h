@@ -31,6 +31,7 @@ inline constexpr float kBgFlagCarrierYd = 40.0f;           // the enemy flag car
 inline constexpr float kBgDefendYd = 40.0f;                // an enemy hitting our carrier or a healer is taken this far
 inline constexpr float kBgNearYd = 30.0f;                  // an enemy healer and the weakest enemy are taken only inside this range
 inline constexpr float kBgLeashYd = 40.0f;                 // a chase is dropped beyond this distance from the bot's objective (the carrier excepted)
+inline constexpr std::uint32_t kWsgStoppedFightBlockMs = 10000; // do not immediately re-engage an opponent whose local chase stopped
 
 // R2 (AvObjectivePolicy.h, SPEC-tbf-303): the Alterac Valley objective step.
 inline constexpr float kAvObjectiveMoveYd = 5.0f;          // the shared layer walks only when farther than this from its point

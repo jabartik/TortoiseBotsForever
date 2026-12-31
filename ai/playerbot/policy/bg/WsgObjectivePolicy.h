@@ -216,6 +216,7 @@ struct WsgFight
     std::uint64_t enemy = 0;
     WsgPoint origin{};
     bool stopped = false;
+    std::uint32_t stoppedAtMs = 0;
 
     void Start(std::uint64_t id, WsgPoint here)
     {
@@ -223,13 +224,27 @@ struct WsgFight
             origin = here;
         enemy = id;
         stopped = false;
+        stoppedAtMs = 0;
+    }
+
+    void Stop(std::uint32_t now)
+    {
+        stopped = true;
+        stoppedAtMs = now;
+    }
+
+    bool StoppedExpired(std::uint32_t now) const
+    {
+        return stopped && now - stoppedAtMs >= kWsgStoppedFightBlockMs;
     }
 
     bool Blocks(std::uint64_t id, WsgPoint bot, WsgPoint target) const
     {
+        if (id != enemy)
+            return false;
         // After giving up, keep the old opponent from immediately starting the same chase.
         if (stopped)
-            return id == enemy;
+            return true;
         return Outside(bot) || Outside(target);
     }
 
@@ -240,12 +255,10 @@ struct WsgFight
         if (hitsMe)
             return WsgEngage::Standard;
         bool const blocked = Blocks(id, bot, target);
-        if (distance > kBgNearYd)
-            return enemy == id && blocked ? WsgEngage::Refuse : WsgEngage::Standard;
         if (blocked)
             return WsgEngage::Refuse;
         return WsgInFightRange(distance, bot.z - target.z, visible)
-            ? WsgEngage::Local : WsgEngage::Refuse;
+            ? WsgEngage::Local : WsgEngage::Standard;
     }
 
     bool Outside(WsgPoint point) const

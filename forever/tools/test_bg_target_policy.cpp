@@ -69,6 +69,12 @@ int main()
         CHECK(!fight.Blocks(2, {125, 200, 0}, {135, 200, 0}));
     }
 
+    {
+        bg::WsgFight fight;
+        CHECK(fight.Engagement(1, {}, {25, 0, 0}, false, 25, false) == bg::WsgEngage::Standard);
+        CHECK(fight.Engagement(1, {}, {25, 0, 30}, false, 25, true) == bg::WsgEngage::Standard);
+    }
+
     // The local rule adds opportunities. The usual defence rule can still pick a
     // player attacking our carrier 35 yd away, provided the objective leash allows it.
     {
@@ -89,6 +95,17 @@ int main()
         local.objectiveDistanceYd = 100;
         enemy.isFlagCarrier = true;
         CHECK(Pick({local, enemy}, false, true).rule == bg::BgTargetRule::FlagCarrier);
+    }
+
+    // The stopped-opponent block expires after ten seconds, including across tick wrap.
+    {
+        bg::WsgFight fight;
+        fight.Start(7, {});
+        fight.Stop(0xfffffff0u);
+        CHECK(fight.Blocks(7, {}, {1, 0, 0}));
+        CHECK(!fight.StoppedExpired(0x0000000fu));
+        CHECK(fight.StoppedExpired(0x00002700u));
+        CHECK(fight.Blocks(7, {}, {1, 0, 0})); // host clears the expired record
     }
 
     // Nothing to pick.
