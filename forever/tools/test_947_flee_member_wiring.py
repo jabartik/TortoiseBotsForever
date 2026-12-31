@@ -40,7 +40,7 @@ class Flee947WiringTest(unittest.TestCase):
         self.assertIn("!pullLanded ||", keep)
 
     def test_flee_to_a_member_refuses_a_way_or_spot_that_wakes_a_pack(self):
-        flee = body(MOVEMENT, "bool MovementAction::Flee(Unit *target,", "// Back off the way the group came")
+        flee = body(MOVEMENT, "bool MovementAction::Flee(Unit* target,", "// Back off the way the group came")
         walk = flee.index("ai::PoolFleePathWakes(")
         self.assertIn("getPathStepFrom(WorldPosition(bot), bot)", flee[:walk])
         near = flee.index("succeeded = MoveNear(fleeTarget, sPlayerbotAIConfig.contactDistance, memberVeto,")
