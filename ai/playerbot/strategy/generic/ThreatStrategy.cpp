@@ -15,6 +15,7 @@
 #include "playerbot/BotActionLog.h"
 #include "PlayerbotAIStorage.h"
 #include "host/TbGuidKey.h"
+#include "host/TbAoeKeepLanding.h"
 #include "Group.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
@@ -497,6 +498,12 @@ float ThreatMultiplier::GetValue(Action* action)
     if (action == NULL)
         return 1.0f;
 
+    auto const* spellAction = dynamic_cast<CastSpellAction const*>(action);
+    if (spellAction && PlayerDungeonInterruptExempt(spellAction->GetSpellName(), [&] {
+        Unit* const target = TortoiseBots::aoe::PlayerLedDungeon(bot) ? action->GetTarget() : nullptr;
+        return target && target->IsAlive() && bot->IsValidAttackTarget(target) && spellAction->StopsCastOf(target);
+    }))
+        return 1.0f;
     // AiPlayerbot.DungeonRunThreatResetWindow: around each expected Cause Insanity, a damage dealer at or above the
     // row's stop percent of the best tank that does not hold Hakkar stops every damage action on him, white damage
     // included, so the reset hands him to a tank. Heals and cures are never held, and an action aimed at another

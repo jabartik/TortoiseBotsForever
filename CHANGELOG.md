@@ -88,6 +88,9 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 
 - The Stratholme undead guide tells a leading player how to use a mage against Baron Rivendare's skeletons.
+- In five-player dungeons you lead, bots retry their target choice sooner after losing an enemy, even on their own approach.
+  Your movement orders keep their full duration.
+- In five-player dungeons you lead, Kick, Pummel and Shield Bash can stop active casts through the threat limit, including enemy heals.
 - In five-player dungeons you lead, tanks stay on the kill-first boss you have selected while you fight it.
 - Only a boss they can damage holds melee companions. Tanks can go after a shooter targeting a party healer below 35% health.
 - In five-player dungeons you lead, bots focus bosses the dungeon plan says to kill first. The tank takes one melee attacker off the healer at a time and can switch targets if the boss is out of reach.

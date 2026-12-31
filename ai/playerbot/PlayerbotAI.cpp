@@ -1389,6 +1389,15 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     UpdatePlayerPull();
     StartPlayerPullSwing();
     UpdateOrderedRogueOpener();
+
+    if (aiInternalUpdateDelay > ai::kRetargetDelayMs && inCombat && TortoiseBots::aoe::PlayerLedDungeon(bot))
+    {
+        Unit* const target = AI_VALUE(Unit*, "current target");
+        aiInternalUpdateDelay = ai::DelayAfterTargetLoss(aiInternalUpdateDelay,
+            !target || !target->IsAlive() || !bot->IsValidAttackTarget(target),
+            retargetableCombatSleep_ && arrivalSleepSerial_ == sleepSerial, isWaiting,
+            bot->IsNonMeleeSpellCast(false, false, true));
+    }
     bool doMinimalReaction = minimal || !AllowActivity(REACT_ACTIVITY);
 
 #ifdef PLAYERBOT_ELUNA
@@ -2333,7 +2342,7 @@ void PlayerbotAI::UpdateFaceTarget(uint32 elapsed, bool minimal)
     }
 }
 
-void PlayerbotAI::SetActionDuration(const Action* action)
+void PlayerbotAI::SetActionDuration(Action* action, bool playerOrdered)
 {
     if (action)
     {
@@ -2346,6 +2355,14 @@ void PlayerbotAI::SetActionDuration(const Action* action)
             SetAIInternalUpdateDelay(action->GetDuration());
             arrivalTarget_ = action->ArrivalTarget();
             arrivalSleepSerial_ = sleepSerial;
+            retargetableCombatSleep_ = false;
+            if (!playerOrdered && GetState() == BOT_STATE_COMBAT)
+            {
+                Unit* const reachTarget = dynamic_cast<ReachTargetAction*>(action) &&
+                    TortoiseBots::aoe::PlayerLedDungeon(bot) ? action->GetTarget() : nullptr;
+                retargetableCombatSleep_ = dynamic_cast<AttackAction const*>(action) ||
+                    dynamic_cast<CastSpellAction const*>(action) || (reachTarget && bot->IsHostileTo(reachTarget));
+            }
         }
     }
 }
