@@ -156,7 +156,7 @@ Bots do not start a fight with a neutral or friendly quest giver on their own; t
 | A free bot invites a nearby real player into its party | No | `AiPlayerbot.RandomBotInvitePlayer = 0` | [Social](../world/social.md#grouping--party-invites) |
 | A free guild bot invites a guildmate into its party and an unguilded player into its guild | Yes | `AiPlayerbot.RandomBotGuildNearby = 1` | [Social](../world/social.md#grouping--party-invites) |
 | A free bot leaves a party whose leader is AFK or far away (hires, commanded bots and dungeon-run bots stay) | Always | — | [Social](../world/social.md#grouping--party-invites) |
-| A player leaving the party takes his own bots with him | Always | — | [Social](../world/social.md#grouping--party-invites) |
+| Owned bots wait in a surviving party for their owner | Always | — | [Social](../world/social.md#grouping--party-invites) |
 | A free bot in a guild buys and wears the guild tabard, and leaves a guild past `AiPlayerbot.GuildMaxBotLimit` | Yes | — (`GuildMaxBotLimit = 1000`) | [Social](../world/social.md#guilds) |
 | Pool bots leave a real player's camps, quest mobs and grind spots to him while he is actually working them, and yield crowded quest spots (three workers by default, counting real players first) | No | `TortoiseBots.World.PoolShareMobs = 0` | [Settings](../server/settings/world-population.md) |
 | A pool bot on the player's quest mob offers him a group | No | `TortoiseBots.World.QuestGroupOffer = 0` (`.bot offers off` silences them) | [Social](../world/social.md#grouping--party-invites) |

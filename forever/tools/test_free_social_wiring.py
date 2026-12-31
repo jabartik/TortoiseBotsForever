@@ -230,13 +230,13 @@ class SettingsAndDocs(unittest.TestCase):
 
     def test_the_social_page_names_the_leave_and_invite_rules(self):
         for bit in ("Inviting a nearby player", "Inviting a guildmate", "Leaving a dead party",
-                    "A master leaving", "takes its free life back", "The guild tabard",
+                    "A master leaving", "waits in the surviving party", "resumes its free life", "The guild tabard",
                     "AiPlayerbot.GuildMaxBotLimit"):
             self.assertIn(bit, SOCIAL)
 
     def test_the_feature_list_and_capability_table_name_the_kit(self):
         for bit in ("A free bot invites a nearby real player into its party",
-                    "A player leaving the party takes his own bots with him",
+                    "Owned bots wait in a surviving party for their owner",
                     "buys and wears the guild tabard"):
             self.assertIn(bit, FEATURES)
         self.assertIn("PARTY-SOCIAL", CAPABILITIES)
