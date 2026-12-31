@@ -162,22 +162,30 @@ inline bool GroundStopOnFoot(Player* bot, bool allowShallowWater = false)
         (!bot->movespline || !bot->movespline->isFalling() || bot->movespline->Finalized());
 }
 
-inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Map const*, Position> const& ground)
+inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Map const*, Position> const& ground,
+    bool firstTry)
 {
     auto const& [owner, map, pier] = ground;
-    bool const knownPier = owner == guide->GetGUID() && map == guide->FindMap() &&
+    bool const knownPier = firstTry && owner == guide->GetGUID() && map == guide->FindMap() &&
+        bot->GetExactDistSq(pier.GetPositionX(), pier.GetPositionY(), pier.GetPositionZ()) > 1.0f &&
         guide->GetExactDist(pier.GetPositionX(), pier.GetPositionY(), pier.GetPositionZ()) <= 40.0f;
     Position const goal = knownPier ? pier : guide->GetPosition();
     G3D::Vector3 const destination(goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ());
     PathGenerator path(bot);
-    if (!GroundFollowOnFoot(bot) || !path.CalculatePath(destination.x, destination.y, destination.z) ||
-        path.GetPath().size() < 2 || (path.GetPathType() != PATHFIND_NORMAL && path.GetPathType() != PATHFIND_INCOMPLETE))
+    if (!GroundStopOnFoot(bot) || !path.CalculatePath(destination.x, destination.y, destination.z))
+        return false;
+    auto const type = path.GetPathType();
+    constexpr auto usable = PATHFIND_NORMAL | PATHFIND_INCOMPLETE;
+    if (path.GetPath().size() < 2 || !(type & usable) || (type & ~(usable | PATHFIND_FARFROMPOLY_END)))
         return false;
     auto points = path.GetPath();
     points.front() = {bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
-    auto const wet = std::adjacent_find(points.begin(), points.end(), [&](auto const& a, auto const& b)
-        { return TortoiseBots::run::liquid::SegmentRefusedOnMap(bot->GetMap(), a.x, a.y, a.z, b.x, b.y, b.z); });
-    auto const end = wet == points.end() ? wet : std::next(wet);
+    GroundMeshProbe mesh(bot);
+    auto const unsafe = [&](float x, float y, float z)
+        { return TortoiseBots::run::liquid::PointRefusedOnMap(bot->GetMap(), x, y, z) || !GroundStopFloor(mesh, x, y, z); };
+    auto const blocked = std::adjacent_find(points.begin(), points.end(), [&](auto const& a, auto const& b)
+        { return TortoiseBots::run::liquid::SegmentRefused(a.x, a.y, a.z, b.x, b.y, b.z, unsafe); });
+    auto const end = blocked == points.end() ? blocked : std::next(blocked);
     auto const land = knownPier ? std::prev(end) : std::min_element(points.begin(), end, [&](auto const& a, auto const& b)
         { return (a - destination).squaredLength() < (b - destination).squaredLength(); });
     if ((points.front() - *land).squaredLength() <= 1.0f)

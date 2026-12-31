@@ -70,10 +70,10 @@ Checks on channeled area spells discard records for stopped channels and expire 
 
 Transport following handles boats, zeppelins, the Deeprun Tram and city lifts. When the master is on another
 platform, a bot on foot within 20 yd horizontally and 12 yd vertically is put beside the master's deck position
-using the platform's own coordinates and becomes a passenger. It can board a moving platform within reach. Out
-of reach, a bot on a pier or tower can still board a stopped boat or zeppelin if its own feet are within 10 yd of
-a deck point at about the same height. A distant follower walks toward the player's last dry spot, or follows the dry
-part of the path toward the ship if that spot is unavailable. A bot that misses the boat can catch up after the player gets off.
+using the platform's own coordinates and becomes a passenger. Boats and zeppelins must be stopped. A bot on a pier or
+tower can also board within 10 yd of a deck point at about the same height.
+A distant follower can try the player's last dry spot first, then look for a closer approach, up to four attempts per stop.
+The bot can follow the dry, supported part of a partial path. If it misses the boat, it can catch up after the player gets off.
 For a stopped tram or lift, distant bots still follow toward the station edge.
 
 A passenger waits for its own platform to stop. When the master is off every transport, has moved less than

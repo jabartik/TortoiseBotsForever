@@ -375,7 +375,8 @@ Auction, vendor, repair and trainer charges use the same guild order spending ch
 
 Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
 For followers at a stopped boat or zeppelin, the host can check whether a deck point is within boarding reach of the dock.
-A follower outside boarding reach can use the host's land walk, which stops the approach before the first wet segment.
+A follower outside boarding reach can use the host's land walk from the saved pier toward the deck within a four-attempt limit per stop.
+The walk accepts usable partial paths and ends before the first wet or unsupported segment.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 When the startup logger accepts warnings, the host submits pending route backup and skip notices and marks them as shown.
 The route backup notice read and write both use the world database schema guards.
