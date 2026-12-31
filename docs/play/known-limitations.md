@@ -39,8 +39,8 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
 - **A dead healer on the way back.** Living enemies can kill a healer twice on the same solo return. After the second
   death, the healer waits at the entrance. Type `.bot summon <bot>` when you are out of combat to bring the healer to you.
 - **Sludges on the orange side of Maraudon.** The tank steps out of poison and can reach your target late.
-- **The tank picks another enemy first.** In a big pack the tank can need ten seconds before he goes for your target. Give
-  him time before you attack.
+- **The tank needs a moment in a big pack.** He usually hits your target within four seconds. In very big packs, such as in
+  Stratholme, it can be six. Give him that time before you use your strongest attacks.
 
 ## Features that are not on ForeverCore yet
 
