@@ -150,7 +150,7 @@ bool TalkToQuestGiverAction::TurnInQuest(Player* requester, Quest const* quest, 
 
 bool TalkToQuestGiverAction::PayReward(Quest const* quest, uint32 index, WorldObject* questGiver, bool announce)
 {
-    char const* line = bot->HasEnoughMoney(quest->GetClassicRequiredMoney())
+    char const* line = bot->HasEnoughMoney(static_cast<uint64>(quest->GetClassicRequiredMoney()))
         ? "I still need to meet this quest's turn-in requirements." : "I need more money to turn in this quest.";
     if (tbhost::quest::RewardDirect(bot, quest, index, questGiver, announce, &line)) return true;
     time_t const now = time(nullptr);
