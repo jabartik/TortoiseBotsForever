@@ -217,6 +217,8 @@ Notes expire after five seconds.
 
 `WorldScript::OnBeforeMapsUpdate` calls `BotMgr::Update` first; that pass drains the chat arrivals queued since the last tick, confirms pending character creations and then updates the bots. After it the world script runs the pool reset and (slice build) passing buffs, the pool scheduler and character creation, the battleground service, the dashboard, and the slice-build run/feed/trace services.
 
+The battleground objective layer casts Opening on banners with the shared node lock and uses the object handler for unlocked flags.
+
 Pool creation confirms ownership for up to 30 seconds. If the check is still unanswered, the pool keeps the unfinished entry
 for reconciliation. It marks a pool character ready after verifying its matching ready account row.
 

@@ -20,6 +20,8 @@
 #include "MoveSplineInit.h"
 #include "PathGenerator.h"
 #include "Player.h"
+#include "Spell.h"
+#include "SpellInfo.h"
 #include "Timer.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -40,6 +42,8 @@ constexpr std::uint32_t kObjectiveStateStaleMs = 60000;
 
 // The leash key BG2's target order reads (ai/playerbot/strategy/values/EnemyPlayerValue.cpp, PickInBattleground).
 constexpr char const* kObjectiveKey = "bg objective";
+constexpr std::uint32_t kBgBannerLock = 1479;
+constexpr std::uint32_t kBgBannerOpenSpell = 21651;
 
 // What starting a walk came to: the bot walks the route, it already stands at the point (a zero-length route is not launched,
 // the core would stop whatever movement it has), or there is no route to the point for now.
@@ -189,6 +193,21 @@ bool RouteBackedOff(ObjectiveState const& state, BgPoint const& target, std::uin
 bool CrowdControlled(Player* bot)
 {
     return bot->HasUnitState(UNIT_STATE_CONTROLLED | UNIT_STATE_ROOT) || bot->IsCharmed() || bot->isPossessed();
+}
+
+bool ClickBgObject(Player* bot, GameObject* target)
+{
+    if (target->GetGOInfo()->GetLockId() != kBgBannerLock)
+        return tbhost::UseGameObject(bot, target);
+    if (CrowdControlled(bot) || bot->IsNonMeleeSpellCast(false, false, true) ||
+        !bot->GetGameObjectIfCanInteractWith(target->GetGUID()))
+        return false;
+    bot->GetMotionMaster()->Clear(MOTION_PRIORITY_NORMAL);
+    bot->StopMoving();
+    bot->RemoveAurasByType(SPELL_AURA_MOUNTED);
+    bot->AttackStop();
+    bot->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
+    return bot->CastSpell(target, kBgBannerOpenSpell, CastSpellExtraArgs(TRIGGERED_NONE)) == SPELL_CAST_OK;
 }
 
 bool ShouldStartObjectiveMove(Player* bot, BgPoint const& target, bool crowdControlled, std::uint32_t now)
@@ -376,11 +395,20 @@ void ClearBgObjective(Player* bot)
     ClearLeash(bot);
 }
 
+bool BgObjectiveCastHolds(Player* bot)
+{
+    Spell const* cast = (bot->GetMapId() == kAbMapId || bot->GetMapId() == kAvMapId)
+        ? bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) : nullptr;
+    return cast && cast->GetSpellInfo()->Id == kBgBannerOpenSpell && bot->IsNonMeleeSpellCast(false, false, true);
+}
+
 bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
 {
     if (step.result)
         *step.result = BgObjectiveResult{};
     if (!bot || !bot->IsInWorld() || !bot->IsAlive())
+        return false;
+    if (BgObjectiveCastHolds(bot))
         return false;
 
     std::uint32_t const now = getMSTime();
@@ -411,7 +439,7 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
         bool const nearPoint = Distance2d(bot, step.point) <= kAvClickYd;
         if (target)
         {
-            if (tbhost::UseGameObject(bot, target))
+            if (ClickBgObject(bot, target))
             {
                 ClearObjectiveMove(bot);
                 WriteObjective(bot, step.point);

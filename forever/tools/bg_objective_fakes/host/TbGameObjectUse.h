@@ -1,10 +1,12 @@
 #pragma once
 
-// The layer's banner click is not exercised by the walk test: no step in it names a click target.
-class Player;
-class GameObject;
+#include "Player.h"
 
 namespace tbhost
 {
-inline bool UseGameObject(Player*, GameObject*) { return false; }
+inline bool UseGameObject(Player* bot, GameObject* object)
+{
+    ++bot->useCalls;
+    return bot->GetGameObjectIfCanInteractWith(object->GetGUID()) && !object->GetGOInfo()->GetLockId();
+}
 }

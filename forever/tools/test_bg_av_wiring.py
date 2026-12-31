@@ -405,7 +405,7 @@ class BgAvWiring(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("0 failed", run.stdout)
 
-    def test_crowd_controlled_carrier_does_not_walk(self):
+    def test_objective_walk_and_click(self):
         if shutil.which("g++") is None:
             self.skipTest("no g++")
         source = ROOT / "forever/tools/test_bg_objective_walk.cpp"
@@ -431,6 +431,35 @@ class BgAvWiring(unittest.TestCase):
 
     def test_banner_approach_and_retries(self):
         check_banner_approach_and_retries(sources())
+
+    def test_locked_banner_cast(self):
+        obj = sources()[OBJECTIVE]
+        assert "kBgBannerLock = 1479" in obj
+        assert "kBgBannerOpenSpell = 21651" in obj
+        assert "bot->CastSpell(target, kBgBannerOpenSpell, CastSpellExtraArgs(TRIGGERED_NONE)) == SPELL_CAST_OK" in obj
+
+    def test_unlocked_flag_direct_use(self):
+        obj = sources()[OBJECTIVE]
+        assert re.search(r"if \(target->GetGOInfo\(\)->GetLockId\(\) != kBgBannerLock\)\s*"
+                         r"return tbhost::UseGameObject\(bot, target\);", obj)
+
+    def test_running_banner_cast_holds(self):
+        obj = sources()[OBJECTIVE]
+        assert "IsNonMeleeSpellCast(false, false, true)" in obj
+        apply = obj[obj.index("bool ApplyBgObjective("):]
+        assert re.search(r"if \(BgObjectiveCastHolds\(bot\)\)\s*return false;", apply)
+        engine = read(ROOT / "forever/src/host/TbEngineBrain.cpp")
+        assert re.search(r"if \(!Usable\(brain\) \|\| bg::BgObjectiveCastHolds\(brain->bot\)\)\s*return;", engine)
+
+    def test_banner_cast_wiring(self):
+        src = sources()
+        obj = src[OBJECTIVE]
+        apply = obj[obj.index("bool ApplyBgObjective("):]
+        assert "if (ClickBgObject(bot, target))" in apply
+        for rel in (AV, "forever/src/host/bg/TbBgAb.cpp", "forever/src/host/bg/TbBgWsg.cpp"):
+            assert "ApplyBgObjective(player, step)" in src[rel]
+        queue = src[QUEUE][src[QUEUE].index("bool Update(std::uint32_t diff)"):]
+        assert re.search(r"(?s)if \(s.accMs < 1000\)\s*return false;\s*s.accMs = 0;.*?TickBots\(now\);", queue)
 
     def test_checked_walk(self):
         check_checked_walk(sources())

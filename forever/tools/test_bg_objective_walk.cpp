@@ -1,4 +1,4 @@
-// Behaviour test of the shared objective layer's walk (forever/src/host/bg/TbBgObjective.cpp), compiled against
+// Behaviour test of the shared objective layer (forever/src/host/bg/TbBgObjective.cpp), compiled against
 // forever/tools/bg_objective_fakes. Build (one line):
 //   g++ -std=c++17 -O1 -Wall -Wextra -Iforever/tools/bg_objective_fakes -I. -Iforever/src test_bg_objective_walk.cpp
 //       forever/src/host/bg/TbBgObjective.cpp forever/tools/bg_objective_fakes/bg_objective_fakes.cpp -o /tmp/test_bg_objective_walk
@@ -12,6 +12,7 @@
 #include "MotionMaster.h"
 #include "PathGenerator.h"
 #include "Player.h"
+#include "Timer.h"
 
 #include <cstdio>
 
@@ -67,6 +68,73 @@ void CheckNoWalkUnderControl(uint32_t state)
     CHECK(bot.motionMaster.fullClears == 0);
     CHECK(bot.motionMaster.priorityClears == 0);
     CHECK(!bg::BgObjectiveWalkHolds(&bot));   // the fight in place is the engine's, not held off
+}
+
+void CheckLockedBanner()
+{
+    Player bot;
+    Reset(bot);
+    bot.mapId = bg::kAbMapId;
+    bot.movespline->finalized = false;
+    bot.motionMaster.chaseActive = true;
+    bot.attacking = bot.autoRepeating = bot.mounted = true;
+    GameObject banner;
+    banner.entry = bg::kAbNodeBanners[0];
+    banner.info.lockId = 1479;
+    bot.nearbyGameObjects.push_back(&banner);
+    bg::BgObjectiveResult result;
+    bg::BgObjectiveStep step;
+    step.click.kind = bg::BgClickKind::AbNode;
+    step.click.node = 0;
+    step.result = &result;
+
+    bot.spell.info.Id = 1;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(result.atNode && !result.clickSent && bot.castCalls == 0);
+    bot.spell.info.Id = 0;
+
+    CHECK(bg::ApplyBgObjective(&bot, step));
+    CHECK(result.atNode && result.clickSent && result.acted);
+    CHECK(bot.castCalls == 1 && bot.useCalls == 0);
+    CHECK(bot.castObject == &banner && bot.spell.info.Id == 21651);
+    CHECK(bot.movespline->Finalized() && !bot.motionMaster.chaseActive);
+    CHECK(!bot.attacking && !bot.autoRepeating && !bot.mounted);
+    CHECK(bg::BgObjectiveCastHolds(&bot));
+
+    bgtest::nowMs += 1000;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(!result.clickSent && bot.castCalls == 1);
+    CHECK(!bg::ApplyBgObjective(&bot, CarryHomeStep(result)));
+    CHECK(bot.lastLaunchedPath.empty());
+
+    bot.spell.info.Id = 0;
+    bot.state = UNIT_STATE_STUNNED;
+    bgtest::nowMs += 1000;
+    CHECK(!bg::BgObjectiveCastHolds(&bot));
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(result.atNode && !result.clickSent && bot.castCalls == 1);
+    bot.state = 0;
+    bgtest::nowMs += 1000;
+    CHECK(bg::ApplyBgObjective(&bot, step));
+    CHECK(result.clickSent && bot.castCalls == 2);
+}
+
+void CheckUnlockedFlag()
+{
+    Player bot;
+    bot.mapId = bg::kWsgMapId;
+    GameObject flag;
+    flag.entry = bg::kWsgWarsongFlag;
+    bot.nearbyGameObjects.push_back(&flag);
+    bg::BgObjectiveResult result;
+    bg::BgObjectiveStep step;
+    step.click = { bg::BgClickKind::Entry, -1, flag.entry, 10.0f };
+    step.result = &result;
+
+    CHECK(bg::ApplyBgObjective(&bot, step));
+    CHECK(result.atNode && result.clickSent && result.acted);
+    CHECK(bot.useCalls == 1 && bot.castCalls == 0);
+    CHECK(!bg::BgObjectiveCastHolds(&bot));
 }
 
 } // namespace
@@ -156,6 +224,8 @@ int main()
         CHECK(bg::BgObjectiveWalkHolds(&bot));      // the carrier keeps its walk through the fight
     }
 
+    CheckLockedBanner();
+    CheckUnlockedFlag();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

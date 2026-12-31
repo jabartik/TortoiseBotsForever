@@ -16,6 +16,12 @@ struct GameObjectData
     GameObjectSpawnGroupData* spawnGroupData = nullptr;
 };
 
+struct GameObjectTemplate
+{
+    uint32_t GetLockId() const { return lockId; }
+    uint32_t lockId = 0;
+};
+
 enum GOState : uint8_t
 {
     GO_STATE_ACTIVE = 0,
@@ -44,6 +50,7 @@ public:
     uint8_t getLootState() const { return lootState; }
 
     GameObjectData* GetGameObjectData() const { return &data; }
+    GameObjectTemplate const* GetGOInfo() const { return &info; }
 
     uint32_t guidLow = 0;
     uint32_t entry = 0;
@@ -53,4 +60,5 @@ public:
     uint8_t goState = GO_STATE_READY;
     uint8_t lootState = GO_READY;
     mutable GameObjectData data;
+    GameObjectTemplate info;
 };
