@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -40,5 +42,16 @@ namespace ai
             }
         }
         return best;
+    }
+
+    inline std::optional<std::uint32_t> ClearQuestReward(
+        std::vector<std::pair<std::uint32_t, std::int64_t>> const& scored)
+    {
+        auto const best = std::max_element(scored.begin(), scored.end(),
+            [](auto const& a, auto const& b) { return a.second < b.second; });
+        if (best == scored.end() || std::any_of(best + 1, scored.end(),
+                [&](auto const& candidate) { return candidate.second == best->second; }))
+            return std::nullopt;
+        return best->first;
     }
 }

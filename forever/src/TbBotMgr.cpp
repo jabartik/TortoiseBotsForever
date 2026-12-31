@@ -37,6 +37,7 @@
 #include "host/TbHostSummonFlow.h"
 #include "host/TbHostShareMobs.h"
 #include "host/TbHostQuestOffer.h"
+#include "host/TbHostQuestsWithPlayer.h"
 #include "host/TbHostRelocate.h"
 #include "host/TbHostSocial.h"
 #include "runtime/GuildOrderStore.h"
@@ -3455,6 +3456,7 @@ void BotMgr::Update(uint32 diff)
     UpdateDungeonLeaderDeaths();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     UpdateDungeonWipeReleases();
+    tbhost::quests_with_player::DistributeClicks();
     // #14: the ritual fill's own once-a-second pass (the objects real players use, the summons that are channeled, the held bots).
     tbhost::ritualfill::Tick(diff);
     // The summon service's arrivals and the meeting-stone/innkeeper clicks a real player made since the last pass.

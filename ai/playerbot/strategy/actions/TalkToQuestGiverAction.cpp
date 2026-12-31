@@ -81,18 +81,16 @@ bool TalkToQuestGiverAction::ProcessQuest(Player* requester, Quest const* quest,
     return isCompleted;
 }
 
-bool TalkToQuestGiverAction::RewardFinishedQuest(PlayerbotAI* ai, Quest const* quest, WorldObject* giver, Player* requester)
+bool TalkToQuestGiverAction::RewardFinishedQuest(PlayerbotAI* ai, Quest const* quest, WorldObject* questGiver)
 {
-    if (!ai || !ai->GetBot() || !quest || !giver)
+    if (!ai || !ai->GetBot() || !quest || !questGiver)
         return false;
 
     // A local instance: this path only reads ai/bot/chat, none of which the engine
     // owns, and it is never registered or run as a normal tick.
     TalkToQuestGiverAction action(ai);
     std::string out;
-    action.TurnInQuest(requester ? requester : ai->GetMaster(), quest, giver, out, true);
-    if (requester)
-        ai->TellPlayerNoFacing(requester, out, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+    action.TurnInQuest(ai->GetMaster(), quest, questGiver, out, true);
 
     return ai->GetBot()->GetQuestRewardStatus(quest->GetQuestId());
 }
@@ -272,6 +270,23 @@ int64 TalkToQuestGiverAction::RewardGain(uint32 itemId)
         if (Item* worn = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             gain -= sRandomItemMgr.ItemStatWeight(bot, worn, ai);
     return gain;
+}
+
+std::optional<uint32> TalkToQuestGiverAction::ClearRewardChoice(Quest const* quest)
+{
+    if (quest->GetRewChoiceItemsCount() <= 1)
+        return 0;
+    auto const mode = static_cast<QuestRewardOptionType>(AI_VALUE(uint8, "quest reward"));
+    if (mode != QuestRewardOptionType::QUEST_REWARD_OPTION_AUTO &&
+        (mode != QuestRewardOptionType::QUEST_REWARD_CONFIG_DRIVEN || sPlayerbotAIConfig.autoPickReward != "yes"))
+        return std::nullopt;
+    ItemIds const best = BestRewards(quest);
+    if (best.size() == 1)
+        return *best.begin();
+    std::vector<std::pair<uint32, int64>> scored;
+    for (uint32 index : best)
+        scored.emplace_back(index, RewardGain(quest->RewardChoiceItemId[index]));
+    return ClearQuestReward(scored);
 }
 
 void TalkToQuestGiverAction::RewardMultipleItem(Player* requester, Quest const* quest, WorldObject* questGiver, std::string& out)

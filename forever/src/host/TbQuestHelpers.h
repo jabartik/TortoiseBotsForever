@@ -287,8 +287,7 @@ inline bool RewardDirect(Player* bot, Quest const* quest, uint32 rewardIndex, Wo
     bot->RewardQuest(quest, LootItemType::Item, rewardItemId, questGiver, announce);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     QuestStatus const status = bot->GetQuestStatus(questId);
-    if ((status == QUEST_STATUS_REWARDED && previous != QUEST_STATUS_REWARDED) ||
-        (quest->IsRepeatable() && previous == QUEST_STATUS_COMPLETE && status == QUEST_STATUS_NONE))
+    if (!quest->IsRepeatable() && status == QUEST_STATUS_REWARDED && previous != QUEST_STATUS_REWARDED)
         quests_with_player::OnBotRewarded(bot, questId);
 #endif
     return true;
