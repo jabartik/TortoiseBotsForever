@@ -28,6 +28,7 @@ class Unit;
 namespace ai
 {
 struct DungeonPlan;
+enum class IdleClearChaseVictim;
 }
 
 namespace TortoiseBots
@@ -100,6 +101,7 @@ bool StandHoldWalkOfLead(Player* bot);
 // (`restRule`). `fight` names that fight, `lead` is its lead bot. False at once with both keys off. Same lock-free read as
 // StandLeashOfMember.
 bool IdleClearOfMember(Player* member, uint64_t& fight, Player*& lead, bool& restRule);
+ai::IdleClearChaseVictim IdleClearChaseVictimOf(Player* bot, Unit* target);
 
 // TortoiseBots.Run.StandPullAwayLocate: whether `member` is the lead bot of a running run whose off-lap locate pull is in
 // flight (Run::standPullAwayPullGuid): the lead's own walk is route-guarded then, even when the stand leash is off. Same

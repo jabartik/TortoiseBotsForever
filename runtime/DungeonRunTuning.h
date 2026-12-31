@@ -150,6 +150,7 @@ struct RunTuning
     std::uint32_t pullStepCapMs = 0;                     // TortoiseBots.Run.PullStepCapSec (0: off)
     bool ledgeHold = true;                               // TortoiseBots.Run.LedgeHold (off: a plan row's ledge line holds nothing; on: the stand leash's give-up never releases a ledge row)
     bool pullShotStop = false;                           // TortoiseBots.Run.PullShotStop (off: only a kPlanFlagPullShotStop row stops a walking puller for his shot)
+    bool sneakWalkOn = false;                            // TortoiseBots.Run.SneakWalkOn
     bool standHoldOwnsTank = true;                       // TortoiseBots.Run.StandHoldOwnsTank (off: the run's own engage, pick-up and focus take a kept tank off its walk back)
     std::uint32_t restSettleMs = 4000;                   // TortoiseBots.Run.RestSettleMs (0: a full-flag rest row ends the moment its lines are met)
     bool ledgeLetGo = false;                             // TortoiseBots.Run.LedgeLetGo (off: a run's bots chase a fleeing enemy over a drop)
@@ -161,6 +162,7 @@ struct RunTuning
     bool runnerGuard = false;                            // TortoiseBots.Run.RunnerGuard (off: a runner is finished and chased as before)
     bool playerRunnerGuard = false;
     bool holdClearOfIdle = true;                         // TortoiseBots.Run.HoldClearOfIdle (off: after a stand hold's release the fight walks into idle packs)
+    bool holdClearRunningChase = false;                  // TortoiseBots.Run.HoldClearRunningChase
     bool sideRoomGates = true;                           // TortoiseBots.Run.SideRoomGates (off: no side-room gate rule)
     bool ownStepsShutDoorsRaid = false;
     bool fightBackPassIdle = false;                      // TortoiseBots.Run.FightBackPassIdle (off: an idle enemy by the firing stand holds the fight-back return)
@@ -202,6 +204,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.postClearTetherYd == b.postClearTetherYd && a.ledgeHold == b.ledgeHold && a.deferredOpenAnyStep == b.deferredOpenAnyStep &&
         a.torchBodyMarginYd == b.torchBodyMarginYd && a.respawnedPackClears == b.respawnedPackClears &&
         a.pullStepCapMs == b.pullStepCapMs && a.pullShotStop == b.pullShotStop &&
+        a.sneakWalkOn == b.sneakWalkOn &&
         a.standHoldOwnsTank == b.standHoldOwnsTank && a.restSettleMs == b.restSettleMs && a.ledgeLetGo == b.ledgeLetGo &&
         a.moveHealerGather == b.moveHealerGather &&
         a.holdUnreachableLead == b.holdUnreachableLead &&
@@ -209,6 +212,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.rescueArrivalCancel == b.rescueArrivalCancel &&
         a.replanWalkToStand == b.replanWalkToStand && a.runnerGuard == b.runnerGuard &&
         a.playerRunnerGuard == b.playerRunnerGuard && a.holdClearOfIdle == b.holdClearOfIdle &&
+        a.holdClearRunningChase == b.holdClearRunningChase &&
         a.sideRoomGates == b.sideRoomGates && a.ownStepsShutDoorsRaid == b.ownStepsShutDoorsRaid &&
         a.fightBackPassIdle == b.fightBackPassIdle &&
         a.holdLeashTankOnly == b.holdLeashTankOnly;

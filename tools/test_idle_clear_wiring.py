@@ -12,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 KEY = "TortoiseBots.Run.HoldClearOfIdle"
+RUNNING_KEY = "TortoiseBots.Run.HoldClearRunningChase"
 REACH = "ai/playerbot/strategy/actions/ReachTargetActions.cpp"
 ORDERS = "forever/src/host/TbOrders.cpp"
 
@@ -53,10 +54,10 @@ class IdleClearWiring(unittest.TestCase):
         now = body("runtime/DungeonRunPolicy.h", "TB_RUN_FN bool StandIdleClearNow(const Run& r)")
         self.assertIn("r.standIdleClear && r.standHoldReleased && r.standHoldStep == r.step", now)
 
-    def test_only_the_start_of_a_reach_is_held(self):
+    def test_the_start_check_does_not_stop_motion(self):
         actions = text("ai/playerbot/strategy/actions/ReachTargetActions.h")
         self.assertIn("if (!isFriend && IdleClearReachHeld(ai, bot, target,", actions)
-        self.assertIn("IdleClearReachStopYd(range, inLos, sPlayerbotAIConfig.contactDistance))", actions)
+        self.assertIn("IdleClearReachStopYd(range, inLos, sPlayerbotAIConfig.contactDistance), false, true)", actions)
         self.assertLess(actions.index("IdleClearReachHeld(ai, bot, target,"),
                         actions.index("MoveIntoRange(target, chaseDist)"))
         # A cast already in range and sight returns before the rule: no walk, no hold.
@@ -73,6 +74,46 @@ class IdleClearWiring(unittest.TestCase):
         for untouched in ("bool ai::LedgeHoldReachHeld(", "void ai::LedgeHoldNet(PlayerbotAI* ai, Player* bot)",
                           "void ai::LedgeHoldSupervise("):
             self.assertNotIn("IdleClear", body(REACH, untouched))
+
+    def test_running_chase_off_has_no_movement_order_event_or_log(self):
+        self.assertRegex(text("forever/conf/tortoisebots.conf.dist"), rf"(?m)^{re.escape(RUNNING_KEY)} = 0$")
+        self.assertIn(f"| `{RUNNING_KEY}` | `0` |", text("docs/server/configuration.md"))
+        supervise = body(ORDERS, "void SuperviseIdleClearRunningChase(")
+        self.assertRegex(supervise, r"^\{\s+if \(!.*HoldClearRunningChaseOn\(\).*\n\s+return;")
+        self.assertLess(supervise.index("IdleClearOfMember("), supervise.index("GetAiObjectContext()"))
+        self.assertLess(supervise.index("GetAiObjectContext()"), supervise.index("GetChaseTarget(bot)"))
+        for banned in ("MovePoint", "MoveTo", "Engage", "SetTarget", "GetVictim()", "Log", "Event"):
+            self.assertNotIn(banned, supervise)
+        start = body(REACH, "bool ai::IdleClearReachHeld(")
+        self.assertLess(start.index("HoldClearRunningChaseOn()"), start.index("IdleClearChaseRetryPending("))
+
+    def test_running_chase_checks_the_chased_unit_and_visible_end(self):
+        tick = body(ORDERS, "void BeforeEngineTick(")
+        self.assertEqual(tick.count("SuperviseIdleClearRunningChase(bot, ai);"), 1)
+        supervise = body(ORDERS, "void SuperviseIdleClearRunningChase(")
+        order = [supervise.index(n) for n in ("HoldClearRunningChaseOn()", "IdleClearOfMember(", "IdleClearChaseLookDue(",
+                 "CHASE_MOTION_TYPE", "GetChaseTarget(bot)", "IsWithinMeleeRange(chased)",
+                 "StandPullPlayerOrdered(ai, chased)", "IdleClearEndHeld(end, packs", "IdleClearChaseStopped(",
+                 "bot->StopMoving()")]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("ai::FormationPackSeen(bot, end.x, end.y, end.z, pack)", supervise)
+        self.assertIn("FinalDestination()", supervise)
+        self.assertIn("run::IdleClearChaseVictimOf(bot, chased)", supervise)
+        victim = body("forever/src/host/run/TbRun.cpp", "ai::IdleClearChaseVictim IdleClearChaseVictimOf(")
+        self.assertIn("target->GetVictim()", victim)
+        self.assertIn("victim == bot", victim)
+        self.assertIn("victim->GetCharmerOrOwnerPlayerOrPlayerItself()", victim)
+        self.assertIn("bot->IsInSameRaidWith(owner)", victim)
+        self.assertNotIn("IsHeal", victim)
+        self.assertIn("run.fight == fight && run.stall.off", supervise)
+        start = body(REACH, "bool ai::IdleClearReachHeld(")
+        self.assertIn("IdleClearChaseRetryFor(TortoiseBots::run::IdleClearChaseVictimOf(bot, target)", start)
+        self.assertLess(start.index("IdleClearChaseRetry::Allow"), start.index("IdleClearEndHeld(end, packs"))
+        self.assertIn("checkChaseRetry && retry == IdleClearChaseRetry::Hold", start)
+        self.assertIn("sPlayerbotAIConfig.contactDistance), false, true)", text(REACH.replace(".cpp", ".h")))
+        due = body(REACH, "bool ai::IdleClearEngageDue(")
+        self.assertLess(due.index("HoldClearRunningChaseOn()"), due.index("IdleClearChaseRetryPending("))
+        self.assertLess(due.index("IdleClearChaseRetryPending("), due.index("return true;"))
 
     def test_the_way_out_is_kept_once_a_fight_on_the_lead(self):
         rule = body(REACH, "bool ai::IdleClearReachHeld(")

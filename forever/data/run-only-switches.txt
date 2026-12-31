@@ -11,6 +11,7 @@ TortoiseBots.Run.FleeFinishJoinerPct
 TortoiseBots.Run.GossipWaitCountsFight
 TortoiseBots.Run.HeldLeadJoinsOwnRow
 TortoiseBots.Run.HoldClearOfIdle
+TortoiseBots.Run.HoldClearRunningChase
 TortoiseBots.Run.HoldLeashTankOnly
 TortoiseBots.Run.HoldUnreachableLead
 TortoiseBots.Run.HunterStepOutRealRange
@@ -45,6 +46,7 @@ TortoiseBots.Run.ReturnMindsGates
 TortoiseBots.Run.ReviveStandRead
 TortoiseBots.Run.SelfAdjust
 TortoiseBots.Run.SideRoomGates
+TortoiseBots.Run.SneakWalkOn
 TortoiseBots.Run.StallShortStepOff
 TortoiseBots.Run.StandHoldOwnsTank
 TortoiseBots.Run.StandHoldWalkFirst

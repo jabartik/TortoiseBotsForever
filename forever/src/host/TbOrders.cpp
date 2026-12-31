@@ -61,6 +61,7 @@
 #include "host/run/TbRunOrdersPure.h"
 #include "host/run/TbRunRolesPure.h"   // RoleAfterTemporary: a temporary role's release goes back to the bot's own role
 #include "host/run/TbRun.h"               // #846: the run record a remembered hold belongs to (RunOf, run::Find)
+#include "host/run/TbRunTuning.h"
 #include "runtime/DungeonRunPolicy.h"     // #313: the pull healer's hold rule (PullHoldHealer, PullHoldHealerStillHeld)
 #include "slice/SliceHybridPolicy.h"
 #include "slice/SliceSpecPolicy.h"
@@ -106,6 +107,7 @@
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/actions/PullActions.h"
+#include "playerbot/strategy/triggers/RangeTriggers.h"
 #include "playerbot/strategy/values/RtiTargetValue.h"
 #include "PlayerbotAIStorage.h"
 #include "runtime/BossPlanQuery.h"
@@ -1456,6 +1458,21 @@ void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)
     run::RunRec* runRec = anyInCombat ? RunOf(bot) : nullptr;
     if (runRec && DungeonRun::TankFetchActive(runRec->run))
         return;
+    auto const botOnlyParty = [&]
+    {
+        Group const* group = bot->GetGroup();
+        if (!group || group->isRaidGroup() || group->GetLeaderGUID() != runRec->leader)
+            return false;
+        auto const& slots = group->GetMemberSlots();
+        return std::all_of(slots.begin(), slots.end(), [](Group::MemberSlot const& slot)
+        {
+            return BotMgr::Instance().IsBot(slot.guid);
+        });
+    };
+    if (runRec && !run::Ended(*runRec) && runRec->run.state == DungeonRun::State::Running &&
+        !runRec->raid && !runRec->run.playerLed && DungeonRun::Tuning().sneakWalkOn &&
+        DungeonRun::sneak::QuietWalk(runRec->run.sneakState) && botOnlyParty())
+        return;
     bool const isRunLead = runRec && runRec->leader == bot->GetGUID();
     // A stopped or finished record stays for status and events; it owns no new out-of-fight lead engagement.
     // A run in its end-fight still counts: its held tank goes for the party's attackers and gets no `follow`.
@@ -1588,6 +1605,55 @@ void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)
     // The generation the lift left, after every engagement edit this tick: only a newer movement edit takes the hold away.
     if (auto hold = RunHolds().find(bot->GetGUID()); hold != RunHolds().end())
         hold->second.epoch = ai->MovementEpoch();
+}
+
+void SuperviseIdleClearRunningChase(Player* bot, PlayerbotAI* ai)
+{
+    if (!run::tuning::HoldClearRunningChaseOn() || !run::tuning::HoldClearOfIdleOn())
+        return;
+    std::uint64_t fight = 0;
+    Player* lead = nullptr;
+    bool restRule = false;
+    if (!ai || !run::IdleClearOfMember(bot, fight, lead, restRule) || restRule || !bot->IsAlive() ||
+        !bot->GetMap()->IsNonRaidDungeon() || bot->GetTransport() || !PlayerbotAI::IsTank(bot, true) ||
+        !ai->GetAiObjectContext())
+        return;
+    ai::IdleClearChaseMemory& chase =
+        ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().idleClear.chase;
+    std::uint32_t const now = WorldTimer::getMSTime();
+    if (!ai::IdleClearChaseLookDue(chase, now))
+        return;
+    MotionMaster& mm = *bot->GetMotionMaster();
+    if (mm.GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE)
+        return;
+    Unit* const chased = sServerFacade.GetChaseTarget(bot);
+    if (!chased || !chased->IsInWorld() || !chased->IsAlive() || chased->GetMap() != bot->GetMap() ||
+        !bot->IsValidAttackTarget(chased) ||
+        !ai::IdleClearChaseCanStop(run::IdleClearChaseVictimOf(bot, chased), bot->IsWithinMeleeRange(chased),
+            ai::StandPullPlayerOrdered(ai, chased)))
+        return;
+    if (!bot->movespline || !bot->movespline->Initialized() || bot->movespline->Finalized() ||
+        bot->movespline->isFalling())
+        return;
+    PlayerbotAI* const leadAi = PlayerbotAIStorage::Instance().GetAI(lead);
+    if (!leadAi || !leadAi->GetAiObjectContext())
+        return;
+    ai::IdleClearMemory const& run =
+        leadAi->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().idleClear;
+    if (run.fight == fight && run.stall.off)
+        return;
+    G3D::Vector3 const destination = bot->movespline->FinalDestination();
+    ai::StandPullWalkPoint const end{destination.x, destination.y, destination.z};
+    std::vector<ai::StandPullIdlePack> packs;
+    ai::CollisionIdlePacksRead(ai, bot, packs);
+    if (!ai::IdleClearEndHeld(end, packs, false, false,
+            [&](ai::StandPullIdlePack const& pack) { return ai::FormationPackSeen(bot, end.x, end.y, end.z, pack); }))
+        return;
+    ai::IdleClearChaseStopped(chase, fight, TortoiseBots::guid::Key(chased->GetGUID()), now);
+    mm.Clear();
+    mm.Clear(MOTION_SLOT_DEFAULT);
+    mm.MoveIdle();
+    bot->StopMoving();
 }
 
 // TortoiseBots.Run.HoldClearOfIdle (the chase is held in ai::IdleClearReachHeld): a tank whose chase is held is not left idle.
@@ -3026,6 +3092,7 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     bool const leashWalked = SuperviseStandLeash(bot, ai);
     // #1049: ... and one past the fight tether's bound (the tank's, or the stand's) when the leash left it alone this tick.
     SuperviseFightTether(bot, ai, leashWalked);
+    SuperviseIdleClearRunningChase(bot, ai);
     // #1265: a chase of a unit beyond the current row's ledge line is ended (the reach holds it too).
     ai::LedgeHoldSupervise(ai, bot);
     // #1265 round 4: the net over the real motion of the member and his pet (the spline each really has), at the AI tick's rate.

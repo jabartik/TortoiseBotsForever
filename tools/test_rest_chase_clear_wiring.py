@@ -139,7 +139,7 @@ class OneChaseHelper(unittest.TestCase):
         header = text(REACH_H)
         base = body(REACH_H, r"class ReachTargetAction : public MovementAction")
         self.assertIn("if (!isFriend && IdleClearReachHeld(ai, bot, target,", base)
-        self.assertIn("IdleClearReachStopYd(range, inLos, sPlayerbotAIConfig.contactDistance))", base)
+        self.assertIn("IdleClearReachStopYd(range, inLos, sPlayerbotAIConfig.contactDistance), false, true)", base)
         self.assertNotIn("IdleClearReachHeld(ai, bot, target, chaseDist)", base)
         call = base.index("IdleClearReachHeld(ai, bot, target,")
         self.assertLess(call, base.index("RunnerGuardStopsWalk("))

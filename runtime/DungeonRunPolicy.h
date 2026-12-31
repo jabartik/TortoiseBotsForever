@@ -63218,37 +63218,6 @@ inline std::string SneakOrderText(const sneak::Act act, const PlanStep& s)
     }
 }
 
-// The combat watch of the row, first in the tick body: a member in combat while quiet or the pets are away gives them back at
-// once (the same tick), and a row that is no longer the current step gives them back too. True: this tick's order is set.
-inline bool SneakGuardTick(Run& r, const Facts& f, std::string& order)
-{
-    if (!r.sneakState.Active())
-        return false;
-    const PlanStep* s = Current(r);
-    bool const current = s && s->kind == PlanStepKind::Sneak && r.sneakState.row == r.step;
-    sneak::In in;
-    if (s && s->kind == PlanStepKind::Sneak)
-        in = SneakInput(r, f, *s);
-    else
-    {
-        for (const MemberFact& m : f.members)
-        {
-            sneak::Member sm;
-            sm.name = m.name;
-            sm.inCombat = m.inCombat;
-            in.members.push_back(sm);
-        }
-    }
-    sneak::Out out;
-    if (!sneak::Guard(r.sneakState, in, current, out))
-        return false;
-    order = SneakOrderText(out.act, s ? *s : PlanStep());
-    if (order.empty())
-        order = "sneak end";
-    r.note = out.note;
-    return true;
-}
-
 // #1265: the live pack read around the sneak row's start (the previous row's point) is cached for a few seconds, so the
 // gather's walk orders are judged against the packs that stand there.
 inline void SneakGatherPackRead(Run& r, const Facts& f)
@@ -63268,11 +63237,10 @@ inline void SneakGatherPackRead(Run& r, const Facts& f)
 }
 
 // The row: the verdict of the state machine as the one order of the tick, a walk, a pause or the end of the step.
-inline void SneakStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order)
+inline void SneakStep(Run& r, const Facts& f, const PlanStep& s, const sneak::In& in, std::uint32_t dt,
+    std::string& order, bool walkOnInCombat)
 {
-    SneakGatherPackRead(r, f);
-    sneak::In const in = SneakInput(r, f, s);
-    sneak::Out const out = sneak::Tick(r.sneakState, in, dt);
+    sneak::Out const out = sneak::Tick(r.sneakState, in, dt, walkOnInCombat);
     if (out.needPackRead && !in.packRead && r.plan && r.step > 0 && r.step - 1 < r.plan->steps.size())
     {
         PlanStep const& prev = r.plan->steps[r.step - 1];
@@ -63339,6 +63307,31 @@ inline void SneakStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t d
         NoteReached(r, f, r.step);
         NextStep(r, out.text);
     }
+}
+
+inline bool SneakGuardTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+{
+    if (!r.sneakState.Active())
+        return false;
+    const PlanStep* s = Current(r);
+    bool const current = s && s->kind == PlanStepKind::Sneak && r.sneakState.row == r.step;
+    sneak::In const in = current ? SneakInput(r, f, *s) : sneak::In{};
+    bool const dungeonParty = !f.raid.on && !r.playerLed && f.unreadMemberSlots == 0;
+    sneak::Out out;
+    if (sneak::Guard(r.sneakState, in, current, out, dungeonParty))
+    {
+        order = "sneak end";
+        r.note = out.note;
+        return true;
+    }
+    // General combat handling can return before the row gets its tick.
+    if (current && sneak::WalkOnEnabled(r.sneakState, in, dungeonParty) && sneak::AnyCombat(in))
+    {
+        r.runMs += dt;
+        SneakStep(r, f, *s, in, dt, order, true);
+        return true;
+    }
+    return false;
 }
 
 // `lua` rows: one named Tortulua hook event through the run event ring, then `param` seconds of settle wait. The
@@ -63775,12 +63768,11 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
             r.fightWalkerMs = 0;
         }
     }
-    // #1265: a `sneak` row's quiet and pets come back on the very tick that finds a member in combat, dead or on another map, or the
-    // row left: before any other rule, on the party as read (the wipe above is latched first).
+    // Read the sneak guard before combat handling filters the party facts or sends an order.
     if (r.state == State::Running)
     {
         std::string sneakOrder;
-        if (SneakGuardTick(r, base, sneakOrder))
+        if (SneakGuardTick(r, base, dt, sneakOrder))
             return sneakOrder;
     }
     // A bot outside the instance is no part of the party's fight (PlanMapFightView: Dire Maul West r38 slot B).
@@ -69479,7 +69471,8 @@ inline std::string TickBody(Run& r, const Facts& input, std::uint32_t dt, const 
             LuaStep(r, f, *s, dt);
             break;
         case PlanStepKind::Sneak:
-            SneakStep(r, f, *s, dt, order);
+            SneakGatherPackRead(r, f);
+            SneakStep(r, f, *s, SneakInput(r, f, *s), dt, order, false);
             break;
         case PlanStepKind::Hold:
             HoldStep(r, f, *s, dt, order);
