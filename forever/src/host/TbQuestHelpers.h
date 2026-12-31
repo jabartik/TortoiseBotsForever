@@ -13,6 +13,9 @@
 #include "Player.h"
 #include "World.h"
 #include "ai/playerbot/policy/quest/QuestFilterPolicy.h"
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "host/TbHostQuestsWithPlayer.h"
+#endif
 
 #include <algorithm>
 #include <unordered_set>
@@ -277,7 +280,17 @@ inline bool RewardDirect(Player* bot, Quest const* quest, uint32 rewardIndex, Wo
             return false;
         rewardItemId = quest->RewardChoiceItemId[rewardIndex];
     }
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    uint32 const questId = quest->GetQuestId();
+    QuestStatus const previous = bot->GetQuestStatus(questId);
+#endif
     bot->RewardQuest(quest, LootItemType::Item, rewardItemId, questGiver, announce);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    QuestStatus const status = bot->GetQuestStatus(questId);
+    if ((status == QUEST_STATUS_REWARDED && previous != QUEST_STATUS_REWARDED) ||
+        (quest->IsRepeatable() && previous == QUEST_STATUS_COMPLETE && status == QUEST_STATUS_NONE))
+        quests_with_player::OnBotRewarded(bot, questId);
+#endif
     return true;
 }
 

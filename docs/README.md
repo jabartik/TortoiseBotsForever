@@ -32,6 +32,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | I want to... | Where to go |
 | :--- | :--- |
 | Log my own alt in as a bot and summon it | [Getting started](play/getting-started.md) |
+| Give my bots a quest | [Questing with your bots](play/quests.md) |
 | See every bot feature and switch in one place | [What bots can do](play/features.md) |
 | Pull a pack around a corner | [Pullback](play/commands/party-actions.md#addon-action-buttons) |
 | Stop bots from breaking crowd control | [Crowd control](play/commands/party-actions.md#crowd-control) |
@@ -97,6 +98,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Roster and character commands](play/commands/roster-and-hiring.md) | Adding and logging out your alts, summoning, maintenance and gearing. |
 | [Bot panel](play/commands/bot-panel.md) | Inspection, gear, inventory and behaviour toggles. |
 | [Whisper commands](play/commands/whispers.md) | One-to-one bot orders grouped by combat, rest, trade and town. |
+| [Questing with your bots](play/quests.md) | Sharing quests, taking nearby quests and choosing rewards. |
 | [Addon (TortoiseBotsForeverManager)](play/commands/addon.md) | The `/tbfm` UI and the `TBM:` message protocol. |
 | [Line of sight query](play/commands/los-query.md) | Ask the server whether two units can see each other, with the distance: `.tb los`. |
 | [Bot snapshot](play/commands/bot-snapshot.md) | What a bot has, as data: talents with their ranks, and worn items with their level, stats, enchant and source. |

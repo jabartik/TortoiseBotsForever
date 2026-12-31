@@ -152,6 +152,8 @@ It releases those tiles before dropping its terrain references.
 
 The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` and then the pool, battleground, dashboard and (in the slice build) run/feed/trace services. Bots with a master and owned bots are visited first and whole; the rest form a turn queue that the per-tick budget may cut. Bot sessions that are still loading, teleporting or logging out are never cut.
 
+Quest credit from a bot reward is queued after the core finishes the reward and applied on that bot's next engine step.
+
 The pool checks both registry lists against their counts before loading the roster. Reconciliation, pruning and reset
 verification use the same complete read. The account limit uses a fresh, complete read of the account list.
 Prune previews use read-only schema checks. Startup reset rechecks guild claims before draining or deleting a bot.

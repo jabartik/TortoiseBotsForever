@@ -92,6 +92,10 @@ nodes:
     path: play/party-chat.md
     category: play
     summary: What the bots say in party chat when they drink, are ready, see a party member die, or take a quest or key item, and the limits of those lines; the item-leaving loot rule is not a text.
+  - id: play-quests
+    path: play/quests.md
+    category: play
+    summary: How to share quests with your bots, ask them to accept nearby quests, and set their reward choices.
   - id: play-commands
     path: play/commands/README.md
     category: play

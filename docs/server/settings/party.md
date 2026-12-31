@@ -49,7 +49,8 @@ read from both files, depending on how the summon starts.
 | [`AiPlayerbot.PlayerGotoOwnBotCostCopper`](#aiplayerbotplayergotoownbotcostcopper) | `0` | Copper charged for one `.bot goto` trip. |
 | [`AiPlayerbot.RollBadItemsWithPlayer`](#aiplayerbotrollbaditemswithplayer) | `0` | Lets bots need-roll filler equipment instead of greeding it. |
 | [`AiPlayerbot.SyncQuestForPlayer`](#aiplayerbotsyncquestforplayer) | `0` | Completes your copy of a quest when your bot turns it in. |
-| [`AiPlayerbot.SyncQuestWithPlayer`](#aiplayerbotsyncquestwithplayer) | `0` | Completes a bot's quest when you turn it in. |
+| [`AiPlayerbot.SyncQuestWithPlayer`](#aiplayerbotsyncquestwithplayer) | `0` | Changes quest-item loot and how far a bot can talk to a quest giver. |
+| [`AiPlayerbot.QuestsWithPlayer`](#aiplayerbotquestswithplayer) | `0` | Enables quest credit with a player's own bots. |
 | [`AiPlayerbot.AltBots`](#aiplayerbotaltbots) | `0` | Lets one of your own alts keep playing when it leaves your party. |
 | [`AiPlayerbot.AltBotsLogoutWithOwner`](#aiplayerbotaltbotslogoutwithowner) | `0` | Logs your alts that play on their own out when you log out. |
 
@@ -392,20 +393,26 @@ Completes your copy of a quest when your bot turns it in.
 <details>
 <summary>How it works in detail</summary>
 
-When a bot turns in a quest and its master is on the same quest (incomplete or failed), the master's copy is completed too.
+Requires `AiPlayerbot.QuestsWithPlayer = 1`. When your own living bot turns in a quest and is within 60 yards on the
+same map and instance, your incomplete or failed copy is completed. You collect your own reward.
 
 </details>
 
 ### `AiPlayerbot.SyncQuestWithPlayer`
-Completes a bot's quest when you turn it in.
+Changes quest-item loot and allows bots to talk to quest givers from farther away.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
 
-When the master has a quest complete and the bot's copy is still incomplete or failed, the bot's copy is completed at its next turn-in. Bots then do not pick up quest items they no longer need.
+The automatic completion path is pending. With this setting on, bots skip some quest items, including quest starters.
 
 </details>
+
+### `AiPlayerbot.QuestsWithPlayer`
+
+Enables quest credit with your own bots under your command.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
 
 ## Alt-bots
 

@@ -100,6 +100,7 @@ AiPlayerbot.PoolBotTradeMode	world	0.4.1	0	Free bots can accept trade from stran
 AiPlayerbot.PoolGearTopUpOnLevel	world	0.4.1	0	Pool bots replace empty or outdated gear when they level.	Opt-in.
 AiPlayerbot.PoolMeleeHoldGround	world	0.4.1	0	Free melee bots stay in losing fights.	They normally back away.
 AiPlayerbot.PoolMoneyTopUp	world	0.4.1	0	Free bots low on money get a refill at level-up.	Opt-in.
+AiPlayerbot.QuestsWithPlayer	group	1.0	0	Your own bots can give you quest credit.	Enable with SyncQuestForPlayer to complete your copy.
 AiPlayerbot.RaidFollowWedge	group	0.4.1	0	Followers spread out behind the leader in instances.	Opt-in.
 AiPlayerbot.RaidHealerSeatsByClass	group	0.4.1	0	Raid layout assigns some healing duties by class.	Opt-in.
 AiPlayerbot.RaidReactions	group	0.4.1	0	Bots use raid reaction rules for boss mechanics.	Opt-in.
@@ -122,7 +123,7 @@ AiPlayerbot.ShamanTankEnabled	group	0.4.1	0	Shaman bots can be assigned to tank.
 AiPlayerbot.SpellFacingPrecheck	group	0.4.1	0	Bots check their facing before casting.	Opt-in.
 AiPlayerbot.SyncAltLevelToMaster	group	0.4.1	0	Your grouped bots gain levels to match yours.	Opt-in.
 AiPlayerbot.SyncQuestForPlayer	group	0.4.1	0	You get quest credit when your bot turns it in.	Opt-in.
-AiPlayerbot.SyncQuestWithPlayer	group	0.4.1	0	Your bot gets quest credit when you turn it in.	Opt-in.
+AiPlayerbot.SyncQuestWithPlayer	group	0.4.1	0	Changes which quest items bots pick up.	Automatic quest credit is pending.
 AiPlayerbot.TankTakesRaidElitesFromPet	group	1.0	1	Tanks pull raid elites off friendly pets.	approved: Tanks take over when raid elites attack a friendly pet.
 AiPlayerbot.TeleportLandingFall	group	0.4.1	0	A bot teleported into midair falls to the floor.	Opt-in.
 AiPlayerbot.ThreatWipeHold	group	1.0	0	Damage bots ease off after a boss wipes tank threat.	Opt-in.
