@@ -39,8 +39,8 @@ namespace TortoiseBots
 namespace bg
 {
 
-// Where a flag is. The core's world state for it, since ForeverCore 0.1.45: 0 before the start, 1 at its stand, 2 carried, 3 on the
-// ground, 4 captured until the flags are placed again (battleground_warsong_gulch.cpp, FlagWorldState).
+// Where a flag is. The core's world state for it: 0 before the start, 1 at its stand, 2 carried, 3 on the ground, 4 captured until
+// the flags are placed again (battleground_warsong_gulch.cpp, FlagWorldState).
 enum class WsgFlagState : std::int8_t
 {
     InBase = 0,
