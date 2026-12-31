@@ -1695,8 +1695,7 @@ namespace ai
 
         bool IsActive() override
         {
-            return bot->HasAuraType(SPELL_AURA_MOD_ROOT) ||
-                   bot->HasAuraType(SPELL_AURA_MOD_DECREASE_SPEED);
+            return RootedOrSlowedCompat(bot);
         }
     };
 
