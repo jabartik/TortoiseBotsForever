@@ -38,6 +38,8 @@ AI = ROOT / "ai"
 OUT = ROOT / "forever/sql/world/2026_11_27_00_tortoisebots_bot_texts.sql"
 
 ALLOW_MISSING = {"wandering", "wait_travel_combat"}
+# No code asks for these any more, but their rows are in a published file, and a published file never changes.
+RETIRED = {"quest_status_unable_to_complete"}
 KEY_CALL = re.compile(r'(?:\bBOT_TEXT2?|\bGetBotText(?:OrDefault)?)\s*\(\s*"([^"]*)"')
 KEY_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 COLUMNS = ("id", "name", "text", "say_type", "reply_type",
@@ -152,7 +154,7 @@ def deleted():
 
 def selected_rows():
     prefixes, listed = deleted()
-    names = used_keys()
+    names = used_keys() | RETIRED
     rows = []
     for row in seed_rows():
         name = row[1]
