@@ -463,7 +463,7 @@ class BgAvWiring(unittest.TestCase):
         obj = sources()[OBJECTIVE]
         click = obj[obj.index("bool OpenBanner("):obj.index("bool ShouldStartObjectiveMove(")]
         apply = obj[obj.index("bool ApplyBgObjective("):]
-        assert re.search(r"CanUseBattlegroundObject\(\)[^;]*GO_FLAG_NOT_SELECTABLE[^;]*;\s*"
+        assert re.search(r"CanUseBattlegroundObject\(target\)[^;]*GO_FLAG_NOT_SELECTABLE[^;]*;\s*"
                          r"if \(!blocked &&[^\n]*OpenBanner\(", apply)
         assert apply.index("if (blocked)") < apply.index("StopObjectiveWalk(")
         for action in ("AttackStop()", "InterruptSpell(CURRENT_AUTOREPEAT_SPELL)"):

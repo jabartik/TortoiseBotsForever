@@ -41,7 +41,7 @@ public:
     bool IsInWorld() const { return inWorld; }
     bool IsAlive() const { return alive; }
     bool IsInCombat() const { return inCombat; }
-    bool CanUseBattlegroundObject() const { return canUseBattlegroundObject; }
+    bool CanUseBattlegroundObject(GameObject*) const { return canUseBattlegroundObject; }
     bool HasUnitState(uint32_t states) const { return (state & states) != 0; }
     bool IsCharmed() const { return charmed; }
     bool isPossessed() const { return possessed; }

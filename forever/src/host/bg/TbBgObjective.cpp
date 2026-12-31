@@ -447,7 +447,7 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
         if (target)
         {
             bool const locked = target->GetGOInfo()->GetLockId() == kBgBannerLock;
-            bool const blocked = locked && (!bot->CanUseBattlegroundObject() || target->HasFlag(GO_FLAG_NOT_SELECTABLE) ||
+            bool const blocked = locked && (!bot->CanUseBattlegroundObject(target) || target->HasFlag(GO_FLAG_NOT_SELECTABLE) ||
                 !target->IsInWorld() || !target->isSpawned());
             if (!blocked && (locked ? !crowdControlled && OpenBanner(bot, target, now) : tbhost::UseGameObject(bot, target)))
             {
