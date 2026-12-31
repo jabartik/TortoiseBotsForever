@@ -9,6 +9,7 @@
 #include "playerbot/policy/pull/PullReachPolicy.h"
 #include "playerbot/policy/pull/PullReturnPolicy.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
+#include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "host/run/TbRunHooks.h"  // BotInLiveRun
 #include "host/run/TbRunPlan.h"   // the tank's stand or hold point
 #include "Creature.h"
@@ -180,13 +181,13 @@ PullRangedBlocker PullStrategy::GetRangedBlocker(float distance) const
 
         if (proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_THROWN && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_WAND)
         {
-            if (AmmoItemIdCompat(ai->GetBot()) == 0)
+            if (!HasPullActionCast())
             {
                 std::list<Item*> ammo = ai->GetAiObjectContext()->GetValue<std::list<Item*>>("inventory items", "ammo")->Get();
-                if (!ammo.empty() && ammo.front())
-                    ai->GetBot()->SetAmmo(ammo.front()->GetEntry());
-                else
+                if (ammo.empty() || !ammo.front())
                     return PullRangedBlocker::NoAmmo;
+                if (AmmoItemIdCompat(ai->GetBot()) != ammo.front()->GetEntry())
+                    ai->GetBot()->SetAmmo(ammo.front()->GetEntry());
             }
         }
     }
@@ -211,12 +212,13 @@ std::string PullStrategy::GetPullActionName() const
 {
     std::string modPullActionName = pullActionName;
 
-    // A plain pull command is a melee engagement: the tank walks in on its own
-    // and builds threat while the party waits out the join delay. A pullback,
+    // A plain pull can start with a tank's weapon shot or close to melee.
+    // The party waits out the join delay. A pullback,
     // an order that says `ranged`, and a mob nobody can walk to (or that is
     // too far to walk to) open from range - see DecideOpening. The tank's own
     // automatic pulls always do.
-    if (commandActive && (commandBodyOrder || !commandWantsRanged))
+    if ((commandActive && (commandBodyOrder || !commandWantsRanged)) ||
+        (modPullActionName == "judgement" && !ai->HasSpell(modPullActionName)))
         return "reach pull";
 
     // Select the faerie fire based on druid strategy
@@ -677,7 +679,8 @@ void PullStrategy::RequestPull(Unit* target, bool resetTime)
     PullReturnFacts returnFacts;
     returnFacts.commandActive = commandActive;
     returnFacts.commandPullback = commandPullback;
-    returnFacts.hasPullBack = !returnSuppressed && ai->HasStrategy("pull back", BotState::BOT_STATE_COMBAT);
+    returnFacts.hasPullBack = !returnSuppressed && ai->HasStrategy("pull back", BotState::BOT_STATE_COMBAT) &&
+        !NoGroupMemberNear(ai->GetBot());
     pullBackIntent = PullReturnsToParty(returnFacts);
 
     if(resetTime)
@@ -745,7 +748,8 @@ void PullStrategy::DecideOpening(Unit* target)
     input.pathReachable = pathReachable;
 
     PullOpeningDecision const decision = DecidePullOpening(input);
-    commandWantsRanged = decision.wantRanged;
+    commandWantsRanged = decision.wantRanged || (input.autoEnabled && PlayerbotAI::IsTank(bot) &&
+        (pullActionName == "shoot" || pullActionName == "judgement"));
     openingReason = decision.reason;
 }
 float PullMultiplier::GetValue(Action* action)

@@ -211,6 +211,21 @@ bool ai::AttackAnythingAction::Execute(Event& event)
     if (!GrindTargetValue::IsAllowedInstanceTarget(ai, selfTarget))
         return false;
 
+    if (PullStrategy* pull = PullStrategy::Get(ai); pull && selfTarget && sPlayerbotAIConfig.rangedPull &&
+        !bot->IsInCombat() && PlayerbotAI::IsTank(bot) && NoGroupMemberNear(bot) &&
+        (bot->GetClass() == CLASS_WARRIOR || bot->GetClass() == CLASS_ROGUE) && IsTargetValid(nullptr, selfTarget) &&
+        selfTarget->GetDistance(bot) >= pull->GetRangedOpeningMinRange() &&
+        pull->GetRangedOpeningRange() > 0.0f && bot->IsWithinLOSInMap(selfTarget, LINEOFSIGHT_ALL_CHECKS))
+    {
+        if (GiveUpOnGrindTarget(selfTarget))
+            return true;
+        Event pullEvent("attack anything", selfTarget->GetGUID());
+        if (ai->DoSpecificAction("pull my target", pullEvent, true))
+        {
+            ai->StopMoving();
+            return true;
+        }
+    }
     bool result = AttackAction::Execute(event);
     if (!result && selfTarget && ai->WasRecentlyDamagedBy(selfTarget))
     {
