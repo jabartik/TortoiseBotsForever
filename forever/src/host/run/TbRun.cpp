@@ -7119,7 +7119,7 @@ void LoadPlans()
         uint32 const boss = fields[2].GetUInt32();
         if (plan.empty() && map == 0 && boss == 0)
             Log::instance()->OutMessage("server.loading", LOG_LEVEL_WARN,
-                "The route backup left your saved routes alone because the database already has newer route columns.");
+                "The route backup left your saved routes alone because the route table columns differ from 0.4.1.");
         else
         {
             std::string const route = plan.empty() ? Trinity::StringFormat("map {} boss {}", map, boss) : plan;

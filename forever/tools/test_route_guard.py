@@ -332,7 +332,7 @@ _SCHEMA_QUERIES = tuple(
     for kind, source, name in (('TABLES', 'sqlite_master', 'name'),
                                ('COLUMNS', 'sqlite_master JOIN pragma_table_info(sqlite_master.name)', 'tbl_name'))
 )
-_SCHEMA_COLUMN = re.compile(r'\bCOLUMN_NAME\b(?=\s*(?:=|IN\b))', re.I)
+_SCHEMA_COLUMN = re.compile(r'\bCOLUMN_NAME\b', re.I)
 _SCHEMA_ENGINE = re.compile(r'\bENGINE\s*=', re.I)
 OUTSIDE = re.compile(
     r'(?:CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?|DELETE\s+FROM|INSERT(?:\s+IGNORE)?\s+INTO|UPDATE)'
@@ -474,7 +474,8 @@ class Replay:
             for pattern, replacement in _SCHEMA_QUERIES:
                 sql = pattern.sub(replacement, sql)
             sql = _SCHEMA_ENGINE.sub("'InnoDB' =", sql)
-        return _SCHEMA_COLUMN.sub('pragma_table_info.name', sql) if 'column_name' in lower else sql
+            sql = _SCHEMA_COLUMN.sub('pragma_table_info.name', sql)
+        return sql
 
     def _data_sql(self, masked, literals, variables):
         def substitute(match):
@@ -552,9 +553,9 @@ class Replay:
             prepared[match[1]] = variables[match[2]]
             return
         if match := re.fullmatch(r'EXECUTE\s+(\w+)', statement, re.I):
-            ddl = prepared[match[1]]
-            if ddl.upper() != 'DO 0' and not self._ddl(ddl, temporary):
-                raise ValueError(f'unsupported prepared SQL {ddl}')
+            prepared_sql = prepared[match[1]]
+            if prepared_sql.upper() != 'DO 0':
+                self._statement(prepared_sql, temporary, variables, prepared, used, wrong, outside, name, line)
             return
         if match := re.fullmatch(r'DEALLOCATE\s+PREPARE\s+(\w+)', statement, re.I):
             del prepared[match[1]]

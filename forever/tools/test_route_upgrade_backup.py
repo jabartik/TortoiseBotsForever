@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from gen_route_upgrade_backup import CHECK, EXPECTED, NOTES, REPORT, SAVE, SNAPSHOT, generate
+from gen_route_upgrade_backup import CHECK, NOTES, REPORT, SAVE, SNAPSHOT, generate
 from test_query_column_names import LITERAL, QUERY
 from test_route_update import G, MANIFEST, PRERELEASE_MANIFEST, WORLD, Replay, difference, released_files, rows
 
@@ -207,6 +207,25 @@ class RouteUpgradeBackup(unittest.TestCase):
                 self.apply(case, [SAVE, REPORT])
                 self.assertEqual(list(map(tuple, case.db.execute(f'SELECT * FROM {NOTES}'))), [('', 0, 0, 1)])
 
+    def test_unrecognized_route_columns_prevent_backup_and_reset(self):
+        for change in (
+            "ALTER TABLE ai_dungeon_step ADD COLUMN owner_note TEXT; "
+            "UPDATE ai_dungeon_step SET owner_note = 'local note' WHERE plan = 'razorfen_kraul' AND leg = 0 AND seq = 2;",
+            "ALTER TABLE ai_dungeon_plan DROP COLUMN interrupt_spells;",
+            "ALTER TABLE ai_boss_stand RENAME COLUMN comment TO owner_note;",
+        ):
+            with self.subTest(change=change):
+                case = self.replay(source=self.old)
+                case.db.execute("UPDATE ai_dungeon_step SET radius = 12 "
+                                "WHERE plan = 'razorfen_kraul' AND leg = 0 AND seq = 2")
+                case.db.executescript(change)
+                edited = self.replay(source=case)
+                self.apply(case, [SAVE, REPORT])
+                self.assertEqual(difference(edited.db, case.db), {})
+                for table in G.COLUMNS:
+                    self.assertEqual(rows(case.db, f'ai_route_upgrade_{table}')[1], {}, table)
+                self.assertEqual(self.note_rows(case), {('', 0, 0)})
+
     def test_dump_rounding_leaves_the_shipped_routes_in_use(self):
         case = self.replay(source=self.old)
         case.db.create_function('dump_float', 1, lambda v: None if v is None else float(format(v, '.6g')))
@@ -223,7 +242,7 @@ class RouteUpgradeBackup(unittest.TestCase):
         case = self.replay(source=self.old)
         case.db.execute("DELETE FROM ai_dungeon_step WHERE plan = 'razorfen_kraul' AND leg = 0 AND seq = 2")
         edited = self.replay(source=case)
-        text = (WORLD / SAVE).read_text(encoding='utf-8').split(f'CREATE TEMPORARY TABLE `{EXPECTED}`', 1)[0]
+        text = (WORLD / SAVE).read_text(encoding='utf-8').split('SET @route_copy_ok := 0;', 1)[0]
         with self.assertRaisesRegex(ValueError, 'open transaction'):
             case.apply(SAVE, text)
         self.assertEqual(difference(edited.db, case.db), {})

@@ -308,7 +308,7 @@ Forever raid groups are module-only: the host converts and seats through the cor
 
 On a direct update from 0.4.1 with the original route table schema, the world migrations back up all eight route tables
 and reset shipped routes before applying pending updates. Notices cover keys shipped in 0.4.1 or written by a pending
-file. If updater history still shows 0.4.1 and the route tables have newer columns, the backup step records a skip notice.
+file. If updater history still shows 0.4.1 and any route table columns differ, the backup step records a skip notice.
 
 Failed melee, spell and healing walks share a per-target retry clock across actions in player-led dungeons and raids.
 Buff upkeep reads the run's active pull so it keeps the usual mana reserve while a shot or body pull is under way.

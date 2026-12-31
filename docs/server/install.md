@@ -767,7 +767,7 @@ This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `a
 - **If you already updated to 1.0.0-pre.1**, rows that release replaced can only be recovered from your earlier
   backup. The new updater keeps edits made after that update. If you started the earlier update and it stopped,
   keep your earlier backup. Automatic route backup applies only before any newer route file has run.
-- **If the updater still shows 0.4.1 but the route tables already have newer columns**, the backup step leaves the
+- **If the updater still shows 0.4.1 but any route table columns differ from that release**, the backup step leaves the
   route rows alone and queues one startup warning. The updater still runs any other files it records as pending.
 - **Manual updates without updater history** skip this backup step, so save your own route rows before applying SQL:
 

@@ -217,8 +217,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - From 0.4.1, back up and update the module, the pinned ForeverCore 0.1.45 build and the core database files together. See the [update guide](docs/server/install.md#updating).
 - The first start applies pending module SQL when the updater is enabled. For a manual update, include `2026_12_27_00_tb_character_row_audit.sql` so character cleanup can finish.
-- A direct update from 0.4.1 saves edits to shipped routes and boss rules and switches those edits off.
-- Startup warnings also name saved custom plans and bosses whose keys the update uses. Filtered warnings stay pending.
+- A direct update from 0.4.1 saves and switches off edits to shipped routes and boss rules when the route tables
+  have their original columns. If any columns differ, the backup step leaves the routes alone and queues a warning.
+- Startup warnings also name saved custom plans and bosses whose keys the update uses. Logging settings determine
+  where these warnings appear.
 - The install guide's steps to restore shipped dungeon rows work after a fresh install or an update.
 - Explicit config values stay in effect. Remove a line to use the new default. See the [changes since 0.4.1](docs/server/install.md#defaults-that-changed-since-the-last-release). The startup log flags dungeon settings that differ from the tested defaults.
 - The new guarded route files keep rows you edited. City of Dalaran pulls from a dry ramp, Dire Maul North uses crowd control in the Reaver room, and Sunken Temple uses more stairs and ring paths.

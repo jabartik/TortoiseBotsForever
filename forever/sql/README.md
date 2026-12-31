@@ -34,7 +34,7 @@ The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was remove
 
 **New guarded route updates** check the contents of the committed dungeon plan rows before applying the new route.
 Direct updates from 0.4.1 with the original route schema copy all eight route tables and reset the shipped rows
-before the pending files run. If the route tables already have newer columns, the backup step records a skip notice.
+before the pending files run. If any route table columns differ from 0.4.1, the backup step records a skip notice.
 See [Dungeon routes you changed](../../docs/server/install.md#dungeon-routes-you-changed).
 The checksum pattern is in [`forever/tools/route_guard.py`](../tools/route_guard.py).
 
