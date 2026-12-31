@@ -348,9 +348,9 @@ See [Your first hour with TortoiseBots](first-hour.md) for the steps from an ins
 
 Do the steps in this order. Plan for the server to be down during all of them. The examples are for Linux.
 See [Requirements](#requirements) for measured import and startup times.
-People already on ForeverCore 0.1.45.1 do not need to build the core again: update its source in
-step 5 and let the world server apply the two new database files at the next start, skipping the build
-and install in step 6. If you are stuck on The Defias Brotherhood or In Dreams, drop that quest and take it again.
+People already on ForeverCore 0.1.45.1: the core's own program code did not change. Update its source in step 5 and
+build as in step 6 (only TortoiseBotsForever is new, so it is quick). The world server applies the two new database files
+at its next start. If you are stuck on The Defias Brotherhood or In Dreams, drop that quest and take it again.
 
 Set these names to your own paths and database names first, and set them again in every new terminal:
 
