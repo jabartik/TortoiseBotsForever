@@ -1383,6 +1383,12 @@ class tortoisebots_server : public ServerScript
 {
 public:
     tortoisebots_server() : ServerScript("tortoisebots_server") { }
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    void OnPacketSend(WorldSession* session, WorldPacket& packet) override
+    {
+        tbhost::quests_with_player::OnPacketSent(session, packet);
+    }
+#endif
     void OnPacketReceive(WorldSession* session, WorldPacket& packet) override
     {
         TortoiseBots::place::OnPacket(session, packet);

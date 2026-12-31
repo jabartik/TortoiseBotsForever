@@ -14,6 +14,7 @@ constexpr bool InQuestShareRange(float distance) { return distance <= 60.0f; }
 constexpr bool SuccessfulClick(bool repeatable, bool inLog, bool rewarded) { return !repeatable && (inLog || rewarded); }
 
 void OnPacket(WorldSession* session, WorldPacket const& packet);
+void OnPacketSent(WorldSession* session, WorldPacket const& packet);
 void DistributeClicks();
 void Update(PlayerbotAI* ai);
 void ForgetBot(ObjectGuid const& bot);
