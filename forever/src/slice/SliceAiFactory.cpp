@@ -804,6 +804,8 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
             break;
         case CLASS_ROGUE:
             combatEngine->addStrategies(tab == 0 ? "assassination" : (tab == 2 ? "subtlety" : "combat"), "dps assist", "close", "behind", "cc", "buff", "boost", "aoe", "stealth", "poisons", NULL);
+            if (EffectiveRole(player, facade) == static_cast<uint8>(BOT_ROLE_TANK))
+                combatEngine->addStrategy("pull");
             break;
         case CLASS_HUNTER:
             combatEngine->addStrategies(tab == 0 ? "beast mastery" : (tab == 2 ? "survival" : "marksmanship"), "dps assist", "ranged", "flee", "aspect", "sting", "pet", "buff", "cc", "aoe", "boost", NULL);

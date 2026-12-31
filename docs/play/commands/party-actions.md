@@ -86,7 +86,7 @@ The party and actions panels send `action <intent>` to the server over the addon
 | `stance <near\|tank\|turnback\|behind>` | Sets the combat stance. |
 | `engage [seconds 0-60]` | Holds the bots until your first hit, then joins after the delay (default 4). |
 | `rebuff` | Asks for a buff pass out of combat. If automatic buffing is off, the bot reports that. |
-| `pull [seconds] [ranged\|body]` | Orders a pull by the tank; a bot that cannot pull refuses. The party holds and then joins. |
+| `pull [seconds] [ranged\|body]` | Orders the tank to pull while the party holds. A warrior or rogue tank uses a trained and loaded ranged weapon if available. Use `body` to walk straight into melee. |
 | `pullback [seconds] [ranged\|body]` | Orders the tank to open from range and return to you. |
 | `end pull` | Aborts the running pull. |
 | `come` / `hold` / `comestay` | Walks the bots to your spot and sets them to stay. |

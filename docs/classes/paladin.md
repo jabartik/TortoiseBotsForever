@@ -38,7 +38,7 @@ All specs: *Divine Shield*, *Divine Protection* and a self-cast *Lay on Hands* s
 - Casts *Divine Shield* (Bubble) when personally critically wounded.
 
 ### Protection (Tank)
-- **Automatic pull-back:** With the default `pull back` strategy, when the tank starts a dungeon pull from range it walks the pack back to the group, so the fight happens at the party instead of at the pack. A `pullback` order uses the same return; it ends when the tank reaches the anchor or after `AiPlayerbot.PullBackMaxReturnTime` (15 seconds).
+- **Automatic pull-back:** A paladin who knows Judgement uses it for a ranged pull. With the default `pull back` strategy, the tank then returns to the group. The return ends at the pull position or after `AiPlayerbot.PullBackMaxReturnTime` (15 seconds).
 - Keeps *Righteous Fury* up in and out of combat, and puts it straight back if it drops mid-fight.
 - Normally keeps *Seal of Fury* up once it is learned (level 10): Holy damage on every swing, and an absorb while a shield is equipped.
 - Taunts with *Judgement*: with Seal of Fury up it is *Judgement of Fury*, which taunts the target. The tank judges a mob it lost, and a mob hitting another party member, the way a warrior uses Taunt. While Seal of Fury is up, no *Judgement* goes on an enemy that another tank holds (a player or a bot, or the party's pet holding it), neither from the taunt rows nor from the damage rotation; a player's own order still does. Before Seal of Fury is learned, Judgement is plain ranged threat. *Hand of Reckoning* exists only as a leftover rune spell, and *Righteous Defense* does not exist here.

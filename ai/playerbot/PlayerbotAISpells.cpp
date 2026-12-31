@@ -48,15 +48,12 @@ using namespace ai;
 
 namespace
 {
-// A wand in the ranged slot that is not broken can start Shoot (5019); the
-// core's ClassicAutoShot wind-up gate is bypassed only for this weapon.
-bool HasUsableWand(Player* bot)
+bool HasUsableShootWeapon(Player* bot, SpellInfo const* spell)
 {
     if (!bot)
         return false;
     Item const* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
-    return ranged && ranged->GetTemplate() &&
-        ranged->GetTemplate()->GetSubClass() == ITEM_SUBCLASS_WEAPON_WAND && !ranged->IsBroken();
+    return ranged && !ranged->IsBroken() && ranged->IsFitToSpellRequirements(spell);
 }
 
 // Would Spell::prepare() refuse this cast for lack of power?
@@ -1054,8 +1051,8 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
     delete spell;
     // ClassicAutoShot: the probe is not the running repeat, so the wind-up
     // gate answers DONT_REPORT for every first Shoot. The core still queues
-    // the repeat on prepare, so accept the start when the wand is usable.
-    if (ai::WandShootStartAccepted(spellid, HasUsableWand(bot), spellInfo->IsAutoRepeatRangedSpell(),
+    // the repeat on prepare, so accept the start when the weapon is usable.
+    if (ai::WeaponShootStartAccepted(spellid, HasUsableShootWeapon(bot, spellInfo), spellInfo->IsAutoRepeatRangedSpell(),
             result == SPELL_FAILED_DONT_REPORT) &&
         target && target->IsAlive() && sServerFacade.IsWithinLOSInMap(bot, target))
     {
@@ -1647,7 +1644,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     // wind-up gate but has already installed the repeat and started its
     // 500 ms wind-up; _UpdateAutoRepeatSpell fires the shot from there.
     bool const wandShootQueued =
-        ai::WandShootStartAccepted(spellId, HasUsableWand(bot), pSpellInfo->IsAutoRepeatRangedSpell(),
+        ai::WeaponShootStartAccepted(spellId, HasUsableShootWeapon(bot, pSpellInfo), pSpellInfo->IsAutoRepeatRangedSpell(),
             spellSuccess == SPELL_FAILED_DONT_REPORT) &&
         bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) &&
         bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)->m_spellInfo &&
