@@ -265,5 +265,33 @@ class ChaseSlotFloorWiring(unittest.TestCase):
         self.assertIn("`chase-floor`", read("docs/server/configuration.md"))
 
 
+class HunterMeleeHandoffWiring(unittest.TestCase):
+    def test_switch_ends_the_active_ranged_walk_or_chase(self):
+        combat = read("ai/playerbot/strategy/actions/CombatActions.cpp")
+        melee = combat.split("bool SwitchToMeleeAction::Execute", 1)[1].split("bool SwitchToRangedAction::isUseful", 1)[0]
+        self.assertRegex(melee, r'if \(changed && state && !ai->HasStrategy\("ranged", BotState::BOT_STATE_COMBAT\)\)')
+        self.assertIn("!bot->movespline->Finalized()", melee)
+        self.assertIn("bot->movespline->GetId() == lm.reachWalkSplineId", melee)
+        self.assertIn("(!lm.reachWalkSight || lm.reachWalkHostile)", melee)
+        self.assertIn("GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE", melee)
+        self.assertIn("sServerFacade.GetChaseTarget(bot) == target", melee)
+        self.assertRegex(melee, r"if \(rangedWalk \|\| chasingTarget\)\s*\{[^}]*ai->StopMoving\(\);")
+
+    def test_melee_kit_blocks_queued_hostile_ranged_reaches(self):
+        reach = REACH_H.split("class ReachTargetAction", 1)[1].split("class CastReachTargetSpellAction", 1)[0]
+        self.assertIn("bool HunterMeleeBlocksRangedReach", reach)
+        gate = reach.split("bool HunterMeleeBlocksRangedReach", 1)[1].split("\n        }", 1)[0]
+        for condition in (
+            "CLASS_HUNTER", "range > ATTACK_DISTANCE", "!RequiresAttackableTarget()",
+            "!sServerFacade.IsFriendlyTo(bot, target)", '!ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT)',
+        ):
+            self.assertIn(condition, gate)
+        execute = reach.split("bool Execute(Event& event) final", 1)[1].split("protected:", 1)[0]
+        self.assertRegex(execute, r"if \(HunterMeleeBlocksRangedReach\(target\)\)\s*return false;")
+        self.assertLess(execute.index("HunterMeleeBlocksRangedReach(target)"), execute.index("ExecuteReach(event)"))
+        useful = reach.split("virtual bool isUseful() override", 1)[1]
+        self.assertIn("HunterMeleeBlocksRangedReach(target)", useful)
+
+
 if __name__ == "__main__":
     unittest.main()
