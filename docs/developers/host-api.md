@@ -547,7 +547,7 @@ The host checks whether the fish is a planned spawn on its second return to full
 Dungeon combat references can survive a walk away, so the 75-second fallback gives the script time to evade first.
 
 The unit damage hook forwards the party leader's opening hit.
-The spell damage and melee hit hooks end priority when the tank damages that enemy.
+The spell damage and melee hit hooks end priority on a damaging ability or a landed swing, including a fully absorbed swing.
 It passes over damage from a spell with a damage shield or proc damage aura.
 
 An instance-data hold with listed creature entries reads those units inside the existing bounded event area as well as the instance completion value. The combat guard needs the awake units even when combat starts before the hold's first non-combat tick. That read enables the event guard; the instance value remains the completion authority. Dormant, immune, evading and held-CC units remain excluded from attack orders. A hold without listed entries and object-completed holds retain their existing read behavior.

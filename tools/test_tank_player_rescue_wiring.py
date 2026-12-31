@@ -38,6 +38,13 @@ class TankPlayerRescueWiringTest(unittest.TestCase):
         self.assertIn("bossFight && opened", fallback)
         self.assertIn("strategy.CheckAttacker(opened,", fallback)
 
+    def test_ground_movement_retry_does_not_end_the_opening(self):
+        source = (STRATEGY / "values/TankTargetValue.cpp").read_text()
+        opening = source.split("if (opened && !bossFight &&", 1)[1].split("ai->EndPlayerPull();", 1)[0]
+        self.assertNotIn("GroundReachHeld(", opening)
+        self.assertNotIn("GroundFightHeld(", opening)
+        self.assertIn("ReachWalkRefused(opened)", opening)
+
     def test_assist_checks_rescue_before_the_held_enemy_rule(self):
         source = (STRATEGY / "triggers/GenericTriggers.cpp").read_text()
         trigger = source.split("bool TankAssistTrigger::IsActive()", 1)[1].split("\nbool ", 1)[0]

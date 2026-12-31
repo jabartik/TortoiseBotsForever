@@ -968,14 +968,14 @@ Unit* TankTargetValue::Calculate()
     bool const bossFight = ai->PlayerPullBossFight();
     if (opened && !bossFight && (!rti || rti == opened || !PlayerChaseMarked(bot, rti)))
     {
+        // Movement retries pause the approach without spending the opening.
         Player* const leader = ai::PlayerDungeonRealPlayer(ai, bot, true);
         if (leader && leader->GetHealthPct() >= kTankPlayerRescueHealthPct && !WaitForAttackStrategy::ShouldWait(ai) &&
             bot->IsValidAttackTarget(opened) &&
             !opened->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) && !AttackersValue::IsKeepoutSetAside(opened, bot) &&
             !CcGuard(ai).IsHeldCcMark(opened) && !FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, opened) &&
             !IsRangedOnlyHeld(ai, bot, opened) && !RunnerNotPicked(ai, bot, opened) &&
-            (bot->IsWithinMeleeRange(opened) ||
-                (!GroundReachHeld(ai, opened) && !GroundFightHeld(ai, opened) && !ReachWalkRefused(opened))))
+            (bot->IsWithinMeleeRange(opened) || !ReachWalkRefused(opened)))
         {
             FindTankTargetSmartStrategy healerTargets(ai, heldBoss, opened, &refusedRescues, blockedBoss);
             bool healerAttacked = false;

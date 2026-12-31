@@ -92,6 +92,7 @@ struct Unit
     uint32 map = 329, entry = 0;
     bool alive = true, combat = true, player = false, immune = false, melee = false, walking = false;
     bool attackable = true, visible = true, pathReaches = true, walkRefused = false, wakesPack = false, chaseHeld = false;
+    bool reachRetry = false, fightRetry = false;
     float healthPct = 100.0f, x = 0, y = 0, z = 0;
     bool casting = false;
     Unit* victim = nullptr;
@@ -438,8 +439,8 @@ namespace ai
 {
 static bool CharmedAllyTankTakesMember(bool, bool) { return false; }
 static bool RunnerNotPicked(PlayerbotAI*, Player*, Unit*) { return false; }
-static bool GroundReachHeld(PlayerbotAI*, Unit* unit) { return unit->walkRefused; }
-static bool GroundFightHeld(PlayerbotAI*, Unit*) { return false; }
+[[maybe_unused]] static bool GroundReachHeld(PlayerbotAI*, Unit* unit) { return unit->reachRetry; }
+[[maybe_unused]] static bool GroundFightHeld(PlayerbotAI*, Unit* unit) { return unit->fightRetry; }
 static bool PlayerChaseMarked(Player* bot, Unit* unit) { return bot->group->skull == unit->guid; }
 static bool PlayerChaseCandidate(Unit* unit) { return unit && unit->IsCreature(); }
 static Player* PlayerChaseLeader(PlayerbotAI*, Player*) { return gLeader; }
@@ -617,6 +618,15 @@ static int PlayerOpeningLock()
         CHECK(tank.Calculate() == &gAdd && gAi.opening == &shot);
         gPriest.attackers.clear();
         gAdd.victim = &gMage;
+
+        shot.reachRetry = true;
+        CHECK(tank.Calculate() == &shot && gAi.opening == &shot);
+        shot.reachRetry = false;
+        gAi.opening = &shot;
+        shot.fightRetry = true;
+        CHECK(tank.Calculate() == &shot && gAi.opening == &shot);
+        shot.fightRetry = false;
+        CHECK(tank.Calculate() == &shot && gAi.opening == &shot);
 
         gAi.opening = &shot;
         shot.chaseHeld = shot.walkRefused = true;
@@ -845,7 +855,7 @@ static int PlayerLedFight()
     gRowReads = 0;
     gAi.opening = &gBoss;
     CHECK(tank.Calculate() == &second);
-    CHECK(!gAi.opening);
+    CHECK(gAi.opening == &gBoss && gAi.PlayerPullBossFight());
     CHECK(Taunts() == &second);
     CHECK(gRowReads == 0);
     Scene(329, 10997, 11054, gMage);
@@ -877,9 +887,10 @@ static int BetweenInstantSpells()
         CHECK(tank.Calculate() == &gBoss);
     }
     gAi.opening = &wave[0];
-    CHECK(tank.Calculate() == &gBoss && !gAi.opening);
+    CHECK(tank.Calculate() == &gBoss && gAi.opening == &wave[0] && gAi.PlayerPullBossFight());
+    gAi.openingBossFight = false;
     gAi.opening = &gBoss;
-    CHECK(tank.Calculate() == &gBoss && !gAi.opening);
+    CHECK(tank.Calculate() == &gBoss && gAi.opening == &gBoss && gAi.PlayerPullBossFight());
     gGroup.skull = wave[0].guid;
     CHECK(tank.Calculate() == &wave[0]);
     gGroup.skull.Clear();

@@ -26,8 +26,10 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 
 When you open a fight without a boss in a five-player dungeon you lead, your tank sticks to the enemy you hit for up
 to eight seconds.
-Its first damaging swing or ability on that enemy ends the priority. Damage from a shield or a block does not count.
-The tank gives up its opening target if the enemy dies, evades or is charmed, or if the tank cannot approach it safely.
+Its first landed swing or damaging ability on that enemy ends the priority, even if the swing is fully absorbed.
+Damage reflected by a shield or a block does not count.
+The tank gives up its opening target if the enemy dies, evades or is charmed, or if an approach rule bars the route.
+A brief pause before retrying its movement preserves the target.
 The tank can leave to protect a healer under attack and return to your target within the same eight seconds.
 Helping you below 60% health, attack orders and marks take precedence.
 If you open on an encounter boss or one is fighting the party, the usual target priorities apply, including the boss
