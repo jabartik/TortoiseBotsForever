@@ -4,16 +4,20 @@
 
 #include <algorithm>
 #include <map>
+#include <string_view>
 #include "TargetValue.h"
 #include "CcMarkHoldPolicy.h"
 #include "playerbot/policy/combat/InterruptRotationPolicy.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"
+#include "playerbot/strategy/generic/CombatStrategy.h"
 #include "playerbot/strategy/warrior/WarriorGapCloser.h"
 #include "playerbot/WarriorWwStancePolicy.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "host/TbGuidKey.h"
+#include "host/TbAoeKeepLanding.h"
+#include "host/TbPartyCombat.h"
 #include "host/run/TbRunPlan.h"
 #include "GroupMembers.h"
 #include "AttackersValue.h"
@@ -21,6 +25,7 @@
 #include "runtime/policy/class/PaladinStunPolicy.h"
 
 using namespace ai;
+using tbhost::CastsAtParty;
 
 namespace
 {
@@ -67,6 +72,45 @@ namespace
         return aboutToCount && (check == SPELL_FAILED_NOT_READY || check == SPELL_FAILED_SPELL_IN_PROGRESS);
     }
 
+    bool OtherPartyInterruptReady(Player* shaman, Unit* enemy)
+    {
+        for (Player* member : LiveGroupMembers(shaman->GetGroup()))
+        {
+            if (member == shaman || !member->IsAlive() || !member->IsInWorld() ||
+                member->GetMap() != shaman->GetMap() || !member->IsWithinLOSInMap(enemy, LINEOFSIGHT_ALL_CHECKS))
+                continue;
+            PlayerbotAI* const memberAi = GET_PLAYERBOT_AI(member);
+            if (!memberAi || memberAi->IsRealPlayer(member))
+            {
+                if (tbhost::PlayerInterruptReady(member, enemy))
+                    return true;
+                continue;
+            }
+            if (memberAi->HasStrategy("passive", BotState::BOT_STATE_COMBAT) || WaitForAttackStrategy::ShouldWait(memberAi))
+                continue;
+            for (char const* name : kKickerSpells)
+            {
+                auto* const context = memberAi->GetAiObjectContext();
+                std::string_view const spell(name);
+                if (spell == "earth shock")
+                    continue;
+                bool const pure = spell == "kick" || spell == "pummel" || spell == "shield bash" || spell == "counterspell";
+                if (!pure && memberAi->HasStrategy("threat", BotState::BOT_STATE_COMBAT) &&
+                    context->GetValue<bool>("trigger active", "high threat")->Get())
+                    continue;
+                uint32 const id = context->GetValue<uint32>("spell id", name)->Get();
+                if (!id || !sServerFacade.IsSpellReady(member, id) ||
+                    !memberAi->IsInterruptableSpellCasting(enemy, name, true) ||
+                    InterruptKeptBack(memberAi, name, enemy))
+                    continue;
+                if (InterruptRowActive(memberAi, name) &&
+                    memberAi->CanCastSpell(id, enemy, 0, true, nullptr, false))
+                    return true;
+            }
+        }
+        return false;
+    }
+
     // A warrior whose Pummel the core refuses for the stance alone and who would swap for it (#210). Without him here
     // nobody takes a listed cast when he is the only interrupter.
     bool PummelReadyAfterSwap(PlayerbotAI* memberAi, Player* member, uint32 spellId, char const* spellName,
@@ -98,7 +142,7 @@ namespace
     // `stunsCount` false: a stun-only spell is no interrupt of the member's (AiPlayerbot.InterruptAllowStun off).
     // `mustStopCast`: only a spell that stops the cast `reference` has up now counts.
     InterruptKicker KickerOf(Player* member, Player* self, char const* ownSpell, Unit* reference, bool stunsCount,
-        bool mustStopCast)
+        bool mustStopCast, bool spareEarthShock)
     {
         InterruptKicker kicker;
         kicker.guid = tbhost::GuidKey(member->GetGUID());
@@ -113,7 +157,8 @@ namespace
         float swapReach = 0.0f;
         auto readSpell = [&](char const* name)
         {
-            if (!name || !*name || !memberAi->HasSpell(name))
+            if (!name || !*name || (spareEarthShock && std::string_view(name) == "earth shock") ||
+                !memberAi->HasSpell(name))
                 return;
             uint32 const id = memberAi->GetAiObjectContext()->GetValue<uint32>("spell id", name)->Get();
             if (!id)
@@ -171,7 +216,7 @@ namespace
     // two instances of one map are equal while their units live on different
     // update threads.
     std::vector<InterruptKicker> BuildKickers(Player* bot, char const* ownSpell, Unit* reference,
-        bool stunsCount = true, bool mustStopCast = false)
+        bool stunsCount = true, bool mustStopCast = false, bool spareEarthShock = false)
     {
         std::vector<InterruptKicker> kickers;
         Group* group = bot->GetGroup();
@@ -181,7 +226,9 @@ namespace
         {
             if (!member || !member->IsInWorld() || !member->IsAlive() || member->GetMap() != bot->GetMap())
                 continue;
-            InterruptKicker const kicker = KickerOf(member, bot, ownSpell, reference, stunsCount, mustStopCast);
+            bool const spare = spareEarthShock && member->GetClass() == CLASS_SHAMAN &&
+                OtherPartyInterruptReady(member, reference);
+            InterruptKicker const kicker = KickerOf(member, bot, ownSpell, reference, stunsCount, mustStopCast, spare);
             if (kicker.guid)
                 kickers.push_back(kicker);
         }
@@ -288,6 +335,19 @@ void PlayerbotAI::TickReactionKicks(reaction::Role role)
             uint32 startMs = reaction::kNoCastStart;
             return unit && unit->IsAlive() && ReadLiveCast(unit, nowMs, castId, startMs);
         });
+}
+
+bool ai::PartyInterruptPassesThreat(PlayerbotAI* ai, CastInterruptSpellAction* action)
+{
+    if (!action)
+        return false;
+    std::string const& spell = action->GetSpellName();
+    bool const pure = spell == "kick" || spell == "pummel" || spell == "shield bash" || spell == "counterspell";
+    if ((!pure && spell != "earth shock") || !TortoiseBots::aoe::PlayerLedDungeon(ai->GetBot()))
+        return false;
+    Unit* const enemy = action->GetTarget();
+    return CastsAtParty(ai, enemy) && action->StopsCastOf(enemy) &&
+        (pure || !OtherPartyInterruptReady(ai->GetBot(), enemy));
 }
 
 bool ai::PartyKickReady(PlayerbotAI* ai, Unit* unit)
@@ -495,7 +555,9 @@ Unit* InterruptTargetValue::Calculate()
     bool rotationHandled = false;
     if (listed && groupKey)
     {
-        std::vector<InterruptKicker> const kickers = BuildKickers(bot, interruptSpell.c_str(), listed);
+        bool const spareEarthShock = TortoiseBots::aoe::PlayerLedDungeon(bot) && CastsAtParty(ai, listed);
+        std::vector<InterruptKicker> const kickers = BuildKickers(bot, interruptSpell.c_str(), listed,
+            true, false, spareEarthShock);
         uint64 const targetKey = tbhost::GuidKey(listed->GetGUID());
         // The cast instance first: the pick skips the members whose claim on
         // THIS cast already ran out unconfirmed.
@@ -588,7 +650,9 @@ Unit* InterruptTargetValue::Calculate()
     // One interrupter per cast: claim the pick so the next interrupter that
     // recalculates (same tick or the next few seconds) skips this cast for
     // another one. Only written after the ready check above.
-    if (best && bot->GetGroup())
+    // A shock that can still be vetoed must leave the cast available to the other interrupter.
+    if (best && bot->GetGroup() && !(interruptSpell == "earth shock" && TortoiseBots::aoe::PlayerLedDungeon(bot) &&
+        CastsAtParty(ai, best) && OtherPartyInterruptReady(bot, best)))
         BuffClaimRegistry::Claim(bot->GetGUID(), best->GetGUID(), InterruptClaimKey());
 
     if (measured && best)

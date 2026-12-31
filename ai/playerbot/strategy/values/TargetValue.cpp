@@ -179,12 +179,13 @@ std::uint8_t ai::autocc::ReservationBreaks(Unit* mob)
     return g_autoCcHolds.Breaks(TortoiseBots::guid::Key(mob->GetGUID()), WorldTimer::getMSTime());
 }
 
-Unit* TargetValue::FindTarget(FindTargetStrategy* strategy)
+Unit* TargetValue::FindTarget(FindTargetStrategy* strategy, std::list<ObjectGuid> const* candidates)
 {
-    std::list<ObjectGuid> attackers = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
-    for (std::list<ObjectGuid>::iterator i = attackers.begin(); i != attackers.end(); ++i)
+    auto const attackers = candidates ? *candidates :
+        context->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+    for (ObjectGuid const& guid : attackers)
     {
-        Unit* unit = ai->GetUnit(*i);
+        Unit* unit = ai->GetUnit(guid);
         // The cached candidate list may predate the Fankriss pull.
         if (!unit || IgnoreFankrissGauntlet(bot, unit))
             continue;

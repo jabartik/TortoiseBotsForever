@@ -36,6 +36,7 @@ namespace ai
 
     public:
         Unit* Calculate() override;
+        Unit* PickEngagedTarget(std::list<ObjectGuid> const& candidates);
         Unit* PlayerRescueTarget();
         bool PlayerRescueHandlesIntervene();
         bool PlayerRescueKeepsBoss();

@@ -1035,6 +1035,35 @@ static Unit* PlayerChaseRangedTarget(PlayerbotAI* ai, Player* bot)
     return nullptr;
 }
 
+Unit* DpsTargetValue::PickTournament(bool skullAllowed, std::list<ObjectGuid> const* candidates)
+{
+    unsigned const nearCount = NearGroupCount(ai, bot);
+    float const groupDps = AI_VALUE(float, "estimated group dps");
+    if (nearCount > 3 && IsCasterBot(ai, bot))
+    {
+        CasterDpsStrategy strategy(ai, groupDps, skullAllowed);
+        return FindTarget(&strategy, candidates);
+    }
+    if (nearCount > 3 && IsComboBot(ai, bot))
+    {
+        ComboDpsStrategy strategy(ai, groupDps, skullAllowed);
+        return FindTarget(&strategy, candidates);
+    }
+    GeneralDpsStrategy strategy(ai, groupDps, skullAllowed);
+    return FindTarget(&strategy, candidates);
+}
+
+Unit* DpsTargetValue::PickEngagedTarget(std::list<ObjectGuid> const& candidates)
+{
+    if (TortoiseBots::run::GuidePlayerOf(bot))
+        return nullptr;
+    g_packSafeBudget = ai::kPackSafeSightBudget;
+    if (sPlayerbotAIConfig.dungeonRunLinkedDeath && ai->HasStrategy("boss tactics", BotState::BOT_STATE_COMBAT) &&
+        !PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot) && ScanBossLinkedDeath(ai, bot).active)
+        return nullptr; // The linked group's own pick owns the order of kills.
+    return PickTournament(true, &candidates);
+}
+
 Unit* DpsTargetValue::Calculate()
 {
     g_packSafeBudget = ai::kPackSafeSightBudget;
@@ -1254,28 +1283,10 @@ Unit* DpsTargetValue::Calculate()
 
     // mod-playerbots picks the tournament by bot type in groups of 4+
     // (DpsTargetValue.cpp:281-295); small groups always run the general pick.
-    unsigned nearCount = NearGroupCount(ai, bot);
-    float groupDps = AI_VALUE(float, "estimated group dps");
     // Every tournament skips the CC marks; when they are all that is left,
     // the marked mob is killed last instead of never (FindLastCcTarget).
-    Unit* target = nullptr;
+    Unit* target = PickTournament(!skullDefers);
     targetchange::TargetPick fallbackRule = targetchange::TargetPick::Tournament;
-    bool const skullAllowed = !skullDefers;
-    if (nearCount > 3 && IsCasterBot(ai, bot))
-    {
-        CasterDpsStrategy strategy(ai, groupDps, skullAllowed);
-        target = TargetValue::FindTarget(&strategy);
-    }
-    else if (nearCount > 3 && IsComboBot(ai, bot))
-    {
-        ComboDpsStrategy strategy(ai, groupDps, skullAllowed);
-        target = TargetValue::FindTarget(&strategy);
-    }
-    else
-    {
-        GeneralDpsStrategy strategy(ai, groupDps, skullAllowed);
-        target = TargetValue::FindTarget(&strategy);
-    }
     if (!target)
     {
         target = FindLastCcTarget();

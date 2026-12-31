@@ -7,6 +7,7 @@
 #include "playerbot/SeekWalkoutPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/policy/combat/TankPlayerPullPolicy.h"
+#include "host/TbPartyCombat.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "BotStateTriggers.h"
 
@@ -26,7 +27,7 @@ bool CombatStartTrigger::IsActive()
             if (AI_VALUE(Unit*, "tank target") == opened)
                 return true;
         // Check if any member of the group (near this bot) is getting attacked
-        return AI_VALUE(bool, "has attackers");
+        return AI_VALUE(bool, "has attackers") || tbhost::HasLivePartyAttacker(bot);
     }
 
     return false;
@@ -208,6 +209,8 @@ bool CombatEndTrigger::IsActive()
         ObjectGuid pullGuid = pullTarget ? pullTarget->GetGUID() : ObjectGuid();
         bool const hasForeignAttackers = AI_VALUE(bool, "has attackers") &&
             HasForeignAttackers(ai, attackGuid, explicitGuid, pullGuid);
+        if (!hasForeignAttackers && tbhost::HasLivePartyAttacker(bot))
+            return false;
 
         // Core quiet, no foreign fight, no engaged order: clear whatever
         // stale orders survive and switch at once when the idle window has

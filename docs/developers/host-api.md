@@ -323,6 +323,7 @@ The bot manager still checks the party and starts the engine when the bot reache
 `forever/src/host` holds the server-side features the engine and the commands ask about. The main groups:
 
 A party buff can check whether an active run in the bot's dungeon copy has ordered a pull.
+`TbPartyCombat` supplies live party attackers and checked recovery targets from group and pet combat state.
 Mail, trade, bank and auction paths use the hire kit guard for items registered as temporary. Replaced gear can use
 direct mail when the bags are full, so that path checks the temporary item registry before creating an attachment.
 Hire restock uses the guarded equip path for bagged thrown weapons. It logs each lasting equip refusal once per hire and result code until the log cache clears above 4096 pairs.

@@ -80,6 +80,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- In five-player dungeons you lead, bots that lose their target pick another reachable enemy already fighting your party.
+- In five-player dungeons you lead, threat limits allow Kick, Pummel, Shield Bash and Counterspell against enemy casts.
+  Earth Shock can pass the limit when no other interrupter is ready.
 - In five-player dungeons you lead, tanks stay on the kill-first boss you have selected while you fight it.
 - Only a boss they can damage holds melee companions. Tanks can go after a shooter targeting a party healer below 35% health.
 - In five-player dungeons you lead, bots focus bosses the dungeon plan says to kill first. The tank takes one melee attacker off the healer at a time and can switch targets if the boss is out of reach.

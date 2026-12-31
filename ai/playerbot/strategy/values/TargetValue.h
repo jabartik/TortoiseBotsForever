@@ -228,7 +228,7 @@ namespace ai
         virtual std::vector<std::string> GetUsedValues() { return { "possible attack targets" }; }
 #endif
     protected:
-        Unit* FindTarget(FindTargetStrategy* strategy);
+        Unit* FindTarget(FindTargetStrategy* strategy, std::list<ObjectGuid> const* candidates = nullptr);
         // A human attack command stores its target separately from the
         // transient current/dps/tank values.  Target selectors use this helper
         // to preserve that commitment while the normal combat engine catches

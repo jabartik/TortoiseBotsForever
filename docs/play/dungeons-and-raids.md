@@ -31,6 +31,8 @@ The tank stays on that enemy until it lands a damaging ability or the priority e
 Until then it still taunts an enemy off a healer or a player and interrupts a cast, when it can do so from where it stands.
 Damage from a damage shield or a block does not count as its first ability.
 An enemy attacking a healer goes first if your opening target threatens no healer.
+When a target disappears, bots in a five-player dungeon you lead pick a reachable enemy already fighting your party.
+They respect crowd control and the opening wait.
 Attack orders and marks take precedence.
 In a five-player dungeon you lead, when you attack a boss the dungeon plan says to kill first, damage dealers stay on your target. The tank stays with the boss while it can reach it or already holds it. If the tank switches to a helper attacking the healer in melee, it keeps that target while the helper is still attacking the healer in melee.
 In a player-led five-player dungeon, bots treat enemies attacking a friendly, active escort within 25 yards of the leader as attackers of the party.
@@ -174,7 +176,12 @@ The follower finishes escaping lava or other damaging liquid before it tries to 
 
 ## Interrupts and dispels
 
-The addon's `interrupt` action picks one party member that can interrupt the current cast and sends it. The engine also interrupts on its own when a dangerous cast is in progress (`AiPlayerbot.InterruptIgnoresThreat`, `AiPlayerbot.InterruptAllowStun`). Healers and hybrid bots dispel what their class can dispel.
+The addon's `interrupt` action sends one party member to stop the current cast. Bots also interrupt on their own.
+In five-player dungeons you lead, threat limits allow Kick, Pummel, Shield Bash and Counterspell against a live cast
+aimed at your party. Earth Shock can go past the limit when no other interrupter is ready.
+`AiPlayerbot.InterruptIgnoresThreat` controls the optional threat allowance for other groups.
+`AiPlayerbot.InterruptAllowStun` controls whether bots can also stop casts with a stun.
+Healers and hybrid bots dispel what their class can dispel.
 
 ## Hazards
 

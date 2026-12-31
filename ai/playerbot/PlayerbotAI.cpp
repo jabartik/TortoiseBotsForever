@@ -37,6 +37,7 @@
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbGridHelpers.h"
 #include "host/TbHostIdleTank.h"
+#include "host/TbPartyCombat.h"
 #include "host/TbIdCheck.h"
 #include "playerbot/policy/combat/CombatIdlePolicy.h"
 #include "playerbot/policy/combat/PetHoldPolicy.h"
@@ -1383,6 +1384,14 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     UpdatePlayerPull();
     StartPlayerPullSwing();
     UpdateOrderedRogueOpener();
+
+    // A long delay booked for the previous action can outlive its target.
+    constexpr uint32 retargetDelayMs = 500;
+    if (aiInternalUpdateDelay > retargetDelayMs && inCombat && !isWaiting && bot->movespline->Finalized() &&
+        !bot->IsNonMeleeSpellCast(false) && !bot->HasUnitState(UNIT_STAT_CAN_NOT_REACT_OR_LOST_CONTROL) &&
+        !aiObjectContext->GetValue<Unit*>("current target")->Get() && tbhost::HasLivePartyAttacker(bot))
+        SetAIInternalUpdateDelay(retargetDelayMs);
+
     bool doMinimalReaction = minimal || !AllowActivity(REACT_ACTIVITY);
 
 #ifdef PLAYERBOT_ELUNA

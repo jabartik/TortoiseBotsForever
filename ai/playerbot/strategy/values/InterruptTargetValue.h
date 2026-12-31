@@ -5,6 +5,9 @@
 
 namespace ai
 {
+    class CastInterruptSpellAction;
+    bool PartyInterruptPassesThreat(PlayerbotAI* ai, CastInterruptSpellAction* action);
+
     // AiPlayerbot.InterruptKeepForListed: whether the bot leaves `unit`'s current cast alone because it keeps its
     // interrupt for a listed cast (InterruptRotationPolicy.h InterruptKeptForListed). False with the key off.
     bool InterruptKeptBack(PlayerbotAI* ai, std::string const& interruptSpell, Unit* unit);

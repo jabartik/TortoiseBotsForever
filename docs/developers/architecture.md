@@ -306,6 +306,7 @@ Forever raid groups are module-only: the host converts and seats through the cor
 
 ## Dungeon run movement
 
+Target recovery in player-led five-player dungeons checks live party attackers and uses the existing tank and DPS ranking.
 Failed melee, spell and healing walks share a per-target retry clock across actions in player-led dungeons and raids.
 Buff upkeep reads the run's active pull so it keeps the usual mana reserve while a shot or body pull is under way.
 Fight-back pulls with an authored kill order and `cc_always` entries use the existing pre-pull Sap wait and opening
