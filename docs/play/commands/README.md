@@ -45,7 +45,7 @@ Names in `position <name> set` cannot contain an equals sign, a caret, a comma, 
 The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc <mark> [bot]`, `cc clear [bot]`, `aoe`, `loot`, `auto cc`, `sap`, `corpse run`, `ready`, `campfire`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use`, `trade`, `raid status`, `raid tankface` and `raid douse`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (the `raid custom` intents, for example).
 
 A movement order such as `come` ends the bot's meal and starts the ordered walk when the route is clear.
-With `follow`, bots near the deck can board a stopped boat or zeppelin with you. If they miss it, they wait on land and can catch up after you get off.
+With `follow`, bots walk to the pier, board a stopped boat or zeppelin when in reach and can catch up if they miss it.
 Bots can trade while eating or drinking. A warlock's automatic stone service waits until the meal ends.
 Bots try each open loot roll once per normal voting interval while eating or drinking. They can pass even with full bags. The Loot tab shows votes the game accepted.
 

@@ -11527,6 +11527,9 @@ bool MovementAction::FollowOnTransport(Unit* target)
                 HoldTransportFollow();
             return in.routeTransport;
         case ai::TransportFollowPolicy::TransportFollowStep::Wait:
+            if (in.routeTransport && in.platformStopped && !in.botAboard && ai->CanMove() &&
+                ai::WalkToDock(bot, target, ai->GetFollowGround()))
+                return true;
             // Out of reach, a moving platform, or a falling master: a HOLD,
             // not a hand-off (review of 3cd066baa): the core follow checks
             // neither transports nor a falling target, so ordinary following
