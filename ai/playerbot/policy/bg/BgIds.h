@@ -35,7 +35,7 @@ inline constexpr std::uint32_t kWsgWarsongFlag = 179831;      // Horde's stand, 
 inline constexpr std::uint32_t kWsgSilverwingFlagDropped = 179785;
 inline constexpr std::uint32_t kWsgWarsongFlagDropped = 179786;
 
-inline constexpr std::int32_t kWsgFlagTakenAlliance = 1545;   // 0 at base, 1 carried, -1 on the ground
+inline constexpr std::int32_t kWsgFlagTakenAlliance = 1545;   // 1 at base, 2 carried, 3 on the ground (WsgDecodeFlagState)
 inline constexpr std::int32_t kWsgFlagTakenHorde = 1546;
 inline constexpr std::int32_t kWsgCapturesAlliance = 1581;
 inline constexpr std::int32_t kWsgCapturesHorde = 1582;
