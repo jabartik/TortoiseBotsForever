@@ -1002,7 +1002,7 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
             TryPlayerSwimEntry(followTarget, first));
     if (moved)
         return true;
-    if (wetAhead && !retryHeld && trail.swimOnTrail && trail.swimWaypoint && !trail.swimJoin && !holdStanding &&
+    if (wetAhead && !retryHeld && recorded && trail.swimWaypoint && !trail.swimJoin && !holdStanding &&
         !ai->HasStrategy("guard", ai->GetState()) && !ai->RunHoldActive() && !ai->SightHoldActive() &&
         !bot->IsFalling() && !ai->IsJumping() && InSwimmableWater(bot) &&
         !followTarget->IsInCombat() && !ai->IsGroupMemberNearInCombat())

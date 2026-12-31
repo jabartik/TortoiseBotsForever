@@ -6,7 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
-- Between fights, a follower whose swim leg is blocked can take a checked short swim to a later point on your route.
+- Between fights, a follower can skip a blocked swim leg using a checked nearby point, even just after joining your route.
 - Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
 - Followers can use a complete walking route on stairs when the height data misses the floor.
 - Your tank and melee bots fight Cannon Master Willey's riflemen without stepping away from the harmless cannonball between them.

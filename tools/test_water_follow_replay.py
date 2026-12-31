@@ -1939,13 +1939,14 @@ static void TestPinnedSwimRetry()
 
 static void TestBlackfathomSwimRejoin()
 {
-    for (std::string_view const scenario : {"clear", "wall", "pack", "combat", "nearby fight"})
+    for (std::string_view const scenario : {"clear", "joined", "two blocks", "wall", "pack", "combat", "nearby fight"})
     {
         Map map;
         map.id = 48;
         map.terrain.surface = -56.0f;
         Unit bot{&map, -382.2f, 282.0f, -56.2f}, player{&map, -380.2f, 159.7f, -56.2f};
         FollowTrailPoint const refused{-387.6f, 278.7f, -57.5f}, next{-390.9f, 274.0f, -57.5f};
+        FollowTrailPoint const secondRefused{-396.3f, 270.7f, -57.5f}, secondNext{-399.6f, 266.0f, -57.5f};
         map.terrain.floor = [&](float x, float y) {
             return x < bot.x && y - bot.y > (x - bot.x) * 0.75f ? -55.0f : -70.0f;
         };
@@ -1962,19 +1963,37 @@ static void TestBlackfathomSwimRejoin()
         trail.Record({bot.x, bot.y, bot.z}, 100);
         trail.Record(refused, 200);
         trail.Record(next, 300);
-        trail.Record({player.x, player.y, player.z}, 400, true, true);
+        if (scenario == "two blocks")
+        {
+            trail.Record(secondRefused, 400);
+            trail.Record(secondNext, 500);
+        }
+        trail.Record({player.x, player.y, player.z}, 600, true, true);
         trail.swimWaypoint = 0;
-        trail.swimOnTrail = true;
+        trail.swimOnTrail = scenario != "joined";
         FollowAction follow(&brain, &bot, &player);
         WorldTimer::now = 1000;
-        assert(follow.FollowPlayerSwim(&player, trail, false, true) == (scenario == "clear"));
-        if (scenario == "clear")
+        bool const canRejoin = scenario == "clear" || scenario == "joined" || scenario == "two blocks";
+        assert(follow.FollowPlayerSwim(&player, trail, false, true) == canRejoin);
+        if (canRejoin)
         {
-            assert(trail.swimWaypoint == 2);
+            assert(trail.swimWaypoint == 2 && !trail.swimOnTrail);
             assert(follow.swimEnd.distance(WorldPosition(map.id, next.x, next.y, next.z)) < 0.01f);
         }
         else
             assert(!follow.firstSwimMs);
+
+        if (scenario == "two blocks")
+        {
+            bot.x = follow.swimEnd.x;
+            bot.y = follow.swimEnd.y;
+            bot.z = follow.swimEnd.z;
+            bot.spline.finalized = true;
+            WorldTimer::now = 3500;
+            assert(follow.FollowPlayerSwim(&player, trail, false, true));
+            assert(trail.swimWaypoint == 4 && !trail.swimOnTrail);
+            assert(follow.swimEnd.distance(WorldPosition(map.id, secondNext.x, secondNext.y, secondNext.z)) < 0.01f);
+        }
     }
 }
 
@@ -3153,6 +3172,7 @@ class WaterFollowReplay(unittest.TestCase):
         self.assertIn("TryRejoinWetTrail(", action)
         self.assertLess(action.index("if (moved)"), action.index("TryRejoinWetTrail("))
         self.assertLess(action.index("TryRejoinWetTrail("), action.index("trail.failedSince = now"))
+        self.assertIn("if (wetAhead && !retryHeld && recorded &&", action)
         self.assertIn("clear(waypoint) && swim(waypoint)", action)
         self.assertIn("!followTarget->IsInCombat()", action)
         self.assertIn("!ai->IsGroupMemberNearInCombat()", action)

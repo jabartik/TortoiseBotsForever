@@ -74,7 +74,7 @@ When no route is found, bots can wait up to a second before checking again.
 In a five-player dungeon you lead, a follower first tries nearby entries on your recorded swim.
 One clear sight line is enough for the short entry. The follower then checks each leg in order, up to 12 yards at a time.
 Once on your route, a follower can rejoin at the next reachable swim point if it drifts away.
-Between fights, a follower can skip a blocked swim leg if a later water point is within one checked swim leg.
+Between fights, a follower can swim to a nearby point on your route if the next leg is blocked, even just after joining.
 It checks a straight swim to you when you are in sight or there are no swim points left ahead.
 After a straight swim, it counts the latest visible point ahead within three yards of where it arrived.
 If there is none, or the swim was cut short, it counts consecutive points within three yards of the leg it swam.
