@@ -16,6 +16,7 @@
 #include "host/TbHostTaxi.h"
 #include "host/TbHostTown.h"
 #include "host/TbHostTransport.h"
+#include "host/TbHostWalkFloor.h"
 #include "host/TbGuidKey.h"  // #1116 f2: the guarded-walk table's key for a bot's guid
 #include "host/TbIgnore.h"   // I13: explicit orders take a listed mob off the commander's ignore list
 #include "host/TbHostDowntime.h"     // an accepted order ends a downtime errand window
@@ -3032,6 +3033,7 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     ai::LedgeHoldNet(ai, bot);
     ai::SideRoomNet(ai, bot);
     ai::FollowShutDoorWaitNet(ai, bot);
+    ai::WalkFloorFollow(ai, bot);
     SuperviseIdleClear(bot, ai);
 
     // H4: a dead bot with a pending resurrection from its own party answers it ("accept resurrect", the legacy action, with the offerer's guid as the event's

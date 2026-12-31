@@ -6746,6 +6746,19 @@ bool BotInRunningRun(Player* bot)
     return rec && rec->run.state == State::Running;
 }
 
+uint32 WalkFloorRunOfMember(Player* member)
+{
+    RunRec const* const rec = RunOfBot(member);
+    if (!rec || IsPlayerLed(*rec) || rec->run.state != State::Running || rec->leader == member->GetGUID() ||
+        !rec->bound.count(member->GetGUID()) || !member->GetMap()->IsNonRaidDungeon() || member->GetGroup()->isRaidGroup())
+        return 0;
+    auto const* plan = rec->run.plan;
+    if (!plan || !ai::InRunInstance(member->GetMapId(), member->GetInstanceId(), plan->map, rec->instanceId))
+        return 0;
+    auto const* row = DungeonRun::Current(rec->run);
+    return row && row->kind == ai::PlanStepKind::MoveDirect ? 0 : rec->runId;
+}
+
 bool HopChainHoldsFollow(Player* bot)
 {
     auto const* rec = RunOfBot(bot);

@@ -258,6 +258,8 @@ void LoadConfig()
         sConfigMgr->GetFloatDefault("TortoiseBots.Run.WadeDepthYd", defaults.wadeDepthYd, true), 0.5f, 5.0f, defaults.wadeDepthYd,
         clamped);
     tuning.ledgeHold = ledgeHold; // #1265 ledge hold v3: the policy's LedgeRow reads it (the key is read once, above)
+    tuning.walkFloorCheck = Bounded<std::int32_t>("TortoiseBots.Run.WalkFloorCheck",
+        sConfigMgr->GetIntDefault("TortoiseBots.Run.WalkFloorCheck", defaults.walkFloorCheck, true), 0, 2, clamped);
     tuning.holdClearOfIdle = holdClearOfIdle;
     tuning.sideRoomGates = sideRoomGates;
     tuning.pullShotStop = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PullShotStop", defaults.pullShotStop, true);
@@ -311,6 +313,7 @@ void LoadConfig()
     tuning.stallShortStepOff = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StallShortStepOff", defaults.stallShortStepOff, true);
     tuning.ignoreUnattackable = sConfigMgr->GetBoolDefault("TortoiseBots.Run.IgnoreUnattackable", defaults.ignoreUnattackable, true);
     tuning.standPullAwayLocate = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAwayLocate", defaults.standPullAwayLocate, true);
+    tuning.stepOffOnMesh = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StepOffOnMesh", defaults.stepOffOnMesh, true);
     tuning.standPullLeaveLaterRow = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullLeaveLaterRow", defaults.standPullLeaveLaterRow, true);
     tuning.bodyPullFloorFilter = sConfigMgr->GetBoolDefault("TortoiseBots.Run.BodyPullFloorFilter", defaults.bodyPullFloorFilter, true);
     tuning.tankFetchPath = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TankFetchPath", defaults.tankFetchPath, true);

@@ -2472,6 +2472,16 @@ TortoiseBots.Run.ChasePathCache = 1
 TortoiseBots.Run.StandPullAwayLocate = 0
 
 #
+#    TortoiseBots.Run.StepOffOnMesh
+#        Description: In bot-led five-player dungeon runs, check up to six visible points when stepping off a plain
+#                     pull stand. Use the first walkable point, or fall back to the first visible point.
+#                     Read at config load and on .reload config. A running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StepOffOnMesh = 0
+
+#
 #    TortoiseBots.Run.StandPullLeaveLaterRow
 #        Description: When a stand-pull row's own formations have every own spawn of the row read dead and a living
 #                     member belongs to a unit row of a later step (its spawn exact-matched there), out of combat and
@@ -2676,6 +2686,17 @@ TortoiseBots.Run.RogueShank = 1
 #
 
 TortoiseBots.Run.LedgeHold = 1
+
+#
+#    TortoiseBots.Run.WalkFloorCheck
+#        Description: Check uphill follow and return walks by companions in bot-led five-player dungeons.
+#                     0 turns it off. 1 logs a ledge and lets the bot walk. 2 holds the walk for up to 6 seconds
+#                     for the same goal, then allows one attempt and logs the release.
+#                     Read at config load and on .reload config. A running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.WalkFloorCheck = 0
 
 #
 #    --- Battlegrounds ---
