@@ -42,12 +42,13 @@ bool CanQuestTogether(Player* owner, Player* bot)
 
 bool GiverAvailable(WorldObject* giver, Player* bot)
 {
-    if (!giver || !giver->IsInWorld() || !giver->InSamePhase(bot))
+    if (!giver || !giver->IsInWorld() || !giver->InSamePhase(bot) || bot->IsInFlight())
         return false;
     if (Creature* npc = giver->ToCreature())
     {
         auto* escort = dynamic_cast<EscortAI*>(npc->AI());
-        return npc->IsAlive() && npc->HasNpcFlag(UNIT_NPC_FLAG_QUESTGIVER) && !npc->IsHostileTo(bot) &&
+        return npc->IsAlive() && npc->HasNpcFlag(UNIT_NPC_FLAG_QUESTGIVER) && npc->GetReactionTo(bot) >= REP_NEUTRAL &&
+            !npc->IsInCombat() && !npc->IsCharmed() &&
             !npc->HasUnitFlag(UNIT_FLAG_UNINTERACTIBLE) && !(escort && escort->HasEscortState(STATE_ESCORT_ESCORTING));
     }
     GameObject* object = giver->ToGameObject();
@@ -71,6 +72,8 @@ char const* Accept(PlayerbotAI* ai, Player* bot, Quest const* quest, WorldObject
     if (!::ai::AcceptAllQuestsAction::WouldAcceptQuest(ai, bot, quest, giver))
         return "the quest is excluded for bots";
     bot->AddQuestAndCheckCompletion(quest, giver);
+    if (bot->IsActiveQuest(questId) || bot->GetQuestStatus(questId) == QUEST_STATUS_REWARDED)
+        sPlayerbotAIConfig.logEvent(ai, "AcceptQuestAction", quest->GetLogTitle(), std::to_string(questId));
     return nullptr;
 }
 }
@@ -87,8 +90,14 @@ void OnPacket(WorldSession* session, WorldPacket const& packet) try
     Click click{owner->GetGUID(), {}, 0, uint32(GameTime::GetGameTimeMS()), owner->GetMapId(), owner->GetInstanceId()};
     copy >> click.giver >> click.questId;
     copy.ReadBit();
-    if ((click.giver.IsAnyTypeCreature() || click.giver.IsGameObject()) && click.questId &&
-        owner->GetQuestStatus(click.questId) == QUEST_STATUS_NONE)
+    WorldObject* giver = nullptr;
+    if (click.giver.IsAnyTypeCreature())
+        giver = owner->GetNPCIfCanInteractWith(click.giver, UNIT_NPC_FLAG_QUESTGIVER, UNIT_NPC_FLAG_2_NONE);
+    else if (click.giver.IsGameObject())
+        giver = owner->GetGameObjectIfCanInteractWith(click.giver);
+    Quest const* quest = sObjectMgr->GetQuestTemplate(click.questId);
+    if (giver && quest && giver->hasQuest(click.questId) && owner->GetQuestStatus(click.questId) == QUEST_STATUS_NONE &&
+        owner->CanTakeQuest(quest, false) && owner->CanAddQuest(quest, false))
         playerClicks.Enqueue(click.player.GetCounter(), click);
 }
 catch (ByteBufferException const&) {}
@@ -131,9 +140,8 @@ void Update(PlayerbotAI* ai)
         if (!reason)
             continue;
         bool const partyChat = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.Enable", false, true);
-        if (partyChat || TortoiseBots::bottexts::Enabled())
-            ai->TellPlayerNoFacing(owner, "I could not take " + quest->GetLogTitle() + ": " + reason + ".",
-                PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, !partyChat);
+        if ((partyChat || TortoiseBots::bottexts::Enabled()) && !ai->HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT))
+            bot->Whisper("I could not take " + quest->GetLogTitle() + ": " + reason + ".", LANG_UNIVERSAL, owner);
     }
 }
 

@@ -56,6 +56,16 @@ class QuestsWithPlayer(unittest.TestCase):
                       "botClicks[bot->GetGUID()]", "notes.push_back(click)"):
             self.assertIn(check, distribute)
 
+    def test_refused_owner_click_is_not_queued(self):
+        packet = read(HOST).split("void OnPacket(", 1)[1].split("\nvoid ", 1)[0]
+        self.assertRegex(packet, r"if \(click\.giver\.IsAnyTypeCreature\(\)\)\s+giver = "
+                                r"owner->GetNPCIfCanInteractWith\(click\.giver, UNIT_NPC_FLAG_QUESTGIVER,")
+        self.assertRegex(packet, r"else if \(click\.giver\.IsGameObject\(\)\)\s+giver = "
+                                r"owner->GetGameObjectIfCanInteractWith\(click\.giver\);")
+        self.assertRegex(packet, r"if \(giver && quest && giver->hasQuest\(click\.questId\) &&[^;]+"
+                                r"owner->CanTakeQuest\(quest, false\) && owner->CanAddQuest\(quest, false\)\)\s+"
+                                r"playerClicks\.Enqueue\(")
+
     def test_accept_checks_core_eligibility_and_keeps_the_core_party_offer(self):
         take = read(HOST).split("char const* Accept(", 1)[1].split("\n}", 1)[0]
         for check in ("quest->IsPushedToPartyOnAccept()", "bot->IsActiveQuest(questId)",
@@ -66,11 +76,14 @@ class QuestsWithPlayer(unittest.TestCase):
 
     def test_accept_rechecks_that_the_giver_is_usable(self):
         available = read(HOST).split("bool GiverAvailable(", 1)[1].split("\n}", 1)[0]
-        for check in ("giver->IsInWorld()", "giver->InSamePhase(bot)", "npc->IsAlive()",
-                      "npc->HasNpcFlag(UNIT_NPC_FLAG_QUESTGIVER)", "!npc->IsHostileTo(bot)",
+        for check in ("giver->IsInWorld()", "giver->InSamePhase(bot)", "bot->IsInFlight()", "npc->IsAlive()",
+                      "npc->HasNpcFlag(UNIT_NPC_FLAG_QUESTGIVER)", "npc->GetReactionTo(bot) >= REP_NEUTRAL",
+                      "!npc->IsInCombat()", "!npc->IsCharmed()", "!npc->HasUnitFlag(UNIT_FLAG_UNINTERACTIBLE)",
                       "escort->HasEscortState(STATE_ESCORT_ESCORTING)", "object->isSpawned()",
                       "!object->HasFlag(GO_FLAG_NOT_SELECTABLE)"):
-            self.assertIn(check, available)
+            with self.subTest(check=check):
+                self.assertIn(check, available)
+        self.assertNotRegex(available, r"Distance|GetNPCIfCanInteractWith|GetGameObjectIfCanInteractWith")
         take = read(HOST).split("char const* Accept(", 1)[1].split("\n}", 1)[0]
         self.assertLess(take.index("!GiverAvailable(giver, bot)"), take.index("bot->AddQuestAndCheckCompletion("))
 
@@ -87,10 +100,21 @@ class QuestsWithPlayer(unittest.TestCase):
                       "bot->GetMapId() != click.mapId", "bot->GetInstanceId() != click.instanceId"):
             self.assertLess(update.index(check), update.index("Accept(ai, bot, quest,"))
 
-    def test_bot_explains_refusal_only_when_bot_texts_or_party_chat_are_enabled(self):
+    def test_bot_whispers_refusal_to_owner_when_bot_texts_or_party_chat_are_enabled(self):
         update = read(HOST).split("void Update(PlayerbotAI* ai)", 1)[1]
         self.assertLess(update.index("partyChat || TortoiseBots::bottexts::Enabled()"),
-                        update.index("ai->TellPlayerNoFacing(owner,"))
+                        update.index("bot->Whisper("))
+        self.assertRegex(update, r'bot->Whisper\("I could not take [^;]+, LANG_UNIVERSAL, owner\);')
+        self.assertNotRegex(update, r"TellPlayer|SayToParty|SayToRaid")
+
+    def test_accept_records_one_event_after_receiving_quest(self):
+        take = read(HOST).split("char const* Accept(", 1)[1].split("\n}", 1)[0]
+        after_add = take.split("bot->AddQuestAndCheckCompletion(quest, giver);", 1)[1]
+        self.assertRegex(after_add, r"if \(bot->IsActiveQuest\(questId\) \|\| "
+                                    r"bot->GetQuestStatus\(questId\) == QUEST_STATUS_REWARDED\)\s+"
+                                    r'sPlayerbotAIConfig\.logEvent\(ai, "AcceptQuestAction", '
+                                    r"quest->GetLogTitle\(\), std::to_string\(questId\)\);")
+        self.assertEqual(read(HOST).count('logEvent(ai, "AcceptQuestAction",'), 1)
 
 
 if __name__ == "__main__":

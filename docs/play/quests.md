@@ -17,8 +17,10 @@ relates_to:
 Sharing and `accept *` work with `AiPlayerbot.QuestsWithPlayer` off.
 
 With `AiPlayerbot.QuestsWithPlayer` on, your own living bots in your party can take a quest when you accept it from
-a creature or object. They must be within 60 yards on the same map and instance, the giver must be available to them,
-and they must meet the quest requirements. Party-accept quests use the game's normal offer. Use sharing or `accept *` for
-repeatable quests. A bot can tell you why it could not take a quest if bot texts or party chat are on.
+a creature or object you can use. Your bots must be within 60 yards on the same map and instance and meet the quest
+requirements.
+A creature must be alive, out of combat, uncharmed, and at least neutral to the bot. Bots in flight cannot take the quest.
+Party-accept quests use the game's normal offer. Use sharing or `accept *` for repeatable quests.
+A bot can whisper you why it could not take a quest if bot texts or party chat are on.
 
 To turn in a bot's completed quest, bring the bot to the giver and whisper `talk` to the bot. Select the giver if it is a creature.
