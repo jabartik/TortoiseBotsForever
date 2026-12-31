@@ -468,6 +468,8 @@ ordinary rescue checks. A damaging ability or the timer ends that preference.
 The action engine uses that choice for queued and direct actions. Attack and pull orders take precedence.
 The opening lock covers temporary target invalidation and allows target selection when the tank has no target or victim.
 Combat exit still checks nearby hostile attackers once the opening ends.
+Tank assist checks the taunt cooldown, threat lead and approach route before approving a switch to a loose enemy
+on a healer or caster.
 
 The patrol wait can end a pull as uncleared while a patrol is alive. Later patrol checks can still see it.
 If an enemy still holds loot the route needs, the run handles that enemy before skipping the pull.

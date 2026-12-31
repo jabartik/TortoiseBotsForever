@@ -18,6 +18,7 @@ SPELL = (ROOT / "ai/playerbot/strategy/actions/GenericSpellActions.h").read_text
 REACH = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
 COMBAT = (ROOT / "ai/playerbot/strategy/triggers/BotStateTriggers.cpp").read_text()
 ASSIST = (ROOT / "ai/playerbot/strategy/triggers/GenericTriggers.cpp").read_text()
+IDLE_TANK = (ROOT / "forever/src/host/TbHostIdleTank.cpp").read_text()
 
 
 def block(source, start):
@@ -37,14 +38,17 @@ STUBS = r"""
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <ctime>
 #include <list>
 #include <map>
 #include <string>
+#include <type_traits>
 #include <vector>
 #include "playerbot/DungeonPlanPolicy.h"
 #include "playerbot/TankAddPickupPolicy.h"
 #include "playerbot/policy/combat/AttackerOfNonTankPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
+#include "playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "playerbot/policy/combat/TankPlayerPullPolicy.h"
 #include "runtime/IdleClearPolicy.h"
 
@@ -72,8 +76,15 @@ struct Spell
     static constexpr Info info{};
     Info const* m_spellInfo = &info;
 };
-struct Map { bool five = true; bool IsNonRaidDungeon() const { return five; } };
-enum { CLASS_WARRIOR = 1, CLASS_PALADIN = 2, CLASS_MAGE = 8, CLASS_PRIEST = 5, CLASS_WARLOCK = 9, CLASS_DRUID = 11 };
+struct Map
+{
+    bool five = true;
+    bool IsNonRaidDungeon() const { return five; }
+    bool IsRaid() const { return false; }
+    bool IsBattlegroundOrArena() const { return false; }
+};
+enum { CLASS_WARRIOR = 1, CLASS_PALADIN = 2, CLASS_HUNTER = 3, CLASS_MAGE = 8,
+    CLASS_PRIEST = 5, CLASS_WARLOCK = 9, CLASS_DRUID = 11 };
 struct Spline { bool Finalized() const { return true; } };
 struct Group
 {
@@ -85,7 +96,27 @@ struct Group
 };
 struct Player;
 struct SpellHistory;
-struct ThreatManagerStub { struct Unit* GetLastVictim() const { return nullptr; } };
+struct Unit;
+struct ThreatReference
+{
+    Unit* victim;
+    float threat;
+    Unit* GetVictim() const { return victim; }
+    float GetThreat() const { return threat; }
+};
+struct ThreatManagerStub
+{
+    std::vector<ThreatReference const*> refs;
+    Unit* GetLastVictim() const { return nullptr; }
+    auto const& GetSortedThreatList() const { return refs; }
+    float GetThreat(Unit* unit) const
+    {
+        for (auto const* ref : refs)
+            if (ref->victim == unit)
+                return ref->threat;
+        return 0.0f;
+    }
+};
 struct Unit
 {
     ObjectGuid guid;
@@ -93,6 +124,7 @@ struct Unit
     bool alive = true, combat = true, player = false, immune = false, melee = false, walking = false;
     bool attackable = true, visible = true, pathReaches = true, walkRefused = false, wakesPack = false, chaseHeld = false;
     bool reachRetry = false, fightRetry = false, behindShutDoor = false;
+    bool sheep = false;
     float healthPct = 100.0f, x = 0, y = 0, z = 0;
     bool casting = false;
     Unit* victim = nullptr;
@@ -123,6 +155,9 @@ struct Unit
     bool HasUnitState(int state) const { return state == UNIT_STATE_CHASE_MOVE && walking; }
     bool IsImmunedToDamage(int) const { return immune; }
     float GetHealthPct() const { return healthPct; }
+    float GetPositionX() const { return x; }
+    float GetPositionY() const { return y; }
+    float GetPositionZ() const { return z; }
     Unit* GetVictim() const { return victim; }
     bool IsWithinMeleeRange(Unit const*) const { return melee; }
     bool IsNonMeleeSpellCast(bool) const { return casting; }
@@ -161,18 +196,23 @@ struct Player : Unit
     bool IsBeingTeleported() const { return false; }
     bool IsValidAttackTarget(Unit const* unit) const { return unit->attackable; }
     float GetDistance(Unit const* u) const { return std::hypot(u->x - x, u->y - y, u->z - z); }
+    float GetExactDist(Unit const* u) const { return GetDistance(u); }
 };
 Player* Unit::ToPlayer() { return player ? static_cast<Player*>(this) : nullptr; }
 
 enum { LINEOFSIGHT_ALL_CHECKS = 0 };
+enum { PATHFIND_NORMAL = 1 };
 namespace G3D { struct Vector3 {}; }
 struct WorldPosition
 {
     Unit const* unit;
-    explicit WorldPosition(Unit const* unit) : unit(unit) {}
-    std::vector<WorldPosition> getPathStepFrom(WorldPosition const&, Player*) const { return { *this }; }
+    float x, y, z;
+    explicit WorldPosition(Unit const* unit) : unit(unit), x(unit->x), y(unit->y), z(unit->z) {}
+    std::vector<WorldPosition> getPathStepFrom(WorldPosition const& from, Player*) const { return { from, *this }; }
     bool isPathTo(std::vector<WorldPosition> const&, float) const { return unit->pathReaches; }
     G3D::Vector3 GetVector3() const { return {}; }
+    std::vector<G3D::Vector3> toPointsArray(std::vector<WorldPosition> const&) const { return {}; }
+    static uint32 LastPathStepType() { return PATHFIND_NORMAL; }
 };
 
 static std::map<std::pair<uint32, uint32>, std::vector<ai::BossTacticRow>> gRows;
@@ -238,15 +278,25 @@ template <> struct ValueOf<std::list<ObjectGuid>> { static ListValue* Get() { st
 template <> struct ValueOf<Unit*> { static UnitValue* Get() { static UnitValue v; return &v; } };
 struct AiObjectContext
 {
+    struct Clock { time_t ms = 0; time_t Get() const { return ms; } void Set(time_t value) { ms = value; } };
     template <class T> auto GetValue(char const*) { return ValueOf<T>::Get(); }
     template <class T> auto GetValue(char const*, std::string const& spell)
     {
-        spellId.spell = spell;
-        return &spellId;
+        if constexpr (std::is_same_v<T, time_t>)
+            return &lastAssist;
+        else
+        {
+            spellId.spell = spell;
+            return &spellId;
+        }
     }
     SpellIdValue spellId;
+    Clock lastAssist;
 };
 #define AI_VALUE(type, name) ValueOf<type>::Get()->Get()
+#define AI_VALUE2(type, name, param) context->GetValue<type>(name, param)->Get()
+#define SET_AI_VALUE2(type, name, param, value) context->GetValue<type>(name, param)->Set(value)
+struct WorldTimer { static inline uint32 ms = 10000; static uint32 getMSTime() { return ms; } };
 enum class BotState { BOT_STATE_COMBAT };
 struct PlayerbotAI
 {
@@ -267,6 +317,9 @@ struct PlayerbotAI
     void EndPlayerPull() { opening = nullptr; }
     void NotePlayerPullBossFight() { openingBossFight = true; }
     bool PlayerPullBossFight() const { return openingBossFight; }
+    bool HasPullWindow() const { return false; }
+    bool RunHoldActive() const { return false; }
+    bool SightHoldActive() const { return false; }
     static bool IsTank(Player* p) { return p->tank; }
     static bool IsHeal(Player* p, bool = false) { return p->healer; }
     bool IsRanged(Player*) { return false; }
@@ -333,6 +386,7 @@ enum class SizeFactor { CombatReach, CombatReachWithMelee };
 namespace tbhost
 {
 static float Distance(Player* bot, Unit* target, SizeFactor) { return bot->GetDistance(target); }
+bool TankRescueDuringTauntCooldown(PlayerbotAI*, Unit*, Unit*, bool);
 }
 struct ObjectAccessor { static Unit* GetUnit(Player&, ObjectGuid const&) { return nullptr; } };
 namespace TortoiseBots
@@ -377,7 +431,7 @@ struct FindNonCcTargetStrategy
     Unit* GetResult() const { return result; }
     bool IsCcTarget(Unit*) { return false; }
     static bool SkipsCrowdControlledTarget(PlayerbotAI*, Unit*) { return false; }
-    static bool IsCrowdControlled(PlayerbotAI*, Unit*) { return false; }
+    static bool IsCrowdControlled(PlayerbotAI*, Unit* unit) { return unit->sheep; }
 };
 static bool IsRangedOnlyHeld(PlayerbotAI*, Player*, Unit*) { return false; }
 static bool IsTankHoldPickup(PlayerbotAI*, Unit*) { return false; }
@@ -410,6 +464,11 @@ template <> struct ValueOf<std::string>
 static bool HealSightWalkWakes(PlayerbotAI*, Player*, WorldPosition const& to, std::vector<G3D::Vector3> const*)
 {
     return to.unit->wakesPack;
+}
+static bool StandLeashHoldsMember(PlayerbotAI*, Player*) { return false; }
+static bool PlayerDungeonFollowRouteBlocked(PlayerbotAI*, Player*, std::vector<G3D::Vector3> const&, WorldPosition const& to)
+{
+    return to.unit->behindShutDoor;
 }
 namespace targetchange { enum class TargetPick { TankBoss, TankPick, Skull, Focus, Explicit, TankFankriss,
     TankPatchwerk, Horsemen, Runner, LastCc }; }
@@ -496,6 +555,7 @@ static Group gGroup;
 static Unit gBoss, gAdd;
 static PlayerbotAI gAi;
 static bool IsBossUnit(Unit* unit) { return unit == &gBoss; }
+@COOLDOWN_RESCUE@
 #define CHECK(x) do { if (!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failed; } } while (0)
 Unit* RtiTargetValue::CalculateFocus() { return gAi.GetUnit(gGroup.skull); }
 Unit* TankTargetValue::FindTarget(FindNonCcTargetStrategy* strategy)
@@ -556,6 +616,51 @@ static void Scene(uint32 map, uint32 boss, uint32 add, Player& victim)
     gExplicit = nullptr;
     gGroup.skull.Clear();
     gGroup.members = 5;
+}
+
+static int LooseEnemiesDuringTauntCooldown()
+{
+    int failed = 0;
+    Scene(329, 100, 101, gPriest);
+    Unit held = gBoss;
+    gTank.attackers = { &held };
+    gTank.tankClass = CLASS_WARRIOR;
+    gSpells["taunt"] = {1, 5.0f, true, false};
+    ThreatReference own{ &gTank, 100.0f }, next{ &gMage, 90.0f };
+    held.threat.refs = { &own, &next };
+    auto const rescue = [&](Unit& current, Unit& add, bool ordinary = true)
+    {
+        return tbhost::TankRescueDuringTauntCooldown(&gAi, &current, &add, ordinary);
+    };
+    CHECK(!rescue(held, gAdd));
+    next.threat = 60.0f;
+    Unit sheep;
+    sheep.guid = { 102 };
+    sheep.x = 12.0f;
+    sheep.sheep = true;
+    gUnits = { &held, &gAdd, &sheep };
+    gPossible.push_back(sheep.guid);
+    CHECK(!rescue(held, gAdd));
+    sheep.y = 8.0f;
+    gAdd.wakesPack = true;
+    CHECK(!rescue(held, gAdd));
+    gAdd.wakesPack = false;
+    CHECK(rescue(held, gAdd));
+    Unit other = gAdd;
+    other.guid = { 103 };
+    gAdd.victim = &gTank;
+    gAdd.healthPct = 10.0f;
+    WorldTimer::ms += 3999;
+    CHECK(!rescue(gAdd, other, false));
+    gSpells["taunt"].ready = true;
+    CHECK(!rescue(gAdd, other));
+    gSpells["taunt"].ready = false;
+    ++WorldTimer::ms;
+    CHECK(rescue(gAdd, other, false));
+    gGroup.members = 40;
+    CHECK(rescue(gAdd, other));
+    CHECK(!rescue(gAdd, other, false));
+    return failed;
 }
 
 static int PlayerOpeningLock()
@@ -1199,6 +1304,7 @@ int main()
         }
         gRescue = nullptr;
     }
+    failed += LooseEnemiesDuringTauntCooldown();
     std::printf("%d failed\n", failed);
     return failed ? 1 : 0;
 }
@@ -1257,6 +1363,7 @@ class TankHoldsBossTest(unittest.TestCase):
             block(TANK, "Unit* TankTargetValue::PlayerRescueTarget()"),
         ])
         source = (STUBS.replace("@FUNCTIONS@", functions)
+                  .replace("@COOLDOWN_RESCUE@", block(IDLE_TANK, "bool tbhost::TankRescueDuringTauntCooldown("))
                   .replace("@PICK@", block(TANK, "Unit* TankTargetValue::Calculate()"))
                   .replace("@TAUNT@", block(TAUNT, "Unit* AttackerOfNonTankTargetValue::Calculate()"))
                   .replace("@COMBAT_OPENING@", combat[combat.index(opening):combat.index("// Don't end combat")]
