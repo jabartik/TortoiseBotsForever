@@ -49,10 +49,12 @@ bool PlayerbotAI::PartyBuffOrder(uint32 spellId, Player* requester)
         !info->HasEffect(SPELL_EFFECT_APPLY_AURA) || info->HasAreaAuraEffect() ||
         !(info->GetExplicitTargetMask() & (TARGET_FLAG_UNIT | TARGET_FLAG_UNIT_ALLY | TARGET_FLAG_UNIT_PARTY))))
         return false;
-    std::string const variant = ai::GroupBuffVariantFor(TortoiseBots::h3::Lower(TbSpellHelpers::SpellName(info)));
+    std::string const spellName = TortoiseBots::h3::Lower(TbSpellHelpers::SpellName(info));
+    std::string const variant = ai::GroupBuffVariantFor(spellName);
     auto eligible = [&](Unit* member) {
         return group && member && member->IsAlive() && group->SameSubGroup(bot->GetGUID(), member->GetGUID()) &&
             bot->IsAlive() && bot->IsWithinDistInMap(member, info->GetMaxRange(true)) &&
+            ai::BuffTargetFits(spellName, member->GetPowerType() == POWER_MANA, member->GetMaxPower(POWER_MANA)) &&
             !HasAura(TbSpellHelpers::SpellName(info), member) && (variant.empty() || !HasAura(variant, member));
     };
     if (spellId) {
@@ -61,10 +63,16 @@ bool PlayerbotAI::PartyBuffOrder(uint32 spellId, Player* requester)
             bot->Whisper("Nobody in range needs that buff.", LANG_UNIVERSAL, requester);
             return true;
         }
-        for (Group::MemberSlot const& slot : group->GetMemberSlots())
-            if (eligible(GetUnit(slot.guid)) &&
-                std::find(buffTargets.begin(), buffTargets.end(), std::make_pair(spellId, slot.guid)) == buffTargets.end())
+        uint32 missing = 0;
+        for (Group::MemberSlot const& slot : group->GetMemberSlots()) {
+            if (!eligible(GetUnit(slot.guid)))
+                continue;
+            ++missing;
+            if (std::find(buffTargets.begin(), buffTargets.end(), std::make_pair(spellId, slot.guid)) == buffTargets.end())
                 buffTargets.emplace_back(spellId, slot.guid);
+        }
+        if (variant.empty() || !ai::ShouldUpgradeToGroupBuff(true, true, missing))
+            return true;
         if (auto* row = aiObjectContext->GetTrigger(variant + " on party"); row && !HasCheat(BotCheatMask::item) &&
             HasStrategy("buff", BOT_STATE_NON_COMBAT) && !bot->IsInCombat() && row->IsActive() && eligible(row->GetTarget()))
             DoSpecificAction(variant + " on party", ai::Event("party buff order"), true);

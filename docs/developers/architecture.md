@@ -226,6 +226,7 @@ Player-facing entry points:
 | Cast result | `BotSession::SendPacket` may be called from any sending thread; it only touches the cast-result queue's mutex and counters. The engine drains it on the world thread. |
 
 For untargeted long buff orders, the bot's world-thread turn consumes one target at a time as the caster becomes available.
+Dispatching a group variant requires the automatic buff quorum among eligible members and an active group-buff trigger.
 
 The `.bot dungeon` trip checks pending summons on the world thread. Automatic portal following runs independently.
 
