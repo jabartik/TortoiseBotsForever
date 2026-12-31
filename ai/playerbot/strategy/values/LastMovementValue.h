@@ -504,6 +504,8 @@ namespace ai
             bool trailEnd = false;
             TrailStep returnedAnchor{};
             std::optional<uint32> olderReturn{}, lastReturn{};
+            TrailStep recoveryProgress{};
+            std::optional<uint32> recoveryProgressMs{};
         } groundFooting;
 
         void ClearFollowRefusal()

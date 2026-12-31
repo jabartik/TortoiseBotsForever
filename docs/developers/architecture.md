@@ -97,6 +97,9 @@ Quest payouts use the core's eligibility and inventory checks before the core co
 owner's Battle.net account and every bot already on it is that owner's alt. A bot is also logged out when the game
 account's real session begins loading, so an owner reclaiming the character keeps it.
 
+Ordinary party adoption checks the owned bot's cached Battle.net account or the hire registry's hirer character.
+The movement fallback can follow the party while the bot waits for an eligible master.
+
 ## 4. One world thread
 
 The first configuration load tries to sweep saved rows for absent characters before creation or guild order loading.
@@ -109,7 +112,7 @@ The auction buyer keeps at most 2,000 failed account lookups in its retry cache.
 
 An accepted player `come` can start the stay walk after waking the bot from a meal, before regular action selection.
 During a meal, group loot votes use the regular roll trigger's clock and preserve the meal's action clock.
-When the bag floor blocks taking an item, the regular vote path submits a pass through the core and clears that slot after acceptance.
+When the bag floor blocks taking an item, the regular vote path submits a pass through the core, clears that slot after acceptance, and logs and reports the pass reason instead of the original one.
 
 The engine checks for a deferred walk round a shut door after the bot's ordinary actions on the world thread.
 The shared shut-door check reads the final launch vertices and the remaining vertices of running movement before the maps update.
@@ -259,6 +262,7 @@ instance, normal portal follow gets the rest of the wait.
 The bot manager records the source instance when a catch-up teleport takes a bot outside. It clears the record on instance
 arrival, a change of master or dismissal. The optional portal return extends the door range for the recorded dungeon copy.
 The bot manager groups out-of-reach portal notices for two seconds and checks the dungeon copy and followers before sending.
+Cross-map catch-up keeps the bot's engine and taxi movement in place until the flight lands.
 Battlegrounds, arenas and test fights cancel pending automatic portal walks and block automatic entry and catch-up teleports.
 Party checks and engine startup still run, and the post-wipe return also skips portal entry during a fight.
 A checked portal walk into a player-led five-player dungeon waits for movement control and stands the bot up before moving.

@@ -5560,6 +5560,16 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
     // test BG master set
     if (!dungeonCrew && group && !IsRealPlayer())
     {
+        auto const& bots = TortoiseBots::BotMgr::Instance();
+        bool const owned = bots.IsOwnedBot(bot->GetGUID());
+        uint32 const ownerBnet = owned ? bots.OwnerBnetOf(bot->GetGUID()) : 0;
+        auto mayAdopt = [&](Player* member)
+        {
+            if (hired)
+                return IsRealPlayer(member) && member->GetGUID() == hirerGuid;
+            return !owned || (ownerBnet && IsRealPlayer(member) &&
+                member->GetSession()->GetBattlenetAccountId() == ownerBnet);
+        };
         // If this bot is group leader and there is a real player in the group, yield leadership to the real player.
         // (Not in a commanded group, see `commanded`: handing the lead over would end the binding.)
         if (group->IsLeader(bot->GetGUID()) && !commanded)
@@ -5572,7 +5582,7 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
             for (Group::MemberSlot const& slot : group->GetMemberSlots())
             {
                 Player* member = ObjectAccessor::FindPlayer(slot.guid);
-                if (member && member->IsInWorld() && IsRealPlayer(member))
+                if (member && member->IsInWorld() && IsRealPlayer(member) && mayAdopt(member))
                 {
                     realPlayerGuid = slot.guid;
                     break;
@@ -5588,7 +5598,7 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
             Player* newMaster = GetGroupMaster();
 
             // Are there any non-bot players in the group?
-            if (!newMaster || !IsRealPlayer(newMaster))
+            if (!newMaster || !IsRealPlayer(newMaster) || !mayAdopt(newMaster))
                 for (Player* member : LiveGroupMembers(group))
                 {
 
@@ -5611,7 +5621,7 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
                     if (!IsRealPlayer(member) && !bot->InBattleground())
                         continue;
 
-                    if (bot->InBattleground())
+                    if (bot->InBattleground() || !mayAdopt(member))
                         continue;
 
                     newMaster = member;
@@ -5622,7 +5632,7 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
         // is only between maps. A bot whose bound master is between maps keeps
         // that master and adopts nobody.
         // A commanded bot never takes a real player of its group as master (see `commanded`).
-        if (newMaster && (!master || master != newMaster) && bot != newMaster &&
+        if (newMaster && mayAdopt(newMaster) && (!master || master != newMaster) && bot != newMaster &&
             !(commanded && IsRealPlayer(newMaster)) && !commanded &&
             TortoiseBots::BoundMasterAllowsAdoption(boundMasterBetweenMaps, hired, hirerBetweenMaps,
                 IsRealPlayer(newMaster)))
