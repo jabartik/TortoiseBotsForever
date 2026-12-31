@@ -772,8 +772,14 @@ This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `a
 - **Manual updates without updater history** skip this backup step, so save your own route rows before applying SQL:
 
   ```bash
-  mysqldump "${WORLD_DB:?}" ai_dungeon_plan ai_dungeon_leg ai_dungeon_leg_need ai_dungeon_step ai_dungeon_step_unit \
-    ai_dungeon_boss ai_boss_stand ai_boss_tactic > route-edits.sql
+  ( set -eu
+    dump=$(mktemp ./route-edits.sql.part.XXXXXX)
+    trap 'rm -f -- "$dump"' EXIT
+    mysqldump "${WORLD_DB:?}" ai_dungeon_plan ai_dungeon_leg ai_dungeon_leg_need ai_dungeon_step ai_dungeon_step_unit \
+      ai_dungeon_boss ai_boss_stand ai_boss_tactic > "$dump"
+    mv -- "$dump" route-edits.sql
+    echo "Route backup complete: route-edits.sql"
+  )
   ```
 
 - **The update from 0.4.1 to 1.0.0-pre.1 can stop at Blackrock Depths.** Later releases fix this for direct updates

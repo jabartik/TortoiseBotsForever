@@ -33,7 +33,7 @@
 #include <utility>
 
 #include "host/run/TbPlanUnits.h"
-#include "host/TbWorldQueryHelpers.h"
+#include "host/TbWorldWrite.h"
 #include "host/run/TbRunSanity.h"
 #include "host/run/TbRunTuning.h"
 #include "host/run/TbRunHoldPure.h"
@@ -7105,9 +7105,10 @@ void LoadPlans()
     ai::LoadDungeonStepUnits();
     if (!Log::instance()->ShouldLog("server.loading", LOG_LEVEL_WARN))
         return;
-    if (!WorldSchemaHasCompat("ai_route_upgrade_note", {"plan", "map", "boss_entry", "shown"}))
+    std::set<std::string> const noteColumns{"plan", "map", "boss_entry", "shown"};
+    if (!TbSqlNames::SchemaHas("ai_route_upgrade_note", noteColumns))
         return;
-    auto notes = WorldDatabase.Query("SELECT `plan`, `map`, `boss_entry` FROM `ai_route_upgrade_note` "
+    auto notes = TbSqlNames::Query("SELECT `plan`, `map`, `boss_entry` FROM `ai_route_upgrade_note` "
         "WHERE `shown` = 0 ORDER BY `plan`, `map`, `boss_entry`");
     if (!notes)
         return;
@@ -7127,10 +7128,10 @@ void LoadPlans()
                 "Your own changes to {} before the update are saved in the tables ai_route_upgrade_*. "
                 "Compare them with the rows in use now and put back only what is missing.", route);
         }
-        WorldDatabase.EscapeString(plan);
-        WorldDatabase.DirectExecute(Trinity::StringFormat(
+        TbSqlNames::EscapeString(plan);
+        TbSqlNames::DirectExecuteIfSchema("ai_route_upgrade_note", noteColumns, Trinity::StringFormat(
             "UPDATE `ai_route_upgrade_note` SET `shown` = 1 WHERE `plan` = '{}' AND `map` = {} AND `boss_entry` = {}",
-            plan, map, boss).c_str());
+            plan, map, boss));
     } while (notes->NextRow());
 }
 
