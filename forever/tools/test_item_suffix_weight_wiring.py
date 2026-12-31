@@ -18,6 +18,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 WEIGHTS = (ROOT / "ai/playerbot/RandomItemWeights.cpp").read_text()
 MGR_H = (ROOT / "ai/playerbot/RandomItemMgr.h").read_text()
 USAGE = (ROOT / "ai/playerbot/strategy/values/ItemUsageValue.cpp").read_text()
+USAGE_H = (ROOT / "ai/playerbot/strategy/values/ItemUsageValue.h").read_text()
+PIN_STORE = (ROOT / "ai/playerbot/strategy/actions/ForceItemUsageStore.h").read_text()
+EQUIP_LOOKUP = USAGE.split("// Pick the slot to compare against.", 1)[1].split("// Quiver/pouch", 1)[0]
 
 
 def check_item_stats_read(weights_src):
@@ -48,6 +51,31 @@ class ItemSuffixWeightWiring(unittest.TestCase):
 
     def test_equip_comparison_passes_both_items(self):
         check_usage_passes_items(USAGE)
+
+    def test_owned_copies_have_distinct_usage_keys(self):
+        self.assertIn("itemGuidCounter(item->GetGUID().GetCounter())", USAGE_H)
+        key = USAGE_H.split("std::string GetQualifier()", 1)[1].split("GetTemplate()", 1)[0]
+        self.assertIn('\":g\" + std::to_string(itemGuidCounter)', key)
+        parser = USAGE.split("ItemQualifier::ItemQualifier(std::string", 1)[1].split("bool ItemUsageValue", 1)[0]
+        self.assertIn('numbers.size() == 4 && numbers[3].compare(0, 1, "g") == 0', parser)
+        self.assertRegex(parser, r"std::from_chars\([^;]+, itemGuidCounter\)")
+        link = USAGE_H.split("std::string GetLinkQualifier()", 1)[1].split("std::string GetQualifier()", 1)[0]
+        self.assertNotIn("itemGuidCounter", link)
+
+    def test_equip_lookup_uses_the_requested_copy(self):
+        self.assertRegex(EQUIP_LOOKUP, r"if \(uint64 const itemGuidCounter = itemQualifier.GetItemGuidCounter\(\)\)\s*\{\s*"
+                                      r"bagItem = bot->GetItemByGuid\("
+                                      r"ObjectGuid::Create<HighGuid::Item>\(itemGuidCounter\)\);")
+        self.assertRegex(EQUIP_LOOKUP, r"if \(!bagItem \|\| bagItem->GetEntry\(\) != itemQualifier.GetId\(\)\)\s*"
+                                      r"return ItemUsage::ITEM_USAGE_NONE;")
+
+    def test_template_only_query_keeps_the_existing_lookup(self):
+        self.assertRegex(EQUIP_LOOKUP, r'else\s*\{\s*std::list<Item\*> items = .*"inventory items", '
+                                      r'chat->formatItem\(itemQualifier\)\);\s*'
+                                      r'bagItem = items.empty\(\) \? nullptr : items.front\(\);')
+
+    def test_item_pin_invalidates_cache_for_all_copies_of_its_template(self):
+        self.assertIn('context->ClearValues("item usage::" + std::to_string(itemId) + ":");', PIN_STORE)
 
 
 if __name__ == "__main__":
