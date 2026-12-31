@@ -39,12 +39,6 @@ static bg::BgQueueFacts Eligible()
 
 int main()
 {
-    CHECK(!bg::BgArrivalConfirmed(false, false, false, false));
-    CHECK(!bg::BgArrivalConfirmed(false, true, true, false));
-    CHECK(!bg::BgArrivalConfirmed(true, false, true, false));
-    CHECK(!bg::BgArrivalConfirmed(true, true, false, false));
-    CHECK(!bg::BgArrivalConfirmed(true, true, true, true));
-    CHECK(bg::BgArrivalConfirmed(true, true, true, false));
     auto taxi = Eligible();
     taxi.travelling = true;
     CHECK(bg::BgQueueRefusalOf(taxi) == bg::BgRefusal::Travelling);

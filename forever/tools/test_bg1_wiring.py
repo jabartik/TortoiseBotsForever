@@ -104,11 +104,6 @@ def check_queue_only(src):
 
 def check_port_only(src):
     text = src["forever/src/host/bg/TbBgQueue.cpp"]
-    inside = text[text.index("void TickInside("):text.index("track.inside = true", text.index("void TickInside("))]
-    assert "BgArrivalConfirmed(" in inside, "an assigned id alone cannot count as a join"
-    assert "player->GetMapId() == battleground->GetMapId()" in inside
-    assert "player->GetInstanceId() == battleground->GetInstanceID()" in inside
-    assert "battleground->IsPlayerInBattleground(player->GetGUID())" in inside
     assert "facts.travelling = player->IsInFlight() || player->IsBeingTeleported();" in text
     assert "if (facts.travelling)" in text[text.index("bool AcceptUsable("):text.index("void TickInside(")]
 

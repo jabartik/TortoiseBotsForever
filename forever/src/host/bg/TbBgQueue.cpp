@@ -833,10 +833,6 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
     Battleground* battleground = player->GetBattleground();
     if (!battleground || !battleground->isBattleground())
         return;                                      // an arena is not this round's business
-    if (!BgArrivalConfirmed(player->GetMapId() == battleground->GetMapId(),
-            player->GetInstanceId() == battleground->GetInstanceID(),
-            battleground->IsPlayerInBattleground(player->GetGUID()), player->IsBeingTeleported()))
-        return;
     std::int32_t const status = std::int32_t(battleground->GetStatus());
     std::string const name = player->GetName();
 

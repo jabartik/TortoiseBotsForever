@@ -484,12 +484,6 @@ inline bool BgAcceptEligible(BgQueueFacts const& facts)
     return facts.pool && facts.free && !facts.inRun && !facts.inBattleground && !facts.deserter && !facts.travelling;
 }
 
-// The port handler assigns the instance before the world-port acknowledgement adds the player to its roster.
-inline bool BgArrivalConfirmed(bool onMap, bool inInstance, bool onRoster, bool teleporting)
-{
-    return onMap && inInstance && onRoster && !teleporting;
-}
-
 // An invitation only ever enters an instance that already exists, so the instance cap is not asked again: it was paid when the
 // bots were queued, and the leftover entries of the same match would otherwise outnumber it and decline every accept. Only a
 // Bg.MaxBots that dropped below what is already held refuses, since the two caps are inclusive.
