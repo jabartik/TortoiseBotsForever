@@ -120,6 +120,7 @@ On a slope, a stalled follower can join a nearby track the lead bot walked and f
 With water tracking enabled, a bot above you in the same pool can swim down to within about 5 yards if the way is clear.
 If the direct swim is blocked, the bot can swim to a reachable point on your recorded route while you stay still.
 It stays near you until its breath runs low, then comes up for air and waits for a full breath before following again.
+When coming up for air in magma, slime or liquid with a damage spell, the bot aims above the surface.
 It resumes ordinary follow after three interrupted return dives or ten seconds without getting two yards closer
 to the return point.
 After the first five seconds, if neither the dive nor the recorded route gives a move, ordinary follow and the swim

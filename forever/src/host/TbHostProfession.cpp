@@ -1163,8 +1163,11 @@ void TickErrands(Player* bot, uint32_t diffMs)
                 float floorZ = 0.0f;
                 bool hazard = false;
                 bool const haveLevel = ai::BotLiquidRead(bot, level, floorZ, hazard) && !hazard;
-                float const surfaceZ = TortoiseBots::swim::BreathSurfaceZ(haveLevel, level,
-                    bot->GetPositionZ(), bot->GetCollisionHeight());
+                bool const damaging = hazard ||
+                    ai::DamagingLiquidAtPoint(bot, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+                float const surfaceZ = damaging ? ai::BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ()) :
+                    TortoiseBots::swim::BreathSurfaceZ(haveLevel, level,
+                        bot->GetPositionZ(), bot->GetCollisionHeight());
                 if (watch == ai::BotSwimPolicy::BreathWatch::Surface)
                     TC_LOG_INFO("tortoisebots", "[W7] gather-surface bot={} node={} breath={} z={}",
                         bot->GetName(), g.nodeEntry, bot->GetMirrorTimerLeft(BREATH_TIMER), surfaceZ);

@@ -226,7 +226,8 @@ The bot session refreshes the swim pose after teleports and while idle. The host
 swim update when the pose changes. Above deep water, the pose extends up to 1.2 yards when there is no ground in reach.
 The host uses the supporting floor to check for shallow water in reach of the bot's feet.
 The watchdogs lower the ascent target in safe water when the level is known and at least half a yard of rise is available.
-The breath watchdog aims one yard above a known magma or slime surface. The core selects speed for straight run swims.
+Both breath watchdogs keep their original ascent targets for magma, slime and liquids with damage spells.
+Straight run swims set the swim flag after the door check so the core selects swim speed even when starting in the shallows.
 
 Player-led ground walks check for an unsupported drop of more than two yards before sending the checked spline.
 Walk and stop checks use one local mesh query for height misses. The fallback accepts ground, road or steep ground

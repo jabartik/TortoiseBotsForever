@@ -2793,6 +2793,8 @@ bool ai::RunDoorPoint(PlayerbotAI* ai, Player* bot, uint32 id, float x, float y,
     else if (ai && bot && !TortoiseBots::run::BotInRunningRun(bot) && TortoiseBots::run::BotRunNearGates(bot, true))
         ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().runDoorAction.clear();
     MotionMaster& mm = *bot->GetMotionMaster();
+    if (straightSwim)
+        TortoiseBots::swim::Update(bot, true);
     mm.MovePoint(id, x, y, z, generatePath, {}, {}, mode);
     return true;
 }
@@ -4896,6 +4898,7 @@ bool ai::SurfaceForBreath(PlayerbotAI* ai, Player* bot)
             haveLevel = true;
         }
     }
+    hazard = hazard || DamagingLiquidAtPoint(bot, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
     float const surfaceZ = hazard ? BotSwimPolicy::SurfaceTargetZ(haveLevel, level, bot->GetPositionZ()) :
         TortoiseBots::swim::BreathSurfaceZ(haveLevel, level, bot->GetPositionZ(), bot->GetCollisionHeight());
     auto* const trail = !reclaim && TortoiseBots::aoe::PlayerLedDungeon(bot) ?

@@ -389,6 +389,7 @@ OwnerRunRole TortoiseBots::run::RunRoleOf(Unit* bot)
 namespace ai
 {
     bool ExitLatchBlocks(PlayerbotAI*, Unit*) { return false; }
+    bool DamagingLiquidAtPoint(Player*, float, float, float) { return false; }
     bool DungeonRunSwimOn(int map) { return map == 48; }
     bool RunDoorPoint(PlayerbotAI*, Unit* bot, uint32, float x, float y, float z, bool, char const*)
     {

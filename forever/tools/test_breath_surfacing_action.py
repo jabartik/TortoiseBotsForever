@@ -218,6 +218,7 @@ static struct { void logEvent(PlayerbotAI*, char const*, char const*, std::strin
 static bool gProbeSaysDeep = true;
 static bool gLiquidRead = true;
 static bool gLiquidHazard = false;
+static bool gLiquidHasDamageSpell = false;
 static float gLiquidLevel = 0.0f;
 static bool gRunSwimOn = true;
 static bool gExitLatch = false;
@@ -226,6 +227,7 @@ namespace ai
 {
     static bool DungeonRunSwimOn(uint32) { return gRunSwimOn; }
     static bool ExitLatchBlocks(PlayerbotAI*, Player*) { return gExitLatch; }
+    static bool DamagingLiquidAtPoint(Player*, float, float, float) { return gLiquidHasDamageSpell; }
     static bool DeepWaterUnder(Player*, float& level, float& groundZ)
     {
         level = 0.0f;
@@ -307,6 +309,17 @@ static void SurfacesWhereTheProbeSaysShallow()
     gLiquidRead = true;
     gLiquidHazard = false;
     gLiquidLevel = 0.0f;
+}
+
+static void SurfacesAboveDeepLiquidWithDamageSpell()
+{
+    gLiquidHasDamageSpell = true;
+    Player bot;
+    bot.breathMs = 5000;
+    PlayerbotAI ai(&bot);
+    CHECK(ai::SurfaceForBreath(&ai, &bot), "under water with low breath");
+    CHECK(std::fabs(bot.motion.z - 1.0f) < 0.001f, "target above damaging liquid: " << bot.motion.z);
+    gLiquidHasDamageSpell = false;
 }
 
 // A surfacing that can no longer end (the bot died, or left the water) stops holding its orders.
@@ -494,6 +507,7 @@ int main()
 {
     SurfacesAndComesBack();
     SurfacesWhereTheProbeSaysShallow();
+    SurfacesAboveDeepLiquidWithDamageSpell();
     StaleFlagIsDropped();
     SwimGoesOnAfterItsSplineStarts();
     ReclaimWait();

@@ -8,14 +8,15 @@
 
 namespace TortoiseBots::swim
 {
-void Update(Player* bot)
+void Update(Player* bot, bool startingStraightSwim)
 {
     if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || !bot->GetSession() || !bot->GetSession()->IsBot())
         return;
 
     bool const wasSwimming = bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING);
-    bool swimming = false;
-    if (bot->IsAlive() && !bot->GetTransport() && !bot->GetVehicle() && !bot->IsFlying() && !bot->IsInFlight())
+    bool swimming = startingStraightSwim;
+    if (!startingStraightSwim && bot->IsAlive() && !bot->GetTransport() && !bot->GetVehicle() &&
+        !bot->IsFlying() && !bot->IsInFlight())
     {
         bool const underWater = bot->IsUnderWater();
         bool const inWater = underWater || bot->IsInWater();
