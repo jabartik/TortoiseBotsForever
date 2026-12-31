@@ -768,7 +768,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.AutoEquipUpgradeLoot` | `1` | bool | yes | `ai/playerbot/strategy/actions/EquipAction.cpp` |
 | `AiPlayerbot.AutoEquipUpgradeRespectsRequiredLevel` | `1` | bool | yes | `ai/playerbot/strategy/actions/EquipAction.cpp`, `ai/playerbot/strategy/actions/SellAction.cpp`, `ai/playerbot/strategy/values/ItemUsageValue.cpp` |
 | `AiPlayerbot.DungeonRunBetweenRunsVendor` | `0` | bool | yes | `ai/playerbot/strategy/actions/SellAction.cpp` |
-| `AiPlayerbot.ClaimedBotSelfEquip` | `1` | bool | yes | `ai/playerbot/strategy/actions/EquipAction.cpp`, `forever/src/host/TbCommandedEquip.cpp`, `forever/src/host/TbCommandedEquipPure.h` +1 more |
+| `AiPlayerbot.ClaimedBotSelfEquip` | `1` | bool | yes | `ai/playerbot/strategy/actions/EquipAction.cpp`, `forever/src/host/TbAddonRoster.cpp`, `forever/src/host/TbCommandedEquip.cpp` +2 more |
 | `AiPlayerbot.EquipUpgradeThreshold` | `1.1` | float | yes | `ai/playerbot/strategy/values/ItemUsageValue.cpp` |
 | `AiPlayerbot.SyncQuestWithPlayer` | `0` | bool | yes | `ai/playerbot/strategy/actions/LootAction.cpp`, `ai/playerbot/strategy/actions/LootRollAction.cpp`, `ai/playerbot/strategy/actions/QuestAction.cpp` +2 more |
 | `AiPlayerbot.SyncQuestForPlayer` | `0` | bool | yes | `ai/playerbot/strategy/actions/TalkToQuestGiverAction.cpp` |
