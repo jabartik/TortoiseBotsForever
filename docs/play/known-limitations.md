@@ -47,7 +47,7 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
   way. Type `.bot summon <bot>` before the next fight.
 - **Sludges on the orange side of Maraudon.** The tank steps out of poison and can reach your target late.
 - **The tank needs a moment in a big pack.** He usually hits your target within four seconds. In very big packs, such as in
-  Stratholme, it can be six. Give him that time before you use your strongest attacks.
+  Stratholme or Lower Blackrock Spire, it can be eight. Give him that time before you use your strongest attacks.
 
 ## Features that are not on ForeverCore yet
 
