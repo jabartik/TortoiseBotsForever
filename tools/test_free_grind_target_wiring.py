@@ -90,6 +90,41 @@ class FreeGrindTargetWiringTest(unittest.TestCase):
                                 "the refusal does not skip the candidate: " + statement)
 
 
+class SoloCampWiringTest(unittest.TestCase):
+    def test_camp_count_uses_core_assistance_and_the_bots_condition(self):
+        host = (ROOT / "forever/src/host/TbGridHelpers.h").read_text()
+        self.assertIn("GrindCampHelpers(", host)
+        count = body(host, "GrindCampHelpers(", "\n}\n")
+        for check in ("GetHealthPct() < 60", "GetMaxPower(POWER_MANA)", "GetPowerPct(POWER_MANA) < 40",
+                      "? 1 : 2", "CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS", "IsWithinDistInMap(other, range)",
+                      "other == target", "other->IsAlive()", "other->IsInCombat()", "UNIT_STAND_STATE_SLEEP",
+                      "target->GetFormation() == other->GetFormation()", "other->IsValidAttackTarget(bot)",
+                      "other->CanAssistTo(target, bot)", "target->IsWithinLOSInMap(other)", "++count > limit",
+                      "count > bestHelpers"):
+            with self.subTest(check=check):
+                self.assertIn(check, count)
+        self.assertNotIn("Visit", count)
+
+    def test_normal_pick_prefers_the_camp_edge_after_defence_and_orders(self):
+        pick = body(GRIND, "Unit* GrindTargetValue::FindTargetForGrinding(", "\n}\n")
+        self.assertIn("!group && !ai->HasRealPlayerMaster() && !bot->GetMap()->Instanceable()", pick)
+        self.assertIn("checkCamp && creature ? TortoiseBots::units::GrindCampHelpers(creature, bot, targets,", pick)
+        count = pick.index("GrindCampHelpers(")
+        self.assertLess(pick.index("return attacker;"), count)
+        self.assertLess(pick.index("return orderPrey;"), count)
+        self.assertIn("if (!helpers) continue;", pick[count:])
+        self.assertIn("(!result || *helpers < bestHelpers || newdistance < distance)", pick[count:])
+        self.assertIn("!result || *helpers < bestHelpers", pick[count:])
+
+    def test_idle_fallback_cannot_pick_the_skipped_camp(self):
+        idle = body(GRIND, "Unit* GrindTargetValue::FindIdleFallbackTarget(", "\n}\n")
+        self.assertIn("!bot->GetGroup() && !bot->GetMap()->Instanceable()", idle)
+        self.assertRegex(idle, r"GrindCampHelpers\(\s*creature, bot, units, bestHelpers,")
+        self.assertIn("if (!helpers ||", idle)
+        self.assertIn("*helpers == bestHelpers && !(dist < bestDist)", idle)
+        self.assertEqual(idle.count("VisitUnfriendlyUnits("), 1)
+
+
 TRAVEL = (ROOT / "ai/playerbot/TravelMgr.cpp").read_text()
 DENY = "GrindPreyDenied(GetEntry())"
 QUEST_VALUES = (ROOT / "ai/playerbot/strategy/values/QuestValues.cpp").read_text()

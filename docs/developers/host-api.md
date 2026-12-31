@@ -467,6 +467,8 @@ The provider reads no database and keeps no `Player` pointer across ticks; `snap
 
 The run's patrol timeout reads waking range and boss flags from the core and checks route items against cached loot tables.
 
+`host/TbGridHelpers.h` counts solo grind helpers on the caller's existing list using the core's family assistance rules and formation assist flags.
+
 The module reads item and spell data through ForeverCore's own `ItemTemplate` and `SpellInfo`. Three headers keep
 the classic values and rank links the core does not expose directly:
 

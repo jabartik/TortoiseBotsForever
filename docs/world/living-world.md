@@ -99,6 +99,7 @@ What a destination is for is read from the world database at boot: a trainer wit
 - A grey (no-experience) creature is never worth starting a fight over.
 - A grind order caps at one level above the bot below level 10 and four above from level 10. Above the cap only a quest's own objective is allowed, and below level 10 even that is capped.
 - Creatures the core reports as unreachable or evading are skipped.
+- For an automatic pull in the open world, a bot on its own picks the target with the fewest nearby creatures that would join. It skips targets with more than two helpers, or more than one when below 60% health or 40% mana.
 - Rare creatures of the bot's level within sight distance are preferred when [`AiPlayerbot.HuntRares`](../server/settings/world-population.md#aiplayerbothuntrares) is on.
 
 </details>
