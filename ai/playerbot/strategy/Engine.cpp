@@ -89,8 +89,8 @@ namespace
         {
             Unit* const hit = target->GetVictim();
             Player* const victim = hit ? hit->ToPlayer() : nullptr;
-            return cast && bot->GetVictim() == opening && (cast->StopsCastOf(target) ||
-                (taunt && victim && victim != bot && victim->GetGroup() == bot->GetGroup()));
+            return (cast && cast->StopsCastOf(target) && bot->IsWithinMeleeRange(target)) ||
+                (taunt && bot->GetVictim() == opening && victim && victim != bot && victim->GetGroup() == bot->GetGroup());
         }
 
         if (!taunt || target != opening)

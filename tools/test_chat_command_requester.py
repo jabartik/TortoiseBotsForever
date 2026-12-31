@@ -185,8 +185,12 @@ struct PlayerbotAI
     Security security;
     void DoSpecificAction(std::string const&, Event) {}
     void ClearPartyReclaimHold() {}
-    unsigned healerReturn_ = 0;
-    void ClearHealerReturn() { healerReturn_ = 0; }
+    std::optional<unsigned> healerReturn_;
+    void ClearHealerReturn() { healerReturn_.reset(); }
+    bool partyReturnWait_ = false;
+    bool partyReturnOrdered_ = false;
+    void NotePartyRaiseCompanyOrder() {}
+    void NotePartyReturnOrder();
     void TellPlayer(Player*, char const*) {}
     void HandleCommands();
 };
@@ -282,32 +286,53 @@ int main()
     online = {{1, &leader}};
     PlayerbotAI ai;
     ai.bot = &bot;
-    auto const party = [&](char const* line)
+    auto const party = [&](char const* line, uint32 type = CHAT_MSG_PARTY)
     {
-        auto const order = ResolveChatOrder(line, CHAT_MSG_PARTY);
+        ran.clear();
+        auto const order = ResolveChatOrder(line, type);
         assert(order);
-        ai.chatCommands.emplace(order->text, &leader, CHAT_MSG_PARTY);
+        ai.chatCommands.emplace(order->text, &leader, type);
         ai.HandleCommands();
+        // Both shortcuts record a movement order when the trigger reaches them.
+        if (ran.size() == 1 && (ran[0].first == "follow" || ran[0].first == "warning"))
+            ai.NotePartyReturnOrder();
     };
+    for (char const* line : {"follow me now", "follow"})
+    {
+        party(line);
+        assert(ran.size() == 1 && ran[0].first == "follow" && ran[0].second == &leader);
+        assert(!ai.healerReturn_);
+    }
     std::pair<char const*, char const*> const commands[] = {
-        {"follow", "follow"}, {"attack", "attack"}, {"stay", "stay"}, {"  FoLLoW  ", "follow"},
+        {"follow", "follow"}, {"follow me now", "follow"}, {"attack", "attack"}, {"stay", "stay"},
+        {"  FoLLoW  ", "follow"},
         {"  FoLLoW TaRGeT  ", "follow target"},
     };
     for (unsigned deaths : {1u, 2u})
     {
         ai.healerReturn_ = deaths;
-        for (char const* chatter : {"follow me now", "all dead again", "all good", "dead again", "no mana",
-                                    "low mana here", "brb a minute", "questitem"})
+        // HandleCommand queues this trigger name when a raid warning mentions the bot.
+        party("warning", CHAT_MSG_RAID_WARNING);
+        assert(!ai.healerReturn_ && ran.size() == 1 && ran[0].first == "warning");
+        for (char const* line : {"nc +follow", "nc ?"})
         {
+            ai.healerReturn_ = deaths;
+            party(line);
+            assert(ran.size() == 1 && ran[0].first == "nc" && ran[0].second == &leader);
+        }
+        for (char const* chatter : {"all dead again", "all good", "dead again", "no mana", "low mana here",
+                                    "brb a minute", "questitem"})
+        {
+            ai.healerReturn_ = deaths;
             party(chatter);
             assert(ai.healerReturn_ == deaths);
+            assert(ran.empty() || ran[0].first != "follow");
         }
         for (auto const& [line, command] : commands)
         {
-            ran.clear();
             ai.healerReturn_ = deaths;
             party(line);
-            assert(ai.healerReturn_ == 0);
+            assert(!ai.healerReturn_);
             assert(ran.size() == 1 && ran[0].first == command && ran[0].second == &leader);
         }
     }
@@ -322,8 +347,13 @@ class ChatCommandRequester(unittest.TestCase):
     def test_order_scope_at_execution(self):
         self.play(ORDERS)
 
-    def test_only_chat_commands_end_the_healers_return_wait(self):
+    def test_chat_commands_and_follow_prefix_end_the_healers_return_wait(self):
         self.play(HEALER)
+
+    def test_chat_prefix_dispatch_has_no_healer_return_guard(self):
+        helper = (ROOT / "ai/playerbot/strategy/ExternalEventHelper.h").read_text()
+        prefix = cut(helper, "i = found - 1;", "if (HandleCommand(name, param")
+        self.assertEqual(prefix.strip(), "i = found - 1;")
 
     def play(self, main):
         header = (ROOT / "ai/playerbot/PlayerbotAI.h").read_text()
@@ -334,6 +364,7 @@ class ChatCommandRequester(unittest.TestCase):
                      cut(chat, "bool ChatHelper::parseable(", "\n}") + "\n}\n")
         holder = cut(header, "class ChatCommandHolder", "class PlayerbotAI : public PlayerbotAIBase")
         code = cut(source, "ChatCommandHolder::ChatCommandHolder(", "void PlayerbotAI::UpdateAIInternal(")
+        return_order = cut(source, "void PlayerbotAI::NotePartyReturnOrder()", "void PlayerbotAI::NotePlayerOrder(")
         tiers = cut(source, "bool PlayerbotAI::IsAllowedCommand(", "bool PlayerbotAI::IsBotOwnerOrGm(")
         checks = cut(source, "bool PlayerbotAI::CheckBotCommandAuth(", "void PlayerbotAI::HandleCommand(")
         strategy = ROOT / "ai/playerbot/strategy"
@@ -349,7 +380,7 @@ class ChatCommandRequester(unittest.TestCase):
         contexts = "namespace ai\n{\n" + internal + chat_registry + "\n}\n" + CONTEXT
         parser = "namespace ai" + chat_trigger + contexts + "namespace ai" + event_helper
         program = (STUBS + links + parseable + parser + holder + BOT + code.replace("time(0)", "fakeTime(0)") +
-                   tiers + checks + main)
+                   return_order + tiers + checks + main)
         with tempfile.TemporaryDirectory() as tmp:
             src, exe = Path(tmp) / "h.cpp", Path(tmp) / "h"
             src.write_text(program)

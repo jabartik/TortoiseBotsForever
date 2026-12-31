@@ -36,7 +36,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - After releasing in a dungeon you lead, bots walk back in checked legs even when a path search reaches only partway.
 - Returning bots check whether the next leg would wake an enemy and check again within ten seconds while waiting.
 - A healer who dies twice on the same solo return waits at the entrance and tells you to use `.bot summon`.
-- Chat releases a waiting healer only when the message is a command by itself, such as `follow` or `attack`.
+- A command, or a message that starts with one, such as `follow me now`, can end a healer's entrance wait.
 - Healers resume following you after ten seconds without getting two yards closer to the body or casting the resurrection.
 - Distant followers wait to walk for buffs that would take them farther from you.
 - Swimming followers keep their swim and wait in the water when a leg is blocked.
@@ -108,7 +108,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - The Stratholme undead guide tells a leading player how to use a mage against Baron Rivendare's skeletons.
 - In five-player dungeons you lead, bots retry their target choice sooner after losing an enemy, even on their own approach.
   Your movement orders keep their full duration.
+- The tank can look for a surviving enemy sooner if ranged damage kills the first enemy during its approach.
+  Heals, shields and buffs keep their full pause.
 - In five-player dungeons you lead, Kick, Pummel and Shield Bash can stop active casts through the threat limit, including enemy heals.
+- Your tank can interrupt another enemy within melee reach during the opening, regardless of which enemy it is swinging at.
 - In five-player dungeons you lead, tanks stay on the kill-first boss you have selected while you fight it.
 - Only a boss they can damage holds melee companions. Tanks can go after a shooter targeting a party healer below 35% health.
 - In five-player dungeons you lead, bots focus bosses the dungeon plan says to kill first. The tank takes one melee attacker off the healer at a time and can switch targets if the boss is out of reach.
