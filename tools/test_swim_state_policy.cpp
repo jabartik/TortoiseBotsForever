@@ -12,20 +12,29 @@
 
 namespace
 {
+enum LiquidStatus : unsigned
+{
+    WaterWalk = 0x02,
+    OceanFloor = 0x10,
+};
+
 struct Bot
 {
     bool swimming = false;
     bool pointMove = false;
     bool splineRunning = false;
+    unsigned liquidStatus = 0;
+    bool waterWalking = false;
     int starts = 0;
     int stops = 0;
 
     void Update(bool inWater, float z, float floor, bool alive = true, bool underWater = false, bool hasLiquid = true)
     {
-        if (alive && swimming && TortoiseBots::swim::KeepSwimWhileMoving(inWater || underWater, pointMove, splineRunning))
+        bool const touchesWater = inWater || underWater || ((liquidStatus & WaterWalk) != 0 && !waterWalking);
+        if (alive && swimming && TortoiseBots::swim::KeepSwimWhileMoving(touchesWater, pointMove, splineRunning))
             return;
-        bool const next = alive && (underWater ||
-            (hasLiquid ? TortoiseBots::swim::ShouldSwim(inWater, z, 10.0f, floor, 2.0f, floor) : inWater));
+        bool const deepEnough = hasLiquid ? TortoiseBots::swim::ShouldSwim(inWater, z, 10.0f, floor, 2.0f, floor) : inWater;
+        bool const next = alive && (underWater || (deepEnough && (inWater || !waterWalking)));
         if (next == swimming)
             return;
         swimming = next;
@@ -113,9 +122,30 @@ static void TestShallowMovement()
     CHECK(!bot.swimming && bot.starts == 2 && bot.stops == 2);
 }
 
+static void TestSurfaceMovement()
+{
+    Bot bot;
+    bot.Update(true, 9.0f, 7.0f);
+    bot.pointMove = true;
+    bot.liquidStatus = WaterWalk | OceanFloor;
+    bot.Update(false, 10.0f, 9.5f);
+    CHECK(bot.swimming && bot.starts == 1 && bot.stops == 0);
+
+    bot.waterWalking = true;
+    bot.liquidStatus = 0;
+    bot.Update(false, 8.0f, 7.0f, true, true);
+    CHECK(bot.swimming && bot.starts == 1 && bot.stops == 0);
+
+    bot.liquidStatus = WaterWalk;
+    bot.Update(false, 10.0f, 7.0f);
+    bot.Update(false, 10.0f, 7.0f);
+    CHECK(!bot.swimming && bot.starts == 1 && bot.stops == 1);
+}
+
 int main()
 {
     TestTransitions();
     TestSubmergedLedge();
     TestShallowMovement();
+    TestSurfaceMovement();
 }

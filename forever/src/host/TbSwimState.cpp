@@ -28,7 +28,8 @@ void Update(Player* bot, bool startingStraightSwim)
             bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_FALLING);
             bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_FALLING_FAR);
         }
-        if (wasSwimming && KeepSwimWhileMoving(inWater || bot->GetLiquidStatus() == LIQUID_MAP_WATER_WALK,
+        if (wasSwimming && KeepSwimWhileMoving(inWater || ((bot->GetLiquidStatus() & LIQUID_MAP_WATER_WALK) != 0 &&
+            !bot->HasUnitMovementFlag(MOVEMENTFLAG_WATERWALKING)),
             bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE, !bot->movespline->Finalized()))
             return;
 

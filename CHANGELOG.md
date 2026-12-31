@@ -6,7 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
-- Bots show the swimming pose in deep water, keep it through shallow moves and wade when they stop in the shallows.
+- Bots show a swimming pose in deep water and through shallow moves, and a walking pose with Water Walking at the surface.
 - Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
 - Followers can use a complete walking route on stairs when the height data misses the floor.
 - Your tank and melee bots fight Cannon Master Willey's riflemen without stepping away from the harmless cannonball between them.

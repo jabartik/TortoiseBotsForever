@@ -56,8 +56,9 @@ class SwimStateWiring(unittest.TestCase):
 
     def test_active_movement_preserves_existing_swim_pose_while_touching_water(self):
         source = HELPER.read_text()
-        self.assertRegex(source, r"if \(wasSwimming && KeepSwimWhileMoving\("
-                         r"inWater \|\| bot->GetLiquidStatus\(\) == LIQUID_MAP_WATER_WALK,\s*"
+        self.assertRegex(source, r"if \(wasSwimming && KeepSwimWhileMoving\(\s*"
+                         r"inWater \|\| \(\(bot->GetLiquidStatus\(\) & LIQUID_MAP_WATER_WALK\) != 0 &&\s*"
+                         r"!bot->HasUnitMovementFlag\(MOVEMENTFLAG_WATERWALKING\)\),\s*"
                          r"bot->GetMotionMaster\(\)->GetCurrentMovementGeneratorType\(\) == POINT_MOTION_TYPE,\s*"
                          r"!bot->movespline->Finalized\(\)\)\)\s*return;\s*if \(!underWater")
 
