@@ -135,6 +135,7 @@ private:
         uint64_t lastAttacker = 0;  // a hostile that targeted it in the previous frame
         bool areaRefusalNoted = false;
         uint32_t lastAreaRefusalMs = 0;
+        uint32_t nextTargetReselectMs = 0;
     };
 
     void Sample();

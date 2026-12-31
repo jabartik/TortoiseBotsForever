@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare module world routes on a fresh install and an update from v0.4.1.
+"""Compare fresh and upgraded world routes and check published SQL checksums.
 
 Run with python3 forever/tools/test_route_update.py. All migrations are visited in name
 order within each pass. The test compares route rows and models the updater's per-file
@@ -25,6 +25,7 @@ from test_route_guard import EARLY_ROUTES, G, ROUTE_TABLE, SKIP_TABLE, Replay, _
 HERE = Path(__file__).resolve().parent
 WORLD = HERE.parent / 'sql' / 'world'
 MANIFEST = HERE / 'testdata' / 'world-v0.4.1.blobs'
+PRERELEASE_MANIFEST = HERE / 'testdata' / 'world-v1.0.0-pre.1.blobs'
 REQUIRED = set(G.COLUMNS) | {'ai_bot_lfg_plan', 'ai_route_skip'}
 RECORD = re.compile(r'INSERT\s+INTO\s+`?ai_route_skip`?\s*\(', re.I)
 WRITE = re.compile(r'(?:INSERT(?:\s+IGNORE)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+`?(\w+)', re.I)
@@ -57,12 +58,12 @@ def blob_id(data):
     return hashlib.sha1(f'blob {len(data)}\0'.encode('ascii') + data, usedforsecurity=False).hexdigest()
 
 
-def released_files():
-    entries = [line.split() for line in MANIFEST.read_text().splitlines() if line and not line.startswith('#')]
+def released_files(manifest):
+    entries = [line.split() for line in manifest.read_text().splitlines() if line and not line.startswith('#')]
     names = [name for digest, name in entries if re.fullmatch(r'[0-9a-f]{40}', digest)
              and re.fullmatch(r'\w+\.sql', name)]
     if not entries or len(entries) != len(names) or names != sorted(set(names)):
-        raise ValueError(f'{MANIFEST.name}: expected sorted unique SQL names and their Git blob checksums')
+        raise ValueError(f'{manifest.name}: expected sorted unique SQL names and their Git blob checksums')
     return {name: digest for digest, name in entries}
 
 
@@ -85,7 +86,7 @@ def first_different_line(old, new):
 
 def tables(db):
     return {name for name, in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-            if ROUTE_TABLE.fullmatch(name)}
+            if ROUTE_TABLE.fullmatch(name) and not name.startswith('ai_route_upgrade_')}
 
 
 def columns_of(db, table, schema='main'):
@@ -177,7 +178,10 @@ def replay_file(replay, migration, outside=None, retry=False):
     if retry:
         replay.timestamp = '2000-01-01 00:00:01'
     try:
-        return replay.apply(migration.name, '', migration.statements, outside)
+        wrong = replay.apply(migration.name, '', migration.statements, outside)
+        if not retry:
+            replay.db.execute('INSERT OR IGNORE INTO updates (name) VALUES (?)', (migration.name,))
+        return wrong
     finally:
         replay.timestamp = initial_time
 
@@ -256,19 +260,26 @@ def run(args):
     start_statements = REPLAY_COUNTS['statements']
     current = {path.name: Migration(path.name, path.read_bytes(), _sql_file_statements(path, with_lines=True, raw=True)[1])
                for path in sorted(WORLD.glob('*.sql'))}
-    manifest = released_files()
+    manifest = released_files(MANIFEST)
+    published = released_files(PRERELEASE_MANIFEST)
+    if any(published.get(name) != digest for name, digest in manifest.items()):
+        raise ValueError(f'{PRERELEASE_MANIFEST.name}: missing or changed v0.4.1 entries')
     problems, outside, release, changed = [], set(), [], {}
-    for name, digest in manifest.items():
+    unchanged = 0
+    for name, digest in published.items():
         present = current.get(name)
         if present and blob_id(present.data) == digest:
-            release.append(present)
+            unchanged += 1
+            if name in manifest:
+                release.append(present)
             continue
-        original = release_blob(digest)
-        if original is not None:
+        original = release_blob(digest) if present or name in manifest else None
+        if name in manifest and original is not None:
             release.append(Migration(name, original))
         if present:
             line = first_different_line(original, present.data) if original is not None else 1
-            changed[name] = line
+            if name in manifest:
+                changed[name] = line
             problems.append(f'D {name}:{line}: released SQL was edited and the updater will run it again')
         else:
             problems.append(f'D {name}:1: released SQL is missing')
@@ -359,7 +370,7 @@ def run(args):
             problems.append(f'B/E {error}')
     problems += c_failures
     print(f'C {c_checked}/{len(current)} completed retries, {len(c_failures)} faults')
-    print(f'D {len(manifest) - len(changed) - sum(name not in current for name in manifest)}/{len(manifest)} unchanged')
+    print(f'D {unchanged}/{len(published)} published files unchanged')
     print(f'E {guarded} shipped guarded files, {edit_cases} owner-edit cases')
     print(f'{len(outside)} out-of-scope statements. Use --list-outside for their locations.')
     if args.list_outside:
@@ -367,7 +378,7 @@ def run(args):
             print(f'{name}:{line}: {head}')
     for problem in problems:
         print(problem)
-    checks = applied + len(manifest) + c_checked + guarded + edit_cases
+    checks = applied + len(published) + c_checked + guarded + edit_cases
     print(f"Coverage: {REPLAY_COUNTS['statements'] - start_statements} logical SQL visits, {checks} checks")
     print(f'{len(problems)} faults in {time.monotonic() - start:.2f}s')
     for replay in (fresh, upgrade, branch, before, released, edited):

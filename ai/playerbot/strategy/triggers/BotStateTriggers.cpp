@@ -1,9 +1,11 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbAoeKeepLanding.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/policy/combat/CombatIdlePolicy.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/values/TankTargetValue.h"
 #include "playerbot/SeekWalkoutPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/policy/combat/TankPlayerPullPolicy.h"
@@ -167,7 +169,7 @@ bool CombatEndTrigger::IsActive()
     if (ai->IsStateActive(BotState::BOT_STATE_COMBAT))
     {
         if (Unit* const opened = ai->PlayerPullTarget())
-            if (AI_VALUE(Unit*, "tank target") == opened)
+            if (AI_VALUE(Unit*, "tank target") == opened || (!ai->PlayerPullBossFight() && TankPlayerRescueTarget(ai)))
                 return false;
 
         // Don't end combat if pull is in progress
@@ -227,6 +229,17 @@ bool CombatEndTrigger::IsActive()
         if (!CombatEndDue(hasForeignAttackers, orderHolds, staleOrder,
                 sServerFacade.IsInCombat(bot), idleSeconds))
             return false;
+        if (TortoiseBots::aoe::PlayerLedDungeon(bot))
+            for (Player* member : LiveGroupMembers(bot->GetGroup()))
+            {
+                if (!member->IsAlive() || !member->IsInMap(bot) || bot->GetExactDist(member) > 40.0f)
+                    continue;
+                for (Unit* attacker : member->getAttackers())
+                    if (attacker && attacker->IsAlive() && attacker->GetVictim() == member &&
+                        !sServerFacade.IsFriendlyTo(bot, attacker) &&
+                        attacker->IsInMap(member) && (!attacker->IsCreature() || !attacker->ToCreature()->IsInEvadeMode()))
+                        return false;
+            }
         if (anyOrder)
         {
             AiObjectContext* context = ai->GetAiObjectContext();

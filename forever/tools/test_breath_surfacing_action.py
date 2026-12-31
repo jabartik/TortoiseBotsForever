@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 ACTIONS = ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp"
 AI = ROOT / "ai/playerbot/PlayerbotAI.cpp"
 ACTION_HEADER = ACTIONS.with_suffix(".h")
+LIQUID = ROOT / "forever/src/host/run/TbRunLiquid.cpp"
+TACTICS = ROOT / "forever/src/slice/SliceBossTactics.cpp"
 
 
 def func(path, signature):
@@ -39,6 +41,7 @@ WORLD = r"""
 #include "ai/playerbot/policy/death/ReclaimMovementPolicy.h"
 
 #include <cstdint>
+#include <cstdio>
 #include <iostream>
 #include <string>
 #include <type_traits>
@@ -51,6 +54,7 @@ namespace WorldTimer { static uint32 getMSTime() { return gNowMs; } }
 
 enum { BREATH_TIMER = 1, SPELL_AURA_WATER_BREATHING = 82, LIQUID_MAP_NO_WATER = 0, LIQUID_MAP_ABOVE_WATER = 1,
     LIQUID_MAP_UNDER_WATER = 8 };
+enum { FATIGUE_TIMER = 0, FORM_AQUATIC_FORM = 4 };
 
 namespace G3D { struct Vector3 { float x = 0.0f, y = 0.0f, z = 0.0f; }; }
 
@@ -107,6 +111,8 @@ struct Player
     bool underWater = true;
     bool overPool = true;
     bool waterBreathing = false;
+    bool aquaticForm = false;
+    bool raid = false;
     int32 breathMs = 60000;
     MotionMaster motion;
     MotionMaster* movespline = &motion;
@@ -120,6 +126,7 @@ struct Player
     bool IsUnderWater() const { return underWater; }
     int32 GetMirrorTimerLeft(int) const { return breathMs; }
     bool HasAuraType(int) const { return waterBreathing; }
+    int GetShapeshiftForm() const { return aquaticForm ? FORM_AQUATIC_FORM : 0; }
     int GetLiquidStatus() const
     {
         return !overPool ? LIQUID_MAP_NO_WATER : underWater ? LIQUID_MAP_UNDER_WATER : LIQUID_MAP_ABOVE_WATER;
@@ -136,7 +143,7 @@ using Unit = Player;
 static bool gPlayerLedDungeon = false;
 namespace TortoiseBots { namespace aoe
 {
-    static bool PlayerLedDungeon(Player*) { return gPlayerLedDungeon; }
+    static bool PlayerLedDungeon(Player* bot) { return gPlayerLedDungeon && !bot->raid; }
 } }
 
 struct LastMovement
@@ -144,6 +151,7 @@ struct LastMovement
     uint32 breathSurfaceSinceMs = 0;
     uint32 breathUnderwaterSinceMs = 0;
     uint32 breathRetrySinceMs = 0;
+    uint32 breathSeenLogMs = 0, breathDueCount = 0, breathDueLogMs = 0;
 };
 
 struct Value
@@ -209,7 +217,14 @@ struct PlayerbotAI
     void ServerUpdate(); // the real UpdateAI lines from the force stop to the breath watch
 };
 
-static struct { void logEvent(PlayerbotAI*, char const*, char const*, std::string const&) {} } sPlayerbotAIConfig;
+struct BreathWatchTrigger
+{
+    PlayerbotAI* ai;
+    Player* bot;
+    bool IsActive();
+};
+
+static struct { void logEvent(PlayerbotAI*, std::string, std::string, std::string) {} } sPlayerbotAIConfig;
 #define TB_LOG_DETAIL(...) ((void)0)
 
 // The deep-water probe and the bot's own liquid read, as the pool answers them.
@@ -226,7 +241,7 @@ namespace ai
     {
         level = 0.0f;
         groundZ = -20.0f;
-        return gProbeSaysDeep;
+        return gRunSwimOn && gProbeSaysDeep;
     }
     static bool BotLiquidRead(Player*, float& level, float& floorZ, bool& hazard)
     {
@@ -241,6 +256,7 @@ namespace ai
         bot->GetMotionMaster()->MovePoint(id, x, y, z, generatePath);
         return true;
     }
+    bool BreathWatchEnabled(Player* bot, bool surfacing);
     bool SurfaceForBreath(PlayerbotAI* ai, Player* bot);
     bool SurfacingForBreath(PlayerbotAI* ai);
 }
@@ -251,20 +267,27 @@ static int failed = 0;
 #define CHECK(x, what) do { if (!(x)) { std::cout << "FAIL line " << __LINE__ << ": " << what << "\n"; ++failed; } } while (0)
 
 // Low breath: up to a yard above the surface, held until the timer is full again; then the bot is free.
-static void SurfacesAndComesBack()
+static void SurfacesAndComesBack(bool swimOn, bool playerLed)
 {
+    gRunSwimOn = swimOn;
+    gPlayerLedDungeon = playerLed;
     Player bot;
     PlayerbotAI ai(&bot);
-    bot.breathMs = 60000;
-    CHECK(!ai::SurfaceForBreath(&ai, &bot) && !bot.motion.moves, "air enough: left alone");
-    bot.breathMs = 5000;
+    BreathWatchTrigger trigger{&ai, &bot};
+    for (int32 breath : {60000, 20000})
+    {
+        bot.breathMs = breath;
+        CHECK(!trigger.IsActive() && !ai::SurfaceForBreath(&ai, &bot) && !bot.motion.moves, "air enough: left alone");
+    }
+    bot.breathMs = 19999;
+    CHECK(trigger.IsActive(), "low breath: the trigger asks for the move");
     CHECK(ai::SurfaceForBreath(&ai, &bot), "low breath: the watchdog takes the move");
     CHECK(bot.motion.moves == 1 && bot.motion.z == 1.0f, "ordered above the surface, z " << bot.motion.z);
     CHECK(ai::SurfacingForBreath(&ai), "its queued orders wait");
     bot.underWater = false;
     bot.breathMs = 20000; // the head is out, the timer still fills
     gNowMs += 1000;
-    CHECK(ai::SurfaceForBreath(&ai, &bot) && bot.motion.moves == 1, "held at the surface, no new move");
+    CHECK(trigger.IsActive() && ai::SurfaceForBreath(&ai, &bot) && bot.motion.moves == 1, "held while refilling");
     bot.breathMs = -1; // full: the core stops the timer
     gNowMs += 1000;
     CHECK(!ai::SurfaceForBreath(&ai, &bot), "done");
@@ -274,9 +297,34 @@ static void SurfacesAndComesBack()
     breather.breathMs = -1;
     breather.waterBreathing = true;
     PlayerbotAI other(&breather);
+    BreathWatchTrigger otherTrigger{&other, &breather};
     for (int i = 0; i < 40; ++i, gNowMs += 1000)
-        CHECK(!ai::SurfaceForBreath(&other, &breather), "water breathing never surfaces");
+        CHECK(!otherTrigger.IsActive() && !ai::SurfaceForBreath(&other, &breather), "water breathing never surfaces");
     CHECK(!breather.motion.moves, "no move");
+    gRunSwimOn = true;
+    gPlayerLedDungeon = false;
+}
+
+static void BreathWatchScope()
+{
+    struct Case { bool swimOn, playerLed, raid, aquaticForm, expected; };
+    for (auto const test : {Case{false, false, false, false, false}, Case{false, true, true, false, false},
+        Case{true, false, false, false, true}, Case{true, true, true, false, true},
+        Case{false, true, false, true, false}})
+    {
+        gRunSwimOn = test.swimOn;
+        gPlayerLedDungeon = test.playerLed;
+        Player bot;
+        bot.raid = test.raid;
+        bot.aquaticForm = test.aquaticForm;
+        bot.breathMs = 5000;
+        PlayerbotAI ai(&bot);
+        BreathWatchTrigger trigger{&ai, &bot};
+        CHECK(trigger.IsActive() == test.expected, "trigger scope");
+        CHECK(ai::SurfaceForBreath(&ai, &bot) == test.expected, "action scope");
+    }
+    gRunSwimOn = true;
+    gPlayerLedDungeon = false;
 }
 
 // The head is under water though the deep-water probe says no: the bot still comes up, by its own liquid read, and well
@@ -480,7 +528,9 @@ static void RemembersTheSwimTrackPlace()
 
 int main()
 {
-    SurfacesAndComesBack();
+    SurfacesAndComesBack(true, true);
+    SurfacesAndComesBack(false, true);
+    BreathWatchScope();
     SurfacesWhereTheProbeSaysShallow();
     StaleFlagIsDropped();
     SwimGoesOnAfterItsSplineStarts();
@@ -501,6 +551,8 @@ def server_update():
 def build_source():
     """The stand-ins, the real functions and the cases as one translation unit."""
     real = "\n\n".join([
+        func(LIQUID, "bool ai::BreathWatchEnabled("),
+        func(TACTICS, "bool BreathWatchTrigger::IsActive()"),
         func(AI, "PlayerbotAI::MovePurpose PlayerbotAI::CurrentReclaimWalkPurpose()"),
         func(AI, "bool PlayerbotAI::CanSurfaceForBreath()"),
         func(ACTIONS, "bool ai::SurfacingForBreath(PlayerbotAI* ai)"),

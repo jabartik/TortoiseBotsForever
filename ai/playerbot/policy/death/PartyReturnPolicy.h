@@ -12,7 +12,9 @@
 // Pure and core-free: forever/tools/test_party_res_policy.cpp includes it.
 
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <utility>
 
 namespace TortoiseBots
 {
@@ -85,6 +87,36 @@ namespace partyreturn
 
     // Once the way was free the bot walks off; a pack that then stops it must not hear "at the entrance".
     inline constexpr float kLeftEntranceYd = 10.0f;
+
+    struct HealerReturnAttempt
+    {
+        using Party = std::pair<std::uint64_t, std::uint64_t>;
+        Party party;
+        std::pair<std::uint32_t, std::uint32_t> copy;
+        std::uint32_t releaseDeath = 0;
+        std::optional<partyraise::RaiseSpot> entrance = std::nullopt;
+        unsigned deaths = 0;
+        bool landing = true, told = false;
+
+        void Land(partyraise::RaiseSpot const& at)
+        {
+            landing = false;
+            if (entrance && partyraise::RaiseSpotYd(*entrance, at) <= kLeftEntranceYd)
+                return;
+            entrance = at;
+            deaths = 0;
+            told = false;
+        }
+
+        void Died(std::uint32_t serial)
+        {
+            if (!landing && serial - releaseDeath == 1 && deaths < 2)
+                ++deaths;
+        }
+    };
+
+    inline constexpr char kHealerParkedLine[] = "I died twice on the way back. I will wait at the entrance. "
+        "Use .bot summon to regroup.";
     inline std::string EntranceLine();
 
     inline std::string ReturnWaitLine(float movedYd)

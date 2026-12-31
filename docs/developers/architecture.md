@@ -14,6 +14,8 @@ relates_to:
 
 TortoiseBots is an optional module for ForeverCore (a TrinityCore-based core). The core builds and runs without it; everything bot-specific lives in the module.
 
+The build targets ForeverCore 0.1.45.1 at the [pinned commit](../../forever/PINNED_CORE) on branch `forever`.
+
 ## Architectural Boundaries
 
 ```mermaid
@@ -40,6 +42,11 @@ flowchart TD
 ```
 
 The module is built by this repository's root CMake (`BUILD_TORTOISEBOTS=1`). The bot engine is a separate option, `TORTOISEBOTS_SLICE1`, which adds the `ai/playerbot` files listed in `forever/SLICE-W4.txt`.
+
+The host synchronizes a bot's swim pose through the core's movement API from the world-thread session update, including
+when the bot has no active engine. A local floor probe detects submerged ledges shallow enough to wade on.
+A checked straight swim sets the pose before launch. Water contact preserves it through queued moves and active splines.
+Water Walking excludes surface contact from that check.
 
 ## The four invariants
 
@@ -68,6 +75,8 @@ The `isBot` flag is read by generic mechanics that must treat a socketless actor
 
 The arena keeps spell-check casts and damage samples in a module-owned test session. It uses the core's normal spell
 casts and combat hooks while the bot's AI is paused.
+
+Quest payouts use the core's eligibility and inventory checks before the core consumes the quest or its objectives.
 
 ## 3. Module-owned bot sessions
 
@@ -107,9 +116,11 @@ An escape from a listed creature aura keeps its movement until arrival, an unsaf
 Its shut-door fallback adds near-edge candidates to the current scan and shares that scan's expiry and read budget.
 Each dungeon run tick uses the existing combat facts and queued guard actions to record what happened to fleeing enemies.
 The player-led chase guard builds one idle-enemy list per bot update and shares it across chase and fallback movement checks.
+Player-led dungeon combat exit checks live party attackers before clearing the engine's combat targets.
 An idle tank in a player-led dungeon party of up to five can launch a checked ground route toward a party attacker while the engine retains control of targeting.
 The opening hold shares a spatial read across action checks for 250 ms per bot. Teleports discard that read and preserve the bot's fight clock. The chase supervisor matches the active chase generator's target to the target recorded when the bot installed the chase. This works before or after the core starts its movement.
 Player-led dungeon and raid walks check the final route for unsupported drops of more than two yards before launch.
+Between fights in player-led dungeons, a blocked swim leg can rejoin a later wet sample even just after joining the trail.
 If the height check misses, ground walks and landings can use a walkable mesh polygon within half a yard
 horizontally and two yards vertically.
 Native follow and chase check for mesh near the floor before starting and during the existing movement checks.
@@ -151,6 +162,11 @@ During startup, the travel graph tracks the navigation tiles it opens, including
 It releases those tiles before dropping its terrain references.
 
 The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` and then the pool, battleground, dashboard and (in the slice build) run/feed/trace services. Bots with a master and owned bots are visited first and whole; the rest form a turn queue that the per-tick budget may cut. Bot sessions that are still loading, teleporting or logging out are never cut.
+
+The packet hook checks the player's interaction and quest eligibility before queueing an acceptance click.
+The world thread finds the eligible party bots. Each bot's next engine step checks the player's quest result and whether
+the bot can use the giver at the extended range. The step logs successful accepts and whispers any enabled refusals to
+the owner.
 
 The pool checks both registry lists against their counts before loading the roster. Reconciliation, pruning and reset
 verification use the same complete read. The account limit uses a fresh, complete read of the account list.
@@ -250,6 +266,8 @@ is used when the script has an inside safe location. The portal's own landing ca
 An outside survivor returning from a death in that copy uses the existing checked portal entry. The 60-second entry
 window starts when the leader returns to the original copy. Logout or a different copy cancels the recovery.
 If the returning bot enters combat, the entry job leaves knockback motion intact.
+A healer who dies twice on a solo return waits after landing at the same entrance and is skipped when choosing a raiser.
+The healer keeps the attempt through ordinary conversation and clears it when a player command is recognized.
 
 An outdoor corpse reclaim or automatic self-resurrection in a player's party starts a movement hold of up to 60 seconds.
 The bot manager keeps the engine running for defense and skips the sight wait for catch-up. A successful catch-up, an
@@ -306,12 +324,18 @@ Forever raid groups are module-only: the host converts and seats through the cor
 
 ## Dungeon run movement
 
+On a direct update from 0.4.1 with the original route table schema, the world migrations back up all eight route tables
+and reset shipped routes before applying pending updates. Notices cover keys shipped in 0.4.1 or written by a pending
+file. If updater history still shows 0.4.1 and any route table columns differ, the backup step records a skip notice.
+Startup checks the notice table and its columns before reading or marking notices.
+
 Failed melee, spell and healing walks share a per-target retry clock across actions in player-led dungeons and raids.
 Buff upkeep reads the run's active pull so it keeps the usual mana reserve while a shot or body pull is under way.
 Fight-back pulls with an authored kill order and `cc_always` entries use the existing pre-pull Sap wait and opening
 mark dispatch in bot-led five-player runs.
 Short swims to a plan point use the existing move order, arrival check and follower orders.
 The lead's breath hold keeps the floor rescue inactive while the bot refills just above the liquid.
+In player-led five-player dungeons, the breath watch also runs when dungeon run swimming is disabled.
 The walk made to open a door ends before the leaf, on the side the opener stands on, within the object's reach.
 The bot with the order to open a gate is not held by the shut-door check of that gate.
 The run policy recalls a fetching tank when the waiting party is attacked or a member dies.
@@ -420,9 +444,16 @@ The last enemy out of sight on a fight-back pull can use the same checked path a
 On resume, a gathered party at the firing stand can retry there when the regroup has seen no deaths or owed wipe return.
 
 The tank remembers the enemy the player opened on and arms its melee swing in reach before the combat engine runs.
-The opening priority lasts until a damaging ability lands or eight seconds pass.
-Healer protection and player rescue take precedence.
-A taunt off a healer or real player and an interrupt of a running cast pass the priority; walking into reach does not.
+On pulls without a boss, the opening enemy takes priority until the tank lands a swing or damaging ability,
+or eight seconds pass.
+Ground reach and fight retries pause movement while the opening timer continues.
+A known shut door rules out the opening enemy.
+Healer rescue takes priority during that window when the selector finds an eligible enemy and keeps the tank in combat.
+Boss fights include bosses attacking nearby party pets. They use the existing opening preference after orders, marks and
+ordinary rescue checks. A damaging ability or the timer ends that preference.
+The action engine uses that choice for queued and direct actions. Attack and pull orders take precedence.
+The opening lock covers temporary target invalidation and allows target selection when the tank has no target or victim.
+Combat exit still checks nearby hostile attackers once the opening ends.
 
 The patrol wait can end a pull as uncleared while a patrol is alive. Later patrol checks can still see it.
 If an enemy still holds loot the route needs, the run handles that enemy before skipping the pull.

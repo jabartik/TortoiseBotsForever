@@ -91,6 +91,9 @@ and the radius is in yards.
 
 `area_refused` records one refusal at most every two seconds for each bot. The event gives the bot in `a`, the area spell in `s`, and one reason in `s2`, such as `control`, `idle`, `loose`, `mana`, or `threat`.
 
+`target_reselect_failed` records a failed target choice during a fight in a player-led five-player dungeon.
+It gives the bot in `a` and the reason in `s`, at most once per second for each bot.
+
 `follow-rescue-lead` marks a walk to the lead after magma blocked the original catch-up walk in a bot-led dungeon.
 `follow-from-off-mesh` records a landing back on the walking map. In five-player dungeons led by a player, it must lead to that player.
 `follow-ground-trail` records the end of a checked trail section of up to seven yards when no complete route reaches

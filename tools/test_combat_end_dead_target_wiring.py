@@ -1,4 +1,4 @@
-"""A killed target ends the fight at once.
+"""Combat exit and the opening target.
 
 CombatEndTrigger lets a held order on a live unit wait out the idle window
 (policy/combat/CombatIdlePolicy.h): it may still turn into a fight. A target
@@ -11,6 +11,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TRIGGERS = (ROOT / "ai/playerbot/strategy/triggers/BotStateTriggers.cpp").read_text()
+INVALID_TARGET = (ROOT / "ai/playerbot/strategy/values/InvalidTargetValue.cpp").read_text()
 
 
 def body(text, start, end):
@@ -34,6 +35,32 @@ class CombatEndDeadTargetWiringTest(unittest.TestCase):
         self.assertIn('GetValue<ObjectGuid>("attack target")->Set(ObjectGuid());', clear)
         self.assertIn('GetValue<ObjectGuid>("explicit attack target")->Set(ObjectGuid());', clear)
         self.assertIn('GetValue<Unit*>("current target")->Set(nullptr);', clear)
+
+    def test_nearby_live_party_attack_prevents_combat_exit(self):
+        gate = "TortoiseBots::aoe::PlayerLedDungeon(bot)"
+        self.assertLess(self.fn.index("CombatEndDue("), self.fn.index(gate))
+        nearby = body(self.fn, gate, "if (anyOrder)")
+        self.assertLess(nearby.index("PlayerLedDungeon(bot)"), nearby.index("LiveGroupMembers("))
+        self.assertIn("bot->GetExactDist(member) > 40.0f", nearby)
+        self.assertIn("attacker->IsAlive() && attacker->GetVictim() == member", nearby)
+        self.assertIn("!attacker->ToCreature()->IsInEvadeMode()", nearby)
+
+    def test_opening_healer_rescue_prevents_combat_exit(self):
+        opening = body(self.fn, "ai->PlayerPullTarget()", "// Don't end combat if pull is in progress")
+        self.assertIn("TankPlayerRescueTarget(ai)", opening)
+
+    def test_opening_ignores_temporary_target_refusals(self):
+        calculate = body(INVALID_TARGET, "bool InvalidTargetValue::Calculate()", "\n}\n")
+        lock = calculate.index('qualifier == "current target" && target == ai->PlayerPullPriorityTarget()')
+        for refusal in ('!target->IsAlive()', 'creature->IsInEvadeMode()', 'CharmedAllyOffLimits(target, bot)'):
+            self.assertLess(calculate.index(refusal), lock)
+        refusals = ('creature->CanNotReachTarget()', 'target->GetGUID() != bot->GetTarget()', '"possible attack targets"')
+        for refusal in refusals:
+            self.assertLess(lock, calculate.index(refusal))
+        scope = (ROOT / "forever/src/slice/SliceAiFactory.cpp").read_text()
+        scope = body(scope, "bool PlayerLedDungeon(", "\n}\n")
+        for check in ("IsNonRaidDungeon()", "isRaidGroup()", "BotLedRunLeadOfParty(bot)", "IsRealPlayer_Helper(leader)"):
+            self.assertIn(check, scope)
 
 
 if __name__ == "__main__":

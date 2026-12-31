@@ -49,6 +49,7 @@ New here? Read [Getting Started](getting-started.md) first.
 | Your own party bots rejoin after a disconnect | No | `TortoiseBots.Player.ReturnBotsMinutes = 0` | [First questions](first-questions.md#how-do-i-get-my-bots-back-afterwards) |
 | `.bot follow`, `stay`, `attack`, `flee` give a bot one order | Always | — | [Whisper commands](commands/whispers.md) |
 | A quest you share with your party is taken by your own bots; a hired companion turns it down, so the next share reaches it | Always | — | — |
+| Your own nearby bots can take quests with you | No | `AiPlayerbot.QuestsWithPlayer = 0` | [Questing with your bots](quests.md) |
 | An own bot low on arrows or bullets says `I am low on arrows` (bow, crossbow) or `I am low on bullets` (gun) in party chat once per 10 minutes, nothing for a thrown weapon; this refill never gives it free ammunition | Always | — | [Party ammo](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunammorefill) |
 | `.bot maintenance <bot>` refills the kit and repairs | No | `AiPlayerbot.OwnedBotMaintenanceEnabled = 0` | [Maintenance](commands/roster-and-hiring.md#maintenance) |
 | `.bot autogear <bot>` dresses an owned bot in fitting gear | No | `AiPlayerbot.OwnedBotAutogearEnabled = 0` | [Autogear](commands/roster-and-hiring.md#gearing) |

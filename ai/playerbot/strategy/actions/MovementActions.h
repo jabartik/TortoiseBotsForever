@@ -80,11 +80,10 @@ namespace ai
     // the bot's own spot). Bounded to BotSwimPolicy::kSettleTriesPerWindow orders a window. True: the settle move went out.
     bool SettleSwimZ(PlayerbotAI* ai, Player* bot, Unit* anchor, float followRange);
 
-    // The breath watchdog's move (BotSwimPolicy.h BreathWatchStep): under water with the core's breath timer below the low line
-    // (or an unknown timer after kBreathUnknownMs under water), swim straight up to the liquid level + 1 and hold there until the
-    // timer is full again (the core stops it), at most kBreathSurfaceMaxMs per surfacing. Runs for every bot every AI tick, from
-    // the "breath low" trigger of the dungeon strategy in both engines, so an idle, following or fighting bot cannot drown. True:
-    // the surfacing move went out (or was held) this tick.
+    bool BreathWatchEnabled(Player* bot, bool surfacing);
+
+    // The dungeon strategy's breath watchdog runs in combat and out of combat. It swims straight up for air and holds
+    // until breath refills or the surfacing window expires. True if it ordered a rise or held the bot in place.
     bool SurfaceForBreath(PlayerbotAI* ai, Player* bot);
 
     // Opt-in movement reason log (AiPlayerbot.MovementReasonLog,

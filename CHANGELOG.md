@@ -6,12 +6,37 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
+- In dungeons you lead, bots low on breath swim straight up for air even when `AiPlayerbot.DungeonRunSwim` is off.
+- A test command for Onyxia no longer stops the server.
+- With party chat enabled, your bots can ask for water when they are low on mana and have none to drink.
+- Between fights, a follower can skip a blocked swim leg using a checked nearby point, even just after joining your route.
+- Bots show a swimming pose in deep water and through shallow moves, and a walking pose with Water Walking at the surface.
+- In five-player dungeons you lead, tanks prioritize your first hit on pulls without bosses and return to it after
+  protecting the healer. Boss pulls use the usual target priorities. Bots stay in combat during nearby attacks.
+- A brief movement pause preserves the tank's opening target, and a fully absorbed weapon hit counts as its first hit.
+- A friendly party member walking toward an ally no longer keeps bots in combat after a fight.
+- A tank with no target can pick up the enemy you opened on.
+- A plain pull order takes priority over the tank's opening target.
+- The tank keeps your opening target when it cannot attack the enemy threatening the healer.
+- A known shut door can rule out the enemy you opened on.
+- Missed, evaded and immune swings do not count as the tank's first hit.
+- During a boss fight, a regular weapon swing leaves the existing opening preference in place.
+- Boss fights use the usual target priorities even when the boss is attacking a party pet.
+- With questing together enabled, your own nearby bots can take eligible quests when you accept them.
+- Questing together checks that you can use the giver before passing your acceptance to your bots.
+- Each bot checks whether it can use the giver. Bots in flight skip automatic acceptance.
+- Bots whisper quest refusals to you when bot texts or party chat are enabled.
+- The quest activity log records quests your bots take with you.
+- If a bot cannot take a quest reward from your chosen giver, the quest stays ready and the bot leaves other nearby givers alone.
+- Bots explain quest reward refusals at most once a minute, except when set to silent.
 - Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
 - Followers can use a complete walking route on stairs when the height data misses the floor.
 - Your tank and melee bots fight Cannon Master Willey's riflemen without stepping away from the harmless cannonball between them.
 - After a wipe, followers keep trying routes after a failed rescue and report idle enemies in party chat.
 - After releasing in a dungeon you lead, bots walk back in checked legs even when a path search reaches only partway.
 - Returning bots check whether the next leg would wake an enemy and check again within ten seconds while waiting.
+- A healer who dies twice on the same solo return waits at the entrance and tells you to use `.bot summon`.
+- A command, or a message that starts with one, such as `follow me now`, can end a healer's entrance wait.
 - Healers resume following you after ten seconds without getting two yards closer to the body or casting the resurrection.
 - Distant followers wait to walk for buffs that would take them farther from you.
 - Swimming followers keep their swim and wait in the water when a leg is blocked.
@@ -80,6 +105,13 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- The Stratholme undead guide tells a leading player how to use a mage against Baron Rivendare's skeletons.
+- In five-player dungeons you lead, bots retry their target choice sooner after losing an enemy, even on their own approach.
+  Your movement orders keep their full duration.
+- The tank can look for a surviving enemy sooner if ranged damage kills the first enemy during its approach.
+  Heals, shields and buffs keep their full pause.
+- In five-player dungeons you lead, Kick, Pummel and Shield Bash can stop active casts through the threat limit, including enemy heals.
+- Your tank can interrupt another enemy within melee reach during the opening, regardless of which enemy it is swinging at.
 - In five-player dungeons you lead, tanks stay on the kill-first boss you have selected while you fight it.
 - Only a boss they can damage holds melee companions. Tanks can go after a shooter targeting a party healer below 35% health.
 - In five-player dungeons you lead, bots focus bosses the dungeon plan says to kill first. The tank takes one melee attacker off the healer at a time and can switch targets if the boss is out of reach.
@@ -215,8 +247,22 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For server owners
 
+- The live 3D view shows up to 40 raid members by group. Turn it off under **View → Raid frames**.
+- The 3D view sends you to the login page when you are not logged in.
+- Tanks have a separate row with health, power and the enemies targeting them.
+- The raid heading shows survivors, living tanks and healers, average healer mana and recent deaths.
+- Raid cells flag large health losses, removable effects and enemies targeting someone other than a tank.
+- Hover over a raid member for details or click to open the unit panel.
+- Raid members keep their places as health changes. Groups of five or fewer keep their party cards.
+- Fold the raid panel with its heading. On a phone held sideways the members appear as two rows of dots.
+
 - From 0.4.1, back up and update the module, the pinned ForeverCore 0.1.45 build and the core database files together. See the [update guide](docs/server/install.md#updating).
 - The first start applies pending module SQL when the updater is enabled. For a manual update, include `2026_12_27_00_tb_character_row_audit.sql` so character cleanup can finish.
+- A direct update from 0.4.1 saves and switches off edits to shipped routes and boss rules when the route tables
+  have their original columns. If any columns differ, the backup step leaves the routes alone and queues a warning.
+- Startup warnings also name saved custom plans and bosses whose keys the update uses. Logging settings determine
+  where these warnings appear.
+- The install guide's steps to restore shipped dungeon rows work after a fresh install or an update.
 - Explicit config values stay in effect. Remove a line to use the new default. See the [changes since 0.4.1](docs/server/install.md#defaults-that-changed-since-the-last-release). The startup log flags dungeon settings that differ from the tested defaults.
 - The new guarded route files keep rows you edited. City of Dalaran pulls from a dry ramp, Dire Maul North uses crowd control in the Reaver room, and Sunken Temple uses more stairs and ring paths.
 - The new Drowned City and Uldaman route files also check the rows and skip their update if you changed them. The server logs these skips.

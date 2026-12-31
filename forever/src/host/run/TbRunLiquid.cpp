@@ -10,8 +10,23 @@
 #include "DB2Stores.h"
 #include "Map.h"
 #include "PhasingHandler.h"
+#include "Player.h"
+#include "SpellAuraDefines.h"
+#include "host/TbAoeKeepLanding.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbUnitHelpers.h"
+#include "playerbot/DungeonPlanMgr.h"
+#include "playerbot/strategy/actions/MovementActions.h"
+
+bool ai::BreathWatchEnabled(Player* bot, bool surfacing)
+{
+    if (DungeonRunSwimOn(bot->GetMapId()))
+        return true;
+    // A disabled timer can mean the countdown has yet to start or a swimmer has finished refilling.
+    return (surfacing || (bot->IsUnderWater() && bot->GetMirrorTimerLeft(BREATH_TIMER) >= 0)) &&
+        !bot->HasAuraType(SPELL_AURA_WATER_BREATHING) && bot->GetShapeshiftForm() != FORM_AQUATIC_FORM &&
+        TortoiseBots::aoe::PlayerLedDungeon(bot);
+}
 
 namespace TortoiseBots
 {

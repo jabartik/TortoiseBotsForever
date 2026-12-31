@@ -60,6 +60,7 @@
 #include "host/TbHostAddonHint.h"
 #include "host/TbHostRaidChat.h"
 #include "host/TbHostPartyChat.h"
+#include "host/TbHostQuestsWithPlayer.h"
 #include "host/TbHostAhBot.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildOrderDisenchant.h"
@@ -867,7 +868,7 @@ public:
         TortoiseBots::arena::OnDamageSpell(attacker, victim, damage, spellInfo);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         if (damage && spellInfo && !IsAnswerDamage(spellInfo))
-            tbhost::botai::NoteDungeonPullHit(attacker, victim, true);
+            tbhost::botai::NoteDungeonPullHit(attacker, victim, tbhost::botai::DungeonPullHit::Ability);
 #endif
         if (spellInfo && victim)
             TortoiseBots::engine::NoteHazardDamage(victim->ToPlayer(), spellInfo->Id, damage);
@@ -897,6 +898,10 @@ public:
     {
         TortoiseBots::arena::OnHitOutcome(attacker, victim, spellId, outcome);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        bool const landed = outcome != HIT_OUTCOME_MISS && outcome != HIT_OUTCOME_DODGE &&
+            outcome != HIT_OUTCOME_PARRY && outcome != HIT_OUTCOME_RESIST;
+        if (!spellId && landed && outcome != HIT_OUTCOME_OTHER)
+            tbhost::botai::NoteDungeonPullHit(attacker, victim, tbhost::botai::DungeonPullHit::Melee);
         if (attacker && victim && victim->IsCreature())
             if (Player* player = attacker->ToPlayer())
                 if (auto* session = dynamic_cast<TortoiseBots::BotSession*>(player->GetSession());
@@ -911,8 +916,7 @@ public:
             tbhost::botai::NoteCharmedAllyHitOutcome(victim, attacker, spellId);
             auto const* spell = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
             tbhost::botai::NotePlayerChaseContact(attacker, victim, false,
-                outcome != HIT_OUTCOME_MISS && outcome != HIT_OUTCOME_DODGE && outcome != HIT_OUTCOME_PARRY &&
-                outcome != HIT_OUTCOME_RESIST && (!spellId || (spell && spell->DmgClass == SPELL_DAMAGE_CLASS_MELEE)));
+                landed && (!spellId || (spell && spell->DmgClass == SPELL_DAMAGE_CLASS_MELEE)));
         }
 #endif
     }
@@ -1396,6 +1400,7 @@ public:
         tbhost::altguild::OnPacket(session, packet);
         // #1283: the role a player picked in LFG (CMSG_PERKS_PROGRAM_REQUEST_REFUND) or with CMSG_SET_ROLE.
         TortoiseBots::lfgroles::OnPacket(session, packet);
+        tbhost::quests_with_player::OnPacket(session, packet);
         // A player's own raid icon is never taken for the run's (host/TbHostBossPlanFight.cpp).
         TortoiseBots::bossplan::OnRaidTargetPacket(session, packet);
 #endif

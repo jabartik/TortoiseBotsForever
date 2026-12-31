@@ -105,9 +105,12 @@ class OpeningHoldWiring(unittest.TestCase):
     def test_absorbed_melee_releases_without_starting_the_damage_clock(self):
         hit = body("forever/src/TbScripts.cpp", "void OnHitOutcome(")
         melee = hit[hit.index("NotePlayerChaseContact(attacker, victim, false,"):]
+        landed = hit[hit.index("bool const landed"):hit.index("if (!spellId && landed")]
         for outcome in ("MISS", "DODGE", "PARRY", "RESIST"):
-            self.assertIn("outcome != HIT_OUTCOME_" + outcome, melee)
-        self.assertIn("!spellId || (spell && spell->DmgClass == SPELL_DAMAGE_CLASS_MELEE)", melee)
+            self.assertIn("outcome != HIT_OUTCOME_" + outcome, landed)
+        self.assertIn("landed && (!spellId || (spell && spell->DmgClass == SPELL_DAMAGE_CLASS_MELEE))", melee)
+        self.assertRegex(hit, r"if \(!spellId && landed[^\n]*\)\s+"
+                         r"tbhost::botai::NoteDungeonPullHit\(attacker, victim, tbhost::botai::DungeonPullHit::Melee\);")
         self.assertNotIn("damage &&", hit)
         self.assertNotIn("&& damage", hit)
         contact = body("forever/src/host/TbHostBehaviourFeed.cpp", "void NotePlayerChaseContact(")

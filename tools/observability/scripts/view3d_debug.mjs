@@ -591,3 +591,89 @@ assert.deepEqual(view.errors, []);
   legacy.push(frame([unit(), corpse], { events: [legacyEvent] }), start + 3000);
   assert.equal(deaths(legacy).length, 2, "old answers retain the original matching window");
 }
+
+// The smooth scene interpolates health between reports. The raid must see each actual loss in one step.
+{
+  const raid = mountView({ now: () => now, epoch: () => 100000 + now, step: () => 1 / 60 });
+  const find = (cls, root = raid.ids.get("overlay")) => [
+    ...(String(root.className || "").split(" ").includes(cls) ? [root] : []),
+    ...root.children.flatMap(e => find(cls, e)),
+  ];
+  const members = Array.from({ length: 40 }, (_, i) => unit({
+    id: String(i + 1), name: "Member" + (i + 1), kind: i ? "party" : "agent", group: 8, subgroup: Math.floor(i / 5),
+    role: i < 4 ? "tank" : i < 14 ? "heal" : "dps", class: "druid", power_type: "mana", power: 62, max_power: 100,
+  }));
+  const add = unit({ id: "55", kind: "hostile", name: "Guard", target: "1" });
+  const pet = unit({ id: "56", kind: "pet", owner: "1" });
+  const show = (list, away = []) => {
+    now += 1000;
+    raid.api.applyAnswer(frame([...list, pet, add], { leader: "2", away }));
+  };
+  assert.equal(raid.ids.get("raidFrames").checked, true, "raid frames are on by default");
+  raid.ids.get("raidFrames").checked = false;
+  show(members);
+  assert.equal(find("v3d-party-card").length, 40, "party cards return when raid frames are off");
+  raid.ids.get("raidFrames").checked = true;
+  const five = members.slice(0, 5).map((u, i) => ({ ...u, role: ["tank", "heal"][i] || "dps" }));
+  show(five);
+  assert.equal(find("v3d-party-card").length, 5, "pets do not start a raid");
+  show(members.slice(0, 20));
+  assert.equal(find("v3d-raid-group").length, 4);
+  members[4].dead = true;
+  members[5].ghost = true;
+  members[0].x = 25;
+  members[6].x = 61;
+  members[7].x = 60;
+  members[8].auras = [{ name: "Curse", debuff: true, dispel: "curse" }];
+  members[15].role = "";
+  const ally = unit({ id: "57", kind: "party", group: 9 });
+  show([...members.slice(0, 39).reverse(), ally], [members[39]]);
+  const cells = () => find("v3d-raid-cell", find("v3d-raid-groups")[0]);
+  const before = cells();
+  assert.equal(before.length, 40);
+  assert.equal(find("v3d-raid-group").length, 8);
+  assert.equal(find("v3d-raid-cell", find("v3d-raid-tanks")[0]).length, 4);
+  assert.match(boxTextOf("v3d-raid-summary"), /38\/40.*4\/4.*8\/10.*62%/);
+  function boxTextOf(cls) { return find(cls)[0].textContent; }
+  assert.match(boxTextOf("v3d-raid-tanks"), /Guard/);
+  assert.match(before[4].textContent, /Dead/);
+  assert.match(before[5].textContent, /Ghost/);
+  assert.match(before[6].textContent, /Far/);
+  assert.doesNotMatch(before[7].textContent, /Far/);
+  assert.match(before[8].textContent, /◆/);
+  assert.match(before[8].title, /Member9.*druid.*heal.*Health.*mana.*Curse/s);
+  assert.match(before[39].textContent, /Out/);
+  before[39].fire("click");
+  assert.match(raid.api.overlay.selPop.textContent, /Member40/);
+  const idle = before[20].children[0].children[1];
+  const write = idle.replaceChildren;
+  idle.replaceChildren = () => assert.fail("unchanged cell was rewritten");
+  add.target = "9";
+  members[6].hp = 75;
+  members[7].hp = 74;
+  show(members);
+  assert.ok(cells().every((cell, i) => cell === before[i]), "movement and health preserve each cell");
+  idle.replaceChildren = write;
+  assert.match(before[8].textContent, /!/);
+  assert.doesNotMatch(before[6].className, /is-hit/);
+  assert.match(before[7].className, /is-hit/);
+  before[8].fire("click");
+  assert.equal(raid.api.state.popoverUnitId, "9");
+  for (const i of [19, 16, 15]) {
+    members[i].dead = true;
+    show(members);
+  }
+  assert.match(boxTextOf("v3d-raid-summary"), /Member16.*Member17.*Member20/);
+  members[15].dead = false;
+  show(members);
+  assert.doesNotMatch(boxTextOf("v3d-raid-summary"), /Member16/);
+  find("v3d-raid-fold")[0].fire("click");
+  assert.ok(find("v3d-raid-body")[0].hidden);
+  show(five);
+  assert.equal(find("v3d-party-card").length, 5);
+  const fallen = members.slice(0, 20).map(u => ({ ...u, dead: true }));
+  const events = [19, 12, 3].map((dst, t) => ({ kind: "death", dst: String(dst), t: t + 1 }));
+  raid.api.applyAnswer(frame(fallen, { events }));
+  assert.match(boxTextOf("v3d-raid-summary"), /Member3, Member12, Member19/);
+  console.log("PASS raid frames, slots, summary, warnings and selection");
+}

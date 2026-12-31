@@ -21,6 +21,7 @@
 #include "host/TbPerfGuard.h"
 #include "host/TbHostTaxi.h"
 #include "host/TbHostGuildJoin.h"
+#include "host/TbHostQuestsWithPlayer.h"
 #include "host/TbHostWorldPvp.h"
 #include "host/TbHostTransport.h"
 #include "host/TbOnyxia.h"
@@ -1029,6 +1030,7 @@ void Tick(Brain* brain, uint32 diff)
         TortoiseBots::perfguard::Work("engine", "deliver", "");
         DeliverCastResults(brain);
         DeliverChat(brain);                                        // S1-R2: the chat lines the hook queued since the last step
+        tbhost::quests_with_player::Update(brain->ai);
         TortoiseBots::h3::BeforeEngineTick(brain->bot, brain->ai);   // H3: the bot's queued orders, before its tick
         TortoiseBots::bossplan::BeforeTick(brain->bot, brain->ai);
         {
@@ -1330,6 +1332,7 @@ void Destroy(Brain* brain)
     // stance must not reach that save (fu-pet-stays-at-stand-1215).
     if (brain && brain->bot)
     {
+        tbhost::quests_with_player::ForgetBot(brain->bot->GetGUID());
         // The save of the logout writes the stance the holds kept, even when a hold outlives the leash's release.
         PersistStandLeashPetStance(brain->bot);
         RestoreStandLeashPet(brain->bot);

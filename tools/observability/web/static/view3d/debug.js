@@ -615,7 +615,8 @@
         const byId = new Map((view.units || []).map((u) => [String(u.id), u]));
         renderRun(view.run, missingNotes(view.units, view.hasGround, view.artMissing), view.pack);
         renderMarks(view.marks, view.version);
-        const unit = view.popoverId ? byId.get(String(view.popoverId)) || null : null;
+        const unit = view.popoverId ? byId.get(String(view.popoverId)) ||
+          view.away?.find(u => String(u.id) === view.popoverId) || null : null;
         renderFacts(unit, byId, unit ? view.history(unit.id) : []);
       },
       open,

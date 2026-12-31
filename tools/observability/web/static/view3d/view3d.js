@@ -6958,6 +6958,7 @@ async function getJSON(url, signal) {
   let j = null;
   try { j = await r.json(); } catch (_) { /* not JSON */ }
   if (!r.ok) {
+    if (r.status === 401) location.assign("/login");   // not logged in: the page has nothing to show
     const err = new Error((j && (j.message || j.reason)) || ("HTTP " + r.status));
     err.status = r.status;
     throw err;
@@ -6987,21 +6988,24 @@ function refreshOverlay(units, nowMs) {
       bossTimeline: castTimeline.entries,
       fallbackFight: fightMeterTracker.snapshot(Date.now()),
       recapAgeMs: state.fightEndAtMs ? Math.max(0, Date.now() - state.fightEndAtMs) : 0,
+      // Health interpolation would turn a single large hit into several small losses.
+      raidFrame: $("raidFrames").checked && units.length && ans.state === "live" ? ans : null,
       popoverUnitId: state.popoverUnitId,
       followMode: state.followMode,
       followUnitId: state.followUnitId,
       camPreset: state.camPreset,
     },
   );
-  updateDebugPanels(units);
+  updateDebugPanels(units, ans.away);
 }
 
 // The run box under the party frame: redrawn only when what it says changes.
-function updateDebugPanels(units) {
+function updateDebugPanels(units, away) {
   const run = state.answer && state.answer.run;
   debugPanels.update({
     run: units && units.length ? run : null,
     units: units || [],
+    away,
     popoverId: state.popoverUnitId,
     history: decisionLog.get,
     marks: watcher.marks(),
@@ -7664,6 +7668,7 @@ if ($("numbers")) {
     }
   });
 }
+$("raidFrames").addEventListener("change", () => refreshOverlay(state.lastUnits, performance.now()));
 if ($("names")) {
   $("names").addEventListener("change", (e) => {
     state.showNames = !!e.target.checked;

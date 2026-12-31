@@ -61,6 +61,7 @@ Player* assistPlayer=nullptr;
 namespace ObjectAccessor { Player* FindPlayer(int){return assistPlayer;} Unit* GetUnit(Player&,int){return nullptr;} }
 int ignoreNotes=0;
 struct PlayerbotAI {
+ void ClearHealerReturn() {}
  std::set<std::string> modes[3]; bool runHold=false, dropped=false; int selected=0; int strategyEdits=0;
  bool HasStrategy(std::string const& s, int state){return modes[state].count(s);}
  void ChangeStrategy(std::string const& names, int state) {
@@ -96,7 +97,7 @@ void RememberLeadStand(Player*){holds[1]=1;}
 void MarkRunAttackTarget(PlayerbotAI*,bool,int){}
 bool AttackThroughMark(Player*,PlayerbotAI* ai,Player*,int unit,char const*, bool runIssued) {ai->selected=unit; return true;}
 ATTACK_TARGET
-struct Order {std::string verb="attack"; bool fromRun=true; int unit=2,who=0; bool placed=false,disengage=false,placeMaintenance=false;};
+struct Order {std::string verb="attack"; bool fromRun=true; int unit=2,who=0,owner=0; bool placed=false,disengage=false,placeMaintenance=false;};
 namespace ai { inline bool FollowDrinkHoldOrderClears(bool, std::string const& verb) { return verb=="rest"; } }   // the real rule: tools/test_follow_drink_hold_policy.cpp
 // The player's kept movement order: none here, the order under test is the stay the doubles set.
 struct BotMgr { static BotMgr& Instance(){static BotMgr m; return m;} MovementOrder MovementOrderOf(int){return {};} void NotePlayerOrder(Player*,std::string const&){} };

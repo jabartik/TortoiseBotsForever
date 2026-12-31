@@ -95,7 +95,7 @@ Every setting is documented in a settings page:
 
 | Settings Category | Configuration File | What It Covers |
 | :--- | :--- | :--- |
-| [Party & quality-of-life](settings/party.md) | `aiplayerbot.conf`, `tortoisebots.conf` | Owned bots, follow, pack holds, ritual fill, and party loot. |
+| [Party & quality-of-life](settings/party.md) | `aiplayerbot.conf`, `tortoisebots.conf` | Owned bots, quest acceptance, follow, pack holds, ritual fill, and party loot. |
 | [Mercenary hiring & recruiters](settings/hiring.md) | `aiplayerbot.conf` | Recruiters, hiring fees, level and gear tiers, single and raid hiring, and world-buff purchases. |
 | [Class behaviour](settings/class-behaviour.md) | `aiplayerbot.conf` | Class-specific AI rules for hunters, paladins, rogues, warlocks, and warriors. |
 | [Dungeons & raids](settings/dungeons-raids.md) | `aiplayerbot.conf` | Creature aura hazards, crowd control, bomb runout, raid reactions, and the fight monitor. |

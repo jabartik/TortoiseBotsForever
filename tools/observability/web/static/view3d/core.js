@@ -466,6 +466,7 @@
     return {
       mode: a.mode === "replay" ? "replay" : "live", state: a.state || (a.mode === "replay" ? "live" : ""),
       reason: a.reason || "", agent: a.agent || "", map: numberOrNull(a.map), at: a.at || "", age_ms: numberOrNull(a.age_ms),
+      away: Array.isArray(a.away) ? a.away : [], leader: String(a.leader || ""),
       duration: +a.duration || 0, t: +a.t || 0, units: Array.isArray(a.units) ? a.units : [], frames,
       chat: Array.isArray(a.chat) ? a.chat : [], events: Array.isArray(a.events) ? a.events : [], notes: Array.isArray(a.notes) ? a.notes : [],
       meters: a.meters || null, fight: normalizeFight(a.fight), run: normalizeRun(a.run), demo: !!a.demo,

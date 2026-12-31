@@ -435,3 +435,22 @@ func TestApplyView3DPaths(t *testing.T) {
 		t.Fatalf("units: %+v", frame.Units)
 	}
 }
+
+func TestView3DLeaderFallback(t *testing.T) {
+	view := model.CommandersView{Commanders: []model.CommanderBinding{
+		{Group: 7, Bots: []model.CommanderBot{{GUID: 2, Lead: true}}},
+		{Group: 8, Bots: []model.CommanderBot{{GUID: 3, Lead: true}}},
+	}}
+	frame := model.View3DFrame{State: "live", Focus: "1", Units: []model.View3DUnit{
+		{ID: "3", GroupID: 8}, {ID: "1", GroupID: 7}, {ID: "2", GroupID: 7},
+	}}
+	applyView3DCommanderData(&frame, view)
+	if frame.Leader != "2" {
+		t.Fatalf("wrong group leader %q", frame.Leader)
+	}
+	frame.Leader = "1"
+	applyView3DCommanderData(&frame, view)
+	if frame.Leader != "1" {
+		t.Fatalf("replaced the reported raid leader with %q", frame.Leader)
+	}
+}

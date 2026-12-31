@@ -23,22 +23,26 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
 ## Water
 
 - **A bot can stay behind when you swim or wade.** In dungeons with water, such as Blackfathom Deeps, Wailing Caverns
-  and Maraudon, a bot in your party sometimes stops at a rock or a bank while you go on. Wait a few seconds, then type
-  `.bot summon <bot>` with its name to bring it to you. Before a hard fight near water, check that everybody is with you.
+  and Maraudon, a bot in your party sometimes stops at a rock or a bank while you go on. On the long swim through
+  Blackfathom Deeps this still happens often. Wait a few seconds, then type `.bot summon <bot>` with its name to bring it
+  to you. Before a hard fight near water, check that everybody is with you.
+- **A far enemy can hold your bots back.** When you swim ahead and an enemy on the other side starts a fight, the bots can
+  need up to two minutes to come. Clear the far side first, or bring them with `.bot summon <bot>` after the fight.
 - **Fights under water are risky.** Bots swim up for air and can stay at the surface while you still fight below.
   Fight near the surface or on land where you can, and swim up when they do.
-  After a fight deep under water, a bot can also stay down there and drown. Swim up at once and type `.bot summon <bot>`.
-- We are working on this for the final 1.0.
+  A bot under a ceiling can still drown. Swim up and type `.bot summon <bot>` to bring it to you.
 
 ## Hard places when you lead the party
 
 - **Stratholme, undead side, Slaughter Square.** The abominations keep coming before the healer can drink, so the party
-  often dies here, and Baron Rivendare is just as hard. Bring level 60 bots in good gear and plenty of mana and healing
-  potions. A party of five bots that leads itself clears both.
-- **A dead healer on the way back.** After a death the healer walks back from the entrance alone. When enemies are still
-  alive on that way, the healer stops there or dies again. Type `.bot summon <bot>` when you are out of combat.
-- **The tank picks another enemy first.** In a big pack the tank can need ten seconds before he goes for your target. Give
-  him time before you attack.
+  often dies here. Bring level 60 bots in good gear and plenty of mana and healing potions. A party of five bots that
+  leads itself clears it. With a mage in the party, a player who leads can follow the skeleton steps in the
+  [Stratholme undead guide](dungeons/stratholme-undead.md#baron-rivendare-when-you-lead).
+- **A dead healer on the way back.** Living enemies can kill a healer twice on the same solo return. After the second
+  death, the healer waits at the entrance. Type `.bot summon <bot>` when you are out of combat to bring the healer to you.
+- **Sludges on the orange side of Maraudon.** The tank steps out of poison and can reach your target late.
+- **The tank needs a moment in a big pack.** He usually hits your target within four seconds. In very big packs, such as in
+  Stratholme, it can be six. Give him that time before you use your strongest attacks.
 
 ## Features that are not on ForeverCore yet
 

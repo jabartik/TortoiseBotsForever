@@ -92,6 +92,10 @@ nodes:
     path: play/party-chat.md
     category: play
     summary: What the bots say in party chat when they drink, are ready, see a party member die, or take a quest or key item, and the limits of those lines; the item-leaving loot rule is not a text.
+  - id: play-quests
+    path: play/quests.md
+    category: play
+    summary: How to share quests with your bots and take nearby quests together.
   - id: play-commands
     path: play/commands/README.md
     category: play
@@ -329,7 +333,7 @@ nodes:
   - id: server-release-notes-1.0
     path: server/release-notes-1.0.md
     category: server
-    summary: Draft release notes for 1.0, with update steps, player changes and known limits.
+    summary: Release notes for 1.0.0, with update steps, changes since 1.0.0-pre.1 and known limits.
   - id: server-configuration
     path: server/configuration.md
     category: server

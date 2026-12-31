@@ -13,7 +13,7 @@
 //    a grouped kill in a dungeon is one shared Loot (Creature::m_loot, Unit.cpp:12635-12650). Creature::GetLootForPlayer (Creature.cpp:1520)
 //    returns the one a player may see, nullptr when this player has none. T keeps one public Loot per creature (Creature::loot).
 //  * Player::isAllowedToLoot (Player.cpp:21144) is the core's own entitlement test, the one that masks the lootable dynamic flag per viewer
-//    (ViewerDependentValues.h:76) and that CMSG_LOOT applies (LootHandler.cpp:231-232).
+//    (ViewerDependentValues.h:76) and that CMSG_LOOT applies (LootHandler.cpp:239-240).
 //  * The loot handlers run on the world thread (PROCESS_THREADUNSAFE, Opcodes.cpp:689-693) and need no map context. Everything in this file
 //    is a READ: it takes no map lock, writes nothing, and the engine ticks on the world thread outside the map update (World.cpp:2584-2595,
 //    findings item 2 still holds: nothing here proves a map thread cannot touch the same corpse while a tick runs).
@@ -56,7 +56,7 @@ inline ObjectGuid GuidFromQualifierCompat(std::string const& text)
 inline bool CorpseAllowedToLootCompat(Player* bot, Creature* creature) { return bot->isAllowedToLoot(creature); }
 
 // The loot of a corpse as this bot sees it (nullptr: this bot has none). T `&creature->loot` (always present), F GetLootForPlayer
-// (Creature.h:322-323 / Creature.cpp:1520). This is the same answer the core's CMSG_LOOT gives (LootHandler.cpp:221-263).
+// (Creature.h:322-323 / Creature.cpp:1520). This is the same answer the core's CMSG_LOOT gives (LootHandler.cpp:229-271).
 inline Loot* CreatureLootForCompat(Creature const* creature, Player const* bot) { return creature->GetLootForPlayer(bot); }
 
 // The player whose turn the corpse is (round robin owner); empty when released or when there is none. T `Loot::roundRobinPlayer` (a raw
