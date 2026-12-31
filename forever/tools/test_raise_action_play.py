@@ -91,9 +91,13 @@ class RaiseActionPlay(unittest.TestCase):
                     "PartyRaiseSayManaOnce", "PartyRaiseSayEnemiesOnce", "PartyRaiseSayNoWayOnce", "PartyRaiseOwnsWalk",
                     "PartyRaiseCompanyPlayer", "PartyRaiseCompanyHealer", "UsesPartyRaiseRoute", "StartPartyRaiseCompany",
                     "PartyRaiseCompanyWait", "NotePartyRaiseCompanyOrder", "PartyRaiseYields", "PartyRaiseOtherCanGo",
+                    "PartyRaiseCanCome", "SetPartyReturnWaitFor", "NotePartyReturnOrder",
                     "PartyRaiseStallCheck", "ClearPartyRaiseWalkGoal", "PartyRaiseLegDue", "RaiseRetryPoint",
                     "PartyRaiseNoteWalkRefused", "PartyRaiseWalkRetryHeld", "PartyRaiseDropMoving")]
         self.assertTrue(all(members), "a PlayerbotAI member was not found")
+        orders = definition(text("forever/src/host/TbOrders.cpp"), "Run")
+        release_order = re.search(r"if \(!o\.fromRun[^\n]*\)\n +ai->ClearHealerReturn\(\);", orders)
+        self.assertIsNotNone(release_order, "the healer return order guard not found")
         with tempfile.TemporaryDirectory() as tmp:
             folder = pathlib.Path(tmp)
             (folder / "leg.inc").write_text(leg.group(0) + "\n")
@@ -102,6 +106,7 @@ class RaiseActionPlay(unittest.TestCase):
             (folder / "raise_search.inc").write_text(search)
             (folder / "walk.inc").write_text("\n".join(walk))
             (folder / "members.inc").write_text("\n".join(members))
+            (folder / "healer_return_order.inc").write_text(release_order.group(0) + "\n")
             (folder / "action.inc").write_text(action)
             (folder / "cast.inc").write_text(cast_class + "\n".join(cast))
             (folder / "buff_guard.inc").write_text(guard.group(0) + "\n")

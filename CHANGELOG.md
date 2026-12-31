@@ -2,16 +2,44 @@
 
 All notable changes to TortoiseBotsForever are documented here.
 
-## v1.0.0-pre.1 (2026-12-30)
+## Unreleased (1.0)
 
 ### For players
 
+- Bots can capture locked banners in Arathi Basin and Alterac Valley, resume acting when a banner disappears, and keep fighting when immunity prevents capture.
+- In Warsong Gulch, bots pick up the flag again. ForeverCore 0.1.45 changed the numbers for where a flag is.
+- Battlegrounds: a bot on a flight is not picked for a queue and accepts an invitation only after it has landed (Waterys).
+- In dungeons you lead, bots low on breath swim straight up for air even when `AiPlayerbot.DungeonRunSwim` is off.
+- A test command for Onyxia no longer stops the server.
+- With party chat enabled, your bots can ask for water when they are low on mana and have none to drink.
+- Between fights, a follower can skip a blocked swim leg using a checked nearby point, even just after joining your route.
+- Bots show a swimming pose in deep water and through shallow moves, and a walking pose with Water Walking at the surface.
+- In five-player dungeons you lead, tanks prioritize your first hit on pulls without bosses and return to it after
+  protecting the healer. Boss pulls use the usual target priorities. Bots stay in combat during nearby attacks.
+- A brief movement pause preserves the tank's opening target, and a fully absorbed weapon hit counts as its first hit.
+- A friendly party member walking toward an ally no longer keeps bots in combat after a fight.
+- A tank with no target can pick up the enemy you opened on.
+- A plain pull order takes priority over the tank's opening target.
+- The tank keeps your opening target when it cannot attack the enemy threatening the healer.
+- A known shut door can rule out the enemy you opened on.
+- Missed, evaded and immune swings do not count as the tank's first hit.
+- During a boss fight, a regular weapon swing leaves the existing opening preference in place.
+- Boss fights use the usual target priorities even when the boss is attacking a party pet.
+- With questing together enabled, your own nearby bots can take eligible quests when you accept them.
+- Questing together checks that you can use the giver before passing your acceptance to your bots.
+- Each bot checks whether it can use the giver. Bots in flight skip automatic acceptance.
+- Bots whisper quest refusals to you when bot texts or party chat are enabled.
+- The quest activity log records quests your bots take with you.
+- If a bot cannot take a quest reward from your chosen giver, the quest stays ready and the bot leaves other nearby givers alone.
+- Bots explain quest reward refusals at most once a minute, except when set to silent.
 - Followers check for gaps when joining your recorded walk and can still join nearby on bridges without floor data.
 - Followers can use a complete walking route on stairs when the height data misses the floor.
 - Your tank and melee bots fight Cannon Master Willey's riflemen without stepping away from the harmless cannonball between them.
 - After a wipe, followers keep trying routes after a failed rescue and report idle enemies in party chat.
 - After releasing in a dungeon you lead, bots walk back in checked legs even when a path search reaches only partway.
 - Returning bots check whether the next leg would wake an enemy and check again within ten seconds while waiting.
+- A healer who dies twice on the same solo return waits at the entrance and tells you to use `.bot summon`.
+- A command, or a message that starts with one, such as `follow me now`, can end a healer's entrance wait.
 - Healers resume following you after ten seconds without getting two yards closer to the body or casting the resurrection.
 - Distant followers wait to walk for buffs that would take them farther from you.
 - Swimming followers keep their swim and wait in the water when a leg is blocked.
@@ -80,6 +108,13 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- The Stratholme undead guide tells a leading player how to use a mage against Baron Rivendare's skeletons.
+- In five-player dungeons you lead, bots retry their target choice sooner after losing an enemy, even on their own approach.
+  Your movement orders keep their full duration.
+- The tank can look for a surviving enemy sooner if ranged damage kills the first enemy during its approach.
+  Heals, shields and buffs keep their full pause.
+- In five-player dungeons you lead, Kick, Pummel and Shield Bash can stop active casts through the threat limit, including enemy heals.
+- Your tank can interrupt another enemy within melee reach during the opening, regardless of which enemy it is swinging at.
 - In five-player dungeons you lead, tanks stay on the kill-first boss you have selected while you fight it.
 - Only a boss they can damage holds melee companions. Tanks can go after a shooter targeting a party healer below 35% health.
 - In five-player dungeons you lead, bots focus bosses the dungeon plan says to kill first. The tank takes one melee attacker off the healer at a time and can switch targets if the boss is out of reach.
@@ -215,8 +250,22 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For server owners
 
-- From 0.4.1, back up and update the module, the pinned ForeverCore 0.1.45 build and the core database files together. See the [update guide](docs/server/install.md#updating).
+- The live 3D view shows up to 40 raid members by group. Turn it off under **View → Raid frames**.
+- The 3D view sends you to the login page when you are not logged in.
+- Tanks have a separate row with health, power and the enemies targeting them.
+- The raid heading shows survivors, living tanks and healers, average healer mana and recent deaths.
+- Raid cells flag large health losses, removable effects and enemies targeting someone other than a tank.
+- Hover over a raid member for details or click to open the unit panel.
+- Raid members keep their places as health changes. Groups of five or fewer keep their party cards.
+- Fold the raid panel with its heading. On a phone held sideways the members appear as two rows of dots.
+
+- From 0.4.1, back up and update the module, the pinned ForeverCore 0.1.45.1 build and the core database files together. See the [update guide](docs/server/install.md#updating).
 - The first start applies pending module SQL when the updater is enabled. For a manual update, include `2026_12_27_00_tb_character_row_audit.sql` so character cleanup can finish.
+- A direct update from 0.4.1 saves and switches off edits to shipped routes and boss rules when the route tables
+  have their original columns. If any columns differ, the backup step leaves the routes alone and queues a warning.
+- Startup warnings also name saved custom plans and bosses whose keys the update uses. Logging settings determine
+  where these warnings appear.
+- The install guide's steps to restore shipped dungeon rows work after a fresh install or an update.
 - Explicit config values stay in effect. Remove a line to use the new default. See the [changes since 0.4.1](docs/server/install.md#defaults-that-changed-since-the-last-release). The startup log flags dungeon settings that differ from the tested defaults.
 - The new guarded route files keep rows you edited. City of Dalaran pulls from a dry ramp, Dire Maul North uses crowd control in the Reaver room, and Sunken Temple uses more stairs and ring paths.
 - The new Drowned City and Uldaman route files also check the rows and skip their update if you changed them. The server logs these skips.
@@ -298,205 +347,6 @@ All notable changes to TortoiseBotsForever are documented here.
 - The server clears old records from area spell checks and walks to buff party members.
 - The route guard tools run on Python 3.9.
 - Release checks cover saved settings, pool work, travel, gear, guild orders and refunds, and shutdown.
-
-- Gnomeregan: plan fixes and guide (full run passed) [!1212](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1212)
-- fix(bots): keep the fight through Blink and other near teleports [!1220](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1220)
-- fix(bots): give turns to bots that are ready to decide [!1218](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1218)
-- fix(engine): drop queued actions whose reason is gone [!1219](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1219)
-- Daily batch 12-11: #210 class specs (5 classes) and #1248 run-leader pieces [!1217](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1217)
-- AGENTS.md: a daily pre-flight checklist — by WaterysAI [!1221](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1221)
-- Affliction and destruction warlocks bring their demon back in combat [!1222](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1222)
-- Protection paladins and healer priests survive two-mob fights [!1223](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1223)
-- Count casts at game objects in the cast log [!1224](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1224)
-- Stop failed item reactions from cutting the bot's casts [!1225](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1225)
-- Forget the stored travel route after a teleport [!1226](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1226)
-- Bots leave combat at once when their target is dead [!1227](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1227)
-- Batch 12-12: stand pulls wait two laps, Group Finder leader, straggler hold, off-floor and fell-through rescue, #210 warrior/mage/warlock [!1228](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1228)
-- .tb pool purge (#1184) — by WaterysAI [!1202](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1202)
-- Name the missing reagent instead of failing silently — by WaterysAI [!1213](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1213)
-- Accept explicit male selection when hiring a companion [!1210](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1210)
-- Warlock Soul Link and rogue Mutilate actually cast (spell coverage #1247) [!1237](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1237)
-- Batch 2026-12-12 11:30: 10 dungeon-run fixes (stand leash, revive return, rest fight, swimmer, prekill per instance, corpse loot, stealthed formations, wait for unread) [!1230](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1230)
-- Dungeon-run follow-up batch 3 (11 fixes, builds on !1230) [!1236](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1236)
-- Grouped bots no longer take the isolated-map exit portal (#1247) [!1243](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1243)
-- Restoration shamans use Nature's Swiftness (spell coverage #1247) [!1241](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1241)
-- Holy paladin: Holy Shock heals itself at low health, Daybreak heals the right ally (#1247) [!1242](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1242)
-- Priest heals downrank instead of falling back to Lesser Heal (#1247) [!1244](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1244)
-- Dire Maul East: full-run proof, plan fixes and guide [!1238](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1238)
-- Gearup gives Assassination and Subtlety rogues daggers [!1245](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1245)
-- Paladins skip Divine Shield, Divine Protection and self Lay on Hands under Forbearance [!1246](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1246)
-- .tb role none gives the bot its own role back [!1248](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1248)
-- A free bot leading a bot-only party keeps its party together [!1249](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1249)
-- Every paladin spec can cast Blessing of Protection; Soul Link in combat [!1251](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1251)
-- Bots step off and board elevators where the shaft has no walkable floor [!1252](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1252)
-- Bots stop chasing loot on another floor [!1253](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1253)
-- Keep parties made with .tb party from being disbanded [!1255](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1255)
-- Stop following bots from re-casting their mount [!1256](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1256)
-- Shaman, paladin and druid heals follow how fast damage comes in [!1257](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1257)
-- Dungeon-run follow-up batch 4 (live edit + 8 run fixes) [!1239](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1239)
-- .tb travel: send a bot on a real journey to a point (and fix a travel target crash) [!1258](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1258)
-- .tb tele ends a running flight before moving the bot [!1259](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1259)
-- Undercity lifts: no double ride, no shaft slide, free bots ride [!1260](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1260)
-- Every bot rides the city lifts: any move, followers, hired and player-led bots [!1262](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1262)
-- LFG fill: use the bot's own faction when picking candidates [!1231](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1231)
-- Pets: Fix a crash when a bot dies while its pet is loading [!1232](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1232)
-- Pool: Prioritize ready bots near players [!1233](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1233)
-- Movement: Preserve running bot jumps and resume movement after landing [!1234](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1234)
-- fix(travel): hold terrains while classifying zone nodes [!1235](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1235)
-- LFG fill: bring the claimed bots into the player's dungeon [!1240](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1240)
-- Dummy parity bench (.tb arena dummy) and per-role GCD reaction metrics (#18) [!1263](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1263)
-- Battlegrounds: a bot leaves to make room for a real player (#17) [!1264](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1264)
-- Dungeon-run follow-up batch 5 (11 run fixes) [!1254](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1254)
-- Party feedback (Shadowfang Keep): attack order, stuck combat, healer rest, facing, hunter LOS, floor level [!1274](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1274)
-- Krol'dok Stronghold: plan rows, guide and full-run proof [!1269](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1269)
-- Decision-capture codec test: compare the cached plan encoding with the plan hash using median CPU timing [!1277](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1277)
-- Make Mercenary Hire recruiters unattackable [!1278](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1278)
-- Maraudon (purple): plan rows, guide and full-run proof [!1279](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1279)
-- Dungeon-run follow-up batch 6: wipe-return teleport, healer mana before pulls, flee and wait-walker fixes [!1261](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1261)
-- Dungeon runs: batch 6 fixes, Maraudon (orange), Hall of Thanes, and the reviewed run fixes in one merge [!1280](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1280)
-- Maraudon (orange): plan rows, guide and full-run proof [!1275](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1275)
-- Bot pool: recover verified bot pairs atomically before the startup refill [!1281](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1281)
-- Perf: name the work that took the slowest pass (#1208) — by Waterys [!1214](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1214)
-- Dire Maul West: plan rows, guide and cleared full-run proof [!1283](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1283)
-- Update preflight: refuse a restart while the updater would run module SQL — by Waterys [!1284](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1284)
-- Tank taunts stand down for the party's pet — by Waterys [!1285](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1285)
-- Bots buff no pets; Recruiter Lucinda off the Sepulcher stairwell [!1286](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1286)
-- Dungeon run: lift the held lead near the lead, never into an unpulled pack [!1287](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1287)
-- Refresh the spec-audit tables after the held-lead merge [!1288](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1288)
-- Perf: name the work inside a stalled dungeon run pass (#1208) — by Waterys [!1289](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1289)
-- Pool: optionally keep new bots to the client's race/class pairs [!1265](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1265)
-- Fix crash AH Market : never ask the core for a bucket page past the house's bucket count [!1271](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1271)
-- Update preflight: review follow-ups [!1290](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1290)
-- Pet taunt: review follow-ups [!1291](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1291)
-- Pet taunt: explicit pet-hold updates and one test per ownership route [!1292](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1292)
-- Queued action chains keep their next step (fix the stand pull's dropped opening pull) [!1229](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1229)
-- Dashboard 3D fight view: live party, casts, boss, damage, run route (+ live hit events) [!1282](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1282)
-- Batch 12-16: knob row fix, pet buffs through PetRefusesBuff, per-house auction page cursor [!1293](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1293)
-- Fix dev: two wiring tests follow the 3D dashboard port [!1294](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1294)
-- Sunken Temple: full-run proof, plan fixes and the player guide [!1295](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1295)
-- Make pool scatter minimum level configurable [!1276](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1276)
-- Duel: make the share of bots taking part in bot-vs-bot duels configurable [!1268](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1268)
-- Batch 12-16 evening: swimmer bring, torch/loot-ahead, possessed members, fight-back release [!1296](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1296)
-- Blackfathom Deeps: plan rows, tests and player guide [!1297](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1297)
-- fix: bots obey orders at once after combat, drink properly; druid stops rooting the tank target; no pulls through walls [!1298](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1298)
-- Bots crowd-control loose adds by default (auto cc) [!1299](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1299)
-- Addon replies reach solo players, orders wake busy bots, clear refusal reasons [!1300](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1300)
-- Docs: regenerate config-keys.md after the dev merges (dev wiring red) [!1301](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1301)
-- Tests: fix the meals wiring test after #1275 (dev wiring red) [!1302](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1302)
-- Run knobs: refresh code citations after the dev merges (final gates red) [!1304](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1304)
-- Addon roster header: relative includes (verify_all red on dev) [!1306](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1306)
-- Gather trips end in a gather: live spawns only, lock key alternative, node LOS (#1261) [!1305](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1305)
-- verify_all: -Iforever/src for standalone policy tests (replaces !1306's header change) [!1307](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1307)
-- 3D fight view: performance and review fixes [!1303](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1303)
-- Commander: bind and orders for Group Finder fill bots in your own party [!1310](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1310)
-- Movement: no straight-line moves through walls or floors (open follow step, catch-up, body pull) [!1311](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1311)
-- Death: dungeon bots release when nobody on the map can resurrect; addon Release works in a fresh instance [!1312](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1312)
-- Blackmaw Hold: dungeon plan and run support (Waterys) [!1308](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1308)
-- Boss tactics: stand seats only when they fit the fight, pets attack, stale holds dropped, heal rank covers incoming damage [!1313](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1313)
-- Tests: fix the corpse-entrance wiring test that turned dev red [!1314](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1314)
-- Allow players to control their own bots with .tb chat commands [!1315](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1315)
-- Reserve player LFG roles in the fill and make bots answer role polls [!1316](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1316)
-- Level-based starting purse and a command to clamp existing pool bots [!1317](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1317)
-- Make bots buy and sell gear on the auction house [!1318](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1318)
-- Stealth only with a known opener and auto-CC only on valid targets [!1319](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1319)
-- Party bots join a distant player's fight instead of waiting behind [!1320](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1320)
-- Party bots stand still while the player stands: facing-stable slots, one dead zone, no party collision loop [!1321](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1321)
-- Bots earn level gear: vendor weak-slot buys, need rolls by role, PvP-neutral rating, gear audit [!1322](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1322)
-- Wand filler at low mana and solo finish rule for priest, mage and warlock [!1323](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1323)
-- Restrict bot race/class pairs to the Forever client table and repair existing pool bots [!1324](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1324)
-- Hire: offer only Forever races (Skyborne included) in .bot hire and the race pickers [!1325](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1325)
-- Pool gear kit: item level never below the bot's level when a piece exists [!1326](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1326)
-- Batch 12-17 19:20: #1265 docs batch 1 + Dire Maul West stealth bait [!1309](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1309)
-- Lift: native passengers, boarding and step-off for Thunder Bluff, Undercity,... [!1266](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1266)
-- Travel: stop re-dispatching walk splines mid-leg, restore leg chaining and keep the checked path [!1267](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1267)
-- Walk: cut corners so bots advance while turning [!1273](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1273)
-- Batch 12-18 10:00: #1265 follow-ups (docs, held-lead stealth) [!1329](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1329)
-- Party run fixes from the BFD session (#1296 points 2, 3, 4, 6, 8, 9) [!1339](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1339)
-- Bots end a move-breaking channel when they walk; Cannibalize only out of combat [!1334](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1334)
-- Paladin tank threat on bosses (#1296 point 12) [!1340](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1340)
-- Tell the player why a bot order failed (#1300) [!1342](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1342)
-- Never delete a temporary travel destination (#1295) [!1341](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1341)
-- Dire Maul North: plan rows, full-run proof and player guide [!1337](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1337)
-- Batch 12-18 22:00: ticket fixes (clearance tool, leader chest pause, Group Finder fill, open-world items, per-row pull settings) [!1343](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1343)
-- Move the ForeverCore pin on dev to 0.1.43 [!1344](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1344)
-- Batch 12-18 18:00: #1265 follow-ups (travel pinned journeys, held-lead engage, docs generation) [!1338](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1338)
-- Alcaz Prison: plan rows, Ca'zass boss step, boss data and guide [!1346](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1346)
-- perf(#1208): cheaper AI turns, schema probe cache, budget growth with headroom, turn wait metric [!1347](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1347)
-- perf(#1208): pace bot logins to one per world tick, BOTPASS slow-pass breakdown [!1348](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1348)
-- Batch 12-20 01:35: dev wiring fix and #1248 follow-ups (wipe-return landing, glue tests, pin tests) [!1349](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1349)
-- Travel path workers: search long travel routes off the world thread (#1303, step A) [!1352](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1352)
-- Bot turn: cheaper trigger pass (missing triggers, spell id, HasAura) (#1303) [!1355](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1355)
-- Quests: regression test for travel following a quest reload (#1250), and the stale run-knobs citation [!1353](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1353)
-- Travel pick: route checks run on the travel path threads (#1303) [!1356](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1356)
-- Travel: bots step through portal area triggers on their route (#1306) [!1357](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1357)
-- Startup check: log isolated start zone ids that name no zone (#1250) [!1354](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1354)
-- Tests: trainer wiring and run knob citations follow the travel worker changes [!1360](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1360)
-- Bot panel: bag room and an upgrade the bot carries for its player [!1361](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1361)
-- Travel: give up a flight when the flight master cannot be walked to [!1362](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1362)
-- Batch 12-20 07:10: live/rolling run code into dev (stand pull and sight, body pull, patrol gates, torches, tether, mop-up) [!1351](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1351)
-- Travel: forget a remembered route when the bot makes no progress [!1363](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1363)
-- The Shaper's Terrace: the plan, its run code and the player guide (DONE: full run + proof) [!1350](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1350)
-- The Drowned City: plan proved at level 60, with the guide [!1358](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1358)
-- .bot dungeon: teleport a full group to a dungeon's meeting stone (#34) [!1366](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1366)
-- .bot dungeon on by default; AGENTS rule: big features ship on by default [!1367](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1367)
-- forever: move the core pin to latest forever (f065b0df) [!1368](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1368)
-- Bots camp at WoW Forever campfires (#602) [!1369](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1369)
-- fix(tools): three tool tests that failed on dev [!1370](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1370)
-- Bot camp features, party campfire order, and sit-rest mirror (#258) [!1371](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1371)
-- feat(camps): show campfire, camp features and Camping cooldown in dashboard and addon roster (#1311) [!1372](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1372)
-- Stratholme (live side): plan rows and guide from the DONE run [!1373](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1373)
-- Demon books, party Healthstones, hunter melee, camp fixes and a camp upgrade choice [!1374](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1374)
-- Boss plans: players adjust boss tactics in the addon and reset them (#16) [!1375](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1375)
-- Player guides for eleven finished dungeons, and three drafts [!1376](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1376)
-- Hired bots: the hirer can dismiss a bot with .bot logout [!1377](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1377)
-- Review follow-ups batch 1221a: five fixes from #1301 and #1302 [!1365](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1365)
-- Bots can use Blizzard, Volley, Feint, Slice and Dice and four more attacks again [!1378](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1378)
-- Auto CC: bots hold one mob of a pack and the party leaves it alone [!1383](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1383)
-- Sending one hired bot away no longer sends the others away [!1380](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1380)
-- Hired bots get their bags once, bound to them, and nothing is replaced later [!1379](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1379)
-- The Drowned City: leave the flooded quarter out [!1386](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1386)
-- Batch 1222c: safer area spells, one entrance after a wipe, bag swaps, class fixes [!1384](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1384)
-- Draft: Mage: one area-spell clock per fight, Blizzard above Flamestrike on packs of 5+ (frost) [!1382](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1382)
-- Batch 1223a: trade with your hired bots, safer waiting after a pull, mage area spells, hire fixes [!1387](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1387)
-- RPG: fix crash on missing game object templates [!1381](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1381)
-- Batch 1223b: auction buyer rewritten, safer items in dungeon runs, no Summon Hawk for now [!1388](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1388)
-- Fix crash after reloading quests with bots travelling to quest objectives [!1345](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1345)
-- Release and CI builds use exactly the pinned server core [!1390](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1390)
-- Dungeon runs: batch of 23 December [!1389](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1389)
-- Dungeon runs and ForeverCore 0.1.44: steadier pulls, plans for thirteen dungeons, companions with raid access [!1391](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1391)
-- Dungeon runs on 0.1.44: bots stay in the cloud-free spot and in the instance, more plan rows, player guides updated [!1392](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1392)
-- Dungeon runs on 0.1.44: the proven settings are the defaults, shorter server pauses, hired druids hit again [!1394](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1394)
-- Plans: Blackrock Depths rows and player guide, proven by a full run [!1395](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1395)
-- Highest spell ranks, update guide, and seven new dungeon run switches [!1396](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1396)
-- Plans: Stratholme living side rows and player guide, passed one full run [!1397](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1397)
-- Docs: the update page after a real update from 0.4.1 and back [!1398](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1398)
-- Plans: Deadmines stair stand and the Blackrock Depths pack behind a wall [!1399](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1399)
-- Falls through ramps, poison clouds, a server freeze, rogue daggers, and bots back after a lost connection [!1400](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1400)
-- Plans: Dire Maul West rows and player guide [!1401](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1401)
-- Plans: Stratholme living side, a safer spot for the pull of step 36 [!1402](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1402)
-- Class rotations: bots use more of their kit, cast their highest spell ranks, and two rogue and paladin faults are closed [!1403](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1403)
-- Plans: Blackrock Depths stone bridge route and player guide [!1404](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1404)
-- Docs: every dungeon guide shows its full run on core 0.1.44 [!1405](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1405)
-- Tests: boss counts of Hyjal Summit and Barrow Deeps for core 0.1.44 [!1406](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1406)
-- Keep bots on their live orders when the commander changes [!1407](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1407)
-- Bundle O: longer rests, bots walk back when called, no forgotten enemies, and fixes for groups with a player [!1408](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1408)
-- Docs: one release section for 1.0 and true help pages [!1409](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1409)
-- Run bundle: locked doors, safer walks, bots with a real player, class fixes [!1410](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1410)
-- Groups with a real player: second death, locked doors, healers, places, ammunition [!1412](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1412)
-- Tools bundle: 3D fight view, several run recordings, spell check, Lua plan step [!1411](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1411)
-- Bots keep their orders after an invite [!1413](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1413)
-- Run bundle of 25 December: shut gates, walking back after a death, raising, proven routes [!1414](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1414)
-- The first large bundle for 1.0: dungeon routes and doors, player-led groups, ships, tools (#1319) [!1416](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1416)
-- fix crash: the LFG fill revalidates its listing before claiming a bot [!1415](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1415)
-- 1.0 bundle: proven dungeon routes, player-led runs, class play, guild orders, shorter pauses [!1417](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1417)
-- Shadowfang Keep's last route, healers keep mana for a player's group, saved rows cleaned at the start only [!1418](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1418)
-- Second bundle for 1.0: wipes, entrances, battlegrounds and deep water with a player in the lead (#1319) [!1419](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1419)
-- Third and last bundle for 1.0: ways on foot, wipes, raises, the shut gate and corrected pages (#1319) [!1420](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1420)
-- Move the ForeverCore pin to 0.1.45 [!1421](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1421)
-- Pre-release 1.0 for ForeverCore 0.1.45 [!1422](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1422)
-- Known limits: a bot can drown after a deep fight [!1423](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1423)
-- Use the 1.0 release notes for a pre-release tag [!1425](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1425)
-- Update pages: older route files can replace your own route rows [!1426](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1426)
 
 ## v0.4.1 (2026-12-10)
 

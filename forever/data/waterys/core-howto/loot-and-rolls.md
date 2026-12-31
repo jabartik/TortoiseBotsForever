@@ -1,7 +1,7 @@
 # Loot and rolls — client flow vs core
 
 Client build **1.60.1.70938** (Interface **16001**), 2026-11-17. Core: TrinityCore `6517af05`
-(`forever/spike/TrinityCore`); paths are relative to that clone root.
+(`forever/spike/TrinityCore`); paths are relative to that clone root. The loot handler references use the current module pin.
 
 ## Client side, step by step
 
@@ -13,11 +13,11 @@ Client build **1.60.1.70938** (Interface **16001**), 2026-11-17. Core: TrinityCo
    items at or above the group's threshold in `MASTER_LOOT` / `GROUP_LOOT` / `NEED_BEFORE_GREED` are
    marked `is_blocked` (`Loot.cpp:1045`) so they cannot be taken directly.
 2. **Right-click the corpse → loot window**. `CMSG_LOOT_UNIT` (`Opcodes.cpp:693`) →
-   `HandleLootOpcode` (`Handlers/LootHandler.cpp:216`) → `Player::SendLoot` (`Entities/Player/Player.cpp:10246`),
+   `HandleLootOpcode` (`Handlers/LootHandler.cpp:229`) → `Player::SendLoot` (`Entities/Player/Player.cpp:10246`),
    which sends `SMSG_LOOT_RESPONSE` built by `Loot::BuildLootResponse` (`Loot.cpp:1319`, packet
    `LootResponse` `Server/Packets/LootPackets.h:61`). Per-slot usability/owner/greed-only flags come from
    `LootItem::GetUiTypeForPlayer` (`Loot.cpp:212`). Automatic (AOE) looting of nearby corpses is the
-   `AELootTargets` / `AELootTargetsAck` pair in the same handler (`LootHandler.cpp:256`).
+   `AELootTargets` / `AELootTargetsAck` pair in the same handler (`LootHandler.cpp:276`).
 3. **Rolls start when the first player opens the loot**. `Loot::OnLootOpened` (`Loot.cpp:871`) walks the
    blocked items and calls `LootRoll::TryToStart` (`Loot.cpp:468`), which fills the voter map, narrows the
    vote mask (no need if `ITEM_FLAG2_CAN_ONLY_ROLL_GREED` at
@@ -25,7 +25,7 @@ Client build **1.60.1.70938** (Interface **16001**), 2026-11-17. Core: TrinityCo
    `StartLootRoll` `LootPackets.h:221`). A single eligible looter skips the roll and the item drops under
    threshold (`Loot.cpp:513`).
 4. **Need / greed / pass**. `CMSG_LOOT_ROLL` (`Opcodes.cpp:692`) → `HandleLootRoll`
-   (`LootHandler.cpp:530`) → `Player::GetLootRoll` (`Player.cpp:10163`) → `LootRoll::PlayerVote`
+   (`LootHandler.cpp:555`) → `Player::GetLootRoll` (`Player.cpp:10163`) → `LootRoll::PlayerVote`
    (`Loot.cpp:524`), which rebroadcasts `SMSG_LOOT_ROLL` (`LootRoll::SendRoll`, `Loot.cpp:346`).
 5. **Resolve**. `LootRoll::UpdateRoll` (`Loot.cpp:577`) → `AllPlayerVoted` (`Loot.cpp:599`) →
    `Finish` (`Loot.cpp:693`): winner gets `SMSG_LOOT_ROLL_WON` (`Loot.cpp:386`) and everyone gets
@@ -33,21 +33,20 @@ Client build **1.60.1.70938** (Interface **16001**), 2026-11-17. Core: TrinityCo
    timeout is driven from `Loot::Update` (`Loot.cpp:1360`), called per creature in
    `Creature::Update` (`Entities/Creature/Creature.cpp:851`).
 6. **Take the item**. `CMSG_LOOT_ITEM` (`Opcodes.cpp:689`) → `HandleAutostoreLootItemOpcode`
-   (`LootHandler.cpp:77`) → `Player::StoreLootItem` (`Player.cpp:29515`), which re-checks allowed looter,
+   (`LootHandler.cpp:78`) → `Player::StoreLootItem` (`Player.cpp:29515`), which re-checks allowed looter,
    `is_blocked` and `rollWinnerGUID` before `StoreNewItem`. For an item-owned loot container the residue
    is persisted by `LootItemStorage::AddNewStoredLoot` (`Loot/LootItemStorage.cpp:248`) and reloaded by
    `LoadStoredLoot` (`LootItemStorage.cpp:127`).
 7. **Take the money**. `CMSG_LOOT_MONEY` (`Opcodes.cpp:690`) → `HandleLootMoneyOpcode`
-   (`LootHandler.cpp:142`): for `LOOT_CORPSE` with a group the pot is split between members within
-   `IsAtGroupRewardDistance`, each gets `SMSG_LOOT_MONEY_NOTIFY`, then `Loot::LootMoney` (`Loot.cpp:1231`)
-   zeroes it.
+   (`LootHandler.cpp:144`). A grouped looter shares corpse money with allowed group members within reward distance.
+   If none qualify, an allowed looter takes it alone. Otherwise the money stays on the corpse.
 8. **Master loot**. Opening the corpse as master looter pushes the candidate list
    (`SMSG_MASTER_LOOT_CANDIDATE_LIST`, `Loot.cpp:905`). `CMSG_MASTER_LOOT_ITEM` (`Opcodes.cpp:704`) →
-   `HandleLootMasterGiveOpcode` (`LootHandler.cpp:428`), which requires `GetMasterLooterGuid() == player`,
+   `HandleLootMasterGiveOpcode` (`LootHandler.cpp:452`), which requires `GetMasterLooterGuid() == player`,
    `IsInRaidWith(target)` and `HasAllowedLooter(target)`, then hands the item over (and records it in the
    master-loot log via `Loot::LogGiven`, `Loot.cpp:866`).
 9. **Close the window**. `CMSG_LOOT_RELEASE` (`Opcodes.cpp:691`) → `HandleLootReleaseOpcode`
-   (`LootHandler.cpp:273`) → `WorldSession::DoLootRelease` (`LootHandler.cpp:281`) →
+   (`LootHandler.cpp:286`) → `WorldSession::DoLootRelease` (`LootHandler.cpp:294`) →
    `Player::SendLootRelease` (`Player.cpp:10233`).
 
 ## Notes / limits

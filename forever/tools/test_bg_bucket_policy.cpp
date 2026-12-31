@@ -39,6 +39,12 @@ static bg::BgQueueFacts Eligible()
 
 int main()
 {
+    auto taxi = Eligible();
+    taxi.travelling = true;
+    CHECK(bg::BgQueueRefusalOf(taxi) == bg::BgRefusal::Travelling);
+    CHECK(!bg::BgAcceptEligible(taxi));
+    taxi.travelling = false;
+    CHECK(bg::BgAcceptEligible(taxi));
     // Held = uninvited queue + invitations in flight, per side: a human's invite pending is not a hole to queue a second batch in.
     bg::BgBucketFacts facts = Bucket();
     facts.waiting[0] = 3;

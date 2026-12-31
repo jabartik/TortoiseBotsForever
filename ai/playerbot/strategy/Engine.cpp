@@ -72,35 +72,32 @@ namespace
         return info && bot->GetSpellHistory()->GetRemainingCooldown(info).count() > 0;
     }
 
-    // The player's opening does not hold back a taunt off a healer or a real player of the group (a tank is neither).
-    bool PlayerOpeningTauntRescues(PlayerbotAI* ai, Unit* enemy)
-    {
-        Unit* const hit = enemy->GetVictim();
-        Player* const victim = hit ? hit->ToPlayer() : nullptr;
-        Player* const bot = ai->GetBot();
-        return victim && victim != bot && victim->GetGroup() == bot->GetGroup() && !ai->IsTank(victim) &&
-            (ai->IsRealPlayer(victim) || PlayerbotAI::IsHeal(victim));
-    }
-
     bool PlayerOpeningAllowsAction(PlayerbotAI* ai, Unit* opening, ai::Action* action, ai::Event const& event)
     {
         if (!opening || event.IsPlayerOrder())
             return true;
-
         Player* const bot = ai->GetBot();
+        if (action->getName() == "select new target")
+            return !bot->GetVictim() && !ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
+
         Unit* const target = action->GetTarget();
         auto const* cast = dynamic_cast<ai::CastSpellAction const*>(action);
         SpellInfo const* const spell = cast ? sSpellMgr->GetSpellInfo(cast->GetSpellID(), DIFFICULTY_NONE) : nullptr;
         bool const taunt = spell && (cast->IsTaunt() || spell->HasAura(SPELL_AURA_MOD_TAUNT) ||
             spell->HasEffect(SPELL_EFFECT_ATTACK_ME));
         if (target && target != opening && target != bot && !sServerFacade.IsFriendlyTo(bot, target))
-            return cast && (taunt ? PlayerOpeningTauntRescues(ai, target) : cast->StopsCastOf(target));
+        {
+            Unit* const hit = target->GetVictim();
+            Player* const victim = hit ? hit->ToPlayer() : nullptr;
+            return (cast && cast->StopsCastOf(target) && bot->IsWithinMeleeRange(target)) ||
+                (taunt && bot->GetVictim() == opening && victim && victim != bot && victim->GetGroup() == bot->GetGroup());
+        }
 
-        if (!taunt)
+        if (!taunt || target != opening)
             return true;
 
         Unit* const victim = opening->GetVictim();
-        return target == opening && victim && victim != bot;
+        return victim && victim != bot;
     }
 }
 
@@ -500,7 +497,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
     std::string slowRunnerVeto;
 
     int iterations = 0;
-    Unit* const opening = state == BotState::BOT_STATE_COMBAT ? ai->PlayerPullPriorityTarget() : nullptr;
+    Unit* const opening = ai->PlayerPullPriorityTarget();
     int iterationsPerTick = queue.Size() * (minimal ? (uint32)(sPlayerbotAIConfig.iterationsPerTick / 2) : sPlayerbotAIConfig.iterationsPerTick);
     do
     {
@@ -1124,7 +1121,8 @@ ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
             // A player's own order (`do blizzard`) is carried out: isUseful knows it is one.
             bool const ordered = PlayerOrderedEvent(ai, event);
             check.Mark(action, ordered);
-            bool isUseful = TankFetchAllowsAction(ai->GetBot(), action, event) && action->isUseful();
+            bool isUseful = TankFetchAllowsAction(ai->GetBot(), action, event) && action->isUseful() &&
+                PlayerOpeningAllowsAction(ai, ai->PlayerPullPriorityTarget(), action, event);
             check.Unmark();
             if (isUseful && action->HoldsForOwnAreaChannel(ordered))
             {
@@ -1546,6 +1544,10 @@ bool Engine::ListenAndExecute(Action* action, Event& event)
             if (turnCost)
                 ++turnCost->counts.actionsRun;
             actionExecuted = action->Execute(event);
+            if (!event.IsPlayerOrder())
+                if (Unit* const opening = ai->PlayerPullPriorityTarget(); opening && ai->GetBot()->GetVictim() == opening &&
+                    ai->GetBot()->GetTarget() != opening->GetGUID())
+                    ai->GetBot()->SetSelection(opening->GetGUID());
         }
         else
         {
@@ -1556,7 +1558,7 @@ bool Engine::ListenAndExecute(Action* action, Event& event)
         {
             if (action->ConsumesTurn())
             {
-                ai->SetActionDuration(action);
+                ai->SetActionDuration(action, event.IsPlayerOrder());
                 lastExecutedAction = action;
                 lastExecutedTrigger = event.getSource();
             }

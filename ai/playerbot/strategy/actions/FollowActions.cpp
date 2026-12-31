@@ -28,6 +28,8 @@
 #include "playerbot/FollowShutDoorGlue.h"
 #include "host/run/TbRunPlan.h"      // RunRoleOf
 #include "host/TbGroundFollowWalk.h"
+#include "host/TbPlayerSwimFollow.h"
+#include "host/TbSwimState.h"
 #include "host/TbAoeKeepLanding.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunTuning.h"
@@ -565,19 +567,14 @@ bool FollowAction::FollowOwnerShore(Unit* followTarget)
     bot->GetMotionMaster()->Update(0); // Let idle stop the previous move before launching this spline.
     if (bot->IsSitState())
         bot->SetStandState(UNIT_STAND_STATE_STAND);
-    bool const enteredSwim = InWaterForApproach(bot) && !bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING);
-    if (enteredSwim)
-        bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_SWIMMING);
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(points);
     init.SetUncompressed();
     init.SetWalk(false);
+    if (InWaterForApproach(bot))
+        init.SetVelocity(TortoiseBots::swim::SplineSpeed(*bot));
     if (init.Launch() <= 0)
-    {
-        if (enteredSwim)
-            bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_SWIMMING);
         return inRange();
-    }
     shore.ResetStall();
     shore.spline = bot->movespline->GetId();
     shore.swimming = wet;
@@ -1001,6 +998,21 @@ bool FollowAction::FollowPlayerSwim(Unit* followTarget, PlayerSwimTrail& trail, 
             TryPlayerSwimEntry(followTarget, first));
     if (moved)
         return true;
+    if (wetAhead && !retryHeld && recorded && trail.swimWaypoint && !trail.swimJoin && !holdStanding &&
+        !ai->HasStrategy("guard", ai->GetState()) && !ai->RunHoldActive() && !ai->SightHoldActive() &&
+        !bot->IsFalling() && !ai->IsJumping() && InSwimmableWater(bot) &&
+        !followTarget->IsInCombat() && !ai->IsGroupMemberNearInCombat())
+    {
+        // The line to a later point leaves the recorded segment and must stay in water throughout.
+        recorded = false;
+        char const* const legRefusal = refusal;
+        if (TryRejoinWetTrail(trail, here, arrival, maxLeg, [&](FollowTrailPoint const& point) {
+            WorldPosition const waypoint = position(point);
+            return clear(waypoint) && swim(waypoint);
+        }))
+            return true;
+        refusal = legRefusal;
+    }
     if (retryHeld)
         trail.ResetProgress();
     trail.failedSince = now;

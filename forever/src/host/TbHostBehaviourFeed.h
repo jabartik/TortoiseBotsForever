@@ -18,7 +18,8 @@ namespace botai
 // The last non-self unit that damaged the victim.
 void NoteDamager(Unit* victim, Unit* attacker, std::uint32_t damage);
 void NotePlayerChaseContact(Unit* attacker, Unit* victim, bool damage = false, bool melee = false);
-void NoteDungeonPullHit(Unit* attacker, Unit* victim, bool ability = false);
+enum class DungeonPullHit { Damage, Ability, Melee };
+void NoteDungeonPullHit(Unit* attacker, Unit* victim, DungeonPullHit hit = DungeonPullHit::Damage);
 void FilterPlayerLedCharmDamage(Unit* attacker, Unit* victim, std::uint32_t& damage);
 // The killing blow, recorded before the death is handled.
 void NoteKiller(Unit* victim, Unit* killer);

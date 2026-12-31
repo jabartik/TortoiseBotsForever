@@ -3,6 +3,7 @@
 #include "playerbot/strategy/values/TankTargetValue.h"   // BoundKillFirstBoss
 #include "../../../../runtime/WhyTrace.h"
 #include "host/TbItemTemplateHelpers.h"
+#include "host/TbAoeKeepLanding.h"
 #include "playerbot/CastCancelLog.h"
 #include "playerbot/strategy/actions/FankrissFocusActions.h"
 #include "playerbot/RaidTankHealing.h"
@@ -958,6 +959,12 @@ bool NoAttackersTrigger::IsActive()
 
 bool InvalidTargetTrigger::IsActive()
 {
+    if (bot->IsInCombat() && TortoiseBots::aoe::PlayerLedDungeon(bot))
+    {
+        Unit* const target = AI_VALUE(Unit*, "current target");
+        if (!target || !target->IsAlive() || !bot->IsValidAttackTarget(target))
+            return true;
+    }
     return AI_VALUE2(bool, "invalid target", "current target");
 }
 

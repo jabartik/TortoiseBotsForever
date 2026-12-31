@@ -24,14 +24,25 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 
 ## Pulling
 
-When you open a dungeon fight while your tank is out of combat, it gives the enemy you hit priority for up to eight seconds.
-The tank faces that enemy and starts swinging as soon as it reaches melee range and can see it.
-It uses an opening taunt only if the enemy is attacking someone else.
-The tank stays on that enemy until it lands a damaging ability or the priority expires, then takes on loose enemies.
-Until then it still taunts an enemy off a healer or a player and interrupts a cast, when it can do so from where it stands.
-Damage from a damage shield or a block does not count as its first ability.
-An enemy attacking a healer goes first if your opening target threatens no healer.
-Attack orders and marks take precedence.
+When you open a fight without a boss in a five-player dungeon you lead, your tank sticks to the enemy you hit for up
+to eight seconds.
+Its first landed swing or damaging ability on that enemy ends the priority, even if the swing is fully absorbed.
+Misses, evades, immune swings and damage reflected by a shield or a block leave the priority in place.
+The tank gives up its opening target if the enemy dies, evades or is charmed, or if a known shut door or another
+approach rule bars the route.
+A brief pause before retrying its movement preserves the target.
+The tank can leave to fight an eligible enemy attacking the healer and return to your target within the same eight seconds.
+Helping you below 60% health, attack orders, pull orders and marks take precedence.
+If you open on an encounter boss or one is fighting a party member or a nearby party pet, the usual target priorities apply.
+In a boss fight, a damaging ability on the opening enemy or the eight-second limit ends the opening preference.
+The tank can pick up the opening enemy from a targetless start. It starts swinging in melee range with line of sight and can
+still taunt and interrupt without changing targets.
+During the opening, the tank can stop another enemy's cast if the enemy is within melee reach and the interrupt is ready.
+Bots stay in combat while a living enemy is attacking a party member within 40 yards of them.
+In five-player dungeons you lead, bots retry their usual target choice sooner after losing an enemy, including while
+approaching it on their own. They still respect ordered movement, the opening wait and crowd control.
+If ranged damage kills the first enemy during the tank's approach, the tank can look for another enemy within half a second.
+Heals, shields and buffs keep their full pause.
 In a five-player dungeon you lead, when you attack a boss the dungeon plan says to kill first, damage dealers stay on your target. The tank stays with the boss while it can reach it or already holds it. If the tank switches to a helper attacking the healer in melee, it keeps that target while the helper is still attacking the healer in melee.
 In a player-led five-player dungeon, bots treat enemies attacking a friendly, active escort within 25 yards of the leader as attackers of the party.
 In a player-led five-player dungeon, the bot tank can leave enemies it already holds to help the non-tank leader below 60% health or under attack by at least three enemies, giving a healer below 40% health first priority and taking a clear route of up to 40 yards while staying with any boss it already holds.
@@ -91,12 +102,16 @@ With `TortoiseBots.Player.HunterDeadZone = 1` (off by default, a trial switch), 
 
 ## Swimming with the party
 
+- Bots use the swimming pose in deep water even when they stop moving. They wade where a ledge makes the water shallow.
+- Bots keep the swimming pose through shallow water while moving, wade when they stop there and walk when they reach shore.
+- With Water Walking, bots show the swimming pose underwater and the walking pose at the surface.
 - When a reach or follow in water cannot move, the bot can try other actions.
 - With no ground route, bots swim toward allies in water, checking the line for walls, shut doors and ledges.
 - In a five-player dungeon you lead, a follower outside combat joins the nearest reachable point within 5 yards
   of your recorded swim, including from a wet ledge.
 - One clear sight line is enough for the short entry. The follower can rejoin the next reachable recorded swim point.
   It checks the whole line before swimming directly to you when you are in sight or there are no swim points left ahead.
+- Between fights, a follower can skip a blocked leg via a reachable water point, even just after joining your swim.
 - After a straight swim, the follower counts the latest visible point ahead within three yards of where it arrived.
   If there is none, or the swim was cut short, it counts consecutive points within three yards of the leg it swam.
 - The follower keeps the latest 120 track points, including after you leave the water. If it catches up while you are
@@ -175,6 +190,8 @@ The follower finishes escaping lava or other damaging liquid before it tries to 
 ## Interrupts and dispels
 
 The addon's `interrupt` action picks one party member that can interrupt the current cast and sends it. The engine also interrupts on its own when a dangerous cast is in progress (`AiPlayerbot.InterruptIgnoresThreat`, `AiPlayerbot.InterruptAllowStun`). Healers and hybrid bots dispel what their class can dispel.
+In five-player dungeons you lead, Kick, Pummel and Shield Bash can pass the threat limit when they can stop the enemy's
+current cast, including when bots target a different enemy to interrupt a heal.
 
 ## Hazards
 

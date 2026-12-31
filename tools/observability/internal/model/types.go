@@ -651,6 +651,10 @@ type MapPositions struct {
 // class: agent (the unit the camera follows), party (alliance), hostile
 // (horde) or neutral.
 type View3DUnit struct {
+	GroupID  uint32 `json:"group"`
+	SubGroup uint32 `json:"subgroup,omitempty"`
+	Ghost    bool   `json:"ghost,omitempty"`
+
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Kind    string `json:"kind"`
@@ -870,6 +874,9 @@ type View3DFrame struct {
 	Shown int          `json:"shown"`
 	Note  string       `json:"note,omitempty"`
 	Units []View3DUnit `json:"units"`
+	// Away members belong to the focused raid but have no position in this scene.
+	Away   []View3DUnit `json:"away,omitempty"`
+	Leader string       `json:"leader,omitempty"`
 	// The live fight, when a bound party in the frame fights (all absent
 	// outside a fight): its newest events, the meter and its name.
 	Events []View3DEvent `json:"events,omitempty"`

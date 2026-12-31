@@ -23,6 +23,7 @@
 #include "playerbot/strategy/values/WorldPvpSeekLog.h"
 #include "playerbot/strategy/warrior/WarriorGapCloser.h"
 #include "../../../../runtime/policy/pvp/WorldPvpFightPolicy.h"
+#include "../../../../runtime/RunTrace.h"
 #include <map>
 
 bool TankAssistAction::Execute(Event& event)
@@ -727,10 +728,18 @@ bool SelectNewTargetAction::Execute(Event& event)
     ai->InterruptSpell(true, "target_select");
     bot->AttackStop();
 
+    auto const fail = [&](char const* reason) {
+        auto& trace = TortoiseBots::RunTraceService::Instance();
+        if (trace.Active() && !event.IsPlayerOrder() && TortoiseBots::aoe::PlayerLedDungeon(bot) &&
+            (!bot->getAttackers().empty() || ai->IsGroupMemberNearInCombat()))
+            trace.NoteBotEvent(ai, "target_reselect_failed", reason, "");
+        return false;
+    };
 
     bool moreAttackers = false;
     // Check if there is any enemy targets available to attack
-    if (AI_VALUE(bool, "has attackers"))
+    bool const hasAttackers = AI_VALUE(bool, "has attackers");
+    if (hasAttackers)
     {
         if (ai->HasStrategy("pvp", BotState::BOT_STATE_COMBAT) ||
             ai->HasStrategy("duel", BotState::BOT_STATE_COMBAT))
@@ -763,13 +772,13 @@ bool SelectNewTargetAction::Execute(Event& event)
             (!guard || mayAssist(AI_VALUE(Unit*, "dps target"))))
         {
             moreAttackers = true;
-            return ai->DoSpecificAction("dps assist", event, true);
+            return ai->DoSpecificAction("dps assist", event, true) || fail("dps assist failed");
         }
         else if (ai->HasStrategy("tank assist", BotState::BOT_STATE_COMBAT) &&
             (!guard || mayAssist(AI_VALUE(Unit*, "tank target"))))
         {
             moreAttackers = true;
-            return ai->DoSpecificAction("tank assist", event, true);
+            return ai->DoSpecificAction("tank assist", event, true) || fail("tank assist failed");
         }
     }
 
@@ -794,5 +803,5 @@ bool SelectNewTargetAction::Execute(Event& event)
         }
     }
 
-    return false;
+    return fail(hasAttackers ? "no assist target" : "no attackers");
 }

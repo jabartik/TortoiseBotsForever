@@ -155,10 +155,11 @@ int main()
 
     // ---- WSG: flag state decode and world-state scoping ----
     {
-        CHECK(bg::WsgDecodeFlagState(0) == bg::WsgFlagState::InBase);
-        CHECK(bg::WsgDecodeFlagState(1) == bg::WsgFlagState::Carried);
-        CHECK(bg::WsgDecodeFlagState(-1) == bg::WsgFlagState::Dropped);
-        CHECK(bg::WsgDecodeFlagState(7) == bg::WsgFlagState::Carried);
+        CHECK(bg::WsgDecodeFlagState(0) == bg::WsgFlagState::InBase);    // before the start
+        CHECK(bg::WsgDecodeFlagState(1) == bg::WsgFlagState::InBase);
+        CHECK(bg::WsgDecodeFlagState(2) == bg::WsgFlagState::Carried);
+        CHECK(bg::WsgDecodeFlagState(3) == bg::WsgFlagState::Dropped);
+        CHECK(bg::WsgDecodeFlagState(4) == bg::WsgFlagState::InBase);    // captured, not yet placed again
 
         CHECK(bg::WsgFirstUnscopedWorldState([](std::int32_t) { return true; }) == 0);
         CHECK(bg::WsgFirstUnscopedWorldState([](std::int32_t id) { return id != bg::kWsgFlagTakenHorde; }) ==

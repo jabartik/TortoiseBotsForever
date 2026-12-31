@@ -95,16 +95,18 @@ class PlayerOpenedTargetWiring(unittest.TestCase):
         # 15:55:42: Taunt and stun by +2.5 s, then a different enemy, first damage at +5.3 s.
         spell = SCRIPTS.split("void OnDamageSpell(", 1)[1].split("\n    }", 1)[0]
         self.assertIn("if (damage && spellInfo && !IsAnswerDamage(spellInfo))\n"
-                      "            tbhost::botai::NoteDungeonPullHit(attacker, victim, true);", spell)
+                      "            tbhost::botai::NoteDungeonPullHit("
+                      "attacker, victim, tbhost::botai::DungeonPullHit::Ability);",
+                      spell)
         feed = HIT.split("void NoteDungeonPullHit(", 1)[1].split("\n}", 1)[0]
-        self.assertLess(feed.index("if (ability)"), feed.index("botAI->NotePlayerPullHit(victim)"))
+        self.assertLess(feed.index("if (hit != DungeonPullHit::Damage)"), feed.index("botAI->NotePlayerPullHit("))
 
     def test_switch_pull_checks_the_opening_before_queued_actions_walk_or_cast(self):
         # 16:28:16: arrived at +1.4 s, turned to adds at +3.4 and +5.4 s, first damage at +14.8 s.
         decide = DECIDE.split("bool Engine::DoNextAction(", 1)[1].split("\n}", 1)[0]
         self.assertIn("PlayerOpeningAllowsAction(", decide)
         self.assertLess(decide.index("PlayerOpeningAllowsAction("), decide.index("actionNode->getPrerequisites()"))
-        pick = ENGINE.split("Unit* PlayerbotAI::PlayerPullPriorityTarget()", 1)[1].split("\n}", 1)[0]
+        pick = ENGINE.split("Unit* PlayerbotAI::PlayerPullPriorityTarget(", 1)[1].split("\n}", 1)[0]
         self.assertIn('GetValue<Unit*>("tank target")->Get() == opened', pick)
 
     def test_the_opening_lets_interrupt_rows_and_the_paladin_taunt_through(self):
@@ -138,7 +140,7 @@ class PlayerOpenedTargetWiring(unittest.TestCase):
         self.assertIn("member->FindMap() == map", feed)
         self.assertIn("!member->IsInCombat()", feed)
         self.assertIn("tankAI->NotePlayerPull(player, victim);", feed)
-        self.assertIn("botAI->NotePlayerPullHit(victim);", feed)
+        self.assertIn("botAI->NotePlayerPullHit(victim, hit == DungeonPullHit::Melee);", feed)
         record = ENGINE.split("void PlayerbotAI::NotePlayerPull(", 1)[1].split("\n}", 1)[0]
         self.assertIn("PlayerPullTarget()", record)
         self.assertIn("BotLedRunLeadOfParty(bot).IsEmpty()", record)
@@ -160,9 +162,9 @@ class PlayerOpenedTargetWiring(unittest.TestCase):
 
     def test_opened_enemy_beats_the_loose_add_pick_and_the_assist_stickiness(self):
         calc = TANK_TARGET.split("Unit* TankTargetValue::Calculate()", 1)[1]
-        self.assertLess(calc.index("GetExplicitAttackTarget()"), calc.index("ai->PlayerPullTarget()"))
-        self.assertLess(calc.index("pickMark(rti)"), calc.index("ai->PlayerPullTarget()"))
-        self.assertLess(calc.index("strategy.CheckAttacker(opened,"), calc.index("FindTarget(&strategy)"))
+        self.assertLess(calc.index("GetExplicitAttackTarget()"), calc.index("return pick(opened,"))
+        self.assertLess(calc.index("PlayerChaseMarked(bot, rti)"), calc.index("return pick(opened,"))
+        self.assertLess(calc.index("return pick(opened,"), calc.index("FindTarget(&strategy)"))
         assist = ASSIST.split("bool TankAssistTrigger::IsActive()", 1)[1].split("\n}", 1)[0]
         self.assertIn("tankTarget == opened", assist)
         self.assertIn('tankTarget != AI_VALUE(Unit*, "current target")', assist)
@@ -170,8 +172,8 @@ class PlayerOpenedTargetWiring(unittest.TestCase):
 
     def test_the_tank_checks_for_a_valid_healer_enemy_before_picking_the_opening(self):
         calc = TANK_TARGET.split("Unit* TankTargetValue::Calculate()", 1)[1]
-        self.assertIn("FindTarget(&healerTargets)", calc)
-        self.assertLess(calc.index("FindTarget(&healerTargets)"), calc.index("return pick(opened,"))
+        self.assertIn("healerTargets.CheckAttacker(enemy, nullptr)", calc)
+        self.assertLess(calc.index("healerTargets.CheckAttacker(enemy, nullptr)"), calc.index("return pick(opened,"))
         self.assertIn("healerTargets(ai, heldBoss, opened, &refusedRescues, blockedBoss)", calc)
         check = TANK_TARGET.split("class FindTankTargetSmartStrategy", 1)[1].split("bool IsBetter(", 1)[0]
         self.assertIn("!PlayerOpeningYieldsToHealer(ai, opening, attacker)", check)
@@ -189,6 +191,61 @@ class PlayerOpenedTargetWiring(unittest.TestCase):
         self.assertLess(record.index("playerPullTarget_ == target->GetGUID()"), record.index("playerPullStartedMs_ ="))
         read = ENGINE.split("Unit* PlayerbotAI::PlayerPullTarget()", 1)[1].split("\n}", 1)[0]
         self.assertIn("PlayerOpeningPriorityActive(playerPullStartedMs_, WorldTimer::getMSTime())", read)
+
+
+class OpeningLockWiring(unittest.TestCase):
+    def test_opening_returns_before_ordinary_rescue_and_loose_adds(self):
+        calc = TANK_TARGET.split("Unit* TankTargetValue::Calculate()", 1)[1]
+        self.assertLess(calc.index("return pick(opened,"), calc.index("TankPlayerRescueWanted("))
+
+    def test_automatic_actions_use_the_same_gate_on_both_engine_paths(self):
+        direct = DECIDE.split("ActionResult Engine::ExecuteAction(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("PlayerOpeningAllowsAction(ai, ai->PlayerPullPriorityTarget(), action, event)", direct)
+        gate = DECIDE.split("bool PlayerOpeningAllowsAction(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn('action->getName() == "select new target"', gate)
+
+    def test_a_tank_swing_can_release_the_opening(self):
+        hit = SCRIPTS.split("void OnHitOutcome(Unit* attacker, Unit* victim, uint32 spellId", 1)[1]
+        self.assertIn("NoteDungeonPullHit(attacker, victim, tbhost::botai::DungeonPullHit::Melee);",
+                      hit.split("\n    }", 1)[0])
+
+
+class OpeningCorrectionsWiring(unittest.TestCase):
+    def test_friendly_chases_do_not_veto_combat_exit(self):
+        nearby = TRIGGER.split("if (TortoiseBots::aoe::PlayerLedDungeon(bot))", 1)[1].split("if (anyOrder)", 1)[0]
+        self.assertIn("!sServerFacade.IsFriendlyTo(bot, attacker)", nearby)
+
+    def test_targetless_tank_can_select_a_target(self):
+        gate = DECIDE.split('if (action->getName() == "select new target")', 1)[1].split(";", 1)[0]
+        self.assertIn('return !bot->GetVictim() && !ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get()',
+                      gate)
+
+    def test_plain_player_pull_order_can_override_the_opening(self):
+        read = ENGINE.split("Unit* PlayerbotAI::PlayerPullTarget()", 1)[1].split("\n}", 1)[0]
+        self.assertRegex(read, r"pull->IsCommandActive\(\) \|\|.*pull->IsPullPlayerOrdered\(\)")
+
+    def test_ineligible_healer_attacker_leaves_the_opening_available(self):
+        pick = TANK_TARGET.split("if (opened && !bossFight &&", 1)[1].split("ai->EndPlayerPull();", 1)[0]
+        self.assertRegex(pick, r"return pick\(healerTarget, [^;]+, true\);\s*}\s*return pick\(opened,")
+
+    def test_known_shut_door_blocks_the_opening_pick(self):
+        pick = TANK_TARGET.split("if (opened && !bossFight &&", 1)[1].split("FindTankTargetSmartStrategy", 1)[0]
+        self.assertIn("!ai::PlayerDungeonEnemyBehindDoor(ai, bot, opened, true)", pick)
+
+    def test_non_landed_melee_outcome_does_not_count_as_an_opening_hit(self):
+        hit = SCRIPTS.split("void OnHitOutcome(", 1)[1].split("\n    }", 1)[0]
+        self.assertRegex(hit, r"if \(!spellId && landed && outcome != HIT_OUTCOME_OTHER\)\s+"
+                         r"tbhost::botai::NoteDungeonPullHit")
+
+    def test_boss_opening_survives_a_white_swing(self):
+        finish = ENGINE.split("void PlayerbotAI::NotePlayerPullHit(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("(!melee || !playerPullBossFight_)", finish)
+        self.assertIn("botAI->NotePlayerPullHit(victim, hit == DungeonPullHit::Melee);", HIT)
+
+    def test_boss_fighting_a_party_pet_uses_boss_priorities(self):
+        fight = TANK_TARGET.split("if (opened && !ai->PlayerPullBossFight())", 1)[1].split("auto const pick =", 1)[0]
+        self.assertIn("member->GetPet()", fight)
+        self.assertIn("bossAttacks(pet)", fight)
 
 
 class HeldTankStays(unittest.TestCase):

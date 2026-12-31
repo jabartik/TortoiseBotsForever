@@ -86,7 +86,7 @@ See [Known limitations](docs/play/known-limitations.md).
 With the shipped settings, the server and its database on one machine need at least 12 GB of RAM
 (16 GB recommended; measured on our test servers). See [Requirements](docs/server/install.md#requirements).
 
-Use ForeverCore 0.1.45 at the commit in [`forever/PINNED_CORE`](forever/PINNED_CORE) on branch `forever`.
+Use ForeverCore 0.1.45.1 at the commit in [`forever/PINNED_CORE`](forever/PINNED_CORE) on branch `forever`.
 From the root of that checkout, clone the module into `src/modules/TortoiseBots`.
 Build from the core root. The core’s `forever-bots` branch adds PlayerbotV2.
 Leave `BUILD_PLAYERBOT_V2` off (the default). CMake rejects a build with both bot modules enabled.

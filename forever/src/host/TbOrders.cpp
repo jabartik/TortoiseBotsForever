@@ -2070,15 +2070,9 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
         {
             if (bot->IsSitState())
                 bot->SetStandState(UNIT_STAND_STATE_STAND);
-            bool const wasSwimming = bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING);
-            bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_SWIMMING);
             if (!ai::RunDoorPoint(ai, bot, 0, o.x, o.y, o.z, false, "run swim",
-                    MovementWalkRunSpeedSelectionMode::ForceRun, true))
-            {
-                if (!wasSwimming)
-                    bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_SWIMMING);
+                    MovementWalkRunSpeedSelectionMode::ForceRun, true, true))
                 return "fail:shut-door";
-            }
             float const length = ai::PlanDistance(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
                 o.x, o.y, o.z);
             directSleepMs = RemoteCommander::DirectMoveSleepMs(length, bot->GetSpeed(MOVE_SWIM),
@@ -2747,6 +2741,8 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
     // judged inside the verb.
     if (!o.placed && !o.disengage && !o.placeMaintenance && ai::FollowDrinkHoldOrderClears(o.fromRun, o.verb))
         BotMgr::Instance().NotePlayerOrder(bot, o.verb);
+    if (!o.fromRun && !o.placeMaintenance && o.owner != bot->GetGUID())
+        ai->ClearHealerReturn();
     std::string const result = RunOrderDispatch(o.verb,
         [&](uint32& directSleepMs) { return RunVerb(bot, ai, o, directSleepMs); },
         [&] { return bot->IsInCombat(); },

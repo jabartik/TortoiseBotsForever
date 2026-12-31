@@ -227,7 +227,7 @@ class RunWalkDoorWiring(unittest.TestCase):
 
     def test_clear_point_keeps_native_path_fallbacks(self):
         scoped, point = function_body(read(MOVES), r"bool ai::RunDoorPoint\(").split("if (RunWalkDoorGate(", 1)
-        self.assertIn("if (GroundWalkLeader(ai, bot))", scoped)
+        self.assertIn("if (!straightSwim && GroundWalkLeader(ai, bot))", scoped)
         self.assertRegex(scoped, r"if \(generatePath\)\s*return MovementAction::LaunchLandWalk\(")
         self.assertLess(scoped.index("PlayerGroundRouteBlocked("), scoped.index("init.Launch("))
         self.assertLess(scoped.index("RunWalkDoorVetoed("), scoped.index("init.Launch("))

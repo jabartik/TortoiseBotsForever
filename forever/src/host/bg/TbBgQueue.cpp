@@ -393,6 +393,7 @@ void FillFacts(Player* player, BgMapInfo const* map, PVPDifficultyEntry const* b
     facts.inRun = InRun(player->GetGUID());
     facts.deserter = player->IsDeserter();
     facts.inCombat = player->IsInCombat();
+    facts.travelling = player->IsInFlight() || player->IsBeingTeleported();
     facts.caps = caps;
     if (map && bracket && map->mapId)
     {
@@ -817,6 +818,8 @@ bool AcceptUsable(Player* player, Track& track)
     BgQueueCaps const caps = CapsOfCurrentWorld();
     BgQueueFacts facts;
     FillFacts(player, map, bracket, caps, facts);
+    if (facts.travelling)
+        return false;
     facts.inQueue = false;                       // it is queued: that is how the invitation found it
     if (BgAcceptCapsOver(caps))
         return false;
@@ -1002,9 +1005,12 @@ void TickQueued(Player* player, Track& track, std::uint32_t now, bool humanWaiti
     {
         if (!player->InBattlegroundQueueForBattlegroundQueueType(queueId))
             return;                                  // the core removed the entry: the next pass erases the track
-        bool const usable = AcceptUsable(player, track);
         bool const acceptDue = now >= track.inviteDueMs;
         bool const deadlinePassed = BgInviteDeadlinePassed(now, track.inviteDeadlineMs);
+        // Travel can start after queueing. Let it finish before the handler consumes the invitation.
+        if (!deadlinePassed && (player->IsInFlight() || player->IsBeingTeleported()))
+            return;
+        bool const usable = AcceptUsable(player, track);
         bool const humanInside = free ? HumanInInstance(track.listId, track.instance)
                                       : MasterEnteredInstance(botGuid, track);
         BgInviteReply const answer =

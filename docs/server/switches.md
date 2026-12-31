@@ -169,7 +169,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.HireLoot` | `0` | Hired bots can roll on group loot. | Leaves loot for players. | Set `1`. |
 | `AiPlayerbot.HunterCarveInReachOnly` | `0` | Hunters use Carve only once in melee range. | Opt-in. | Set `1`. |
 | `AiPlayerbot.InterruptAllowStun` | `0` | Bots can use stuns as interrupts. | Opt-in. | Set `1`. |
-| `AiPlayerbot.InterruptIgnoresThreat` | `0` | Bots interrupt even at high threat. | Keeps threat checks for interrupts. | Set `1`. |
+| `AiPlayerbot.InterruptIgnoresThreat` | `0` | Eligible interrupts pass the threat limit below the pull threshold. | In five-player dungeons led by a player, Kick, Pummel and Shield Bash always pass the threat limit when they can stop an enemy's current cast. | Set `1`. |
 | `AiPlayerbot.InterruptKeepForListed` | `0` | Bots save interrupts for listed enemy spells. | Opt-in. | Set `1`. |
 | `AiPlayerbot.JumpWithPlayer` | `0` | Bots can jump while following a player. | Opt-in. | Set `1`. |
 | `AiPlayerbot.MagmaChaseRouteGuard` | `0` | Melee bots avoid chasing through magma in instances. | Opt-in. | Set `1`. |
@@ -186,6 +186,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.PlayerAutogearForAll` | `0` | Players can use autogear on themselves. | Normally reserved for admins. | Set `1`. |
 | `AiPlayerbot.PlayerGotoOwnBot` | `0` | You can teleport to one of your own bots. | Teleporting is opt-in. | Set `1`. |
 | `AiPlayerbot.PlayerGraveyardRevive` | `0` | Stranded party bots can revive at a spirit healer. | Opt-in. | Set `1`. |
+| `AiPlayerbot.QuestsWithPlayer` | `0` | Your own nearby bots can take quests with you. | Opt-in. | Set `1`. |
 | `AiPlayerbot.RaidFollowWedge` | `0` | Followers spread out behind the leader in instances. | Opt-in. | Set `1`. |
 | `AiPlayerbot.RaidHealerSeatsByClass` | `0` | Raid layout assigns some healing duties by class. | Opt-in. | Set `1`. |
 | `AiPlayerbot.RaidReactions` | `0` | Bots use raid reaction rules for boss mechanics. | Opt-in. | Set `1`. |

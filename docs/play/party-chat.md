@@ -19,6 +19,7 @@ With `TortoiseBots.PartyChat.Enable = 1` (off by default), bots can send English
 - **Healer starting to drink**: a healer bot out of combat below 30 % mana announces its current mana percentage when it sits down to drink, for example `Drinking, 29% mana, wait for me please.` It says nothing if the real player beside it is drinking too.
 - **Healer almost out in a fight**: a healer bot in combat below 10 % mana says `I am almost out of mana.`
 - **Other mana users**: out of combat below 30 % when they start to drink, and only while the real player is more than 30 yards away or moving away. They stay quiet if the player is drinking beside them.
+- **Out of water**. An owned bot below 40% mana and out of combat asks for usable water at most once every ten minutes in its owner's player-led party. It asks you to trade it water, and names a party mage bot for `.bot service <mage> conjure water` when one is present. It suggests [maintenance](commands/roster-and-hiring.md#maintenance) only when the server owner has switched maintenance on (off by default).
 - **Limits**: at most one line of each kind per bot in 60 seconds. The healers of a party or raid share that limit: when one has said a kind of healer line, another does not say the same kind within those 60 seconds. In a raid, when several would say it at the same moment, the one with the least mana speaks. A `Ready.` held back by the limit is said when the 60 seconds end, if the healers are still above 80 % mana then.
 - **Ready**: when the last drinking healer that had spoken, or was kept quiet by that limit, reaches more than 80 % mana, that healer says `Ready.`
 
@@ -52,6 +53,6 @@ If no real player nearby can take it, or the wait ends, the bot can take it and 
 
 ## Texts and configuration
 
-The lines come from the world table `ai_playerbot_texts`, rows `party_chat_*` shipped by `forever/sql/world/2026_12_24_18_tortoisebots_party_chat_texts.sql`. A server owner can edit those rows to change the wording. A restart loads edited rows.
+The lines come from the world table `ai_playerbot_texts`, rows `party_chat_*` shipped by `forever/sql/world/2026_12_24_18_tortoisebots_party_chat_texts.sql` and `forever/sql/world/2026_12_31_01_tortoisebots_party_chat_water.sql`. A server owner can edit those rows to change the wording. A restart loads edited rows.
 
 Use `.reload config` to apply switch changes. Switching party chat on needs a restart if both it and `TortoiseBots.BotTexts.Enable` were off at start. With the chat switch off, the hand-out and release still use their usual replies. The item-leaving rule also follows the bots’ loot behaviour. If you turn off automatic loot, the bots neither take nor set aside that loot. Type `.bot behavior <Name> loot off` for one bot or use `party` or `raid` in place of its name. See [Party settings](../server/settings/party.md#party-chat-lines).

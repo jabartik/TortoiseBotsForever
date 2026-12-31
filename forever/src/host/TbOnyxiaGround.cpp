@@ -207,7 +207,7 @@ public:
 class GroundTrigger : public ai::Trigger
 {
 public:
-    explicit GroundTrigger(PlayerbotAI* ai):Trigger(ai,"onyxia ground",0) { }
+    explicit GroundTrigger(PlayerbotAI* ai):Trigger(ai,"onyxia ground",1) { }
     bool IsActive() override { GroundAction action(ai); return action.isUseful(); }
 };
 class GroundMultiplier : public ai::Multiplier
