@@ -408,7 +408,7 @@ namespace ai
     bool GuideHoldsTarget(PlayerbotAI* ai);
     void GuideStopHeld(PlayerbotAI* ai);
     // The damage dealers' target choice under the guide: never a held enemy.
-    Unit* GuidePick(PlayerbotAI* ai, Player* bot, Player* player);
+    Unit* GuidePick(PlayerbotAI* ai, Player* bot, Player* player, bool raid);
 
     // Once on the kill-first creature, the generic assist/AoE re-pick would swing
     // the bot back to the boss the next tick.

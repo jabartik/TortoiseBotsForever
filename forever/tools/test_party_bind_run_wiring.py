@@ -55,7 +55,7 @@ class PartyBind(unittest.TestCase):
         bind = body(self.src, r"Outcome Bind\(Player\* player, Caller const& caller")
         self.assertRegex(bind, r'LowerWord\(words\.front\(\)\) == "party"')
         self.assertRegex(bind, r"words = std::move\(names\);\s*inPartyWord = true;")
-        self.assertIn("ReadBindAttempt(player, caller, scope, words, inPartyWord, raidWord, partyWord)", bind)
+        self.assertIn("ReadBindAttempt(player, caller, scope, words, inPartyWord, raidWord, partyWord, raidGuide)", bind)
         self.assertLess(bind.index("PartyBindNames("), bind.index("JudgeBind("))
 
 

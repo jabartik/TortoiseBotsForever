@@ -65,8 +65,9 @@ void Emit(Player* player, Outcome const& outcome);
 // `.bot commander bind party [<lead>]` for another surface: `.bot run start` with no binding binds the caller's party first, and
 // releases that binding again when the start is refused. BindOwnParty builds the caller and its owner scope as the `.bot`
 // dispatcher does (host/player/TbPlayerCmd.cpp).
-Outcome BindParty(Player* player, Caller const& caller, OwnerScope const& scope, std::string const& lead);
-Outcome BindOwnParty(Player* player, std::string const& lead);
+Outcome BindParty(Player* player, Caller const& caller, OwnerScope const& scope, std::string const& lead,
+    bool raidGuide = false);
+Outcome BindOwnParty(Player* player, std::string const& lead, bool raidGuide = false);
 // Releases the binding a refused start made (ReleaseAutoBind): no stay or other order, each kit follows the release. Returns the line to say,
 // or "" when there was no binding.
 std::string ReleaseAutoBind(Player* player);

@@ -617,6 +617,17 @@ void TestGuideNamesAllTheDead()
     CHECK(!gd::DeadLineDue(d, { "Flppri", "Flprog" }, 13000));
     CHECK(gd::DeadLineDue(d, { "Flppri", "Flprog" }, 16000));
     CHECK(!gd::DeadLineDue(d, {}, 17000));
+    for (bool raid : {false, true})
+    {
+        gd::Deaths again;
+        CHECK(!gd::DeadLineDue(again, { "Tank", "Healer" }, 1000, raid));
+        CHECK(gd::DeadLineDue(again, { "Tank", "Healer" }, 4000, raid));
+        CHECK(!gd::DeadLineDue(again, { "Healer" }, 5000, raid));
+        CHECK(!gd::DeadLineDue(again, { "Healer", "Tank" }, 10000, raid));
+        CHECK(!gd::DeadLineDue(again, { "Healer", "Tank" }, 12999, raid));
+        CHECK(gd::DeadLineDue(again, { "Healer", "Tank" }, 13000, raid) == raid);
+        CHECK(!gd::DeadLineDue(again, { "Healer", "Tank" }, 20000, raid));
+    }
     CHECK(gd::DeadNames({ "a", "b" }) == "a, b");
     CHECK(gd::DeadNames({ "a", "b", "c", "d", "e" }) == "a, b, c, d and 1 more");
 }
@@ -717,6 +728,87 @@ void TestGuideCompanionHold()
     CHECK(!gd::MayHarm(enemy, true, false, false));
     CHECK(clock.Observe(3, 4002) == 0);
     CHECK(clock.Observe(3, 7002) == 0);
+}
+
+void TestRaidGuideStart()
+{
+    using G = gd::StartGate;
+    struct Row { bool guide, raidKey, leads, raidGroup, raidMap; G expected; };
+    Row const rows[] = {
+        { true, false, true, false, false, G::Party },
+        { true, true, true, false, false, G::Party },
+        { true, true, true, false, true, G::Party },
+        { true, false, true, true, true, G::RaidDisabled },
+        { false, false, true, true, true, G::Disabled },
+        { false, true, true, true, true, G::Disabled },
+        { false, true, true, false, false, G::Disabled },
+        { true, true, false, true, true, G::NotLeader },
+        { true, true, false, false, false, G::NotLeader },
+        { true, true, true, true, false, G::RaidNeedsMap },
+        { true, true, true, true, true, G::Raid },
+    };
+    for (Row const& row : rows)
+        CHECK(gd::CheckStart(row.guide, row.raidKey, row.leads, row.raidGroup, row.raidMap) == row.expected);
+}
+
+void TestRaidGuideDeaths()
+{
+    for (unsigned const count : { 1u, 3u, 20u })
+    {
+        gd::RaidDeaths deaths;
+        for (unsigned i = 0; i < 40; ++i)
+        {
+            bool const dead = i >= 4 && i < 4 + count;
+            bool const healer = i == 4 || (i >= 21 && i <= 23);
+            deaths.Read("Member" + std::to_string(i), dead, healer, !dead);
+        }
+        CHECK(deaths.fallen.size() == count);
+        CHECK(deaths.Holds(false) == (count == 20));
+        CHECK(deaths.Holds(true));
+        gd::State state;
+        std::vector<gd::Sight> steps{ Pack(), Pack() };
+        CHECK(gd::Update(state, steps, false).current == 0);
+        steps[0].done = true;
+        CHECK(gd::Update(state, steps, deaths.Holds(false)).current == (count == 20 ? 0u : 1u));
+        std::string const names = gd::DeadNames(deaths.fallen, 3);
+        CHECK(names == (count == 1 ? "Member4" : count == 3 ? "Member4, Member5, Member6" :
+            "Member4, Member5, Member6 and 17 more"));
+    }
+    gd::RaidDeaths deaths;
+    CHECK(!deaths.Holds(false));
+    deaths.Read("Healer", false, true, true);
+    deaths.Read("Healer Two", true, true, false);
+    CHECK(!deaths.Holds(false));
+    deaths.Read("Healer Three", true, true, false);
+    CHECK(deaths.Holds(false));
+    CHECK(gd::ChatLine(std::string(251, 'a') + "\xc3\xa9" + "tail") == std::string(251, 'a') + "...");
+}
+
+void TestRaidGuideTanks()
+{
+    using V = gd::RaidVictim;
+    gd::Enemy enemy;
+    CHECK(!gd::MayHarm(enemy, false, true, true, V::None, true));
+    CHECK(gd::MayHarm(enemy, false, true, false, V::Weak, true));
+    CHECK(gd::MayHarm(enemy, false, true, false, V::Self, true));
+    CHECK(gd::MayHarm(enemy, true, true, false, V::Member, true));
+    CHECK(!gd::MayHarm(enemy, false, true, true, V::Weak, false));
+    // another real player who tanks keeps his enemy, from single targets and area
+    CHECK(!gd::MayHarm(enemy, false, true, true, V::PlayerTank, true));
+    CHECK(!gd::MayHarm(enemy, true, true, true, V::PlayerTank, true));
+    // ... also with little health: asked before the weak check
+    CHECK(gd::RaidMemberVictim(true, false, 20.0f) == V::PlayerTank);
+    CHECK(gd::RaidMemberVictim(true, false, 100.0f) == V::PlayerTank);
+    CHECK(gd::RaidMemberVictim(false, false, 20.0f) == V::Weak);
+    CHECK(gd::RaidMemberVictim(false, true, 100.0f) == V::Weak);
+    CHECK(gd::RaidMemberVictim(false, false, 100.0f) == V::Member);
+    enemy.onPlayer = true;
+    enemy.hit = true;
+    enemy.sinceHitMs = gd::kAfterHitMs;
+    CHECK(!gd::MayHarm(enemy, false, true, true, V::Player, true));
+    CHECK(!gd::MayHarm(enemy, true, true, true, V::Player, true));
+    CHECK(gd::MayHarm(enemy, false, true, true, V::Player, false));
+    CHECK(gd::MayHarm(enemy, false, true, true));
 }
 
 // Live 08:04:50: "Start again with .bot run start." was refused on a map with several plans (Scarlet Monastery).
@@ -1104,6 +1196,9 @@ int main()
     TestGuideControl();
     TestGuideForeignBots();
     TestGuideCompanionHold();
+    TestRaidGuideStart();
+    TestRaidGuideDeaths();
+    TestRaidGuideTanks();
     TestGuideEndLineNamesThePlan();
     TestGuideSpeaksToThePlayerForEveryRowKind();
     TestGuidePlainWordsForEveryKind();

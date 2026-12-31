@@ -648,6 +648,8 @@ int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::size_t& ne
 
 bool HazardPullOut(const Run& r);
 
+bool RaidCloudSpotRefused(const Run::RaidCloudMember& c, float x, float y);
+
 std::string PhaseText(const Run& r);
 
 StatusFields StatusParts(const Run& r);

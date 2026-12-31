@@ -37,6 +37,7 @@ struct Keys
     bool hunterStuckMelee = false;          // TortoiseBots.Run.HunterStuckMelee
     bool idlePackFloor = true;              // TortoiseBots.Run.IdlePackFloor
     bool playerTankGuide = false;           // TortoiseBots.Run.PlayerTankGuide
+    bool playerTankGuideRaid = false;       // TortoiseBots.Run.PlayerTankGuideRaid
     bool rogueShank = true;                 // TortoiseBots.Run.RogueShank
     bool recallWalkFirst = true;            // TortoiseBots.Run.RecallWalkFirst
     bool standHoldWalkFirst = false;        // TortoiseBots.Run.StandHoldWalkFirst

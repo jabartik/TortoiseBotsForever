@@ -147,6 +147,8 @@ constexpr std::uint32_t kHazardRestFallbackWaitMs = 1000; // the longest a membe
 constexpr float kHazardRestShortWalkYd = 15.0f; // a walk this short is preferred to any longer one that is as clean
 constexpr std::ptrdiff_t kHazardSameSideFirstReads = 3;
 constexpr std::ptrdiff_t kHazardSameSideWaitReads = 6;
+// TortoiseBots.Run.RaidCloudWalk, raid runs only: this many members are walked out of a ground effect a tick.
+constexpr std::size_t kRaidCloudOrdersPerTick = 4;
 // The test speed (`.bot run start ... speed=<x>`, owner request 2026-10-25): bot-only test runs only; a clear is 1.0.
 constexpr float kTestSpeedMax = 3.0f;
 constexpr std::uint32_t kSpeedSettleMs = 2000; // the walking rule holds this long without a break before the rate goes up
@@ -1720,6 +1722,7 @@ static_assert(RunTuning{}.standPullAwayLocate == false, "TortoiseBots.Run.StandP
 static_assert(RunTuning{}.postClearTetherYd == 12.0f, "TortoiseBots.Run.PostClearTetherYd default is 12");
 static_assert(RunTuning{}.hazardRest == true, "TortoiseBots.Run.HazardRest default is on");
 static_assert(!RunTuning{}.hazardSameSide, "TortoiseBots.Run.HazardSameSide default is off");
+static_assert(RunTuning{}.raidCloudWalk == false, "TortoiseBots.Run.RaidCloudWalk default is off");
 static_assert(RunTuning{}.hazardWalkOutFirm == true, "TortoiseBots.Run.HazardWalkOutFirm default is on");
 static_assert(RunTuning{}.crewSweepInsideRadius == false, "TortoiseBots.Run.CrewSweepInsideRadius default is off");
 static_assert(RunTuning{}.gossipWaitCountsFight == false, "TortoiseBots.Run.GossipWaitCountsFight default is off");
@@ -5061,6 +5064,24 @@ struct Run
         bool out = false, back = false; // got out; came back into the same effect (healthPct: at that re-entry)
     };
     std::unordered_map<std::string, HazardLeft> hazardWalked;
+    // TortoiseBots.Run.RaidCloudWalk (raid runs only): each member in an effect on a clock of his own, the walks of this
+    // tick beyond its own order, and how long walks and the rest hold have kept the raid at this plan step.
+    struct RaidCloudMember
+    {
+        std::uint32_t ms = 0, clearMs = 0;     // time in an effect (not while his way is being read); time out of it since
+        std::uint32_t sentAgeMs = 0xFFFFFFFFu; // since his last walk out (all ones: none yet)
+        std::string order;                     // that walk
+        float outX = 0.0f, outY = 0.0f;        // and its spot
+        std::vector<std::pair<float, float>> refusedAt; // spots the host refused him a walk to (this stint): not sent again
+    };
+    struct RaidCloudOrder
+    {
+        std::string order;
+        bool moveNow = false, firm = false;    // what hazardWalkOrder and hazardWalkFirm say of the tick's own order
+    };
+    std::unordered_map<std::string, RaidCloudMember> raidCloud;
+    std::vector<RaidCloudOrder> raidCloudOrders;
+    std::uint32_t raidCloudHeldMs = 0; // ticks the walks or the rest hold kept, 25 s at most (RaidCloudHeld)
     // TortoiseBots.Run.HazardWalkOutFirm: the members ordered out of an effect they stand in (HazardFirmJudge).
     struct HazardWatch
     {
@@ -19111,6 +19132,18 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         if (dead)
             return;
     }
+    // TortoiseBots.Run.RaidCloudWalk: a refused walk out of an effect pauses nothing. That spot is not sent to him again;
+    // the next one is, after those not sent a walk yet.
+    for (auto& [member, cloud] : r.raidCloud)
+        if (!cloud.order.empty() && cloud.order == order)
+        {
+            cloud.refusedAt.push_back({cloud.outX, cloud.outY});
+            cloud.order.clear();
+            cloud.sentAgeMs = kHazardRestOrderMs;
+            r.hazardFirm.erase(member);
+            r.note = member + "'s walk out of the ground effect was refused (" + answer + ")";
+            return;
+        }
     // TortoiseBots.Run.HazardWalkOutFirm: a second walk out of an effect the host refused: it is tried again, never a pause.
     if (r.hazardWalkFirm && !r.hazardWalkOrder.empty() && order == r.hazardWalkOrder)
     {
@@ -65497,6 +65530,52 @@ inline bool HazardJustLeft(const Run& r, const MemberFact& m)
         (!it->second.back || m.healthPct >= it->second.healthPct);
 }
 
+// TortoiseBots.Run.RaidCloudWalk is a raid's rule: a party never reaches it.
+inline bool RaidCloudWalkOn(const Facts& f)
+{
+    return f.raid.on && Tuning().raidCloudWalk && Tuning().hazardRest;
+}
+
+// No more walks out for this raid member: his own 25 s are spent. Never one of a party.
+inline bool RaidCloudGaveUp(const Run& r, const std::string& name)
+{
+    auto const it = r.raidCloud.find(name);
+    return it != r.raidCloud.end() && it->second.ms >= kHazardRestCapMs;
+}
+
+// The host refused this raid member a walk to this spot (within 1 yd): the glue reads him the next one, and this
+// one is not sent.
+TB_RUN_FN bool RaidCloudSpotRefused(const Run::RaidCloudMember& c, float x, float y)
+{
+    for (auto const& spot : c.refusedAt)
+        if (std::fabs(spot.first - x) < 1.0f && std::fabs(spot.second - y) < 1.0f)
+            return true;
+    return false;
+}
+
+// The way out read for him this tick is one the host has refused him. Never one of a party.
+inline bool RaidCloudWayRefused(const Run& r, const MemberFact& m)
+{
+    auto const it = r.raidCloud.find(m.name);
+    return m.hazardOutKnown && it != r.raidCloud.end() && RaidCloudSpotRefused(it->second, m.hazardOutX, m.hazardOutY);
+}
+
+// A tick the walks or the rest hold kept from the raid's other rules. After 25 s of them in all at one plan step nothing
+// holds the raid for a ground effect at this step: the rest goes on, and the walks go out beside it. No pause.
+inline void RaidCloudHeld(Run& r, std::uint32_t ms)
+{
+    if (r.raidCloudHeldMs >= kHazardRestCapMs)
+        return;
+    r.raidCloudHeldMs += ms;
+    if (r.raidCloudHeldMs < kHazardRestCapMs)
+        return;
+    Run::EventNote event;
+    event.name = "hazard-rest-end";
+    event.why = "hazard rest: the raid was held " + std::to_string(kHazardRestCapMs / 1000) +
+        " s at this step, the rest goes on and the walks go out beside it";
+    r.runEvents.push_back(event);
+}
+
 // TortoiseBots.Run.HazardRest, who holds the run this tick: 0 nobody (the normal rules go on); 1 a member is being walked out of an
 // effect (a walk is under way or coming); 2 a member stands INSIDE an effect with no walk out of it (the 25 s spent or no way found): the
 // rest waits for the effect to end (HazardRestTick, 25 s at most). A member INSIDE an effect counts in every phase; one only near it only
@@ -65506,6 +65585,10 @@ inline int HazardRestHolder(const Run& r, const Facts& f)
 {
     if (!Tuning().hazardRest || r.state != State::Running || r.playerLed)
         return 0;
+    // TortoiseBots.Run.RaidCloudWalk: each member's own clock, and the raid's 25 s (RaidCloudHeld), not the party's clock.
+    bool const raid = RaidCloudWalkOn(f);
+    if (raid && r.hazardRestStep == r.step && r.raidCloudHeldMs >= kHazardRestCapMs)
+        return 0;
     bool const phaseOk = !f.anyInCombat && HazardWalkPhaseOk(r);
     bool walking = false;
     bool trapped = false;
@@ -65513,7 +65596,8 @@ inline int HazardRestHolder(const Run& r, const Facts& f)
     {
         if (!m.hazard || m.inCombat || HazardWalkExempt(r, f, m))
             continue;
-        bool const way = !r.hazardRestGaveUp && !HazardJustLeft(r, m) && (m.hazardOutKnown || m.hazardOutPending);
+        bool const spent = raid ? RaidCloudGaveUp(r, m.name) || RaidCloudWayRefused(r, m) : r.hazardRestGaveUp;
+        bool const way = !spent && !HazardJustLeft(r, m) && (m.hazardOutKnown || m.hazardOutPending);
         if (m.hazardInside)
         {
             // INSIDE an effect, in any phase (a walk back, a hop, a pull too): the walk-out is ordered, nobody rests there.
@@ -65627,6 +65711,12 @@ inline bool HazardFirmTick(Run& r, const Facts& f, std::uint32_t dt, std::string
     std::uint32_t pickMs = 0;
     for (const MemberFact& m : f.members)
     {
+        // TortoiseBots.Run.RaidCloudWalk: no second order for him either, and none to a spot the host refused
+        if (RaidCloudGaveUp(r, m.name) || RaidCloudWayRefused(r, m))
+        {
+            r.hazardFirm.erase(m.name);
+            continue;
+        }
         // Casting inside one, he was never ordered ("he finishes first"): his clock runs from now all the same.
         if (m.busy && m.hazard && m.hazardInside && !m.inCombat && !r.hazardFirm.count(m.name))
         {
@@ -65675,6 +65765,151 @@ inline bool HazardFirmTick(Run& r, const Facts& f, std::uint32_t dt, std::string
     return true;
 }
 
+// Whether a member in an effect may be sent out of it on this tick: it stands still, and one only near it has had no order
+// for a while, while the run waits or rests.
+inline bool HazardMemberStandsForWalk(const Run& r, const MemberFact& m, std::uint32_t dt)
+{
+    // The watch is fed later in the tick (UpdateStill), so this tick counts when the member has not left its watch spot.
+    auto const still = r.still.find(m.name);
+    if (still == r.still.end() || still->second.ms + dt < kHazardRestIdleMs ||
+        ai::PlanDistance(m.x, m.y, m.z, still->second.x, still->second.y, still->second.z) >= kStillYd)
+        return false; // it is moving (on the run's walk, or its way out): no turning back at an effect's edge
+    if (!m.hazardInside)
+    {
+        if (!HazardWalkPhaseOk(r))
+            return false; // near it, not in it: only while the run waits or rests (a member INSIDE walks in every phase)
+        auto const quiet = r.hazardOrderAge.find(m.name);
+        if (quiet != r.hazardOrderAge.end() && quiet->second < kHazardRestQuietMs)
+            return false;
+    }
+    return true;
+}
+
+// A walk out is sent: one event a member and stint, the sent mark, the effect he leaves and, for one inside, the watch of
+// HazardWalkOutFirm (`moveNow`: the glue moves him at once). The order.
+inline std::string HazardWalkSend(Run& r, const MemberFact& m, bool& moveNow)
+{
+    if (r.hazardRestSent.find(m.name) == r.hazardRestSent.end())
+    {
+        Run::EventNote event;
+        event.name = "hazard-rest";
+        event.why = "hazard rest: " + m.name + " in effect " + std::to_string(m.hazardSpell) + ", " + Num(m.hazardDistYd) +
+            " yd from its centre: walking to " + Num(m.hazardOutX) + " " + Num(m.hazardOutY) + " " + Num(m.hazardOutZ);
+        r.runEvents.push_back(event);
+    }
+    r.hazardRestSent[m.name] = 0;
+    r.hazardWalked[m.name] = {m.hazardSpell, m.healthPct, 0, m.hazardCx, m.hazardCy, false};
+    std::string const order = WalkOrder(m.name, m.hazardOutX, m.hazardOutY, m.hazardOutZ);
+    moveNow = Tuning().hazardWalkOutFirm && m.hazardInside && HazardFirmMayOrder(m.hazardHold);
+    if (moveNow)
+        HazardFirmSent(r, m, order, false);
+    return order;
+}
+
+// TortoiseBots.Run.RaidCloudWalk: the raid members' own clocks, every tick. A tick in which a member's way out is still
+// being read (the glue reads only a few walks a tick) is none of his 25 s.
+inline void RaidCloudClocks(Run& r, const Facts& f, std::uint32_t dt)
+{
+    for (const MemberFact& m : f.members)
+    {
+        if (!m.hazard || m.inCombat)
+        {
+            auto const it = r.raidCloud.find(m.name);
+            if (it != r.raidCloud.end() && (it->second.clearMs += dt) >= kHazardRestClearResetMs)
+                r.raidCloud.erase(it);
+            continue;
+        }
+        Run::RaidCloudMember& c = r.raidCloud[m.name];
+        c.clearMs = 0;
+        if (c.sentAgeMs != 0xFFFFFFFFu)
+            c.sentAgeMs = std::min(c.sentAgeMs, 0xFFFFFFFEu - dt) + dt;
+        if ((!m.hazardOutKnown && m.hazardOutPending) || c.ms >= kHazardRestCapMs)
+            continue;
+        c.ms += dt;
+        if (c.ms >= kHazardRestCapMs)
+        {
+            Run::EventNote event;
+            event.name = "hazard-rest-end";
+            event.why = "hazard rest: " + m.name + " still in the effect after " + std::to_string(kHazardRestCapMs / 1000) +
+                " s, no more walks for him";
+            r.runEvents.push_back(event);
+        }
+    }
+}
+
+// TortoiseBots.Run.RaidCloudWalk: up to kRaidCloudOrdersPerTick walks a tick, HazardWalkOutFirm's second order first.
+// Those not sent yet go before those sent again; the healers first (once out they heal those still waiting), the tanks last
+// (the most health to wait with), and in each group the lowest health first. The first walk is the tick's order, the rest
+// go to Run::raidCloudOrders. Once the raid has been held kHazardRestCapMs in all at this plan step (RaidCloudHeld), they
+// all go there and the tick goes on to the raid's other rules. True when a walk is the tick's order.
+inline bool RaidCloudWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+{
+    std::vector<Run::RaidCloudOrder> walks;
+    std::string again;
+    if (Tuning().hazardWalkOutFirm && HazardFirmTick(r, f, dt, again))
+    {
+        Run::HazardWatch const& watch = r.hazardFirm[WalkOrderBot(again)]; // HazardFirmTick has just set it
+        Run::RaidCloudMember& c = r.raidCloud[WalkOrderBot(again)];
+        c.sentAgeMs = 0;
+        c.order = again;
+        c.outX = watch.outX;
+        c.outY = watch.outY;
+        walks.push_back({again, true, true});
+    }
+    std::vector<const MemberFact*> due;
+    for (const MemberFact& m : f.members)
+    {
+        if (!m.hazard || m.inCombat || !m.hazardOutKnown || HazardWalkExempt(r, f, m) || HazardJustLeft(r, m) ||
+            RaidCloudGaveUp(r, m.name) || RaidCloudWayRefused(r, m) || !HazardMemberStandsForWalk(r, m, dt))
+            continue;
+        if (r.raidCloud[m.name].sentAgeMs >= kHazardRestOrderMs)
+            due.push_back(&m);
+    }
+    std::stable_sort(due.begin(), due.end(), [&r](const MemberFact* a, const MemberFact* b)
+    {
+        bool const sentA = r.raidCloud[a->name].sentAgeMs != 0xFFFFFFFFu;
+        bool const sentB = r.raidCloud[b->name].sentAgeMs != 0xFFFFFFFFu;
+        if (sentA != sentB)
+            return sentB;
+        int const rankA = a->tank ? 2 : a->healer ? 0 : 1;
+        int const rankB = b->tank ? 2 : b->healer ? 0 : 1;
+        if (rankA != rankB)
+            return rankA < rankB;
+        return a->healthPct < b->healthPct;
+    });
+    for (const MemberFact* pick : due)
+    {
+        if (walks.size() >= kRaidCloudOrdersPerTick)
+            break;
+        bool moveNow = false;
+        std::string const walk = HazardWalkSend(r, *pick, moveNow);
+        Run::RaidCloudMember& c = r.raidCloud[pick->name];
+        c.sentAgeMs = 0;
+        c.order = walk;
+        c.outX = pick->hazardOutX;
+        c.outY = pick->hazardOutY;
+        walks.push_back({walk, moveNow, false});
+    }
+    // HazardFirmSent left the last walk here: the glue reads these for the tick's own order only.
+    r.hazardWalkOrder.clear();
+    r.hazardWalkFirm = false;
+    if (walks.empty())
+        return false;
+    r.note = "walking " + std::to_string(walks.size()) + " out of a hostile ground effect";
+    if (r.raidCloudHeldMs >= kHazardRestCapMs || !order.empty())
+    {
+        r.raidCloudOrders = std::move(walks);
+        return false;
+    }
+    RaidCloudHeld(r, dt);
+    order = walks.front().order;
+    if (walks.front().moveNow)
+        r.hazardWalkOrder = order;
+    r.hazardWalkFirm = walks.front().firm;
+    r.raidCloudOrders.assign(walks.begin() + 1, walks.end());
+    return true;
+}
+
 // TortoiseBots.Run.HazardRest, the walk out: a member that stands in an effect and is not itself in combat or exempt is walked to the
 // point the glue read for it, once it has not moved for kHazardRestIdleMs (one crossing an effect on the run's own walk is not turned
 // back at its edge). One only near it (within kHazardRestEdgeYd) also waits kHazardRestQuietMs after its last run order, and is walked
@@ -65685,8 +65920,11 @@ inline bool HazardFirmTick(Run& r, const Facts& f, std::uint32_t dt, std::string
 inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
     r.hazardWalkOrder.clear();
+    r.raidCloudOrders.clear();
     if (r.hazardRestStep != r.step)
     {
+        r.raidCloud.clear();
+        r.raidCloudHeldMs = 0;
         r.hazardFirm.clear();
         r.hazardRestStep = r.step;
         r.hazardRestMs = 0;
@@ -65717,6 +65955,12 @@ inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::str
         else if (!m.hazard)
             left->second.out = true; // he got out
     }
+    // TortoiseBots.Run.RaidCloudWalk: a raid's members run on clocks of their own, and several walk a tick.
+    bool const raidWalk = RaidCloudWalkOn(f) && r.state == State::Running && !r.playerLed;
+    if (!RaidCloudWalkOn(f))
+        r.raidCloud.clear();
+    else if (raidWalk)
+        RaidCloudClocks(r, f, dt);
     bool anyPoint = false;
     bool anyFlag = false;
     if (Tuning().hazardRest && r.state == State::Running && !r.playerLed)
@@ -65765,9 +66009,12 @@ inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::str
         r.hazardRestGaveUp = true;
         Run::EventNote event;
         event.name = "hazard-rest-end";
-        event.why = "hazard rest: still in the effect after " + std::to_string(kHazardRestCapMs / 1000) + " s, the walks stop";
+        event.why = "hazard rest: still in the effect after " + std::to_string(kHazardRestCapMs / 1000) + " s, " +
+            (raidWalk ? "each raid member's own time counts for the walks" : "the walks stop");
         r.runEvents.push_back(event);
     }
+    if (raidWalk)
+        return RaidCloudWalkTick(r, f, dt, order);
     if (Tuning().hazardWalkOutFirm && !r.hazardRestGaveUp && HazardFirmTick(r, f, dt, order))
     {
         for (auto& sent : r.hazardRestSent)
@@ -65786,19 +66033,8 @@ inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::str
     {
         if (!m.hazard || m.inCombat || !m.hazardOutKnown || HazardWalkExempt(r, f, m) || HazardJustLeft(r, m))
             continue;
-        // The watch is fed later in the tick (UpdateStill), so this tick counts when the member has not left its watch spot.
-        auto const still = r.still.find(m.name);
-        if (still == r.still.end() || still->second.ms + dt < kHazardRestIdleMs ||
-            ai::PlanDistance(m.x, m.y, m.z, still->second.x, still->second.y, still->second.z) >= kStillYd)
-            continue; // it is moving (on the run's walk, or its way out): no turning back at an effect's edge
-        if (!m.hazardInside)
-        {
-            if (!HazardWalkPhaseOk(r))
-                continue; // near it, not in it: only while the run waits or rests (a member INSIDE walks in every phase)
-            auto const quiet = r.hazardOrderAge.find(m.name);
-            if (quiet != r.hazardOrderAge.end() && quiet->second < kHazardRestQuietMs)
-                continue;
-        }
+        if (!HazardMemberStandsForWalk(r, m, dt))
+            continue;
         auto const it = r.hazardRestSent.find(m.name);
         std::uint32_t const age = it == r.hazardRestSent.end() ? 0xFFFFFFFFu : it->second;
         if (age < kHazardRestOrderMs || (pick && age <= pickAge))
@@ -65808,19 +66044,8 @@ inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::str
     }
     if (!pick)
         return false;
-    if (r.hazardRestSent.find(pick->name) == r.hazardRestSent.end())
-    {
-        Run::EventNote event;
-        event.name = "hazard-rest";
-        event.why = "hazard rest: " + pick->name + " in effect " + std::to_string(pick->hazardSpell) + ", " + Num(pick->hazardDistYd) +
-            " yd from its centre: walking to " + Num(pick->hazardOutX) + " " + Num(pick->hazardOutY) + " " + Num(pick->hazardOutZ);
-        r.runEvents.push_back(event);
-    }
-    r.hazardRestSent[pick->name] = 0;
-    r.hazardWalked[pick->name] = {pick->hazardSpell, pick->healthPct, 0, pick->hazardCx, pick->hazardCy, false};
-    order = WalkOrder(pick->name, pick->hazardOutX, pick->hazardOutY, pick->hazardOutZ);
-    if (Tuning().hazardWalkOutFirm && pick->hazardInside && HazardFirmMayOrder(pick->hazardHold))
-        HazardFirmSent(r, *pick, order, false);
+    bool moveNow = false;
+    order = HazardWalkSend(r, *pick, moveNow);
     r.note = "walking " + pick->name + " out of a hostile ground effect (" + std::to_string(pick->hazardSpell) + ")";
     return true;
 }
@@ -65867,7 +66092,8 @@ inline bool HazardRestReturnOwed(const Run& run, const Facts& facts)
 // suspended (the rest is a party-wide order: it would sit the walker down in the cloud), only with a rest the gate owes (the same
 // conditions it asks: not in an event or an escort's wait, no wipe return coming). A suspended rest goes on to the end lines it ran to
 // once the member stands clear, even from over the start lines. After kHazardRestCapMs (hazardRestGaveUp) the rest goes on as before. A
-// player-led run is never held. True when the hold owns this tick (the caller returns).
+// player-led run is never held. A raid with TortoiseBots.Run.RaidCloudWalk on is never paused here: it is held 25 s
+// in all at a plan step (RaidCloudHeld), then the rest goes on. True when the hold owns this tick (the caller returns).
 inline bool HazardRestTick(Run& r, const Facts& f, const RestLines& lines, std::string& order)
 {
     const PlanStep* const s = Current(r);
@@ -65922,6 +66148,16 @@ inline bool HazardRestTick(Run& r, const Facts& f, const RestLines& lines, std::
         }
     if (!who)
         return false;
+    bool const raid = RaidCloudWalkOn(f);
+    if (raid)
+        RaidCloudHeld(r, kTickMs);
+    if (holder == 2 && raid)
+    {
+        r.note = "resting waits: " + who->name + " stands inside a hostile ground effect (" +
+            std::to_string(who->hazardSpell) + ") with no walk out of it, " + std::to_string(r.raidCloudHeldMs / 1000) +
+            " s of " + std::to_string(kHazardRestCapMs / 1000);
+        return true;
+    }
     if (holder == 2)
     {
         // Stuck inside an effect with no walk out of it: nobody sits down in it. The rest waits for the effect to end, 25 s at most,

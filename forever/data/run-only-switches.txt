@@ -26,6 +26,8 @@ TortoiseBots.Run.MoveHealerGather
 TortoiseBots.Run.NoPathStepBack
 TortoiseBots.Run.OwnStepsShutDoors
 TortoiseBots.Run.OwnStepsShutDoorsRaid
+TortoiseBots.Run.RaidCloudWalk
+TortoiseBots.Run.RaidTrace
 TortoiseBots.Run.PatrolGateEndPull
 TortoiseBots.Run.PullStepCapSec
 TortoiseBots.Run.QuestLootTooFarNext

@@ -75,7 +75,8 @@ Every line is a flat JSON object with the same five leading fields: `"v":1` (sch
 Released ghosts also have `ghost: true` and `ghost_speed` (run speed in yards per second).
 Living bots have `speed_boost: true` when mounted or when their run speed exceeds its normal rate. The trace records `run_speed` in yards per second when it differs from 7.
 
-**Hostile sample** (in `frame.mobs`): `g`, `hp` (% of max), `x`, `y`, `z`, `cb`, and when set `tg`, `cs`, `ev` (evading), `cc` (controlled), `thr` (top three threat entries). Hostiles are what the bots fight, target or are attacked by (at most 24 per frame).
+**Hostile sample** (in `frame.mobs`): `g`, `hp` (% of max), `x`, `y`, `z`, `cb`, and when set `tg`, `cs`, `ev` (evading), `cc` (controlled), `thr` (top three threat entries). Hostiles are what the bots fight, target or are attacked by. Each frame keeps the first 24 hostiles by default.
+With `TortoiseBots.Run.RaidTrace = 1`, a raid group on a raid map records up to 64 hostiles per frame, bosses first.
 
 **Events** (`ev`): `death`, `boss_kill`, `combat_on`, `combat_off`, `loot`, `cast_interrupted`, `action_loop` (the same action failed more than 8 times in 10 s), `hunter_step_out` (a hunter's dead-zone step attempt: `s` the target distance, `s2` the same fields as its bot_events row, including `moved`, `attempt` and the per-check refusal counters `idlePack`, `sight`, `path`, `tether`, `floor`, `tooNear`, `door`, `move`, `tooFar`, and `melee`, with `ring=1` if it searched around the target), `hunter_step_out_blocked` (`s` the target distance, `s2` the movement blocker in `reason`), `follow_place` (`a` the bot, `s` why the place was chosen: `station`, `station-other-floor` (the one followed is on another floor), `station-back-spot`, `station-refused`, `walk-to-player` (the slot failed from another floor), `follow`, `follow-trail`, `follow-rescue`, `follow-hold`; `s2` `to x y z player x y z`; at most once a second per bot and reason), `reaction_step` (an action of the reaction engine, such as `avoid aoe`, started a walk of bot `a`, or could not: `s` the action, `s2` `to x y z` or why the bot stays, `b` the bot's victim). Reaction actions have no `action` records.
 Water entry and swim leg refusals share a two-second limit per bot in `follow_place`.
@@ -323,4 +324,6 @@ python3 tools/fight_idle.py TRACE [TRACE ...] [--min-seconds 15] [--top 20] [--j
 - **During a run:** each interval, per scoped bot: member reads, its auras, its attackers, and a by-guid lookup of each hostile on its own map. No world scan, no database access.
 - Lines are built on the world thread; disk writes run on another thread through a queue of at most 8192 lines / 4 MiB. A line that does not fit is dropped and counted.
 - Size: roughly 200 bytes per bot and 150 per hostile per frame, plus action records; five bots in a fight at 500 ms is about 0.3-1 MiB a minute (estimate).
+- At the default 500 ms interval, full raid frames can reach the default 64 MB cap in about half an hour.
+  Set `AiPlayerbot.RunTrace.MaxFileMb = 256` for longer raid recordings. Action volume and frame size affect how long the file lasts.
 - The scope is one party per trace; up to four traces run at once, each bot in at most one trace. Each trace keeps its own queue of at most 8192 lines / 4 MiB, so the total queue memory is at most 16 MiB.

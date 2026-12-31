@@ -179,8 +179,8 @@ struct BindAttempt
     std::vector<Player*> bots;   // lead first, host bots in the group's own order
 };
 
-BindAttempt ReadBindAttempt(Player* player, Caller const& caller, OwnerScope const& scope, std::vector<std::string> const& names,
-    bool inPartyWord, bool raidWord, bool partyWord = false)
+BindAttempt ReadBindAttempt(Player* player, Caller const& caller, OwnerScope const& scope,
+    std::vector<std::string> const& names, bool inPartyWord, bool raidWord, bool partyWord, bool raidGuide)
 {
     BindAttempt attempt;
     BindFacts& facts = attempt.facts;
@@ -188,6 +188,7 @@ BindAttempt ReadBindAttempt(Player* player, Caller const& caller, OwnerScope con
     facts.inPartyWord = inPartyWord;
     facts.partyWord = partyWord;
     facts.raidWord = raidWord;
+    facts.raidGuide = raidGuide;
     facts.nameCount = names.size();
     facts.callerInBg = InBattleground(player);
     facts.callerGm = caller.gm;
@@ -329,7 +330,7 @@ bool PartyBindNames(Player* player, std::string const& named, std::vector<std::s
     return true;
 }
 
-Outcome Bind(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
+Outcome Bind(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail, bool raidGuide = false)
 {
     std::vector<std::string> words = SplitWords(tail);
     bool inPartyWord = false;
@@ -365,7 +366,7 @@ Outcome Bind(Player* player, Caller const& caller, OwnerScope const& scope, std:
         inPartyWord = true;
     }
 
-    BindAttempt attempt = ReadBindAttempt(player, caller, scope, words, inPartyWord, raidWord, partyWord);
+    BindAttempt attempt = ReadBindAttempt(player, caller, scope, words, inPartyWord, raidWord, partyWord, raidGuide);
     BindDecision const decision = JudgeBind(attempt.facts);
     if (decision.refusal != BindRefusal::None)
         return Refused("commander bind", decision.code, decision.text);
@@ -401,12 +402,15 @@ Outcome Bind(Player* player, Caller const& caller, OwnerScope const& scope, std:
     }
 
     std::string names;
-    for (Player* bot : boundBots)
+    std::size_t const shown = raidGuide ? std::min<std::size_t>(3, boundBots.size()) : boundBots.size();
+    for (std::size_t i = 0; i < shown; ++i)
     {
         if (!names.empty())
             names += ", ";
-        names += bot->GetName();
+        names += boundBots[i]->GetName();
     }
+    if (shown < boundBots.size())
+        names += " and " + std::to_string(boundBots.size() - shown) + " more";
     Outcome outcome;
     outcome.intent = "commander bind";
     outcome.scope = "party";
@@ -537,9 +541,9 @@ Outcome Status(Player* player)
 } // namespace
 
 
-Outcome BindParty(Player* player, Caller const& caller, OwnerScope const& scope, std::string const& lead)
+Outcome BindParty(Player* player, Caller const& caller, OwnerScope const& scope, std::string const& lead, bool raidGuide)
 {
-    return Bind(player, caller, scope, lead.empty() ? std::string("party") : "party " + lead);
+    return Bind(player, caller, scope, lead.empty() ? std::string("party") : "party " + lead, raidGuide);
 }
 
 std::string ReleaseAutoBind(Player* player)

@@ -8,6 +8,7 @@
 #include "playerbot/FightTetherGlue.h"
 #include "playerbot/LedgeHoldGlue.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
+#include "host/TbLiveKeys.h"
 #include "host/run/TbRunPlan.h"   // StandLeashOfMember, RunClockOfMember
 #include "runtime/BossPlanQuery.h"   // IsRunMark
 #include "playerbot/BossPlanTarget.h"   // DamageDealerRefusal
@@ -898,6 +899,13 @@ Unit* TankTargetValue::Calculate()
     };
     if (Unit* explicitTarget = GetExplicitAttackTarget())
         return pick(explicitTarget, targetchange::TargetPick::Explicit);
+
+    if (tbhost::livekeys::Get().playerTankGuideRaid && tbhost::livekeys::Get().playerTankGuide)
+    {
+        bool raidGuide = false;
+        if (Player* const guide = TortoiseBots::run::GuidePlayerOf(bot, &raidGuide); guide && raidGuide)
+            return pick(ai::GuidePick(ai, bot, guide, true), targetchange::TargetPick::Guide);
+    }
 
     // A possessed party member is still the party's job while nothing hurtable is on the tank (the invisible,
     // damage-immune boss of the Possess does not count; a real add, or the boss once touchable again, does).

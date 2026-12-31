@@ -1081,8 +1081,9 @@ Unit* DpsTargetValue::Calculate()
         }
 
     // The player-tank guide: an enemy the bot may not harm yet is nobody's pick (his own order is above).
-    if (Player* const guide = TortoiseBots::run::GuidePlayerOf(bot))
-        return pick(ai::GuidePick(ai, bot, guide), targetchange::TargetPick::Guide);
+    bool raidGuide = false;
+    if (Player* const guide = TortoiseBots::run::GuidePlayerOf(bot, &raidGuide))
+        return pick(ai::GuidePick(ai, bot, guide, raidGuide), targetchange::TargetPick::Guide);
 
     if (!PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot))
         if (Unit* charmed = AttackersValue::CharmedAllyDamageBreakTarget(ai, bot))
@@ -1341,8 +1342,9 @@ Unit* DpsAoeTargetValue::Calculate()
             return enemy ? enemy : explicitTarget;
         }
 
-    if (Player* const guide = TortoiseBots::run::GuidePlayerOf(bot))
-        return ai::GuidePick(ai, bot, guide);
+    bool raidGuide = false;
+    if (Player* const guide = TortoiseBots::run::GuidePlayerOf(bot, &raidGuide))
+        return ai::GuidePick(ai, bot, guide, raidGuide);
 
     Unit* rti = RtiTargetValue::CalculateFocus();
     if (rti && !AttackersValue::IgnoresTrainingDummy(rti, bot) && !AttackersValue::IsKeepoutSetAside(rti, bot) && !HeldDpsTarget(ai, bot, rti) &&
