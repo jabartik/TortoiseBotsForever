@@ -224,6 +224,23 @@ bool FuryHeroicStrikeTrigger::IsActive()
         && HeroicStrikeTrigger::IsActive();
 }
 
+bool DeathWishTrigger::IsActive()
+{
+    if (ai->IsTank(bot) || AI_VALUE2(bool, "trigger active", "healer low mana"))
+        return false;
+    return BoostTrigger::IsActive() && ai->CanCastSpell(spell, bot, 0, nullptr, true);
+}
+
+bool RecklessnessTrigger::IsActive()
+{
+    uint32 dw = AI_VALUE2(uint32, "spell id", "death wish");
+    uint32 reck = AI_VALUE2(uint32, "spell id", "recklessness");
+    SpellInfo const* dwInfo = dw ? sSpellMgr->GetSpellInfo(dw, DIFFICULTY_NONE) : nullptr;
+    SpellInfo const* reckInfo = reck ? sSpellMgr->GetSpellInfo(reck, DIFFICULTY_NONE) : nullptr;
+    bool shared = dwInfo && reckInfo && dwInfo->GetCategory() && dwInfo->GetCategory() == reckInfo->GetCategory();
+    return !(shared && dw != 0) && BoostTrigger::IsActive();
+}
+
 bool RecklessnessTrigger::IsBonusTarget(Unit* target) const
 {
     // Recklessness increases damage taken, so the boss alone should not prompt a tank to use it.
@@ -232,8 +249,5 @@ bool RecklessnessTrigger::IsBonusTarget(Unit* target) const
 
 bool FuryDeathWishTrigger::IsBonusTarget(Unit* target) const
 {
-    Creature* creature = target->ToCreature();
-    return BoostTrigger::IsBonusTarget(target) ||
-        (!ai->IsTank(bot) && creature && creature->IsElite() && creature->GetHealthPct() > kEliteBoostHealthFloor &&
-            bot->IsWithinMeleeRange(creature));
+    return target != nullptr;
 }

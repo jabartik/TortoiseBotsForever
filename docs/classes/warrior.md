@@ -49,6 +49,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
 
 ### Arms & Fury (Melee DPS)
 - *Death Wish* and *Recklessness* can fire in hard fights or against [healthy bosses](overview.md#shared-bot-behaviors).
+  When both share a cooldown, *Death Wish* (more damage) is used first and *Recklessness* waits while *Death Wish* is known; *Death Wish* is skipped for the tank and while a group healer is low on mana.
   The extra chance to use *Recklessness* against a boss is for damage dealers.
 - **Opening (both specs):** With `AiPlayerbot.WarriorGapCloser` on (off by default), out of combat and with the target 8-25 yards away, opens with *Charge* (Fury swaps to Battle Stance for it and back to Berserker Stance after); a crowd-controlled mob is never charged, and in a dungeon only a mob already in the fight is.
 - **Arms:**

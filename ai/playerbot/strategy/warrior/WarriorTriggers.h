@@ -158,12 +158,13 @@ namespace ai
 
     SNARE_TRIGGER(InterceptSnareTrigger, "intercept");
     CD_TRIGGER(InterceptCanCastTrigger, "intercept");
-    BOOST_TRIGGER(DeathWishTrigger, "death wish");
+    BOOST_TRIGGER_A(DeathWishTrigger, "death wish");
 
     class RecklessnessTrigger : public BoostTrigger
     {
     public:
         RecklessnessTrigger(PlayerbotAI* ai) : BoostTrigger(ai, "recklessness") {}
+        bool IsActive() override;
 
     protected:
         bool IsBonusTarget(Unit* target) const override;
