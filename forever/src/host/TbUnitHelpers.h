@@ -527,6 +527,14 @@ inline bool IsUnderwaterCompat(Unit const* unit) { return unit->IsUnderWater(); 
 // HasRootAura() (Unit.h:1137), which also counts SPELL_AURA_MOD_ROOT_2 and the gravity-less root (R9: the bot no longer carries a copy of the T body).
 // DIFFERENT ANSWER: a root of the two extra kinds reads as rooted on F.
 inline bool RootedCompat(Unit const* unit) { return unit->HasRootAura(); }
+inline bool RootedOrSlowedCompat(Unit const* unit) // roots and real slows; a daze (1604 and its kind) does not count
+{
+    static uint32 const dazed[] = { SPELL_DAZED, 12705, 13495, 13496, 15571, 51400 };
+    for (AuraEffect const* e : unit->GetAuraEffectsByType(SPELL_AURA_MOD_DECREASE_SPEED))
+        if (!std::binary_search(dazed, dazed + 6, e->GetId()) && e->GetSpellInfo()->Mechanic != MECHANIC_DAZE)
+            return true;
+    return RootedCompat(unit);
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // 6. PATHS. T PathFinder (= PathInfo, Maps/PathFinder.h:146) and F PathGenerator (Movement/PathGenerator.h:65); the alias is in
