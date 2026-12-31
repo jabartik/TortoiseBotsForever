@@ -366,3 +366,54 @@ func TestView3DFrameSaysWhyABotIsIdle(t *testing.T) {
 		t.Errorf("a whole strategy name only, and the list it is on: %q", byID["3"].Passive)
 	}
 }
+
+func TestView3DRaidRoster(t *testing.T) {
+	c := newClock()
+	s := newTestStore(c)
+	var members []model.BotSnapshot
+	for id := uint32(1); id <= 40; id++ {
+		b := raidBot(id, "Member", false, 409, 7, 12)
+		b.SubGroup = (id - 1) / 5
+		members = append(members, b)
+	}
+	members[39].MapID, members[39].Ghost = 1, 1
+	other := uint32(8)
+	members[38].Instance = &other
+	publishRoster(s, 1, append(members, raidBot(41, "Other", false, 409, 8, 13))...)
+	wrong := raidsRow(12, "raid#12", "Member", 39, nil)
+	wrong.Instance = 8
+	s.ApplyRaids(raidsPayload(9, 1, c.now.Unix(), wrong, raidsRow(12, "raid#12", "Member", 8, nil)))
+
+	frame := s.View3DFrame(409, 7, 1, MaxView3DUnits)
+	if frame.Leader != "8" || len(frame.Units) != 38 || frame.Total != 38 || len(frame.Away) != 2 {
+		t.Fatalf("leader %q, scene %d/%d, away %d", frame.Leader, len(frame.Units), frame.Total, len(frame.Away))
+	}
+	for _, u := range frame.Away {
+		if u.GroupID != 12 || u.SubGroup != 7 || u.Ghost != (u.ID == "40") {
+			t.Errorf("wrong away member: %+v", u)
+		}
+	}
+	if u := frame.Units[5]; u.GroupID != 12 || u.SubGroup != 1 {
+		t.Errorf("missing group on scene member: %+v", u)
+	}
+}
+
+func TestView3DCrowdedRaid(t *testing.T) {
+	s := newTestStore(newClock())
+	var bots []model.BotSnapshot
+	for id := uint32(1); id <= 7; id++ {
+		b := raidBot(id, "Member", false, 409, 7, 12)
+		if id == 6 {
+			b.X, b.SubGroup = 80, 1
+		}
+		if id == 7 {
+			b.GroupID = 3
+		}
+		bots = append(bots, b)
+	}
+	publishRoster(s, 1, bots...)
+	frame := s.View3DFrame(409, 7, 1, 6)
+	if len(frame.Units) != 6 || frame.Units[5].ID != "6" {
+		t.Fatal("a nearby stranger displaced the distant raid member")
+	}
+}

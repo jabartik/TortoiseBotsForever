@@ -302,6 +302,22 @@ The header's **3D fight view** button opens `/static/view3d/index.html` (same GM
 - the real shape of the place when the agent dashboard reads the server's vmaps (`GET /api/view3d/vmap`, forwarded like the ground): walls, floors, columns and stairs of the dungeon as an untextured model, cut above the party's floor; without them the navmesh is drawn;
 - two looks (Blueprint: the walkable ground as glass plates with outlines, levels and their connectors; Stone: shaded ground and walls) and four cameras (auto-frame, third person, free, top-down). The manual of the agent repository's component lists the keys.
 
+**Raid frames** are on by default. Turn them off under **View** in the live 3D view. When the followed group has
+more than five members, excluding pets, a panel below the fight replaces the party cards. Click its heading to fold it.
+On a phone held sideways, the members appear as two rows of dots.
+
+- The heading counts living members, tanks and healers. It shows the mean mana percentage of living healers with
+  mana and up to three names of members still dead, newest observed death first.
+- The top row shows each tank's health, resource and the enemies targeting that tank. The numbered groups below
+  keep a fixed order. **T** marks a tank and **H** a healer. The name uses the class colour, the filled area shows
+  health and the thin blue line shows mana.
+- **Dead** and **Ghost** distinguish deaths from released spirits. **Out** means another map or instance copy.
+  **Far** means more than 60 yards from the reported leader in this copy.
+- A cell flashes after a loss of more than 25 percentage points of health between reports. **◆** marks a removable
+  harmful effect. **!** marks an enemy targeting a member who is not a tank.
+- Hover for health, power, role, cast and effects. Click to select the unit as you would its figure. Members outside
+  the copy have a unit panel but no figure in this scene.
+
 Each pin starts at its plan step’s world height (`z`, including zero). When ground loads, the view snaps the pin to the nearest walkable floor around that height. If no floor is found, the pin keeps its planned height. Older senders omit `z`, so the view estimates those steps from the party’s floor.
 
 Units are simple figures (base in the role colour, body in the class colour); no game client is needed.

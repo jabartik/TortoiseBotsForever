@@ -170,7 +170,8 @@
       }
     }
 
-    const popoverUnit = opts.popoverUnitId ? byId.get(String(opts.popoverUnitId)) || null : null;
+    const popoverUnit = opts.popoverUnitId ? byId.get(String(opts.popoverUnitId)) ||
+      opts.raidFrame?.away?.find(u => String(u.id) === opts.popoverUnitId) || null : null;
 
     const bossRaw = Core.pickBoss(units, selectedId);
     let boss = null;
@@ -251,7 +252,8 @@
 
     const followMode = opts.followMode || "fight";
     const followUnitId = opts.followUnitId ? String(opts.followUnitId) : "";
-    const party = partyRaw.map((u, idx) => Object.assign(frameOf(u, nowMs, sampleMs, byId, units), {
+    // In a raid the camera picker only needs ids and names from the interpolated scene.
+    const party = opts.raid ? partyRaw : partyRaw.map((u, idx) => Object.assign(frameOf(u, nowMs, sampleMs, byId, units), {
       slot: idx + 1,
       selected: selected && String(selected.id) === String(u.id),
       followed: followMode === "unit" && String(u.id) === followUnitId,
@@ -385,6 +387,194 @@
       const more = el(doc, "span", "v3d-aura-more", container);
       more.textContent = "+" + (dedup.length - 3);
     }
+  }
+
+  function createRaid(doc, host, handlers) {
+    const panel = el(doc, "section", "v3d-panel v3d-raid", host);
+    panel.hidden = true;
+    const fold = el(doc, "button", "v3d-raid-fold", panel);
+    const label = el(doc, "span", "v3d-panel-title", fold);
+    const summary = el(doc, "span", "v3d-raid-summary", fold);
+    const body = el(doc, "div", "v3d-raid-body", panel);
+    const tanks = el(doc, "div", "v3d-raid-tanks", body);
+    const groups = el(doc, "div", "v3d-raid-groups", body);
+    function collapse(closed) {
+      body.hidden = closed;
+      label.textContent = closed ? "▸ Raid" : "▾ Raid";
+      attr(fold, "aria-expanded", String(!closed));
+    }
+    collapse(false);
+    on(fold, "click", () => collapse(!body.hidden));
+
+    const cells = new Map();
+    const deaths = new Map();
+    let layout = "", lastFrame, lastSelection, lastFollow;
+
+    function makeCell(id, tank) {
+      const button = el(doc, "button", "v3d-raid-cell");
+      on(button, "click", () => handlers.onSelect?.(id, { openPopover: true }));
+      on(button, "animationend", () => button.classList.remove("is-hit"));
+      const line = el(doc, "span", "v3d-raid-line", button);
+      const role = el(doc, "b", "v3d-raid-role", line);
+      const name = el(doc, "span", "v3d-raid-name", line);
+      const mark = el(doc, "b", "v3d-raid-mark", line);
+      const status = el(doc, "span", "v3d-raid-status", line);
+      const detail = tank ? el(doc, "span", "v3d-raid-detail", button) : null;
+      const power = el(doc, "i", "v3d-raid-power", button);
+      return { button, role, name, mark, status, detail, power };
+    }
+
+    function arrange(rows) {
+      const sig = rows.map(r => r.group + ":" + r.id + (r.tank ? "T" : "")).join("|");
+      if (layout === sig) return;
+      layout = sig;
+      const blocks = new Map();
+      const front = [];
+      const ids = new Set(rows.map(r => r.id));
+      for (const id of cells.keys()) {
+        if (ids.has(id)) continue;
+        cells.delete(id);
+        deaths.delete(id);
+      }
+      for (const r of rows) {
+        if (!blocks.has(r.group)) {
+          const block = el(doc, "div", "v3d-raid-group");
+          el(doc, "div", "v3d-raid-number", block).textContent = "Group " + r.group;
+          blocks.set(r.group, block);
+        }
+        if (!cells.has(r.id)) cells.set(r.id, { normal: makeCell(r.id, false) });
+        const pair = cells.get(r.id);
+        blocks.get(r.group).appendChild(pair.normal.button);
+        if (r.tank) {
+          if (!pair.tank) pair.tank = makeCell(r.id, true);
+          front.push(pair.tank.button);
+        } else pair.tank = null;
+      }
+      tanks.hidden = !front.length;
+      tanks.replaceChildren(...front);
+      groups.replaceChildren(...blocks.values());
+    }
+
+    function paint(c, r, hit, selected) {
+      const state = r.ghost ? "Ghost" : r.dead ? "Dead" : r.away ? "Out" : r.far ? "Far" : "";
+      const mark = (r.dispel ? "◆" : "") + (r.aggro ? "!" : "");
+      const hp = r.dead ? 0 : Math.round(r.hp * 100);
+      const power = !r.dead && r.maxPower && (r.mana || c.detail) ? Math.round(r.power * 100) : 0;
+      const sig = [r.tip, state, mark, selected, hp, power, r.role].join("|");
+      if (sig === c.sig && !hit) return;
+      c.sig = sig;
+      const cls = state ? " is-" + state.toLowerCase() : hp < 25 ? " is-critical" : hp <= 50 ? " is-warn" : "";
+      c.button.className = "v3d-raid-cell" + cls + (selected ? " is-selected" : "") + (hit ? " is-hit" : "");
+      c.button.style.setProperty("--health", hp + "%");
+      c.button.title = r.tip;
+      attr(c.button, "aria-label", r.tip);
+      c.name.textContent = r.name;
+      c.name.style.color = Core.mixHex(r.classColor, "#ffffff", 0.18);
+      c.role.textContent = r.tank ? "T" : r.heal ? "H" : "";
+      c.mark.textContent = mark;
+      c.status.textContent = state || (c.detail ? hp + "%" : "");
+      c.power.style.width = power + "%";
+      c.power.style.backgroundColor = r.powerColor;
+      if (c.detail) {
+        const resource = r.maxPower ? power + "% " + r.powerType + " · " : "";
+        c.detail.textContent = resource + (r.enemies || "No enemy held");
+      }
+    }
+
+    function render(frame, selected, follow) {
+      if (frame === lastFrame && selected === lastSelection && follow === lastFollow) return !panel.hidden;
+      lastFrame = frame;
+      lastSelection = selected;
+      lastFollow = follow;
+      const units = frame ? frame.units.filter(Boolean) : [];
+      const agent = units.find(u => u.kind === "agent");
+      const party = units.filter(u => (u.kind === "agent" || u.kind === "party") && !u.owner &&
+        (agent?.group == null || (agent.group && u.group === agent.group)));
+      const away = frame?.away || [];
+      const members = party.concat(away).slice(0, 40);
+      if (members.length <= 5) {
+        if (!panel.hidden) {
+          panel.hidden = true;
+          arrange([]);
+        }
+        return false;
+      }
+      panel.hidden = false;
+      const leader = party.find(u => String(u.id) === frame.leader);
+      const byId = new Map(units.map(u => [String(u.id), u]));
+      const attackers = new Map();
+      for (const u of units) {
+        if ((u.kind !== "hostile" && u.kind !== "neutral") || u.dead || !u.target) continue;
+        const target = Core.resolveTarget(u, units, byId);
+        if (!target) continue;
+        const id = String(target.id);
+        if (!attackers.has(id)) attackers.set(id, []);
+        attackers.get(id).push(Core.cleanText(u.name || "Enemy", 48));
+      }
+      const rows = members.map(u => {
+        const r = frameOf(u, 0, 0, byId, units);
+        r.group = Math.max(1, Math.min(8, (u.subgroup | 0) + 1));
+        r.role = Core.roleKind(u.role, "");
+        r.tank = r.role === "tank";
+        r.heal = r.role === "heal";
+        r.mana = r.powerType === "mana";
+        r.ghost = !!u.ghost;
+        r.dead = r.dead || r.ghost;
+        r.away = away.includes(u);
+        r.far = !r.away && leader && Math.hypot(u.x - leader.x, u.y - leader.y, (u.z || 0) - (leader.z || 0)) > 60;
+        r.enemies = (attackers.get(r.id) || []).join(", ");
+        r.aggro = !r.dead && !r.tank && !!r.enemies;
+        r.dispel = r.auras.some(a => a.debuff && ["magic", "disease", "curse", "poison"].includes(a.dispel));
+        r.tip = [
+          [r.name, r.class, u.role || "Role unknown"].join(" · "),
+          "Health " + r.hpText + (r.powerText ? " · " + r.powerType + " " + r.powerText : ""),
+          r.away ? "Outside this copy" : r.far ? "Over 60 yards from leader" : "",
+          r.ghost ? "Ghost" : r.dead ? "Dead" : "",
+          r.enemies && "Targeted by " + r.enemies,
+          r.cast && "Casting " + r.cast.name,
+          ...r.auras.map(a => a.title),
+        ].filter(Boolean).join("\n");
+        return r;
+      });
+      rows.sort((a, b) => a.group - b.group || a.id.length - b.id.length || a.id.localeCompare(b.id));
+      // Older frames omit subgroup numbers. Fill spare places in stable order.
+      const counts = Array(9).fill(0);
+      for (const r of rows) {
+        if (counts[r.group] === 5) r.group = counts.findIndex((n, i) => i && n < 5);
+        counts[r.group]++;
+      }
+      arrange(rows);
+      // When several deaths arrive together, use the combat times to order them within this report.
+      const times = new Map();
+      for (const e of frame.events || []) {
+        if (e?.kind === "death") times.set(String(e.dst), Math.max(times.get(String(e.dst)) || 0, +e.t || 0));
+      }
+      const fallen = rows.filter(r => r.dead && !deaths.has(r.id));
+      fallen.sort((a, b) => (times.get(a.id) || 0) - (times.get(b.id) || 0));
+      for (const r of fallen) deaths.set(r.id, r.name.split(" ")[0]);
+      for (const r of rows) {
+        if (!r.dead) deaths.delete(r.id);
+        const pair = cells.get(r.id);
+        const hit = pair.hp - r.hp > 0.25 + Number.EPSILON;
+        pair.hp = r.hp;
+        const active = selected === r.id || follow === r.id;
+        paint(pair.normal, r, hit, active);
+        if (pair.tank) paint(pair.tank, r, hit, active);
+      }
+      const alive = list => list.filter(r => !r.dead).length + "/" + list.length;
+      const healers = rows.filter(r => r.heal);
+      const mana = healers.filter(r => !r.dead && r.mana && r.maxPower);
+      const mean = mana.length ? Math.round(100 * mana.reduce((s, r) => s + r.power, 0) / mana.length) + "%" : "—";
+      const text = "Alive " + alive(rows) + "   ·   Tanks " + alive(rows.filter(r => r.tank)) +
+        "   ·   Healers " + alive(healers) + "   ·   Healer mana " + mean +
+        (deaths.size ? "   ·   Dead " + [...deaths.values()].slice(-3).reverse().join(", ") : "");
+      if (summary.textContent !== text) {
+        summary.textContent = text;
+        summary.title = text;
+      }
+      return true;
+    }
+    return render;
   }
 
   function createOverlay(doc, container, handlers) {
@@ -606,6 +796,7 @@
       attr(box, "title", run.note || parts.join(" · "));
     }
 
+    const renderRaid = createRaid(doc, host, handlers);
     const partyCards = new Map();
     let lastPartySig = "";
 
@@ -1081,11 +1272,12 @@
       lastOpts = opts || {};
       const nowEpoch = lastOpts.nowEpochMs || Date.now();
       const nowMs = lastOpts.nowMs || Date.now();
-      const m = overlayModel(answer, selectedId, Object.assign({}, lastOpts, { meterTab, scope: meterScope, logFilter }));
+      const raid = renderRaid(lastOpts.raidFrame, lastOpts.popoverUnitId || selectedId, lastOpts.followUnitId);
+      const m = overlayModel(answer, selectedId, { ...lastOpts, raid, meterTab, scope: meterScope, logFilter });
 
       waitCenter.hidden = m.hasUnits;
       renderRunBreadcrumb(m.run);
-      renderParty(m.party, nowEpoch);
+      renderParty(raid ? [] : m.party, nowEpoch);
       renderEncounter(m);
       renderMeters(m, answer);
       renderCameraPanel(m, lastOpts);

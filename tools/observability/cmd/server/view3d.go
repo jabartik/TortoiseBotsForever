@@ -410,8 +410,12 @@ func applyView3DCommanderData(frame *model.View3DFrame, view model.CommandersVie
 	nowMS := time.Now().UnixMilli()
 	bots := make(map[uint32]model.CommanderBot)
 	commanders := make(map[string]bool)
+	var focusGroup uint32
 	ownerClass := make(map[string]string)
 	for i := range frame.Units {
+		if frame.Units[i].ID == frame.Focus {
+			focusGroup = frame.Units[i].GroupID
+		}
 		frame.Units[i].Auras = mergeView3DAuras(frame.Units[i].Auras)
 		if frame.Units[i].Class != "" {
 			ownerClass[frame.Units[i].ID] = frame.Units[i].Class
@@ -445,6 +449,9 @@ func applyView3DCommanderData(frame *model.View3DFrame, view model.CommandersVie
 		bot, ok := bots[guid]
 		if !ok {
 			continue
+		}
+		if frame.Leader == "" && bot.Lead && focusGroup != 0 && frame.Units[i].GroupID == focusGroup {
+			frame.Leader = frame.Units[i].ID
 		}
 		if bot.Action != "" {
 			frame.Units[i].Action = bot.Action

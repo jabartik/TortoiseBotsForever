@@ -221,6 +221,15 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For server owners
 
+- The live 3D view shows up to 40 raid members by group. Turn it off under **View → Raid frames**.
+- The 3D view sends you to the login page when you are not logged in.
+- Tanks have a separate row with health, power and the enemies targeting them.
+- The raid heading shows survivors, living tanks and healers, average healer mana and recent deaths.
+- Raid cells flag large health losses, removable effects and enemies targeting someone other than a tank.
+- Hover over a raid member for details or click to open the unit panel.
+- Raid members keep their places as health changes. Groups of five or fewer keep their party cards.
+- Fold the raid panel with its heading. On a phone held sideways the members appear as two rows of dots.
+
 - From 0.4.1, back up and update the module, the pinned ForeverCore 0.1.45 build and the core database files together. See the [update guide](docs/server/install.md#updating).
 - The first start applies pending module SQL when the updater is enabled. For a manual update, include `2026_12_27_00_tb_character_row_audit.sql` so character cleanup can finish.
 - Explicit config values stay in effect. Remove a line to use the new default. See the [changes since 0.4.1](docs/server/install.md#defaults-that-changed-since-the-last-release). The startup log flags dungeon settings that differ from the tested defaults.
