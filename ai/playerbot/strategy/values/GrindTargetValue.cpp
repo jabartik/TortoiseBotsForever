@@ -389,6 +389,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
     // A solo pool bot with nobody to share a pull with: the pack rule below applies to it alone.
     bool const soloPool = !group && sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster() && !bot->InBattleground();
     bool const checkCamp = !group && !ai->HasRealPlayerMaster() && !bot->GetMap()->Instanceable();
+    bool const checkMeleeApproach = checkCamp && soloPool && !ai->IsRanged(bot);
     int bestHelpers = 2;
 
     std::unordered_map<uint32, bool> needForQuestCache;
@@ -616,8 +617,11 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
             newdistance += GetTargetingPlayerCount(unit) * 5;
         }
 
+        float const approachRadius = checkMeleeApproach && !needForQuest &&
+            (int)unit->GetLevel() > (int)bot->GetLevel() - ai::PACK_SAFE_LEVELS_BELOW ? ai::PACK_RADIUS_YD : 0.0f;
         auto const helpers = checkCamp && creature ? TortoiseBots::units::GrindCampHelpers(creature, bot, targets,
-            bestHelpers, [this](ObjectGuid const& guid) { return ai->GetUnit(guid); }) : std::optional<int>{0};
+            bestHelpers, [this](ObjectGuid const& guid) { return ai->GetUnit(guid); }, approachRadius)
+            : std::optional<int>{0};
         if (!helpers) continue;
         // Elite camps: same data-only gate as the idle fallback below — a
         // mob standing next to a same-band-or-above elite is skipped for a
@@ -652,9 +656,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
             }
         }
 
-        // Packs (ai::PackPullVerdict): the idle hostiles beside the mob join the pull. Counted from the candidate
-        // list already in hand, so no extra world search; only a mob that could still win pays the count.
-        if (!checkCamp && soloPool && (!result || newdistance < distance))
+        if (soloPool && (!result || *helpers < bestHelpers || (isRareHunt && !resultIsRare) || newdistance < distance))
         {
             int idleNear = 0;
             for (ObjectGuid const& otherGuid : targets)

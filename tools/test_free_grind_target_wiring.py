@@ -96,7 +96,8 @@ class SoloCampWiringTest(unittest.TestCase):
         self.assertIn("GrindCampHelpers(", host)
         count = body(host, "GrindCampHelpers(", "\n}\n")
         for check in ("GetHealthPct() < 60", "GetMaxPower(POWER_MANA)", "GetPowerPct(POWER_MANA) < 40",
-                      "? 1 : 2", "CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS", "IsWithinDistInMap(other, range)",
+                      "? 1 : 2", "CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS",
+                      "IsWithinDistInMap(other, range, true, false, false)",
                       "other == target", "other->IsAlive()", "other->IsInCombat()", "UNIT_STAND_STATE_SLEEP",
                       "target->GetFormation() == other->GetFormation()", "other->IsValidAttackTarget(bot)",
                       "other->CanAssistTo(target, bot)", "target->IsWithinLOSInMap(other)", "++count > limit",
@@ -115,6 +116,30 @@ class SoloCampWiringTest(unittest.TestCase):
         self.assertIn("if (!helpers) continue;", pick[count:])
         self.assertIn("(!result || *helpers < bestHelpers || newdistance < distance)", pick[count:])
         self.assertIn("!result || *helpers < bestHelpers", pick[count:])
+
+    def test_better_camp_candidates_still_get_the_legacy_pack_verdict(self):
+        pick = body(GRIND, "Unit* GrindTargetValue::FindTargetForGrinding(", "\n}\n")
+        self.assertIn("if (soloPool &&", pick)
+        pack = body(pick, "if (soloPool &&", "if (group)")
+        self.assertIn("*helpers < bestHelpers", pack)
+        self.assertIn("isRareHunt && !resultIsRare", pack)
+        self.assertIn("other->IsHostileTo(bot) && unit->IsWithinDist(other, ai::PACK_RADIUS_YD)", pack)
+        self.assertIn("PackPullVerdict(idleNear, (int)unit->GetLevel(), bot->GetLevel(), needForQuest)", pack)
+        self.assertIn("newdistance += ai::PACK_NEIGHBOUR_PENALTY_YD", pack)
+
+    def test_melee_approach_and_assistance_count_a_creature_once(self):
+        host = (ROOT / "forever/src/host/TbGridHelpers.h").read_text()
+        count = body(host, "GrindCampHelpers(", "\n}\n")
+        self.assertIn("other->IsHostileTo(bot) && target->IsWithinDist(other, approachRadius)", count)
+        self.assertRegex(count, r"(?s)\(nearbyHostile \|\| linkedHelper \|\|.*?&&\s*\(\+\+count > limit")
+        self.assertEqual(count.count("++count"), 1)
+
+    def test_ranged_quest_pulls_do_not_count_melee_approach_threats(self):
+        pick = body(GRIND, "Unit* GrindTargetValue::FindTargetForGrinding(", "\n}\n")
+        self.assertIn("checkCamp && soloPool && !ai->IsRanged(bot)", pick)
+        self.assertIn("checkMeleeApproach && !needForQuest", pick)
+        self.assertIn("ai::PACK_RADIUS_YD : 0.0f", pick)
+        self.assertIn("return ai->GetUnit(guid); }, approachRadius)", pick)
 
     def test_idle_fallback_cannot_pick_the_skipped_camp(self):
         idle = body(GRIND, "Unit* GrindTargetValue::FindIdleFallbackTarget(", "\n}\n")

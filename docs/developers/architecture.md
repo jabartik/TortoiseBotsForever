@@ -48,7 +48,7 @@ when the bot has no active engine. A local floor probe detects submerged ledges 
 A checked straight swim sets the pose before launch. Water contact preserves it through queued moves and active splines.
 Water Walking excludes surface contact from that check.
 
-Solo grind selection counts creature assistance from its existing candidate lists without another grid visit.
+Solo grind selection checks for nearby hostiles and creature assistance from its existing candidate lists without another grid visit.
 
 ## The four invariants
 
