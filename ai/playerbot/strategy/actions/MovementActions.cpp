@@ -11538,6 +11538,12 @@ bool MovementAction::FollowOnTransport(Unit* target)
     // The master's platform must stand at its stop before the bot is put on it; an unreadable platform reads as moving.
     if (masterPlatformObject)
         in.platformStopped = tbhost::ride::PlatformStopped(masterPlatformObject);
+    auto& [dock, stop, spline, tries] = ai->GetFollowDock();
+    if (in.routeTransport && !in.platformStopped)
+        dock.Clear();
+    else if (in.routeTransport && (dock != masterPlatformObject->GetGUID() ||
+        masterPlatformObject->GetExactDistSq(stop.GetPositionX(), stop.GetPositionY(), stop.GetPositionZ()) > 1.0f))
+        ai->GetFollowDock() = {masterPlatformObject->GetGUID(), masterPlatformObject->GetPosition(), 0, 0};
     if (in.routeTransport && in.platformStopped && !in.botAboard &&
         (in.distance2d > ai::TransportFollowPolicy::kBoardReachYd ||
             in.levelGap > ai::TransportFollowPolicy::kBoardLevelYd))
@@ -11566,9 +11572,16 @@ bool MovementAction::FollowOnTransport(Unit* target)
                 HoldTransportFollow();
             return in.routeTransport;
         case ai::TransportFollowPolicy::TransportFollowStep::Wait:
-            if (in.routeTransport && in.platformStopped && !in.botAboard && ai->CanMove() &&
-                ai::WalkToDock(bot, target, ai->GetFollowGround()))
-                return true;
+            if (in.routeTransport && in.platformStopped && !in.botAboard && ai->CanMove())
+            {
+                if (spline && spline == bot->movespline->GetId() && !bot->movespline->Finalized() && !bot->IsStopped())
+                    return true;
+                if (tries < 4 && ai::WalkToDock(bot, target, ai->GetFollowGround(), tries++ == 0))
+                {
+                    spline = bot->movespline->GetId();
+                    return true;
+                }
+            }
             // Out of reach, a moving platform, or a falling master: a HOLD,
             // not a hand-off (review of 3cd066baa): the core follow checks
             // neither transports nor a falling target, so ordinary following
