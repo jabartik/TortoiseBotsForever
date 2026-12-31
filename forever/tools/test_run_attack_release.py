@@ -51,6 +51,7 @@ struct Unit { bool IsAlive() { return true; } int GetGUID() { return 2; } };
 struct Player {
  bool combat=false; Unit target; bool group=true; int guid=1;
  bool IsInCombat() { return combat; } int GetGUID(){return guid;}
+ bool IsSitState() const { return false; }
  int GetMapId(){return 70;} float GetPositionX(){return 105.8f;}
  float GetPositionY(){return 271.1f;} float GetPositionZ(){return -26.5f;}
  void* GetGroup(){return group ? this : nullptr;}
@@ -62,6 +63,7 @@ namespace ObjectAccessor { Player* FindPlayer(int){return assistPlayer;} Unit* G
 int ignoreNotes=0;
 struct PlayerbotAI {
  void ClearHealerReturn() {}
+ bool HasSeatedMeal(bool) const { return false; }
  std::set<std::string> modes[3]; bool runHold=false, dropped=false; int selected=0; int strategyEdits=0;
  bool HasStrategy(std::string const& s, int state){return modes[state].count(s);}
  void ChangeStrategy(std::string const& names, int state) {
