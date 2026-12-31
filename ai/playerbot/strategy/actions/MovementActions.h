@@ -640,10 +640,10 @@ namespace ai
         // tank in combat is exempt, the player's attack target is skipped.
         // `z` is the end point's height (the snapshot counts one floor only).
         bool EndPointInCreatureAuraKeepout(float x, float y, float z);
-        bool Flee(Unit *target, bool ordered);
+        bool Flee(Unit* target, bool ordered, bool spellSpacing = false);
         // Pool-bot flee: one checked point step of `distance` away from
         // target (fanned to the sides), false when no spot is usable.
-        bool FleeStepAway(Unit* target, float distance);
+        bool FleeStepAway(Unit* target, float distance, float spellRange = 0.0f);
         bool FleeAlongLeadTrail(Unit* target, float distance, IdleMobVeto const& idleMobs, uint32 nowMs);
         // Flee bookkeeping after a dispatched flee move (loop count for
         // FleeMultiplier, lastFlee, failed-heading observation).

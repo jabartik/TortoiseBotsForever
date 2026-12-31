@@ -299,6 +299,8 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Combat from hostile spells counts while the member is still in combat with a living enemy.
 - The same 80-yard limit applies to checked detours at any health. The healer waits if there is no safe route into sight and range.
 - For an enemy over six yards above or below without a walkable route, ranged bots can fire from where they stand if they have sight, and melee bots look for a reachable enemy.
+- A mage closes on a visible enemy by walking into spell range. When it backs away to make room for casting, it looks for a spot that keeps the enemy in range and in sight.
+- When a wall, stairs or terrain blocks sight, a mage uses its usual movement to find a casting position.
 - After stopping, a melee bot can still try your recorded crossing for an enemy on the same floor within 15 yards.
 - Between fights in dungeons and raids you lead, bots on foot within 80 yards can walk your recorded route if their
   route is more than twice as long, including the walk to the first step. They join at the nearest visible step
