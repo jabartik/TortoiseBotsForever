@@ -225,6 +225,8 @@ Player-facing entry points:
 | Player `.tb order` and `.tb role` | The player hook routes through the order handlers, which apply player scope to each resolved target before dispatch. |
 | Cast result | `BotSession::SendPacket` may be called from any sending thread; it only touches the cast-result queue's mutex and counters. The engine drains it on the world thread. |
 
+The bot's world-thread turn consumes the ordered buff targets one at a time as the caster becomes available.
+
 The `.bot dungeon` trip checks pending summons on the world thread. Automatic portal following runs independently.
 
 `.bot uninvite` uses the core's group hooks for commander bindings and leaves instance eviction to the core.

@@ -4451,6 +4451,9 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
         }
     }
 
+    if (!buffTargets.empty() &&
+        (SpellGlobalCooldownRemainingMs() || bot->IsNonMeleeSpellCast(false, true, true) || PartyBuffOrder()))
+        return;
     SC_PHASE("UpdateAIInternal.DoNextAction", bot ? bot->GetName().c_str() : "(null)");
 	DoNextAction(minimal);
     if (sPlayerbotAIConfig.reactionMetrics)
@@ -4578,6 +4581,7 @@ void PlayerbotAI::ForgetStoredRoute()
 void PlayerbotAI::Reset(bool full)
 {
     deferredFollow.reset();
+    buffTargets.clear();
     recoveringPets.clear();
     TortoiseBots::perfguard::ScopedStep perfStep("reset");
     AiObjectContext* context = aiObjectContext;
