@@ -40,6 +40,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
   - On Forever, presses *Victory Rush* whenever a killing blow opens its window: a free hit that also heals the warrior and builds threat, above the plain rotation while *Shield Block* and *Revenge* keep their higher band. The core grants the window aura (402975) on the killing blow, so the row fires inside it; bots learn the spell at level 20 with the rest of the class trainer's list. The row exists only in the Forever build.
 - **Mitigation & Taunts:**
   - Uses *Last Stand* (3 min cooldown) at low health (20–50%) and keeps *Shield Wall* (15 min) for critical health (below 20%); a tank without *Last Stand* uses *Shield Wall* at low health too. At critical health *Last Stand* covers when *Shield Wall* cannot be cast, and the second never follows within 5 seconds of the first. Both health lines are the `CriticalHealth` (20) and `LowHealth` (50) defaults.
+  - At level 60 in raids, an estimated boss swing that would put the tank below critical health can bring those cooldowns forward.
   - Taunts with *Taunt* immediately if any attacker peels onto non-tank party members.
   - Intervenes to intercept attacks aimed at focused group members.
   - During an emergency in a player-led dungeon, tries Intervene or Charge when in range and walks toward the chosen enemy in the same turn if neither spell can be used.

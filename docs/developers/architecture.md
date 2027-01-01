@@ -364,6 +364,8 @@ hold on a pet still present after a save. A player's stance order takes priority
 
 Forever raid groups are module-only: the host converts and seats through the core's public `Group` API, and the raid layout reuses the plain-data `runtime/RaidLayoutPolicy.h` unchanged (`forever/docs/RAID-GROUPS.md`).
 
+Level-60 raid healing and tank defensive timing read the unit's current attackers and the module's boss index.
+
 ## Dungeon run movement
 
 The host selects the step-off point with sight and the run policy decides whether to order the walk.

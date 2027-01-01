@@ -843,6 +843,7 @@ namespace slice
             creators["very often"] = [](PlayerbotAI* ai) { return new TimeTrigger(ai, "very often", 5); };
             creators["random"] = [](PlayerbotAI* ai) { return new RandomTrigger(ai, "random", 20); };
             creators["critical health"] = [](PlayerbotAI* ai) { return new CriticalHealthTrigger(ai); };
+            creators["raid tank spike"] = [](PlayerbotAI* ai) { return new RaidTankSpikeTrigger(ai); };
             creators["almost full health"] = [](PlayerbotAI* ai) { return new AlmostFullHealthTrigger(ai); };
             creators["low health"] = [](PlayerbotAI* ai) { return new LowHealthTrigger(ai); };
             creators["target critical health"] = [](PlayerbotAI* ai) { return new TargetCriticalHealthTrigger(ai); };

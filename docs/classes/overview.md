@@ -107,6 +107,11 @@ Enemy-area spells (*Blizzard*, *Volley*, *Rain of Fire*, *Hurricane*, *Flamestri
 In ordinary fights with a living tank, *Blizzard*, *Flamestrike*, *Volley* and *Rain of Fire* look for at least three held enemies and keep loose enemies out of the blast. Outside bot-led runs, a party pet can also hold enemies for these spells, as can a real player who is above half health, has at least three enemies attacking them, and is playing a damage role. When the linked-death rule is enabled, the blast also avoids enemies that must stay alive until their group is ready to die together.
 For these casts, bots with the `threat` strategy wait if they have at least 50% of the holding pet's or player's threat on any enemy in the blast. For tank-held enemies they use the usual tank threat check.
 
+### Raid Healing
+
+- Level-60 raid healers can start a heal before a boss's estimated next melee swing and keep casting while the damage is still expected.
+- Unassigned level-60 raid healers keep their place in the healing order while casting and can split equally urgent wounds among themselves.
+
 ### Healer Off-DPS (`offdps`)
 
 Healing specs get `offdps` by default (Discipline and Holy priests, Restoration shamans and druids, Holy paladins). When it is on, the healer only attacks when every condition holds:
