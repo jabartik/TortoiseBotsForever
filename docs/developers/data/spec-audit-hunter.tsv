@@ -192,8 +192,9 @@ survival	build	110859 Lightning Reflexes	forever-only	aotc 60: 67.8% (usual 5/5)
 survival	build	1382 Deadly Aspects	forever-only	aotc 60: 62.0% (usual 5/5)	forever/data/waterys/talent-builds.csv:160
 survival	build	1344 Lethal Attacks	forever-only	aotc 60: 95.4% (usual 5/5)	forever/data/waterys/talent-builds.csv:161
 survival	build	105008 Careful Aim	forever-only	aotc 60: 76.6% (usual 5/5); trait node id	forever/data/waterys/talent-builds.csv:162
-survival	build	110870 Improved Stings	forever-only	aotc 60: 31.3% (usual 3/3); trait node id	forever/data/waterys/talent-builds.csv:163
+survival	build	110870 Improved Stings	forever-only	leave a point for Lacerating Strikes; trait node id	forever/data/waterys/talent-builds.csv:163
 survival	build	105005 Rapid Killing	forever-only	aotc 60: 20.4% (usual 2/2); trait node id	forever/data/waterys/talent-builds.csv:164
+survival	build	104984 Lacerating Strikes	forever-only	raid melee talent; trait node id	forever/data/waterys/talent-builds.csv:165
 beastmastery	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/hunter/HunterActions.cpp:225
 beastmastery	condition	HasSpell("viper sting")	live	trainer level 36	ai/playerbot/strategy/hunter/HunterActions.cpp:242
 beastmastery	condition	HasSpell(GetTrapSpellName())	unread	the regex cannot read GetTrapSpellName()	ai/playerbot/strategy/hunter/HunterActions.cpp:878

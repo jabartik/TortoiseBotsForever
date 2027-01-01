@@ -99,15 +99,15 @@ arcane	build	tb 55	kept	rank 1; forever 87; matched_by spell	forever/data/watery
 arcane	build	tb 19	replaced	rank 5; forever 37; matched_by spell	forever/data/waterys/talents-detail.csv:355
 arcane	build	tb 20	kept	rank 3; forever 1649; matched_by spell	forever/data/waterys/talents-detail.csv:356
 arcane	build	tb 21	replaced	rank 3; forever 61; matched_by spell	forever/data/waterys/talents-detail.csv:357
-arcane	build	105809 Missile Barrage	forever-only	aotc 60: 99.8%	forever/data/waterys/talent-builds.csv:281
-arcane	build	105806 Arcane Blast	forever-only	aotc 60: 99.8%	forever/data/waterys/talent-builds.csv:283
-arcane	build	113627 Arcane Wrath	forever-only	aotc 60: 99.5%	forever/data/waterys/talent-builds.csv:285
-arcane	build	1141 Incineration	forever-only	aotc 60: 91.8%	forever/data/waterys/talent-builds.csv:293
-arcane	build	26 Accelerant	forever-only	aotc 60: 87.2%	forever/data/waterys/talent-builds.csv:294
-arcane	build	34 Ignite	forever-only	aotc 60: 65.5%	forever/data/waterys/talent-builds.csv:295
-arcane	build	27 Improved Fire Blast	forever-only	aotc 60: 74.5%	forever/data/waterys/talent-builds.csv:296
-arcane	build	29 Pyroblast	forever-only	aotc 60: 63.8%	forever/data/waterys/talent-builds.csv:297
-arcane	build	105786 Heating Up	forever-only	aotc 60: 59.8%	forever/data/waterys/talent-builds.csv:298
+arcane	build	105809 Missile Barrage	forever-only	aotc 60: 99.8%	forever/data/waterys/talent-builds.csv:283
+arcane	build	105806 Arcane Blast	forever-only	aotc 60: 99.8%	forever/data/waterys/talent-builds.csv:285
+arcane	build	113627 Arcane Wrath	forever-only	aotc 60: 99.5%	forever/data/waterys/talent-builds.csv:287
+arcane	build	1141 Incineration	forever-only	aotc 60: 91.8%	forever/data/waterys/talent-builds.csv:295
+arcane	build	26 Accelerant	forever-only	aotc 60: 87.2%	forever/data/waterys/talent-builds.csv:296
+arcane	build	34 Ignite	forever-only	aotc 60: 65.5%	forever/data/waterys/talent-builds.csv:297
+arcane	build	27 Improved Fire Blast	forever-only	aotc 60: 74.5%	forever/data/waterys/talent-builds.csv:298
+arcane	build	29 Pyroblast	forever-only	aotc 60: 63.8%	forever/data/waterys/talent-builds.csv:299
+arcane	build	105786 Heating Up	forever-only	aotc 60: 59.8%	forever/data/waterys/talent-builds.csv:300
 fire	build	tb 37	kept	rank 2; forever 74; matched_by spell	forever/data/waterys/talents-detail.csv:358
 fire	build	tb 38	replaced	rank 3; forever 1650; matched_by spell	forever/data/waterys/talents-detail.csv:359
 fire	build	tb 42	kept	rank 5; forever 75; matched_by spell	forever/data/waterys/talents-detail.csv:360
@@ -126,11 +126,11 @@ fire	build	tb 14	kept	rank 3; forever 33; matched_by spell	forever/data/waterys/
 fire	build	tb 15	kept	rank 2; forever 33; matched_by row-custom	forever/data/waterys/talents-detail.csv:373
 fire	build	tb 16	kept	rank 5; forever 35; matched_by spell	forever/data/waterys/talents-detail.csv:374
 fire	build	tb 17	kept	rank 1; forever 36; matched_by spell	forever/data/waterys/talents-detail.csv:375
-fire	build	105786 Heating Up	forever-only	aotc 60: 99.2%	forever/data/waterys/talent-builds.csv:303
-fire	build	1649 Precision	forever-only	aotc 60: 93.4%	forever/data/waterys/talent-builds.csv:309
-fire	build	80 Improved Channeling	forever-only	aotc 60: 49.3%	forever/data/waterys/talent-builds.csv:311
-fire	build	105809 Missile Barrage	forever-only	aotc 60: 51.8%	forever/data/waterys/talent-builds.csv:314
-fire	build	105806 Arcane Blast	forever-only	aotc 60: 43.1%	forever/data/waterys/talent-builds.csv:315
+fire	build	105786 Heating Up	forever-only	aotc 60: 99.2%	forever/data/waterys/talent-builds.csv:305
+fire	build	1649 Precision	forever-only	aotc 60: 93.4%	forever/data/waterys/talent-builds.csv:311
+fire	build	80 Improved Channeling	forever-only	aotc 60: 49.3%	forever/data/waterys/talent-builds.csv:313
+fire	build	105809 Missile Barrage	forever-only	aotc 60: 51.8%	forever/data/waterys/talent-builds.csv:316
+fire	build	105806 Arcane Blast	forever-only	aotc 60: 43.1%	forever/data/waterys/talent-builds.csv:317
 frost	build	tb 37	replaced	rank 2; forever 74; matched_by spell	forever/data/waterys/talents-detail.csv:376
 frost	build	tb 38	replaced	rank 3; forever 1650; matched_by spell	forever/data/waterys/talents-detail.csv:377
 frost	build	tb 42	kept	rank 5; forever 75; matched_by spell	forever/data/waterys/talents-detail.csv:378
@@ -149,12 +149,12 @@ frost	build	tb 33	kept	rank 2; forever 64; matched_by spell	forever/data/waterys
 frost	build	tb 34	kept	rank 5; forever 68; matched_by spell	forever/data/waterys/talents-detail.csv:391
 frost	build	tb 35	kept	rank 2; forever 68; matched_by position-custom	forever/data/waterys/talents-detail.csv:392
 frost	build	tb 36	kept	rank 1; forever 71; matched_by spell	forever/data/waterys/talents-detail.csv:393
-frost	build	105767 Ice Lance	forever-only	aotc 60: 99.5%	forever/data/waterys/talent-builds.csv:320
-frost	build	38 Frostbite	forever-only	aotc 60: 60.1%	forever/data/waterys/talent-builds.csv:321
-frost	build	105764 Fingers of Frost	forever-only	aotc 60: 98.5%	forever/data/waterys/talent-builds.csv:323
-frost	build	63 Improved Blizzard	forever-only	aotc 60: 69.7%	forever/data/waterys/talent-builds.csv:326
-frost	build	85 Arcane Resilience	forever-only	aotc 60: 69.7%	forever/data/waterys/talent-builds.csv:332
-frost	build	78 Wand Specialization	forever-only	aotc 60: 65.6%	forever/data/waterys/talent-builds.csv:333
+frost	build	105767 Ice Lance	forever-only	aotc 60: 99.5%	forever/data/waterys/talent-builds.csv:322
+frost	build	38 Frostbite	forever-only	aotc 60: 60.1%	forever/data/waterys/talent-builds.csv:323
+frost	build	105764 Fingers of Frost	forever-only	aotc 60: 98.5%	forever/data/waterys/talent-builds.csv:325
+frost	build	63 Improved Blizzard	forever-only	aotc 60: 69.7%	forever/data/waterys/talent-builds.csv:328
+frost	build	85 Arcane Resilience	forever-only	aotc 60: 69.7%	forever/data/waterys/talent-builds.csv:334
+frost	build	78 Wand Specialization	forever-only	aotc 60: 65.6%	forever/data/waterys/talent-builds.csv:335
 arcane	condition	HasSpell(SPELL_CONJURE_MANA_RUBY)	unread	the regex cannot read SPELL_CONJURE_MANA_RUBY	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:96
 arcane	condition	HasSpell(SPELL_CONJURE_MANA_CITRINE)	unread	the regex cannot read SPELL_CONJURE_MANA_CITRINE	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:98
 arcane	condition	HasSpell(SPELL_CONJURE_MANA_JADE)	unread	the regex cannot read SPELL_CONJURE_MANA_JADE	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:100

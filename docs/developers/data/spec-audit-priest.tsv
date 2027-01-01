@@ -121,16 +121,16 @@ discipline	build	tb 184	kept	rank 3; forever 406; matched_by spell	forever/data/
 discipline	build	tb 185	replaced	rank 2; forever 410; matched_by spell	forever/data/waterys/talents-detail.csv:269
 discipline	build	tb 186	replaced	rank 5; forever 401; matched_by spell	forever/data/waterys/talents-detail.csv:270
 discipline	build	tb 187	kept	rank 1; forever 1181; matched_by spell	forever/data/waterys/talents-detail.csv:271
-discipline	build	105849 Twin Disciplines	forever-only	aotc 60: 96.0%	forever/data/waterys/talent-builds.csv:227
-discipline	build	105839 Soul Warding	forever-only	aotc 60: 99.4%	forever/data/waterys/talent-builds.csv:232
-discipline	build	341 Mental Agility	forever-only	aotc 60: 90.0%	forever/data/waterys/talent-builds.csv:234
-discipline	build	105834 Penance	forever-only	aotc 60: 99.8%	forever/data/waterys/talent-builds.csv:235
-discipline	build	105835 Renewed Hope	forever-only	aotc 60: 96.8%	forever/data/waterys/talent-builds.csv:236
-discipline	build	105840 Divine Aegis	forever-only	aotc 60: 92.9%	forever/data/waterys/talent-builds.csv:237
-discipline	build	110855 Holy Specialization	forever-only	aotc 60: 90.4%	forever/data/waterys/talent-builds.csv:238
-discipline	build	361 Inspiration	forever-only	aotc 60: 86.1%	forever/data/waterys/talent-builds.csv:241
-discipline	build	442 Holy Nova	forever-only	aotc 60: 49.9% (fills 31/20)	forever/data/waterys/talent-builds.csv:242
-discipline	build	408 Improved Healing	forever-only	aotc 60: 74.3%	forever/data/waterys/talent-builds.csv:243
+discipline	build	105849 Twin Disciplines	forever-only	aotc 60: 96.0%	forever/data/waterys/talent-builds.csv:229
+discipline	build	105839 Soul Warding	forever-only	aotc 60: 99.4%	forever/data/waterys/talent-builds.csv:234
+discipline	build	341 Mental Agility	forever-only	aotc 60: 90.0%	forever/data/waterys/talent-builds.csv:236
+discipline	build	105834 Penance	forever-only	aotc 60: 99.8%	forever/data/waterys/talent-builds.csv:237
+discipline	build	105835 Renewed Hope	forever-only	aotc 60: 96.8%	forever/data/waterys/talent-builds.csv:238
+discipline	build	105840 Divine Aegis	forever-only	aotc 60: 92.9%	forever/data/waterys/talent-builds.csv:239
+discipline	build	110855 Holy Specialization	forever-only	aotc 60: 90.4%	forever/data/waterys/talent-builds.csv:240
+discipline	build	361 Inspiration	forever-only	aotc 60: 86.1%	forever/data/waterys/talent-builds.csv:243
+discipline	build	442 Holy Nova	forever-only	aotc 60: 49.9% (fills 31/20)	forever/data/waterys/talent-builds.csv:244
+discipline	build	408 Improved Healing	forever-only	aotc 60: 74.3%	forever/data/waterys/talent-builds.csv:245
 holy	build	tb 166	replaced	rank 2; forever 345; matched_by spell	forever/data/waterys/talents-detail.csv:216
 holy	build	tb 168	kept	rank 5; forever 341; matched_by spell	forever/data/waterys/talents-detail.csv:217
 holy	build	tb 169	replaced	rank 2; forever 352; matched_by spell	forever/data/waterys/talents-detail.csv:218
@@ -150,15 +150,15 @@ holy	build	tb 197	kept	rank 1; forever 1561; matched_by spell	forever/data/water
 holy	build	tb 198	kept	rank 3; forever 402; matched_by position-custom	forever/data/waterys/talents-detail.csv:232
 holy	build	tb 199	kept	rank 5; forever 404; matched_by spell	forever/data/waterys/talents-detail.csv:233
 holy	build	tb 200	replaced	rank 1; forever 1637; matched_by position-custom	forever/data/waterys/talents-detail.csv:234
-holy	build	110855 Holy Specialization	forever-only	aotc 60: 95.2%	forever/data/waterys/talent-builds.csv:245
-holy	build	442 Holy Nova	forever-only	aotc 60: 73.9%	forever/data/waterys/talent-builds.csv:247
-holy	build	105856 Holy Binding	forever-only	aotc 60: 65.5%	forever/data/waterys/talent-builds.csv:250
-holy	build	105851 Prayer of Mending	forever-only	aotc 60: 79.4%	forever/data/waterys/talent-builds.csv:254
-holy	build	105849 Twin Disciplines	forever-only	aotc 60: 99.6%	forever/data/waterys/talent-builds.csv:255
-holy	build	105855 Litany of Light	forever-only	aotc 60: 94.8%	forever/data/waterys/talent-builds.csv:256
-holy	build	1201 Mental Strength	forever-only	aotc 60: 97.8%	forever/data/waterys/talent-builds.csv:257
-holy	build	347 Meditation	forever-only	aotc 60: 99.4%	forever/data/waterys/talent-builds.csv:258
-holy	build	343 Improved Power Word: Shield	forever-only	aotc 60: 63.4%	forever/data/waterys/talent-builds.csv:260
+holy	build	110855 Holy Specialization	forever-only	aotc 60: 95.2%	forever/data/waterys/talent-builds.csv:247
+holy	build	442 Holy Nova	forever-only	aotc 60: 73.9%	forever/data/waterys/talent-builds.csv:249
+holy	build	105856 Holy Binding	forever-only	aotc 60: 65.5%	forever/data/waterys/talent-builds.csv:252
+holy	build	105851 Prayer of Mending	forever-only	aotc 60: 79.4%	forever/data/waterys/talent-builds.csv:256
+holy	build	105849 Twin Disciplines	forever-only	aotc 60: 99.6%	forever/data/waterys/talent-builds.csv:257
+holy	build	105855 Litany of Light	forever-only	aotc 60: 94.8%	forever/data/waterys/talent-builds.csv:258
+holy	build	1201 Mental Strength	forever-only	aotc 60: 97.8%	forever/data/waterys/talent-builds.csv:259
+holy	build	347 Meditation	forever-only	aotc 60: 99.4%	forever/data/waterys/talent-builds.csv:260
+holy	build	343 Improved Power Word: Shield	forever-only	aotc 60: 63.4%	forever/data/waterys/talent-builds.csv:262
 shadow	build	tb 166	replaced	rank 2; forever 345; matched_by spell	forever/data/waterys/talents-detail.csv:235
 shadow	build	tb 168	replaced	rank 5; forever 341; matched_by spell	forever/data/waterys/talents-detail.csv:236
 shadow	build	tb 170	replaced	rank 4; forever 342; matched_by spell	forever/data/waterys/talents-detail.csv:237
@@ -177,14 +177,14 @@ shadow	build	tb 214	kept	rank 1; forever 484; matched_by spell	forever/data/wate
 shadow	build	tb 215	replaced	rank 2; forever 1638; matched_by position-custom	forever/data/waterys/talents-detail.csv:250
 shadow	build	tb 216	kept	rank 5; forever 462; matched_by spell	forever/data/waterys/talents-detail.csv:251
 shadow	build	tb 217	kept	rank 1; forever 521; matched_by spell	forever/data/waterys/talents-detail.csv:252
-shadow	build	465 Spirit Tap	forever-only	aotc 60: 78.8%	forever/data/waterys/talent-builds.csv:262
-shadow	build	105825 Improved Mind Flay	forever-only	aotc 60: 98.6%	forever/data/waterys/talent-builds.csv:266
-shadow	build	105819 Devouring Contagion	forever-only	aotc 60: 98.9%	forever/data/waterys/talent-builds.csv:271
-shadow	build	105823 Dark Inspiration	forever-only	aotc 60: 74.4%	forever/data/waterys/talent-builds.csv:272
+shadow	build	465 Spirit Tap	forever-only	aotc 60: 78.8%	forever/data/waterys/talent-builds.csv:264
+shadow	build	105825 Improved Mind Flay	forever-only	aotc 60: 98.6%	forever/data/waterys/talent-builds.csv:268
+shadow	build	105819 Devouring Contagion	forever-only	aotc 60: 98.9%	forever/data/waterys/talent-builds.csv:273
 shadow	build	105823 Dark Inspiration	forever-only	aotc 60: 74.4%	forever/data/waterys/talent-builds.csv:274
-shadow	build	541 Silence	forever-only	aotc 60: 76.9%	forever/data/waterys/talent-builds.csv:276
-shadow	build	105849 Twin Disciplines	forever-only	aotc 60: 98.6%	forever/data/waterys/talent-builds.csv:277
-shadow	build	1201 Mental Strength	forever-only	aotc 60: 85.9%	forever/data/waterys/talent-builds.csv:278
+shadow	build	105823 Dark Inspiration	forever-only	aotc 60: 74.4%	forever/data/waterys/talent-builds.csv:276
+shadow	build	541 Silence	forever-only	aotc 60: 76.9%	forever/data/waterys/talent-builds.csv:278
+shadow	build	105849 Twin Disciplines	forever-only	aotc 60: 98.6%	forever/data/waterys/talent-builds.csv:279
+shadow	build	1201 Mental Strength	forever-only	aotc 60: 85.9%	forever/data/waterys/talent-builds.csv:280
 discipline	condition	HasAura("shadowform", bot)	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestActions.cpp:63
 discipline	condition	HasAura("shadowform", ai->GetBot())	dead	talent node the build does not take	ai/playerbot/strategy/priest/PriestActions.cpp:92
 discipline	condition	HasAura("shadowguard", bot)	live	trainer level 28	ai/playerbot/strategy/priest/PriestActions.h:420

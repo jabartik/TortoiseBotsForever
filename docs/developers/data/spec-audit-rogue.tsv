@@ -45,7 +45,7 @@ subtlety	spell	ambush	yes	trainer level 18	ai/playerbot/strategy/rogue/RogueStra
 subtlety	spell	backstab	yes	trainer level 4	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:62
 subtlety	spell	blind	yes	trainer level 34	ai/playerbot/strategy/rogue/RogueStrategy.cpp:96
 subtlety	spell	cheap shot	yes	trainer level 26	ai/playerbot/strategy/rogue/RogueStrategy.cpp:683
-subtlety	spell	death mark	no-talent	talent node the build does not take	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:38
+subtlety	spell	death mark	yes-talent	talent node is in the build	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:38
 subtlety	spell	evasion	yes	trainer level 8	ai/playerbot/strategy/rogue/RogueStrategy.cpp:110
 subtlety	spell	eviscerate	yes	trainer level 8	ai/playerbot/strategy/rogue/SubtletyRogueStrategy.cpp:42
 subtlety	spell	feint	yes	trainer level 16	ai/playerbot/strategy/rogue/RogueStrategy.cpp:112
@@ -81,13 +81,13 @@ assassination	build	tb 145	kept	rank 1; forever 382; matched_by position-custom	
 assassination	build	tb 110	kept	rank 5; forever 186; matched_by row	forever/data/waterys/talents-detail.csv:191
 assassination	build	tb 113	replaced	rank 3; forever 202; matched_by spell	forever/data/waterys/talents-detail.csv:192
 assassination	build	tb 114	kept	rank 3; forever 181; matched_by spell	forever/data/waterys/talents-detail.csv:193
-assassination	build	105718 Blood Splatter	forever-only	aotc 60: 67.0%	forever/data/waterys/talent-builds.csv:170
-assassination	build	105712 Venom	forever-only	aotc 60: 99.1%	forever/data/waterys/talent-builds.csv:173
-assassination	build	105709 Mutilate	forever-only	aotc 60: 94.3%	forever/data/waterys/talent-builds.csv:176
-assassination	build	276 Coup de Grace	forever-only	aotc 60: 90.9%	forever/data/waterys/talent-builds.csv:177
-assassination	build	261 Opportunity	forever-only	aotc 60: 77.5%	forever/data/waterys/talent-builds.csv:180
-assassination	build	105719 Puncturing Wounds	forever-only	aotc 60: 85.4%	forever/data/waterys/talent-builds.csv:182
-assassination	build	204 Endurance	forever-only	aotc 60: 66.8%	forever/data/waterys/talent-builds.csv:184
+assassination	build	105718 Blood Splatter	forever-only	aotc 60: 67.0%	forever/data/waterys/talent-builds.csv:171
+assassination	build	105712 Venom	forever-only	aotc 60: 99.1%	forever/data/waterys/talent-builds.csv:174
+assassination	build	105709 Mutilate	forever-only	aotc 60: 94.3%	forever/data/waterys/talent-builds.csv:177
+assassination	build	276 Coup de Grace	forever-only	aotc 60: 90.9%	forever/data/waterys/talent-builds.csv:178
+assassination	build	261 Opportunity	forever-only	aotc 60: 77.5%	forever/data/waterys/talent-builds.csv:181
+assassination	build	105719 Puncturing Wounds	forever-only	aotc 60: 85.4%	forever/data/waterys/talent-builds.csv:183
+assassination	build	204 Endurance	forever-only	aotc 60: 66.8%	forever/data/waterys/talent-builds.csv:185
 combat	build	tb 130	kept	rank 5; forever 270; matched_by spell	forever/data/waterys/talents-detail.csv:158
 combat	build	tb 131	kept	rank 3; forever 273; matched_by spell	forever/data/waterys/talents-detail.csv:159
 combat	build	tb 132	replaced	rank 2; forever 274; matched_by spell	forever/data/waterys/talents-detail.csv:160
@@ -106,15 +106,15 @@ combat	build	tb 124	kept	rank 2; forever 1703; matched_by spell	forever/data/wat
 combat	build	tb 125	kept	rank 2; forever 1703; matched_by position-custom	forever/data/waterys/talents-detail.csv:173
 combat	build	tb 126	kept	rank 3; forever 1122; matched_by spell	forever/data/waterys/talents-detail.csv:174
 combat	build	tb 127	kept	rank 1; forever 205; matched_by spell	forever/data/waterys/talents-detail.csv:175
-combat	build	201 Efficient Strikes	forever-only	aotc 60: 99.7%	forever/data/waterys/talent-builds.csv:185
-combat	build	276 Coup de Grace	forever-only	aotc 60: 98.6%	forever/data/waterys/talent-builds.csv:186
-combat	build	187 Deflection	forever-only	aotc 60: 86.2%	forever/data/waterys/talent-builds.csv:188
-combat	build	204 Endurance	forever-only	aotc 60: 97.1%	forever/data/waterys/talent-builds.csv:189
-combat	build	105759 Composure	forever-only	aotc 60: 79.1%	forever/data/waterys/talent-builds.csv:190
-combat	build	108100 Flawless Execution	forever-only	aotc 60: 97.5%	forever/data/waterys/talent-builds.csv:191
-combat	build	105740 Flash of Steel	forever-only	aotc 60: 98.2%	forever/data/waterys/talent-builds.csv:197
-combat	build	382 Vigor	forever-only	aotc 60: 80.1%	forever/data/waterys/talent-builds.csv:203
-combat	build	280 Cold Blood	forever-only	aotc 60: 70.4%	forever/data/waterys/talent-builds.csv:204
+combat	build	201 Efficient Strikes	forever-only	aotc 60: 99.7%	forever/data/waterys/talent-builds.csv:186
+combat	build	276 Coup de Grace	forever-only	aotc 60: 98.6%	forever/data/waterys/talent-builds.csv:187
+combat	build	187 Deflection	forever-only	aotc 60: 86.2%	forever/data/waterys/talent-builds.csv:189
+combat	build	204 Endurance	forever-only	aotc 60: 97.1%	forever/data/waterys/talent-builds.csv:190
+combat	build	105759 Composure	forever-only	aotc 60: 79.1%	forever/data/waterys/talent-builds.csv:191
+combat	build	108100 Flawless Execution	forever-only	aotc 60: 97.5%	forever/data/waterys/talent-builds.csv:192
+combat	build	105740 Flash of Steel	forever-only	aotc 60: 98.2%	forever/data/waterys/talent-builds.csv:198
+combat	build	382 Vigor	forever-only	aotc 60: 80.1%	forever/data/waterys/talent-builds.csv:204
+combat	build	280 Cold Blood	forever-only	aotc 60: 70.4%	forever/data/waterys/talent-builds.csv:205
 subtlety	build	tb 130	kept	rank 5; forever 270; matched_by spell	forever/data/waterys/talents-detail.csv:194
 subtlety	build	tb 131	kept	rank 3; forever 273; matched_by spell	forever/data/waterys/talents-detail.csv:195
 subtlety	build	tb 132	replaced	rank 2; forever 274; matched_by spell	forever/data/waterys/talents-detail.csv:196
@@ -137,17 +137,18 @@ subtlety	build	tb 162	dropped	rank 2; forever -; matched_by custom	forever/data/
 subtlety	build	tb 163	replaced	rank 2; forever 1702; matched_by row-custom	forever/data/waterys/talents-detail.csv:213
 subtlety	build	tb 164	replaced	rank 2; forever 1702; matched_by position-custom	forever/data/waterys/talents-detail.csv:214
 subtlety	build	tb 165	kept	rank 1; forever 381; matched_by position-custom	forever/data/waterys/talents-detail.csv:215
-subtlety	build	241 Master of Deception	forever-only	aotc 60: 81.0%	forever/data/waterys/talent-builds.csv:206
-subtlety	build	303 Ghostly Strike	forever-only	replaces TB 153 (Improved Ghostly Strike); aotc 60: 91.5%	forever/data/waterys/talent-builds.csv:210
-subtlety	build	201 Efficient Strikes	forever-only	replaces TB 162 (Bloody Mess: Hemorrhage energy cost); aotc 60: 92.4%	forever/data/waterys/talent-builds.csv:215
-subtlety	build	105757 Dirty Tricks	forever-only	aotc 60: 76.2%	forever/data/waterys/talent-builds.csv:217
-subtlety	build	276 Coup de Grace	forever-only	aotc 60: 95.4%	forever/data/waterys/talent-builds.csv:218
-subtlety	build	110867 Quick Getaway	forever-only	aotc 60: 70.8%	forever/data/waterys/talent-builds.csv:220
-subtlety	build	222 Improved Sprint	forever-only	aotc 60: 61.2%	forever/data/waterys/talent-builds.csv:221
-subtlety	build	203 Improved Gouge	forever-only	replaces TB 148 (Improved Gouge: longer Gouge); aotc 60: 69.0%	forever/data/waterys/talent-builds.csv:223
-subtlety	build	105718 Blood Splatter	forever-only	aotc 60: 66.3%	forever/data/waterys/talent-builds.csv:224
-subtlety	build	269 Lethality	forever-only	aotc 60: 70.5%	forever/data/waterys/talent-builds.csv:225
-subtlety	build	382 Vigor	forever-only	aotc 60: 67.9%	forever/data/waterys/talent-builds.csv:226
+subtlety	build	241 Master of Deception	forever-only	aotc 60: 81.0%	forever/data/waterys/talent-builds.csv:207
+subtlety	build	303 Ghostly Strike	forever-only	replaces TB 153 (Improved Ghostly Strike); aotc 60: 91.5%	forever/data/waterys/talent-builds.csv:211
+subtlety	build	201 Efficient Strikes	forever-only	replaces TB 162 (Bloody Mess: Hemorrhage energy cost); aotc 60: 92.4%	forever/data/waterys/talent-builds.csv:216
+subtlety	build	105757 Dirty Tricks	forever-only	aotc 60: 76.2%	forever/data/waterys/talent-builds.csv:218
+subtlety	build	276 Coup de Grace	forever-only	aotc 60: 95.4%	forever/data/waterys/talent-builds.csv:219
+subtlety	build	110867 Quick Getaway	forever-only	aotc 60: 70.8%	forever/data/waterys/talent-builds.csv:221
+subtlety	build	222 Improved Sprint	forever-only	aotc 60: 61.2%	forever/data/waterys/talent-builds.csv:222
+subtlety	build	277 Improved Slice and Dice	forever-only	extends Slice and Dice and opens the Blood Splatter row	forever/data/waterys/talent-builds.csv:224
+subtlety	build	105718 Blood Splatter	forever-only	aotc 60: 66.3%	forever/data/waterys/talent-builds.csv:225
+subtlety	build	105750 Boot Knife	forever-only	boosts Shank and reaches 30 points for Death Mark; trait node id	forever/data/waterys/talent-builds.csv:226
+subtlety	build	382 Vigor	forever-only	aotc 60: 67.9%	forever/data/waterys/talent-builds.csv:227
+subtlety	build	110866 Death Mark	forever-only	raid finisher; trait node id	forever/data/waterys/talent-builds.csv:228
 assassination	condition	HasAura("stealth", bot)	live	trainer level 1	ai/playerbot/strategy/rogue/RogueActions.h:43
 assassination	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/rogue/RogueActions.h:51
 assassination	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no rogue spec knows it)	ai/playerbot/strategy/rogue/RogueActions.h:57

@@ -61,6 +61,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
   - Cleaves packs with *Sweeping Strikes* (Battle Stance, 3 or more attackers in melee) and *Whirlwind* (only while already in Berserker Stance). *Sweeping Strikes* and its rage spenders agree on the pack size, so on two targets Arms keeps its single-target cycle instead of holding damage back for a buff that never fires. *Sweeping Strikes* is never started, and is dropped, beside a mob under the party's crowd control.
 - **Fury:**
   - Fights in Berserker Stance, centering rage spend on *Bloodthirst* and *Whirlwind*. The build takes Dual-Wield Specialization.
+  - At level 60 against bosses and training dummies, automatic *Sunder Armor* keeps 30 rage for *Bloodthirst* unless the armor debuff needs a refresh.
   - Queues *Heroic Strike* from 25 rage below level 20, above 30 from levels 20 to 39, and above 50 from level 40.
   - Once Fury can dual wield, `.tb gearup` fits a one-handed weapon in each hand when available. In each quality tier, it favors a slower main hand among weapons within five percent of the best score.
   - Skips *Thunder Clap* on Forever: the spell needs Battle or Defensive Stance, and the Fury kit is pinned to Berserker Stance. A Battle swap would keep only the Tactical Mastery rage while the Berserker upkeep row pulls it straight back, so the row stands down instead of failing a cast every time.

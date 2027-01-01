@@ -139,7 +139,7 @@ The presets follow the level-60 picks of Forever hunters on aotc.gg (read 2026-1
 | :--- | :--- | :--- | :--- |
 | **Beast Mastery** | Ranged DPS | `31 / 20 / 0` | Bestial Wrath, Frenzy, Intimidation, Unleashed Fury, Careful Aim. |
 | **Marksmanship** | Ranged DPS | `5 / 41 / 5` | Trueshot Aura, Mortal Shots, Barrage, Sniper Shot, Rapid Recuperation. |
-| **Survival** | Ranged DPS | `5 / 15 / 31` | Predator's Edge, Improved Tracking, Lethal Attacks, Expose Prey, Survivalist's Discipline. |
+| **Survival** | Ranged DPS | `5 / 14 / 32` | Predator's Edge, Expose Prey, and Lacerating Strikes at level 60 in place of one rank of Improved Stings. |
 
 ---
 

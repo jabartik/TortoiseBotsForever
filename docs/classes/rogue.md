@@ -97,7 +97,7 @@ The presets follow the level-60 picks of Forever rogues on aotc.gg (read 2026-11
 | :--- | :--- | :--- | :--- |
 | **Combat** | Melee DPS | `16 / 35 / 0` | Adrenaline Rush, Blade Flurry, Hack and Slash, Flash of Steel, Weapon Expertise. |
 | **Assassination** | Melee DPS | `37 / 13 / 1` | Cold Blood, Seal Fate, Mutilate, Vile Poisons, Improved Poisons. |
-| **Subtlety** | Melee DPS | `16 / 7 / 28` | Hemorrhage, Preparation, Premeditation, Serrated Blades, Dirty Deeds. |
+| **Subtlety** | Melee DPS | `13 / 7 / 31` | Hemorrhage, Preparation, Premeditation and Death Mark. Improved Slice and Dice (2), Boot Knife (2) and Death Mark (1) replace Improved Gouge (3) and Lethality (2). |
 
 ---
 
