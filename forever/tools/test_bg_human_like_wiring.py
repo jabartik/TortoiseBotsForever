@@ -120,7 +120,8 @@ class BgHumanLikeWiring(unittest.TestCase):
         self.assertIn("TortoiseBots::bg::Update(diff)", update)
         inside = QUEUE.split("void TickInside(")[1].split("\n}")[0]
         for name in ("Ab", "Av"):
-            self.assertEqual(QUEUE.count(f"Tick{name}Tactics("), 1)
+            # Arathi has a second call for a dead bot (#1331). Every call stands in TickInside, so one thread writes.
+            self.assertEqual(QUEUE.count(f"Tick{name}Tactics("), inside.count(f"Tick{name}Tactics("))
             self.assertIn(f"Tick{name}Tactics(player, now);", inside)
 
     def test_docs_list_the_three_changes(self):
