@@ -246,17 +246,31 @@ class BgWsgAbWiringTest(unittest.TestCase):
     def test_carrier_hazard_reactions_stay_off_the_home_walk(self):
         movement = read(ROOT / MOVEMENT)
         header = read(ROOT / "ai/playerbot/strategy/actions/MovementActions.h")
-        expected = {
-            "AvoidAoeAction": "return !TortoiseBots::bg::BgObjectiveWalkHolds(bot) && ai->CanMove(false, PlayerbotAI::MovePurpose::Hazard);",
-            "LeaveMagmaAction": "return !TortoiseBots::bg::BgObjectiveWalkHolds(bot) && ai->CanMove(true);",
-            "SurfaceForBreathAction": "return !TortoiseBots::bg::BgObjectiveWalkHolds(bot) && ai->CanSurfaceForBreath();",
+        expected_header = {
+            "AvoidAoeAction": "bool isPossible() override { return ai->CanMove(false, PlayerbotAI::MovePurpose::Hazard); }",
+            "LeaveMagmaAction": "virtual bool isPossible() override { return ai->CanMove(true); }",
+            "SurfaceForBreathAction": "bool isPossible() override { return ai->CanSurfaceForBreath(); }",
         }
-        for cls, line in expected.items():
+        for cls, line in expected_header.items():
             header_class = header.split("class " + cls + " : public MovementAction", 1)[1].split("\n    };", 1)[0]
-            self.assertIn("bool isPossible() override;", header_class, cls)
-            self.assertNotIn("isPossible() override {", header_class, cls)
-            body = movement.split("bool " + cls + "::isPossible()", 1)[1].split("\n}", 1)[0]
-            self.assertIn(line, body, cls)
+            self.assertIn(line, header_class, cls)
+            if cls != "SurfaceForBreathAction":
+                body = movement.split("bool " + cls + "::isUseful()", 1)[1].split("\n}", 1)[0]
+                self.assertIn("BgObjectiveWalkHolds(bot)", body, cls)
+
+    def test_carrier_keeps_player_go_order(self):
+        manager = read(ROOT / "forever/src/TbBotMgr.cpp")
+        walk_by = manager.split("bool BotMgr::WalkBy(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("NoteBgObjectivePlayerOrder(me)", walk_by)
+        objective = read(ROOT / "forever/src/host/bg/TbBgObjective.cpp")
+        self.assertIn("if (!crowdControlled && mm && !home.holdReleased && !playerWalk)", objective)
+        self.assertIn("if (wantsMove && !refused && !playerWalk && ShouldStartObjectiveMove", objective)
+
+    def test_carrier_healer_drops_out_of_range_allies_when_held(self):
+        heal = read(ROOT / "ai/playerbot/strategy/values/PartyMemberToHeal.cpp")
+        self.assertIn("candidate.inRange = bot->GetDistance(target) <= HealReachLimit(ai);", heal)
+        self.assertIn("DropUnreachableRangeCandidates(candidates, !bgCarrierHeld);", heal)
+        self.assertLess(heal.index("DropUnreachableRangeCandidates"), heal.index("FilterHealingLineOfSight"))
 
 
     def test_carrier_facing_keeps_the_home_spline(self):

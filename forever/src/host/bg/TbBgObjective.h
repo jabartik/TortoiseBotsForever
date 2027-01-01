@@ -76,6 +76,9 @@ inline constexpr bool BgStepKeepsObjectiveWalk(bool walkActive, BgPoint const& w
 // Writes the objective, walks and clicks as the step asks. True when it moved the bot or used a banner or flag.
 bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step);
 
+// Marks the bot's current point walk as a direct player/console order (.tb go), which CarryHome keeps until it ends.
+void NoteBgObjectivePlayerOrder(Player* bot);
+
 // The nearest spawned banner of `node` within kAvBannerSearchYd of the bot, or nullptr: the node comes from the banner's own
 // spawn group, decoded the core's way (AvNodeOfSpawnGroup), so a banner of another node in reach is never used.
 GameObject* NearestNodeBanner(Player* bot, std::int32_t node);

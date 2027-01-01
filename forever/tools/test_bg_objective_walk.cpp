@@ -487,11 +487,151 @@ static void CheckCarrierRouteReleaseIgnoresControlAndPreRefusalWait()
     }
 }
 
+static void CheckCarrierReleaseLatchesBeforeNextTick()
+{
+    Player bot;
+    Reset(bot);
+    bot.guidLow = 95;
+    bot.inCombat = false;
+    bg::BgObjectiveResult result;
+    auto step = CarryHomeStep(result);
+
+    bgtest::pathOk = false;
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    CHECK(bg::BgObjectiveWalkHolds(&bot));
+
+    // At 10 s stationary, AI queries BgObjectiveWalkHolds, launches an escape walk and moves > 0.5 yd
+    // BEFORE the next ApplyBgObjective tick. The next tick must keep the release and not cancel the escape.
+    bgtest::nowMs += bg::kWsgCarrierRouteReleaseMs;
+    CHECK(!bg::BgObjectiveWalkHolds(&bot));
+
+    bot.motionMaster.currentType = POINT_MOTION_TYPE;
+    ++bot.movespline->id;
+    auto const escapeId = bot.movespline->id;
+    bot.movespline->finalized = false;
+    bot.x += 2.0f;
+
+    bgtest::nowMs += 500;
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    CHECK(!bg::BgObjectiveWalkHolds(&bot));
+    CHECK(bot.motionMaster.currentType == POINT_MOTION_TYPE);
+    CHECK(bot.movespline->GetId() == escapeId && !bot.movespline->Finalized());
+    CHECK(bot.stopCalls == 0);
+
+    bg::ClearBgObjective(&bot);
+}
+
+static void CheckCarrierDoesNotReplaceActiveCharge()
+{
+    Player bot;
+    Reset(bot);
+    bot.guidLow = 96;
+    bot.inCombat = true;
+    bot.state = UNIT_STATE_CHARGING;
+    bot.motionMaster.currentType = POINT_MOTION_TYPE;
+    bot.motionMaster.controlledActive = true;
+    ++bot.movespline->id;
+    auto const chargeId = bot.movespline->id;
+    bot.movespline->finalized = false;
+
+    bg::BgObjectiveResult result;
+    auto step = CarryHomeStep(result);
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(!result.acted);
+    CHECK(bot.lastLaunchedPath.empty());
+    CHECK(bot.motionMaster.fullClears == 0);
+    CHECK(bot.motionMaster.priorityClears == 0);
+    CHECK(bot.motionMaster.currentType == POINT_MOTION_TYPE);
+    CHECK(bot.movespline->GetId() == chargeId && !bot.movespline->Finalized());
+    CHECK(!bg::BgObjectiveWalkHolds(&bot));
+
+    // Once the charge finishes and clears UNIT_STATE_CHARGING, the home walk launches cleanly.
+    bot.state = 0;
+    bot.motionMaster.currentType = IDLE_MOTION_TYPE;
+    bot.movespline->finalized = true;
+    bgtest::nowMs += 1000;
+    CHECK(bg::ApplyBgObjective(&bot, step) && result.acted);
+    CHECK(bg::BgCarrierWalkActive(&bot));
+
+    bg::ClearBgObjective(&bot);
+}
+
+static void CheckCollapsedRouteFarFromStandRefusesAndReleases()
+{
+    Player bot;
+    Reset(bot);
+    bot.guidLow = 97;
+    bot.inCombat = false;
+    bg::BgObjectiveResult result;
+    auto step = CarryHomeStep(result);
+
+    // PathGenerator returns PATHFIND_NORMAL but with a collapsed zero-length path 500 yd from the stand.
+    bgtest::pathOk = true;
+    bgtest::path = { G3D::Vector3(0.0f, 0.0f, 0.0f) };
+
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    CHECK(bg::BgObjectiveWalkHolds(&bot));
+
+    bgtest::nowMs += 5000;
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    CHECK(bg::BgObjectiveWalkHolds(&bot));
+
+    bgtest::nowMs += 5000; // 10 s stationary on collapsed route -> released
+    CHECK(!bg::BgObjectiveWalkHolds(&bot));
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    CHECK(!bg::BgObjectiveWalkHolds(&bot));
+
+    bg::ClearBgObjective(&bot);
+}
+
+static void CheckCarrierKeepsPlayerPointOrder()
+{
+    Player bot;
+    Reset(bot);
+    bot.guidLow = 98;
+    bot.inCombat = false;
+    bg::BgObjectiveResult result;
+    auto step = CarryHomeStep(result);
+
+    bgtest::pathOk = false;
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    CHECK(bg::BgObjectiveWalkHolds(&bot));
+
+    // `.tb go` launches a direct point generator and marks it as a player/console order.
+    bot.motionMaster.currentType = POINT_MOTION_TYPE;
+    ++bot.movespline->id;
+    auto const orderId = bot.movespline->id;
+    bot.movespline->finalized = false;
+    bg::NoteBgObjectivePlayerOrder(&bot);
+
+    bgtest::nowMs += 1000;
+    CHECK(!bg::ApplyBgObjective(&bot, step));    // .tb go is kept; CarryHome does not start over it
+    CHECK(bot.motionMaster.currentType == POINT_MOTION_TYPE);
+    CHECK(bot.movespline->GetId() == orderId && !bot.movespline->Finalized());
+    CHECK(bot.motionMaster.priorityClears == 0);
+
+    // Once the order's point generator ends, CarryHome resumes.
+    bot.motionMaster.currentType = IDLE_MOTION_TYPE;
+    bot.movespline->finalized = true;
+    bgtest::pathOk = true;
+    bgtest::path = { G3D::Vector3(0.0f, 0.0f, 0.0f), G3D::Vector3(10.0f, 0.0f, 0.0f), G3D::Vector3(500.0f, 0.0f, 0.0f) };
+    bgtest::nowMs += bg::kAvObjectiveRouteRetryMs;
+    CHECK(bg::ApplyBgObjective(&bot, step) && result.acted);
+    CHECK(bot.motionMaster.currentType == IDLE_MOTION_TYPE);
+    CHECK(bg::BgCarrierWalkActive(&bot));
+
+    bg::ClearBgObjective(&bot);
+}
+
 int main()
 {
     CheckCarrierOwnership();
     CheckCarrierRouteRelease();
     CheckCarrierRouteReleaseIgnoresControlAndPreRefusalWait();
+    CheckCarrierKeepsPlayerPointOrder();
+    CheckCarrierReleaseLatchesBeforeNextTick();
+    CheckCarrierDoesNotReplaceActiveCharge();
+    CheckCollapsedRouteFarFromStandRefusesAndReleases();
     // ---- a stunned or rooted carrier cannot walk home and is free to fight where it stands ----
     CheckNoWalkUnderControl(UNIT_STATE_STUNNED);
     CheckNoWalkUnderControl(UNIT_STATE_ROOT);

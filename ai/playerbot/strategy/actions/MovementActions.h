@@ -765,7 +765,7 @@ namespace ai
         SurfaceForBreathAction(PlayerbotAI* ai) : MovementAction(ai, "surface for breath") {}
         bool Execute(Event&) override { return SurfaceForBreath(ai, bot); }
         bool isUseful() override { return true; }
-        bool isPossible() override;
+        bool isPossible() override { return ai->CanSurfaceForBreath(); }
     };
 
     class FleeAction : public MovementAction
@@ -800,7 +800,7 @@ namespace ai
         AvoidAoeAction(PlayerbotAI* ai) : MovementAction(ai, "avoid aoe") {}
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
-        bool isPossible() override;
+        bool isPossible() override { return ai->CanMove(false, PlayerbotAI::MovePurpose::Hazard); }
         bool OwnsHazardWalk() const;
         std::string ReactionHazardTrace() const;
         // With a ledge line, or AiPlayerbot.AvoidAoePackGuard, the step may be refused: the cast is broken by the launched
@@ -900,7 +900,7 @@ namespace ai
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
         // The run's return hold (a revive or a summon) does not keep a bot in the fire: MovementAction::isPossible asks CanMove() without that override.
-        virtual bool isPossible() override;
+        virtual bool isPossible() override { return ai->CanMove(true); }
         virtual bool ShouldReactionInterruptCast() const override { return true; }   // the cast and the meal are broken for it
         // A failed exit never silences the row for the cast stand-down's seconds: it retries from a new search after ai::kLeaveMagmaRetryMs.
         virtual bool ReactionExemptFromStandDown() const override { return true; }

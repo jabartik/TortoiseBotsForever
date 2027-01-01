@@ -157,5 +157,19 @@ int main()
         CHECK(HealNeedsWalk(true, 29.0f, 28.5f));
         CHECK(HealNeedsWalk(false, 5.0f, 28.5f));
     }
+    // Held carrier healer (cannot move off stand): drops visible out-of-range allies so a nearby friend is healed.
+    {
+        HealingCandidate farVisible{40, 3000, 10000, 0, false, false, false, true};
+        farVisible.inRange = false;
+        HealingCandidate nearVisible{41, 5000, 10000, 0, false, false, false, true};
+        nearVisible.inRange = true;
+        std::vector<HealingCandidate> mobile{farVisible, nearVisible};
+        DropUnreachableRangeCandidates(mobile, true);
+        CHECK(mobile.size() == 2);
+        std::vector<HealingCandidate> held{farVisible, nearVisible};
+        DropUnreachableRangeCandidates(held, false);
+        FilterHealingLineOfSight(held, false, false);
+        CHECK(held.size() == 1 && held[0].guid == 41);
+    }
     std::cout << "healing triage policy: OK\n";
 }

@@ -713,7 +713,7 @@ static float LeaveExitWayYd(Player* bot, float x, float y, float z)
 
 bool LeaveMagmaAction::isUseful()
 {
-    return ai::LeaveMagmaWantedNow(ai, bot);
+    return !TortoiseBots::bg::BgObjectiveWalkHolds(bot) && ai::LeaveMagmaWantedNow(ai, bot);
 }
 
 // The exit's reaction ends when the bot stands dry (or cannot walk on: dead, out of the world, its walk cut), before its booked walking
@@ -2902,21 +2902,6 @@ bool MovementAction::isPossible()
 {
     // CanMove also checks the current walk and turns. Only a new walk competes with CarryHome.
     return !TortoiseBots::bg::BgObjectiveWalkHolds(bot) && ai->CanMove(false, WalkPurpose());
-}
-
-bool AvoidAoeAction::isPossible()
-{
-    return !TortoiseBots::bg::BgObjectiveWalkHolds(bot) && ai->CanMove(false, PlayerbotAI::MovePurpose::Hazard);
-}
-
-bool LeaveMagmaAction::isPossible()
-{
-    return !TortoiseBots::bg::BgObjectiveWalkHolds(bot) && ai->CanMove(true);
-}
-
-bool SurfaceForBreathAction::isPossible()
-{
-    return !TortoiseBots::bg::BgObjectiveWalkHolds(bot) && ai->CanSurfaceForBreath();
 }
 
 bool MovementAction::isUseful()
@@ -12772,6 +12757,8 @@ bool FleeFromAreaAction::isUseful()
 
 bool AvoidAoeAction::isUseful()
 {
+    if (TortoiseBots::bg::BgObjectiveWalkHolds(bot))
+        return false;
     // Stepping out of a ground hazard beats `stay` (TrapHoldMultiplier holds
     // the return walk while the stay spot remains covered).
     float radius = 0.0f;
