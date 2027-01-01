@@ -51,12 +51,13 @@ WorldObject* PlatformObjectOf(Unit const* unit);
 // left.
 bool PlatformStopped(WorldObject const* platform);
 bool DockDeckInReach(Player const* bot, WorldObject const* platform);
-bool LostSharedShipSeat(Player const* bot, Player const* master, bool nearby, ObjectGuid& sharedMaster);
+bool LostSharedShipSeat(Player const* bot, Player* master, bool nearby, ObjectGuid& sharedMaster);
 
 struct FollowShipDeparture
 {
     ObjectGuid ship;
     uint32 leftMs = 0;
+    uint32 lastTryMs = 0;
     bool MayStartWalk(Player const* bot) const;
 };
 

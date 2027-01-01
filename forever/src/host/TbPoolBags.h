@@ -54,6 +54,7 @@ bool HireMoneyMayLeave(Player* bot, std::uint64_t copper);
 // PlayerScript::OnMoneyChanged, before the change applies: only what the server charges inside a HireServiceCharge, or
 // as a later flight leg's fare, lowers the protected start money.
 void NoteHireMoneyChange(Player* bot, std::int64_t amount);
+std::uint64_t LegFare(Player* bot);
 // An item bought back is the hire's own purchase: it is not "received" any more, and neither is a held stack it merged
 // into. `before` is HeldStacks of the entry, taken before the buyback.
 std::vector<hirebags::HeldStack> HeldStacks(Player* bot, std::uint32_t entry);

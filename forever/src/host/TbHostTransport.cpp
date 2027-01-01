@@ -1,4 +1,5 @@
 #include "host/TbHostTransport.h"
+#include "host/TbGroundFollowWalk.h"
 
 #include "DB2Structure.h"
 #include "GameObject.h"
@@ -431,13 +432,13 @@ bool FollowShipDeparture::MayStartWalk(Player const* bot) const
     return !ship.IsEmpty() && getMSTime() - leftMs < 5000 && FindByGuid(bot->FindMap(), ship).stopped;
 }
 
-bool LostSharedShipSeat(Player const* bot, Player const* master, bool nearby, ObjectGuid& sharedMaster)
+bool LostSharedShipSeat(Player const* bot, Player* master, bool nearby, ObjectGuid& sharedMaster)
 {
     auto const* ride = bot->GetTransport();
     auto const* masterShip = dynamic_cast<Transport const*>(master->GetTransport());
     if (masterShip && ride == masterShip)
         sharedMaster = master->GetGUID();
-    else if (ride || sharedMaster != master->GetGUID() || (!masterShip && nearby))
+    else if (ride || sharedMaster != master->GetGUID() || (!masterShip && nearby && ai::DryShipLanding(master)))
         sharedMaster.Clear();
     return !ride && !sharedMaster.IsEmpty();
 }

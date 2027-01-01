@@ -6092,6 +6092,7 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
                     }
                     if (activated)
                     {
+                        tbhost::taxi::RememberCompanionFlight(bot);
                         // No behaviour flight here: this branch is reached only with an active player master (the
                         // eligibility gate above requires it), and a master-led bot is not a counted one.
                         ai::BotInstantFlightFinish(bot, movement.taxiNodes);

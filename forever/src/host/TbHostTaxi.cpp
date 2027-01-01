@@ -1,6 +1,8 @@
 #include "host/TbLiveKeys.h"
 #include "host/TbHostTaxi.h"
 #include "host/TbPoolBags.h"
+#include "TbBotSession.h"
+#include "MotionMaster.h"
 
 #include "Config.h"
 #include "Creature.h"
@@ -541,6 +543,41 @@ bool Fly(Player* bot, Creature* npc, uint32_t toNode, std::string* failCode)
 bool InFlight(Player const* bot)
 {
     return bot && bot->IsInFlight();
+}
+
+void RememberCompanionFlight(Player* bot)
+{
+    if (auto* session = dynamic_cast<TortoiseBots::BotSession*>(bot->GetSession()); session && bot->IsInFlight())
+        session->companionTaxi = {bot->GetMotionMaster()->GetCurrentMovementGenerator(), bot->m_taxi.GetTaxiSource()};
+}
+
+void WaiveCompanionFare(Player* bot, int64& amount)
+{
+    if (!bot || amount >= 0 || !bot->IsInFlight())
+        return;
+    auto* session = dynamic_cast<TortoiseBots::BotSession*>(bot->GetSession());
+    uint32 const source = bot->m_taxi.GetTaxiSource();
+    // The generator removes the preceding node immediately before charging the new leg.
+    if (session && session->companionTaxi.second && source != session->companionTaxi.second &&
+        session->companionTaxi.first == bot->GetMotionMaster()->GetCurrentMovementGenerator())
+    {
+        session->companionTaxi.second = source;
+        if (bot->m_taxi.GetTaxiDestination() && TortoiseBots::poolbags::LegFare(bot) > 0)
+            amount = 0;
+    }
+}
+
+void SaveCompanionFlight(Player* bot)
+{
+    auto const* session = dynamic_cast<TortoiseBots::BotSession*>(bot->GetSession());
+    if (!session || !session->companionTaxi.second || bot->m_taxi.GetPath().size() <= 2 || bot->GetMotionMaster()->Empty() ||
+        session->companionTaxi.first != bot->GetMotionMaster()->GetCurrentMovementGenerator())
+        return;
+    // The session's waiver ends at logout. Save only the already-started leg for the next login.
+    uint32 const from = bot->m_taxi.GetTaxiSource(), to = bot->m_taxi.GetTaxiDestination();
+    bot->m_taxi.ClearTaxiDestinations();
+    bot->m_taxi.AddTaxiDestination(from);
+    bot->m_taxi.AddTaxiDestination(to);
 }
 
 void TickLandingWatch(Player* bot)

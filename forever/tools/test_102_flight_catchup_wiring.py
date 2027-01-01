@@ -7,6 +7,7 @@ the reason "bot in flight" before any teleport. `.bot summon` already refused a 
 check and the shared teleport's flight refusal, so it is left unchanged.
 """
 import os
+import re
 import unittest
 from pathlib import Path
 
@@ -20,6 +21,7 @@ MOVE = ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp"
 RPG = ROOT / "ai/playerbot/strategy/actions/RpgSubActions.cpp"
 GRAPH = ROOT / "forever/src/host/travel/TbTravelNodeCore.h"
 ORDERS = ROOT / "forever/src/host/TbOrders.cpp"
+SCRIPTS = ROOT / "forever/src/TbScripts.cpp"
 
 
 class BotInFlightHold(unittest.TestCase):
@@ -56,6 +58,28 @@ class BotInFlightHold(unittest.TestCase):
 
 
 class CompanionFlights(unittest.TestCase):
+    def test_later_fares_are_waived_only_at_a_companion_leg_switch(self):
+        party = AI.read_text(encoding="utf-8").split("void PlayerbotAI::UpdatePartyFlight(", 1)[1]
+        self.assertIn("tbhost::taxi::RememberCompanionFlight(bot)", party.split("void PlayerbotAI::ReInit", 1)[0])
+        taxi = TAXI.read_text(encoding="utf-8")
+        waive = taxi.split("void WaiveCompanionFare(", 1)[1].split("\n}\n", 1)[0]
+        for guard in ("source != session->companionTaxi.second", "TortoiseBots::poolbags::LegFare(bot) > 0",
+                      "session->companionTaxi.first == bot->GetMotionMaster()->GetCurrentMovementGenerator()"):
+            self.assertLess(waive.index(guard), waive.index("amount = 0"))
+        scripts = SCRIPTS.read_text(encoding="utf-8")
+        self.assertRegex(scripts, r"WaiveCompanionFare\(player, amount\);\s*#endif\s*.*NoteHireMoneyChange")
+        self.assertIn("if (!keepLiveHold)\n                tbhost::taxi::SaveCompanionFlight(player);", scripts)
+        save = taxi.split("void SaveCompanionFlight(", 1)[1].split("\n}\n", 1)[0]
+        self.assertEqual(save.count("AddTaxiDestination("), 2)
+
+    def test_distant_boarding_still_has_the_local_path_limit(self):
+        party = AI.read_text(encoding="utf-8").split("void PlayerbotAI::UpdatePartyFlight(", 1)[1]
+        self.assertIn("LaunchLandWalk(bot, WorldPosition(fromMapId, destX, destY, destZ)", party)
+        self.assertIn("endPos.getPathStepFrom(botPos, bot)", MOVE.read_text(encoding="utf-8"))
+        route = (ROOT / "ai/playerbot/policy/travel/TravelRoutePolicy.h").read_text(encoding="utf-8")
+        limit = int(re.search(r"kMaxTravelPathSearchYd = (\d+)\.0f", route)[1])
+        self.assertLess(limit, 315)
+
     def test_follow_cannot_plan_or_board_a_paid_graph_flight(self):
         graph = GRAPH.read_text(encoding="utf-8")
         planner = graph[graph.index("inline bool FlightLinkUsable("):graph.index("inline bool TaxiFly(")]

@@ -18,7 +18,10 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
+
+class MovementGenerator;
 
 namespace TortoiseBots
 {
@@ -112,6 +115,7 @@ public:
     // A logout was asked for: the next Tick logs the Player out (BotMgr drops the engine brain before that).
     bool LogoutRequested() const { return _logoutRequested; }
     ObjectGuid GetCharacterGuid() const { return _characterGuid; }
+    std::pair<MovementGenerator const*, uint32> companionTaxi{};
 
     // Bots have no client: everything the server sends is dropped here, except (in a build with the engine, for a session
     // whose cast-result sink is on) the asynchronous cast results and pushbacks, which are copied into the queue below, and the

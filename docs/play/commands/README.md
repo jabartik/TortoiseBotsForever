@@ -46,9 +46,9 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 
 A movement order such as `come` ends the bot's meal and starts the ordered walk when the route is clear.
 With `follow`, bots walk to the pier, board a stopped boat or zeppelin when in reach and can catch up if they miss it.
-Bots that lose their place aboard can catch up once you are ashore, even if they can still see you.
+Bots that lose their place aboard wait until you are on firm, dry ground and there is a checked landing, even if they can see you.
 Bots leave a stopped boat or zeppelin to join you on dry ground within 100 yards, even while you are walking or running.
-After leaving, bots try a complete dry path first and can catch up to you on dry ground if no walk starts within five seconds or the ship departs.
+After leaving, bots already at your dry position resume following. Otherwise they check for a dry path once per second for up to five seconds or until the ship departs, then wait for dry catch-up.
 At a boat stop with a known pier, bots outside boarding reach try a dry walk of up to 60 yards to that pier.
 They retry a refused walk after three seconds while the boat stays stopped and get fresh tries as they come closer.
 At other stops, they get up to four tries and get four fresh tries if you step off and board again.
@@ -58,8 +58,8 @@ A blocked moment interrupts the walk without spending a try.
 When bots remember where you stood on the pier, their walk toward the ship ends within 2.5 yards of that spot's height or the deck height.
 At Booty Bay and Ratchet, bots at the dry pier edge can board from up to 50 yards away and 3.5 yards above or below you
 after approaching the pier, if neither of you is fighting.
-Companions can board your active flight route without paying a fare, and you can still order a flight.
-They walk to the flight master's node even from far away and retry until the boarding window ends.
+Companions pay no fare on any leg when following your flight. If the companion logs out during the flight, it resumes only the leg it had started. You can still order a flight.
+Bots farther than 300 yards from the flight master cannot start walking there to board your flight.
 They board your whole booked route to its last stop, not only the next stop.
 After boarding they ignore that flight and follow your next one after you land.
 Your landing ends their chance to board. If you change maps, companions finish any flight already underway and then catch up.

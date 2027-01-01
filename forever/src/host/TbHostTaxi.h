@@ -98,6 +98,9 @@ TaxiQuote Quote(Player* bot, Creature* npc, uint32_t toNode);
 
 // Activates a flight through the core's HandleActivateTaxiOpcode, paying the core's fare.
 bool Fly(Player* bot, Creature* npc, uint32_t toNode, std::string* failCode = nullptr);
+void RememberCompanionFlight(Player* bot);
+void WaiveCompanionFare(Player* bot, int64& amount);
+void SaveCompanionFlight(Player* bot);
 
 // Returns true while the bot is in flight.
 bool InFlight(Player const* bot);

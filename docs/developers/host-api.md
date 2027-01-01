@@ -339,6 +339,7 @@ It reads the caller's destination during a teleport and rechecks party membershi
 With portal return enabled, both door picks use the copy the bot manager recorded on exit.
 The bot manager reports followers outside portal reach, including bots away on errands, through the existing system chat.
 Cross-map catch-up defers movement and engine cleanup during a taxi flight.
+The money-change hook waives a companion's fare when its taxi advances a leg. The logout save keeps only the current leg if the companion is still in flight, including during an orderly shutdown.
 The travel graph reserves autonomous taxi legs for free bots and checks again at boarding in case a cached route is reused.
 The portal entry job stands a follower up before walking into a player-led five-player dungeon.
 It gives the follower its movement back if a fight starts outside.
@@ -388,8 +389,8 @@ At the sampled Booty Bay and Ratchet stops, a failed deck approach can board fro
 horizontally and 3.5 yards vertically of the player, with line of sight to the player or the boat and both out of combat.
 The `pier-board-check` log records the first refused boarding check on each due attempt at these piers.
 At any boat or zeppelin stop, passengers can leave for the followed player's supported dry position on the same map within 100 yards.
-After leaving, the first follow walk requires a complete dry route. After five seconds without one or when the ship departs, host catch-up can use the player's checked dry position within normal follow distance.
-The host remembers a shared ship so a detached follower can catch up after the player disembarks even with line of sight.
+After leaving, a bot within one yard of its dry goal resumes following. Otherwise checks for a complete dry route are one second apart, up to the existing five-second deadline or ship departure.
+The engine build remembers a shared ship so a detached follower can catch up even with line of sight, once the player has dry footing and the host finds a checked dry floor.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 When the startup logger accepts warnings, the host submits pending route backup and skip notices and marks them as shown.
 The route backup notice read and write both use the world database schema guards.

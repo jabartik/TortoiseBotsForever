@@ -11524,11 +11524,20 @@ bool MovementAction::FollowOnTransport(Unit* target)
     }
     if (landing.first && !target->GetTransport())
     {
-        if (!landing.second && ai->CanMove() && !ai::ExitLatchBlocks(ai, bot) &&
-            ai->GetFollowShipDeparture().MayStartWalk(bot) &&
-            ai::RouteLeaveOnFoot(bot, target->ToPlayer()) && ai::WalkToDock(bot, target, {}, false, nullptr, true))
-            landing.second = bot->movespline->GetId();
-        if (!landing.second || (landing.second == bot->movespline->GetId() && !bot->movespline->Finalized()))
+        auto& departure = ai->GetFollowShipDeparture();
+        uint32 const now = WorldTimer::getMSTime();
+        if (!landing.second && bot->GetExactDist(target) <= 1.0f &&
+            ai::DryShipLanding(bot) && ai::RouteLeaveOnFoot(bot, target->ToPlayer()))
+            landing = {};
+        else if (!landing.second && (!departure.lastTryMs || now - departure.lastTryMs >= 1000) &&
+            ai->CanMove() && !ai::ExitLatchBlocks(ai, bot) && departure.MayStartWalk(bot))
+        {
+            departure.lastTryMs = now;
+            if (ai::RouteLeaveOnFoot(bot, target->ToPlayer()) && ai::WalkToDock(bot, target, {}, false, nullptr, true))
+                landing.second = bot->movespline->GetId();
+        }
+        if (landing.first && (!landing.second ||
+            (landing.second == bot->movespline->GetId() && !bot->movespline->Finalized())))
             return true;
         landing = {};
     }

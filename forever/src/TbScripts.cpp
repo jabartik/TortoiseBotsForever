@@ -1066,6 +1066,9 @@ public:
     }
     void OnMoneyChanged(Player* player, int64& amount) override
     {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        tbhost::taxi::WaiveCompanionFare(player, amount);
+#endif
         TortoiseBots::poolbags::NoteHireMoneyChange(player, amount);
         TortoiseBots::Dashboard::OnMoneyChanged(player, amount);
     }
@@ -1340,6 +1343,8 @@ public:
             WorldSession* session = player->GetSession();
             bool const keepLiveHold = session && !session->PlayerLogout() && !session->isLogingOut() &&
                 !session->IsKickRequested() && !BotMgr::Instance().LogoutRequested(player->GetGUID());
+            if (!keepLiveHold)
+                tbhost::taxi::SaveCompanionFlight(player);
             TortoiseBots::engine::PersistStandLeashPetStance(player, keepLiveHold);
         }
 #endif

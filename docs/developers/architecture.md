@@ -175,8 +175,8 @@ At the sampled Booty Bay and Ratchet stops, followers outside boarding reach fir
 At those stops, getting closer refreshes tries and a refused walk is retried after three seconds. The dry pier edge remains a boarding point.
 The Booty Bay sample spans 34 yards horizontally and 2.9 yards vertically.
 Ship follow holds ground movement aboard and clears the remembered pier, dock walk, and route cache when the bot leaves.
-A ship passenger skips the deck reseat, and the first follow walk after leaving must use a complete dry path. Five seconds without a walk or the ship departing hands the bot to host catch-up.
-A follower observed aboard the same ship can use host catch-up after losing its seat and the player disembarking.
+A ship passenger skips the deck reseat. Once off, it resumes following within a yard of its dry goal or checks for a complete dry walk at one-second intervals. The five-second deadline and ship departure still hand a failed walk to host catch-up.
+A follower observed aboard the same ship can use host catch-up after losing its seat. The request waits through swimming and falling, and the destination needs a checked dry floor.
 A passenger can leave any stopped boat or zeppelin for the followed player's checked dry position within 100 yards.
 The optional startup ship route upgrade writes its changes in one transaction and keeps existing nodes and walk links.
 Outdoor walk repair saves its unfinished maps and failed pairs by node ID in the same transaction as the graph changes.
@@ -275,10 +275,11 @@ The bot manager records the source instance when a catch-up teleport takes a bot
 arrival, a change of master or dismissal. The optional portal return extends the door range for the recorded dungeon copy.
 The bot manager groups out-of-reach portal notices for two seconds and checks the dungeon copy and followers before sending.
 Cross-map catch-up keeps the bot's engine and taxi movement in place until the flight lands.
-Companion boarding walks to the flight master's node when the master is beyond the lookup range and retries each tick.
+Companion boarding can use the flight master's node beyond the NPC lookup range, up to the 300-yard local path limit.
 Companion boarding saves the player's whole booked taxi route, so the last stop is the goal rather than the next stop.
 Companion boarding clears its start time after the bot boards and ignores that same flight until the player lands.
 The bot manager lets a taxi flight land before stopping the bot's movement when its owner logs out.
+The bot session tracks companion fare waivers separately from the AI. The companion's own logout save keeps the current leg so it can resume without owing any further fares.
 Battlegrounds, arenas and test fights cancel pending automatic portal walks and block automatic entry and catch-up teleports.
 Party checks and engine startup still run, and the post-wipe return also skips portal entry during a fight.
 A checked portal walk into a player-led five-player dungeon waits for movement control and stands the bot up before moving.
