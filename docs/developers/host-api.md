@@ -378,10 +378,11 @@ Auction, vendor, repair and trainer charges use the same guild order spending ch
 
 Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
 For followers at a stopped boat or zeppelin, the host can check whether a deck point is within boarding reach of the dock.
-A follower outside boarding reach gets four attempts per stop, reset when the followed player steps off.
+A follower outside boarding reach gets four attempts at an unmarked stop, reset when the followed player steps off.
 The land walk starts standing at run speed and a blocked moment forgets its spline before charging a try.
 The walk uses dry, supported paths; with a saved pier the landing ends within 2.5 yards vertically of the pier or the deck.
-Dock walks stop at the closest supported point before the path goes farther from its goal than the bot started.
+At a known pier, followers outside boarding reach first take a checked dry path of up to 60 yards toward the pier point.
+Getting closer refreshes the attempts. A refused walk is tried again after three seconds for as long as the ship stays stopped.
 Dock pathfinding starts only when the follower has no transport state and uses world coordinates.
 At the sampled Booty Bay and Ratchet stops, a failed deck approach can board from the dry pier edge within 36 yards
 horizontally and 3.5 yards vertically of the player, with line of sight to the player or the boat and both out of combat.

@@ -11540,12 +11540,13 @@ bool MovementAction::FollowOnTransport(Unit* target)
     // The master's platform must stand at its stop before the bot is put on it; an unreadable platform reads as moving.
     if (masterPlatformObject)
         in.platformStopped = tbhost::ride::PlatformStopped(masterPlatformObject);
-    auto& [dock, stop, spline, tries, progress] = ai->GetFollowDock();
+    auto& [dock, stop, spline, tries, progress, closestPier] = ai->GetFollowDock();
     if (!in.routeTransport || !in.platformStopped)
         dock.Clear();
     else if (dock != masterPlatformObject->GetGUID() ||
         masterPlatformObject->GetExactDistSq(stop.GetPositionX(), stop.GetPositionY(), stop.GetPositionZ()) > 1.0f)
-        ai->GetFollowDock() = {masterPlatformObject->GetGUID(), masterPlatformObject->GetPosition(), {}, 0, {}};
+        ai->GetFollowDock() = {masterPlatformObject->GetGUID(), masterPlatformObject->GetPosition(), {}, 0, {},
+            std::numeric_limits<float>::max()};
     if (in.routeTransport && in.platformStopped && !in.botAboard &&
         (in.distance2d > ai::TransportFollowPolicy::kBoardReachYd ||
             in.levelGap > ai::TransportFollowPolicy::kBoardLevelYd))
@@ -11596,17 +11597,23 @@ bool MovementAction::FollowOnTransport(Unit* target)
                         return true;
                 }
                 tries += spline.has_value();
-                if (tries < 4 && ai::WalkToDock(bot, target, ai->GetFollowGround(), tries == 0))
+                Position const* const pier = ai::BoatPierAtStop(masterPlatformObject);
+                bool const retry = ai::DockWalkDue(bot, pier, now - progress.second, tries, closestPier);
+                boardAtEdge = retry && pier && (tries > 0 || closestPier <= 1.0f) &&
+                    ai::PierGapInReach(bot, target, masterPlatformObject, *pier);
+                if (!boardAtEdge && retry && ai::WalkToDock(bot, target, ai->GetFollowGround(), !pier && tries == 0,
+                    closestPier > 1.0f ? pier : nullptr))
                 {
                     spline = bot->movespline->GetId();
                     progress = {ai::GroundFollowPoint(bot), now};
                     return true;
                 }
-                Position const* const pier = ai::BoatPierAtStop(masterPlatformObject);
-                boardAtEdge = tries > 0 && tries < 4 && pier && ai::PierGapInReach(bot, target, masterPlatformObject, *pier);
                 spline.reset();
-                if (tries < 4)
-                    ++tries;
+                if (retry)
+                {
+                    tries += tries < 4;
+                    progress.second = now;
+                }
             }
             // Out of reach, a moving platform, or a falling master: a HOLD,
             // not a hand-off (review of 3cd066baa): the core follow checks

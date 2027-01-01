@@ -168,11 +168,11 @@ reusing saved positions. A reload retires earlier searches and picks, and the pi
 
 Boat and zeppelin graph nodes sit on walkable docks at timed stops, with directed ride costs for one lap.
 The world-thread ride tick checks the bot's movement spline before starting the walk onto the deck.
-Followers get four tries to board, refreshed at a new stop or when the followed player steps off.
+Followers get four tries at unmarked stops, refreshed at a new stop or when the followed player steps off.
 Dock approaches start standing at run speed. The retry checks wait until the bot can move and forget their walk spline then, so a blocked moment spends no try.
 Dock walks can use dry, supported partial paths; with a saved pier the landing ends within 2.5 yards vertically of the pier or the deck.
-The dock walk stays within the starting distance to its goal and ends at the closest point along that part of the path.
-At the sampled Booty Bay and Ratchet stops, a failed walk toward the deck can take the boarding step from the dry pier edge.
+At the sampled Booty Bay and Ratchet stops, followers outside boarding reach first try a dry, supported path of up to 60 yards to the known pier point.
+At those stops, getting closer refreshes tries and a refused walk is retried after three seconds. The dry pier edge remains a boarding point.
 The Booty Bay sample spans 34 yards horizontally and 2.9 yards vertically.
 Ship follow holds ground movement aboard and clears the remembered pier, dock walk, and route cache when the bot leaves.
 A passenger can leave any stopped boat or zeppelin for the followed player's checked dry position within 100 yards.

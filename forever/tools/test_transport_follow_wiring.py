@@ -321,7 +321,7 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertGreater(dist(shore, start), 180)
         self.assertLess(abs(shore[2] - pier[2]), 2.5)
         walk = function(GROUND, "inline bool WalkToDock(")
-        self.assertIn("walked > 3.0f * (points.front() - destination).length() + 15.0f", walk)
+        self.assertIn("3.0f * (points.front() - destination).length() + 15.0f", walk)
         self.assertGreater(dist(start, retreat) + dist(retreat, shore), 3 * dist(start, pier) + 15)
         # A corner or the stairs of a tower may first lead away from the goal.
         self.assertNotIn("startDistanceSq", walk)
@@ -364,9 +364,9 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertIn("bot->IsWithinLOSInMap(guide) || bot->IsWithinLOSInMap(ship)", gap)
         self.assertIn("DryPierPoint(bot, bot->GetPosition())", gap)
         wait = follow_body().split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
-        self.assertLess(wait.index("WalkToDock("), wait.index("PierGapInReach("))
+        self.assertLess(wait.index("PierGapInReach("), wait.index("WalkToDock("))
         self.assertIn("Position const* const pier = ai::BoatPierAtStop(masterPlatformObject);", wait)
-        self.assertIn("tries > 0 && tries < 4 && pier", wait)
+        self.assertIn("pier && (tries > 0 || closestPier <= 1.0f)", wait)
         self.assertIn("[[fallthrough]];", wait)
 
     def test_three_zeppelin_passengers_can_leave_before_catch_up(self):
@@ -402,11 +402,49 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertIn("!TortoiseBots::run::liquid::PointRefusedOnMap", dry)
         self.assertIn("GroundStopFloor(mesh, x, y, z)", dry)
 
-    def test_a_saved_pier_is_used_once_per_stop_before_trying_nearer_the_deck(self):
+    def test_recorded_booty_bay_followers_approach_the_stopped_ships_pier(self):
+        pier = (-14287.3, 555.0, 8.9)
+        deck = (-14275.9, 587.0, 6.0)
+        self.assertLess(dist(pier, deck), 40)
+        followers = {
+            "warrior before boarding": (-14294.9, 529.3, 8.8),
+            "warrior at boarding": (-14305.9, 512.1, 8.6),
+            "mage": (-14294.2, 527.0, 8.9),
+            "priest": (-14288.3, 553.0, 8.9),
+        }
+        stop = function(GROUND, "inline Position const* BoatPierAtStop(")
+        self.assertIn("bay(-14287.3f, 555.0f, 8.9f)", stop)
+        wait = follow_body().split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
+        walk = function(GROUND, "inline bool WalkToDock(")
+        for role, feet in followers.items():
+            with self.subTest(role=role):
+                self.assertGreater(dist(feet[:2], deck[:2]), 36)
+                self.assertGreater(dist(feet, pier), 1)
+                self.assertLess(dist(feet, pier), 60)
+                self.assertRegex(wait, r"WalkToDock\(bot, target, ai->GetFollowGround\(\), !pier && tries == 0,\s+"
+                                       r"closestPier > 1\.0f \? pier : nullptr\)")
+                self.assertIn("approachPier ? *approachPier", walk)
+        self.assertIn("kPierWalkLimitYd = 60.0f", walk)
+        self.assertIn("walked > (approachPier ? kPierWalkLimitYd", walk)
+        self.assertIn("bot->FindMap() != guide->FindMap()", walk)
+        self.assertLess(walk.index("SegmentRefused("), walk.index("MovebyPath("))
+
+    def test_a_known_pier_retries_after_three_seconds_and_refreshes_on_progress(self):
         body = follow_body()
         wait = body.split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
-        self.assertIn("tries < 4", wait)
-        self.assertIn("WalkToDock(bot, target, ai->GetFollowGround(), tries == 0)", wait)
+        self.assertIn("DockWalkDue(bot, pier, now - progress.second, tries, closestPier)", wait)
+        due = function(GROUND, "inline bool DockWalkDue(")
+        self.assertIn("return !tries || elapsed >= 3000;", due)
+        self.assertRegex(due, r"pierDistance \+ 1\.0f <= closestPier.*?\n\s*\{\s*"
+                              r"closestPier = pierDistance;\s*tries = 0;")
+        self.assertIn("progress.second = now;", wait)
+
+    def test_an_unknown_stop_uses_the_saved_pier_once_before_trying_nearer_the_deck(self):
+        body = follow_body()
+        wait = body.split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
+        self.assertIn("WalkToDock(bot, target, ai->GetFollowGround(), !pier && tries == 0", wait)
+        due = function(GROUND, "inline bool DockWalkDue(")
+        self.assertIn("if (!pier)\n        return tries < 4;", due)
         self.assertIn("if (!in.routeTransport || !in.platformStopped)\n        dock.Clear();", body)
         self.assertIn("else if (dock != masterPlatformObject->GetGUID() ||", body)
         walk = function(GROUND, "inline bool WalkToDock(")
@@ -487,14 +525,14 @@ class TransportFollowWiring(unittest.TestCase):
         wait = follow_body().split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
         self.assertNotIn("IsStopped()", wait)
         self.assertIn("spline == bot->movespline->GetId() && !bot->movespline->Finalized()", wait)
-        active, retry = wait.split("if (tries < 4", 1)
+        active, retry = wait.split("if (!boardAtEdge && retry", 1)
         self.assertRegex(active, r"GroundWalkDistance\(lastProgress, ai::GroundFollowPoint\(bot\)\) >= 0\.1f\)\s+"
                                  r"progress = \{ai::GroundFollowPoint\(bot\), now\};")
         self.assertRegex(active, r"if \(now - progressMs < 3000\)\s+return true;")
         self.assertLess(active.index("return true;"), active.index("tries += spline.has_value();"))
         self.assertRegex(retry, r"spline = bot->movespline->GetId\(\);\s+"
                                 r"progress = \{ai::GroundFollowPoint\(bot\), now\};\s+return true;")
-        self.assertRegex(retry, r"spline\.reset\(\);\s+if \(tries < 4\)\s+\+\+tries;")
+        self.assertRegex(retry, r"spline\.reset\(\);\s+if \(retry\)\s+\{\s+tries \+= tries < 4;")
 
     def test_combined_path_flags_still_require_a_supported_dry_prefix(self):
         walk = function(GROUND, "inline bool WalkToDock(")

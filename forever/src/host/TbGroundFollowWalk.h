@@ -201,18 +201,34 @@ inline bool PierGapInReach(Player* bot, Unit const* guide, WorldObject const* sh
         (bot->IsWithinLOSInMap(guide) || bot->IsWithinLOSInMap(ship)) && DryPierPoint(bot, bot->GetPosition());
 }
 
-inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Map const*, Position> const& ground,
-    bool firstTry)
+inline bool DockWalkDue(Player* bot, Position const* pier, uint32 elapsed, unsigned& tries, float& closestPier)
 {
+    if (!pier)
+        return tries < 4;
+    float const pierDistance = bot->GetExactDist(pier->GetPositionX(), pier->GetPositionY(), pier->GetPositionZ());
+    if (pierDistance + 1.0f <= closestPier || (pierDistance <= 1.0f && closestPier > 1.0f))
+    {
+        closestPier = pierDistance;
+        tries = 0;
+    }
+    return !tries || elapsed >= 3000;
+}
+
+inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Map const*, Position> const& ground,
+    bool firstTry, Position const* approachPier)
+{
+    constexpr float kPierWalkLimitYd = 60.0f;
     auto const& [owner, map, pier] = ground;
     bool const hasPier = owner == guide->GetGUID() && map == guide->FindMap() &&
         guide->GetExactDist(pier.GetPositionX(), pier.GetPositionY(), pier.GetPositionZ()) <= 40.0f;
     bool const knownPier = firstTry && hasPier &&
         bot->GetExactDistSq(pier.GetPositionX(), pier.GetPositionY(), pier.GetPositionZ()) > 1.0f;
-    Position const goal = knownPier ? pier : guide->GetPosition();
+    Position const goal = approachPier ? *approachPier : (knownPier ? pier : guide->GetPosition());
     G3D::Vector3 const destination(goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ());
     PathGenerator path(bot);
     if (!bot->GetTransGUID().IsEmpty() || !GroundStopOnFoot(bot) ||
+        (approachPier && (bot->FindMap() != guide->FindMap() ||
+            bot->GetExactDist(destination.x, destination.y, destination.z) > kPierWalkLimitYd)) ||
         !path.CalculatePath(destination.x, destination.y, destination.z))
         return false;
     auto const type = path.GetPathType();
@@ -235,7 +251,7 @@ inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Ma
     float walked = 0.0f;
     for (auto point = points.begin(); point != land; ++point)
         walked += (*std::next(point) - *point).length();
-    if (walked > 3.0f * (points.front() - destination).length() + 15.0f)
+    if (walked > (approachPier ? kPierWalkLimitYd : 3.0f * (points.front() - destination).length() + 15.0f))
         return false;
     constexpr float dockLevelYd = 2.5f;
     if (hasPier && std::fabs(land->z - guide->GetPositionZ()) > dockLevelYd &&

@@ -72,7 +72,8 @@ Transport following handles boats, zeppelins, the Deeprun Tram and city lifts. W
 platform, a bot on foot within 20 yd horizontally and 12 yd vertically is put beside the master's deck position
 using the platform's own coordinates and becomes a passenger. Boats and zeppelins must be stopped. A bot on a pier or
 tower can also board within 10 yd of a deck point at about the same height.
-A distant follower can try the player's last dry spot first, then look for a closer approach, up to four attempts per stop.
+At a known pier, a distant follower first tries a dry path of up to 60 yd to the pier. Getting closer refreshes its tries, and it retries a refused walk after three seconds.
+At other stops it can try the player's last dry spot first, then look for a closer approach, up to four attempts per stop.
 The bot can follow the dry, supported part of a partial path. If it misses the boat, it can catch up after the player gets off.
 For a stopped tram or lift, distant bots still follow toward the station edge.
 
