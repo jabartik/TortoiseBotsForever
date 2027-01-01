@@ -372,7 +372,7 @@ The [autonomous alt invite rules](roster-and-hiring.md#alts-playing-on-their-own
 - Followers can copy your latest drop to a checked landing with a route to you, even after you walk uphill from it.
 - In five-player dungeons you lead, melee bots stop chasing across gaps unless a walking route or your recorded steps lead to the enemy.
 - Followers keep their original footing check along a walk. Doors and other hazards still stop unsafe walks.
-- A follower that loses footing tries a recorded step below it, then returns to the same spot at most twice in 30 seconds.
+- A follower that loses footing tries a recorded step below it, then returns to the same spot at most twice in 30 seconds; after that it follows normally and keeps that spot as its anchor.
 - In dungeons you lead, healers can take a safe detour of up to 80 yards to get within healing range and sight or
   reach a nearby body.
 - A healer on a [resurrection walk](../dungeons-and-raids.md#dead-bots) keeps going between legs. Your movement orders

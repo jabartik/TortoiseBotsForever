@@ -14,6 +14,11 @@ class TankPlayerRescueWiringTest(unittest.TestCase):
         self.assertIn("tbhost::TankRescueDuringTauntCooldown(", source)
         return source.split("tbhost::TankRescueDuringTauntCooldown(", 1)[1]
 
+    def test_a_held_dungeon_boss_keeps_the_tank(self):
+        rescue = self.cooldown_rescue()
+        for target in ("current", "target"):
+            self.assertIn(f"({target}->ToCreature() && {target}->ToCreature()->IsDungeonBoss())", rescue)
+
     def test_two_enemies_taunt_cooling_allows_a_switch_only_with_a_threat_lead(self):
         trigger = (STRATEGY / "triggers/GenericTriggers.cpp").read_text()
         assist = trigger.split("bool TankAssistTrigger::IsActive()", 1)[1].split("\nbool ", 1)[0]
