@@ -58,8 +58,7 @@ build-windows:
   variables:
     CORE_URL: https://github.com/Karrz1/ForeverCore.git
     MODULE_PATH: src/modules/TortoiseBots
-    VCPKG_PACKAGES: openssl
-    WIN_DEPS: boost mysql
+    WIN_DEPS: openssl boost mysql
     CMAKE_FLAGS: >-
       -DCMAKE_NINJA_FORCE_RESPONSE_FILE=1 -DUSE_COREPCH=1 -DUSE_SCRIPTPCH=1 -DSCRIPTS=none -DTOOLS=0
       -DBUILD_PLAYERBOT_V2=0 -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON
