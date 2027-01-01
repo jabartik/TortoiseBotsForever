@@ -2,7 +2,7 @@
 
 All notable changes to TortoiseBotsForever are documented here.
 
-## Unreleased (1.0)
+## v1.0.1 (2027-01-01)
 
 ### For players
 
@@ -25,6 +25,10 @@ All notable changes to TortoiseBotsForever are documented here.
 ### For server owners
 
 - This version uses ForeverCore 0.1.45.2. Update the core's source and its world database too: creatures' fire and ice on the ground no longer hits far too hard, and the quests The Defias Brotherhood and In Dreams can be finished again.
+
+- After 1.0.0: main back into dev, open the changelog [!1435](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1435)
+- Version 1.0.1: small repairs from player reports (#1323, #1324) [!1436](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1436)
+- Release notes of 1.0.1: what the last live points showed [!1437](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1437)
 
 ## v1.0.0 (2026-12-31)
 
