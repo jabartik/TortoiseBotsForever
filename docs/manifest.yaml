@@ -334,6 +334,10 @@ nodes:
     path: server/release-notes-1.0.md
     category: server
     summary: Release notes for 1.0.0, with update steps, changes since 1.0.0-pre.1 and known limits.
+  - id: server-release-notes-next
+    path: server/release-notes-next.md
+    category: server
+    summary: Release notes for the next version, with what is new, update steps, off-by-default switches and known limits.
   - id: server-configuration
     path: server/configuration.md
     category: server
