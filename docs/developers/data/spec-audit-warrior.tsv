@@ -185,8 +185,8 @@ arms	condition	HasAura(VICTORY_RUSH_WINDOW, bot)	unread	the regex cannot read VI
 arms	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorTriggers.h:104
 arms	condition	HasSpell("mocking blow")	live	trainer level 16	ai/playerbot/strategy/warrior/WarriorTriggers.h:131
 arms	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorTriggers.h:134
-arms	condition	HasAura(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorTriggers.h:204
-arms	condition	HasSpell(impBattleShoutRanks[rank])	unread	the regex cannot read impBattleShoutRanks[rank]	ai/playerbot/strategy/warrior/WarriorTriggers.h:218
+arms	condition	HasAura(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorTriggers.h:205
+arms	condition	HasSpell(impBattleShoutRanks[rank])	unread	the regex cannot read impBattleShoutRanks[rank]	ai/playerbot/strategy/warrior/WarriorTriggers.h:219
 fury	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/ArmsWarriorStrategy.cpp:456
 fury	condition	HasSpell(12292)	dead	spell id 12292 is in no row the spec knows	ai/playerbot/strategy/warrior/ArmsWarriorStrategy.cpp:457
 fury	condition	HasAura(12292)	dead	spell id 12292 is in no row the spec knows	ai/playerbot/strategy/warrior/ArmsWarriorStrategy.cpp:459
@@ -220,8 +220,8 @@ fury	condition	HasAura(VICTORY_RUSH_WINDOW, bot)	unread	the regex cannot read VI
 fury	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorTriggers.h:104
 fury	condition	HasSpell("mocking blow")	live	trainer level 16	ai/playerbot/strategy/warrior/WarriorTriggers.h:131
 fury	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorTriggers.h:134
-fury	condition	HasAura(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorTriggers.h:204
-fury	condition	HasSpell(impBattleShoutRanks[rank])	unread	the regex cannot read impBattleShoutRanks[rank]	ai/playerbot/strategy/warrior/WarriorTriggers.h:218
+fury	condition	HasAura(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorTriggers.h:205
+fury	condition	HasSpell(impBattleShoutRanks[rank])	unread	the regex cannot read impBattleShoutRanks[rank]	ai/playerbot/strategy/warrior/WarriorTriggers.h:219
 protection	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/ArmsWarriorStrategy.cpp:456
 protection	condition	HasSpell(12292)	dead	spell id 12292 is in no row the spec knows	ai/playerbot/strategy/warrior/ArmsWarriorStrategy.cpp:457
 protection	condition	HasAura(12292)	dead	spell id 12292 is in no row the spec knows	ai/playerbot/strategy/warrior/ArmsWarriorStrategy.cpp:459
@@ -255,8 +255,8 @@ protection	condition	HasAura(VICTORY_RUSH_WINDOW, bot)	unread	the regex cannot r
 protection	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorTriggers.h:104
 protection	condition	HasSpell("mocking blow")	live	trainer level 16	ai/playerbot/strategy/warrior/WarriorTriggers.h:131
 protection	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorTriggers.h:134
-protection	condition	HasAura(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorTriggers.h:204
-protection	condition	HasSpell(impBattleShoutRanks[rank])	unread	the regex cannot read impBattleShoutRanks[rank]	ai/playerbot/strategy/warrior/WarriorTriggers.h:218
+protection	condition	HasAura(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorTriggers.h:205
+protection	condition	HasSpell(impBattleShoutRanks[rank])	unread	the regex cannot read impBattleShoutRanks[rank]	ai/playerbot/strategy/warrior/WarriorTriggers.h:219
 -	forever-only	anger management	not-cast	sources line,talent; ids 12296	forever/data/spell-audit/class-spells.csv:1300
 -	forever-only	anticipation	not-cast	sources line,talent; ids 12297;12750;12751;12752;12753	forever/data/spell-audit/class-spells.csv:1301
 -	forever-only	bastion	not-cast	sources line,talent; ids 16538;16539;16540;16541;16542	forever/data/spell-audit/class-spells.csv:1302
