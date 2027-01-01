@@ -232,6 +232,8 @@ balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strat
 balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:637
 balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:747
 balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:767
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:783
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:794
 balance	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
 balance	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
 balance	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
@@ -267,6 +269,8 @@ bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy
 bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:637
 bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:747
 bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:767
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:783
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:794
 bear	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
 bear	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
 bear	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
@@ -302,6 +306,8 @@ feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strateg
 feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:637
 feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:747
 feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:767
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:783
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:794
 feral	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
 feral	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
 feral	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
@@ -337,6 +343,8 @@ restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/s
 restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:637
 restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:747
 restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:767
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:783
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:794
 restoration	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
 restoration	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
 restoration	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
