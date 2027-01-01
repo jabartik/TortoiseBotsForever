@@ -423,6 +423,7 @@ void TickWsgTactics(Player* player, std::uint32_t now)
     // defender's chase does not: the engine's own chase follows the moving carrier, while this walk would run to where it last
     // stood and hold the chase off until it re-paths.
     step.movesInCombat = objective.why == WsgWhy::CarryHome;
+    step.orderHolds = objective.action == WsgAction::Hold;
     switch (objective.click)
     {
         case WsgClick::EnemyFlag:

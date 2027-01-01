@@ -31,8 +31,11 @@ public:
         return groundHeight;
     }
 
+    bool IsInWater(PhaseShift const&, float, float, float) const { return inWater; }
+
     std::map<std::uint32_t, GameObject*> objects;   // by guid counter
     float groundHeight = INVALID_HEIGHT;            // what GetHeight answers
+    bool inWater = false;
     mutable int heightLookups = 0;
     mutable float lastHeightZ = 0.0f;
     mutable float lastSearchYd = 0.0f;

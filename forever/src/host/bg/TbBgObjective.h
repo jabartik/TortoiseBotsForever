@@ -60,6 +60,7 @@ struct BgObjectiveStep
     // Only CarryHome owns movement through combat and while waiting at the stand.
     bool movesInCombat = false;
     bool deferWalk = false;          // keep clicks and the leash while approaching a local opponent
+    bool orderHolds = false;         // the order is a hold: the way out never steps it
 };
 
 // Whether a step that cannot walk to its own point (no route, or backing off the last failed search) keeps the walk this layer

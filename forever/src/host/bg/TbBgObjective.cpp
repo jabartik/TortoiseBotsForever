@@ -1,6 +1,7 @@
 // R2, see host/bg/TbBgObjective.h. World thread only.
 #include "host/bg/TbBgObjective.h"
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -14,6 +15,7 @@
 #include "ai/playerbot/policy/bg/BgIds.h"
 #include "ai/playerbot/policy/bg/BgLimits.h"
 #include "ai/playerbot/policy/bg/BgObjectiveMove.h"
+#include "ai/playerbot/policy/bg/BgWayOutPolicy.h"
 
 #include "GameObject.h"
 #include "GameObjectData.h"
@@ -77,6 +79,8 @@ struct ObjectiveState
     std::uint32_t traceSince = 0;
     std::uint32_t pathType = 0;
     char const* pathResult = "none";
+    std::uint32_t wayOutSplineId = 0;
+    BgWayOutMemory wayOut;
 };
 
 std::map<std::uint32_t, ObjectiveState>& ObjectiveStates()
@@ -494,6 +498,145 @@ bool BgObjectiveCastHolds(Player* bot)
     return false;
 }
 
+namespace
+{
+
+std::uint32_t g_lastWayOutProbeMs = 0;
+bool g_haveWayOutProbe = false;
+
+bool WayOutProbeTurn(std::uint32_t now)
+{
+    if (g_haveWayOutProbe && getMSTimeDiff(g_lastWayOutProbeMs, now) < kBgWayOutProbeGapMs)
+        return false;
+    g_haveWayOutProbe = true;
+    g_lastWayOutProbeMs = now;
+    return true;
+}
+
+bool WayOutGroundAt(Player* bot, Map* map, float x, float y, float refZ, float& outZ)
+{
+    if (!bot || !map)
+        return false;
+    float const groundZ = map->GetHeight(bot->GetPhaseShift(), x, y, refZ + kBgWayOutProbeUpYd, true,
+        kBgWayOutProbeUpYd + kBgWayOutMaxHeightYd);
+    if (!std::isfinite(groundZ) || groundZ <= INVALID_HEIGHT)
+        return false;
+    if (std::fabs(groundZ - refZ) > kBgWayOutMaxHeightYd)
+        return false;
+    if (map->IsInWater(bot->GetPhaseShift(), x, y, groundZ))
+        return false;
+    outZ = groundZ;
+    return true;
+}
+
+bool WayOutStraightClear(Player* bot, Map* map, BgPoint const& from, BgPoint const& to)
+{
+    if (!bot->IsWithinLOS(to.x, to.y, to.z))
+        return false;
+    for (int step = 1; step < 4; ++step)
+    {
+        float const t = float(step) / float(4);
+        float const x = from.x + (to.x - from.x) * t;
+        float const y = from.y + (to.y - from.y) * t;
+        float const z = from.z + (to.z - from.z) * t;
+        float ground = 0;
+        if (!WayOutGroundAt(bot, map, x, y, z, ground))
+            return false;
+    }
+    return true;
+}
+
+bool WayOutCompletePath(Player* bot, BgPoint const& to, Movement::PointsArray& out)
+{
+    PathGenerator path(bot);
+    if (!path.CalculatePath(to.x, to.y, to.z, false) || path.GetPathType() != PATHFIND_NORMAL)
+        return false;
+    Movement::PointsArray const& points = path.GetPath();
+    if (points.size() < 2 || (points.back() - points.front()).squaredLength() <= kMoveSampleYd * kMoveSampleYd)
+        return false;
+    out = points;
+    return true;
+}
+
+bool WayOutOrderRouteComplete(Player* bot, BgPoint const& from, BgPoint const& order)
+{
+    PathGenerator path(bot);
+    bool const calculated = path.CalculatePath(from.x, from.y, from.z, order.x, order.y, order.z, false);
+    return calculated && path.GetPathType() == PATHFIND_NORMAL;
+}
+
+void TryWayOut(Player* bot, ObjectiveState& state, BgPoint const& order, std::uint32_t now)
+{
+    Map* map = bot->GetMap();
+    if (!map)
+        return;
+    BgPoint const from = { bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
+    BgWayOutPoint const orderPoint = { order.x, order.y, order.z };
+    auto const ring = BgWayOutRing({ from.x, from.y, from.z }, orderPoint);
+    std::array<BgWayOutCandidate, kBgWayOutDirections> candidates{};
+    std::array<Movement::PointsArray, kBgWayOutDirections> routes{};
+    std::array<bool, kBgWayOutDirections> direct{};
+    for (std::size_t i = 0; i < ring.size(); ++i)
+    {
+        BgWayOutCandidate& candidate = candidates[i];
+        candidate.ring = ring[i];
+        float ground = 0;
+        if (!WayOutGroundAt(bot, map, candidate.ring.point.x, candidate.ring.point.y, from.z, ground))
+            continue;
+        candidate.groundOk = true;
+        candidate.ring.point.z = ground;
+        BgPoint const point = { candidate.ring.point.x, candidate.ring.point.y, ground };
+        if (!bot->IsWithinLOS(point.x, point.y, point.z))
+            continue;
+        candidate.lineOk = true;
+        Movement::PointsArray pathPoints;
+        bool const complete = WayOutCompletePath(bot, point, pathPoints);
+        bool const straight = !complete && WayOutStraightClear(bot, map, from, point);
+        if (!complete && !straight)
+            continue;
+        candidate.reachable = true;
+        direct[i] = !complete;
+        if (complete)
+            routes[i] = std::move(pathPoints);
+        candidate.orderRoute = WayOutOrderRouteComplete(bot, point, order);
+        if (candidate.orderRoute)
+            break;
+    }
+    int const chosen = BgWayOutPick(candidates);
+    if (chosen < 0)
+        return;
+    BgWayOutPoint const chosenPoint = candidates[std::size_t(chosen)].ring.point;
+    BgPoint const to = { chosenPoint.x, chosenPoint.y, chosenPoint.z };
+    Movement::PointsArray route;
+    if (direct[std::size_t(chosen)])
+        route = { { from.x, from.y, from.z }, { to.x, to.y, to.z } };
+    else
+        route = routes[std::size_t(chosen)];
+    if (route.size() < 2)
+        return;
+    Movement::MoveSplineInit init(bot);
+    init.MovebyPath(route);
+    if (!init.Launch())
+        return;
+    state.wayOutSplineId = bot->movespline ? bot->movespline->GetId() : 0;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (WhyTraceService::Instance().Active())
+    {
+        PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+        if (ai && WhyTraceService::Instance().Traces(ai))
+        {
+            char line[192];
+            std::snprintf(line, sizeof(line), "from=(%.1f, %.1f, %.1f) to=(%.1f, %.1f, %.1f) try=%u",
+                from.x, from.y, from.z, to.x, to.y, to.z, unsigned(state.wayOut.tries));
+            WhyTraceService::Instance().Note(ai, "wsg-wayout", line);
+        }
+    }
+#endif
+    (void)now;
+}
+
+} // namespace
+
 bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
 {
     if (step.result)
@@ -505,6 +648,7 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     PruneObjectiveStates(now);
 
     bool acted = false;
+    bool objectiveRouteGood = false;
     BgPoint moveTarget = step.point;
     bool approachBanner = false;
     bool const playerWalk = PlayerPointOrderActive(bot, bot->GetMotionMaster());
@@ -537,6 +681,7 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
         {
             home.routeFailed = false;
             home.holdReleased = false;
+            objectiveRouteGood = true;
         }
         if (crowdControlled || !home.routeFailed)
             home.stillSince = now;
@@ -637,6 +782,7 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
         WalkStart const started = StartObjectiveMove(bot, moveTarget, step.movesInCombat, now);
         acted = started == WalkStart::Started;
         routeRefused = started == WalkStart::Refused;
+        objectiveRouteGood = started == WalkStart::Started || started == WalkStart::Arrived;
         if (started == WalkStart::Arrived)
             if (ObjectiveState* arrived = FindObjectiveState(bot))
             {
@@ -650,6 +796,44 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     if (ObjectiveState* walk = FindObjectiveState(bot))
         if (BgStepEndsOtherWalk(acted, routeRefused, IsObjectiveWalkActive(bot, *walk), Distance2d(walk->target, moveTarget)))
             StopObjectiveWalk(bot, *walk);
+
+    if (ObjectiveState* state = FindObjectiveState(bot))
+    {
+        BgPoint const here = { bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
+        bool const ownStep = state->wayOutSplineId != 0 && bot->movespline &&
+            bot->movespline->GetId() == state->wayOutSplineId;
+        BgWayOutPreconditions gate;
+        gate.inWsg = bot->GetMapId() == kWsgMapId;
+        gate.freeBot = BotMgr::Instance().IsFreeBot(bot->GetGUID());
+        gate.alive = bot->IsAlive();
+        gate.crowdControlled = crowdControlled;
+        gate.inCombat = bot->IsInCombat();
+        gate.casting = bot->IsNonMeleeSpellCast(false, false, true);
+        gate.onTransport = bot->GetTransport() != nullptr;
+        gate.holdOrder = step.orderHolds;
+        gate.atPoint = Distance3d(bot, moveTarget) <= kAvObjectiveMoveYd;
+        gate.carrierAtScoringSpot = carrying &&
+            Distance2d(bot, step.point) <= kWsgCaptureRadiusYd &&
+            std::fabs(bot->GetPositionZ() - step.point.z) <= kWsgCaptureRadiusYd;
+        gate.carrierHeld = carrying && !state->holdReleased;
+        gate.moving = bot->movespline && !bot->movespline->Finalized();
+        bool const canStepNow = BgWayOutEligible(gate);
+        gate.moving = false;
+        gate.carrierHeld = false;
+        bool const paused = !BgWayOutEligible(gate);
+        bool const routeFailed = state->routeFailed && !objectiveRouteGood && wantsMove && !step.deferWalk;
+        BgWayOutPoint const herePoint = { here.x, here.y, here.z };
+        BgWayOutPoint const orderPoint = { moveTarget.x, moveTarget.y, moveTarget.z };
+        bool const due = BgWayOutObserve(state->wayOut, herePoint, orderPoint, routeFailed, objectiveRouteGood, ownStep,
+            paused, now);
+        if (objectiveRouteGood)
+            state->wayOutSplineId = 0;
+        if (due && canStepNow && WayOutProbeTurn(now))
+        {
+            BgWayOutRecordTry(state->wayOut, now);
+            TryWayOut(bot, *state, moveTarget, now);
+        }
+    }
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     if (carrying && WhyTraceService::Instance().Active())

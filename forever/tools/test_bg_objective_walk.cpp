@@ -15,6 +15,7 @@
 #include "Timer.h"
 #include "TbBotMgr.h"
 
+#include <cmath>
 #include <cstdio>
 
 namespace bg = TortoiseBots::bg;
@@ -44,6 +45,11 @@ void Reset(Player& bot)
     bot.y = 0.0f;
     bot.z = 0.0f;
     bot.inCombat = true;
+    bot.onTransport = false;
+    bot.hasLineOfSight = true;
+    bot.map.groundHeight = 0.0f;
+    bot.map.inWater = false;
+    bot.map.heightLookups = 0;
     bot.state = 0;
     bot.charmed = false;
     bot.possessed = false;
@@ -54,6 +60,8 @@ void Reset(Player& bot)
     bot.motionMaster = MotionMaster{};
     bgtest::pathOk = true;
     bgtest::path = { G3D::Vector3(10.0f, 0.0f, 0.0f), G3D::Vector3(500.0f, 0.0f, 0.0f) };
+    bgtest::pathCalls = 0;
+    bgtest::script = {};
 }
 
 void CheckNoWalkUnderControl(uint32_t state)
@@ -657,6 +665,192 @@ static void CheckCarrierKeepsPlayerPointOrder()
     bg::ClearBgObjective(&bot);
 }
 
+static bg::BgObjectiveStep MoveStep(bg::BgObjectiveResult& result, bg::BgPoint point, bool clickOrder = false)
+{
+    bg::BgObjectiveStep step;
+    step.point = point;
+    step.result = &result;
+    if (clickOrder)
+        step.click = { bg::BgClickKind::Entry, -1, bg::kWsgWarsongFlag, 10.0f };
+    return step;
+}
+
+static void CheckWayOutOrder(bool clickOrder)
+{
+    Player bot;
+    Reset(bot);
+    bot.guidLow = clickOrder ? 201 : 200;
+    bot.inCombat = false;
+    bot.aura = 0;
+    TortoiseBots::BotMgr::Instance().free = true;
+    bgtest::nowMs += 2000;
+    bgtest::pathOk = false;
+    bg::BgObjectiveResult result;
+    bg::BgObjectiveStep const step = MoveStep(result, { 100.0f, 0.0f, 0.0f }, clickOrder);
+
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    int const before = bot.movespline->id;
+    bgtest::nowMs += bg::kBgWayOutAfterMs - 1000;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.movespline->id == before);
+    bgtest::nowMs += 1000;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.movespline->id != before);
+    CHECK(bot.lastLaunchedPath.size() == 2);
+    CHECK(bot.lastLaunchedPath.back().x > bot.lastLaunchedPath.front().x); // first ring point is toward the order
+    float const dx = bot.lastLaunchedPath.back().x - bot.lastLaunchedPath.front().x;
+    float const dy = bot.lastLaunchedPath.back().y - bot.lastLaunchedPath.front().y;
+    float const ring = std::sqrt(dx * dx + dy * dy);
+    CHECK(ring >= bg::kBgWayOutMinYd && ring <= bg::kBgWayOutMaxYd);
+    bg::ClearBgObjective(&bot);
+}
+
+static void CheckWayOutThreeTriesThenStop()
+{
+    Player bot;
+    Reset(bot);
+    bot.guidLow = 202;
+    bot.inCombat = false;
+    bot.aura = 0;
+    TortoiseBots::BotMgr::Instance().free = true;
+    bgtest::nowMs += 2000;
+    bgtest::pathOk = false;
+    bg::BgObjectiveResult result;
+    bg::BgObjectiveStep const step = MoveStep(result, { 100.0f, 0.0f, 0.0f });
+
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    int const baseId = bot.movespline->id;
+    for (int tryIndex = 1; tryIndex <= bg::kBgWayOutMaxTries; ++tryIndex)
+    {
+        bgtest::nowMs += tryIndex == 1 ? bg::kBgWayOutAfterMs : bg::kBgWayOutPauseMs;
+        CHECK(!bg::ApplyBgObjective(&bot, step));
+        CHECK(bot.movespline->id == baseId + tryIndex);
+        bot.movespline->finalized = true;             // the short step ended at the new spot
+    }
+    bgtest::nowMs += bg::kBgWayOutPauseMs;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.movespline->id == baseId + bg::kBgWayOutMaxTries);
+    bgtest::nowMs += bg::kBgWayOutAfterMs;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.movespline->id == baseId + bg::kBgWayOutMaxTries);
+    bg::ClearBgObjective(&bot);
+}
+
+static void CheckWayOutCrowdControlDoesNotCount()
+{
+    Player bot;
+    Reset(bot);
+    bot.guidLow = 203;
+    bot.inCombat = false;
+    bot.aura = 0;
+    TortoiseBots::BotMgr::Instance().free = true;
+    bgtest::nowMs += 2000;
+    bgtest::pathOk = false;
+    bg::BgObjectiveResult result;
+    bg::BgObjectiveStep const step = MoveStep(result, { 100.0f, 0.0f, 0.0f });
+
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    int const baseId = bot.movespline->id;
+    bgtest::nowMs += bg::kBgWayOutAfterMs - 1000;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    bot.state = UNIT_STATE_STUNNED;
+    bgtest::nowMs += 5000;
+    CHECK(!bg::ApplyBgObjective(&bot, step));        // stun paused the clock
+    bot.state = 0;
+    CHECK(!bg::ApplyBgObjective(&bot, step));        // same time control ends: not due
+    bgtest::nowMs += bg::kBgWayOutAfterMs - 1;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.movespline->id == baseId);
+    bgtest::nowMs += 1;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.movespline->id != baseId);
+    bg::ClearBgObjective(&bot);
+}
+
+static void CheckWayOutPrefersCompleteOrderRoute()
+{
+    Player bot;
+    Reset(bot);
+    bot.guidLow = 205;
+    bot.inCombat = false;
+    bot.aura = 0;
+    TortoiseBots::BotMgr::Instance().free = true;
+    bgtest::nowMs += 2000;
+    bgtest::pathOk = false;
+    bgtest::script = [](bgtest::PathQuery const& q, PathType& type, Movement::PointsArray& points)
+    {
+        // From the bot to the order fails; every ring point is reachable; only the (0, 12) point has a complete route onward.
+        if (q.dx > 50.0f && std::fabs(q.sy - 12.0f) < 1.0f)
+        {
+            type = PATHFIND_NORMAL;
+            points = { G3D::Vector3(q.sx, q.sy, q.sz), G3D::Vector3(q.dx, q.dy, q.dz) };
+            return true;
+        }
+        if (q.dx > 50.0f)
+            return false;
+        type = PATHFIND_NORMAL;
+        points = { G3D::Vector3(q.sx, q.sy, q.sz), G3D::Vector3(q.dx, q.dy, q.dz) };
+        return true;
+    };
+    bg::BgObjectiveResult result;
+    bg::BgObjectiveStep const step = MoveStep(result, { 100.0f, 0.0f, 0.0f });
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    int const baseId = bot.movespline->id;
+    bgtest::nowMs += bg::kBgWayOutAfterMs;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.movespline->id != baseId);
+    CHECK(bot.lastLaunchedPath.size() >= 2);
+    CHECK(std::fabs(bot.lastLaunchedPath.back().x) < 1.0f);
+    CHECK(std::fabs(bot.lastLaunchedPath.back().y - 12.0f) < 1.0f);
+    bg::ClearBgObjective(&bot);
+}
+
+static void CheckWayOutHoldOrderNeverSteps()
+{
+    Player bot;
+    Reset(bot);
+    bot.guidLow = 206;
+    bot.inCombat = false;
+    bot.aura = 0;
+    TortoiseBots::BotMgr::Instance().free = true;
+    bgtest::nowMs += 2000;
+    bgtest::pathOk = false;
+    bg::BgObjectiveResult result;
+    bg::BgObjectiveStep step = MoveStep(result, { 100.0f, 0.0f, 0.0f });
+    step.orderHolds = true;
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    int const baseId = bot.movespline->id;
+    bgtest::nowMs += bg::kBgWayOutAfterMs + 5000;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.movespline->id == baseId);
+    CHECK(bot.lastLaunchedPath.empty());
+    bg::ClearBgObjective(&bot);
+}
+
+static void CheckWayOutCarrierOnScoringSpotNeverSteps()
+{
+    Player bot;
+    Reset(bot);
+    bot.guidLow = 204;
+    bot.inCombat = false;
+    TortoiseBots::BotMgr::Instance().free = true;
+    bgtest::nowMs += 2000;
+    bot.x = 5.5f;                                    // inside the core's 6 yd capture radius, beyond the 5 yd walk stop
+    bot.y = 0.0f;
+    bot.z = 0.0f;
+    bgtest::pathOk = false;
+    bg::BgObjectiveResult result;
+    bg::BgObjectiveStep step = CarryHomeStep(result);
+    step.point = { 0.0f, 0.0f, 0.0f };               // own flag stand / scoring spot
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    int const baseId = bot.movespline->id;
+    bgtest::nowMs += bg::kBgWayOutAfterMs + 5000;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.movespline->id == baseId);
+    CHECK(bot.lastLaunchedPath.empty());
+    bg::ClearBgObjective(&bot);
+}
+
 int main()
 {
     CheckCarrierOwnership();
@@ -749,6 +943,13 @@ int main()
         CHECK(bg::BgObjectiveWalkHolds(&bot));      // the carrier keeps its walk through the fight
     }
 
+    CheckWayOutOrder(false);                          // midfield order
+    CheckWayOutOrder(true);                           // enemy-flag order (click order without a live flag near)
+    CheckWayOutThreeTriesThenStop();
+    CheckWayOutCrowdControlDoesNotCount();
+    CheckWayOutCarrierOnScoringSpotNeverSteps();
+    CheckWayOutPrefersCompleteOrderRoute();
+    CheckWayOutHoldOrderNeverSteps();
     CheckLockedBanner();
     CheckStaggeredBannerCasts();
     CheckBannerBecomesUnavailable();

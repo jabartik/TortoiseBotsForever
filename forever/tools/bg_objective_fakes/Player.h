@@ -42,6 +42,8 @@ public:
     float GetPositionZ() const { return z; }
     uint32_t GetMapId() const { return mapId; }
     Map* GetMap() { return &map; }
+    void const* GetTransport() const { return onTransport ? this : nullptr; }
+    bool IsWithinLOS(float, float, float) const { return hasLineOfSight; }
     bool InBattleground() const { return inBattleground; }
 
     uint32_t aura = 0;
@@ -121,6 +123,7 @@ public:
     Map map;
     bool inBattleground = false;
     bool inWorld = true;
+    bool onTransport = false;
     bool alive = true;
     bool inCombat = false;
     bool canUseBattlegroundObject = true;

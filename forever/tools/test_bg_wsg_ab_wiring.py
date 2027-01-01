@@ -168,6 +168,17 @@ def check_ab_hold_window(src):
         "the expiry leaves a node whichever contested column is live"
 
 
+def check_wayout_wiring(src):
+    wsg = src[WSG]
+    objective = src["forever/src/host/bg/TbBgObjective.cpp"]
+    assert "step.orderHolds = objective.action == WsgAction::Hold;" in wsg, \
+        "a WSG hold order is marked so the way out never steps it"
+    for call in ("BgWayOutEligible(", "BgWayOutObserve(", "BgWayOutRecordTry(", "TryWayOut("):
+        assert call in objective, f"the shared objective layer uses {call}"
+    assert 'WhyTraceService::Instance().Note(ai, "wsg-wayout"' in objective, \
+        "starting a way out step writes the wsg-wayout trace line"
+
+
 def check_wsg_midfield(src):
     wsg = src[WSG]
     assert "if (objective.why == WsgWhy::Midfield)" in wsg, "only the midfield order uses the host ground lookup"
@@ -394,6 +405,9 @@ class BgWsgAbWiringTest(unittest.TestCase):
             "entry.tracks[index] = AbNextNodeTrack(entry.tracks[index], entry.nodes[index], now);",
             "entry.tracks[index].state = entry.nodes[index];", 1)
         self.assertFails(check_ab_hold_window, mutated)
+
+    def test_wayout_wiring(self):
+        check_wayout_wiring(sources())
 
     def test_wsg_midfield(self):
         check_wsg_midfield(sources())
