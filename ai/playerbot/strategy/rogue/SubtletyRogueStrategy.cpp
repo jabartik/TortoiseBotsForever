@@ -26,6 +26,10 @@ void SubtletyRogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
     RogueStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
+        "subtlety garrote",
+        NextAction::array(0, new NextAction("garrote", ACTION_HIGH + 0.5f), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "shank",
         NextAction::array(0, new NextAction("shank", ACTION_HIGH + 3.5f), NULL)));
 
@@ -347,7 +351,7 @@ void SubtletyRogueStealthStrategy::InitCombatTriggers(std::list<TriggerNode*>& t
     RogueStealthStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "very often",
+        ai->GetBot()->GetLevel() >= 60 && !ai->IsInPvp() ? "in stealth" : "very often",
         NextAction::array(0, new NextAction("premeditation", ACTION_HIGH + 1), NULL)));
 }
 
