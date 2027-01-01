@@ -205,6 +205,7 @@ The bot tries it once per living party member in range who lacks it, including i
 The bot checks who can receive the buff before queuing and casting it. For example, Arcane Intellect goes to mana users.
 It uses a group version only when at least three eligible members need it and the normal buff and reagent checks pass.
 Otherwise, it casts on members individually.
+In combat the remaining queued casts wait until the fight ends, and a dead bot drops them.
 Select a friendly target to buff just that target. Short spells such as Renew use a single cast, as does Fear Ward.
 Thorns and long blessings qualify. A new blessing replaces that paladin's previous blessing on the same target.
 Self-only spells still cast on the bot.
