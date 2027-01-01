@@ -11539,10 +11539,10 @@ bool MovementAction::FollowOnTransport(Unit* target)
     if (masterPlatformObject)
         in.platformStopped = tbhost::ride::PlatformStopped(masterPlatformObject);
     auto& [dock, stop, spline, tries, progress] = ai->GetFollowDock();
-    if (in.routeTransport && !in.platformStopped)
+    if (!in.routeTransport || !in.platformStopped)
         dock.Clear();
-    else if (in.routeTransport && (dock != masterPlatformObject->GetGUID() ||
-        masterPlatformObject->GetExactDistSq(stop.GetPositionX(), stop.GetPositionY(), stop.GetPositionZ()) > 1.0f))
+    else if (dock != masterPlatformObject->GetGUID() ||
+        masterPlatformObject->GetExactDistSq(stop.GetPositionX(), stop.GetPositionY(), stop.GetPositionZ()) > 1.0f)
         ai->GetFollowDock() = {masterPlatformObject->GetGUID(), masterPlatformObject->GetPosition(), {}, 0, {}};
     if (in.routeTransport && in.platformStopped && !in.botAboard &&
         (in.distance2d > ai::TransportFollowPolicy::kBoardReachYd ||

@@ -166,9 +166,10 @@ inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Ma
     bool firstTry)
 {
     auto const& [owner, map, pier] = ground;
-    bool const knownPier = firstTry && owner == guide->GetGUID() && map == guide->FindMap() &&
-        bot->GetExactDistSq(pier.GetPositionX(), pier.GetPositionY(), pier.GetPositionZ()) > 1.0f &&
+    bool const hasPier = owner == guide->GetGUID() && map == guide->FindMap() &&
         guide->GetExactDist(pier.GetPositionX(), pier.GetPositionY(), pier.GetPositionZ()) <= 40.0f;
+    bool const knownPier = firstTry && hasPier &&
+        bot->GetExactDistSq(pier.GetPositionX(), pier.GetPositionY(), pier.GetPositionZ()) > 1.0f;
     Position const goal = knownPier ? pier : guide->GetPosition();
     G3D::Vector3 const destination(goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ());
     PathGenerator path(bot);
@@ -190,10 +191,17 @@ inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Ma
         { return (a - destination).squaredLength() < (b - destination).squaredLength(); });
     if ((points.front() - *land).squaredLength() <= 1.0f)
         return false;
+    constexpr float dockLevelYd = 2.5f;
+    if (std::fabs(land->z - guide->GetPositionZ()) > dockLevelYd &&
+        (!hasPier || std::fabs(land->z - pier.GetPositionZ()) > dockLevelYd))
+        return false;
     points.erase(std::next(land), points.end());
     bot->GetMotionMaster()->Clear();
+    if (bot->IsSitState())
+        bot->SetStandState(UNIT_STAND_STATE_STAND);
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(points);
+    init.SetWalk(false);
     return init.Launch() > 0;
 }
 

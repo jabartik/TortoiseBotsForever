@@ -312,14 +312,38 @@ class TransportFollowWiring(unittest.TestCase):
         wait = body.split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
         self.assertIn("tries < 4", wait)
         self.assertIn("WalkToDock(bot, target, ai->GetFollowGround(), tries == 0)", wait)
-        self.assertIn("if (in.routeTransport && !in.platformStopped)\n        dock.Clear();", body)
-        self.assertIn("else if (in.routeTransport && (dock != masterPlatformObject->GetGUID() ||", body)
+        self.assertIn("if (!in.routeTransport || !in.platformStopped)\n        dock.Clear();", body)
+        self.assertIn("else if (dock != masterPlatformObject->GetGUID() ||", body)
         walk = function(GROUND, "inline bool WalkToDock(")
         self.assertIn("knownPier = firstTry &&", walk)
         self.assertIn("bot->GetExactDistSq(pier.GetPositionX(), pier.GetPositionY(), pier.GetPositionZ()) > 1.0f", walk)
         decide = function(POLICY, "inline TransportFollowStep DecideTransportFollow(TransportFollowInput const& in)")
         self.assertLess(decide.index("if (in.routeTransport && !in.platformStopped)"),
                         decide.index("if (in.distance2d <= kBoardReachYd"))
+
+    def test_stepping_off_resets_dock_tries_even_without_a_follow_action(self):
+        update = function(AI, "void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)")
+        self.assertIn("UpdateLeadTrail();", update)
+        trail = function(AI, "void PlayerbotAI::UpdateLeadTrail()")
+        self.assertRegex(trail, r"if \([^\n]*!guide->GetTransport\(\)[^\n]*\)\s+followDock = \{\};")
+        self.assertLess(trail.index("followDock = {};"), trail.index("map->IsDungeon()"))
+
+    def test_dock_tries_require_movement_and_the_bot_stands_and_runs(self):
+        wait = follow_body().split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
+        self.assertIn("&& ai->CanMove())", wait[:wait.index("tries +=")])
+        walk = function(GROUND, "inline bool WalkToDock(")
+        before_launch = walk[:walk.index("init.Launch()")]
+        self.assertIn("bot->SetStandState(UNIT_STAND_STATE_STAND);", before_launch)
+        self.assertIn("init.SetWalk(false);", before_launch)
+
+    def test_dock_landing_must_be_at_pier_or_deck_height(self):
+        walk = function(GROUND, "inline bool WalkToDock(")
+        self.assertIn("hasPier = owner == guide->GetGUID() && map == guide->FindMap()", walk)
+        landing = walk[walk.index("auto const land"):walk.index("points.erase(")]
+        self.assertIn("dockLevelYd = 2.5f", walk)
+        self.assertRegex(landing, r"std::fabs\(land->z - guide->GetPositionZ\(\)\) > dockLevelYd &&\s+"
+                                  r"\(!hasPier \|\| std::fabs\(land->z - pier.GetPositionZ\(\)\) > dockLevelYd\)\)\s+"
+                                  r"return false;")
 
     def test_a_running_dock_spline_keeps_its_try_until_it_stalls_or_ends(self):
         wait = follow_body().split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
