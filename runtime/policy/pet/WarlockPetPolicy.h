@@ -342,4 +342,6 @@ inline WarlockAutoPetDecision DecideWarlockAutoPet(WarlockAutoPetInputs const& i
     }
 }
 
+inline bool WarlockSummonBlockedBySacrifice(bool buffActive, bool playerPetOrdered)
+{ return buffActive && !playerPetOrdered; }
 } // namespace TortoiseBots

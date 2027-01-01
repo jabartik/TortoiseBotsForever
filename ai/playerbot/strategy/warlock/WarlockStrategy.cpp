@@ -12,12 +12,15 @@ public:
     {
         creators["banish"] = &banish;
         creators["demon armor"] = &demon_armor;
+        creators["demonic sacrifice imp"] = &demonic_sacrifice_imp;
     }
 
 private:
     ACTION_NODE_A(banish, "banish", "fear");
 
     ACTION_NODE_A(demon_armor, "demon armor", "demon skin");
+
+    ACTION_NODE_P(demonic_sacrifice_imp, "demonic sacrifice", "summon imp");
 };
 
 WarlockStrategy::WarlockStrategy(PlayerbotAI* ai) : ClassStrategy(ai)

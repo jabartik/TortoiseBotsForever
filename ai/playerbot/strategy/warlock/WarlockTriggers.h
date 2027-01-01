@@ -533,6 +533,7 @@ namespace ai
 
     // The demon word the saved `.bot choice pet` order wants; empty on auto.
     std::string OrderedPetWord(PlayerbotAI* ai);
+    bool PlayerOrderedPet(PlayerbotAI* ai);
     // The creature entry of a demon word (0 for anything else).
     uint32 ChoicePetEntry(std::string const& word);
 

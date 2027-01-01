@@ -572,6 +572,15 @@ static void TestAutoConstants()
     CHECK(WARLOCK_IMP_SUMMON_SPELL == 688);
 }
 
+// Demonic Sacrifice: the buff blocks automatic summons unless the player
+// ordered a pet.
+static void TestDemonicSacrificeRule()
+{
+    CHECK(WarlockSummonBlockedBySacrifice(true, false));
+    CHECK(!WarlockSummonBlockedBySacrifice(true, true));
+    CHECK(!WarlockSummonBlockedBySacrifice(false, false));
+}
+
 int main()
 {
     std::printf("Starting warlock pet policy tests...\n");
@@ -591,6 +600,8 @@ int main()
     std::printf("  [PASS] owned bot left alone\n");
     TestConstants();
     std::printf("  [PASS] constants\n");
+    TestDemonicSacrificeRule();
+    std::printf("  [PASS] demonic sacrifice rule\n");
     TestSpecPreferenceMapping();
     std::printf("  [PASS] spec preference mapping\n");
     TestSpecPetlessSolo();

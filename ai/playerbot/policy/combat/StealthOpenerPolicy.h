@@ -10,7 +10,7 @@
 
 namespace ai
 {
-    inline constexpr uint32_t kStealthHoldTimeoutMs = 3000;
+    inline constexpr uint32_t kStealthHoldTimeoutMs = 3000, kCatStealthHoldTimeoutMs = 2000;
 
     enum class StealthOpenerClass : uint8_t
     {
@@ -44,6 +44,7 @@ namespace ai
         bool inCombat = false;
         bool hasFightTarget = false;
         bool prowlBlocked = false;      // the action refuses the cast (a carried battleground flag)
+        bool inReach = true; uint32_t timeoutMs = kStealthHoldTimeoutMs;
         uint32_t holdElapsedMs = 0;     // time spent waiting for this target's opener
     };
 
@@ -62,7 +63,7 @@ namespace ai
     // Whether the already-stealthed strategy should be kept for this target.
     inline bool KeepsStealthHold(StealthOpenerFacts const& facts)
     {
-        return StealthHoldWanted(facts) && facts.holdElapsedMs < kStealthHoldTimeoutMs;
+        return StealthHoldWanted(facts) && facts.holdElapsedMs < facts.timeoutMs;
     }
 
     // The idle "melee" action re-arms the swing once the aura is gone, so a pull

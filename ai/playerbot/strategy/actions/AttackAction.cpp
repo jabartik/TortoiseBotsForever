@@ -780,6 +780,8 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
                 openerFacts.hasAura = ai->HasAura("prowl", bot) || stealthedStrategy;
                 openerFacts.inCombat = StealthOpenerInCombat(sServerFacade.IsInCombat(bot), ai->IsGroupMemberNearInCombat());
                 openerFacts.hasFightTarget = target != nullptr;
+                openerFacts.timeoutMs = kCatStealthHoldTimeoutMs;
+                openerFacts.inReach = target && bot->IsWithinMeleeRange(target);
                 // The same WSG-flag refusal CastProwlAction applies: holding the swing for a prowl the
                 // action will not cast would leave a flag carrier unable to defend itself.
                 openerFacts.prowlBlocked = ai->HasAura(23333, bot) || ai->HasAura(23335, bot);
@@ -820,7 +822,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
             stealthHoldSinceMs = 0;
             stealthHoldTarget.Clear();
         }
-        else if (!stealthHoldSinceMs)
+        else if (openerFacts.inReach && !stealthHoldSinceMs)
         {
             stealthHoldSinceMs = nowMs ? nowMs : 1;
         }

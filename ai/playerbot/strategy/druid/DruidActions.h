@@ -723,7 +723,7 @@ namespace ai
     private:
         // Prowl moves at 60% speed: half a circle at the orbit radius is a few
         // seconds of stalking, then the cat stops trying to take this one's back.
-        static uint32 const kApproachBudgetMs = 8000;
+        static uint32 const kApproachBudgetMs = 2000;
 
         void ResetApproach()
         {
@@ -780,12 +780,20 @@ namespace ai
     {
     public:
         CastRavageAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "ravage") {}
+        bool isUseful() override { return ai->HasAura("prowl", bot) && CastMeleeSpellAction::isUseful(); }
     };
 
     class CastPounceAction : public CastMeleeSpellAction
     {
     public:
         CastPounceAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "pounce") {}
+        bool isUseful() override
+        {
+            SpellInfo const* info = sSpellMgr->GetSpellInfo(GetSpellID(), DIFFICULTY_NONE);
+            bool const needsBehind = info && info->HasAttribute(SPELL_ATTR0_CU_REQ_CASTER_BEHIND_TARGET);
+            return StealthOpenerCastAllowed(ai->HasAura("prowl", bot), AI_VALUE2(bool, "behind", "current target"),
+                needsBehind) && CastMeleeSpellAction::isUseful();
+        }
     };
 
     class CastFeralChargeBearAction : public CastReachTargetSpellAction
