@@ -4464,7 +4464,9 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
         }
     }
 
-    if (!buffTargets.empty() &&
+    if (!bot->IsAlive())
+        buffTargets.clear();
+    if (!buffTargets.empty() && !sServerFacade.IsInCombat(bot) &&
         (SpellGlobalCooldownRemainingMs() || bot->IsNonMeleeSpellCast(false, true, true) || PartyBuffOrder()))
         return;
     SC_PHASE("UpdateAIInternal.DoNextAction", bot ? bot->GetName().c_str() : "(null)");

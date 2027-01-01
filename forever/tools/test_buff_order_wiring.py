@@ -56,6 +56,20 @@ class BuffOrderWiring(unittest.TestCase):
         self.assertIn("std::find(buffTargets.begin(), buffTargets.end()", order)
         self.assertIn("buffTargets.emplace_back(spellId, slot.guid)", order)
 
+    def test_combat_holds_the_queue_and_death_drops_it(self):
+        update = read("ai/playerbot/PlayerbotAI.cpp")
+        update = update[update.index("void PlayerbotAI::UpdateAIInternal("):]
+        update = update[:update.index("DoNextAction(minimal)")]
+        self.assertRegex(update, r"if \(!bot->IsAlive\(\)\)\s+buffTargets\.clear\(\);")
+        self.assertRegex(update, r"!buffTargets\.empty\(\)\s*&&\s*!sServerFacade\.IsInCombat\(bot\)\s*&&")
+        self.assertIn("PartyBuffOrder()", update)
+
+    def test_single_cast_order_in_combat_still_casts_directly(self):
+        cast = function_body(read("ai/playerbot/strategy/actions/CastCustomSpellAction.cpp"),
+                             "bool CastCustomSpellAction::Execute(")
+        self.assertIn("ai->PartyBuffOrder(spellId, owner)", cast)
+        self.assertIn("ai->CastSpell(spellId, target)", cast)
+
     def test_buff_target_fit_applies_at_selection_and_cast(self):
         order = self.order_body()
         self.assertIn("spellName = TortoiseBots::h3::Lower(TbSpellHelpers::SpellName(info))", order)

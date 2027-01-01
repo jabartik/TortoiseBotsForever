@@ -118,6 +118,16 @@ class QuestsWithPlayer(unittest.TestCase):
         turn_in = body(TALK, "bool TalkToQuestGiverAction::TurnInQuest(")
         self.assertLess(turn_in.index("bot->GetQuestRewardStatus(questID)"), turn_in.index("RewardNoItem("))
 
+    def test_hand_in_exclusions_are_named_and_explained(self):
+        source = read(HOST)
+        self.assertRegex(source, r"constexpr uint32 (?:k)?ChallengeQuestId = 80388;")
+        self.assertRegex(source, r"constexpr uint32 (?:k)?MysteriousStrangerEntry = 81030;")
+        self.assertRegex(source, r"constexpr uint32 (?:k)?EchoEntry = 62609;")
+        self.assertIn("Challenge quests (Hardcore mode, etc.)", source)
+        hand_in = body(HOST, "void HandIn(")
+        for number in ("80388", "81030", "62609"):
+            self.assertNotIn(number, hand_in)
+
     def test_full_bags_refuse_the_bots_own_reward(self):
         self.assertIn("RewardFinishedQuest(ai, quest, giver)", body(HOST, "void HandIn("))
         self.assertIn("action.TurnInQuest(", body(TALK, "bool TalkToQuestGiverAction::RewardFinishedQuest("))
