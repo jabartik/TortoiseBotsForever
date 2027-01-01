@@ -43,6 +43,18 @@ assert.ok(kalBox.x1 < ekBox.x0, "the two continents' boxes do not overlap across
 assert.strictEqual(W.projectBot({ map: 33, x: 10, y: 20 }, world), null, "a map without a frame is not projected");
 assert.deepStrictEqual(W.projectBot({ map: 0, x: 100, y: 200 }, null), { x: -200, y: -100 }, "grid mode uses the plane's yards");
 assert.strictEqual(W.projectBot({ map: 0, x: "nope", y: 1 }, world), null, "a row without numbers is skipped");
+assert.strictEqual(W.canLocate({ guid: 1, map: null, x: 0, y: 0 }), false, "a missing map is not Eastern Kingdoms");
+assert.strictEqual(W.canLocate({ guid: 1, map: 0, x: null, y: 0 }), false, "a missing position cannot be located");
+assert.strictEqual(W.canLocate(bots[1]), true, "a player's live position can be located");
+
+const named = [
+  { guid: 1, name: "Élise", surname: "Stoneforge", player: true },
+  { guid: 2, name: "Elise", surname: "Lightfall" },
+  { guid: 3, name: "Stoneforge" },
+];
+assert.deepStrictEqual(W.filterCharacters(named, "  elise STONE ", "all").map(row => row.guid), [1]);
+assert.deepStrictEqual(W.filterCharacters(named, "Élise", "bot").map(row => row.guid), [2]);
+assert.deepStrictEqual(W.filterCharacters(named, "", "player").map(row => row.guid), [1]);
 
 // The grid's bounds are the union of the two continents' zone boxes, in plane yards.
 const zones = [
@@ -62,6 +74,14 @@ assert.strictEqual(W.classColor(""), "#8b949e");
 // A zoom step keeps the point under the cursor under it, and stops at the whole world and 60x.
 const unit = { x: 0, y: 0, w: WIDTH, h: HEIGHT };
 let view = { x: 0, y: 0, w: WIDTH, h: HEIGHT };
+for (const point of [at, onKal]) {
+  const focused = W.centeredView(view, unit, point);
+  assert.strictEqual(focused.w, WIDTH / 6);
+  assert.ok(Math.abs(focused.x + focused.w / 2 - point.x) < 0.01);
+  assert.ok(Math.abs(focused.y + focused.h / 2 - point.y) < 0.01);
+}
+const closer = { x: 0, y: 0, w: WIDTH / 10, h: HEIGHT / 10 };
+assert.strictEqual(W.centeredView(closer, unit, at).w, closer.w, "selecting a character preserves a closer zoom");
 for (let i = 0; i < 8; i++) {
   const px = 760, py = 240;
   const s0 = Math.min(WIDTH / view.w, HEIGHT / view.h), ox0 = (WIDTH - view.w * s0) / 2;

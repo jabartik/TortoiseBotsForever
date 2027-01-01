@@ -8,6 +8,10 @@
   var VIEWER = '/api/v1/model3d/viewer.js';
   var JQUERY = '/static/vendor/jquery-3.7.1.min.js';
   var MAX_WAIT_MS = 45000;
+  var EQUIPMENT_SLOTS = {
+    0: 'Head', 2: 'Shoulders', 3: 'Shirt', 4: 'Chest', 5: 'Waist', 6: 'Legs', 7: 'Feet',
+    8: 'Wrists', 9: 'Hands', 14: 'Back', 15: 'Main hand', 16: 'Off hand', 17: 'Ranged', 18: 'Tabard'
+  };
 
   var stage = null;
   var host = null;
@@ -16,6 +20,7 @@
   var generation = 0;
   var loading = false;
   var viewerPromise = null;
+  var inspection = null;
 
   function v2() {
     return document.documentElement.getAttribute('data-ui') === 'v2';
@@ -30,9 +35,8 @@
   }
 
   function profileGuid() {
-    var q = window.location.hash.split('?')[1] || '';
-    var m = /(?:^|&)bot=(\d+)(?:&|$)/.exec(q);
-    return m ? m[1] : null;
+    var drawer = document.getElementById('profile-drawer');
+    return drawer && drawer.dataset.profileGuid || null;
   }
 
   function ensureStage() {
@@ -55,6 +59,7 @@
 
   function clearViewer() {
     generation++;
+    closeInspection(false);
     if (model) {
       try { model.destroy(); } catch (e) { /* already gone */ }
       model = null;
@@ -62,6 +67,43 @@
     loading = false;
     if (stage && stage._m3dRO) { stage._m3dRO.disconnect(); stage._m3dRO = null; }
     if (host) host.innerHTML = '';
+  }
+
+  function closeInspection(restoreFocus) {
+    if (!inspection) return;
+    var current = inspection;
+    inspection = null;
+    current.dialog.close();
+    if (current.anchor.isConnected) current.anchor.replaceWith(stage);
+    current.dialog.remove();
+    if (restoreFocus && current.opener.isConnected) current.opener.focus();
+  }
+
+  function openInspection(opener) {
+    if (inspection || !stage || !model || loading) return;
+    var dialog = document.createElement('dialog');
+    if (typeof dialog.showModal !== 'function') return;
+    dialog.className = 'm3d-inspection';
+    dialog.setAttribute('aria-labelledby', 'm3d-inspection-title');
+    dialog.innerHTML = '<header><h2 id="m3d-inspection-title">Inspect character</h2>' +
+      '<button type="button" class="btn m3d-close" autofocus>Close</button></header>';
+    var anchor = document.createComment('3D preview position');
+    stage.before(anchor);
+    inspection = { dialog: dialog, anchor: anchor, opener: opener };
+    dialog.appendChild(stage);
+    document.body.appendChild(dialog);
+    dialog.querySelector('.m3d-close').addEventListener('click', function () { closeInspection(true); });
+    dialog.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeInspection(true);
+    });
+    dialog.addEventListener('cancel', function (event) {
+      event.preventDefault();
+      closeInspection(true);
+    });
+    dialog.showModal();
   }
 
   function renderIdle() {
@@ -92,6 +134,7 @@
     if (!el) {
       el = document.createElement('div');
       el.className = 'm3d-status';
+      el.setAttribute('role', 'status');
       stage.appendChild(el);
     }
     el.textContent = text;
@@ -223,16 +266,30 @@
     model = new window.ZamModelViewer(opts);
     if (!model) throw new Error('viewer did not start');
     var defaultZoom = -2.2;
+    var paused = false;
+    var inspectButton = null;
+    var pauseButton = null;
 
     var bar = stage.querySelector('.m3d-bar');
     if (bar) {
       bar.innerHTML =
         '<span class="m3d-hint">Drag to rotate · Scroll to zoom</span>' +
         '<span class="m3d-actions">' +
-        '<button type="button" class="m3d-zoom" data-d="-1.6" title="Zoom out">−</button>' +
-        '<button type="button" class="m3d-zoom" data-d="1.6" title="Zoom in">+</button>' +
+        '<button type="button" class="m3d-zoom" data-d="-1.6" aria-label="Zoom out">−</button>' +
+        '<button type="button" class="m3d-zoom" data-d="1.6" aria-label="Zoom in">+</button>' +
         '<button type="button" class="m3d-reset">Reset view</button>' +
+        '<button type="button" class="m3d-pause" disabled>Pause</button>' +
+        '<button type="button" class="m3d-inspect" aria-haspopup="dialog" disabled>Inspect</button>' +
         '</span>';
+      inspectButton = bar.querySelector('.m3d-inspect');
+      inspectButton.hidden = !window.HTMLDialogElement || typeof HTMLDialogElement.prototype.showModal !== 'function';
+      inspectButton.addEventListener('click', function () { openInspection(inspectButton); });
+      pauseButton = bar.querySelector('.m3d-pause');
+      pauseButton.addEventListener('click', function () {
+        paused = !paused;
+        model.method('setAnimPaused', [paused]);
+        pauseButton.textContent = paused ? 'Resume' : 'Pause';
+      });
       var actions = bar.querySelector('.m3d-actions');
       actions.addEventListener('click', function (ev) {
         var z = ev.target.closest ? ev.target.closest('.m3d-zoom') : null;
@@ -269,8 +326,14 @@
           hideStatus();
           loading = false;
           model.cam = { azimuth: model.renderer.azimuth, zenith: model.renderer.zenith };
-          if (data.approximate) setStatus('Approximate model: this custom race has no native preview.', false, true);
-          else hideStatus();
+          if (inspectButton) inspectButton.disabled = false;
+          if (pauseButton) pauseButton.disabled = false;
+          var notes = [];
+          if (data.approximate) notes.push('Approximate model for this custom race.');
+          if (data.equipmentCatalogUnavailable) notes.push('Equipment appearance catalog unavailable.');
+          var missingSlots = (data.missingEquipmentSlots || []).map(function (slot) { return EQUIPMENT_SLOTS[slot]; }).filter(Boolean);
+          if (missingSlots.length) notes.push('Missing equipment appearances: ' + missingSlots.join(', ') + '.');
+          if (notes.length) setStatus(notes.join(' '), false, true);
           return;
         }
       }
@@ -300,6 +363,8 @@
     if (!st) return;
     var on = v2() && featureOn();
     var g = on ? profileGuid() : null;
+    var drawer = document.getElementById('profile-drawer');
+    if (inspection && (!g || g !== guid || drawer.dataset.profileTab !== 'gear')) closeInspection(false);
     if (!g) {
       if (!st.hidden) {
         clearViewer();
@@ -314,27 +379,21 @@
     st.setAttribute('aria-hidden', 'false');
     if (g !== guid) {
       guid = g;
-      changeState();
+      renderIdle();
     } else if (!model && !loading && !st.querySelector('.m3d-show') &&
                !st.querySelector('.m3d-retry') && !st.querySelector('canvas')) {
       renderIdle();
     }
   }
 
-  function changeState() {
-    clearViewer();
-    renderIdle();
-  }
-
   function boot() {
     sync();
     window.addEventListener('hashchange', sync);
     window.addEventListener('tbui:change', sync);
-    // The drawer opens/closes without always changing which bot is open (map
-    // clicks, Esc); observe just its class attribute.
+    // Map clicks can open a character without changing the route.
     var drawer = document.getElementById('profile-drawer');
     if (drawer && window.MutationObserver) {
-      new MutationObserver(sync).observe(drawer, { attributes: true, attributeFilter: ['class'] });
+      new MutationObserver(sync).observe(drawer, { attributes: true, attributeFilter: ['data-profile-guid', 'data-profile-tab'] });
     }
   }
 

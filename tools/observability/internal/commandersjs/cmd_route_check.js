@@ -64,6 +64,10 @@ assert.strictEqual(location._hash, "#/commanders/Auralyn?bot=7&p=gear", "the pro
 
 // ---- the debugger mode and the picked fight live in the hash ----------------------------------------------------------
 const route = (hash) => { location._hash = hash; return run("parseRoute()"); };
+assert.strictEqual(run("routeHash({ tab: 'worldmap', mapFocus: 7 })"), "#/world-map?character=7");
+assert.strictEqual(route("#/world-map?character=7").mapFocus, "7");
+assert.strictEqual(route("#/world-map?character=7garbage").mapFocus, null);
+assert.strictEqual(route("#/bots?character=7").mapFocus, null);
 let r = route("#/commanders/Auralyn/fight");
 assert.deepStrictEqual([r.cmd, r.cmdMode, r.cmdFight], ["Auralyn", "debug", null], "the old tab form's new shape opens the debugger");
 r = route("#/fight");

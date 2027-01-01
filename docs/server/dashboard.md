@@ -240,6 +240,10 @@ The Server tab draws the three groups plus the far-off note from the `behaviour`
 
 Clicking a bot opens a profile read from the character database: vitals, location, strategies, gear and item level, talents, spells, professions, skills, bags, and recent kills, quests and loot.
 
+In **Talents**, search across the Classic talent trees by talent or tree name, or choose **Learned only**. Results show the saved rank and the maximum rank. Clear the filters to return to the tree grid.
+
+With the optional 3D preview enabled in UI v2, open **Gear**, choose **Show 3D**, then **Inspect** for a larger view of the same model. **Pause** and **Resume** control animations. **Esc** returns to the profile. The preview names equipped slots with missing appearance metadata and says when the item catalog is unavailable. Hunters keep their armor in the preview when their ranged weapon is shown.
+
 ### 3D map positions
 
 `GET /api/v1/map/positions` is the bounded, read-only feed a 3D viewer (the agent repository's reusable scene component) draws. It is served from the roster the module already publishes on the world thread every `TortoiseBots.Dashboard.IntervalMs` (at least 500 ms), so a request adds no world-thread work, no database read and no new datagram: it is a projection of the last complete snapshot, filtered and capped in memory.
@@ -346,6 +350,8 @@ With a folder of client map pictures the maps draw the game's map under the part
 ### World map
 
 The **World map** tab draws both continents on one pan/zoom canvas. The view is the client's own drawing plane: `x = -worldY` and `y = -worldX`, so a point lands where the game's world map puts it. Drag to pan, wheel, double-click or the `+`/`−`/`Whole world` buttons to zoom, and hover a zone for its name. Bots and players on maps 0 and 1 are drawn where they stand, in their class colour, players as rings; instances, battlegrounds and every other map are not on this canvas, and the note under the map says how many were left out.
+
+Search by character name or surname and use the Players/Bots filter to narrow both the markers and the result list. Select a result to center the map and highlight the character. The Bots tab shows separate online counts for players and bots, and its **Map** link jumps to the character's position when the live feed places them on one of the two continents.
 
 The art is optional. Start the daemon with `--map-art-dir DIR` (or `TBDASH_MAP_ART_DIR=DIR`) pointing at a folder built from your own game client with forever-agent's exporter:
 
