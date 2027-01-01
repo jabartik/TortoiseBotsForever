@@ -382,6 +382,9 @@ The land walk starts standing at run speed and a blocked moment forgets its spli
 The walk uses dry, supported paths; with a saved pier the landing ends within 2.5 yards vertically of the pier or the deck.
 Dock walks stop at the closest supported point before the path goes farther from its goal than the bot started.
 Dock pathfinding starts only when the follower has no transport state and uses world coordinates.
+At the sampled Booty Bay and Ratchet stops, a failed deck approach can board from the dry pier edge within 36 yards
+horizontally and 3.5 yards vertically of the player, with line of sight to the player or the boat and both out of combat.
+At those stops, passengers can leave for a supported dry pier point while the followed player is on foot.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 When the startup logger accepts warnings, the host submits pending route backup and skip notices and marks them as shown.
 The route backup notice read and write both use the world database schema guards.

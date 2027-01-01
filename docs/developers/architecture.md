@@ -172,7 +172,10 @@ Followers get four tries to board, refreshed at a new stop or when the followed 
 Dock approaches start standing at run speed. The retry checks wait until the bot can move and forget their walk spline then, so a blocked moment spends no try.
 Dock walks can use dry, supported partial paths; with a saved pier the landing ends within 2.5 yards vertically of the pier or the deck.
 The dock walk stays within the starting distance to its goal and ends at the closest point along that part of the path.
+At the sampled Booty Bay and Ratchet stops, a failed walk toward the deck can take the boarding step from the dry pier edge.
+The Booty Bay sample spans 34 yards horizontally and 2.9 yards vertically.
 Ship follow holds ground movement aboard and clears the remembered pier, dock walk, and route cache when the bot leaves.
+At those stops, the exit uses a checked dry pier point while the player is on foot, even as the player runs ahead.
 The optional startup ship route upgrade writes its changes in one transaction and keeps existing nodes and walk links.
 Outdoor walk repair saves its unfinished maps and failed pairs by node ID in the same transaction as the graph changes.
 During startup, the travel graph tracks the navigation tiles it opens, including during the saved ship upgrade.
