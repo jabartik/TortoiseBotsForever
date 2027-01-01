@@ -31,6 +31,7 @@
 #include "runtime/PoolGearTopUpPolicy.h"
 #include "AuctionHouseMgr.h"
 #include "TbBotMgr.h"
+#include <charconv>
 
 using namespace ai;
 
@@ -138,6 +139,13 @@ ItemQualifier::ItemQualifier(std::string qualifier) : itemId(0), enchantId(0), r
     if (numbers.size() > 2)
         randomPropertyId = ai::chatlink::SignedFieldValue(numbers[2]);   // int32: negative for "of the X" suffix items, kept on every core
 
+    if (numbers.size() == 4 && numbers[3].compare(0, 1, "g") == 0)
+    {
+        char const* const end = numbers[3].data() + numbers[3].size();
+        auto const result = std::from_chars(numbers[3].data() + 1, end, itemGuidCounter);
+        if (result.ec != std::errc{} || result.ptr != end)
+            itemGuidCounter = 0;
+    }
 }
 
 bool ItemUsageValue::IsCraftingTool(uint32 itemId)
@@ -963,8 +971,18 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     // Pick the slot to compare against. Core only reports the primary slot
     // once a ring/trinket pair or a dual-wield hand is full, which deadlocks
     // the secondary slot; the helper falls back to the weaker equipped item.
-    std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", chat->formatItem(itemQualifier));
-    Item* bagItem = items.empty() ? nullptr : items.front();
+    Item* bagItem = nullptr;
+    if (uint64 const itemGuidCounter = itemQualifier.GetItemGuidCounter())
+    {
+        bagItem = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(itemGuidCounter));
+        if (!bagItem || bagItem->GetEntry() != itemQualifier.GetId())
+            return ItemUsage::ITEM_USAGE_NONE;
+    }
+    else
+    {
+        std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", chat->formatItem(itemQualifier));
+        bagItem = items.empty() ? nullptr : items.front();
+    }
 
     // Quiver/pouch upgrades are decided by the hunter's own ilvl/quality
     // comparison below, not by free-slot accounting: a full row of plain
@@ -1105,7 +1123,7 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     // Compare the items themselves: an enchant on the worn piece is lost on the
     // swap anyway and must not hide a better base item.
     ItemQualifier baseQualifier(itemQualifier.GetId(), itemQualifier.GetRandomPropertyId());
-    uint32 statWeight = sRandomItemMgr.ItemStatWeight(bot, baseQualifier, ai);
+    uint32 statWeight = sRandomItemMgr.ItemStatWeight(bot, baseQualifier, ai, bagItem);
     if (statWeight)
         shouldEquip = true;
 
@@ -1202,7 +1220,7 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     }
 
     ItemQualifier oldBaseQualifier(oldItemProto->GetId(), ItemRandomPropertyIdCompat(oldItem));
-    uint32 oldStatWeight = sRandomItemMgr.ItemStatWeight(bot, oldBaseQualifier, ai);
+    uint32 oldStatWeight = sRandomItemMgr.ItemStatWeight(bot, oldBaseQualifier, ai, oldItem);
 
     // When the weighted scores tie - the common case for low-level gear, since
     // armour-only pieces score 0 for nearly every spec - the sheet value breaks

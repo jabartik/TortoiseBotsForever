@@ -21,6 +21,7 @@
 #include "playerbot/strategy/generic/CombatStrategy.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
+#include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "playerbot/strategy/values/DpsTargetValue.h"
 #include "playerbot/policy/combat/StealthOpenerPolicy.h"
@@ -943,7 +944,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
 
 bool AttackAction::IsTargetValid(Player* requester, Unit* target, float maxDistance)
 {
-    if (TortoiseBots::run::AvoidHeldTarget(bot, target))
+    if (PossibleTriggersValue::IsHazardOnly(target) || TortoiseBots::run::AvoidHeldTarget(bot, target))
         return false;
     if (!target)
     {

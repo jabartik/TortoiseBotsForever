@@ -151,7 +151,8 @@ namespace ai
     protected:
         virtual ItemQualifier GetRollItem(ObjectGuid lootGuid, uint32 slot);
         virtual BotRollVote CalculateRollVote(ItemQualifier& itemQualifier, BotRollVote* finalVote = nullptr, std::string* reasonOut = nullptr, bool log = true);
-        virtual bool RollOnItemInSlot(BotRollVote type, ObjectGuid lootGuid, uint32 slot);
+        bool RollOnItemInSlot(BotRollVote vote, ObjectGuid lootGuid, uint32 slot,
+            ItemQualifier& item, std::string const& reason);
         bool RollWithEtiquette(ObjectGuid lootGuid, uint32 slot, ObjectGuid seenVoter = ObjectGuid(), uint8 seenVote = MAX_ROLL_TYPE);
         bool RealPlayerMayNeed(ObjectGuid lootGuid, ItemQualifier& itemQualifier, ObjectGuid seenVoter, uint8 seenVote);
         bool ShouldWaitForPlayers(ObjectGuid lootGuid, uint32 slot);

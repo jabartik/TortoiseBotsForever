@@ -53,6 +53,22 @@ static void TestSelfEquip()
     assert(!MayClaimedBotSelfEquip(61, true, false));
 }
 
+static void TestGearLock()
+{
+    // Below level 60 no own bot is locked.
+    assert(!IsGearLocked(59, true, false, false));
+    assert(!IsGearLocked(59, false, true, true));
+
+    // A claimed guild bot at level 60 is locked only when self-equip is off.
+    assert(IsGearLocked(60, true, false, false));
+    assert(!IsGearLocked(60, true, false, true));
+
+    // An own alt at level 60 is always locked; an unclaimed plain bot is not.
+    assert(IsGearLocked(60, false, true, true));
+    assert(IsGearLocked(60, false, true, false));
+    assert(!IsGearLocked(60, false, false, false));
+}
+
 static void TestPlayerOverridePin()
 {
     assert(ShouldPinPlayerEquippedItem(true, true));
@@ -118,6 +134,7 @@ int main()
     TestEligibility();
     TestControl();
     TestSelfEquip();
+    TestGearLock();
     TestPlayerOverridePin();
     TestKeepDisplacedGear();
     TestAutoVendor();

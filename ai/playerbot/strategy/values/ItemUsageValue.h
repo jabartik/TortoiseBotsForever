@@ -12,7 +12,9 @@ namespace ai
     public:
         ItemQualifier() : itemId(0), enchantId(0), randomPropertyId(0), proto(nullptr) {}
         ItemQualifier(uint32 itemId, int32 randomPropertyId = 0, uint32 enchantId = 0) : itemId(itemId), randomPropertyId(randomPropertyId), enchantId(enchantId), proto(nullptr) {}
-        ItemQualifier(Item* item) : itemId(item->GetTemplate()->GetId()), enchantId(item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT)), randomPropertyId(ItemRandomPropertyIdCompat(item)), proto(item->GetTemplate()) {}
+        ItemQualifier(Item* item) : itemId(item->GetEntry()), enchantId(item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT)),
+            randomPropertyId(ItemRandomPropertyIdCompat(item)), proto(item->GetTemplate()),
+            itemGuidCounter(item->GetGUID().GetCounter()) {}
         ItemQualifier(LootItem* item) : itemId(item->itemid), enchantId(0), randomPropertyId(ItemRandomPropertyIdCompat(*item)), proto(nullptr) {}
         ItemQualifier(AuctionEntry* auction) : itemId(auction->itemTemplate), enchantId(0), randomPropertyId(0), proto(nullptr) {}
         // Penqle AuctionEntry exposes template/guid; item instance carries random properties.
@@ -21,12 +23,20 @@ namespace ai
         uint32 GetId() { return itemId; }
         uint32 GetEnchantId() { return enchantId; }
         int32 GetRandomPropertyId() { return randomPropertyId; }
+        uint64 GetItemGuidCounter() const { return itemGuidCounter; }
         operator bool() const { return itemId != 0; }
 
         bool operator==(const ItemQualifier& qualifier) const { return itemId == qualifier.itemId && enchantId == qualifier.enchantId && randomPropertyId == qualifier.randomPropertyId; }
 
         std::string GetLinkQualifier() { return std::to_string(itemId) + ":" + std::to_string(enchantId) + ":" + std::to_string(randomPropertyId) + ":0"; }
-        std::string GetQualifier() { return std::to_string(itemId) + ((enchantId || randomPropertyId) ? ":" + std::to_string(enchantId) + ":" + std::to_string(randomPropertyId) : ""); }
+        std::string GetQualifier()
+        {
+            if (!enchantId && !randomPropertyId && !itemGuidCounter)
+                return std::to_string(itemId);
+            std::string key = std::to_string(itemId) + ":" + std::to_string(enchantId) + ":" +
+                std::to_string(randomPropertyId);
+            return itemGuidCounter ? key + ":g" + std::to_string(itemGuidCounter) : key;
+        }
 
         ItemTemplate const* GetTemplate() { if (!proto) proto = sObjectMgr->GetItemTemplate(itemId); return proto; }
     private:
@@ -34,6 +44,7 @@ namespace ai
         uint32 enchantId;
         int32 randomPropertyId;
         ItemTemplate const* proto;
+        uint64 itemGuidCounter = 0;
     };
 
     enum class ItemUsage : uint8

@@ -53,6 +53,15 @@ inline bool MayClaimedBotSelfEquip(uint32_t botLevel, bool isClaimed, bool claim
     return true;
 }
 
+// Gear lock: a level-60 owned alt, or a claimed guild bot at level 60 when
+// self-equip is off, keeps its gear for explicit player orders only.
+inline bool IsGearLocked(uint32_t botLevel, bool isClaimed, bool isOwnAlt, bool claimedBotSelfEquip = true)
+{
+    if (isOwnAlt)
+        return botLevel >= kMaxVanillaPlayerLevel;
+    return !MayClaimedBotSelfEquip(botLevel, isClaimed, claimedBotSelfEquip);
+}
+
 // Player override: when the bot's master or claim owner explicitly puts an
 // item on a claimed, owned, or hired bot, pin it so auto-equip never replaces
 // it until cleared.

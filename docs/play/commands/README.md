@@ -44,6 +44,14 @@ Names in `position <name> set` cannot contain an equals sign, a caret, a comma, 
 
 The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc <mark> [bot]`, `cc clear [bot]`, `aoe`, `loot`, `auto cc`, `sap`, `corpse run`, `ready`, `campfire`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use`, `trade`, `raid status`, `raid tankface` and `raid douse`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (the `raid custom` intents, for example).
 
+A movement order such as `come` ends the bot's meal and starts the ordered walk when the route is clear.
+Bots can trade while eating or drinking. A warlock's automatic stone service waits until the meal ends.
+Bots try each open loot roll once per normal voting interval while eating or drinking. The Loot tab shows votes the game accepted.
+Bots pass when they cannot take the item, and tell you why if you ordered need or greed. Items that fit in existing stacks can still be rolled on.
+
+- Clear your target to order a long buff for eligible group members. [Cast orders](whispers.md#training-spells-and-strategies)
+- `rebuff` reports when automatic buffing is off. [Party actions](party-actions.md#addon-action-buttons)
+
 In a five-player dungeon you lead, a pull order takes priority over an enemy you opened on yourself.
 
 See [Swimming with the party](../dungeons-and-raids.md#swimming-with-the-party) for swim poses, following in combat,
@@ -160,7 +168,7 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot tactics [boss] [setting]` / `.bot tactics reset all` | Shows or sets your plan for a boss: `.bot tactics` lists the bosses you changed in your instance, `.bot tactics <boss>` shows one (the boss is part of its name, its entry or `target`), and a setting word changes it: `adds-first`, `boss-first`, `default-order`, `no-aoe`, `default-aoe`, `no-fear`, `default-fear`, `no-cc`, `default-cc`, `tank-here`, `default-spot`, `reset`. The own kill order is set in the addon only. Off by default. Set `TortoiseBots.Player.BossPlans = 1` to enable it. | [Boss Tactics](../boss-tactics.md#boss-plans) |
 | `.bot follow <bot> [member]` | The bot follows you, the named member or your target. | [Party Actions](party-actions.md) |
 | `.bot stay <bot>` | The bot stands where it is. | [Party Actions](party-actions.md) |
-| `.bot attack <bot>` | The bot attacks your selected target. During a paused dungeon run, you can order an attack on your side of a shut door. Dungeon [charm protection](../dungeons-and-raids.md#crowd-control) can block the order. | [Party Actions](party-actions.md) |
+| `.bot attack <bot>` | The bot attacks your selected target. During a paused dungeon run, you can order an attack on your side of a shut door. Dungeon [charm protection](../dungeons-and-raids.md#crowd-control) can block the order. Bots refuse the Deathwalker's Spirit in [Sunken Temple](../dungeons/sunken-temple.md#the-tricky-parts). | [Party Actions](party-actions.md) |
 | `.bot flee <bot>` | The bot runs from the fight. | [Party Actions](party-actions.md) |
 | `.bot action <intent>` | TB's party orders in chat: `attack`, `pull [seconds] [ranged\|body]`, `pullback`, `stance`, `engage`, `repair`, `sell`, `rest`, `use [bot]`, `trade`, `raid [status\|tankface\|douse]`, and the rest of the intent list above. Answers in the `TBM:ACTION_ACK`/`ACTION_ERR` line. | [Party Actions](party-actions.md) |
 | `.bot raid status\|tankface\|douse` | The raid tactics: what raid work each scoped bot runs, one step that turns a held boss's front away from the raid, or one rune doused with the quintessence in the bot's bags. | [Party Actions](party-actions.md) |
@@ -191,7 +199,7 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot maintenance <bot>` | Restocks the bot's reagents, potions, food and water, class consumable, bandages, ammo and thrown weapon, then repairs and saves it, when upkeep is enabled. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot role <self\|bot> <tank\|healer\|dps\|clear\|spec>` | Sets the combat role or a class spec; the combat kit, gear scoring and autogear follow at once. A spec word is refused while a dungeon run, a group fill or the dungeon finder holds the bot's role. | [Roster and Hiring](roster-and-hiring.md#roles-and-specs) |
 | `.bot talents <bot> [reset]` | Spends the bot's free talent points along its build, or with `reset` wipes the build and re-spends it (a respec). | [Roster and Hiring](roster-and-hiring.md#roles-and-specs) |
-| `.bot autogear <bot> [quality\|ilvl]` | Gears your own bot in level-appropriate items. | [Roster and Hiring](roster-and-hiring.md) |
+| `.bot autogear <bot> [quality\|ilvl]` | Gears your own bot in level-appropriate items and says when its gear is already right. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot regear <bot\|all>` | Re-rolls a companion's gear within the same strength (with `AiPlayerbot.VariedCompanionGear`). | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot behavior <bot\|party\|raid> <toggle> <on\|off>` (also `behaviour`) | Turns a persistent behaviour on or off (loot, AoE, auto CC, mana saving, potions, and more). | [Bot Panel](bot-panel.md) |
 | `.bot totem <bot\|party\|raid> ...` | Pins a shaman's totems per element, sets them as a set, or shows them. | [Bot Panel](bot-panel.md) |
@@ -392,6 +400,7 @@ rescue step, walking to the edge of their stand area, escaping after revival, or
 shut doors; after a blocked route it prefers a direction at least 60 degrees from every blocked direction. See
 [Shut-door waits](../../server/configuration.md#shut-door-waits).
 Follow and melee chase keep tracking their targets when the route is clear.
+[Hunters](../../classes/hunter.md#dead-zone--melee-weaving) stop walking to shooting range when they switch to melee attacks.
 Between fights in a five-player dungeon you lead, follow can retry a blocked stair walk along the connected floor
 or cross a short, clear connection marked on the walking map.
 A run leader outside opening range can walk closer to a shut key door on a clear route, then wait for it to open.
@@ -439,7 +448,7 @@ The addon talks to the server as addon messages prefixed `TBM`, and the server a
 
 An invalid quest number or quest link in `doquest` leaves the bot's current quest choice in place.
 
-See [Questing with your bots](../quests.md) for sharing and accepting quests together.
+See [Questing with your bots](../quests.md) for sharing quests and accepting or handing them in together.
 
 A bot keeps a completed quest ready to turn in if the rewards do not fit or requirements are missing.
 When that happens at your chosen quest giver, the bot leaves other nearby quest givers alone.

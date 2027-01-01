@@ -562,7 +562,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.HireAnywhere` | `0` | bool | yes | `forever/src/host/TbAddonVerbsPure.h`, `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireProvisionPure.h` +2 more |
 | `AiPlayerbot.HireAllowPvP` | `0` | bool | yes | `forever/src/host/hire/TbHireConfig.cpp`, `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireRaid.cpp` +3 more |
 | `AiPlayerbot.HireCrossFactionNeutralInns` | `0` | bool | yes | `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireRecruiter.cpp` |
-| `AiPlayerbot.HireLoot` | `0` | bool | yes | `ai/playerbot/LootObjectStack.cpp`, `ai/playerbot/strategy/actions/LootRollAction.cpp`, `runtime/policy/hire/HireLootPolicy.h` |
+| `AiPlayerbot.HireLoot` | `0` | bool | yes | `ai/playerbot/LootObjectStack.cpp`, `ai/playerbot/strategy/actions/LootRollAction.cpp`, `forever/src/host/TbHireLootTurn.cpp` +1 more |
 | `AiPlayerbot.HireBagsByLevel` | `1` | bool | yes | `ai/playerbot/strategy/actions/EquipAction.cpp`, `forever/src/host/TbPoolBags.cpp`, `forever/src/host/hire/TbHireProvision.cpp` +1 more |
 | `AiPlayerbot.ShamanTankEnabled` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `forever/src/host/TbAutogear.cpp`, `forever/src/host/hire/TbHireProvision.cpp` +3 more |
 | `AiPlayerbot.CampEnabled` | `1` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/policy/rpg/CampPolicy.h`, `ai/playerbot/strategy/actions/RpgCampAction.cpp` +2 more |
@@ -768,7 +768,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.AutoEquipUpgradeLoot` | `1` | bool | yes | `ai/playerbot/strategy/actions/EquipAction.cpp` |
 | `AiPlayerbot.AutoEquipUpgradeRespectsRequiredLevel` | `1` | bool | yes | `ai/playerbot/strategy/actions/EquipAction.cpp`, `ai/playerbot/strategy/actions/SellAction.cpp`, `ai/playerbot/strategy/values/ItemUsageValue.cpp` |
 | `AiPlayerbot.DungeonRunBetweenRunsVendor` | `0` | bool | yes | `ai/playerbot/strategy/actions/SellAction.cpp` |
-| `AiPlayerbot.ClaimedBotSelfEquip` | `1` | bool | yes | `ai/playerbot/strategy/actions/EquipAction.cpp`, `forever/src/host/TbCommandedEquip.cpp`, `forever/src/host/TbCommandedEquipPure.h` +1 more |
+| `AiPlayerbot.ClaimedBotSelfEquip` | `1` | bool | yes | `ai/playerbot/strategy/actions/EquipAction.cpp`, `forever/src/host/TbAddonRoster.cpp`, `forever/src/host/TbCommandedEquip.cpp` +2 more |
 | `AiPlayerbot.EquipUpgradeThreshold` | `1.1` | float | yes | `ai/playerbot/strategy/values/ItemUsageValue.cpp` |
 | `AiPlayerbot.SyncQuestWithPlayer` | `0` | bool | yes | `ai/playerbot/strategy/actions/LootAction.cpp`, `ai/playerbot/strategy/actions/LootRollAction.cpp`, `ai/playerbot/strategy/actions/QuestAction.cpp` +2 more |
 | `AiPlayerbot.SyncQuestForPlayer` | `0` | bool | yes | `ai/playerbot/strategy/actions/TalkToQuestGiverAction.cpp` |

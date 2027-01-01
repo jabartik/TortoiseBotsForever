@@ -162,9 +162,9 @@ namespace ai
         bool IsCrowdControlledUnit(Unit* unit);
         // Whether the running area channel `spell` (Blizzard, Volley, Rain of Fire, Hurricane) must stop now, looked at
         // every 500 ms (AreaChannelShouldStop in AreaSpellSafetyPolicy.h): a damage-breakable crowd-controlled unit inside
-        // the blast's reach (the one the cast-start guard used, wander margin included), or no enemy that fights the group
+        // the blast's reach, or fewer than `minimum` enemies fighting the group
         // inside the radius for 1 s. A new idle creature walking in never stops it. Every channel check calls this.
-        bool AreaChannelStop(Spell const* spell);
+        bool AreaChannelStop(Spell const* spell, uint32 minimum = 1);
         // Of the same running area: the enemies fighting the group inside it (counted up to `enough`) and whether a
         // unit under damage-breakable crowd control is in its reach. False: the spell has no enemy area.
         bool RunningAreaEnemies(Spell const* spell, uint32 enough, unsigned& enemies, bool& ccInReach);

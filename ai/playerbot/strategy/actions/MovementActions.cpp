@@ -13154,7 +13154,8 @@ bool AvoidAoeAction::AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter)
             // of idle packs (and holds the member when no such point exists). The scan passes the ring over and keeps looking, so a
             // ground cloud, a trap, a mine or a spin further down the list still moves the member whatever the order. The cheap
             // flags come first: the leash read only matters for a member in the fight that is not the tank.
-            if (bot->IsInCombat() && !PlayerbotAI::IsTank(bot, true) && ai::StandLeashHoldsMember(ai, bot))
+            if (!row->hazardOnly && bot->IsInCombat() && !PlayerbotAI::IsTank(bot, true) &&
+                ai::StandLeashHoldsMember(ai, bot))
                 continue;
             keepoutSource = guid;
             keepoutRow = row;

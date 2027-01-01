@@ -447,6 +447,7 @@ public:
     ReachTargetAction(PlayerbotAI* ai, char const*, float range) : MovementAction(ai), range(range) {}
     virtual Unit* GetTarget() { return gTarget; }
     virtual bool isUseful() { return true; }
+    bool HunterMeleeBlocksRangedReach(Unit*) const { return false; }  // no hunter in melee here: test_ranged_chase_wiring.py
     bool Execute(Event& event) { return ExecuteReach(event); }
     virtual bool ExecuteReach(Event&) { return false; }
     uint32 healSightFailMs = 0;

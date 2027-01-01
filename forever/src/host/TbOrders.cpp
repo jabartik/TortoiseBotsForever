@@ -2741,6 +2741,8 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
     // judged inside the verb.
     if (!o.placed && !o.disengage && !o.placeMaintenance && ai::FollowDrinkHoldOrderClears(o.fromRun, o.verb))
         BotMgr::Instance().NotePlayerOrder(bot, o.verb);
+    bool const comeFromMeal = !o.fromRun && !o.placeMaintenance && o.verb == "come" && !bot->IsInCombat() &&
+        bot->IsSitState() && (ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false));
     if (!o.fromRun && !o.placeMaintenance && o.owner != bot->GetGUID())
         ai->ClearHealerReturn();
     std::string const result = RunOrderDispatch(o.verb,
@@ -2754,6 +2756,8 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
     if (keepsRunStay || run::stoppolicy::RunStayStays(runStay, ai->MovementEpoch() != movement,
             ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT)))
         ai->SetRunHoldActive(true);
+    if (comeFromMeal && result == "ok")
+        ai->DoSpecificAction("return to stay position", Event("tb order", std::string(), o.owner), true);
     // A hold order installed its own hold (or refreshed this one): the record is its own now, never a stale sight claim. Any other order that took
     // the movement (its stay is gone, a mode the hold had taken came back, or the flag changed hands) ends the hold here, before a later pull end
     // could give the hold's follow back over the order. An unrelated order leaves both the stay and the record with the pull.

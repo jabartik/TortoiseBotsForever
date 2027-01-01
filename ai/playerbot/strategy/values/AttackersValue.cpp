@@ -1231,6 +1231,8 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
 
 bool AttackersValue::IsKeepoutSetAside(Unit* target, Player* bot)
 {
+    if (PossibleTriggersValue::IsHazardOnly(target))
+        return true;
     PlayerbotAI* ai = target && bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
     if (!ai)
         return false;

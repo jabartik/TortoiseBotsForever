@@ -586,7 +586,8 @@ bool RandomItemMgr::CanEquipWeapon(uint8 clazz, ItemTemplate const* tpl)
     return true;
 }
 
-uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTemplate const* tpl, ItemSpecType& itSpec)
+uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTemplate const* tpl, ItemSpecType& itSpec,
+    Item* item, Player* player)
 {
     if (!tpl)
     {
@@ -664,8 +665,10 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTem
         int32 val = 0;
         std::string weightName = "";
 
-        statType = uint32(tpl->GetStatModifierBonusStat(j));
-        val = tbhost::GetBaseStatValue(tpl, j);
+        int32 const itemType = item ? item->GetItemStatType(j) : int32(tpl->GetStatModifierBonusStat(j));
+        if (itemType < 0) continue;
+        statType = uint32(itemType);
+        val = item ? int32(std::lround(item->GetItemStatValue(j, player))) : tbhost::GetBaseStatValue(tpl, j);
 
         if (val == 0)
             continue;
@@ -1432,14 +1435,15 @@ uint32 RandomItemMgr::CalculateRandomPropertyWeight(uint8 /*playerclass*/, uint8
     return 0;
 }
 
-uint32 RandomItemMgr::ItemStatWeight(Player* player, ItemQualifier& qualifier, PlayerbotAI* facade)
+uint32 RandomItemMgr::ItemStatWeight(Player* player, ItemQualifier& qualifier, PlayerbotAI* facade, Item* item)
 {
     // One spec read for the base item and its enchant/random property: the
     // sort paths score thousands of items per pass. The caller's own AI keeps
     // the read off the global AI registry.
     uint32 const specId = GetPlayerSpecId(player, facade);
     ItemSpecType itSpec;
-    uint32 weight = CalculateStatWeight(player->GetClass(), specId, sObjectMgr->GetItemTemplate(qualifier.GetId()), itSpec);
+    uint32 weight = CalculateStatWeight(player->GetClass(), specId, sObjectMgr->GetItemTemplate(qualifier.GetId()), itSpec,
+        item, player);
     if(qualifier.GetEnchantId())
         weight += CalculateEnchantWeight(player->GetClass(), specId, qualifier.GetEnchantId());
     if (qualifier.GetRandomPropertyId())
@@ -1450,7 +1454,7 @@ uint32 RandomItemMgr::ItemStatWeight(Player* player, ItemQualifier& qualifier, P
 uint32 RandomItemMgr::ItemStatWeight(Player* player, Item* item, PlayerbotAI* facade)
 {
     ItemQualifier itemQualifier(item);
-    return ItemStatWeight(player, itemQualifier, facade);
+    return ItemStatWeight(player, itemQualifier, facade, item);
 }
 
 uint32 RandomItemMgr::CalculateSingleStatWeight(uint8 playerclass, uint8 spec, std::string stat, int32 value)

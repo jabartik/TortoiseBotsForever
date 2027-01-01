@@ -225,6 +225,8 @@ void BotSession::SetGuildOfferSink(bool on)
 
 void BotSession::SendPacket(WorldPacket const* packet, bool /*forced*/)
 {
+    if (pendingLootVote == this && packet && packet->GetOpcode() == SMSG_LOOT_ROLL)
+        pendingLootVote = nullptr;
     // The guild offers are copied before the engine test, in both builds: a bot may have no brain yet (the login is
     // still loading) or run without the engine, and its offer must not be lost. Only the copy happens here; the
     // world tick decides and acts.
