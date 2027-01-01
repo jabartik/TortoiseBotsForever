@@ -90,6 +90,7 @@ When enabled via configuration, rogues in 5-man dungeons use the same threat-dro
     needed, and that dose cannot be sold, mailed or auctioned. At level 60 in PvE, other rogues use the stock in their bags.
   - Pool rogues with free materials retry after 60 seconds if their bags are full. They reapply outside combat after the
     existing coating expires.
+  - A pool rogue can apply poison while a ranged auto-attack is still selected after combat, once its casts and channels finish.
 - **Interrupts:** Casts *Kick* immediately to lock out enemy spell casts. Uses *Kidney Shot* as a stun fallback. With `AiPlayerbot.InterruptIgnoresThreat = 1` (off by default) *Kick* also goes out while the rogue is over the threat back-off line, which otherwise holds it, as long as the Kick would not pull the caster off the tank (under 110 % of the tank's threat on it).
 - **Self-Defense CC:** Uses *Gouge* at medium health (50–70%) and *Blind* at critical health (below 20%) to disorient attackers. *Gouge* only works while the target faces the rogue; with `AiPlayerbot.SpellFacingPrecheck = 1` (off by default) a rogue behind its target skips it instead of trying it over and over. *Sap* is a pre-pull CC on an assigned mark (or a marked humanoid out of combat); the automatic `auto cc` pick does not use it because the rogue and target must be out of combat.
 
