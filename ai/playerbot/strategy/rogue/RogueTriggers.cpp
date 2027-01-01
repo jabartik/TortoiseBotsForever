@@ -199,7 +199,7 @@ bool MainHandWeaponNoEnchantTrigger::IsActive()
         (RogueLevel60Pve(ai) && weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT)))
         return false;
     static const uint32 mhPoisons[] = { 6947, 6949, 6950, 8926, 8927, 8928, 21927, 2892, 2893, 8984, 8985, 20844, 22053, 22054, 10918, 10920, 10921, 10922, 22055, 3775, 3776, 5237, 6951, 9186 };
-    return HasUsablePoisonItem(ai, bot, mhPoisons);
+    return (!ai->PoolPoisonSupplies() || ai->PoolPoisonDue(weapon)) && HasUsablePoisonItem(ai, bot, mhPoisons);
 }
 
 bool OffHandWeaponNoEnchantTrigger::IsActive()
@@ -212,7 +212,7 @@ bool OffHandWeaponNoEnchantTrigger::IsActive()
         return false;
 
     static const uint32 ohPoisons[] = { 2892, 2893, 8984, 8985, 20844, 22053, 22054, 6947, 6949, 6950, 8926, 8927, 8928, 21927, 10918, 10920, 10921, 10922, 22055, 3775, 3776, 5237, 6951, 9186 };
-    return HasUsablePoisonItem(ai, bot, ohPoisons);
+    return (!ai->PoolPoisonSupplies() || ai->PoolPoisonDue(weapon)) && HasUsablePoisonItem(ai, bot, ohPoisons);
 }
 
 bool ChoicePoisonTrigger::IsActive()
@@ -226,6 +226,8 @@ bool ChoicePoisonTrigger::IsActive()
     // Without the item (and without the item cheat) the current poison stays.
     if (!HasUsablePoisonItem(ai, bot, ChoicePoisonItemIds(word)))
         return false;
+    if (ai->PoolPoisonSupplies())
+        return ai->PoolPoisonDue(weapon);
     uint32 const current = weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT);
     if (RogueLevel60Pve(ai))
         return !current && !weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT);

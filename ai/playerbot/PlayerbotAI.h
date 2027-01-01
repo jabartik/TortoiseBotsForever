@@ -692,6 +692,9 @@ public:
     void ImbueItem(Item* item, uint8 targetInventorySlot);
     void ImbueItem(Item* item, Unit* target);
     void ImbueItem(Item* item);
+    bool PoolPoisonSupplies() const;
+    bool PoolPoisonDue(Item const* weapon) const;
+    Item* StockPoolPoison(uint32 itemId, uint8 weaponSlot);
     void EnchantItemT(uint32 spellid, uint8 slot, Item* item = nullptr);
     uint32 GetBuffedCount(Player* player, std::string spellname);
 
@@ -1769,6 +1772,7 @@ protected:
     // Last ms clock the pool ration top-up ran; it walks the bags, so once per
     // 30 s per bot is plenty for a stack that is never eaten down.
     uint32 m_lastRationRefillMs = 0;
+    uint32 poolPoisonFailedAt = 0;
     // Last ms clock the auto-tools kit ensure ran; same bag-walking reason.
     uint32 m_lastAutoToolsKitMs = 0;
     // Last ms clock the guild public note was refreshed for skill changes;

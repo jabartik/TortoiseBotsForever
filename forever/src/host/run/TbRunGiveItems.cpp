@@ -271,7 +271,8 @@ void SweepRunItems()
     {
         std::uint64_t const guid = it->first;
         RunGivenItems::Entry& entry = it->second;
-        if (entry.kind == RunGivenItems::Kind::Ration || RunGivenItems::IsFreeAmmoKind(entry.kind))
+        if (entry.kind == RunGivenItems::Kind::Ration || entry.kind == RunGivenItems::Kind::CheatPoison ||
+            RunGivenItems::IsFreeAmmoKind(entry.kind))
         {
             ++it;
             continue;
