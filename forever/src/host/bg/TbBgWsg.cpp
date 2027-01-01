@@ -83,7 +83,8 @@ struct InstanceFlags
     std::array<DroppedFlagTrack, 2> dropped;
     // Each side's roles, kept for the bots' whole stay: a death does not move a role, a leaver's role is refilled.
     std::array<std::vector<WsgRoleSlot>, 2> roles;
-    mutable WsgMidfieldCache midfieldGround;
+    // One midfield point per team: a refusal by one side cannot make the other side's bots flip the point back and forth.
+    mutable std::array<WsgMidfieldCache, 2> midfieldGround;
 };
 
 struct Lane
@@ -399,7 +400,7 @@ void TickWsgTactics(Player* player, std::uint32_t now)
     // ground height; with no valid ground the step stays at the bot's position instead of walking to air or zero.
     if (objective.why == WsgWhy::Midfield)
         objective.point = WsgMidfieldStepPoint(player, player->GetMap(), objective.point, facts.position,
-            flags.midfieldGround);
+            flags.midfieldGround[own]);
     lane.bound = facts.bound;
     LogStep(lane, player, facts.role, objective.why);
     if (!facts.inProgress || !WsgMayIntercept(facts.role, facts.bound, facts.carriesEnemyFlag))
@@ -423,6 +424,7 @@ void TickWsgTactics(Player* player, std::uint32_t now)
     // stood and hold the chase off until it re-paths.
     step.movesInCombat = objective.why == WsgWhy::CarryHome;
     step.orderHolds = objective.action == WsgAction::Hold;
+    step.midfield = objective.why == WsgWhy::Midfield;
     switch (objective.click)
     {
         case WsgClick::EnemyFlag:
@@ -443,7 +445,11 @@ void TickWsgTactics(Player* player, std::uint32_t now)
         default:
             break;
     }
+    BgObjectiveResult objectiveResult;
+    step.result = &objectiveResult;
     ApplyBgObjective(player, step);
+    if (objective.why == WsgWhy::Midfield && objectiveResult.routeRefused)
+        WsgMidfieldPointRefused(flags.midfieldGround[own]);
 }
 
 bool WsgBotActivity(std::uint32_t guid, char const*& role, char const*& objective, char const*& why, std::int32_t& node)

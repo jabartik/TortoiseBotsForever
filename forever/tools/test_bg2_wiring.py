@@ -319,6 +319,10 @@ def check_class_kits_untouched():
 def check_tick_reset(src):
     assert 'if (bot->InBattleground() && !HasStrategy("battleground", BotState::BOT_STATE_NON_COMBAT))' in src["ai"], \
         "PlayerbotAI's reset condition changed: re-read the BG kit"
+    assert ('    else if (!bot->InBattleground() && bot->IsInWorld() && !bot->IsInCombat() && !bot->IsBeingTeleported() &&\n'
+            '        sRandomBotFacade.IsFreeBot(bot) && HasStrategy("battleground", BotState::BOT_STATE_NON_COMBAT))\n'
+            '        ResetStrategies();') in src["ai"], \
+        "a free bot outside a match rebuilds its strategies once when the battleground kit is still there"
     assert '"pvp", "battleground"' in src["factory"], "the non-combat kit must carry the strategy the tick reset looks for"
     assert 'creators["battleground"]' in src["context"], "the strategy the kit adds must be registered"
 

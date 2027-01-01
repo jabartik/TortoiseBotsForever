@@ -323,14 +323,18 @@ def check_refused_route(src):
         "the shared layer starts and launches its own walk"
     assert "bool ApplyBgObjective(" in obj and "    else\n        WriteObjective(" in obj and "if (refused)" in obj, \
         "ApplyBgObjective decides the leash before it publishes it"
-    assert "BgStepKeepsObjectiveWalk" not in header, \
-        "a changed objective must not keep the old objective walk"
+    assert "inline constexpr bool BgStepKeepsObjectiveWalk(" in header, \
+        "a step that cannot walk to its own point decides whether another objective's walk stays"
+    assert "dx * dx + dy * dy > kAvObjectiveMoveYd * kAvObjectiveMoveYd" in header, \
+        "only a walk to a different point (beyond the walk tolerance) is kept"
     assert "void RefuseObjectiveMove(" in obj, "a refused objective is handled in one place"
     refuse = obj[obj.index("void RefuseObjectiveMove("):obj.index("WalkStart StartObjectiveMove(")]
+    assert "BgStepKeepsObjectiveWalk(IsObjectiveWalkActive(bot, state), state.target, target)" in refuse, \
+        "a refused route keeps the walk this layer started to another objective"
+    assert "WriteObjective(bot, state.target);" in refuse, \
+        "the kept walk's own point stays the leash"
     assert "StopObjectiveWalk(bot, state);" in refuse, \
-        "a refused route stops the old objective walk while the record still names that spline"
-    assert "WriteObjective(bot, state.target);" not in refuse, \
-        "a refused route must not keep the old objective as the leash"
+        "a rejected route must stop the walk to the objective it replaces, while the record still names that spline"
     assert "ClearLeash(bot);" in refuse, \
         "an objective with no walkable route must not stay published as the combat leash"
     assert "state.routeFailed = true;" in refuse and "kAvObjectiveRouteRetryMs" in obj, \
@@ -347,10 +351,10 @@ def check_refused_route(src):
         "a refused launch keeps no walk and no leash, like a missing route"
     apply = obj[obj.index("bool ApplyBgObjective("):]
     backed_off = apply[apply.index("if (refused)"):apply.index("    else\n        WriteObjective(")]
+    assert "BgStepKeepsObjectiveWalk(IsObjectiveWalkActive(bot, *state), state->target, moveTarget)" in backed_off, \
+        "a backed-off objective keeps the walk to another objective too"
     assert "StopObjectiveWalk(bot, *refusedState);" in backed_off and "ClearLeash(bot);" in backed_off, \
         "a backed-off objective that owns the walk stops it and keeps no leash until a route exists"
-    assert "WriteObjective(bot, state->target);" not in backed_off, \
-        "a backed-off changed objective does not keep the old walk's point as the leash"
     assert "bool const refused = wantsMove && state && RouteBackedOff(" in apply, \
         "the leash decision is the route back-off's answer for the target the step walks to"
 
@@ -619,20 +623,20 @@ class BgAvMutations(unittest.TestCase):
     def test_route_failure_walk_mutation(self):
         mutated = sources()
         mutated[OBJECTIVE] = mutated[OBJECTIVE].replace(
-            "    StopObjectiveWalk(bot, state);\n", "")
+            "        StopObjectiveWalk(bot, state);\n", "")
         self.assertFails(check_refused_route, mutated)
 
     def test_refused_leash_mutation(self):
         mutated = sources()
         mutated[OBJECTIVE] = mutated[OBJECTIVE].replace(
-            "    ClearLeash(bot);\n", "")
+            "        ClearLeash(bot);\n", "")
         self.assertFails(check_refused_route, mutated)
 
     def test_kept_walk_mutation(self):
         mutated = sources()
         mutated[OBJECTIVE] = mutated[OBJECTIVE].replace(
-            "    StopObjectiveWalk(bot, state);\n    ClearLeash(bot);",
-            "    WriteObjective(bot, state.target);\n    ClearLeash(bot);")
+            "    if (BgStepKeepsObjectiveWalk(IsObjectiveWalkActive(bot, state), state.target, target))",
+            "    if (false)")
         self.assertFails(check_refused_route, mutated)
 
     def test_launch_result_mutation(self):

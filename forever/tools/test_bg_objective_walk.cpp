@@ -677,6 +677,7 @@ static bg::BgObjectiveStep MoveStep(bg::BgObjectiveResult& result, bg::BgPoint p
 
 static void CheckRefusedChangedObjectiveStopsOldWalk()
 {
+    // Entering the WSG midfield order stops the walk launched for another plan, even when the new route is refused.
     {
         Player bot;
         Reset(bot);
@@ -694,16 +695,68 @@ static void CheckRefusedChangedObjectiveStopsOldWalk()
 
         bg::BgObjectiveResult refusedResult;
         bg::BgObjectiveStep refusedStep = MoveStep(refusedResult, { 0.0f, 100.0f, 0.0f });
+        refusedStep.midfield = true;
         bgtest::pathOk = false;
         CHECK(!bg::ApplyBgObjective(&bot, refusedStep) && refusedResult.routeRefused);
         CHECK(bot.movespline->Finalized());
         CHECK(bot.movespline->id == oldId);
         bg::ClearBgObjective(&bot);
     }
+    // A same-plan chase retarget keeps the walk it already has when the new point has no route yet.
     {
         Player bot;
         Reset(bot);
         bot.guidLow = 221;
+        bot.inCombat = false;
+        bot.aura = 0;
+        TortoiseBots::BotMgr::Instance().free = true;
+        bgtest::nowMs += 2000;
+        bgtest::pathOk = true;
+        bgtest::path = { G3D::Vector3(bot.x, bot.y, bot.z), G3D::Vector3(100.0f, 0.0f, 0.0f) };
+        bg::BgObjectiveResult oldResult;
+        bg::BgObjectiveStep oldStep = MoveStep(oldResult, { 100.0f, 0.0f, 0.0f });
+        CHECK(bg::ApplyBgObjective(&bot, oldStep) && !bot.movespline->Finalized());
+        std::uint32_t const oldId = bot.movespline->id;
+
+        bg::BgObjectiveResult refusedResult;
+        bg::BgObjectiveStep refusedStep = MoveStep(refusedResult, { 0.0f, 100.0f, 0.0f });
+        bgtest::pathOk = false;
+        CHECK(!bg::ApplyBgObjective(&bot, refusedStep) && refusedResult.routeRefused);
+        CHECK(!bot.movespline->Finalized());
+        CHECK(bot.movespline->id == oldId);
+        bg::ClearBgObjective(&bot);
+    }
+    // A midfield retarget is the same plan too: its old walk stays when the new point has no route yet.
+    {
+        Player bot;
+        Reset(bot);
+        bot.guidLow = 222;
+        bot.inCombat = false;
+        bot.aura = 0;
+        TortoiseBots::BotMgr::Instance().free = true;
+        bgtest::nowMs += 2000;
+        bgtest::pathOk = true;
+        bgtest::path = { G3D::Vector3(bot.x, bot.y, bot.z), G3D::Vector3(100.0f, 0.0f, 0.0f) };
+        bg::BgObjectiveResult oldResult;
+        bg::BgObjectiveStep oldStep = MoveStep(oldResult, { 100.0f, 0.0f, 0.0f });
+        oldStep.midfield = true;
+        CHECK(bg::ApplyBgObjective(&bot, oldStep) && !bot.movespline->Finalized());
+        std::uint32_t const oldId = bot.movespline->id;
+
+        bg::BgObjectiveResult refusedResult;
+        bg::BgObjectiveStep refusedStep = MoveStep(refusedResult, { 0.0f, 100.0f, 0.0f });
+        refusedStep.midfield = true;
+        bgtest::pathOk = false;
+        CHECK(!bg::ApplyBgObjective(&bot, refusedStep) && refusedResult.routeRefused);
+        CHECK(!bot.movespline->Finalized());
+        CHECK(bot.movespline->id == oldId);
+        bg::ClearBgObjective(&bot);
+    }
+    // A carrier keeps the walk it started when its next home target has no route yet, while the carrier hold stays on.
+    {
+        Player bot;
+        Reset(bot);
+        bot.guidLow = 223;
         bot.inCombat = false;
         TortoiseBots::BotMgr::Instance().free = true;
         bgtest::nowMs += 2000;
@@ -720,7 +773,7 @@ static void CheckRefusedChangedObjectiveStopsOldWalk()
         refusedStep.point = { 0.0f, 100.0f, 0.0f };
         bgtest::pathOk = false;
         CHECK(!bg::ApplyBgObjective(&bot, refusedStep) && refusedResult.routeRefused);
-        CHECK(bot.movespline->Finalized());
+        CHECK(!bot.movespline->Finalized());
         CHECK(bot.movespline->id == oldId);
         CHECK(bg::BgObjectiveWalkHolds(&bot));
         bg::ClearBgObjective(&bot);

@@ -73,6 +73,7 @@ struct ObjectiveState
     std::pair<ObjectGuid, std::uint32_t> bannerRefusal;
     bool routeFailed = false;
     bool carrying = false;
+    bool walkMidfield = false;
     bool holdReleased = false;
     BgPoint sample{};
     std::uint32_t stillSince = 0;
@@ -297,12 +298,18 @@ bool ShouldStartObjectiveMove(Player* bot, BgPoint const& target, bool crowdCont
 }
 
 // There is no walk to this objective for now: remember the failure so the next ticks back off instead of running the same path
-// search once a second. Stop the objective walk this layer started for the old target: when the objective changed, letting it
-// run would carry the bot toward the previous plan. Only splines this layer owns are stopped, and the leash goes too.
+// search once a second. A walk this layer started to another point is still the bot's way to an objective it can reach, so it
+// keeps that walk and its leash. A walk to this point belonged to the objective this step replaces: it is stopped while the
+// record still names the spline, and the leash goes.
 void RefuseObjectiveMove(Player* bot, ObjectiveState& state, BgPoint const& target, std::uint32_t now)
 {
-    StopObjectiveWalk(bot, state);
-    ClearLeash(bot);
+    if (BgStepKeepsObjectiveWalk(IsObjectiveWalkActive(bot, state), state.target, target))
+        WriteObjective(bot, state.target);
+    else
+    {
+        StopObjectiveWalk(bot, state);
+        ClearLeash(bot);
+    }
     state.routeFailed = true;
     state.failedTarget = target;
     state.failedAtMs = now;
@@ -311,7 +318,7 @@ void RefuseObjectiveMove(Player* bot, ObjectiveState& state, BgPoint const& targ
 // Launches the walk only on a route the core's path search completed on the terrain. A point move's own path fallback is a
 // direct line (PointMovementGenerator::Initialize), so an unreachable banner or a missing navmesh tile would send the bot
 // through a tower wall; this walk leaves the bot standing instead.
-WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCombat, std::uint32_t now)
+WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCombat, bool midfield, std::uint32_t now)
 {
     ObjectiveState& state = ObjectiveStates()[bot->GetGUID().GetCounter()];
     state.lastMs = now;
@@ -364,6 +371,7 @@ WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCom
     }
     state.routeFailed = false;
     state.holdReleased = false;
+    state.walkMidfield = midfield;
     state.target = target;
     state.pathResult = "launched";
     state.splineId = bot->movespline ? bot->movespline->GetId() : 0;
@@ -782,6 +790,12 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     }
     if (ObjectiveState* held = crowdControlled ? FindObjectiveState(bot) : nullptr)
         StopObjectiveWalk(bot, *held);
+    // A WSG bot that changes to the midfield order stops the walk this layer launched for another plan before either refusal
+    // path. A same-plan retarget, such as a chase moving to a new carrier point, leaves its walk alone.
+    if (step.midfield)
+        if (ObjectiveState* changed = FindObjectiveState(bot))
+            if (!changed->walkMidfield && IsObjectiveWalkActive(bot, *changed))
+                StopObjectiveWalk(bot, *changed);
     // Nothing to walk when the bot already stands at the point: a route of zero length would only make the core stop whatever
     // movement the bot has.
     bool const atTarget = Distance3d(bot, moveTarget) <= kMoveSampleYd;
@@ -791,17 +805,24 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     bool const refused = wantsMove && state && RouteBackedOff(*state, moveTarget, now);
 
     // The leash is the step's point only while the layer has a walk to it or the bot already stands there: a target with no
-    // walkable route keeps none, and a changed objective does not leave the old walk running.
+    // walkable route keeps none, and a walk to another point keeps its own leash.
     if (refused)
     {
-        if (ObjectiveState* refusedState = FindObjectiveState(bot))
+        // A backed-off target does not take a walk to another point away either: that walk is the way to an objective the bot can
+        // reach, and the selector takes that objective again on the next tick.
+        if (state && BgStepKeepsObjectiveWalk(IsObjectiveWalkActive(bot, *state), state->target, moveTarget))
+            WriteObjective(bot, state->target);
+        else
         {
-            if (IsWayOutActive(bot, *refusedState))
-                StopOwnedSpline(bot, refusedState->splineId);
-            else
-                StopObjectiveWalk(bot, *refusedState);
+            if (ObjectiveState* refusedState = FindObjectiveState(bot))
+            {
+                if (IsWayOutActive(bot, *refusedState))
+                    StopOwnedSpline(bot, refusedState->splineId);
+                else
+                    StopObjectiveWalk(bot, *refusedState);
+            }
+            ClearLeash(bot);
         }
-        ClearLeash(bot);
     }
     else
         WriteObjective(bot, step.point);
@@ -811,7 +832,7 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     // banner interaction approaches the live banner until the core accepts it.
     if (wantsMove && !refused && !playerWalk && ShouldStartObjectiveMove(bot, moveTarget, crowdControlled, carrying, now))
     {
-        WalkStart const started = StartObjectiveMove(bot, moveTarget, step.movesInCombat, now);
+        WalkStart const started = StartObjectiveMove(bot, moveTarget, step.movesInCombat, step.midfield, now);
         acted = started == WalkStart::Started;
         routeRefused = started == WalkStart::Refused;
         objectiveRouteGood = started == WalkStart::Started || started == WalkStart::Arrived;

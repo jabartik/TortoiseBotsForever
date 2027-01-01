@@ -181,11 +181,21 @@ def check_wayout_wiring(src):
 
 def check_wsg_midfield(src):
     wsg = src[WSG]
+    objective = src["forever/src/host/bg/TbBgObjective.cpp"]
     assert "if (objective.why == WsgWhy::Midfield)" in wsg, "only the midfield order uses the host ground lookup"
     assert "WsgMidfieldStepPoint(player, player->GetMap(), objective.point, facts.position," in wsg, \
         "the midfield point is put on the map's ground before the shared layer sees it"
     assert wsg.index("if (objective.why == WsgWhy::Midfield)") < wsg.index("step.point = { objective.point.x"), \
         "the host resolves the midfield height before building the step"
+    assert "mutable std::array<WsgMidfieldCache, 2> midfieldGround;" in wsg, \
+        "each team keeps its own midfield point so opposing refusals cannot flip it"
+    assert "flags.midfieldGround[own]" in wsg and "WsgMidfieldPointRefused(flags.midfieldGround[own]);" in wsg, \
+        "a refused WSG midfield walk reopens that team's cached point"
+    assert "step.midfield = objective.why == WsgWhy::Midfield;" in wsg, \
+        "only the WSG midfield order is marked as a plan change for the shared layer"
+    assert "if (step.midfield)" in objective and "!changed->walkMidfield && IsObjectiveWalkActive(bot, *changed)" in objective \
+        and "state.walkMidfield = midfield;" in objective, \
+        "entering the midfield order stops an old-plan walk, while a same-plan retarget keeps it"
 
 
 def check_both_sides_in_host(src):

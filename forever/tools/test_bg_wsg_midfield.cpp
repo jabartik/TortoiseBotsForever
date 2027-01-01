@@ -3,9 +3,10 @@
 //   g++ -std=c++17 -O1 -Wall -Wextra -Iforever/tools/bg_objective_fakes -I. -Iforever/src test_bg_wsg_midfield.cpp -o /tmp/test_bg_wsg_midfield
 //
 // Cases: the policy's midfield point (the average of the two flag stands, high above the field) reaches the walk with the map's
-// ground height; the lookup is cached for the match; a 14 yd incomplete end (inside the 15 yd snap) is accepted; a failed direct
-// route searches a ring of ground-height-checked points and takes the first complete route; an invalid or out-of-range ground
-// height falls back to the bot's own position instead of the averaged air height or zero.
+// ground height; the lookup is cached for the match; a 14 yd incomplete end (inside the 15 yd snap) is accepted; a complete
+// route must end near its point and takes its height from that end; a failed direct route searches a ring of ground-checked
+// points level with the midpoint ground and takes the first complete route; a refused cached point reopens after the retry
+// gate; an invalid or out-of-range ground height falls back to the bot's own position instead of the averaged air height or zero.
 #include "host/bg/TbBgWsgMidfield.h"
 
 #include "Map.h"
@@ -44,6 +45,9 @@ int main()
         bot.y = facts.position.y;
         bot.z = facts.position.z;
         bot.map.groundHeight = 308.0f;
+        bgtest::script = {};
+        bgtest::path = { G3D::Vector3(bot.x, bot.y, bot.z),
+            G3D::Vector3(midpoint.point.x, midpoint.point.y, 308.0f) };
         bg::WsgMidfieldCache cache;
         bg::WsgPoint const point = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint.point, facts.position, cache);
         CHECK_NEAR(point.x, midpoint.point.x);
@@ -58,6 +62,55 @@ int main()
         bg::WsgPoint const cached = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint.point, facts.position, cache);
         CHECK_NEAR(cached.z, 308.0f);
         CHECK(bot.map.heightLookups == 1);
+        bgtest::path = {};
+    }
+
+    // ---- a complete route must end near its point and takes its height from that end ----
+    {
+        Player bot;
+        bot.x = 510.0f;
+        bot.y = 0.0f;
+        bot.z = 310.0f;
+        bot.map.groundHeight = 308.0f;
+        bg::WsgPoint const midpoint = { 500.0f, 0.0f, 348.6f };
+        bg::WsgPoint const botPosition = { bot.x, bot.y, bot.z };
+        bgtest::nowMs = 10000;
+
+        // An end 4 yd away is not the midpoint, and the ring finds no other complete route.
+        bgtest::pathCalls = 0;
+        bgtest::script = [](bgtest::PathQuery const& q, PathType& type, Movement::PointsArray& points)
+        {
+            if (std::fabs(q.dx - 500.0f) < 0.01f && std::fabs(q.dy) < 0.01f)
+            {
+                type = PATHFIND_NORMAL;
+                points = { G3D::Vector3(q.sx, q.sy, q.sz), G3D::Vector3(504.0f, 0.0f, 308.0f) };
+                return true;
+            }
+            type = PATHFIND_NOPATH;
+            return true;
+        };
+        bg::WsgMidfieldCache farCache;
+        bg::WsgPoint const missed = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint, botPosition, farCache);
+        CHECK_NEAR(missed.x, midpoint.x);
+        CHECK_NEAR(missed.z, 308.0f);
+        CHECK(bgtest::pathCalls == 1 + 2 * bg::kWsgMidfieldRingPoints);
+
+        // An end within 3 yd horizontally and 5 yd in height is the point, with the height from the path end.
+        bgtest::nowMs += bg::kWsgMidfieldPathRetryMs;
+        bgtest::pathCalls = 0;
+        bgtest::script = [](bgtest::PathQuery const& q, PathType& type, Movement::PointsArray& points)
+        {
+            type = PATHFIND_NORMAL;
+            points = { G3D::Vector3(q.sx, q.sy, q.sz), G3D::Vector3(502.0f, 0.0f, 311.0f) };
+            return true;
+        };
+        bg::WsgMidfieldCache nearCache;
+        bg::WsgPoint const near = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint, botPosition, nearCache);
+        CHECK_NEAR(near.x, midpoint.x);
+        CHECK_NEAR(near.y, midpoint.y);
+        CHECK_NEAR(near.z, 311.0f);
+        CHECK(bgtest::pathCalls == 1);
+        bgtest::script = {};
     }
 
     // ---- an incomplete path that stops near the point uses the reachable end on the mesh ----
@@ -176,6 +229,110 @@ int main()
         CHECK(bot.map.heightLookups == 4);
         CHECK(bgtest::pathCalls == 0);
         bot.map.heightAt = {};
+        bgtest::script = {};
+    }
+
+    // ---- ring points must be level with the midpoint ground and end near the point they asked for ----
+    {
+        Player bot;
+        bot.x = 510.0f;
+        bot.y = 0.0f;
+        bot.z = 310.0f;
+        bg::WsgPoint const midpoint = { 500.0f, 0.0f, 348.6f };
+        bg::WsgPoint const botPosition = { bot.x, bot.y, bot.z };
+        bgtest::nowMs = 10000;
+        bgtest::pathCalls = 0;
+        bot.map.groundHeight = 308.0f;
+        bot.map.heightAt = [](float x, float y, float)
+        {
+            if (x > 509.0f && std::fabs(y) < 0.01f)
+                return 325.0f; // 17 yd above the midpoint ground: refused before a path search
+            return 308.0f;
+        };
+        bgtest::script = [](bgtest::PathQuery const& q, PathType& type, Movement::PointsArray& points)
+        {
+            if (std::fabs(q.dx - 500.0f) < 0.01f && std::fabs(q.dy) < 0.01f)
+            {
+                type = PATHFIND_NOPATH;
+                return true;
+            }
+            type = PATHFIND_NORMAL;
+            points = { G3D::Vector3(q.sx, q.sy, q.sz), G3D::Vector3(q.dx, q.dy, q.dz) };
+            return true;
+        };
+        bg::WsgMidfieldCache cache;
+        bg::WsgPoint const ring = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint, botPosition, cache);
+        CHECK_NEAR(ring.x, 507.07f);
+        CHECK_NEAR(ring.y, 7.07f);
+        CHECK_NEAR(ring.z, 308.0f);
+        CHECK(bgtest::pathCalls == 2); // failed midpoint, then the 45 degree point; the high east point had no search
+
+        // A complete ring route whose actual end is 6 yd above the point is not accepted.
+        bgtest::pathCalls = 0;
+        bot.map.heightAt = {};
+        bgtest::script = [](bgtest::PathQuery const& q, PathType& type, Movement::PointsArray& points)
+        {
+            if (std::fabs(q.dx - 500.0f) < 0.01f && std::fabs(q.dy) < 0.01f)
+            {
+                type = PATHFIND_NOPATH;
+                return true;
+            }
+            type = PATHFIND_NORMAL;
+            points = { G3D::Vector3(q.sx, q.sy, q.sz), G3D::Vector3(q.dx, q.dy, q.dz + 6.0f) };
+            return true;
+        };
+        bg::WsgMidfieldCache highCache;
+        bg::WsgPoint const high = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint, botPosition, highCache);
+        CHECK_NEAR(high.x, midpoint.x);
+        CHECK_NEAR(high.z, 308.0f);
+        CHECK(bgtest::pathCalls == 1 + 2 * bg::kWsgMidfieldRingPoints);
+        bgtest::script = {};
+    }
+
+    // ---- a later bot's refused walk reopens the point search after the retry gate ----
+    {
+        Player bot;
+        bot.x = 510.0f;
+        bot.y = 0.0f;
+        bot.z = 310.0f;
+        bg::WsgPoint const midpoint = { 500.0f, 0.0f, 348.6f };
+        bg::WsgPoint const botPosition = { bot.x, bot.y, bot.z };
+        bot.map.groundHeight = 308.0f;
+        bgtest::nowMs = 10000;
+        bgtest::pathCalls = 0;
+        bgtest::script = [](bgtest::PathQuery const& q, PathType& type, Movement::PointsArray& points)
+        {
+            type = PATHFIND_NORMAL;
+            points = { G3D::Vector3(q.sx, q.sy, q.sz), G3D::Vector3(500.0f, 0.0f, 308.0f) };
+            return true;
+        };
+        bg::WsgMidfieldCache cache;
+        bg::WsgPoint const first = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint, botPosition, cache);
+        CHECK_NEAR(first.z, 308.0f);
+        CHECK(bgtest::pathCalls == 1);
+
+        // A refused walk clears the cached point and restores the midpoint ground; the retry gate still holds for 5 s.
+        bg::WsgMidfieldPointRefused(cache);
+        bgtest::nowMs = 12000;
+        bgtest::pathCalls = 0;
+        bg::WsgPoint const waiting = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint, botPosition, cache);
+        CHECK_NEAR(waiting.x, midpoint.x);
+        CHECK_NEAR(waiting.y, midpoint.y);
+        CHECK_NEAR(waiting.z, 308.0f);
+        CHECK(bgtest::pathCalls == 0);
+
+        // After the gate a new search runs and accepts the new endpoint height.
+        bgtest::nowMs = 16000;
+        bgtest::script = [](bgtest::PathQuery const& q, PathType& type, Movement::PointsArray& points)
+        {
+            type = PATHFIND_NORMAL;
+            points = { G3D::Vector3(q.sx, q.sy, q.sz), G3D::Vector3(500.0f, 0.0f, 309.0f) };
+            return true;
+        };
+        bg::WsgPoint const reopened = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint, botPosition, cache);
+        CHECK_NEAR(reopened.x, midpoint.x);
+        CHECK_NEAR(reopened.z, 309.0f);
+        CHECK(bgtest::pathCalls == 1);
         bgtest::script = {};
     }
 

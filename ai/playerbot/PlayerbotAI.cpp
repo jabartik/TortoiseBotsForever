@@ -5672,6 +5672,12 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
     // fix bots in BG not having proper strategies
     if (bot->InBattleground() && !HasStrategy("battleground", BotState::BOT_STATE_NON_COMBAT))
         ResetStrategies();
+    // A free bot that left a match keeps the battleground kit until its strategies are rebuilt once: match end, timeout, a
+    // leave or a teleport out do not always rebuild it. Combat and a pending teleport wait for the next update; a rebuild
+    // outside a match does not add "battleground" back, so this runs once per stay.
+    else if (!bot->InBattleground() && bot->IsInWorld() && !bot->IsInCombat() && !bot->IsBeingTeleported() &&
+        sRandomBotFacade.IsFreeBot(bot) && HasStrategy("battleground", BotState::BOT_STATE_NON_COMBAT))
+        ResetStrategies();
 
     if (master && master->IsInWorld())
 	{
