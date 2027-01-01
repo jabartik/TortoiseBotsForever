@@ -393,6 +393,7 @@ In player-led five-player dungeons, the breath watch also runs when dungeon run 
 The walk made to open a door ends before the leaf, on the side the opener stands on, within the object's reach.
 The bot with the order to open a gate is not held by the shut-door check of that gate.
 The run policy recalls a fetching tank when the waiting party is attacked or a member dies.
+The movement guard reuses a recent door refusal only while the same door is still closed.
 An off-spawn wanderer can get a delayed retry after a dead-zone cancellation. Each retry checks the approach again.
 A failed stand pull can retry its missing target with the existing body pull and route checks after a minute of waiting in a bots-only dungeon.
 After the usual pull attempts fail against an enemy that stayed in place, the run pauses with the reason.

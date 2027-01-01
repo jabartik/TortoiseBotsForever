@@ -3094,7 +3094,7 @@ bool ai::FollowFindClosedDoorOnSegment(Player* bot, G3D::Vector3 const& from, G3
 
 static bool RunRouteDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
     char const* action, bool recover, std::vector<G3D::Vector3>* approach = nullptr, ObjectGuid except = ObjectGuid(),
-    bool openWalk = false)
+    bool openWalk = false, DoorWatch::NearDoor* refused = nullptr)
 {
     if (route.size() < 2 || !ai::RunWalkDoorGate(ai, bot, action))
         return false;
@@ -3110,6 +3110,8 @@ static bool RunRouteDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
         return false;
     }
     NoteRunRouteDoorVeto(ai, bot, *spot, action, recover && running);
+    if (refused)
+        *refused = *spot;
     return true;
 }
 
@@ -3173,7 +3175,8 @@ bool ai::OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float 
     uint32 const mapId = bot->GetMapId();
     LastMovement& movement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
     DoorVeto::Ask& ask = movement.ownStepDoorAsk;
-    if (DoorVeto::RefusedBefore(ask, mapId, x, y, z, actionName, nowMs))
+    if (DoorVeto::RefusedBefore(ask, mapId, x, y, z, actionName, nowMs) &&
+        FollowDoorShut(FollowDoorObject(bot, ask.door)))
         return true;
 
     WorldPosition const from(bot);
@@ -3181,7 +3184,7 @@ bool ai::OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float 
     std::vector<WorldPosition> route = from.GetPathTo(to, bot);
     if (route.size() < 2)
         route = {from, to};
-    bool const vetoed = RunRouteDoorVetoed(ai, bot, route, actionName.c_str(), recover);
+    bool const vetoed = RunRouteDoorVetoed(ai, bot, route, actionName.c_str(), recover, nullptr, {}, false, &ask.door);
     if (vetoed)
         DoorVeto::NoteRefused(ask, mapId, x, y, z, actionName, nowMs);
     return vetoed;

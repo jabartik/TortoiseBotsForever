@@ -462,6 +462,7 @@ While paused, a new walk outside the run clears the action remembered by the run
 The watch reads combat targets only at a shut gate during combat in a bot-led run with the gate wait enabled.
 
 For a boss door gather, `TbRunFacts` uses the door's collision model to read which side each party member is on.
+For an altar retry after a wipe, the host reads the door from the open step immediately before the ritual in the same leg.
 `BotRunDoorOpeningYd` gives how near the run opens a door. `BotRunDoorApproachClear` checks the current key door's opener and reads for idle packs along the shortened leader walk.
 `BotRunOpenGateTarget` names the game object an active open order of a bot targets, so the shut-door check leaves that gate to the opener.
 `TbRunPlan` reads the live boss from the spawn index so a bot can release its pet as soon as the boss engages.

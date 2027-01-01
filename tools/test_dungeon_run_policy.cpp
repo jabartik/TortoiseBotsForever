@@ -133741,6 +133741,84 @@ static void TestClosingBossDoorGather()
     CHECK(unsafe.state == State::Paused && order.empty());
 }
 
+static void TestWipeRetryWaitsForTheLastMemberInsideTheDoor()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Open, 9.0f), Step(PlanStepKind::Ritual, 10.0f)};
+    plan.steps[0].entry = 300;
+    plan.steps[1].entry = 400;
+    plan.steps[1].param = 3;
+    for (int size : {5, 40})
+    {
+        Facts f = Party(10.0f);
+        f.raid.on = size == 40;
+        f.carrier = "Lead";
+        f.total = f.alive = size;
+        f.members = {MemberAt("Lead", 10.0f, 0.0f, 0.0f, 0.0f)};
+        for (int i = 1; i < size; ++i)
+            f.members.push_back(MemberAt("Member" + std::to_string(i), 10.0f, 0.0f, 0.0f, 0.0f));
+        for (int i = 0; i < size; ++i)
+        {
+            f.members[i].tank = i < (size == 40 ? 4 : 1);
+            f.members[i].healer = !f.members[i].tank && i < (size == 40 ? 14 : 2);
+            f.members[i].insideBossDoor = true;
+        }
+        f.leadInsideBossDoor = f.bossDoorSideKnown = f.objectReadable = f.objectIsDoor = true;
+        f.objectState = 1;
+        f.members.back().x = 8.0f;
+        f.members.back().insideBossDoor = false;
+
+        Run first = Start(&plan, 1);
+        std::string order;
+        RitualStep(first, f, *Current(first), kTickMs, order);
+        CHECK(Has(order, "ritual entry:400"));
+
+        Run retry = Start(&plan, 1);
+        retry.eventRearmed.insert(1);
+        order.clear();
+        RitualStep(retry, f, *Current(retry), kTickMs, order);
+        CHECK(!retry.orderSent && Has(order, "move 10.0"));
+        f.members.back().x = 20.0f;
+        f.members.back().insideBossDoor = true;
+        order.clear();
+        RitualStep(retry, f, *Current(retry), kTickMs, order);
+        CHECK(retry.orderSent && Has(order, "ritual entry:400"));
+
+        Run shut = Start(&plan, 1);
+        shut.eventRearmed.insert(1);
+        f.members.back().x = 8.0f;
+        f.members.back().insideBossDoor = false;
+        f.objectState = 0;
+        order.clear();
+        RitualStep(shut, f, *Current(shut), 29000, order);
+        CHECK(shut.state == State::Running && order.empty());
+        RitualStep(shut, f, *Current(shut), 1000, order);
+        CHECK(shut.state == State::Paused && !shut.orderSent && order.empty());
+        CHECK(Has(shut.note, "300 within 30 s") && Has(shut.note, f.members.back().name));
+    }
+}
+
+static void TestWipedBossDoorGatherUsesTheRetryLimit()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].door = 300;
+    Facts f = Party(10.0f);
+    f.carrier = "Lead";
+    f.total = f.alive = 2;
+    f.members = {MemberAt("Lead", 10.0f, 0.0f, 0.0f, 0.0f), MemberAt("Follower", 8.0f, 0.0f, 0.0f, 2.0f)};
+    f.leadInsideBossDoor = f.members.front().insideBossDoor = true;
+    f.bossDoorSideKnown = f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+
+    Run retry = Start(&plan, 1);
+    retry.autoRegroups = 1;
+    std::string order;
+    CHECK(BossDoorGatherTick(retry, f, *Current(retry), order, 30000));
+    CHECK(retry.state == State::Paused && order.empty());
+    CHECK(Has(retry.note, "300 within 30 s") && Has(retry.note, "Follower"));
+}
+
 static void TestBossDoorGatherNamesMissingMembersAtItsLimit()
 {
     DungeonPlan plan;
@@ -134222,6 +134300,8 @@ struct TestCase
 static constexpr TestCase kCases[] =
 {
     RUN_CASE(TestClosingBossDoorGather)
+    RUN_CASE(TestWipeRetryWaitsForTheLastMemberInsideTheDoor)
+    RUN_CASE(TestWipedBossDoorGatherUsesTheRetryLimit)
     RUN_CASE(TestBossDoorGatherNamesMissingMembersAtItsLimit)
     RUN_CASE(TestBossDeathDuringDoorGatherRestoresIdleCeiling)
     RUN_CASE(TestDeadMemberAtAShutBossDoorIsRevivedFirst)

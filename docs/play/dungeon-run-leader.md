@@ -854,6 +854,7 @@ Bots within 40 yards can open the door and cross while someone is away. After 60
 The door wait ends when someone dies, the party regroups or starts the way back, or the leader moves more than 40 yards away. It can start again on the next attempt.
 
 Inside a marked boss door, the party has up to 90 seconds to gather.
+After a wipe, the run gives living party members 30 seconds to get inside a closing boss door before it pauses and names who is missing.
 The lead bot must be within 1.5 yd of the point and the other bots within 3.5 yd, on the inside if the door's sides can be read.
 Players count within 20 yd on the same floor and inside, or within 1.5 yd if the door's sides cannot be read.
 With the lead in place and the door open, a follower standing too far away for 3 seconds is ordered within 2 yd, one per tick.
