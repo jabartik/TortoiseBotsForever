@@ -388,11 +388,12 @@ Dock pathfinding starts only when the follower has no transport state and uses w
 At the sampled Booty Bay and Ratchet stops, a failed deck approach can board from the dry pier edge within 50 yards
 horizontally and 3.5 yards vertically of the player, with line of sight to the player or the boat and both out of combat.
 The `pier-board-check` log records the first refused boarding check on each due attempt at these piers.
-At any boat or zeppelin stop, passengers can leave for the followed player's supported dry position on the same map within 100 yards.
+At any boat or zeppelin stop, passengers can teleport to the followed player's dry position on the same map within 100 yards once static ground or the dry navmesh supports it.
 New movement orders, stays, guards, passive mode and holds or placements clear the pending landing, as does stopping follow.
-The near-distance catch-up exception for a missed landing requires the current follow target to be the bound player.
+The near-distance catch-up exception for a missed landing or a departing ship requires the current follow target to be the bound player.
 After leaving, a bot within one yard of its dry goal resumes following. Complete dry-route checks run every second until five seconds or ship departure, then every three seconds while the landing remains pending.
 The engine build remembers a shared ship so a detached follower can catch up even with line of sight, once the player has dry footing and the host finds a checked dry floor.
+For followers still aboard, the host checks the player's own dry position and uses it directly for catch-up.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 When the startup logger accepts warnings, the host submits pending route backup and skip notices and marks them as shown.
 The route backup notice read and write both use the world database schema guards.

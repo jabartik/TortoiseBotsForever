@@ -78,7 +78,8 @@ The bot can follow the dry, supported part of a partial path. If it misses the b
 For a stopped tram or lift, distant bots still follow toward the station edge.
 
 A passenger waits for its own platform to stop. On a boat or zeppelin, the bot teleports to a player on foot on dry,
-supported ground on the same map within 100 yd. The player can keep moving.
+supported ground on the same map within 100 yd. Static ground or the dry navmesh must support the landing. The player can keep moving.
+If the player jumps off a moving ship, followers can catch up from aboard once the player reaches dry ground.
 If no complete dry walk starts within five seconds after leaving or the ship departs, the host can place the bot at the player's dry position.
 On a lift or tram, the bot teleports to the master on the same map once the master has left the platform, moved less
 than one yard for at least one second, is neither falling nor teleporting, and is within 30 yd horizontally and 15 yd

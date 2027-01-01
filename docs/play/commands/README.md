@@ -47,9 +47,10 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 A movement order such as `come` ends the bot's meal and starts the ordered walk when the route is clear.
 With `follow`, bots walk to the pier, board a stopped boat or zeppelin when in reach and can catch up if they miss it.
 Bots that lose their place aboard wait until you are on firm, dry ground and there is a checked landing, even if they can see you.
-Bots leave a stopped boat or zeppelin to join you on dry ground within 100 yards, even while you are walking or running.
+Bots leave a stopped boat or zeppelin only for checked dry ground within 100 yards, even while you are walking or running.
+If you jump off while the ship is moving, your bots stay aboard and can catch up once you reach dry ground.
 New movement orders, stays, guards, passive mode and holds or placements end pending ship landing recovery, as does stopping follow.
-Nearby ship landing recovery applies only when the bot follows its bound player. Bots following another member use normal catch-up rules.
+Nearby ship landing recovery applies only when the bot follows its bound player.
 After leaving, bots already at the dry goal resume following. Otherwise they check for a complete dry path every second, then every three seconds once catch-up is due after five seconds or ship departure.
 At a boat stop with a known pier, bots outside boarding reach try a dry walk of up to 60 yards to that pier.
 They retry a refused walk after three seconds while the boat stays stopped and get fresh tries as they come closer.

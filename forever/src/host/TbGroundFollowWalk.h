@@ -78,11 +78,12 @@ inline dtPolyRef GroundMeshNearFloor(dtNavMeshQuery const& query, TrailStep cons
 class GroundMeshProbe
 {
 public:
-    explicit GroundMeshProbe(Player* bot) : bot_(bot) {}
+    explicit GroundMeshProbe(Player* bot, bool staticOnly = false) : bot_(bot), staticOnly_(staticOnly) {}
 
     float Height(float x, float y, float z, float depth) const
     {
-        return bot_->GetMap()->GetHeight(bot_->GetPhaseShift(), x, y, z, true, depth);
+        return staticOnly_ ? bot_->GetMap()->GetStaticHeight(bot_->GetPhaseShift(), x, y, z, true, depth)
+            : bot_->GetMap()->GetHeight(bot_->GetPhaseShift(), x, y, z, true, depth);
     }
 
     // The caller holds the tile read lock through each use of the query.
@@ -111,6 +112,7 @@ public:
 
 private:
     Player* bot_;
+    bool staticOnly_;
     std::optional<dtNavMeshQuery> query_;
     bool ready_ = false;
 };
@@ -173,17 +175,18 @@ inline Position const* BoatPierAtStop(WorldObject const* boat)
     return nullptr;
 }
 
-inline bool DryPierPoint(Player* bot, Position const& point)
+inline bool DryPierPoint(Player* bot, Position const& point, bool staticOnly = false)
 {
-    GroundMeshProbe mesh(bot);
+    GroundMeshProbe mesh(bot, staticOnly);
     float const x = point.GetPositionX(), y = point.GetPositionY(), z = point.GetPositionZ();
     return !TortoiseBots::run::liquid::PointRefusedOnMap(bot->GetMap(), x, y, z) && GroundStopFloor(mesh, x, y, z);
 }
 
 inline bool DryShipLanding(Player* player)
 {
+    // A player can lose the passenger flag while still over the hull, which also answers the dynamic height probe.
     return player->GetTransGUID().IsEmpty() &&
-        GroundStopOnFoot(player) && DryPierPoint(player, player->GetPosition());
+        GroundStopOnFoot(player) && DryPierPoint(player, player->GetPosition(), true);
 }
 
 inline bool RouteLeaveOnFoot(Player* bot, Player* player)
@@ -246,7 +249,7 @@ inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Ma
         return false;
     auto points = path.GetPath();
     points.front() = {bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
-    GroundMeshProbe mesh(bot);
+    GroundMeshProbe mesh(bot, requireFullPath);
     auto const unsafe = [&](float x, float y, float z)
         { return TortoiseBots::run::liquid::PointRefusedOnMap(bot->GetMap(), x, y, z) || !GroundStopFloor(mesh, x, y, z); };
     auto const blocked = std::adjacent_find(points.begin(), points.end(), [&](auto const& a, auto const& b)

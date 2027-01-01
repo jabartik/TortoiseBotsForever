@@ -245,11 +245,11 @@ class TransportFollowWiring(unittest.TestCase):
         seat = function(SEAM, "bool LostSharedShipSeat(")
         self.assertIn("!masterShip && nearby && ai::DryShipLanding(master)", seat)
         dry = function(GROUND, "inline bool DryShipLanding(")
-        self.assertIn("GroundStopOnFoot(player) && DryPierPoint(player, player->GetPosition())", dry)
+        self.assertIn("GroundStopOnFoot(player) && DryPierPoint(player, player->GetPosition(), true)", dry)
         mgr = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
         think = function(mgr, "void BotMgr::Think(Bot& bot, Player* me)")
-        self.assertIn("(missedShipLanding || lostShipSeat) && !ai::DryShipLanding(master)", think)
-        self.assertIn("lostShipSeat && !ai::DryPierPoint(master, Position(x, y, groundZ))", think)
+        self.assertIn("(shipPassenger || missedShipLanding || lostShipSeat) && !ai::DryShipLanding(master)", think)
+        self.assertIn("lostShipSeat && !ai::DryPierPoint(master, Position(x, y, groundZ), true)", think)
         self.assertRegex(think, r'if \(!foundLanding && lostShipSeat\)\s+reason = "[^"]+";\s+else\s*\{')
 
     def test_ship_landing_finishes_if_already_there_and_paces_failed_searches(self):
@@ -472,7 +472,7 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertLess(body.index("in.masterOnDryGround ="), body.index("DecideTransportFollow(in)"))
         landing = function(GROUND, "inline bool RouteLeaveOnFoot(")
         self.assertIn("player->FindMap() == bot->FindMap() && DryShipLanding(player)", landing)
-        self.assertIn("GroundStopOnFoot(player) && DryPierPoint(player, player->GetPosition())", GROUND)
+        self.assertIn("GroundStopOnFoot(player) && DryPierPoint(player, player->GetPosition(), true)", GROUND)
         foot = function(GROUND, "inline bool GroundStopOnFoot(")
         self.assertIn("GroundFollowOnFoot(bot, allowShallowWater) && !bot->IsFalling()", foot)
         dry = function(GROUND, "inline bool DryPierPoint(")
@@ -587,6 +587,41 @@ class TransportFollowWiring(unittest.TestCase):
         native = function(MOVE, "bool MovementAction::GuardedFollow(")
         self.assertLess(native.index("FollowOnTransport(target)"), native.index("->MoveFollow("))
 
+    def test_bay_landing_requires_shore_support_before_releasing_the_passenger(self):
+        deck = (-14276.4, 587.1, 6.0)
+        first_drop = (-14276.0, 583.0, 3.7)
+        player_on_pier = (-14296.0, 551.0, 8.9)
+        after_twenty_seconds = ((-14394.7, 490.7, 0.0), (-14387.0, 481.8, 0.0))
+        self.assertLess(dist(deck, first_drop), 5)
+        for water, gap in zip(after_twenty_seconds, (110.6, 109.5)):
+            self.assertLessEqual(gap, dist(water, player_on_pier))
+            self.assertLess(dist(water, player_on_pier) - gap, 6)
+
+        dry = function(GROUND, "inline bool DryShipLanding(")
+        self.assertTrue("DryPierPoint(player, player->GetPosition(), true)" in dry, "Landing must exclude the hull")
+        self.assertRegex(GROUND, r"staticOnly_\s*\?\s*bot_->GetMap\(\)->GetStaticHeight\(")
+        leave = follow_body().split("TransportFollowStep::Leave:", 1)[1]
+        self.assertRegex(leave, r"if \(!in.botRouteTransport\)\s+botPlatform->RemovePassenger\(bot\);")
+
+    def test_catch_up_rechecks_a_passengers_destination_after_the_player_swims_ashore(self):
+        deck = (-1248.5, -4653.5, 6.0)
+        swimming_player = (-1058.6, -4079.7, 0.0)
+        ashore = (-994.2, -3812.8, 5.3)
+        self.assertAlmostEqual(dist(deck, swimming_player), 604.5, delta=0.5)
+        self.assertGreater(dist(deck, ashore), 100)
+
+        mgr = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
+        think = function(mgr, "void BotMgr::Think(Bot& bot, Player* me)")
+        self.assertTrue("shipPassenger = dynamic_cast<Transport const*>(me->GetTransport()) != nullptr;" in think,
+                        "Catch-up must recognize attached passengers as well as lost seats")
+        dry_gate = think.index("(shipPassenger || missedShipLanding || lostShipSeat) && !ai::DryShipLanding(master)")
+        self.assertLess(dry_gate, think.index("me->TeleportTo(landing)"))
+        self.assertIn("for (int i = 0; !shipPassenger &&", think)
+        self.assertIn("if (sameMap && !far && !shipRecovery)", think)
+        self.assertIn("!reclaimHeld && !lostShipSeat && !shipRecovery", think)
+        self.assertTrue("rideHoldsMove = shipPassenger || tbhost::ride::HoldsMovement(me);" in think,
+                        "The ship can change maps before the swimmer reaches shore")
+
     def test_first_walk_from_the_recorded_pier_requires_a_complete_dry_path(self):
         landing = (-14280.9, 566.6, 7.3)
         goal = (-14296.0, 551.0, 8.9)
@@ -594,11 +629,12 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertLess(dist(landing, goal), 23)
         self.assertGreater(dist(goal, offshore), 100)
         leave = follow_body().split("TransportFollowStep::Leave:", 1)[1]
-        self.assertLess(leave.index("landing = {bot->FindMap(), 0};"), leave.index("RemovePassenger(bot)"))
+        self.assertLess(leave.index("bot->TeleportTo("), leave.index("landing = {bot->FindMap(), 0};"))
         body = follow_body()
         self.assertIn("ai::WalkToDock(bot, target, {}, false, nullptr, true)", body)
         self.assertLess(body.index("landing.second == bot->movespline->GetId()"), body.index("DecideTransportFollow(in)"))
         walk = function(GROUND, "inline bool WalkToDock(")
+        self.assertIn("GroundMeshProbe mesh(bot, requireFullPath);", walk)
         dry = walk[walk.index("if (requireFullPath"):walk.index("points.erase(")]
         for check in ("type != PATHFIND_NORMAL", "blocked != points.end()", "(*land - destination).squaredLength()"):
             self.assertIn(check, dry)
@@ -635,8 +671,8 @@ class TransportFollowWiring(unittest.TestCase):
         useful = function(FOLLOW, "bool FollowAction::isUseful()")
         self.assertIn("TransportOfCompat(followTarget) || ai->GetFollowShipLanding().first", useful)
         leave = follow.split("TransportFollowStep::Leave:", 1)[1]
-        self.assertLess(leave.index("{botPlatformObject->GetGUID(), WorldTimer::getMSTime()}"),
-                        leave.index("RemovePassenger(bot)"))
+        self.assertLess(leave.index("bot->TeleportTo("),
+                        leave.index("{botPlatformObject->GetGUID(), WorldTimer::getMSTime()}"))
 
     def test_new_movement_or_a_hold_permanently_cancels_landing_recovery(self):
         mgr = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
@@ -669,8 +705,9 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertIn('GetValue<Unit*>("follow target")->Get()', think)
         self.assertRegex(think, r"bool const missedShipLanding = .*followTarget == master &&")
         self.assertIn("bool const far = sameMap && !me->IsWithinDist(master, 100.0f);", think)
-        self.assertIn("if (sameMap && !far && !missedShipLanding)", think)
-        self.assertIn("far && bot.outOfSightMs < 10000 && !reclaimHeld && !lostShipSeat && !missedShipLanding", think)
+        self.assertIn("shipRecovery = missedShipLanding || (shipPassenger && followTarget == master", think)
+        self.assertIn("if (sameMap && !far && !shipRecovery)", think)
+        self.assertIn("far && bot.outOfSightMs < 10000 && !reclaimHeld && !lostShipSeat && !shipRecovery", think)
 
     def test_stranded_booty_bay_passengers_can_catch_up_to_dry_ground_within_100_yards(self):
         deck = (-14275.9, 587.0, 6.0)
@@ -680,12 +717,12 @@ class TransportFollowWiring(unittest.TestCase):
             self.assertLess(gap, 100)
         mgr = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
         think = function(mgr, "void BotMgr::Think(Bot& bot, Player* me)")
-        self.assertIn("if (sameMap && !far && !missedShipLanding)", think)
-        self.assertIn("far && bot.outOfSightMs < 10000 && !reclaimHeld && !lostShipSeat && !missedShipLanding", think)
-        self.assertLess(think.index("(missedShipLanding || lostShipSeat) && !ai::DryShipLanding(master)"),
+        self.assertIn("if (sameMap && !far && !shipRecovery)", think)
+        self.assertIn("far && bot.outOfSightMs < 10000 && !reclaimHeld && !lostShipSeat && !shipRecovery", think)
+        self.assertLess(think.index("(shipPassenger || missedShipLanding || lostShipSeat) && !ai::DryShipLanding(master)"),
                         think.index("me->TeleportTo(landing)"))
         self.assertIn("WorldLocation landing = master->GetWorldLocation();", think)
-        self.assertIn("for (int i = 0; (!missedShipLanding || lostShipSeat) && masterMapPtr", think)
+        self.assertIn("for (int i = 0; !shipPassenger && (!missedShipLanding || lostShipSeat) && masterMapPtr", think)
         self.assertRegex(think, r"if \(missedShipLanding\)\s*catchUpAI->ClearFollowShipLanding\(\);")
 
     def test_dock_tries_require_movement_and_the_bot_stands_and_runs(self):

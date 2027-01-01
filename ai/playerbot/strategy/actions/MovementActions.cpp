@@ -11701,19 +11701,22 @@ bool MovementAction::FollowOnTransport(Unit* target)
             ai->GetFollowDock() = {};
             ai->ForgetFollowGround();
             ai->ForgetStoredRoute();
-            if (in.botRouteTransport && botPlatformObject)
-            {
-                landing = {bot->FindMap(), 0};
-                ai->GetFollowShipDeparture() = {botPlatformObject->GetGUID(), WorldTimer::getMSTime()};
-            }
-            botPlatform->RemovePassenger(bot);
+            if (!in.botRouteTransport)
+                botPlatform->RemovePassenger(bot);
             // A same-map teleport, not a bare relocation: every client sees the bot land, and its movement info drops
             // the transport. Combat and the pet stay.
             float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();
             if (bot->TeleportTo(bot->GetMapId(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
                     target->GetOrientation(), TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET))
+            {
+                if (in.botRouteTransport && botPlatformObject)
+                {
+                    landing = {bot->FindMap(), 0};
+                    ai->GetFollowShipDeparture() = {botPlatformObject->GetGUID(), WorldTimer::getMSTime()};
+                }
                 TortoiseBots::BotCommands::NoteRunBotMoved(bot, "ride-place", fromX, fromY, fromZ, target->GetPositionX(),
                     target->GetPositionY(), target->GetPositionZ(), "left a transport its leader is off");
+            }
             return true;
         }
     }
