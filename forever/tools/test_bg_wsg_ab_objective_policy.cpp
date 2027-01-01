@@ -2321,6 +2321,37 @@ int main()
         CHECK(!bg::AbWaitForBackup(true, 2, false, 0));
     }
 
+    // ---- Arathi Basin groups gather, then walk ----
+    {
+        bg::AbObjectiveFacts facts;
+        facts.side = bg::BgSide::Alliance;
+        facts.inProgress = true;
+        facts.nodes.fill(bg::AbNodeState::HordeOccupied);
+        facts.nodes[0] = bg::AbNodeState::AllianceOccupied;
+        facts.wasOurs[0] = true;
+        facts.nodePoints = {{{ 100, 0, 0 }, { 200, 0, 0 }, { 300, 0, 0 }, { 400, 0, 0 }, { 500, 0, 0 }}};
+        auto const gathering = [&](float x)
+        {
+            bg::AbPlan plan;
+            plan.target = 1;
+            plan.since = 1000;
+            plan.rallies = { 0 };
+            plan.bots.resize(4);
+            for (std::size_t i = 0; i < plan.bots.size(); ++i)
+            {
+                plan.bots[i].guid = i + 1;
+                plan.bots[i].alive = true;
+                plan.bots[i].position = { i < 2 ? x : 0.0f, 0, 0 };
+            }
+            return plan;
+        };
+        bg::AbMemory memory;
+        bg::AbPlan far = gathering(0.0f), near = gathering(90.0f);
+        CHECK(bg::AbPlanStep(far, facts, memory, 0, -1, 2000).node == 0);      // nobody there yet: wait at our base
+        CHECK(bg::AbPlanStep(far, facts, memory, 0, -1, 16000).node == 1);     // 15 seconds are over: go
+        CHECK(bg::AbPlanStep(near, facts, memory, 0, -1, 2000).node == 1);     // half of the group is there: go
+    }
+
     // ---- Arathi Basin team plans ----
     {
         CHECK(bg::AbBaseGoal(0, 0, 2, 2000) == 3);
@@ -2330,7 +2361,6 @@ int main()
         CHECK(!bg::AbPlanDue(15999, 1000, false));
         CHECK(bg::AbPlanDue(16000, 1000, false));
         CHECK(bg::AbPlanDue(1001, 1000, true));
-        CHECK(!bg::AbRallyReady(3, 1, 14999));
         bg::AbObjectiveFacts facts;
         facts.side = bg::BgSide::Alliance;
         facts.nodes.fill(bg::AbNodeState::HordeOccupied);
