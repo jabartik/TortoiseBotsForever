@@ -1,8 +1,8 @@
 ---
-id: server-release-notes-next
-title: TortoiseBotsForever next version release notes
+id: server-release-notes-1.1
+title: TortoiseBotsForever 1.1.0 release notes
 category: server
-summary: Player changes, update steps, new settings, off-by-default switches and known limits for the next version.
+summary: Player changes, update steps, new settings, off-by-default switches and known limits for version 1.1.0.
 tags: [release, upgrade, dungeons]
 relates_to:
   - server-install
@@ -11,9 +11,9 @@ relates_to:
   - play-known-limitations
 ---
 
-# TortoiseBotsForever next version release notes
+# TortoiseBotsForever 1.1.0 release notes
 
-The next version
+TortoiseBotsForever 1.1.0. Version numbers follow [semantic versioning](https://semver.org): 1.0.x has only repairs, 1.x.0 adds features and settings, 2.0.0 would change something that worked before.
 
 ## What's new for players
 
@@ -44,4 +44,5 @@ The next version
 
 - A bot can stay behind on a pier in Booty Bay.
 - A follower can stand still although his way is free; this is repaired in the version after.
+- Each bot that a player commands writes a log file in the `bots` folder of the server logs. One file stops at 100 MB, but all files together have no limit. Set `AiPlayerbot.EnableActionLog = 0` if you do not need them.
 - Raid rules are off.
