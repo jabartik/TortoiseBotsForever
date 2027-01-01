@@ -705,6 +705,33 @@ static void CheckWayOutOrder(bool clickOrder)
     bg::ClearBgObjective(&bot);
 }
 
+static void CheckWayOutSkipsPlayerPointOrder()
+{
+    Player bot;
+    Reset(bot);
+    bot.guidLow = 206;
+    bot.inCombat = false;
+    bot.aura = 0;
+    TortoiseBots::BotMgr::Instance().free = true;
+    bgtest::nowMs += 2000;
+    bgtest::pathOk = false;
+    bg::BgObjectiveResult result;
+    bg::BgObjectiveStep const step = MoveStep(result, { 100.0f, 0.0f, 0.0f });
+
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    int const before = bot.movespline->id;
+    // A direct player .tb go point order owns the bot (generator added, spline not launched yet): no way-out step starts.
+    bot.motionMaster.currentType = POINT_MOTION_TYPE;
+    bg::NoteBgObjectivePlayerOrder(&bot);
+    bgtest::nowMs += bg::kBgWayOutAfterMs - 1000;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    bgtest::nowMs += 1000;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.movespline->id == before);
+    CHECK(bot.motionMaster.currentType == POINT_MOTION_TYPE);
+    bg::ClearBgObjective(&bot);
+}
+
 static void CheckWayOutThreeTriesThenStop()
 {
     Player bot;
@@ -1059,6 +1086,7 @@ int main()
 
     CheckWayOutOrder(false);                          // midfield order
     CheckWayOutOrder(true);                           // enemy-flag order (click order without a live flag near)
+    CheckWayOutSkipsPlayerPointOrder();
     CheckWayOutThreeTriesThenStop();
     CheckWayOutCrowdControlDoesNotCount();
     CheckWayOutStopsOnControlOrderClearAndDeath();

@@ -154,7 +154,7 @@ class RunWalkDoorWiring(unittest.TestCase):
             "forever/src/host/TbHostTransport.cpp": {"MovePoint": 3},
             "forever/src/host/TbOnyxiaGround.cpp": {"Launch": 1},
             "forever/src/host/TbThrown.cpp": {"LaunchMoveSpline": 1},
-            "forever/src/host/bg/TbBgObjective.cpp": {"Launch": 1},
+            "forever/src/host/bg/TbBgObjective.cpp": {"Launch": 2},
             "forever/src/host/bg/TbBgQueue.cpp": {"MovePoint": 1},
             "forever/src/host/bg/TbBgWsg.cpp": {"MoveFollow": 1},
             "forever/src/host/pool/TbPoolDayRhythm.cpp": {"MovePoint": 3},

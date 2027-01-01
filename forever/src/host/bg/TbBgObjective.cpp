@@ -844,7 +844,7 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
         gate.inCombat = bot->IsInCombat();
         gate.casting = bot->IsNonMeleeSpellCast(false, false, true);
         gate.onTransport = bot->GetTransport() != nullptr;
-        gate.holdOrder = step.orderHolds;
+        gate.holdOrder = step.orderHolds || playerWalk;
         gate.atPoint = Distance3d(bot, moveTarget) <= kAvObjectiveMoveYd;
         gate.carrierAtScoringSpot = carrying &&
             Distance2d(bot, step.point) <= kWsgCaptureRadiusYd &&
