@@ -283,7 +283,7 @@ class OwnStepsAsk(unittest.TestCase):
         self.assertIn('"raid spread"))\n                continue;', spread)
 
     def test_flee_and_blink_back(self):
-        flee = function_body(self.moves, r"bool MovementAction::Flee\(Unit \*target, bool ordered\)")
+        flee = function_body(self.moves, r"bool MovementAction::Flee\(Unit\s*\* ?target, bool ordered, bool spellSpacing\)")
         self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, fleeTarget->GetPositionX()', flee)
         self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, rx, ry, rz, "flee", false)', flee)
         self.assertIn('"flee", false))\n            return fleeStop();', flee)

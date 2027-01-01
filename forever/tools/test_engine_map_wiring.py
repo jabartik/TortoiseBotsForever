@@ -34,7 +34,7 @@ class DeadBotOtherMapWiring(unittest.TestCase):
         think = between(mgr, "void BotMgr::Think(Bot& bot, Player* me)", "\nvoid BotMgr::")
         cross = between(think, "bool kept = reclaimHeld;", "if (changed)")
         self.assertLess(cross.index("bool const realMasterInGroup ="), cross.index("if (!me->IsAlive() &&"))
-        dead = between(cross, "bool const realMasterInGroup =", "else if (!kept)")
+        dead = between(cross, "bool const realMasterInGroup =", "else if (!kept && !me->IsInFlight())")
         self.assertIn("master->GetSession()", dead)
         self.assertIn("!master->GetSession()->IsBot()", dead)
         self.assertIn("me->GetGroup()", dead)

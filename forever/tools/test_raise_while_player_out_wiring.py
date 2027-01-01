@@ -40,7 +40,7 @@ class RaiseWhilePlayerOut(unittest.TestCase):
         self.assertIn("if (!deadKept)", noMaster)
         self.assertIn("DropBrain(bot);", noMaster)
         cross = between(think, "bool kept = reclaimHeld;", "if (changed)")
-        dead = between(cross, "if (!me->IsAlive() &&", "else if (!kept)")
+        dead = between(cross, "if (!me->IsAlive() &&", "else if (!kept && !me->IsInFlight())")
         self.assertIn("IsCommandedHere(bot, me)", dead)
         self.assertIn("DungeonCorpseForReturn(me, master)", dead)
         self.assertIn("DeadEngineKeptOnOtherMap(true, inInstance, partyHere, realMasterInGroup)", dead)
