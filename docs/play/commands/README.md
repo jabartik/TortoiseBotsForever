@@ -49,7 +49,8 @@ With `follow`, bots walk to the pier, board a stopped boat or zeppelin when in r
 Bots wait aboard while you step onto the dock, then resume following from land with a fresh route.
 They get up to four tries at each stop and get four fresh tries if you step off and board again.
 They retry if the walk ends short, is interrupted, or makes no progress for three seconds.
-They stand up and run toward the ship; a blocked moment forgets the interrupted walk without spending a try.
+They stand up and run toward the boarding point when a dry path gets them closer. Otherwise they wait on the pier.
+A blocked moment interrupts the walk without spending a try.
 When a pier is known, their dock approach ends within 2.5 yards of the pier or deck height; without one, dry supported ground beside the ship is enough.
 If you are more than 20 yards away, boarding from the pier can fail when the deck is over 2.5 yards higher or lower.
 Bots finish their flight path before catching up when you change maps.

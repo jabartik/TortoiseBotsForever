@@ -308,6 +308,36 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertLess(walk.index("SegmentRefused("), walk.index("MovebyPath("))
         self.assertLess(walk.index("return false;", walk.index("SegmentRefused(")), walk.index("MovebyPath("))
 
+    def test_a_saved_pier_does_not_send_the_bot_around_the_bay(self):
+        # Try 2, from the lip through the first retreat to the end of the dry path.
+        pier = (-14280.2, 569.4, 7.1)
+        start = (-14281.6, 567.7, 6.8)
+        retreat = (-14285.8, 557.9, 8.9)
+        shore = (-14394.7, 426.7, 7.6)
+        self.assertLess(dist(start, pier), 3)
+        self.assertGreater(dist(retreat, pier), dist(start, pier))
+        self.assertGreater(dist(shore, start), 180)
+        self.assertLess(abs(shore[2] - pier[2]), 2.5)
+        walk = function(GROUND, "inline bool WalkToDock(")
+        self.assertIn("startDistanceSq = (points.front() - destination).squaredLength()", walk)
+        self.assertRegex(walk, r"\(b - destination\)\.squaredLength\(\) > startDistanceSq\s*\|\|")
+        self.assertIn("auto const land = std::min_element(points.begin(), end", walk)
+
+    def test_the_recorded_stops_use_the_existing_short_boarding_limits(self):
+        ratchet_pier = (-996.2, -3827.5, 5.5)
+        ratchet_player = (-1003.0, -3838.0, 6.0)
+        bay_pier = (-14281.0, 566.0, 7.3)
+        bay_player = (-14275.9, 587.0, 6.0)
+        bay_short = (-14287.3, 555.0, 8.9)
+        bay_behind = (-14291.9, 529.2, 8.9)
+        self.assertLess(dist(ratchet_pier[:2], ratchet_player[:2]), 20)
+        for point in (bay_pier, bay_short, bay_behind):
+            self.assertGreater(dist(point[:2], bay_player[:2]), 20)
+        self.assertGreater(abs(bay_short[2] - bay_player[2]), 2.5)
+        self.assertIn("kBoardReachYd = 20.0f", POLICY)
+        self.assertIn("kMaxDeckZDiffYd = 2.5f", SEAM)
+        self.assertIn("kDirectStepYd = 10.0f", SEAM)
+
     def test_a_saved_pier_is_used_once_per_stop_before_trying_nearer_the_deck(self):
         body = follow_body()
         wait = body.split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]

@@ -380,6 +380,7 @@ For followers at a stopped boat or zeppelin, the host can check whether a deck p
 A follower outside boarding reach gets four attempts per stop, reset when the followed player steps off.
 The land walk starts standing at run speed and a blocked moment forgets its spline before charging a try.
 The walk uses dry, supported paths; with a saved pier the landing ends within 2.5 yards vertically of the pier or the deck.
+Dock walks stop at the closest supported point before the path goes farther from its goal than the bot started.
 Dock pathfinding starts only when the follower has no transport state and uses world coordinates.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 When the startup logger accepts warnings, the host submits pending route backup and skip notices and marks them as shown.

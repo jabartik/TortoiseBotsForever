@@ -171,6 +171,7 @@ The world-thread ride tick checks the bot's movement spline before starting the 
 Followers get four tries to board, refreshed at a new stop or when the followed player steps off.
 Dock approaches start standing at run speed. The retry checks wait until the bot can move and forget their walk spline then, so a blocked moment spends no try.
 Dock walks can use dry, supported partial paths; with a saved pier the landing ends within 2.5 yards vertically of the pier or the deck.
+The dock walk stays within the starting distance to its goal and ends at the closest point along that part of the path.
 Ship follow holds ground movement aboard and clears the remembered pier, dock walk, and route cache when the bot leaves.
 The optional startup ship route upgrade writes its changes in one transaction and keeps existing nodes and walk links.
 Outdoor walk repair saves its unfinished maps and failed pairs by node ID in the same transaction as the graph changes.

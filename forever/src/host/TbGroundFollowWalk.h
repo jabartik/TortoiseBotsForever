@@ -185,10 +185,15 @@ inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Ma
     GroundMeshProbe mesh(bot);
     auto const unsafe = [&](float x, float y, float z)
         { return TortoiseBots::run::liquid::PointRefusedOnMap(bot->GetMap(), x, y, z) || !GroundStopFloor(mesh, x, y, z); };
+    // An off-mesh goal can give a dry partial path that leads back around the shore.
+    float const startDistanceSq = (points.front() - destination).squaredLength();
     auto const blocked = std::adjacent_find(points.begin(), points.end(), [&](auto const& a, auto const& b)
-        { return TortoiseBots::run::liquid::SegmentRefused(a.x, a.y, a.z, b.x, b.y, b.z, unsafe); });
+    {
+        return (b - destination).squaredLength() > startDistanceSq ||
+            TortoiseBots::run::liquid::SegmentRefused(a.x, a.y, a.z, b.x, b.y, b.z, unsafe);
+    });
     auto const end = blocked == points.end() ? blocked : std::next(blocked);
-    auto const land = knownPier ? std::prev(end) : std::min_element(points.begin(), end, [&](auto const& a, auto const& b)
+    auto const land = std::min_element(points.begin(), end, [&](auto const& a, auto const& b)
         { return (a - destination).squaredLength() < (b - destination).squaredLength(); });
     if ((points.front() - *land).squaredLength() <= 1.0f)
         return false;
