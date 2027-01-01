@@ -114,6 +114,7 @@ The auction buyer keeps at most 2,000 failed account lookups in its retry cache.
 
 An accepted player `come` can start the stay walk after waking the bot from a meal, before regular action selection.
 During a meal, group loot votes use the regular roll trigger's clock and preserve the meal's action clock.
+The roll action checks the core's open rolls by loot owner and slot to recover any missed start events.
 When the bag floor blocks taking an item, the regular vote path submits a pass through the core, clears that slot after acceptance, and logs and reports the pass reason instead of the original one.
 
 The engine checks for a deferred walk round a shut door after the bot's ordinary actions on the world thread.

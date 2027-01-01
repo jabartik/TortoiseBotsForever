@@ -49,7 +49,7 @@ With `follow`, bots walk to the pier, board a stopped boat or zeppelin when in r
 They can walk past your last dry spot, with up to four tries per stop. They retry if the walk ends short, is interrupted, or makes no progress for three seconds.
 Bots finish their flight path before catching up when you change maps.
 Bots can trade while eating or drinking. A warlock's automatic stone service waits until the meal ends.
-Bots try each open loot roll once per normal voting interval while eating or drinking. The Loot tab shows votes the game accepted.
+Bots check every open loot roll at each voting interval, even while eating or drinking. The Loot tab shows votes the game accepted.
 Bots pass when they cannot take the item, and tell you why if you ordered need or greed. Items that fit in existing stacks can still be rolled on.
 
 - Clear your target to order a long buff for eligible group members. [Cast orders](whispers.md#training-spells-and-strategies)

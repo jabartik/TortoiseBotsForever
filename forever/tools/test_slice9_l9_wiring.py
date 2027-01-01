@@ -136,7 +136,8 @@ class L9Wiring(unittest.TestCase):
     def test_vote_reports_require_the_cores_reply(self):
         vote = body(LOOT_H, "CastRollVote")
         self.assertRegex(SESSION, r"packet->GetOpcode\(\) == SMSG_LOOT_ROLL\)\s+pendingLootVote = nullptr;")
-        self.assertRegex(vote, r"HandleLootRoll\(packet\);\s+return std::exchange\(.*pendingLootVote, previous\) == nullptr;")
+        self.assertRegex(vote, r"HandleLootRoll\(packet\);\s+if \(std::exchange\(.*pendingLootVote, previous\) != nullptr\)"
+                               r"\s+return false;")
         sink = ROLL.split("bool RollAction::RollOnItemInSlot(", 1)[1].split("\n}", 1)[0]
         self.assertLess(sink.index("CastRollVote("), sink.index("LogLootRoll("))
         self.assertIn("ActiveRolls::CleanUp(bot, lootRolls, lootGuid, slot);", sink)

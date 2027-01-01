@@ -47,12 +47,6 @@ namespace ai
         return bindOnPickup ? LootRollVote::Pass : LootRollVote::Greed;
     }
 
-    // Cannot judge or use: GREED with bag room and settings allowing it, else PASS (CastRollVote floors and masks).
-    inline LootRollVote FallbackRollVote(bool bagFloorBlocks, bool settingsAllow)
-    {
-        return (!bagFloorBlocks && settingsAllow) ? LootRollVote::Greed : LootRollVote::Pass;
-    }
-
     // Duplicate-unique gate (donor RollUniqueCheck at LootNeedRollLevel=1,
     // the donor default: NEED becomes GREED): a unique already equipped, or
     // a stack already at its MaxCount, cannot be looted again, so NEED is

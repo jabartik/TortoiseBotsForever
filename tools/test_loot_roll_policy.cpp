@@ -10,7 +10,6 @@
     } \
 } while (0)
 
-using ai::FallbackRollVote;
 using ai::LootMethodTakesRolls;
 using ai::LootRollVote;
 using ai::IsWonLootReliefEligible;
@@ -48,17 +47,6 @@ int main()
         CHECK(RecipeRollVote(false, true) == LootRollVote::Pass);
         CHECK(RecipeRollVote(false, false) == LootRollVote::Greed);
         std::cout << "  [PASS] recipe NEED/PASS/GREED split\n";
-    }
-
-    // (2b) A roll the bot cannot judge or use: greed only while the bag
-    // floor leaves room and the loot settings allow taking the item;
-    // any refused room or setting turns it into a pass, never silence.
-    {
-        CHECK(FallbackRollVote(false, true) == LootRollVote::Greed);
-        CHECK(FallbackRollVote(true, true) == LootRollVote::Pass);
-        CHECK(FallbackRollVote(false, false) == LootRollVote::Pass);
-        CHECK(FallbackRollVote(true, false) == LootRollVote::Pass);
-        std::cout << "  [PASS] cannot-judge fallback greed/pass\n";
     }
 
     // (3) Duplicate unique: UNIQUE_EQUIPPED already worn, or a stack at
