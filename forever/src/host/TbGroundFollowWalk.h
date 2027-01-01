@@ -193,7 +193,7 @@ inline bool RouteLeaveOnFoot(Player* bot, Player* player)
 
 inline char const* PierGapRefusal(Player* bot, Unit const* guide, WorldObject const* ship, Position const& pier)
 {
-    constexpr float kPierBoardReachYd = 50.0f, kPierBoardLevelYd = 3.5f, kPierEdgeRadiusYd = 6.0f;
+    constexpr float kPierBoardReachYd = 50.0f, kPierBoardLevelYd = 3.5f, kPierEdgeRadiusYd = 8.0f;
     // The pier's end may reach past its sampled point: measure to the line from that point to the stopped ship.
     float const dx = ship->GetPositionX() - pier.GetPositionX(), dy = ship->GetPositionY() - pier.GetPositionY();
     float const along = std::clamp(((bot->GetPositionX() - pier.GetPositionX()) * dx +
