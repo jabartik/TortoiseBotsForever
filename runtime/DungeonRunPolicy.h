@@ -45998,8 +45998,8 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
     auto const playerAtPoint = [&](const PlayerFact& p)
     {
         return p.online && p.alive && p.onMap && !p.otherCopy && !p.transferring &&
-            atPoint(p.x, p.y, p.z, p.insideBossDoor, retry ? followerYd :
-                (f.bossDoorSideKnown ? kGatherYd : kExactArriveYd));
+            // A player does not know the bots' exact place: inside the door and near is enough.
+            atPoint(p.x, p.y, p.z, p.insideBossDoor, f.bossDoorSideKnown ? kGatherYd : kExactArriveYd);
     };
     bool const leadReady = f.leadAlive && !f.leadFalling &&
         atPoint(f.leadX, f.leadY, f.leadZ, f.leadInsideBossDoor, kExactArriveYd);

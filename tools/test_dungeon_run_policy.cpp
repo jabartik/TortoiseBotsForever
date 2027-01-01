@@ -133977,9 +133977,9 @@ static void TestBossDoorGatherAfterWalkingBackFromAWipe()
         f.members.back().x = f.raid.on ? 50.5f : 56.5f;
         if (mode == Return::WithPlayer)
         {
-            f.players.front().x = 53.0f;
+            f.players.front().x = 39.0f; // a player only has to be inside and near
             CHECK(BossDoorGatherTick(r, f, plan.steps[1], order) && r.bossDoorGatherMs > 0);
-            f.players.front().x = 56.5f;
+            f.players.front().x = 53.0f;
         }
         f.leadX = f.members.front().x = 58.0f;
         CHECK(BossDoorGatherTick(r, f, plan.steps[1], order) && r.bossDoorGatherMs > 0);
