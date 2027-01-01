@@ -430,8 +430,10 @@
       if (guid === focused) focusAgain = button;
       return item;
     });
+    const scrolled = results.scrollTop;
     results.replaceChildren(...items);
     results.hidden = !items.length;
+    results.scrollTop = scrolled;
     if (focusAgain) focusAgain.focus({ preventScroll: true });
   }
 
