@@ -226,9 +226,9 @@ Stops the warlock rotation from spending casts on a target that is about to die,
 - A DoT or curse (*Corruption*, *Siphon Life*, *Immolate*, the curse rows) only starts on a target at 35% health or more. A DoT spread to another attacker only lands while that attacker is above 50% health. Bosses (world and raid bosses, instance-binding bosses, and the loaded dungeon plan's bosses) and the raid-utility curses (*Curse of the Elements*, *Curse of Recklessness*, *Curse of Shadow*) are never gated by either line.
 - In a converted raid group (not a five-player party) each of the five "on attacker" spread rows — *Corruption*, *Siphon Life*, *Immolate*, *Curse of the Elements*, and the *Curse of Agony* spread — keeps at most two extra targets dotted besides the current target. The count is per row and counts the attackers already carrying that row's DoT or curse.
 - *Drain Soul* only harvests from trash, never from a boss, and only while the warlock holds fewer than two Soul Shards. The shard row also sits below *Shadowburn*, so a dying trash mob takes the instant first.
-- In combat, a warlock who knows *Life Tap* and is above the health floor taps when mana cannot pay for two *Shadow Bolts* or when a usable wand is equipped and mana is below the wand threshold (15% by default). Outside the wand reserve, the usual medium-mana line (40% by default) applies if *Shadow Bolt* is unavailable. Out-of-combat top-ups still stop at 85% mana.
+- In combat, a warlock who knows *Life Tap* and is above the health floor taps when mana cannot pay for two *Shadow Bolts* or when a usable wand is equipped and mana is below the wand threshold (15% by default). Outside the wand reserve, the usual medium-mana line (40% by default) applies if *Shadow Bolt* is unavailable. Level-60 Demonology and Destruction damage dealers in PvE use the higher of 55% and the configured medium-mana line with either value of this setting. Their automatic taps must leave at least half their maximum health. Out-of-combat top-ups still stop at 85% mana.
 
-Manual curse strategies a player turns on (`/w <BotName> co +curse …`) are player orders and are never gated. When set to `0`, every row behaves as before.
+Manual curse strategies a player turns on (`/w <BotName> co +curse …`) are player orders and are never gated by this setting.
 
 </details>
 
