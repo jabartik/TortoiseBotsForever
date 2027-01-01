@@ -647,7 +647,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         trace_start = 'std::string const detail = "from "'
         self.assertIn(trace_start, update)
         trace = update[update.index(trace_start):update.index("bot->NearTeleportTo(safe.x")]
-        for check in ("from.x", "from.y", "from.z", "safe.x, safe.y, safe.z", "far", "kFollowFootingRescue"):
+        for check in ("from.x", "from.y", "from.z", "safe.x, safe.y, safe.z", "longWay", "kFollowFootingRescue"):
             self.assertIn(check, trace)
         records = (ROOT / "runtime/RunTraceRecords.h").read_text()
         self.assertRegex(body(records, "inline uint32_t FollowPlaceIntervalMs("),

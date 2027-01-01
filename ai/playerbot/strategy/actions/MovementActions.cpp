@@ -11657,11 +11657,10 @@ bool MovementAction::FollowOnTransport(Unit* target)
             // A same-map teleport, not a bare relocation: every client sees the bot land, and its movement info drops
             // the transport. Combat and the pet stay.
             float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();
-            Position const& landing = target->GetPosition();
-            if (bot->TeleportTo(bot->GetMapId(), landing.GetPositionX(), landing.GetPositionY(), landing.GetPositionZ(),
+            if (bot->TeleportTo(bot->GetMapId(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
                     target->GetOrientation(), TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET))
-                TortoiseBots::BotCommands::NoteRunBotMoved(bot, "ride-place", fromX, fromY, fromZ, landing.GetPositionX(),
-                    landing.GetPositionY(), landing.GetPositionZ(), "left a transport its leader is off");
+                TortoiseBots::BotCommands::NoteRunBotMoved(bot, "ride-place", fromX, fromY, fromZ, target->GetPositionX(),
+                    target->GetPositionY(), target->GetPositionZ(), "left a transport its leader is off");
             return true;
         }
     }
