@@ -45,6 +45,43 @@ class FuryRotationWiringTest(unittest.TestCase):
         arms = (WARRIOR / "ArmsWarriorStrategy.cpp").read_text()
         self.assertRegex(arms, r'"slam",\s*NextAction::array\(0, new NextAction\("slam"')
 
+    def test_fury_uses_learned_spearing_strike_in_battle_stance(self):
+        header = (WARRIOR / "WarriorTriggers.h").read_text()
+        self.assertRegex(self.strategy,
+                         r'"spearing strike",\s*NextAction::array\(0, new NextAction\("spearing strike", '
+                         r'ACTION_MOVE \+ 0\.5f\)')
+        start = header.index("class SpearingStrikeTrigger")
+        spearing = header[start:header.index("\n    };", start)]
+        self.assertIn('ai->HasAura("battle stance", bot)', spearing)
+        self.assertIn('!ai->HasStrategy("fury", BotState::BOT_STATE_COMBAT) || HasFuryWindow()', spearing)
+        self.assertIn("SpellCanBeCastedTrigger::IsActive()", spearing)
+        trigger = body(self.triggers, "bool SpearingStrikeTrigger::HasFuryWindow()")
+        for check in ("bot->GetLevel() != 60", "ai->IsTank(bot)", 'ai->HasSpell("spearing strike")',
+                      "bot->IsWithinMeleeRange(target)", "target->GetHealthPct() <= 20.0f",
+                      '"bloodthirst", "whirlwind"', "GetRemainingCooldown", "1500"):
+            self.assertIn(check, trigger)
+
+    def test_level_60_fury_prefers_whirlwind_without_changing_leveling_or_tanks(self):
+        combat = body(self.strategy, "void FuryWarriorStrategy::InitCombatTriggers")
+        self.assertIn("ai->GetBot()->GetLevel() == 60 && !ai->IsTank(ai->GetBot())", combat)
+        for spell, priorities in (("whirlwind", "3 : 2"), ("bloodthirst", "2 : 3")):
+            self.assertRegex(combat, rf'new NextAction\("{spell}", ACTION_NORMAL \+ \(\w+ \? {priorities}\)')
+        self.assertIn('new NextAction("heroic strike", ACTION_NORMAL + 1)', combat)
+
+    def test_fury_sunder_skips_dummies_short_fights_and_group_members_stacks(self):
+        actions = (WARRIOR / "WarriorActions.h").read_text()
+        start = actions.index("class CastSunderArmorAction")
+        sunder = actions[start:actions.index("\n    };", start)]
+        scope = ('if (!isTank && !playerOrder && bot->GetLevel() == 60 &&\n'
+                 '                ai->HasStrategy("fury", BotState::BOT_STATE_COMBAT)')
+        self.assertIn(scope, sunder)
+        guard = sunder[sunder.index(scope):]
+        for check in ('!target->GetCharmerOrOwnerPlayerOrPlayerItself()', '!ai->IsInPvp()',
+                      'AttackersValue::IsTrainingDummyUnit(target)', '"estimated lifetime", "current target"',
+                      'target->GetAppliedAuras()', 'FirstRank(entry.first) == 7386',
+                      'caster != bot->GetGUID()', 'group->IsMember(caster)'):
+            self.assertIn(check, guard)
+
     def test_sunder_reserves_rage_for_bloodthirst_on_level_60_bosses(self):
         actions = (WARRIOR / "WarriorActions.h").read_text()
         start = actions.index("class CastSunderArmorAction")
@@ -52,7 +89,7 @@ class FuryRotationWiringTest(unittest.TestCase):
         reserve = sunder[sunder.index("if (!isTank && !playerOrder"):]
         for check in ('bot->GetLevel() == 60', 'ai->HasSpell("bloodthirst")', '!ai->IsInPvp()',
                       '!target->GetCharmerOrOwnerPlayerOrPlayerItself()', 'IsInstanceBoss(target->ToCreature())',
-                      'AttackersValue::IsTrainingDummyUnit(target)', 'WARRIOR_MAIN_STRIKE_RAGE_COST + 15',
+                      'WARRIOR_MAIN_STRIKE_RAGE_COST + 15',
                       '(!aura || aura->GetDuration() > 6000)'):
             self.assertIn(check, reserve)
         self.assertIn("return false;", reserve)

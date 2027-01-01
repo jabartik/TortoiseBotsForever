@@ -75,6 +75,18 @@ namespace
     }
 }
 
+bool ThunderClapTrigger::IsActive()
+{
+    return ThunderClapStanceAvailable(ai->HasAura("battle stance", bot), ai->HasAura("defensive stance", bot)) &&
+        DebuffTrigger::IsActive();
+}
+
+bool ThunderClapSnareTrigger::IsActive()
+{
+    return ThunderClapStanceAvailable(ai->HasAura("battle stance", bot), ai->HasAura("defensive stance", bot)) &&
+        SnareTargetTrigger::IsActive();
+}
+
 bool ThunderClapOnPackTrigger::IsActive()
 {
     uint32 enemies = 0;
@@ -216,6 +228,22 @@ bool VictoryRushTrigger::IsActive()
 
     Unit* target = GetTarget();
     return target && bot->IsWithinMeleeRange(target);
+}
+
+bool SpearingStrikeTrigger::HasFuryWindow()
+{
+    Unit* target = GetTarget();
+    if (bot->GetLevel() != 60 || ai->IsTank(bot) || !ai->HasSpell("spearing strike") ||
+        !target || target->GetHealthPct() <= 20.0f || !bot->IsWithinMeleeRange(target))
+        return false;
+    for (char const* strike : {"bloodthirst", "whirlwind"})
+    {
+        uint32 const id = AI_VALUE2(uint32, "spell id", strike);
+        SpellInfo const* info = id ? sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE) : nullptr;
+        if (info && bot->GetSpellHistory()->GetRemainingCooldown(info).count() < 1500)
+            return false;
+    }
+    return true;
 }
 
 bool FuryHeroicStrikeTrigger::IsActive()

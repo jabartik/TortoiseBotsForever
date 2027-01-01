@@ -61,12 +61,13 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
   - On Forever, presses *Victory Rush* whenever a killing blow opens its window: a free hit that also heals the warrior, above the normal rotation and below *Execute*. Fury presses it the same way (its execute row sits lower, so the free hit wins while the window is open). The core grants the window aura (402975) on the killing blow, so the row fires inside it; bots learn the spell at level 20 with the rest of the class trainer's list. The row exists only in the Forever build.
   - Cleaves packs with *Sweeping Strikes* (Battle Stance, 3 or more attackers in melee) and *Whirlwind* (only while already in Berserker Stance). *Sweeping Strikes* and its rage spenders agree on the pack size, so on two targets Arms keeps its single-target cycle instead of holding damage back for a buff that never fires. *Sweeping Strikes* is never started, and is dropped, beside a mob under the party's crowd control.
 - **Fury:**
-  - Fights in Berserker Stance, centering rage spend on *Bloodthirst* and *Whirlwind*. The build takes Dual-Wield Specialization.
-  - At level 60 against bosses and training dummies, automatic *Sunder Armor* keeps 30 rage for *Bloodthirst* unless the armor debuff needs a refresh.
+  - Fights in Berserker Stance. At level 60, damage dealers use *Whirlwind* before *Bloodthirst* when both are ready. The build takes Dual-Wield Specialization.
+  - Level 60 damage dealers who have learned *Spearing Strike* can use it in Battle Stance when *Whirlwind* and *Bloodthirst* are at least 1.5 seconds away. The standard Fury build does not learn it.
+  - Level 60 Fury damage dealers skip automatic *Sunder Armor* on training dummies, on enemies expected to die within 15 seconds, and while another party or raid member's stacks are up. They keep 30 rage for *Bloodthirst* on bosses unless a refresh is due.
   - Queues *Heroic Strike* from 25 rage below level 20, above 30 from levels 20 to 39, and above 50 from level 40.
   - Once Fury can dual wield, `.tb gearup` fits a one-handed weapon in each hand when available. In each quality tier, it favors a slower main hand among weapons within five percent of the best score.
-  - Skips *Thunder Clap* on Forever: the spell needs Battle or Defensive Stance, and the Fury kit is pinned to Berserker Stance. A Battle swap would keep only the Tactical Mastery rage while the Berserker upkeep row pulls it straight back, so the row stands down instead of failing a cast every time.
-  - Also uses *Death Wish* on an elite in melee above 60% health when fighting without a real player as master.
+  - While in Berserker Stance, Fury leaves *Thunder Clap* out of its attack and snare choices. The spell needs Battle or Defensive Stance.
+  - *Death Wish* can also be used against fighting targets above 25% health and waits until the spell is ready to cast, including its shared cooldown with *Recklessness*.
   - Uses *Retaliation* at high health against 2 or more melee attackers.
   - Rests in Berserker Stance between fights, so there is no Battle/Berserker swap per pull.
 - **Feared:** breaks the fear with *Berserker Rage*, falling back to *Death Wish* when *Berserker Rage* cannot be cast (on cooldown, or not learned). Protection reads the same fear row.

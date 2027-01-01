@@ -101,8 +101,13 @@ namespace ai
         SpearingStrikeTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "spearing strike") {}
         bool IsActive() override
         {
-            return ai->HasAura("battle stance", bot) && SpellCanBeCastedTrigger::IsActive();
+            return ai->HasAura("battle stance", bot) &&
+                (!ai->HasStrategy("fury", BotState::BOT_STATE_COMBAT) || HasFuryWindow()) &&
+                SpellCanBeCastedTrigger::IsActive();
         }
+
+    private:
+        bool HasFuryWindow();
     };
     // Victory Rush (402927, class-line taught): free damage and a self heal, but
     // only inside the window a killing blow opens (aura 402975). The window is
@@ -134,8 +139,8 @@ namespace ai
                 RageAfterStanceSwap(ai->HasAura("battle stance", bot), rage, tmRank));
         }
     };
-    SNARE_TRIGGER(ThunderClapSnareTrigger, "thunder clap");
-    DEBUFF_TRIGGER(ThunderClapTrigger, "thunder clap");
+    SNARE_TRIGGER_A(ThunderClapSnareTrigger, "thunder clap");
+    DEBUFF_TRIGGER_A(ThunderClapTrigger, "thunder clap");
     // Enough enemies inside the clap's radius for it to be cast whenever it is ready (ShouldThunderClapPack).
     class ThunderClapOnPackTrigger : public SpellCanBeCastedTrigger
     {
