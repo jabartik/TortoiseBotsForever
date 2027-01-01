@@ -61,8 +61,8 @@ int main()
         fight.stopped = true;
         CHECK(fight.Blocks(1, {125, 200, 0}, {131, 200, 0}));
         CHECK(!fight.Blocks(2, {125, 200, 0}, {135, 200, 0}));
-        CHECK(fight.Engagement(1, {125, 200, 0}, {131, 200, 0}, false, 6, true) == bg::WsgEngage::Refuse);
-        CHECK(fight.Engagement(1, {125, 200, 0}, {131, 200, 0}, true, 6, true) == bg::WsgEngage::Standard);
+        CHECK(fight.Engagement(1, {125, 200, 0}, {131, 200, 0}, false, true) == bg::WsgEngage::Refuse);
+        CHECK(fight.Engagement(1, {125, 200, 0}, {131, 200, 0}, true, true) == bg::WsgEngage::Standard);
         enemy.isMyAttacker = true;
         CHECK(Pick({enemy}, false, true).found);
         fight.Start(2, {125, 200, 0});
@@ -71,8 +71,10 @@ int main()
 
     {
         bg::WsgFight fight;
-        CHECK(fight.Engagement(1, {}, {25, 0, 0}, false, 25, false) == bg::WsgEngage::Standard);
-        CHECK(fight.Engagement(1, {}, {25, 0, 30}, false, 25, true) == bg::WsgEngage::Standard);
+        CHECK(fight.Engagement(1, {}, {25, 0, 0}, false, false) == bg::WsgEngage::Standard);
+        CHECK(fight.Engagement(1, {}, {25, 0, 30}, false, true) == bg::WsgEngage::Standard);
+        CHECK(fight.Engagement(1, {}, {30, 0, 0}, false, true) == bg::WsgEngage::Local);
+        CHECK(fight.Engagement(1, {}, {32, 0, 0}, false, true) == bg::WsgEngage::Standard);
     }
 
     // The local rule adds opportunities. The usual defence rule can still pick a
@@ -81,15 +83,15 @@ int main()
         bg::WsgFight fight;
         auto enemy = Enemy(3, 35);
         enemy.hitsOurCarrier = true;
-        CHECK(fight.Engagement(3, {}, {35, 0, 0}, false, 35, false) == bg::WsgEngage::Standard);
+        CHECK(fight.Engagement(3, {}, {35, 0, 0}, false, false) == bg::WsgEngage::Standard);
         enemy.objectiveDistanceYd = 40;
         CHECK(Pick({enemy}, false, true).rule == bg::BgTargetRule::Defend);
         enemy.objectiveDistanceYd = 41;
         CHECK(!Pick({enemy}, false, true).found);
         fight.Start(1, {});
-        CHECK(fight.Engagement(3, {}, {35, 0, 0}, false, 35, false) == bg::WsgEngage::Standard);
-        CHECK(fight.Engagement(1, {}, {35, 0, 0}, false, 35, true) == bg::WsgEngage::Refuse);
-        CHECK(fight.Engagement(1, {}, {35, 0, 0}, true, 35, true) == bg::WsgEngage::Standard);
+        CHECK(fight.Engagement(3, {}, {35, 0, 0}, false, false) == bg::WsgEngage::Standard);
+        CHECK(fight.Engagement(1, {}, {35, 0, 0}, false, true) == bg::WsgEngage::Refuse);
+        CHECK(fight.Engagement(1, {}, {35, 0, 0}, true, true) == bg::WsgEngage::Standard);
         auto local = Enemy(1, 5, 1);
         local.localFight = true;
         local.objectiveDistanceYd = 100;
@@ -102,12 +104,12 @@ int main()
     {
         bg::WsgFight fight;
         fight.Start(1, {0, 0, 0});
-        CHECK(fight.Engagement(2, {29, 0, 0}, {58, 0, 0}, false, 29, true) == bg::WsgEngage::Standard);
-        CHECK(fight.Engagement(2, {10, 0, 0}, {20, 0, 0}, false, 10, true) == bg::WsgEngage::Local);
-        CHECK(fight.Engagement(1, {25, 0, 0}, {50, 0, 0}, false, 25, true) == bg::WsgEngage::Refuse);
+        CHECK(fight.Engagement(2, {29, 0, 0}, {58, 0, 0}, false, true) == bg::WsgEngage::Standard);
+        CHECK(fight.Engagement(2, {10, 0, 0}, {20, 0, 0}, false, true) == bg::WsgEngage::Local);
+        CHECK(fight.Engagement(1, {25, 0, 0}, {50, 0, 0}, false, true) == bg::WsgEngage::Refuse);
         fight.Stop(100);
-        CHECK(fight.Engagement(1, {25, 0, 0}, {50, 0, 0}, false, 25, true) == bg::WsgEngage::Refuse);
-        CHECK(fight.Engagement(2, {25, 0, 0}, {50, 0, 0}, false, 25, true) == bg::WsgEngage::Local);
+        CHECK(fight.Engagement(1, {25, 0, 0}, {50, 0, 0}, false, true) == bg::WsgEngage::Refuse);
+        CHECK(fight.Engagement(2, {25, 0, 0}, {50, 0, 0}, false, true) == bg::WsgEngage::Local);
     }
 
     // The stopped-opponent block expires after ten seconds, including across tick wrap.

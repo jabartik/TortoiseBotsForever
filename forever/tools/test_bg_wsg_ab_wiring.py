@@ -327,15 +327,20 @@ class BgWsgAbWiringTest(unittest.TestCase):
         self.assertIn("pet->AttackStop()", release)
         self.assertIn("MoveFollow(bot, PET_FOLLOW_DIST, pet->GetFollowAngle())", release)
 
-    def test_local_fight_uses_one_body_distance_measure(self):
+    def test_local_fight_uses_center_distance_for_leash(self):
         src = sources()
         host = src[WSG]
         stopped = host.split("if (fight.stopped)", 1)[1].split("\n    }", 1)[0]
         self.assertIn("bot->GetDistance(old) > kBgNearYd", stopped)
         self.assertNotIn("GetExactDist", stopped)
         engagement = host.split("WsgEngage WsgEngagement(", 1)[1].split("\n}", 1)[0]
-        self.assertIn("player->GetDistance(enemy)", engagement)
         self.assertNotIn("GetExactDist", engagement)
+        # only a cheap first check before the sight ray; the range itself is measured center to center
+        self.assertIn("player->GetDistance(enemy) <= kBgNearYd && player->IsWithinLOSInMap", engagement)
+        self.assertIn("IsWithinLOSInMap", engagement)
+        policy = src[PWSG].split("WsgEngage Engagement(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("centerDistance", policy)
+        self.assertIn("WsgInFightRange(centerDistance", policy)
         self.assertIn("enemy->GetDistance(bot)", read(ROOT / "ai/playerbot/strategy/values/EnemyPlayerValue.cpp"))
 
     def test_disabling_bg_round_clears_wsg_fights(self):

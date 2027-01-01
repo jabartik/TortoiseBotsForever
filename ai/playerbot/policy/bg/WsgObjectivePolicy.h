@@ -246,8 +246,7 @@ struct WsgFight
         return Outside(bot) || Outside(target);
     }
 
-    WsgEngage Engagement(std::uint64_t id, WsgPoint bot, WsgPoint target, bool hitsMe,
-        float distance, bool visible) const
+    WsgEngage Engagement(std::uint64_t id, WsgPoint bot, WsgPoint target, bool hitsMe, bool visible) const
     {
         // A stopped chase never bars self-defence. Other distant fights still use the usual BG rules.
         if (hitsMe)
@@ -255,7 +254,9 @@ struct WsgFight
         bool const blocked = Blocks(id, bot, target);
         if (blocked)
             return id == enemy ? WsgEngage::Refuse : WsgEngage::Standard;
-        return WsgInFightRange(distance, bot.z - target.z, visible)
+        float const dx = target.x - bot.x, dy = target.y - bot.y, dz = target.z - bot.z;
+        float const centerDistance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        return WsgInFightRange(centerDistance, bot.z - target.z, visible)
             ? WsgEngage::Local : WsgEngage::Standard;
     }
 

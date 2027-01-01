@@ -309,9 +309,8 @@ WsgEngage WsgEngagement(Player* player, Unit* enemy)
         enemy->HasAura(kWsgCarrierAuraWarsong) || enemy->HasAura(kWsgCarrierAuraSilverwing))
         return WsgEngage::Standard;
     WsgFight const& fight = found->second.fight;
-    float const distance = player->GetDistance(enemy);
     return fight.Engagement(enemy->GetGUID().GetCounter(), Here(player), Here(enemy), enemy->GetVictim() == player,
-        distance, distance <= kBgNearYd && player->IsWithinLOSInMap(enemy, LINEOFSIGHT_ALL_CHECKS));
+        player->GetDistance(enemy) <= kBgNearYd && player->IsWithinLOSInMap(enemy, LINEOFSIGHT_ALL_CHECKS));
 }
 
 bool WsgLocalFightActive(Player* player)
