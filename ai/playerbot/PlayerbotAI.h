@@ -1610,6 +1610,7 @@ private:
     ai::TrackedShoreExit trackedShore;
     std::optional<Event> deferredFollow;
     std::deque<std::pair<uint32, ObjectGuid>> buffTargets;
+    ObjectGuid buffRetryMember;
     ai::TrackedShoreEntry trackedDive;
     bool trackedShoreDiving = false;
     bool trackedDiveApproaching = false;

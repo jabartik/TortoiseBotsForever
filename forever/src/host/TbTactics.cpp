@@ -78,8 +78,12 @@ bool PlayerbotAI::PartyBuffOrder(uint32 spellId, Player* requester)
             DoSpecificAction(variant + " on party", ai::Event("party buff order"), true);
         return true;
     }
-    Unit* member = GetUnit(buffTargets.front().second);
-    buffTargets.pop_front();
+    ObjectGuid const guid = buffTargets.front().second;
+    Unit* member = GetUnit(guid);
+    bool const keep = bot->GetStandState() != UNIT_STAND_STATE_STAND && buffRetryMember != guid;
+    buffRetryMember = keep ? guid : ObjectGuid::Empty;
+    if (!keep)
+        buffTargets.pop_front();
     return info && eligible(member) && CastSpell(info->Id, member);
 }
 namespace TortoiseBots
