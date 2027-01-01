@@ -768,7 +768,9 @@ bool EquipUpgradesAction::Execute(Event& event)
             ForceItemUsage::FORCE_USAGE_NONE) == ForceItemUsage::FORCE_USAGE_EQUIP;
     };
     auto const mayReplaceSet = [&](Item* worn, Item* item) {
-        return !protectSets || !worn || !worn->GetTemplate()->GetItemSet() || locked(item) ||
+        // Hired at the start tier: a set piece outside the tier catalogue is ordinary gear.
+        bool const ordinary = worn && hireTier <= 1 && !TortoiseBots::hire::SetPieceTier(worn);
+        return !protectSets || !worn || ordinary || !worn->GetTemplate()->GetItemSet() || locked(item) ||
             TortoiseBots::hire::SetPieceTier(item) >= std::max(hireTier, TortoiseBots::hire::SetPieceTier(worn));
     };
     items.sort([sortContext, sortAi, &locked, plr = bot](Item* i, Item* j) {
