@@ -64,6 +64,7 @@ A fresh install of the engine build (`TORTOISEBOTS_SLICE1=ON`) is populated: the
 | `TortoiseBots.Pool.Enable` | `tortoisebots.conf` | `1` | The bot pool: it creates its own characters and logs them in and out. |
 | `TortoiseBots.Pool.TargetOnline` | `tortoisebots.conf` | `20` | How many pool bots stay online. At `0`, startup skips the automatic refill and leaves the schedule stopped. |
 | `TortoiseBots.Bg.Enable` | `tortoisebots.conf` | `1` | Battleground fill for player queues. Bot-only matches need `TortoiseBots.Bg.Autonomous = 1`. |
+| `TortoiseBots.Bg.Ab.Plan` | `tortoisebots.conf` | `0` | Team plans for free bots in Arathi Basin. |
 | `AiPlayerbot.RandomBotLftEnabled` | `aiplayerbot.conf` | `1` | Dungeon-finder fill. It fills with free bots, so it needs the pool. |
 
 On first start the module creates the pool tables if needed and makes accounts and characters at

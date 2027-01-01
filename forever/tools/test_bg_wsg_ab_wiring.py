@@ -262,12 +262,34 @@ def check_both_sides_in_host(src):
 
 
 class BgWsgAbWiringTest(unittest.TestCase):
+    def test_ab_plan_wiring(self):
+        ab = read(ROOT / AB)
+        tick = ab.split("void TickAbTactics(", 1)[1].split("bool AbBotActivity(", 1)[0]
+        self.assertIn('GetIntDefault("TortoiseBots.Bg.Ab.Plan", 0', ab)
+        self.assertIn("TortoiseBots.Bg.Ab.Plan = 0", read(CONF))
+        self.assertIn("kAbResourcesAlliance", ab)
+        self.assertIn("kAbResourcesHorde", ab)
+        self.assertIn("AbPlanDue(", ab)
+        self.assertIn("IsFreeBot(", ab)
+        self.assertIn("AbPlanStep(", tick)
+        self.assertRegex(ab, r"goal=\{\}.*defenders=\{\}.*groups=\{\}")
+
+    def test_ab_fight_target_priority(self):
+        ab = read(ROOT / AB)
+        fight = ab.split("bool AbBaseFight(", 1)[1].split("void Prune(", 1)[0]
+        self.assertIn("!local || rank(other) < rank(local)", fight)
+        self.assertIn("bot->GetVictim()", fight)
+        self.assertIn("cast->GetTimer()", fight)
+        self.assertIn("GetHealthPct()", fight)
+        self.assertIn("PlayerbotAI::IsHeal(bot)", fight)
+        self.assertIn("if (opener && !healing)", fight)
+
     def test_ab_base_fight(self):
         ab = read(ROOT / AB)
         targeting = read(ROOT / "ai/playerbot/strategy/values/EnemyPlayerValue.cpp")
         tick = ab.split("void TickAbTactics(", 1)[1].split("bool AbBotActivity(", 1)[0]
         self.assertIn("AbBaseFight(", tick)
-        self.assertIn("facts.inProgress && !facts.bound && AbBaseFight(", tick)
+        self.assertRegex(tick, r"facts.inProgress && !facts.bound &&\s*\(AbBaseFight\(")
         self.assertLess(tick.index("AbBaseFight("), tick.index("ApplyBgObjective(player, step)"))
         self.assertIn("step.deferWalk = ", tick)
         self.assertIn("objective.action == AbAction::Click && !step.deferWalk && player->getAttackers().empty()", tick)
