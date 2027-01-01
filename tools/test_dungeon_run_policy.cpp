@@ -27660,6 +27660,117 @@ static void TestWipeReturnLaterPackOutlineNeedsItsUnits()
     }
 }
 
+static DungeonPlan BossWipeReturnPlan()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, -100), Step(PlanStepKind::Move, 0), Step(PlanStepKind::Move, 30),
+        PullStep(37, {10221}), Step(PlanStepKind::Boss, 70)};
+    plan.steps[1].leg = plan.steps[2].leg = plan.steps[3].leg = 1;
+    plan.steps[1].seq = 0;
+    plan.steps[2].seq = 1;
+    plan.steps[3].seq = 2;
+    plan.steps[4].leg = 2;
+    plan.steps[4].entry = 10268;
+    plan.steps[4].entries = {10269};
+    plan.steps[4].radius = 75;
+    return plan;
+}
+
+static void TestBossWipeReturnUsesLiveReachAndEarlierPoints()
+{
+    DungeonPlan const plan = BossWipeReturnPlan();
+    Run r = Start(&plan, 2);
+    r.step = 4;
+    r.checkpoint = 2;
+    r.routeKnown = true;
+    r.wipeReturnDue = true;
+    Facts f = Party(-100);
+    f.seen = false;
+    f.rescueRead = true;
+    StandPackReach boss;
+    boss.entry = 10268;
+    boss.x = 36.7f;
+    boss.reachYd = 20;
+    f.rescueReach = {boss};
+    f.rescueReadX = 30;
+    CHECK(WipeReturnTarget(r, f) != 2);
+    f.rescueReadX = 0;
+    CHECK(WipeReturnTarget(r, f) == 1);
+    CHECK(WipeReturnBackPoint(r, f, 2) == 1);
+    CHECK(WipeReturnRescue(r, f));
+    CHECK(r.strandWipe && r.strandIdx == 1);
+}
+
+static void TestBossWipeReturnChecksTheEntrance()
+{
+    DungeonPlan const plan = BossWipeReturnPlan();
+    Run r = Start(&plan, 2);
+    r.step = 4;
+    r.checkpoint = 2;
+    r.routeKnown = true;
+    r.wipeReturnDue = true;
+    Facts f = Party(-100);
+    f.seen = false;
+    f.rescueRead = true;
+    f.rescueReadX = -100;
+    CHECK(WipeReturnTarget(r, f) == 0);
+    Run armed = r;
+    armed.strandApproach = armed.strandWipe = true;
+    armed.rescueBackReads = kWipeReturnBackReads - 1;
+    CHECK(WipeReturnBackPoint(armed, f, 2) == 0);
+    CHECK(WipeReturnWhy(r, f).landed);
+    StandPackReach foreign;
+    foreign.entry = 9001;
+    foreign.x = -100;
+    f.rescueReach = {foreign};
+    CHECK(WipeReturnTarget(r, f) == static_cast<std::size_t>(-1));
+}
+
+static void TestBossWipeReplayPassesOnlyItsOwnHolders()
+{
+    DungeonPlan const plan = BossWipeReturnPlan();
+    Run r = Start(&plan, 4);
+    WipeReturnLanded(r, 1, "returned to the earlier point");
+    r.step = 2;
+    for (std::uint32_t partySize : {5u, 40u})
+    {
+        Facts f = Party(0);
+        f.total = f.alive = partySize;
+        f.raid.on = partySize == 40;
+        f.raid.tanksTotal = f.raid.on ? 4 : 1;
+        f.raid.healersTotal = f.raid.on ? 10 : 1;
+        f.resumeLiveGate = true;
+        f.rescueRead = true;
+        f.rescueReadX = 30;
+        StandPackReach boss;
+        boss.entry = 10268;
+        boss.x = 36.7f;
+        StandPackReach helper = boss;
+        helper.entry = 10269;
+        f.rescueReach = {boss, helper};
+        std::string entries;
+        CHECK(OwnNextPullsHoldPoint(r, f, 2, f.rescueReach, 30, 0, 0, entries, true) == !f.raid.on);
+        StandPackReach foreign = boss;
+        foreign.entry = 9001;
+        f.rescueReach.push_back(foreign);
+        CHECK(!OwnNextPullsHoldPoint(r, f, 2, f.rescueReach, 30, 0, 0, entries, true));
+        if (!f.raid.on)
+        {
+            f.rescueReach.pop_back();
+            Run playerLed = r;
+            playerLed.playerLed = true;
+            CHECK(!OwnNextPullsHoldPoint(playerLed, f, 2, f.rescueReach, 30, 0, 0, entries, true));
+            Run clear = r;
+            CHECK(ResumeLiveGateTick(clear, f, plan.steps[2], 2, kTickMs));
+            CHECK(!ResumeLiveGateTick(clear, f, plan.steps[2], 2, kTickMs));
+            f.rescueReach.push_back(foreign);
+            CHECK(ResumeLiveGateTick(r, f, plan.steps[2], 2, kResumeGateRecheckMs));
+            CHECK(ResumeLiveGateTick(r, f, plan.steps[2], 2, kTickMs));
+            CHECK(r.state == State::Paused);
+        }
+    }
+}
+
 // Issue #828 (review round 3): a kill that leaves a member standing far away is the full party's wipe only once that
 // member's own fight is over: a survivor still fighting (or still held by its attackers) may win it and owes no
 // return, the latch sets on the first quiet tick and the regroup waits for that fight anyway. A raid and a party
@@ -135107,6 +135218,9 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestReturnTargetDecisionTable_1248)
     RUN_CASE(TestNearWipeSurvivorStillAttackedPausesNamingIt)
     RUN_CASE(TestWipeReturnLaterPackOutlineNeedsItsUnits)
+    RUN_CASE(TestBossWipeReturnUsesLiveReachAndEarlierPoints)
+    RUN_CASE(TestBossWipeReturnChecksTheEntrance)
+    RUN_CASE(TestBossWipeReplayPassesOnlyItsOwnHolders)
     RUN_CASE(TestWipeReturnReadsEveryCandidate)
     RUN_CASE(TestWipeReturnOffersTheLegPointsBeforeAPlacedStart)
     RUN_CASE(TestWipeReturnFallbacksNewestFirstOverAHole)

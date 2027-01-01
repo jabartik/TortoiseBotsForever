@@ -6470,6 +6470,7 @@ struct Run
     // walk back to the stand, never to the pause, since the party of a near wipe already stands beside the pack. The
     // latch lives until the return lands or its armed rescue gives up (StandReturnWalksBack).
     bool wipeReturnStandRow = false;
+    std::size_t wipeRetryBoss = static_cast<std::size_t>(-1);
     // TortoiseBots.Run.WipeReturnOwnStand: the stand-pull row a wipe was seen on (TickBody, key on). Kept through the
     // pause, resume, regroup and return; cleared only once NextStep passes the row or EndRunEarly ends the run.
     std::size_t wipedPullStep = static_cast<std::size_t>(-1);
@@ -13177,6 +13178,8 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
         r.step = StepAfter(r, full);
     if (r.wipedPullStep != static_cast<std::size_t>(-1) && r.step > r.wipedPullStep)
         r.wipedPullStep = static_cast<std::size_t>(-1);
+    if (r.step > r.wipeRetryBoss)
+        r.wipeRetryBoss = static_cast<std::size_t>(-1);
     // #1104 follow-up (1212 review): the stand guard is for the route back to the stand: once the run is past that row
     // (walked or skipped), it is done.
     if (r.standRefusedIdx != static_cast<std::size_t>(-1) && r.step > r.standRefusedIdx)
@@ -34519,6 +34522,13 @@ TB_RUN_FN const PlanStep* PackFootprintAt(const Run& r, std::uint32_t team, floa
     return nearest;
 }
 
+inline const PlanStep* WipeRetryBoss(const Run& r)
+{
+    const PlanStep* s = Current(r);
+    return s && s->kind == PlanStepKind::Boss && !r.playerLed && !r.wipeReturnStandRow && r.bossSkipRow != r.step
+        ? s : nullptr;
+}
+
 // Whether (x, y, z) lies within a live pull or boss group's radius plus kPackClearanceYd (PathCrossesUnclearedPack's
 // reach), for the party's team. `live` (the facts, whose rescue read is for this point): a live hostile within its
 // aggro reach of the point holds it too — the plan's radius says where the pack was authored to stand, not where its
@@ -34575,7 +34585,7 @@ TB_RUN_FN bool PointNearLivePack(const Run& r, std::uint32_t team, float x, floa
             // #968 r8 (live bfd-977): on a read point another pack's outline decides nothing: its live units were judged
             // above by their own reach plus kLiveHostileMarginYd (a unit standing in the outline but beyond that reach
             // does not wake on the point). The outline holds only an unread point, until its read comes.
-            if (&g != ownPack && pointRead)
+            if (pointRead && (&g != ownPack || &g == WipeRetryBoss(r)))
                 continue;
             if (hold)
             {
@@ -35733,6 +35743,9 @@ inline std::size_t WipeReturnLegStart(const Run& r)
             first = i;
             break;
         }
+    if (first == static_cast<std::size_t>(-1) && r.step && WipeRetryBoss(r))
+        for (first = r.step - 1; first && r.plan->steps[first - 1].leg == r.plan->steps[r.step - 1].leg;)
+            --first;
     if (first == static_cast<std::size_t>(-1))
         return static_cast<std::size_t>(-1);
     for (std::size_t i = first; i < r.step; ++i)
@@ -35780,10 +35793,18 @@ inline bool WipeReturnFallbackClear(const Run& r, const Facts& f, std::size_t id
 
 // The point the wipe's return teleports to: the newest reached point clear of every live pack (SafePointAtOrBefore
 // of WipeReturnReached), then the current leg's start point. Both go through the same pack check: a run placed at
-// step N does not go back to step N's own point when the pack that wiped the party still stands there. The plan's
-// own entrance (step 0) is no candidate: it can lie at the graveyard itself (3.5 yd in Shadowfang Keep), inside the
-// pack that wiped the party. npos when none is. `tried`: the candidates a pack held, newest first, for the refusal
+// step N does not go back to step N's own point when the pack that wiped the party still stands there. A boss retry
+// can also use a live-checked entrance. npos when none is. `tried`: the held candidates, newest first, for the refusal
 // note (TraceHeldCandidate).
+inline std::size_t WipeReturnEntrance(const Run& r, std::size_t from)
+{
+    if (WipeRetryBoss(r) && FirstUncrossedDirect(r) == static_cast<std::size_t>(-1))
+        for (std::size_t i = 0; i < from; ++i)
+            if (IsRunMovePoint(r, i) && r.plan->steps[i].kind == PlanStepKind::Move)
+                return i;
+    return static_cast<std::size_t>(-1);
+}
+
 inline std::vector<std::size_t> WipeReturnFallbacks(const Run& r, std::size_t last); // defined below (#968 r6)
 inline std::size_t WipeReturnTarget(const Run& r, const Facts& f, std::vector<std::size_t>* tried = nullptr)
 {
@@ -35809,6 +35830,12 @@ inline std::size_t WipeReturnTarget(const Run& r, const Facts& f, std::vector<st
             return c;
         if (packHeld)
             TraceHeldCandidate(tried, c);
+    }
+    if (std::size_t const i = WipeReturnEntrance(r, last); i < r.plan->steps.size())
+    {
+        const PlanStep& p = r.plan->steps[i];
+        if (RescueLiveReachFull(f, p.x, p.y, p.z) && WipeReturnFallbackClear(r, f, i))
+            return i;
     }
     return static_cast<std::size_t>(-1);
 }
@@ -35856,12 +35883,15 @@ constexpr std::uint32_t kWipeReturnBackReads = 10;
 // The earlier point a full wipe's return walks back to (newest first): the nearest run move point strictly before
 // `from` that lies in the wipe's leg or an earlier one, dry and on the near side of a direct step. With no reached
 // point left, a run placed past them falls back to the leg's start point; the return is a teleport, so the leg
-// boundary between them is no objection. The plan's entrance (step 0) is no candidate (WipeReturnTarget). npos when
+// boundary between them is no objection. A boss retry can also probe the entrance. npos when
 // none is.
 inline std::size_t WipeReturnBackPoint(const Run& r, const Facts& f, std::size_t from)
 {
     if (!r.plan || from == 0 || from > r.plan->steps.size())
         return static_cast<std::size_t>(-1);
+    std::size_t const entrance = WipeSkip(r) ? WipeReturnEntrance(r, from) : static_cast<std::size_t>(-1);
+    if (entrance < from && r.rescueBackReads + 1 == kWipeReturnBackReads)
+        return entrance;
     std::uint8_t const leg = r.step < r.plan->steps.size() ? r.plan->steps[r.step].leg : std::uint8_t(0xff);
     for (std::size_t j = from; j-- > r.startStep;)
     {
@@ -35887,7 +35917,7 @@ inline std::size_t WipeReturnBackPoint(const Run& r, const Facts& f, std::size_t
     if (legStart != static_cast<std::size_t>(-1) && legStart < from && legStart < r.startStep &&
         RescueSpotOf(&f, r.plan->steps[legStart].x, r.plan->steps[legStart].y, r.plan->steps[legStart].z).Ok())
         return legStart;
-    return static_cast<std::size_t>(-1);
+    return entrance;
 }
 
 // #1104 round 4: whether the stand-row return's own stand was refused as a landing, in the two ways its walk back must
@@ -36054,6 +36084,7 @@ inline std::vector<std::size_t> WipeReturnCandidates(const Run& r, const Facts& 
     }
     for (std::size_t const c : WipeReturnFallbacks(r, last))
         add(c);
+    add(WipeReturnEntrance(r, last));
     return out;
 }
 
@@ -36437,6 +36468,7 @@ inline void WipeReturnLanded(Run& r, std::size_t target, const std::string& note
     r.strandWaits = 0;
     ForgetLootAhead(r);
     ForgetLootAheadDeaths(r);
+    r.wipeRetryBoss = WipeRetryBoss(r) ? r.step : static_cast<std::size_t>(-1);
     // #1265: the return of a skipped living boss leaves the run on the boss row (BossSkipSettle pauses or goes on).
     if (r.bossSkipRow != r.step)
         r.step = target;
@@ -36747,7 +36779,9 @@ inline bool OwnNextPullsHoldPoint(const Run& r, const Facts& f, std::size_t idx,
         if (target && q.seq > s.seq)
             pulls.push_back(&q);
     }
-    if (pulls.empty())
+    const PlanStep* retry = gate && !r.playerLed && WipeReturnApplies(f) && r.step < r.wipeRetryBoss &&
+        idx < r.wipeRetryBoss && r.wipeRetryBoss < r.plan->steps.size() ? &r.plan->steps[r.wipeRetryBoss] : nullptr;
+    if (pulls.empty() && !retry)
         return false;
     std::vector<std::uint32_t> holders;
     bool held = false;
@@ -36756,7 +36790,9 @@ inline bool OwnNextPullsHoldPoint(const Run& r, const Facts& f, std::size_t idx,
         if (!LiveHostileHoldsPoint(u, x, y, z))
             continue;
         held = true;
-        if (std::none_of(pulls.begin(), pulls.end(), [&](const PlanStep* q) { return OwnPullUnit(f, *q, u); }))
+        bool const ownRetry = retry && IsStepTarget(*retry, u.entry) &&
+            !ai::OwnedByOtherStep(*r.plan, r.wipeRetryBoss, u.entry, u.x, u.y, u.z, f.team);
+        if (!ownRetry && std::none_of(pulls.begin(), pulls.end(), [&](const PlanStep* q) { return OwnPullUnit(f, *q, u); }))
             return false;
         if (std::find(holders.begin(), holders.end(), u.entry) == holders.end())
             holders.push_back(u.entry);

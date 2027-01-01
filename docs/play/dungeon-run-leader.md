@@ -556,6 +556,9 @@ The run protects itself with these rules:
 - With `AiPlayerbot.DungeonRunLinkedDeath = 1` (default `0`), linked deaths run the die-together tactic with a `fighting: linked` line.
 - It bounds every wait (gather 30 s, summon walk `distance / 7 yd/s + 10 s` margin while closing in, walk back 90 s, pull 25 s, fight 180 s and boss 420 s, ritual answer 5 s, rest 120 s, task 90 s, step 300 s out of combat, and at most 20 pulls per step); time spent resting is not step idle time, and a full-flag rest row waits on to its hard cap of 3 x the rest cap (360 s at the default).
 - It pauses at ceilings and nothing loops forever.
+- After a full boss wipe, a bot-led dungeon party returns to the latest point outside the reach of every live enemy.
+  If the nearby route points are unsafe, the party tries earlier points, with a live check at the entrance if needed.
+  The party rests and retries the fight. The boss and its listed helpers can be fought on the way back.
 - After a `.tb run resume`, and after a wipe return has landed the party, the first move does not walk into a live pack (`AiPlayerbot.DungeonRunResumeLiveGate`,
   default `1`, a safety fix; `0` is the old walk). The run reads the live hostiles around that move's point, and when a creature stands within its own aggro
   reach plus 8 yd of it, pauses with `resume would walk into a live pack at <point>` naming the creature: pull the pack, `.tb run skip` the step, or `.tb run stop`. The same pause, and the fight-back gate's `a pack holds the way to the firing stand`, ends `resume again to go on anyway`: a second `.tb run resume` lifts that gate once for that point (the walk goes on, a stand pull as a plain pull), only with the tank still within 10 yd of where it was held (or on its way from there), never after a wipe, with a dead member or in a fight. A direct move and its launch point are one point.
