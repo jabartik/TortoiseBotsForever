@@ -602,6 +602,12 @@ BotRollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier, BotRollV
         needVote = ROLL_GREED;
 
     BotRollVote decision = canLoot ? needVote : ROLL_PASS;
+    // Cannot judge (no template) or use (usage NONE), with no gate verdict: greed while room and settings allow it.
+    bool const unjudged = (!itemProto || usage == ItemUsage::ITEM_USAGE_NONE) &&
+        !(itemProto && itemProto->GetClass() == ITEM_CLASS_RECIPE) && needVote == ROLL_PASS;
+    if (unjudged)
+        decision = ai::FallbackRollVote(!itemQualifier.GetId() || tbhost::loot::BagFloor(bot, itemQualifier.GetId(), 1),
+            canLoot) == ai::LootRollVote::Greed ? ROLL_GREED : ROLL_PASS;
     if (finalVote)
         *finalVote = decision;
     if (reasonOut)
@@ -921,8 +927,11 @@ Player* RollAction::FindBetterFittingMember(ObjectGuid lootGuid, uint32 slot, It
 bool RollAction::RollWithEtiquette(ObjectGuid lootGuid, uint32 slot, ObjectGuid seenVoter, uint8 seenVote)
 {
     ItemQualifier itemQualifier = GetRollItem(lootGuid, slot);
-    if (!itemQualifier.GetId())
-        return false;
+    if (!itemQualifier.GetId())     // unreadable item: greed when the settings allow; CastRollVote applies bag floor/mask
+        return RollOnItemInSlot(ai::FallbackRollVote(false, TortoiseBots::HireMayLoot(
+            TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()), sPlayerbotAIConfig.hireLoot))
+            == ai::LootRollVote::Greed ? ROLL_GREED : ROLL_PASS, lootGuid, slot, itemQualifier,
+            "because I cannot judge it.");
 
     if (!TortoiseBots::HireMayLoot(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
             sPlayerbotAIConfig.hireLoot))
@@ -991,6 +1000,15 @@ bool LootRollAction::Execute(Event& event)
 bool AutoLootRollAction::Execute(Event& event)
 {
     LootRollMap lootRolls = AI_VALUE(LootRollMap, "active rolls");
+    for (::LootRoll const* live : bot->GetLootRolls())   // also a roll whose start event never reached "active rolls"
+    {
+        if (!live || !live->IsStarted() || !live->GetLoot() || !live->GetItem() ||
+            !tbhost::loot::RollsInGroupLoot(bot, live->GetLoot()))
+            continue;
+        auto const key = std::make_pair(live->GetLoot()->GetOwnerGUID(), uint32(live->GetItem()->LootListId));
+        if (std::find(lootRolls.begin(), lootRolls.end(), key) == lootRolls.end())
+            lootRolls.insert(key);
+    }
     if (lootRolls.empty())
         return false;
 
@@ -1013,7 +1031,7 @@ bool AutoLootRollAction::Execute(Event& event)
 
 bool AutoLootRollAction::isPossible()
 {
-    return bot->GetGroup() && !AI_VALUE(LootRollMap, "active rolls").empty();
+    return bot->GetGroup() && (!AI_VALUE(LootRollMap, "active rolls").empty() || !bot->GetLootRolls().empty());
 }
 
 bool RollWonLogAction::Execute(Event& event)
