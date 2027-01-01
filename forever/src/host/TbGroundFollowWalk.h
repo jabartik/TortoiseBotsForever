@@ -399,7 +399,7 @@ int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int
     auto const meshFloor = [&](TrailStep const& p) { return mesh(p, 1.5f); };
     GroundWalkFailure<TrailStep> meshFailure;
     int32 meshBlocked = end;
-    if (first < end && proof == GroundPathProof::Complete && meshFloor(start) && meshFloor(point(end - 1)))
+    if (first < end && proof == GroundPathProof::Complete && mesh(start) && meshFloor(point(end - 1)))
     {
         auto const* walkStart = GroundStopOnFoot(bot) ? &start : nullptr;
         meshBlocked = FirstGroundDeparture(start, first, end, point,
@@ -413,15 +413,15 @@ int32 GroundWalkBlockedAt(Player* bot, OwnerTrail const* trail, int32 first, int
             std::optional<TrailStep> previous;
             auto const stepFloor = [&](TrailStep const& p) -> std::optional<float>
             {
-                float const floor = mesh.Height(p.x, p.y, p.z + 0.1f, 30.1f);
-                if (floor <= INVALID_HEIGHT || floor > p.z + 0.1f || p.z - floor > stepDownYd)
-                    return std::nullopt;
                 auto const onMesh = mesh(p, stepDownYd);
+                float const floor = mesh.Height(p.x, p.y, std::max(p.z, onMesh.value_or(p.z)) + 0.1f, 30.1f);
+                if (floor <= INVALID_HEIGHT || floor > p.z + kGroundDepartureYd || p.z - floor > stepDownYd)
+                    return std::nullopt;
                 if (!onMesh || std::fabs(*onMesh - floor) > 0.5f)
                     return std::nullopt;
                 TrailStep const atFloor{p.x, p.y, floor};
                 // A nearby lower floor can belong to a different corridor below the route.
-                if (previous && std::max(previous->z - floor, p.z - floor) > kGroundDepartureYd &&
+                if (previous && (floor > p.z + 0.1f || std::max(previous->z - floor, p.z - floor) > kGroundDepartureYd) &&
                     !GroundMeshLine(mesh, *previous, atFloor, 1))
                     return std::nullopt;
                 previous = atFloor;

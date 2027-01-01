@@ -76,6 +76,7 @@ namespace ai
         MOVE_FAIL_EXIT_TRIGGER = 30,
         MOVE_FAIL_DISCONNECTED_LANDING = 31,
         MOVE_FAIL_WALK_FLOOR = 32,
+        MOVE_FAIL_FOLLOW_RETRY = 33,
     };
 
     inline const char* MoveFailReasonName(uint32 reason)
@@ -114,6 +115,7 @@ namespace ai
             case MOVE_FAIL_EXIT_TRIGGER: return "exit-trigger";
             case MOVE_FAIL_DISCONNECTED_LANDING: return "disconnected-landing";
             case MOVE_FAIL_WALK_FLOOR: return "walk-floor";
+            case MOVE_FAIL_FOLLOW_RETRY: return "follow-retry";
             default: return "none";
         }
     }

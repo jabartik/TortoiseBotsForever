@@ -202,7 +202,8 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     // A direct step's follower crosses on one spline across the hole: the
     // follow that wakes after the order's sleep must not clear it before the
     // follower lands (Follow() would clear the spline and plan a navmesh route).
-    LastMovement const& lastMove = AI_VALUE(LastMovement&, "last movement");
+    LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+    auto const held = [&](MoveFailReason reason) { lastMove.heldReason = reason; return false; };
     bool const directStep = TortoiseBots::RemoteCommander::DirectFollowerSplineRunning(
         bot->movespline && bot->movespline->Initialized(),
         !bot->movespline || bot->movespline->Finalized(),
@@ -221,7 +222,7 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     if (directStep)
         return true;
     if (ai->IsFollowDrinkHold() && bot->IsSitState() && ai->HasSeatedMeal(true))
-        return false;
+        return held(MOVE_FAIL_HELD_STAND);
     if (ai->KeepTrackedShore())
         return true;
     if (wetTrail && TryPlayerSwimEntry(followTarget))
@@ -242,7 +243,7 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
             (lastMove.formationStation.formation == formation->GetSerial() &&
                 lastMove.formationStation.slotRead != FormationSlotRead::Clear)) &&
         ai::HoldRefusedDungeonFormation(ai, bot, followTarget))
-        return false;
+        return held(MOVE_FAIL_HELD_STAND);
     bool const checkedStation = ai::RunFormationStationApplies(bot, followTarget);
     // #1265: the NoSpot stop, read once for the stand-up and the follow step below.
     bool const stationStop = !retryHeld && PlayerLedFormationStop(ai, bot, followTarget, formation);
@@ -276,6 +277,7 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     // and interrupts itself, but only after the rescue/safety branches; do
     // it here so every follow path starts moving this tick. The NoSpot stop
     // moves nothing, so it does not stand a drinking or eating bot up.
+    bool const resting = bot->IsSitState();
     if (ai::FormationStationStandsForFollow(stationStop, followTarget && followTarget != bot, bot->IsInCombat(),
             bot->GetStandState() == UNIT_STAND_STATE_STAND))
         bot->SetStandState(UNIT_STAND_STATE_STAND);
@@ -287,12 +289,12 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         StandLeashMoveVerdict const leashVerdict = StandLeashJudgeDestination(ai, bot, StandLeashSource::Follow,
             followTarget->GetPositionX(), followTarget->GetPositionY(), followTarget->GetPositionZ());
         if (leashVerdict.move == StandLeashMove::Hold)
-            return false;
+            return held(MOVE_FAIL_HELD_STAND);
         if (leashVerdict.move == StandLeashMove::ToEdge)
         {
             if (ai::OwnStepShutDoorPathVetoed(ai, bot, leashVerdict.x, leashVerdict.y,
                     leashVerdict.z, "follow stand edge"))
-                return false;
+                return held(MOVE_FAIL_HELD_SHUT_DOOR);
             LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
             // TortoiseBots.Run.FollowShutDoorWaitSec: a follow walk, so the periodic shut-door check sees it.
             if (TortoiseBots::run::tuning::FollowShutDoorWaitSec() > 0 && !bot->GetMap()->IsRaid() &&
@@ -348,7 +350,7 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     }
 
     if (refusedWalk && lastMove.gapBlocked == followTarget->GetGUID() && !ai::GroundFollowRetryDue(ai, bot, followTarget))
-        return false;
+        return held(MOVE_FAIL_FOLLOW_RETRY);
 
     if (!refusedWalk && !stationStop && lastMove.gapBlocked.IsEmpty() && TryFollowFromOffMesh(followTarget))
         return true;
@@ -359,6 +361,18 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     if (FollowHoldingBeforePacks(followTarget, moved))
         return moved;
 
+    if (refusedWalk && lastMove.gapBlocked == followTarget->GetGUID() && !stationStop && !resting && !launchGuard &&
+        !ai->IsFollowDrinkHold() && !ai->RunHoldActive() && !ai->SightHoldActive() && !ai::StandLeashHoldsMember(ai, bot) &&
+        !AI_VALUE(bool, "can free move") && !followTarget->isMoving() && followTarget->movespline->Finalized())
+    {
+        WorldPosition const goal(followTarget);
+        lastMove.followRefusal.Probed(WorldTimer::getMSTime(), goal.x, goal.y, goal.z);
+        LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
+        launchGuard = [&](Movement::PointsArray const& points) { return !HealSightWalkWakes(ai, bot, goal, &points, true); };
+        moved = MoveTo2(goal, false, false, false, false, nullptr, "move_follow", nullptr, false, false, followTarget);
+        launchGuard = {};
+        return moved;
+    }
     if (RescueStalledOpenFollow(followTarget, moved))
         return moved;
     if (RescueStalledDungeonFollow(followTarget, moved))
@@ -446,6 +460,8 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         }
         else if (InWaterForApproach(bot) && InWaterForApproach(followTarget))
             moved = Follow(followTarget);
+        else if (!lastMove.heldReason)
+            lastMove.heldReason = MOVE_FAIL_NO_FORMATION;
     }
     else
         moved = Follow(followTarget, 0, 0);

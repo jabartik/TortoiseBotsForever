@@ -44,6 +44,43 @@ def limit(source, name):
 
 
 class PlayerFollowLedgeTest(unittest.TestCase):
+    def test_stationary_player_follow_retries_the_normal_route_after_a_floor_refusal(self):
+        follow = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        retry = follow[follow.index("if (FollowHoldingBeforePacks("):follow.index("if (RescueStalledOpenFollow(")]
+        for check in ('refusedWalk', 'gapBlocked == followTarget->GetGUID()', '!stationStop', '!resting',
+                      '!ai->RunHoldActive()', '!ai->SightHoldActive()', '!ai::StandLeashHoldsMember(',
+                      '!AI_VALUE(bool, "can free move")', '!followTarget->isMoving()',
+                      'followRefusal.Probed(', 'HealSightWalkWakes(', 'MoveTo2(goal,'):
+            self.assertIn(check, retry)
+        self.assertIn('MOVE_FAIL_FOLLOW_RETRY', follow[follow.index('!ai::GroundFollowRetryDue('):])
+        retry_ms = int(re.search(r"kFollowRefusalRetryMs = (\d+)u", POLICY)[1])
+        self.assertLessEqual(retry_ms, 2000)
+
+    def test_follow_names_the_dry_wait_without_a_formation(self):
+        follow = body(FOLLOW, "bool FollowAction::ExecuteFollow(")
+        self.assertRegex(follow, r"moved = Follow\(followTarget\);\s*else if \(!lastMove.heldReason\)"
+                                 r"\s*lastMove.heldReason = MOVE_FAIL_NO_FORMATION;")
+
+    def test_complete_stair_path_can_start_below_a_mesh_supported_tread(self):
+        walk = body(GROUND, "int32 GroundWalkBlockedAt(")
+        step = walk[walk.index("auto const stepFloor"):walk.index("stepFloor,")]
+        self.assertIn("proof == GroundPathProof::Complete && mesh(start)", walk)
+        self.assertIn("p.z + kGroundDepartureYd", step)
+        self.assertIn("std::fabs(*onMesh - floor) > 0.5f", step)
+        self.assertIn("GroundMeshLine(mesh, *previous, atFloor, 1)", step)
+        reach = limit(POLICY, "kGroundDepartureYd")
+
+        def supported(z, floor, polygon, complete=True, connected=True):
+            return complete and connected and polygon is not None and 0 <= floor - z <= reach and abs(polygon - floor) <= .5
+
+        self.assertTrue(supported(85.1, 86.5, 86.5))
+        self.assertTrue(supported(85.0, 87.0, 87.0))
+        self.assertFalse(supported(85.0, 87.1, 87.1))
+        self.assertFalse(supported(85.1, 86.5, None))
+        self.assertFalse(supported(85.1, 86.5, 85.1))
+        self.assertFalse(supported(85.1, 86.5, 86.5, complete=False))
+        self.assertFalse(supported(85.1, 86.5, 86.5, connected=False))
+
     def test_unsupported_follow_walks_try_mesh_floor_points_before_blocking(self):
         for signature, route in (("bool MovementAction::LaunchLandWalk(", "points"),
                                  ("bool MovementAction::DispatchMovement(", "pointPath")):

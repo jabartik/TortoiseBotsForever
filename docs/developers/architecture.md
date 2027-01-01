@@ -141,6 +141,7 @@ Native follow and chase check for mesh near the floor before starting and during
 Outside combat in a player-led five-player dungeon, a refused follow leg can add points from connected floor or use a short directed mesh connection.
 On a complete normal route, a follower starting over missing height data can use mesh directly above similarly blind samples.
 On a complete walking route, a follower can step down up to three yards where the height check and connected mesh agree on the floor.
+A refused walk toward a stationary player uses the two-second retry clock to check a new route for shut doors and sleeping enemies.
 After two returns at one footing spot in 30 seconds, a follower follows normally and keeps that spot as its anchor, walking only where the next step has floor.
 If repair fails on a complete route, a follower can walk the supported part once,
 stopping one yard before the failed sample from the check that verified the most ground along the route.
