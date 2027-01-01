@@ -58,6 +58,7 @@ void ClearPlanChecks();
 // Every spawn row of `entry` on `map` at the map's difficulty, from the same index (a pooled boss has one row per spot and one of them alive per reset).
 // Empty when the entry is not indexed or has no row on the map. The caller observes each spawn id against its own instance.
 std::vector<SpawnRef> SpawnsOfEntryOnMap(Map const* map, uint32 entry);
+bool IsRandomCreaturePool(uint32 poolId);
 
 // One indexed spawn found by SpawnsAroundOnMap: its spawn id, entry and spawn point.
 struct SpawnAround

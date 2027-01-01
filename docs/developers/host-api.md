@@ -456,6 +456,9 @@ For a standing or missing stand-pull target, the host checks the planned route a
 liquid and shut doors. Both route guards treat the target's formation and its summons as part of the pull.
 A body pull with a single approach point checks the generated ground route before the tank takes it.
 The early away locate read requires idle default and current movement within 5 yards of home, without a waypoint path or a walking formation leader.
+The spawn index counts creature pool members at load, and stand reads use the instance's selected slots.
+`python3 forever/tools/plan_spawn_pools.py <core-path>` lists pool choices for shipped pulls at the pinned revision.
+Its walk intersections use straight route segments and indicate where to check for extra packs in game.
 
 The run door watch keeps the cached door models available during pauses with a player in the party, so run-owned movement can check a route against the live door state.
 While paused, a new walk outside the run clears the action remembered by the run's live door check.

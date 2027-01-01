@@ -396,6 +396,8 @@ The run policy recalls a fetching tank when the waiting party is attacked or a m
 The movement guard reuses a recent door refusal only while the same door is still closed.
 An off-spawn wanderer can get a delayed retry after a dead-zone cancellation. Each retry checks the approach again.
 A failed stand pull can retry its missing target with the existing body pull and route checks after a minute of waiting in a bots-only dungeon.
+Stand pulls treat unselected slots in random creature pools as absent when checking the named pack and its formation.
+Normal walks reuse the loose-pack pull for unassigned pool members along the checked route.
 After the usual pull attempts fail against an enemy that stayed in place, the run pauses with the reason.
 With away locate enabled, a confirmed stationary enemy can use the same route check before its stand-pull wait ends.
 The shut-door watch remembers which side a member approached from while the member touches the door's middle.

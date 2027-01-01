@@ -288,6 +288,12 @@ std::vector<std::uint32_t> FormationMembers(std::uint32_t leaderSpawnId)
 // no pending respawn (not loaded: unknown), or a formation the data does not list, is VisibleOrUnknown.
 enum class FormationStealth { NoneAlive, AllStealthed, VisibleOrUnknown };
 
+bool UnselectedRandomSpawn(Map const* map, std::uint32_t spawnId)
+{
+    uint32 const poolId = sPoolMgr->IsPartOfAPool<Creature>(spawnId);
+    return IsRandomCreaturePool(poolId) && !map->GetPoolData().IsSpawnedObject<Creature>(spawnId);
+}
+
 FormationStealth ReadFormationStealth(Map const* map, std::uint32_t leaderSpawnId)
 {
     std::vector<std::uint32_t> const members = FormationMembers(leaderSpawnId);
@@ -304,7 +310,7 @@ FormationStealth ReadFormationStealth(Map const* map, std::uint32_t leaderSpawnI
                 return FormationStealth::VisibleOrUnknown;
             any = true;
         }
-        else if (map->GetCreatureRespawnTime(spawnId) <= GameTime::GetGameTime())
+        else if (map->GetCreatureRespawnTime(spawnId) <= GameTime::GetGameTime() && !UnselectedRandomSpawn(map, spawnId))
             return FormationStealth::VisibleOrUnknown;
     }
     return any ? FormationStealth::AllStealthed : FormationStealth::NoneAlive;
@@ -3916,8 +3922,9 @@ public:
                             m.evading = body->IsInEvadeMode();
                         }
                     }
-                    else if (_c.map->GetCreatureRespawnTime(member) > GameTime::GetGameTime())
-                        m.read = true; // dead, body despawned and a respawn pending
+                    else if (_c.map->GetCreatureRespawnTime(member) > GameTime::GetGameTime() ||
+                        UnselectedRandomSpawn(_c.map, member))
+                        m.read = true;
                     if (auto const later = laterRowOf.find(member); later != laterRowOf.end())
                     {
                         m.laterRow = true;
@@ -4016,11 +4023,22 @@ public:
         };
         for (std::uint32_t spawnId : spawnIds)
         {
+            Creature* const creature = _c.map->GetCreatureBySpawnId(spawnId);
+            bool const respawnPending = !creature && _c.map->GetCreatureRespawnTime(spawnId) > GameTime::GetGameTime();
+            if (standPullRow && !creature && !respawnPending && UnselectedRandomSpawn(_c.map, spawnId))
+            {
+                fx::StandPullOwnObs o;
+                o.spawnId = spawnId;
+                o.formation = kFormationSpawnTag | std::uint64_t(spawnId);
+                o.ownSpawn = true;
+                out.push_back(o);
+                continue;
+            }
             if (FormationInfo const* formation = sFormationMgr->GetFormationInfo(spawnId))
                 noteFormation(std::uint32_t(formation->LeaderSpawnId));
-            if (Creature* creature = _c.map->GetCreatureBySpawnId(spawnId))
+            if (creature)
                 observe(creature, spawnId, true);
-            else if (_c.map->GetCreatureRespawnTime(spawnId) > GameTime::GetGameTime())
+            else if (respawnPending)
             {
                 // Dead, its body despawned (respawn pending): its configured formation still counts (ReadFormationStealth, the
                 // formation data and not the bodies present). A living member that is visible or not loaded (an escort outside
@@ -4898,10 +4916,16 @@ public:
         return PathCycleMs(spawnId, step.entry, _c.map->GetCreatureBySpawnId(spawnId), cycleMs);
     }
 
-    void HopCandidates(float range, float, float, float, std::vector<fx::HopObs>& out) override
+    void HopCandidates(float range, float cx, float cy, float cz, std::vector<fx::HopObs>& out) override
     {
         perfguard::ScopedWork perfHopCandidates("pass", "run", "hop-candidates");
         Player* const lead = _c.lead;
+        DungeonRun::Run const& run = _c.rec->run;
+        ai::PlanStep const* const step = DungeonRun::FactStep(run);
+        bool const checkPoolWalk = step && step->kind == ai::PlanStepKind::Move && !run.walkBack &&
+            !run.detour && !run.regroup && fx::Dist3(lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(),
+                cx, cy, cz) > DungeonRun::kArriveYd;
+        std::optional<fx::PathObs> walk;
         std::list<Unit*> hostiles;
         Trinity::AnyUnfriendlyUnitInObjectRangeCheck check(lead, lead, range);
         Trinity::UnitListSearcher<Trinity::AnyUnfriendlyUnitInObjectRangeCheck> searcher(lead, hostiles, check);
@@ -4939,6 +4963,20 @@ public:
             {
                 ++_c.R().losQueries;
                 h.los = IsWithinLOSInMapCompat(lead, unit);
+                auto const* creature = static_cast<Creature const*>(unit);
+                if (checkPoolWalk && h.los && fx::Dist3(h.x, h.y, h.z, cx, cy, cz) > DungeonRun::kHopPullYd &&
+                    !creature->IsDungeonBoss() && !creature->isWorldBoss() &&
+                    !ai::GetDungeonPlans().IsBossEntry(_c.map->GetId(), h.entry))
+                    if (CreatureData const* data = sObjectMgr->GetCreatureData(creature->GetSpawnId());
+                        data && IsRandomCreaturePool(data->poolId))
+                    {
+                        if (!walk)
+                            walk = QueryPath(_c, lead, cx, cy, cz);
+                        if (walk->calculated && !walk->noPath && !walk->incomplete && !walk->shortcut && !walk->notUsingPath)
+                            for (std::size_t i = 1; i < walk->points.size() && !h.onPoolWalk; ++i)
+                                h.onPoolWalk = DungeonRun::SegmentDistance(walk->points[i - 1], walk->points[i],
+                                    h.x, h.y, h.z) <= DungeonRun::kHopPullYd;
+                    }
                 if (h.los && paths < fx::kMaxHopPaths)
                 {
                     ++paths;
