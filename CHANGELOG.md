@@ -10,10 +10,11 @@ All notable changes to TortoiseBotsForever are documented here.
 - A cat or bear druid leaves his form for a heal only when he has the mana to change back.
 - Paladins no longer spend Hand of Freedom when somebody is only dazed.
 - Bots that eat or drink come at once when you call them, and answer loot rolls.
+- A bot with full bags passes on a loot roll at once, so nobody has to wait for him.
 - Green items with a suffix such as "of Defense" get their real value when bots choose their gear.
 - Bots of level 60 that the addon shows as "Locked" keep their gear. An order from you still works.
 - With group loot, a hired bot that does not loot no longer blocks a corpse for you.
-- A protection warrior who plays alone attacks after his first shot instead of waiting.
+- A protection warrior who plays alone attacks at once instead of standing and waiting.
 - The answer "Re-geared" comes only when something has changed.
 - Mages and warlocks keep casting Blizzard and Rain of Fire while enough enemies are in the area.
 - Bots that play alone look at the whole camp before they attack.
