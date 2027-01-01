@@ -45951,8 +45951,8 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
 {
     const PlanStep* const boss = BossDoorRow(r);
     const PlanStep* const ritualDoor = RitualRetryDoor(r);
-    bool const retry = ritualDoor || r.autoRegroups || (boss && r.wipeRetryBoss < r.plan->steps.size() &&
-        boss == &r.plan->steps[r.wipeRetryBoss]);
+    bool const wipeRetry = boss && r.wipeRetryBoss < r.plan->steps.size() && boss == &r.plan->steps[r.wipeRetryBoss];
+    bool const retry = ritualDoor || r.autoRegroups || wipeRetry;
     if ((!boss && !ritualDoor) || f.anyInCombat || f.leadInCombat || (boss && BossDoorBossDown(r, f, *boss)) ||
         (retry && (r.regroup || r.walkBack || r.walkBackDue)))
         return false;
@@ -45978,7 +45978,8 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
     auto const atPoint = [&](float x, float y, float z, bool inside, float range)
     {
         if (retry)
-            return f.bossDoorSideKnown && inside && std::fabs(z - point->z) <= kStragglerDzYd;
+            return f.bossDoorSideKnown && inside && std::fabs(z - point->z) <= kStragglerDzYd &&
+                (!wipeRetry || distanceToPoint(x, y, z) <= range);
         return distanceToPoint(x, y, z) <= range &&
             (!f.bossDoorSideKnown || (inside && std::fabs(z - point->z) <= kStragglerDzYd));
     };

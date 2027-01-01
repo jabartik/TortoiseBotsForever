@@ -333,6 +333,7 @@ stops ongoing attacks. A living member whose charm ends through damage puts the 
 
 `BotMgr` owns every bot record and session. A departing bot's engine brain is dropped before its `Player` is deleted.
 When a dungeon leader logs out mid-fight, followers clear the leader pointer and keep their AI against enemies attacking the group. The run's target guards limit direct and area attacks while the master is away.
+Combat activity resets the quiet timer. Idle combat references can hold followers for up to 30 seconds of quiet.
 At shutdown the module logs out every bot while the world is still up.
 Automatic saves and logout require a successful read of the default settings, including an empty result,
 or an explicit save or reset in that session.
@@ -439,6 +440,7 @@ An unattacked bot can reopen a timed gate that shut between the whole bot-led pa
 A refused leader stay walk can use a checked prefix inside its current key door's opening range (10 yd for a door that shut again).
 For a key door outside the current leg's rules, a bot-led run clears its door hold on a death, regroup, or return walk, or when its leader moves more than 40 yards away.
 The run checks for pets to hold before sending the boss-door gather walk, since a bot can still be between AI turns.
+The full-wipe retry keeps the short timeout and requires both the inside door position and the normal gathering distance.
 Exact hop chains use the shared follow and formation-station hold while scripted crossing orders keep their normal route.
 The stand leash and idle-pack hold use the pull hold's saved stance only when they park the same pet number.
 A pet save considers the pull hold only when it belongs to the pet being saved.

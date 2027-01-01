@@ -35,7 +35,7 @@ class RunLeaderLogoutWiring(unittest.TestCase):
         self.assertIn("member->FindMap() == bot->FindMap()", fight)
         self.assertIn("attacked(member->GetPet())", fight)
         away = body(MGR, "bool BotMgr::UpdateMasterAway(")
-        self.assertIn("DungeonPartyAttacked(me)", away)
+        self.assertIn("DungeonPartyAttacked(me, &active)", away)
         self.assertLess(away.index("engine::Tick("), away.index("DropBrain(bot)"))
         self.assertLess(away.index("DropBrain(bot)"), away.index("bot.graceLeftMs > diff"))
 
@@ -47,25 +47,49 @@ class RunLeaderLogoutWiring(unittest.TestCase):
         self.assertIn("IsInEvadeMode()", fight)
         self.assertNotIn("getAttackers()", fight)
         away = body(MGR, "bool BotMgr::UpdateMasterAway(")
-        self.assertLess(away.index("DungeonPartyAttacked(me) ? std::nullopt"), away.index("5000"))
+        self.assertLess(away.index("DungeonPartyAttacked(me, &active)"), away.index("5000"))
         self.assertLess(away.index("5000"), away.index("DropBrain(bot)"))
         self.assertNotIn("CombatStop", away)
+
+    def test_only_active_fighting_can_hold_logout_past_thirty_seconds(self):
+        away = body(MGR, "bool BotMgr::UpdateMasterAway(")
+        fight = body(MGR, "bool DungeonPartyAttacked(")
+        self.assertIn("!(master && bot.masterSeenGone)", away)
+        self.assertIn("IsSuppressedFor(unit)", fight)
+        self.assertIn("IsSuppressedFor(enemy)", fight)
+        self.assertIn("attacking(unit, enemy) || attacking(enemy, unit)", fight)
+        self.assertIn("TargetedMovementTargetCompat(enemy) == unit", fight)
+        self.assertIn("spell->m_targets.GetUnitTargetGUID() == to->GetGUID()", fight)
+        self.assertIn("active ? now : bot.masterFightQuietSince.value_or(now)", away)
+        self.assertIn("(hasReference ? 30000u : 5000u)", away)
 
     def test_party_combat_references_survive_the_tank_logout(self):
         fight = body(MGR, "bool DungeonPartyAttacked(") + "\n}\n"
         code = r'''
 #include <cassert>
 #include <map>
+#include <utility>
 #include <vector>
 struct Map { bool IsDungeon() const { return true; } } dungeon;
+enum { UNIT_STATE_MELEE_ATTACKING, BASE_ATTACK, RANGED_ATTACK };
+enum { CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL, CURRENT_AUTOREPEAT_SPELL, SPELL_STATE_FINISHED };
+struct Spell {
+    int getState() const { return 0; }
+    struct { int guid = 0; int GetUnitTargetGUID() const { return guid; } } m_targets;
+};
 struct Unit;
 struct CombatReference {
     Unit* enemy;
+    Unit* suppressed = nullptr;
     Unit* GetOther(Unit*) const { return enemy; }
+    bool IsSuppressedFor(Unit* unit) const { return unit == suppressed; }
 };
 struct Unit {
     Unit* victim = nullptr;
-    bool inWorld = true, alive = true, evading = false;
+    Unit* movingToward = nullptr;
+    Spell* cast = nullptr;
+    int guid = 0, attackTimer = 0;
+    bool inWorld = true, alive = true, evading = false, melee = false;
     std::map<int, CombatReference*> refs;
     Unit& GetCombatManager() { return *this; }
     auto const& GetPvECombatRefs() const { return refs; }
@@ -75,7 +99,16 @@ struct Unit {
     bool IsCreature() const { return true; }
     Unit* ToCreature() { return this; }
     bool IsInEvadeMode() const { return evading; }
+    Unit* GetVictim() const { return victim; }
+    bool HasUnitState(int) const { return melee; }
+    bool IsWithinMeleeRange(Unit*) const { return melee; }
+    int getAttackTimer(int) const { return attackTimer; }
+    bool IsValidAttackTarget(Unit*) const { return true; }
+    Spell* GetCurrentSpell(int type) const { return type == CURRENT_GENERIC_SPELL ? cast : nullptr; }
+    int GetGUID() const { return guid; }
+    bool isMoving() const { return movingToward != nullptr; }
 };
+Unit* TargetedMovementTargetCompat(Unit* unit) { return unit->movingToward; }
 struct Group {
     struct MemberSlot { int guid; };
     std::vector<MemberSlot> slots;
@@ -110,11 +143,28 @@ int main()
 
     tank.inWorld = false;
     first.victim = second.victim = nullptr;
-    assert(DungeonPartyAttacked(&healer));
+    bool active = false;
+    assert(DungeonPartyAttacked(&healer, &active) && !active);
     first.victim = &fighter;
-    assert(DungeonPartyAttacked(&healer));
+    assert(DungeonPartyAttacked(&healer, &active) && !active);
+    first.melee = true;
+    first.attackTimer = 2000;
+    assert(DungeonPartyAttacked(&healer, &active) && active);
     first.alive = false;
-    assert(DungeonPartyAttacked(&healer));
+    active = false;
+    second.movingToward = &pet;
+    assert(DungeonPartyAttacked(&healer, &active) && active);
+    second.movingToward = nullptr;
+    second.guid = 2;
+    Spell cast;
+    cast.m_targets.guid = second.guid;
+    pet.cast = &cast;
+    active = false;
+    assert(DungeonPartyAttacked(&healer, &active) && active);
+    b.suppressed = &pet;
+    active = false;
+    assert(!DungeonPartyAttacked(&healer, &active) && !active);
+    b.suppressed = nullptr;
     second.evading = true;
     assert(!DungeonPartyAttacked(&healer));
 }

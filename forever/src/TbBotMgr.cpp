@@ -1143,15 +1143,37 @@ void BotMgr::GiveMovementBack(Bot& bot, Player* me)
     engine::HoldMovement(me, order);
 }
 
-static bool DungeonPartyAttacked(Player* bot)
+static bool DungeonPartyAttacked(Player* bot, bool* active = nullptr)
 {
-    auto const attacked = [](Unit* unit)
+    auto const attacking = [](Unit* from, Unit* to)
+    {
+        if (from->GetVictim() == to && from->HasUnitState(UNIT_STATE_MELEE_ATTACKING) &&
+            from->IsWithinMeleeRange(to) && from->getAttackTimer(BASE_ATTACK) && from->IsValidAttackTarget(to))
+            return true;
+        for (auto type : {CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL, CURRENT_AUTOREPEAT_SPELL})
+            if (Spell const* spell = from->GetCurrentSpell(type); spell && spell->getState() != SPELL_STATE_FINISHED &&
+                spell->m_targets.GetUnitTargetGUID() == to->GetGUID() &&
+                (type != CURRENT_AUTOREPEAT_SPELL || from->getAttackTimer(RANGED_ATTACK)))
+                return true;
+        return false;
+    };
+    bool hasReference = false;
+    auto const attacked = [&](Unit* unit)
     {
         if (unit && unit->IsInWorld() && unit->IsAlive())
             for (auto const& [guid, ref] : unit->GetCombatManager().GetPvECombatRefs())
-                if (Unit* const enemy = ref ? ref->GetOther(unit) : nullptr; enemy && enemy->IsAlive() &&
-                    enemy->IsInMap(unit) && (!enemy->IsCreature() || !enemy->ToCreature()->IsInEvadeMode()))
-                    return true;
+                if (Unit* const enemy = ref && !ref->IsSuppressedFor(unit) ? ref->GetOther(unit) : nullptr;
+                    enemy && enemy->IsAlive() && enemy->IsInMap(unit) && !ref->IsSuppressedFor(enemy) &&
+                    (!enemy->IsCreature() || !enemy->ToCreature()->IsInEvadeMode()))
+                {
+                    if (!active)
+                        return true;
+                    hasReference = true;
+                    *active = attacking(unit, enemy) || attacking(enemy, unit) ||
+                        (enemy->isMoving() && TargetedMovementTargetCompat(enemy) == unit);
+                    if (*active)
+                        return true;
+                }
         return false;
     };
     if (Group* party = bot && bot->IsInWorld() && bot->GetMap()->IsDungeon() ? bot->GetGroup() : nullptr)
@@ -1159,7 +1181,7 @@ static bool DungeonPartyAttacked(Player* bot)
             if (Player* member = ObjectAccessor::FindPlayer(slot.guid); member && member->IsInWorld() &&
                 member->FindMap() == bot->FindMap() && (attacked(member) || attacked(member->GetPet())))
                 return true;
-    return false;
+    return hasReference;
 }
 
 void BotMgr::DetachFromMaster(Bot& bot)
@@ -1206,12 +1228,13 @@ bool BotMgr::UpdateMasterAway(Bot& bot, uint32 diff)
     if (!master)
         bot.masterSeenGone = true;
     Player* const me = bot.session->GetPlayer();
-    if (bot.brain && !bot.session->LogoutRequested())
+    if (bot.brain && !bot.session->LogoutRequested() && !(master && bot.masterSeenGone))
     {
         uint32 const now = GameTime::GetGameTimeMS();
-        bot.masterFightQuietSince = DungeonPartyAttacked(me) ? std::nullopt :
-            std::optional{bot.masterFightQuietSince.value_or(now)};
-        if (!bot.masterFightQuietSince || now - *bot.masterFightQuietSince < 5000)
+        bool active = false;
+        bool const hasReference = DungeonPartyAttacked(me, &active);
+        bot.masterFightQuietSince = active ? now : bot.masterFightQuietSince.value_or(now);
+        if (now - *bot.masterFightQuietSince < (hasReference ? 30000u : 5000u))
         {
             if (me && me->IsInWorld() && !me->IsBeingTeleported())
                 engine::Tick(bot.brain.get(), diff);

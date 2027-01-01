@@ -133864,6 +133864,34 @@ static void TestFullBossWipeReplaysAndGathersInsideTheDoor()
     f.leadInsideBossDoor = f.bossDoorSideKnown = true;
     for (MemberFact& member : f.members)
         member.insideBossDoor = true;
+    for (std::size_t size : {5u, 40u})
+    {
+        Facts inside = f;
+        for (std::size_t i = inside.members.size(); i < size; ++i)
+        {
+            inside.members.push_back(MemberAt("Member " + std::to_string(i + 1), 60, 0, 0, 0));
+            inside.members.back().insideBossDoor = true;
+        }
+        inside.total = inside.alive = size;
+        for (std::size_t i = 0; i < size; ++i)
+        {
+            inside.members[i].tank = i < (size == 40 ? 4u : 1u);
+            inside.members[i].healer = !inside.members[i].tank && i < (size == 40 ? 14u : 2u);
+        }
+        Run gather = r;
+        std::string order;
+        inside.members.back().x = 56;
+        CHECK(BossDoorGatherTick(gather, inside, *Current(gather), order) && gather.step == 2);
+        if (gather.step != 2)
+            continue;
+        inside.members.back().x = 56.5f;
+        inside.leadX = inside.members.front().x = 58;
+        CHECK(BossDoorGatherTick(gather, inside, *Current(gather), order) && gather.step == 2);
+        if (gather.step != 2)
+            continue;
+        inside.leadX = inside.members.front().x = 58.5f;
+        CHECK(BossDoorGatherTick(gather, inside, *Current(gather), order) && gather.step == 3);
+    }
     Tick(r, f);
     CHECK(r.step == 3 && r.wipeRetryBoss == 3);
     if (r.step != 3)
