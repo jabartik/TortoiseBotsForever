@@ -2,6 +2,8 @@
 
 All notable changes to TortoiseBotsForever are documented here.
 
+## Unreleased (1.0)
+
 ## v1.0.1 (2027-01-01)
 
 ### For players
