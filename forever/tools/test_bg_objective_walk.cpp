@@ -675,6 +675,58 @@ static bg::BgObjectiveStep MoveStep(bg::BgObjectiveResult& result, bg::BgPoint p
     return step;
 }
 
+static void CheckRefusedChangedObjectiveStopsOldWalk()
+{
+    {
+        Player bot;
+        Reset(bot);
+        bot.guidLow = 220;
+        bot.inCombat = false;
+        bot.aura = 0;
+        TortoiseBots::BotMgr::Instance().free = true;
+        bgtest::nowMs += 2000;
+        bgtest::pathOk = true;
+        bgtest::path = { G3D::Vector3(bot.x, bot.y, bot.z), G3D::Vector3(100.0f, 0.0f, 0.0f) };
+        bg::BgObjectiveResult oldResult;
+        bg::BgObjectiveStep oldStep = MoveStep(oldResult, { 100.0f, 0.0f, 0.0f });
+        CHECK(bg::ApplyBgObjective(&bot, oldStep) && !bot.movespline->Finalized());
+        std::uint32_t const oldId = bot.movespline->id;
+
+        bg::BgObjectiveResult refusedResult;
+        bg::BgObjectiveStep refusedStep = MoveStep(refusedResult, { 0.0f, 100.0f, 0.0f });
+        bgtest::pathOk = false;
+        CHECK(!bg::ApplyBgObjective(&bot, refusedStep) && refusedResult.routeRefused);
+        CHECK(bot.movespline->Finalized());
+        CHECK(bot.movespline->id == oldId);
+        bg::ClearBgObjective(&bot);
+    }
+    {
+        Player bot;
+        Reset(bot);
+        bot.guidLow = 221;
+        bot.inCombat = false;
+        TortoiseBots::BotMgr::Instance().free = true;
+        bgtest::nowMs += 2000;
+        bgtest::pathOk = true;
+        bgtest::path = { G3D::Vector3(bot.x, bot.y, bot.z), G3D::Vector3(100.0f, 0.0f, 0.0f) };
+        bg::BgObjectiveResult oldResult;
+        bg::BgObjectiveStep oldStep = CarryHomeStep(oldResult);
+        oldStep.point = { 100.0f, 0.0f, 0.0f };
+        CHECK(bg::ApplyBgObjective(&bot, oldStep) && bg::BgCarrierWalkActive(&bot));
+        std::uint32_t const oldId = bot.movespline->id;
+
+        bg::BgObjectiveResult refusedResult;
+        bg::BgObjectiveStep refusedStep = CarryHomeStep(refusedResult);
+        refusedStep.point = { 0.0f, 100.0f, 0.0f };
+        bgtest::pathOk = false;
+        CHECK(!bg::ApplyBgObjective(&bot, refusedStep) && refusedResult.routeRefused);
+        CHECK(bot.movespline->Finalized());
+        CHECK(bot.movespline->id == oldId);
+        CHECK(bg::BgObjectiveWalkHolds(&bot));
+        bg::ClearBgObjective(&bot);
+    }
+}
+
 static void CheckWayOutOrder(bool clickOrder)
 {
     Player bot;
@@ -1124,6 +1176,7 @@ int main()
     CheckWayOutCarrierOnScoringSpotNeverSteps();
     CheckWayOutPrefersCompleteOrderRoute();
     CheckWayOutHoldOrderNeverSteps();
+    CheckRefusedChangedObjectiveStopsOldWalk();
     CheckLockedBanner();
     CheckStaggeredBannerCasts();
     CheckBannerBecomesUnavailable();

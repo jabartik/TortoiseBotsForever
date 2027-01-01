@@ -1,5 +1,4 @@
-// Standalone test of round R2's Alterac Valley objective rules (ai/playerbot/policy/bg/AvObjectivePolicy.h) and of the shared
-// objective layer's kept walk (host/bg/TbBgObjective.h):
+// Standalone test of round R2's Alterac Valley objective rules (ai/playerbot/policy/bg/AvObjectivePolicy.h):
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. -Iforever/src forever/tools/test_bg_av_objective_policy.cpp -o /tmp/test_bg_av_objective_policy && /tmp/test_bg_av_objective_policy
 //
 // The spec's cases (SPEC-tbf-303-av-and-random-bg.md, R2 "Tests"): a Horde attacker at the initial state goes to node 10, not 7;
@@ -7,9 +6,8 @@
 // defends node 2; the Frostwolf towers down sends the Alliance to Drek'Thar; before the start the objective is Hold; the decode
 // reads world state 1326 = 1 as "node 0, Alliance assaulted". Plus every rule edge: both attack orders, the assault hold and the
 // five-minute hold window, Snowfall for an even guid (only while neutral or enemy-held), a bound bot, the neutral Snowfall node,
-// and a failed step to one objective leaving the walk to another one alone.
+// and every action and hold edge.
 #include "ai/playerbot/policy/bg/AvObjectivePolicy.h"
-#include "host/bg/TbBgObjective.h"
 
 #include <cmath>
 #include <cstdio>
@@ -533,18 +531,6 @@ int main()
         bg::AvObjective defObj = bg::AvChooseObjective(def);
         CHECK(defObj.action == bg::AvAction::Hold);
         CHECK(defObj.node == 7);
-    }
-
-    // ---- the shared layer keeps the walk to another objective when a step's own route fails ----
-    // A retried unreachable node must not cancel the bot's walk to the reachable node it is on: the failed step's point is not
-    // that walk's objective, so the walk and its leash stay.
-    {
-        bg::BgPoint walk = { 100.0f, 100.0f, 0.0f };
-        CHECK(!bg::BgStepKeepsObjectiveWalk(false, walk, { 200.0f, 100.0f, 0.0f }));  // no walk to keep
-        CHECK(!bg::BgStepKeepsObjectiveWalk(true, walk, { 103.0f, 100.0f, 0.0f }));   // inside the walk's own objective
-        CHECK(!bg::BgStepKeepsObjectiveWalk(true, walk, { 100.0f, 100.0f, 30.0f }));  // height alone is the same point
-        CHECK(bg::BgStepKeepsObjectiveWalk(true, walk, { 100.0f, 108.0f, 0.0f }));    // another objective: the walk stays
-        CHECK(bg::BgStepKeepsObjectiveWalk(true, walk, { 92.0f, 100.0f, 0.0f }));
     }
 
     std::printf("%d checks, %d failed\n", g_checks, g_fail);

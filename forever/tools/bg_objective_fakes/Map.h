@@ -3,6 +3,7 @@
 // The dropped-flag locator searches the grid around a bot and confirms a tracked object by guid; the WSG midfield lookup uses
 // the map's ground height. This is only the map half of those lookups.
 #include <cstdint>
+#include <functional>
 #include <map>
 
 #include "GameObject.h"
@@ -23,12 +24,14 @@ public:
         return found == objects.end() ? nullptr : found->second;
     }
 
-    float GetHeight(PhaseShift const&, float, float, float z, bool = true, float maxSearchDist = 50.0f) const
+    float GetHeight(PhaseShift const&, float x, float y, float z, bool = true, float maxSearchDist = 50.0f) const
     {
         ++heightLookups;
+        lastHeightX = x;
+        lastHeightY = y;
         lastHeightZ = z;
         lastSearchYd = maxSearchDist;
-        return groundHeight;
+        return heightAt ? heightAt(x, y, z) : groundHeight;
     }
 
     bool IsInWater(PhaseShift const&, float, float, float) const { return inWater; }
@@ -36,7 +39,10 @@ public:
     std::map<std::uint32_t, GameObject*> objects;   // by guid counter
     float groundHeight = INVALID_HEIGHT;            // what GetHeight answers
     bool inWater = false;
+    std::function<float(float, float, float)> heightAt; // optional per-point ground answer
     mutable int heightLookups = 0;
+    mutable float lastHeightX = 0.0f;
+    mutable float lastHeightY = 0.0f;
     mutable float lastHeightZ = 0.0f;
     mutable float lastSearchYd = 0.0f;
 };

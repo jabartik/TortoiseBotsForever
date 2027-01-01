@@ -297,18 +297,12 @@ bool ShouldStartObjectiveMove(Player* bot, BgPoint const& target, bool crowdCont
 }
 
 // There is no walk to this objective for now: remember the failure so the next ticks back off instead of running the same path
-// search once a second. A walk this layer started to another point is still the bot's way to an objective it can reach, so it
-// keeps that walk and its leash. A walk to this point belonged to the objective this step replaces: it is stopped while the
-// record still names the spline, and the leash goes.
+// search once a second. Stop the objective walk this layer started for the old target: when the objective changed, letting it
+// run would carry the bot toward the previous plan. Only splines this layer owns are stopped, and the leash goes too.
 void RefuseObjectiveMove(Player* bot, ObjectiveState& state, BgPoint const& target, std::uint32_t now)
 {
-    if (BgStepKeepsObjectiveWalk(IsObjectiveWalkActive(bot, state), state.target, target))
-        WriteObjective(bot, state.target);
-    else
-    {
-        StopObjectiveWalk(bot, state);
-        ClearLeash(bot);
-    }
+    StopObjectiveWalk(bot, state);
+    ClearLeash(bot);
     state.routeFailed = true;
     state.failedTarget = target;
     state.failedAtMs = now;
@@ -797,24 +791,17 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     bool const refused = wantsMove && state && RouteBackedOff(*state, moveTarget, now);
 
     // The leash is the step's point only while the layer has a walk to it or the bot already stands there: a target with no
-    // walkable route keeps none, and a walk to another point keeps its own leash.
+    // walkable route keeps none, and a changed objective does not leave the old walk running.
     if (refused)
     {
-        // A backed-off target does not take a walk to another point away either: that walk is the way to an objective the bot can
-        // reach, and the selector takes that objective again on the next tick.
-        if (state && BgStepKeepsObjectiveWalk(IsObjectiveWalkActive(bot, *state), state->target, moveTarget))
-            WriteObjective(bot, state->target);
-        else
+        if (ObjectiveState* refusedState = FindObjectiveState(bot))
         {
-            if (ObjectiveState* refusedState = FindObjectiveState(bot))
-            {
-                if (IsWayOutActive(bot, *refusedState))
-                    StopOwnedSpline(bot, refusedState->splineId);
-                else
-                    StopObjectiveWalk(bot, *refusedState);
-            }
-            ClearLeash(bot);
+            if (IsWayOutActive(bot, *refusedState))
+                StopOwnedSpline(bot, refusedState->splineId);
+            else
+                StopObjectiveWalk(bot, *refusedState);
         }
+        ClearLeash(bot);
     }
     else
         WriteObjective(bot, step.point);
