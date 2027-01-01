@@ -1,4 +1,5 @@
 #include "playerbot/playerbot.h"
+#include "host/TbRaidCombatHealing.h"
 #include "PaladinActions.h"
 #include "PaladinTriggers.h"
 #include "playerbot/strategy/triggers/HealthTriggers.h"
@@ -14,6 +15,36 @@ namespace ai
 {
     namespace paladin
     {
+        template<class HealBand>
+        class RaidRoutineHealTrigger : public HealBand
+        {
+        public:
+            RaidRoutineHealTrigger(PlayerbotAI* ai, char const* triggerName) : HealBand(ai)
+            {
+                this->name = triggerName;
+            }
+
+            bool IsActive() override
+            {
+                return IsLevel60RaidCombat(this->bot) && HealBand::IsActive() &&
+                    IsRoutineRaidHealTarget(this->bot, this->GetTarget());
+            }
+        };
+
+        class CastRaidFlashOfLightAction : public CastFlashOfLightOnPartyAction
+        {
+        public:
+            using CastFlashOfLightOnPartyAction::CastFlashOfLightOnPartyAction;
+            std::string getName() override { return "raid flash of light on party"; }
+
+            bool isUseful() override
+            {
+                Unit* target = GetTarget();
+                return IsRoutineRaidHealTarget(bot, target) && target->GetHealthPct() > sPlayerbotAIConfig.lowHealth &&
+                    CastFlashOfLightOnPartyAction::isUseful();
+            }
+        };
+
         class StrategyFactoryInternal : public NamedObjectContext<Strategy>
         {
         public:
@@ -240,6 +271,14 @@ namespace ai
         public:
             TriggerFactoryInternal()
             {
+                creators["raid routine party member medium health"] = [](PlayerbotAI* ai) {
+                    return new RaidRoutineHealTrigger<PartyMemberMediumHealthTrigger>(
+                        ai, "raid routine party member medium health");
+                };
+                creators["raid routine party member almost full health"] = [](PlayerbotAI* ai) {
+                    return new RaidRoutineHealTrigger<PartyMemberAlmostFullHealthTrigger>(
+                        ai, "raid routine party member almost full health");
+                };
                 creators["judgement"] = [](PlayerbotAI* ai) { return new JudgementTrigger(ai); };
                 creators["judgement of wisdom"] = [](PlayerbotAI* ai) { return new JudgementOfWisdomTrigger(ai); };
                 creators["judgement of light"] = [](PlayerbotAI* ai) { return new JudgementOfLightTrigger(ai); };
@@ -433,6 +472,9 @@ namespace ai
                 creators["divine protection on party"] = [](PlayerbotAI* ai) { return new CastDivineProtectionOnPartyAction(ai); };
                 creators["hammer of justice"] = [](PlayerbotAI* ai) { return new CastHammerOfJusticeAction(ai); };
                 creators["flash of light on party"] = [](PlayerbotAI* ai) { return new CastFlashOfLightOnPartyAction(ai); };
+                creators["raid flash of light on party"] = [](PlayerbotAI* ai) {
+                    return new CastRaidFlashOfLightAction(ai);
+                };
                 creators["holy light"] = [](PlayerbotAI* ai) { return new CastHolyLightAction(ai); };
                 creators["holy light on party"] = [](PlayerbotAI* ai) { return new CastHolyLightOnPartyAction(ai); };
                 creators["lay on hands"] = [](PlayerbotAI* ai) { return new CastLayOnHandsAction(ai); };

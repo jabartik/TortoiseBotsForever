@@ -111,6 +111,8 @@ For these casts, bots with the `threat` strategy wait if they have at least 50% 
 
 - Level-60 raid healers can start a heal before a boss's estimated next melee swing and keep casting while the damage is still expected.
 - Unassigned level-60 raid healers keep their place in the healing order while casting and can split equally urgent wounds among themselves.
+- Druids and priests save *Rejuvenation* and *Renew* on non-tanks above 85% for allies with attackers or periodic damage.
+- Holy paladins try *Flash of Light* first for routine healing on non-tank allies without attackers.
 
 ### Healer Off-DPS (`offdps`)
 

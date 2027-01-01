@@ -58,7 +58,7 @@ namespace ai
     // Rejuvenation range and line of sight. Used by the trigger and the
     // action so both agree on the target; null when grouped with nobody
     // castable or every hurt member already wears it.
-    Unit* FindRejuvenationSpreadTarget(PlayerbotAI* ai, Player* bot);
+    Unit* FindRejuvenationSpreadTarget(PlayerbotAI* ai, Player* bot, bool allowLightWoundFallback = false);
 
     // Idle HoT blanket: the lowest-health reachable hurt member lacking THIS
     // druid's Rejuvenation, so two resto druids spread instead of stacking

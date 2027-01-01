@@ -246,6 +246,11 @@ void HolyPaladinRaidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigge
 {
     HolyPaladinStrategy::InitCombatTriggers(triggers);
     PaladinRaidStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode("raid routine party member medium health",
+        { NextAction("raid flash of light on party", ACTION_MEDIUM_HEAL + 0.25f) }));
+    triggers.push_back(new TriggerNode("raid routine party member almost full health",
+        { NextAction("raid flash of light on party", ACTION_LIGHT_HEAL + 0.25f) }));
 }
 
 void HolyPaladinRaidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
