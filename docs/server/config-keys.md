@@ -805,7 +805,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.AoeIgnoresLooseTrash` | `0` | bool | yes | `ai/playerbot/strategy/values/ThreatValues.cpp` |
 | `AiPlayerbot.ThreatWipeHold` | `0` | bool | yes | `ai/playerbot/strategy/generic/ThreatStrategy.cpp` |
 | `AiPlayerbot.QuestsWithPlayer` | `0` | bool | yes | `forever/src/host/TbHostQuestsWithPlayer.cpp` |
-| `AiPlayerbot.HumanLike` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAI.h`, `ai/playerbot/strategy/values/Formations.cpp` +1 more |
+| `AiPlayerbot.HumanLike` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAI.h`, `ai/playerbot/strategy/values/Formations.cpp` +5 more |
 
 ## Wired keys with a server-data limit
 
