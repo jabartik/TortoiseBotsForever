@@ -262,6 +262,21 @@ def check_both_sides_in_host(src):
 
 
 class BgWsgAbWiringTest(unittest.TestCase):
+    def test_ab_base_fight(self):
+        ab = read(ROOT / AB)
+        targeting = read(ROOT / "ai/playerbot/strategy/values/EnemyPlayerValue.cpp")
+        tick = ab.split("void TickAbTactics(", 1)[1].split("bool AbBotActivity(", 1)[0]
+        self.assertIn("AbBaseFight(", tick)
+        self.assertIn("facts.inProgress && !facts.bound && AbBaseFight(", tick)
+        self.assertLess(tick.index("AbBaseFight("), tick.index("ApplyBgObjective(player, step)"))
+        self.assertIn("step.deferWalk = ", tick)
+        self.assertIn("objective.action == AbAction::Click && !step.deferWalk && player->getAttackers().empty()", tick)
+        self.assertIn("ai->CastSpell(spell, opener)", ab)
+        self.assertIn("AbCanHit(bot, target)", targeting)
+        self.assertIn("AbOurs(facts.nodes[node], facts.side)", ab)
+        self.assertIn("AbWaitForBackup(", ab)
+        self.assertIn("AbFightInRange(", ab)
+
     def test_dispatch(self):
         check_dispatch(sources())
 

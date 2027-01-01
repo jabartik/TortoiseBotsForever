@@ -222,6 +222,7 @@ Notes expire after five seconds.
 
 The battleground objective layer casts Opening on banners with the shared node lock and uses the object handler for unlocked flags.
 It checks the core's battleground eligibility and the banner's selectability before touching movement, and stops attacks only when the cast starts.
+Arathi Basin passes a walk deferral during local fights and exposes its chase limits to enemy player selection.
 A refused cast puts the banner's GUID on a five-second retry delay in the bot's objective state.
 
 Pool creation confirms ownership for up to 30 seconds. If the check is still unanswered, the pool keeps the unfinished entry

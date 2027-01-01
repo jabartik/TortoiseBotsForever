@@ -2305,6 +2305,22 @@ int main()
         CHECK(dead.find(7) == dead.end() && dead.find(6) == dead.end() && dead.find(8) != dead.end());
     }
 
+    // ---- Arathi Basin banner fights ----
+    {
+        CHECK(bg::AbOurs(bg::AbNodeState::AllianceOccupied, bg::BgSide::Alliance));
+        CHECK(bg::AbOurs(bg::AbNodeState::HordeContested, bg::BgSide::Horde));
+        CHECK(!bg::AbOurs(bg::AbNodeState::AllianceContested, bg::BgSide::Horde));
+        CHECK(bg::AbFightInRange({}, { 40.0f, 0, 0 }, bg::kBgLeashYd));
+        CHECK(!bg::AbFightInRange({}, { 40.1f, 0, 0 }, bg::kBgLeashYd));
+        CHECK(bg::AbFightInRange({}, { 0, 0, 30.0f }));
+        CHECK(!bg::AbFightInRange({}, { 0, 0, 30.1f }));
+        CHECK(bg::AbWaitForBackup(false, 2, false, 19999));
+        CHECK(!bg::AbWaitForBackup(false, 2, false, 20000));
+        CHECK(!bg::AbWaitForBackup(false, 2, true, 0));
+        CHECK(!bg::AbWaitForBackup(false, 1, false, 0));
+        CHECK(!bg::AbWaitForBackup(true, 2, false, 0));
+    }
+
     // ---- The shared layer's movement gate: a step that must survive combat walks, a normal step waits ----
     {
         // A carrier hit in the enemy flag room is in combat, far from its own stand, and its walk must start.

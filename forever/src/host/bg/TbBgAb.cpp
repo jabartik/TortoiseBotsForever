@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <vector>
 
 #include "host/bg/TbBgMapData.h"
@@ -19,10 +20,17 @@
 #include "ai/playerbot/policy/bg/BgLimits.h"
 
 #include "Battleground.h"
+#include "GameObject.h"
 #include "Log.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "Spell.h"
+#include "SpellInfo.h"
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "PlayerbotAI.h"
+#include "PlayerbotAIStorage.h"
+#endif
 #include "WorldStateDefines.h"
 #include "WorldStateMgr.h"
 
@@ -88,6 +96,11 @@ struct Lane
     AbClickState click;
     AbMemory memory;
     bool defender = false;
+    bool waiting = false;
+    AbPoint base;
+    std::optional<AbPoint> fightOrigin;
+    std::uint32_t aloneSince = 0;
+    ObjectGuid enemy;
     std::array<std::uint32_t, kAbNodeBannerCount> routeRefusedAtMs{};
 };
 
@@ -254,6 +267,78 @@ AbPoint PointOf(BgPoint const& point)
     return { point.x, point.y, point.z };
 }
 
+AbPoint Here(WorldObject const* unit)
+{
+    return { unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ() };
+}
+
+bool AbBaseFight(Player* bot, Battleground const* bg, Lane& lane, AbObjectiveFacts& facts, std::uint32_t now)
+{
+    auto distance = [&](AbPoint const& point) { return detail::AbDistance(facts.position, point); };
+    std::size_t node = lane.node >= 0 ? lane.node : AbDefenderPost(facts, lane.memory);
+    if (facts.attacker)
+        node = std::min_element(facts.nodePoints.begin(), facts.nodePoints.end(),
+            [&](AbPoint const& a, AbPoint const& b) { return distance(a) < distance(b); }) - facts.nodePoints.begin();
+    lane.base = facts.nodePoints[node];
+    float const baseDistance = distance(lane.base);
+    unsigned enemies = 0;
+    bool allyNear = false;
+    AbPoint const origin = lane.fightOrigin.value_or(facts.position);
+    Player *local = nullptr, *opener = nullptr;
+    for (auto const& entry : bg->GetPlayers())
+    {
+        Player* other = ObjectAccessor::GetPlayer(*bot, entry.first);
+        if (!other || other == bot || !other->IsAlive())
+            continue;
+        AbPoint const point = Here(other);
+        if (other->GetBGTeam() == bot->GetBGTeam())
+            allyNear |= distance(point) <= kBgNearYd;
+        else if (bot->IsValidAttackTarget(other))
+        {
+            bool const atBase = AbFightInRange(lane.base, point);
+            enemies += atBase && baseDistance <= kBgLeashYd;
+            if (atBase && baseDistance <= kBgNearYd && bot->IsWithinLOSInMap(other, LINEOFSIGHT_ALL_CHECKS) &&
+                AbFightInRange(origin, point) && AbFightInRange(origin, facts.position))
+                local = other;
+            if (auto* cast = other->GetCurrentSpell(CURRENT_GENERIC_SPELL); cast && cast->GetSpellInfo()->Id == 21651 &&
+                (atBase || facts.attacker) && AbOurs(facts.nodes[node], facts.side) && distance(point) <= kBgLeashYd)
+                if (GameObject const* banner = bot->GetMap()->GetGameObject(cast->m_targets.GetGOTargetGUID());
+                    banner && detail::AbDistance(lane.base, Here(banner)) <= kAbBannerMatchYd)
+                    opener = other;
+        }
+    }
+    if (local || baseDistance > kBgLeashYd)
+        lane.fightOrigin = local ? std::optional(origin) : std::nullopt;
+    if (!lane.aloneSince || enemies < 2 || allyNear)
+        lane.aloneSince = now;
+    lane.waiting = !opener && AbWaitForBackup(lane.defender, enemies, allyNear, now - lane.aloneSince);
+    facts.routeBlocked[node] |= lane.waiting;
+    Player* target = opener ? opener : lane.waiting ? nullptr : local;
+    lane.enemy = target ? target->GetGUID() : ObjectGuid::Empty;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot))
+    {
+        auto* context = ai->GetAiObjectContext();
+        auto* current = context->GetValue<Unit*>("current target");
+        if (current->Get() != target && (target || !AbCanHit(bot, current->Get())))
+        {
+            current->Set(target);
+            context->GetValue<ObjectGuid>("attack target")->Set(lane.enemy);
+            bot->AttackStop();
+            if (target && bot->Attack(target, true))
+                ai->OnCombatStarted();
+            else if (!target && ai->CanMove(true))
+                ai->StopMoving(false);
+        }
+        if (opener)
+            for (char const* spell : { "moonfire", "fire blast", "earth shock", "arcane shot", "death coil", "shoot" })
+                if (ai->CanCastSpell(spell, opener) && ai->CastSpell(spell, opener))
+                    break;
+    }
+#endif
+    return target != nullptr;
+}
+
 void Prune(std::uint32_t now)
 {
     for (auto itr = Lanes().begin(); itr != Lanes().end();)
@@ -292,6 +377,21 @@ void LogStep(Lane& lane, Player* player, AbWhy why, std::int32_t node)
 }
 
 } // namespace
+
+bool AbCanHit(Player* player, Unit* enemy)
+{
+    if (player->GetMapId() != kAbMapId || !enemy || !enemy->IsPlayer() || !Enabled())
+        return true;
+    auto const it = Lanes().find(player->GetGUID().GetCounter());
+    if (it == Lanes().end() || it->second.instanceId != player->GetInstanceId() ||
+        !BotMgr::Instance().IsFreeBot(player->GetGUID()))
+        return true;
+    Lane const& lane = it->second;
+    auto inside = [&](AbPoint const& origin) { return AbFightInRange(origin, Here(player)) &&
+        AbFightInRange(origin, Here(enemy)); };
+    return lane.enemy == enemy->GetGUID() || (!lane.waiting &&
+        (!lane.fightOrigin || inside(*lane.fightOrigin)) && (!lane.defender || inside(lane.base)));
+}
 
 void TickAbTactics(Player* player, std::uint32_t now)
 {
@@ -359,6 +459,7 @@ void TickAbTactics(Player* player, std::uint32_t now)
 
     AbPrepareClickFacts(lane.click, instance.nodes, now, facts);
 
+    bool const defer = facts.inProgress && !facts.bound && AbBaseFight(player, battleground, lane, facts, now);
     AbObjective const objective = AbChooseObjective(facts, lane.memory, now);
     lane.bound = facts.bound;
     if (objective.action == AbAction::None)
@@ -377,7 +478,9 @@ void TickAbTactics(Player* player, std::uint32_t now)
     BgObjectiveResult stepResult;
     BgObjectiveStep step;
     step.point = { objective.point.x, objective.point.y, objective.point.z };
-    if (objective.action == AbAction::Click)
+    step.deferWalk = defer;
+    if (defer) PauseBgObjectiveWalk(player);
+    if (objective.action == AbAction::Click && !step.deferWalk && player->getAttackers().empty())
     {
         step.click.kind = BgClickKind::AbNode;
         step.click.node = objective.node;

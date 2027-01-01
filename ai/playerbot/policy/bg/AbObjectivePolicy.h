@@ -665,6 +665,16 @@ inline AbObjective AbMake(AbAction action, AbWhy why, std::int32_t node, AbPoint
 
 } // namespace detail
 
+inline bool AbFightInRange(AbPoint const& from, AbPoint const& to, float range = kBgNearYd)
+{
+    return detail::AbDistance(from, to) <= range;
+}
+
+inline bool AbWaitForBackup(bool defender, unsigned enemies, bool allyNear, std::uint32_t elapsed)
+{
+    return !defender && enemies >= 2 && !allyNear && elapsed < 20000;
+}
+
 // How many attackers a side sends to a node of ours the enemy is taking while no defender guards it.
 inline constexpr std::size_t kAbCallResponders = 2;
 
