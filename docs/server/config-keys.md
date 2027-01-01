@@ -389,7 +389,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.AlmostFullHealth` | `90` | int | yes | `ai/playerbot/HealerDiagnostics.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/RaidTankHealing.cpp` +18 more |
 | `AiPlayerbot.TankTakesRaidElitesFromPet` | `1` | bool | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.TankTakesFromPetBelowPct` | `35` | int | yes | `ai/playerbot/PlayerbotAI.cpp` |
-| `AiPlayerbot.LowMana` | `15` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/WandPolicy.h`, `ai/playerbot/strategy/actions/GiveItemAction.h` +11 more |
+| `AiPlayerbot.LowMana` | `15` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/WandPolicy.h`, `ai/playerbot/strategy/actions/GiveItemAction.h` +13 more |
 | `AiPlayerbot.MediumMana` | `40` | int | yes | `ai/playerbot/HealerManaPolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/policy/gear/TrinketUsePolicy.h` +18 more |
 | `AiPlayerbot.InnervateManaThreshold` | `25` | int | yes | `ai/playerbot/strategy/druid/DruidActions.h`, `ai/playerbot/strategy/druid/DruidInnervateHelper.h`, `ai/playerbot/strategy/druid/DruidTriggers.h` |
 | `AiPlayerbot.HealerWandManaPct` | `15` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/WandPolicy.h`, `ai/playerbot/strategy/generic/ClassStrategy.cpp` +1 more |
