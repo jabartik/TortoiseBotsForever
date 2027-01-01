@@ -59,6 +59,17 @@ build-windows:
     CORE_URL: https://github.com/Karrz1/ForeverCore.git
     MODULE_PATH: src/modules/TortoiseBots
     WIN_DEPS: openssl boost mysql
+    # clang does not take the declarations this core setting adds to Microsoft's headers.
+    WIN_CXX_FLAGS: /U_CRT_SECURE_CPP_OVERLOAD_STANDARD_NAMES
+    CMAKE_FLAGS: >-
+      -DUSE_COREPCH=1 -DUSE_SCRIPTPCH=0 -DSCRIPTS=none -DTOOLS=0
+      -DBUILD_PLAYERBOT_V2=0 -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON
+
+windows-msvc:
+  variables:
+    CORE_URL: https://github.com/Karrz1/ForeverCore.git
+    MODULE_PATH: src/modules/TortoiseBots
+    WIN_DEPS: openssl boost mysql
     CXXFLAGS: /EHsc /wd4100
     CMAKE_FLAGS: >-
       -DCMAKE_NINJA_FORCE_RESPONSE_FILE=1 -DUSE_COREPCH=1 -DUSE_SCRIPTPCH=1 -DSCRIPTS=none -DTOOLS=0
