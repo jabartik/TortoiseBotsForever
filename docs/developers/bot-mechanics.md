@@ -79,6 +79,7 @@ For a stopped tram or lift, distant bots still follow toward the station edge.
 
 A passenger waits for its own platform to stop. On a boat or zeppelin, the bot teleports to a player on foot on dry,
 supported ground on the same map within 100 yd. The player can keep moving.
+If no complete dry walk starts within five seconds after leaving or the ship departs, the host can place the bot at the player's dry position.
 On a lift or tram, the bot teleports to the master on the same map once the master has left the platform, moved less
 than one yard for at least one second, is neither falling nor teleporting, and is within 30 yd horizontally and 15 yd
 vertically. If the bot cannot leave, it stays aboard and checks again. The host's ordinary catch-up handles a master

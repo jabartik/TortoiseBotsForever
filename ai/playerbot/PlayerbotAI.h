@@ -9,6 +9,7 @@
 #include "BotState.h"
 #include "PlayerTalentSpec.h"
 #include "host/TbBotGiftPure.h"
+#include "host/TbHostTransport.h"
 #include <deque>
 #include <map>
 #include <optional>
@@ -395,6 +396,7 @@ public:
     auto const& GetFollowGround() const { return followGround; }
     auto& GetFollowDock() { return followDock; }
     auto& GetFollowShipLanding() { return followShipLanding; }
+    auto& GetFollowShipDeparture() { return followShipDeparture; }
     void ForgetFollowGround() { followGround = {}; }
     // The bot's own steps, oldest first; kept only with AiPlayerbot.AvoidAoePackGuard.
     std::vector<FollowTrailPoint> const& GetOwnTrail() const { return ownTrail; }
@@ -1599,6 +1601,7 @@ private:
     std::tuple<ObjectGuid, Map const*, Position> followGround;
     std::tuple<ObjectGuid, Position, std::optional<uint32>, unsigned, std::pair<ai::TrailStep, uint32>, float> followDock;
     std::pair<Map const*, uint32> followShipLanding{};
+    tbhost::ride::FollowShipDeparture followShipDeparture;
     std::vector<FollowTrailPoint> ownTrail;
     uint32 ownTrailInstance = 0, ownTrailMap = 0;
     ai::OwnerTrail recentFollowTrail;

@@ -11525,6 +11525,7 @@ bool MovementAction::FollowOnTransport(Unit* target)
     if (landing.first && !target->GetTransport())
     {
         if (!landing.second && ai->CanMove() && !ai::ExitLatchBlocks(ai, bot) &&
+            ai->GetFollowShipDeparture().MayStartWalk(bot) &&
             ai::RouteLeaveOnFoot(bot, target->ToPlayer()) && ai::WalkToDock(bot, target, {}, false, nullptr, true))
             landing.second = bot->movespline->GetId();
         if (!landing.second || (landing.second == bot->movespline->GetId() && !bot->movespline->Finalized()))
@@ -11689,8 +11690,11 @@ bool MovementAction::FollowOnTransport(Unit* target)
             ai->GetFollowDock() = {};
             ai->ForgetFollowGround();
             ai->ForgetStoredRoute();
-            if (in.botRouteTransport)
+            if (in.botRouteTransport && botPlatformObject)
+            {
                 landing = {bot->FindMap(), 0};
+                ai->GetFollowShipDeparture() = {botPlatformObject->GetGUID(), WorldTimer::getMSTime()};
+            }
             botPlatform->RemovePassenger(bot);
             // A same-map teleport, not a bare relocation: every client sees the bot land, and its movement info drops
             // the transport. Combat and the pet stay.
