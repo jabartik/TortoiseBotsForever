@@ -32,6 +32,7 @@ Warlocks skip automatic *Curse of Agony* on their current target at 20% health o
 - Spreads *Corruption*, *Siphon Life*, and *Immolate* across secondary attackers under the AoE strategy.
 - Channels *Wrack* between DoT refreshes; while it channels, *Corruption*, *Siphon Life* and *Bane of Agony* tick faster.
 - Uses *Life Tap* (own health) to replenish mana.
+- With *Demonic Sacrifice* learned and no pet talent that needs the demon (Soul Link, Master Demonologist), summons and sacrifices the Imp out of combat for its shadow damage bonus; it keeps the buff up, summons no new demon while the buff runs, and keeps a player's pet order.
 - When dealing damage against creatures, saves *Drain Life* for low health. Channels *Drain Soul* at or below 20% enemy
   health for shards.
 
