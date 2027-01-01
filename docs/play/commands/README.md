@@ -48,8 +48,8 @@ A movement order such as `come` ends the bot's meal and starts the ordered walk 
 With `follow`, bots walk to the pier, board a stopped boat or zeppelin when in reach and can catch up if they miss it.
 They get up to four tries at each stop and get four fresh tries if you step off and board again.
 They retry if the walk ends short, is interrupted, or makes no progress for three seconds.
-They stand up and run toward the ship, and wait without spending a try when they cannot move.
-Their dock approach ends within 2.5 yards of the pier or deck height.
+They stand up and run toward the ship; a blocked moment forgets the interrupted walk without spending a try.
+When a pier is known, their dock approach ends within 2.5 yards of the pier or deck height; without one, dry supported ground beside the ship is enough.
 If you are more than 20 yards away, boarding from the pier can fail when the deck is over 2.5 yards higher or lower.
 Bots finish their flight path before catching up when you change maps.
 Bots can trade while eating or drinking. A warlock's automatic stone service waits until the meal ends.
@@ -376,7 +376,7 @@ The [autonomous alt invite rules](roster-and-hiring.md#alts-playing-on-their-own
 - Followers can copy your latest drop to a checked landing with a route to you, even after you walk uphill from it.
 - In five-player dungeons you lead, melee bots stop chasing across gaps unless a walking route or your recorded steps lead to the enemy.
 - Followers keep their original footing check along a walk. Doors and other hazards still stop unsafe walks.
-- A follower that loses footing tries a recorded step below it, then returns to the same spot at most twice in 30 seconds; after that it follows normally and keeps that spot as its anchor.
+- A follower that loses footing tries a recorded step below it, then returns to the same spot at most twice in 30 seconds; after that it follows normally, keeps that spot as its anchor and walks only where the next step has floor.
 - In dungeons you lead, healers can take a safe detour of up to 80 yards to get within healing range and sight or
   reach a nearby body.
 - A healer on a [resurrection walk](../dungeons-and-raids.md#dead-bots) keeps going between legs. Your movement orders

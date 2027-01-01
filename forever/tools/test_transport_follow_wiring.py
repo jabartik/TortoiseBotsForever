@@ -336,14 +336,23 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertIn("bot->SetStandState(UNIT_STAND_STATE_STAND);", before_launch)
         self.assertIn("init.SetWalk(false);", before_launch)
 
-    def test_dock_landing_must_be_at_pier_or_deck_height(self):
+    def test_dock_landing_height_applies_only_with_a_saved_pier(self):
         walk = function(GROUND, "inline bool WalkToDock(")
         self.assertIn("hasPier = owner == guide->GetGUID() && map == guide->FindMap()", walk)
         landing = walk[walk.index("auto const land"):walk.index("points.erase(")]
         self.assertIn("dockLevelYd = 2.5f", walk)
-        self.assertRegex(landing, r"std::fabs\(land->z - guide->GetPositionZ\(\)\) > dockLevelYd &&\s+"
-                                  r"\(!hasPier \|\| std::fabs\(land->z - pier.GetPositionZ\(\)\) > dockLevelYd\)\)\s+"
-                                  r"return false;")
+        # Without a saved pier (a bot summoned while the player is on deck), dry supported ground beside the ship is
+        # enough; only a known pier requires the landing to fit the deck or pier height.
+        self.assertRegex(landing, r"if \(hasPier && std::fabs\(land->z - guide->GetPositionZ\(\)\) > dockLevelYd &&\s+"
+                                  r"std::fabs\(land->z - pier\.GetPositionZ\(\)\) > dockLevelYd\)\s+return false;")
+
+    def test_a_blocked_dock_walk_forgets_its_spline_before_counting_a_try(self):
+        # CanMove false for a moment (stun, root) holds the dock walk; the spline id is forgotten there so the next
+        # tick does not count the interruption as a failed try.
+        wait = follow_body().split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
+        self.assertRegex(wait, r"if \(in\.routeTransport && in\.platformStopped && !in\.botAboard && !ai->CanMove\(\)\)\s+"
+                               r"spline\.reset\(\);")
+        self.assertLess(wait.index("&& !ai->CanMove())"), wait.index("tries +="))
 
     def test_a_running_dock_spline_keeps_its_try_until_it_stalls_or_ends(self):
         wait = follow_body().split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
