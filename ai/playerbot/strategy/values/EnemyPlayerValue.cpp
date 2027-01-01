@@ -1,11 +1,14 @@
 
 #include "playerbot/playerbot.h"
+#include <algorithm>
 #include "EnemyPlayerValue.h"
+#include "host/bg/TbBgWsg.h"
 #include "WorldPvpSeekChecks.h"
 #include "TargetValue.h"
 #include "PositionValue.h"
 #include "playerbot/policy/bg/BgIds.h"
 #include "playerbot/policy/bg/BgTargetPolicy.h"
+#include "host/bg/TbBgObjective.h"
 
 using namespace ai;
 
@@ -63,6 +66,19 @@ std::list<ObjectGuid> EnemyPlayersValue::Calculate()
             {
                 result = AI_VALUE(std::list<ObjectGuid>, "possible targets");
                 ApplyFilter(result, getOne, true);
+            }
+            // A local attacker fills the combat list before the proximity scan runs.
+            // Let the existing carrier-first ranking see a passing carrier as well.
+            else if (!getOne && TortoiseBots::bg::WsgLocalFightActive(bot))
+            {
+                uint32 const aura = TortoiseBots::bg::WsgEnemyCarrierAura(AiSide(bot));
+                for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "possible targets"))
+                {
+                    Unit* enemy = ai->GetUnit(guid);
+                    if (enemy && enemy->HasAura(aura) && IsValid(enemy, bot) && CanEngageFromHere(enemy) &&
+                        std::find(result.begin(), result.end(), guid) == result.end())
+                        result.push_back(guid);
+                }
             }
 
             // Outside battlegrounds only bots holding the open-world PvP seek
@@ -145,6 +161,9 @@ bool EnemyPlayersValue::IsValid(Unit* target, Player* player)
 
 bool EnemyPlayersValue::CanEngageFromHere(Unit* target) const
 {
+    if (TortoiseBots::bg::BgCarrierPlayerOrderActive(bot))
+        return false;
+
     // mod-playerbots EnemyPlayerValue (79bd428): an enemy player found by proximity
     // alone is only taken when the bot can see it and could plausibly reach it - in
     // line of sight, less than 30 yd above or below, and inside the aggro range
@@ -152,7 +171,12 @@ bool EnemyPlayersValue::CanEngageFromHere(Unit* target) const
     // The scan behind it ("possible targets") has none of these, so a player behind
     // a wall, down in the flag-room tunnel or across the field qualified, and the
     // bot stood still holding an order it could never carry out.
-    float const seekRange = bot->GetHealth() > target->GetHealth() ?
+    auto const fight = TortoiseBots::bg::WsgEngagement(bot, target);
+    if (fight != TortoiseBots::bg::WsgEngage::Standard)
+        return fight == TortoiseBots::bg::WsgEngage::Local;
+    bool const passingCarrier = target->HasAura(TortoiseBots::bg::WsgEnemyCarrierAura(AiSide(bot))) &&
+        TortoiseBots::bg::WsgLocalFightActive(bot);
+    float const seekRange = passingCarrier || bot->GetHealth() > target->GetHealth() ?
         EnemyPlayerValue::GetMaxAttackDistance(bot) : 20.0f;
     if (!bot->IsWithinDist(target, seekRange))
         return false;
@@ -361,6 +385,10 @@ Unit* EnemyPlayerValue::PickInBattleground(std::list<ObjectGuid> const& enemyPla
             continue;
 
         TortoiseBots::bg::BgTargetCandidate candidate;
+        auto const fight = TortoiseBots::bg::WsgEngagement(bot, enemy);
+        if (fight == TortoiseBots::bg::WsgEngage::Refuse)
+            continue;
+        candidate.localFight = fight == TortoiseBots::bg::WsgEngage::Local;
         candidate.handle = uint32(units.size());
         candidate.distanceYd = enemy->GetDistance(bot);
         if (policyContext.hasObjective)

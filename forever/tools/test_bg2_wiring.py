@@ -46,6 +46,9 @@ FILES = {
     "limits": "ai/playerbot/policy/bg/BgLimits.h",
     "ids": "ai/playerbot/policy/bg/BgIds.h",
     "factory": "forever/src/slice/SliceAiFactory.cpp",
+    "travel_target": "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp",
+    "rpg_target": "ai/playerbot/strategy/actions/ChooseRpgTargetAction.cpp",
+    "rpg_move": "ai/playerbot/strategy/actions/MoveToRpgTargetAction.cpp",
     "stubs": "forever/src/slice/SliceLinkStubs.cpp",
     "gen": "forever/tools/slice_gen_context.py",
     "context": "forever/src/slice/SliceAiObjectContext.cpp",
@@ -267,8 +270,11 @@ def check_kit(src):
     assert 'combatEngine->addStrategy("pvp");' in combat, "the combat kit adds pvp"
     assert 'addStrategy("duel")' not in combat and 'removeStrategy("duel")' in combat, "duel never belongs in a battleground"
     assert 'nonCombatEngine->addStrategies("pvp", "battleground", NULL);' in non_combat
-    assert 'removeStrategy("grind")' in non_combat, "a free bot has no grind in a battleground"
+    free = non_combat[non_combat.index("if (!(facade && facade->HasRealPlayerMaster()))"):]
+    for strategy in ("grind", "follow", "wander", "travel", "explore", "rpg"):
+        assert f'removeStrategy("{strategy}")' in free, f"a free bot has no {strategy} in a battleground"
     assert "player->InBattleground()" in combat and "player->InBattleground()" in non_combat
+    assert "player->InBattleground()" in non_combat[non_combat.index("void ApplyBattlegroundNonCombatKit("):]
     assert "AtScopeExit const battlegroundKit([&] { ApplyBattlegroundCombatKit(player, facade, combatEngine); });" in text
     assert "AtScopeExit const battlegroundKit([&] { ApplyBattlegroundNonCombatKit(player, facade, nonCombatEngine); });" in text
     # the guard is the first statement of each kit function, so every early return of a class switch still runs it
@@ -313,8 +319,36 @@ def check_class_kits_untouched():
 def check_tick_reset(src):
     assert 'if (bot->InBattleground() && !HasStrategy("battleground", BotState::BOT_STATE_NON_COMBAT))' in src["ai"], \
         "PlayerbotAI's reset condition changed: re-read the BG kit"
+    assert ('    else if (!bot->InBattleground() && bot->IsInWorld() && !bot->IsInCombat() && !bot->IsBeingTeleported() &&\n'
+            '        sRandomBotFacade.IsFreeBot(bot) && HasStrategy("battleground", BotState::BOT_STATE_NON_COMBAT))\n'
+            '        ResetStrategies();') in src["ai"], \
+        "a free bot outside a match rebuilds its strategies once when the battleground kit is still there"
     assert '"pvp", "battleground"' in src["factory"], "the non-combat kit must carry the strategy the tick reset looks for"
     assert 'creators["battleground"]' in src["context"], "the strategy the kit adds must be registered"
+
+
+def check_battleground_errands(src):
+    travel = src["travel_target"]
+    gate = travel[travel.index("bool ai::TravelBlockedInsideInstance("):]
+    gate = gate[:gate.index("\n}\n")]
+    assert "bool const inBattleground = bot->InBattleground();" in gate, "travel must read the battleground state"
+    assert "if (inBattleground && !realMaster)" in gate and "return true;" in gate, \
+        "a bot without a real player master chooses no travel target in a battleground"
+    rpg = src["rpg_target"]
+    body = rpg[rpg.index("bool ChooseRpgTargetAction::isUseful()"):]
+    assert "if (bot->InBattleground() && !ai->HasRealPlayerMaster())" in body and "return false;" in body, \
+        "a bot without a real player master chooses no rpg target in a battleground"
+    movement = src["rpg_move"]
+    body = movement[movement.index("bool MoveToRpgTargetAction::isUseful()"):]
+    assert "if (bot->InBattleground() && !ai->HasRealPlayerMaster())" in body and "return false;" in body, \
+        "a bot without a real player master does not walk to an rpg target in a battleground"
+    # The removals are transient kit state: ResetStrategies rebuilds outside a match, where the same factory adds
+    # FreeWorldKit (including travel, explore, rpg) again because ApplyBattlegroundNonCombatKit returns early.
+    assert "player->InBattleground()" in src["factory"][src["factory"].index("void ApplyBattlegroundNonCombatKit("):], \
+        "the errand removals only apply inside a battleground"
+    assert "AiFactory::AddDefaultNonCombatStrategies(" in src["ai"] and \
+        "TortoiseBots::world::FreeWorldKit()" in src["factory"], \
+        "leaving the match rebuilds the free bot strategies on the next ResetStrategies"
 
 
 def check_stubs(src):
@@ -365,6 +399,9 @@ class Bg2Wiring(unittest.TestCase):
 
     def test_tick_reset_is_answered(self):
         check_tick_reset(sources())
+
+    def test_battleground_errands_are_blocked(self):
+        check_battleground_errands(sources())
 
     def test_stubs(self):
         check_stubs(sources())

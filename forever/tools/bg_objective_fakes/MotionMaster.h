@@ -35,7 +35,11 @@ public:
     {
         ++priorityClears;
         if (priority == MOTION_PRIORITY_NORMAL)
+        {
             chaseActive = false;
+            if (currentType == POINT_MOTION_TYPE || currentType == CHASE_MOTION_TYPE)
+                currentType = IDLE_MOTION_TYPE;
+        }
         else if (priority == MOTION_PRIORITY_HIGHEST)
             controlledActive = false;
     }

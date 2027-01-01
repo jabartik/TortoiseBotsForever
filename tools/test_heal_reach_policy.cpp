@@ -14,6 +14,7 @@ using ai::HealReachWanted;
 using ai::HealerCoversAlly;
 using ai::HealerFitToCover;
 using ai::HealReachLimitFor;
+using ai::kHeldHealerReachYd;
 using ai::DropCoveredCandidate;
 using ai::CoverApplies;
 
@@ -112,6 +113,8 @@ int main()
     {
         CHECK(HealReachLimitFor(false, 38.0f, 25.0f, 1.0f) == 37.0f);
         CHECK(HealReachLimitFor(true, 38.0f, 25.0f, 1.0f) == 24.0f);
+        CHECK(kHeldHealerReachYd == 38.0f);
+        CHECK(30.0f <= kHeldHealerReachYd);
         std::cout << "  [PASS] reach limit: battleground range\n";
     }
 
