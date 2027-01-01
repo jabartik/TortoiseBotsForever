@@ -60,6 +60,10 @@ struct BgObjectiveStep
     // The step's walk outranks the combat engine's chase: it starts and keeps its walk while the bot is in combat (a flag
     // carrier running the flag home, a defender returning a stolen flag). The engine's chase is held for that walk.
     bool movesInCombat = false;
+    BgPoint idleCentre;
+    BgPoint enemyStart;
+    bool humanLike = false;
+    bool idle = false;
 };
 
 // Whether a step that cannot walk to its own point (no route, or backing off the last failed search) keeps the walk this layer

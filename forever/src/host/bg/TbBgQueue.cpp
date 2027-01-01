@@ -41,6 +41,7 @@
 #include "BattlegroundPackets.h"
 #include "BattlegroundScore.h"
 #include "Chat.h"
+#include "ChatPackets.h"
 #include "Config.h"
 #include "Creature.h"
 #include "DB2Stores.h"
@@ -2474,6 +2475,49 @@ bool HoldHumanLikeBgRelease(Player* bot)
         return false;
     BgHumanPause const& pause = found->second.releasePause;
     return !pause.durationMs || pause.Pending(NowMs());
+}
+
+bool BgCallReaches(Player* bot, BgPoint const& base, BgHumanCall const& call, std::uint32_t now)
+{
+    return call.team == bot->GetBGTeam() && call.Recent(now) &&
+        bot->GetExactDist(base.x, base.y, base.z) <= kBgHumanCallNearYd;
+}
+
+bool SayBgCall(Player* defender, BgPoint const& base, BgHumanCall& call, std::uint32_t now,
+    std::function<bool(std::uint64_t)> const& isDefender)
+{
+    if (!defender->IsAlive() || !defender->IsInWorld() || call.Recent(now) ||
+        defender->GetExactDist(base.x, base.y, base.z) > kBgHumanCallNearYd)
+        return false;
+
+    auto const& players = defender->GetBattleground()->GetPlayers();
+    std::uint32_t const team = defender->GetBGTeam();
+    std::uint32_t livingDefenders = 1;
+    for (auto const& [guid, member] : players)
+    {
+        if (member.Team != team || guid == defender->GetGUID() || !BotMgr::Instance().IsFreeBot(guid) ||
+            !isDefender(guid.GetCounter()))
+            continue;
+        Player* ally = ObjectAccessor::GetPlayer(*defender, guid);
+        if (ally && ally->IsAlive() && ally->IsInWorld() && ally->GetExactDist(base.x, base.y, base.z) <= kBgHumanCallNearYd)
+            ++livingDefenders;
+    }
+    if (!BgHumanCallDue(livingDefenders, call, now))
+        return false;
+
+    call.lastMs = now;
+    call.team = team;
+    WorldPackets::Chat::Chat packet;
+    packet.Initialize(CHAT_MSG_INSTANCE_CHAT, LANG_UNIVERSAL, defender, nullptr, kBgHumanCallLine);
+    WorldPacket const* message = packet.Write();
+    for (auto const& [guid, member] : players)
+    {
+        if (member.Team != team)
+            continue;
+        if (Player* ally = ObjectAccessor::GetPlayer(*defender, guid); ally && ally->IsInWorld())
+            ally->SendDirectMessage(message);
+    }
+    return true;
 }
 
 void LogObjectiveEvent(Player* player, char const* kind, char const* why, std::int32_t node)

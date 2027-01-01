@@ -117,11 +117,14 @@ otherwise independent. `.bot lfg join` remains the way to ask for your own group
 Bot battlegrounds are a separate round, **on by default** like the pool ([`TortoiseBots.Bg.Enable`](../server/settings/queues.md#tortoisebotsbgenable)).
 
 With [`TortoiseBots.Bg.HumanLike`](../server/settings/queues.md#tortoisebotsbghumanlike) set to `1`, free bots in
-Arathi Basin and Alterac Valley get three changes:
+Arathi Basin and Alterac Valley get these changes:
 
 - Bots present before the gates open begin their first objective at different times, a few seconds apart.
 - Some favor nearer enemies in ordinary fights, while others still favor the weakest. Healers keep their priority.
 - Bots wait a few seconds before releasing their spirits during a match, then join the usual spirit healer wave.
+- Bots try side offsets of 3 to 12 yards on open ground. Walls, unsupported ground and raised crossings keep them on the original path.
+- Idle defenders try small steps within 8 yards every 8 to 25 seconds where they can see the flag and have room to stand clear of narrow doorways.
+- When a base is attacked and one or two living bot defenders are nearby, one can call for help in team battleground chat. Each base can send one call every 45 seconds, and nearby free bots may respond.
 
 With battleground fill enabled:
 

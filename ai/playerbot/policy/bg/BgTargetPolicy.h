@@ -131,12 +131,12 @@ inline BgTargetPick BgPickTarget(std::vector<BgTargetCandidate> const& list, BgT
     if (index >= 0)
         return take(index, BgTargetRule::Healer);
 
-    float const distanceWeight = context.bound ? 0.0f : context.distanceWeight;
+    float const distanceWeight = context.bound ? float(0) : context.distanceWeight;
     index = detail::BgBest(list, alive,
         [](BgTargetCandidate const& c) { return c.distanceYd <= kBgNearYd; },
         [distanceWeight](BgTargetCandidate const& a, BgTargetCandidate const& b)
         {
-            if (distanceWeight > 0.0f)
+            if (distanceWeight > float(0))
             {
                 float const aScore = a.healthPct + distanceWeight * a.distanceYd;
                 float const bScore = b.healthPct + distanceWeight * b.distanceYd;

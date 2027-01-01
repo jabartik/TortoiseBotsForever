@@ -5,10 +5,12 @@
 #include <cstdint>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <vector>
 
 #include "host/TbGameObjectUse.h"
 
+#include "ai/playerbot/policy/bg/BgHumanLikePolicy.h"
 #include "ai/playerbot/policy/bg/BgIds.h"
 #include "ai/playerbot/policy/bg/BgLimits.h"
 #include "ai/playerbot/policy/bg/BgObjectiveMove.h"
@@ -53,6 +55,7 @@ enum class WalkStart : std::uint8_t
     Started = 0,
     Arrived,
     Refused,
+    IdleRejected,
 };
 
 // The walk this layer launched, per bot. The spline id (the core gives every launch a new one) proves the bot's movement is
@@ -68,6 +71,11 @@ struct ObjectiveState
     std::pair<ObjectGuid, std::uint32_t> bannerRefusal;
     bool routeFailed = false;
     bool movesInCombat = false;       // this walk belongs to a step that outranks the combat engine's chase
+    bool idleWalk = false;
+    std::optional<BgPoint> idleCentre;
+    std::optional<BgPoint> idleTarget;
+    std::uint32_t idleCycle = 0;
+    std::uint32_t idleAtMs = 0;
 };
 
 std::map<std::uint32_t, ObjectiveState>& ObjectiveStates()
@@ -135,6 +143,142 @@ bool IsObjectiveWalkActive(Player* bot, ObjectiveState const& state)
         !bot->movespline->Finalized();
 }
 
+bool LineClear(Player* bot, G3D::Vector3 const& from, G3D::Vector3 const& to, float height)
+{
+    return bot->GetMap()->isInLineOfSight(bot->GetPhaseShift(), from.x, from.y, from.z + height,
+        to.x, to.y, to.z + height, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+}
+
+bool SnapGround(Player* bot, G3D::Vector3& point, bool openTerrain)
+{
+    Map* const map = bot->GetMap();
+    auto const& phase = bot->GetPhaseShift();
+    float const probeZ = point.z + kBgOwnLineGroundYd;
+    float const depth = 2 * kBgOwnLineGroundYd;
+    float const floor = map->GetHeight(phase, point.x, point.y, probeZ, true, depth);
+    if (floor <= INVALID_HEIGHT || std::fabs(floor - point.z) > kBgOwnLineGroundYd)
+        return false;
+    if (openTerrain)
+    {
+        float const terrain = map->GetHeight(phase, point.x, point.y, probeZ, false, depth);
+        if (terrain <= INVALID_HEIGHT || std::fabs(floor - terrain) > kMoveSampleYd)
+            return false;
+    }
+    point.z = floor;
+    return true;
+}
+
+G3D::Vector3 SegmentPoint(G3D::Vector3 const& from, G3D::Vector3 const& to, float fraction)
+{
+    return { from.x + (to.x - from.x) * fraction, from.y + (to.y - from.y) * fraction,
+        from.z + (to.z - from.z) * fraction };
+}
+
+bool GroundLine(Player* bot, G3D::Vector3 const& from, G3D::Vector3 const& to, bool openTerrain)
+{
+    float const length = std::sqrt((to - from).squaredLength());
+    if (length > kBgOwnLineMaxSegmentYd || !LineClear(bot, from, to, kMoveSampleYd) ||
+        !LineClear(bot, from, to, kBgBodyClearanceYd))
+        return false;
+    int const samples = 1 + int(length / kBgGroundProbeStepYd);
+    for (int index = 0; index <= samples; ++index)
+    {
+        G3D::Vector3 point = SegmentPoint(from, to, float(index) / samples);
+        float const segmentZ = point.z;
+        if (!SnapGround(bot, point, openTerrain) || std::fabs(point.z - segmentZ) > kMoveSampleYd)
+            return false;
+    }
+    return true;
+}
+
+bool OpenGroundLine(Player* bot, G3D::Vector3 const& from, G3D::Vector3 const& to)
+{
+    return GroundLine(bot, from, to, true);
+}
+
+void OffsetRoute(Player* bot, Movement::PointsArray& route, Movement::PointsArray const& originalRoute, float sideYd)
+{
+    G3D::Vector3 const start(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    G3D::Vector3 const& destination = route.back();
+    for (std::size_t index = 1; index + 1 < route.size(); ++index)
+    {
+        G3D::Vector3 const& original = originalRoute[index];
+        G3D::Vector3 const& previous = index == 1 ? start : route[index - 1];
+        G3D::Vector3 const direction = originalRoute[index + 1] - originalRoute[index - 1];
+        float const length = std::hypot(direction.x, direction.y);
+        float const yardsToDestination = std::hypot(original.x - destination.x, original.y - destination.y);
+        if (length <= kMoveSampleYd || yardsToDestination <= kAbDefendStandYd)
+            continue;
+        G3D::Vector3 candidate(original.x - direction.y / length * sideYd, original.y + direction.x / length * sideYd,
+            original.z);
+        if (std::hypot(candidate.x - destination.x, candidate.y - destination.y) > kAbDefendStandYd &&
+            SnapGround(bot, candidate, true) && OpenGroundLine(bot, original, candidate) &&
+            OpenGroundLine(bot, previous, candidate) && OpenGroundLine(bot, candidate, route[index + 1]))
+            route[index] = candidate;
+    }
+}
+
+bool SeesIdleFlag(Player* bot, G3D::Vector3 const& point, BgPoint const& flag)
+{
+    return std::hypot(point.x - flag.x, point.y - flag.y) <= kBgIdleLimitYd &&
+        LineClear(bot, point, { flag.x, flag.y, flag.z }, kBgBodyClearanceYd);
+}
+
+bool IdleSpot(Player* bot, G3D::Vector3 const& point, BgPoint const& flag)
+{
+    // Check both axes so a waypoint in a narrow opening is not used as a standing spot.
+    return SeesIdleFlag(bot, point, flag) &&
+        GroundLine(bot, point, { point.x + kBgIdleClearanceYd, point.y, point.z }, false) &&
+        GroundLine(bot, point, { point.x - kBgIdleClearanceYd, point.y, point.z }, false) &&
+        GroundLine(bot, point, { point.x, point.y + kBgIdleClearanceYd, point.z }, false) &&
+        GroundLine(bot, point, { point.x, point.y - kBgIdleClearanceYd, point.z }, false);
+}
+
+bool IdleRoute(Player* bot, Movement::PointsArray const& route, BgPoint const& flag)
+{
+    if (!IdleSpot(bot, route.back(), flag))
+        return false;
+    // The trip to the post can start anywhere. Local idle walks must keep the flag in view from start to finish.
+    G3D::Vector3 const start(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    if (std::hypot(start.x - flag.x, start.y - flag.y) > kBgIdleLimitYd)
+        return true;
+    if (!SeesIdleFlag(bot, start, flag))
+        return false;
+    for (std::size_t index = 1; index < route.size(); ++index)
+    {
+        G3D::Vector3 const& from = index == 1 ? start : route[index - 1];
+        G3D::Vector3 const& to = route[index];
+        if (!SeesIdleFlag(bot, to, flag) || !GroundLine(bot, from, to, false))
+            return false;
+        int const samples = 1 + int(std::hypot(to.x - from.x, to.y - from.y) / kBgGroundProbeStepYd);
+        for (int sample = 1; sample < samples; ++sample)
+            if (!SeesIdleFlag(bot, SegmentPoint(from, to, float(sample) / samples), flag))
+                return false;
+    }
+    return true;
+}
+
+std::optional<BgPoint> IdleTarget(Player* bot, BgObjectiveStep const& step, std::uint32_t now)
+{
+    std::uint32_t const guid = bot->GetGUID().GetCounter();
+    ObjectiveState& state = ObjectiveStates()[guid];
+    state.lastMs = now;
+    bool const newPost = !state.idleCentre || Distance2d(*state.idleCentre, step.idleCentre) > kMoveSampleYd;
+    if (newPost || now - state.idleAtMs >= BgHumanIdleWait(guid, state.idleCycle))
+    {
+        state.idleCentre = step.idleCentre;
+        state.idleAtMs = now;
+        state.idleCycle = newPost ? 0 : state.idleCycle + 1;
+        G3D::Vector3 candidate;
+        BgHumanStep(step.idleCentre.x, step.idleCentre.y, step.idleCentre.z, guid, state.idleCycle,
+            candidate.x, candidate.y, candidate.z);
+        state.idleTarget.reset();
+        if (SnapGround(bot, candidate, false) && IdleSpot(bot, candidate, step.idleCentre))
+            state.idleTarget = BgPoint{ candidate.x, candidate.y, candidate.z };
+    }
+    return state.idleTarget;
+}
+
 ObjectiveState* FindObjectiveState(Player* bot)
 {
     std::map<std::uint32_t, ObjectiveState>& states = ObjectiveStates();
@@ -148,6 +292,7 @@ void StopObjectiveWalk(Player* bot, ObjectiveState& state)
     if (IsObjectiveWalkActive(bot, state))
         bot->StopMoving();
     state.splineId = 0;
+    state.idleWalk = false;
 }
 
 void ClearObjectiveMove(Player* bot)
@@ -260,7 +405,8 @@ void RefuseObjectiveMove(Player* bot, ObjectiveState& state, BgPoint const& targ
 // Launches the walk only on a route the core's path search completed on the terrain. A point move's own path fallback is a
 // direct line (PointMovementGenerator::Initialize), so an unreachable banner or a missing navmesh tile would send the bot
 // through a tower wall; this walk leaves the bot standing instead.
-WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCombat, std::uint32_t now)
+WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCombat, bool ownLine, std::uint32_t now,
+    BgPoint const* idleCentre = nullptr)
 {
     ObjectiveState& state = ObjectiveStates()[bot->GetGUID().GetCounter()];
     state.lastMs = now;
@@ -270,15 +416,27 @@ WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCom
         path.GetPathType() == PATHFIND_NORMAL;
     if (!routed)
     {
+        if (idleCentre)
+            return WalkStart::IdleRejected;
         RefuseObjectiveMove(bot, state, target, now);
         return WalkStart::Refused;
     }
 
+    Movement::PointsArray const& originalRoute = path.GetPath();
+    Movement::PointsArray offsetRoute;
+    if (ownLine && !idleCentre && originalRoute.size() > 2)
+    {
+        std::uint32_t const trip = std::uint32_t(std::int32_t(target.x)) ^ (std::uint32_t(std::int32_t(target.y)) << 16);
+        offsetRoute = originalRoute;
+        OffsetRoute(bot, offsetRoute, originalRoute, BgHumanOwnLineYd(bot->GetGUID().GetCounter(), trip));
+    }
+    Movement::PointsArray const& route = offsetRoute.empty() ? originalRoute : offsetRoute;
     // A route that ends where it starts is not a walk: launching it would make the core end the spline the bot is on, which may
     // be another layer's movement (the search rounds the destination to the nearest point on its polygon).
-    Movement::PointsArray const& route = path.GetPath();
     if (route.size() < 2 || (route.back() - route.front()).squaredLength() <= kMoveSampleYd * kMoveSampleYd)
-        return WalkStart::Arrived;
+        return idleCentre ? WalkStart::IdleRejected : WalkStart::Arrived;
+    if (idleCentre && !IdleRoute(bot, route, *idleCentre))
+        return WalkStart::IdleRejected;
 
     // A combat walk starts over the engine's normal movement: a chase generator left active would re-launch its spline and cancel
     // this route on its next update. Only the normal priority goes: fear, confusion and the other highest-priority generators
@@ -291,6 +449,8 @@ WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCom
     init.MovebyPath(route);
     if (!init.Launch())
     {
+        if (idleCentre)
+            return WalkStart::IdleRejected;
         // The core refused the route it just searched (an empty or invalid path): like no route at all, and never recorded as
         // this layer's walk, or a later cancel would stop whatever movement the bot has by then.
         RefuseObjectiveMove(bot, state, target, now);
@@ -299,6 +459,7 @@ WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCom
     state.routeFailed = false;
     state.target = target;
     state.movesInCombat = movesInCombat;
+    state.idleWalk = idleCentre != nullptr;
     state.splineId = bot->movespline ? bot->movespline->GetId() : 0;
     return state.splineId != 0 ? WalkStart::Started : WalkStart::Refused;
 }
@@ -427,13 +588,56 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     std::uint32_t const now = getMSTime();
     PruneObjectiveStates(now);
 
-    bool acted = false;
-    BgPoint moveTarget = step.point;
-    bool approachBanner = false;
-
     // A bot under crowd control can only fight where it stands: no walk starts under it, and one this layer already had is
     // dropped so it never holds the engine's chase off the bot.
     bool const crowdControlled = CrowdControlled(bot);
+    bool const idle = step.humanLike && step.idle && !crowdControlled && !bot->IsInCombat();
+    if (ObjectiveState* walk = FindObjectiveState(bot); walk && walk->idleCentre)
+    {
+        if (!idle || Distance2d(*walk->idleCentre, step.idleCentre) > kMoveSampleYd)
+        {
+            if (walk->idleWalk)
+                StopObjectiveWalk(bot, *walk);
+            walk->idleCentre.reset();
+            walk->idleTarget.reset();
+        }
+    }
+    if (idle)
+    {
+        std::optional<BgPoint> const target = IdleTarget(bot, step, now);
+        if (target && Distance3d(bot, *target) > kMoveSampleYd)
+        {
+            if (!ShouldStartObjectiveMove(bot, *target, crowdControlled, now))
+                return false;
+            WalkStart const started = StartObjectiveMove(bot, *target, false, false, now, &step.idleCentre);
+            if (started == WalkStart::Started)
+            {
+                WriteObjective(bot, step.idleCentre);
+                if (step.result)
+                    step.result->acted = true;
+                return true;
+            }
+            FindObjectiveState(bot)->idleTarget.reset();
+        }
+        ObjectiveState* walk = FindObjectiveState(bot);
+        if (walk->idleWalk && IsObjectiveWalkActive(bot, *walk))
+            return false;
+        G3D::Vector3 const position(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        if (IdleSpot(bot, position, step.idleCentre))
+        {
+            StopObjectiveWalk(bot, *walk);
+            WriteObjective(bot, step.idleCentre);
+            float const facing = std::atan2(step.enemyStart.y - position.y, step.enemyStart.x - position.x);
+            if ((!bot->movespline || bot->movespline->Finalized()) &&
+                std::fabs(std::remainder(facing - bot->GetOrientation(), kBgIdleTurnRad)) > kBgIdleFacingToleranceRad)
+                bot->SetFacingTo(facing);
+            return false;
+        }
+    }
+
+    bool acted = false;
+    BgPoint moveTarget = step.point;
+    bool approachBanner = false;
 
     if (step.click.kind != BgClickKind::None)
     {
@@ -514,7 +718,7 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     // banner interaction approaches the live banner until the core accepts it.
     if (wantsMove && !refused && ShouldStartObjectiveMove(bot, moveTarget, crowdControlled, now))
     {
-        WalkStart const started = StartObjectiveMove(bot, moveTarget, step.movesInCombat, now);
+        WalkStart const started = StartObjectiveMove(bot, moveTarget, step.movesInCombat, step.humanLike, now);
         acted = started == WalkStart::Started;
         routeRefused = started == WalkStart::Refused;
     }

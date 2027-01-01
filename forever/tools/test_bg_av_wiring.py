@@ -69,7 +69,7 @@ def check_off_touches_nothing(src, conf):
     text = src[QUEUE]
     guard = re.search(
         r"if \(!track\.leaving && player->IsAlive\(\) && \(status == STATUS_WAIT_JOIN \|\| status == STATUS_IN_PROGRESS\)\)\s*"
-        r"\{\s*TickAvTactics\(player, now\);", text)
+        r"\{\s*if \(!humanLike \|\| !track\.openingPause\.Pending\(now\)\)\s*\{\s*TickAvTactics\(player, now\);", text)
     assert guard, "the AV tick runs only for a live bot before or inside its match, and not after a leave was sent"
     for needle in ("STATUS_WAIT_JOIN", "STATUS_IN_PROGRESS"):
         assert needle in guard.group(0), f"the tick's branch must name {needle}"
@@ -465,7 +465,9 @@ class BgAvWiring(unittest.TestCase):
         apply = obj[obj.index("bool ApplyBgObjective("):]
         assert re.search(r"CanUseBattlegroundObject\(target\)[^;]*GO_FLAG_NOT_SELECTABLE[^;]*;\s*"
                          r"if \(!blocked &&[^\n]*OpenBanner\(", apply)
-        assert apply.index("if (blocked)") < apply.index("StopObjectiveWalk(")
+        # The idle walk of a human-like guard ends earlier; the rule is about the banner part.
+        banner = apply[apply.index("if (step.click.kind != BgClickKind::None)"):]
+        assert banner.index("if (blocked)") < banner.index("StopObjectiveWalk(")
         for action in ("AttackStop()", "InterruptSpell(CURRENT_AUTOREPEAT_SPELL)"):
             assert click.index("CastSpell(") < click.index(action)
 

@@ -32,6 +32,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -41,12 +42,17 @@ namespace TortoiseBots
 {
 namespace bg
 {
+struct BgHumanCall;
+struct BgPoint;
 
 // The `# BG` keys of forever/conf/tortoisebots.conf.dist. Called at boot and on `.reload config`.
 void LoadConfig();
 bool Enabled();
 bool HumanLikeBgBot(Player* bot);
 bool HoldHumanLikeBgRelease(Player* bot);
+bool SayBgCall(Player* defender, BgPoint const& base, BgHumanCall& call, std::uint32_t now,
+    std::function<bool(std::uint64_t)> const& isDefender);
+bool BgCallReaches(Player* bot, BgPoint const& base, BgHumanCall const& call, std::uint32_t now);
 
 // R2: `TortoiseBots.Bg.Av.Tactics`, the Alterac Valley objective layer's switch (host/bg/TbBgAv.cpp). Read with the keys above.
 bool AvTactics();

@@ -6,6 +6,7 @@
 #include "ai/playerbot/policy/bg/BgTargetPolicy.h"
 #include "ai/playerbot/policy/bg/BgHumanLikePolicy.h"
 
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
@@ -180,6 +181,55 @@ int main()
         b.isFlagCarrier = true;
         CHECK(Pick({ a, b }).handle == 2);
     }
+
+    // Trip offsets are stable and idle steps leave room for coordinate rounding.
+    for (std::uint32_t guid = 1; guid < 20; ++guid)
+    {
+        for (std::uint32_t trip = 0; trip < 4; ++trip)
+        {
+            float const offset = bg::BgHumanOwnLineYd(guid, trip);
+            CHECK(std::fabs(offset) >= 3.0f && std::fabs(offset) <= 12.0f);
+            CHECK(offset == bg::BgHumanOwnLineYd(guid, trip));
+            std::uint32_t const delay = bg::BgHumanIdleWait(guid, trip);
+            CHECK(delay >= 8000 && delay <= 25000);
+            float x = 0;
+            float y = 0;
+            float z = 0;
+            bg::BgHumanStep(10.0f, 20.0f, 30.0f, guid, trip, x, y, z);
+            CHECK(z == 30.0f);
+            CHECK(std::hypot(x - 10.0f, y - 20.0f) <= 8.0f);
+            CHECK(std::hypot(x - 10.0f, y - 20.0f) >= 2.0f);
+            bg::BgHumanStep(-1200.0f, 1500.0f, 42.0f, guid, trip, x, y, z);
+            CHECK(z == 42.0f);
+            CHECK(std::hypot(x + 1200.0f, y - 1500.0f) <= 8.0f);
+        }
+    }
+    CHECK(bg::BgHumanOwnLineYd(1, 0) != bg::BgHumanOwnLineYd(1, 1));
+    {
+        float x = 0;
+        float y = 0;
+        float z = 0;
+        bg::BgHumanStep(0.0f, 0.0f, 0.0f, 7, 0, x, y, z);
+        float const firstX = x;
+        float const firstY = y;
+        bg::BgHumanStep(0.0f, 0.0f, 0.0f, 7, 1, x, y, z);
+        CHECK(x != firstX || y != firstY);
+    }
+    {
+        bg::BgHumanCall call;
+        CHECK(bg::BgHumanCallDue(1, call, 0));
+        CHECK(bg::BgHumanCallDue(2, call, 0));
+        CHECK(!bg::BgHumanCallDue(3, call, 0));
+        CHECK(!bg::BgHumanCallDue(0, call, 0));
+        call.lastMs = 0;
+        CHECK(!bg::BgHumanCallDue(1, call, 0));
+        CHECK(!bg::BgHumanCallDue(1, call, bg::kBgHumanCallCooldownMs - 1));
+        CHECK(bg::BgHumanCallDue(1, call, bg::kBgHumanCallCooldownMs));
+        call.lastMs = 0xffffff00u;
+        CHECK(!bg::BgHumanCallDue(1, call, 0));
+        CHECK(bg::BgHumanCallDue(1, call, 0xffffff00u + bg::kBgHumanCallCooldownMs));
+    }
+    CHECK(bg::kBgHumanCallLine[0] != '\0');
 
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;

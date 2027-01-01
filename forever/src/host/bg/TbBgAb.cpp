@@ -15,6 +15,7 @@
 #include "TbBotMgr.h"
 
 #include "ai/playerbot/policy/bg/AbObjectivePolicy.h"
+#include "ai/playerbot/policy/bg/BgHumanLikePolicy.h"
 #include "ai/playerbot/policy/bg/BgIds.h"
 #include "ai/playerbot/policy/bg/BgLimits.h"
 
@@ -46,6 +47,7 @@ struct InstanceNodes
     std::array<std::vector<std::uint64_t>, 2> rosters;      // each side's free bots, dead or alive, by guid counter
     std::array<std::vector<AbRoleEntry>, 2> roles;          // each side's roles, kept for the bots' stay (AbStickyRoles)
     std::array<std::array<bool, kAbNodeBannerCount>, 2> guarded{};   // per side and node: AbGuardedNodes
+    std::array<BgHumanCall, kAbNodeBannerCount> calls{};
     std::array<std::vector<std::uint64_t>, 2> responders;   // per side: the attackers that answer an unguarded call
     std::array<std::uint64_t, 2> preempted{};               // per side: the responder a home call pulls off its other call (0 = none)
     std::map<std::uint64_t, std::uint32_t> lastDeadMs;      // per bot: the last sample it was dead (its graveyard clock)
@@ -198,7 +200,7 @@ void SideBots(Player* sample, std::vector<std::uint64_t> const& roster, std::map
 // first tick it read contested in either column and ends when the node settles (occupied by either side or neutral) or when the
 // samples show a capture and a re-click inside one second, so the give-up window measures the fight, not the last column change.
 // The sides' rosters, their sticky roles (AbStickyRoles), the nodes a defender guards and the call responders are read with it.
-InstanceNodes const& NodesOf(Player* sample, Battleground const* battleground, BgMapInfo const& mapInfo, Map const* map,
+InstanceNodes& NodesOf(Player* sample, Battleground const* battleground, BgMapInfo const& mapInfo, Map const* map,
     std::uint32_t now)
 {
     InstanceNodes& entry = InstanceCache()[battleground->GetInstanceID()];
@@ -315,6 +317,7 @@ void TickAbTactics(Player* player, std::uint32_t now)
     Prune(now);
 
     std::uint32_t const guid = player->GetGUID().GetCounter();
+    bool const humanLike = HumanLikeBgBot(player);
     Lane& lane = Lanes()[guid];
     if (lane.instanceId != battleground->GetInstanceID())
     {
@@ -324,9 +327,11 @@ void TickAbTactics(Player* player, std::uint32_t now)
     lane.lastTickMs = now;
 
     BgSide const side = player->GetBGTeam() == ALLIANCE ? BgSide::Alliance : BgSide::Horde;
-    InstanceNodes const& instance = NodesOf(player, battleground, *map, player->GetMap(), now);
+    std::size_t const sideIndex = SideIndex(side);
+    InstanceNodes& instance = NodesOf(player, battleground, *map, player->GetMap(), now);
     // The side's roles are kept for each bot's stay (AbStickyRoles: the guid rank on the first sight, a joiner fills a defender
     // slot only while the side is short of one) instead of a guid modulo.
+    auto const& roles = instance.roles[sideIndex];
     AbRoleSlot const role = AbRoleOf(instance.roles[SideIndex(side)], guid);
     lane.defender = role.defender;
 
@@ -357,6 +362,20 @@ void TickAbTactics(Player* player, std::uint32_t now)
             now - lane.routeRefusedAtMs[index] < kAbObjectiveRouteBlockMs;
     }
 
+    if (humanLike && facts.inProgress)
+    {
+        for (std::size_t node = 0; node < kAbNodeBannerCount; ++node)
+        {
+            if (!facts.wasOurs[node] || !AbEnemyContested(instance.nodes[node], side))
+                continue;
+            BgPoint const& base = map->nodes[node];
+            BgHumanCall& call = instance.calls[node];
+            if (role.defender)
+                SayBgCall(player, base, call, now, [&roles](std::uint64_t ally) { return AbRoleOf(roles, ally).defender; });
+            else if ((facts.answersCall || lane.memory.call == std::int32_t(node)) && BgCallReaches(player, base, call, now))
+                facts.guarded[node] = false;
+        }
+    }
     AbPrepareClickFacts(lane.click, instance.nodes, now, facts);
 
     AbObjective const objective = AbChooseObjective(facts, lane.memory, now);
@@ -377,12 +396,19 @@ void TickAbTactics(Player* player, std::uint32_t now)
     BgObjectiveResult stepResult;
     BgObjectiveStep step;
     step.point = { objective.point.x, objective.point.y, objective.point.z };
+    step.humanLike = humanLike;
     if (objective.action == AbAction::Click)
     {
         step.click.kind = BgClickKind::AbNode;
         step.click.node = objective.node;
     }
     step.result = &stepResult;
+    step.idle = humanLike && !facts.attacker && objective.why == AbWhy::Garrison && objective.node >= 0;
+    if (step.idle)
+    {
+        step.idleCentre = map->nodes[std::size_t(objective.node)];
+        step.enemyStart = map->start[1 - sideIndex];
+    }
     ApplyBgObjective(player, step);
 
     if (stepResult.routeRefused && objective.node >= 0)
