@@ -133972,9 +133972,9 @@ static void TestBossDoorGatherAfterWalkingBackFromAWipe()
             player.insideBossDoor = true;
 
         std::string order;
-        f.members.back().x = 53.0f;
+        f.members.back().x = f.raid.on ? 49.0f : 53.0f; // forty stand in a wider circle
         CHECK(BossDoorGatherTick(r, f, plan.steps[1], order) && r.bossDoorGatherMs > 0);
-        f.members.back().x = 56.5f;
+        f.members.back().x = f.raid.on ? 50.5f : 56.5f;
         if (mode == Return::WithPlayer)
         {
             f.players.front().x = 53.0f;

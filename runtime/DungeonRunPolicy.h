@@ -45900,6 +45900,7 @@ inline bool TankFetchTick(Run& r, const Facts& f, std::uint32_t dt, std::string&
 
 constexpr std::uint32_t kBossDoorGatherMs = 90000;
 constexpr float kBossDoorFollowerYd = 3.5f;
+constexpr float kBossDoorRaidFollowerYd = 10.0f; // a retry of a raid: forty bodies need the room, one walk a second
 constexpr std::uint32_t kBossDoorWalkStillMs = 3000;
 constexpr std::uint32_t kBossDoorWalkCastMs = 9000; // still this long: a gather order goes out although he casts
 
@@ -45983,6 +45984,7 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
         return distanceToPoint(x, y, z) <= range &&
             (!f.bossDoorSideKnown || (inside && std::fabs(z - point->z) <= kStragglerDzYd));
     };
+    float const followerYd = retry && f.raid.on ? kBossDoorRaidFollowerYd : kBossDoorFollowerYd;
     auto const botPositionUsable = [](const MemberFact& m)
     {
         return !m.offPlanMap && !m.otherCopy && !m.spirit && !m.airborne && !m.doorWait;
@@ -45991,12 +45993,12 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
     {
         bool const lead = !m.name.empty() && m.name == f.carrier;
         return botPositionUsable(m) &&
-            atPoint(m.x, m.y, m.z, m.insideBossDoor, lead ? kExactArriveYd : kBossDoorFollowerYd);
+            atPoint(m.x, m.y, m.z, m.insideBossDoor, lead ? kExactArriveYd : followerYd);
     };
     auto const playerAtPoint = [&](const PlayerFact& p)
     {
         return p.online && p.alive && p.onMap && !p.otherCopy && !p.transferring &&
-            atPoint(p.x, p.y, p.z, p.insideBossDoor, retry ? kBossDoorFollowerYd :
+            atPoint(p.x, p.y, p.z, p.insideBossDoor, retry ? followerYd :
                 (f.bossDoorSideKnown ? kGatherYd : kExactArriveYd));
     };
     bool const leadReady = f.leadAlive && !f.leadFalling &&

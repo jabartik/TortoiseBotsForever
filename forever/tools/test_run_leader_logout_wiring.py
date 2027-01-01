@@ -156,8 +156,7 @@ int main()
     tank.inWorld = false;
     first.victim = second.victim = nullptr;
     bool active = false;
-    assert(DungeonPartyAttacked(&healer, health, &active) && active);
-    active = false;
+    assert(DungeonPartyAttacked(&healer, health, &active) && !active);
     first.victim = &fighter;
     assert(DungeonPartyAttacked(&healer, health, &active) && !active);
     first.melee = true;
@@ -176,6 +175,11 @@ int main()
     assert(DungeonPartyAttacked(&healer, health, &active) && active);
     pet.cast = nullptr;
 
+    first.alive = true;
+    first.melee = false;
+    active = false;
+    assert(DungeonPartyAttacked(&healer, health, &active) && !active);
+
     // An instant shot leaves no cast or swing to sample. Alternate between a follower and a pet.
     for (unsigned sec = 1; sec <= 90; ++sec)
     {
@@ -185,12 +189,19 @@ int main()
         assert(DungeonPartyAttacked(&healer, health, &active));
         assert(active == (sec <= 60));
     }
+    // A pet sent away, or health lost by somebody without an enemy, is no fight.
     pet.alive = false;
     first.alive = true;
     first.melee = false;
     healer.health += 100;
     active = false;
-    assert(DungeonPartyAttacked(&healer, health, &active) && active);
+    assert(DungeonPartyAttacked(&healer, health, &active) && !active);
+    for (unsigned sec = 1; sec <= 40; ++sec)
+    {
+        --healer.health;
+        active = false;
+        assert(DungeonPartyAttacked(&healer, health, &active) && !active);
+    }
     pet.alive = true;
     healer.health -= 100;
     active = false;

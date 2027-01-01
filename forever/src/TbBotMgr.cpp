@@ -1159,7 +1159,7 @@ static bool DungeonPartyAttacked(Player* bot, std::pair<uint64, uint32>& health,
     };
     auto const [lastHealth, lastAlive] = health;
     health = {};
-    bool hasReference = false;
+    bool hasReference = false, engaged = false;
     auto const attacked = [&](Unit* unit)
     {
         if (active ? !*active : !hasReference)
@@ -1170,7 +1170,7 @@ static bool DungeonPartyAttacked(Player* bot, std::pair<uint64, uint32>& health,
                 {
                     if (!active)
                         return true;
-                    hasReference = true;
+                    hasReference = engaged = true;
                     *active = attacking(unit, enemy) || attacking(enemy, unit);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
                     *active = *active || (enemy->isMoving() && TargetedMovementTargetCompat(enemy) == unit);
@@ -1187,13 +1187,18 @@ static bool DungeonPartyAttacked(Player* bot, std::pair<uint64, uint32>& health,
                 for (Unit* unit : std::initializer_list<Unit*>{member, member->GetPet()})
                     if (unit && unit->IsInWorld() && unit->IsAlive())
                     {
-                        health.first += unit->GetHealth();
-                        ++health.second;
+                        engaged = false;
                         if (attacked(unit))
                             hasReference = true;
+                        // Only who has an enemy counts: a fall, or a pet sent away, is no fight.
+                        if (engaged)
+                        {
+                            health.first += unit->GetHealth();
+                            ++health.second;
+                        }
                     }
     if (active && hasReference)
-        *active = *active || health.second < lastAlive || (health.second == lastAlive && health.first < lastHealth);
+        *active = *active || (health.second == lastAlive && health.first < lastHealth);
     return hasReference;
 }
 

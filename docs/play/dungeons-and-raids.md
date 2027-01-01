@@ -380,7 +380,7 @@ In a run with a real player, the run says in your chat when the lead bot dies or
 ## The run leader
 
 At a marked boss door, the lead bot gathers within 1.5 yd of the point and the other bots within 3.5 yd.
-During every 30-second boss-door retry, the lead bot must gather within 1.5 yd and everyone else within 3.5 yd on the inside, including after a walk back from a wipe.
+During every 30-second boss-door retry, the lead bot must gather within 1.5 yd and everyone else within 3.5 yd (in a raid within 10 yd) on the inside, including after a walk back from a wipe.
 Once the lead is in place, followers standing too far away for 3 seconds are sent to the point one at a time.
 If the boss is down, the door gather ends on the approach step or the boss step.
 

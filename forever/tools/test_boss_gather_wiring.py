@@ -19,7 +19,7 @@ class BossGatherWiring(unittest.TestCase):
         policy = read("runtime/DungeonRunPolicy.h")
         gather = policy.split("inline bool BossDoorGatherTick(", 1)[1].split("inline void FightStep(", 1)[0]
         self.assertIsNotNone(re.search(r"constexpr float kBossDoorFollowerYd = 3\.5f;", policy))
-        self.assertIn("lead ? kExactArriveYd : kBossDoorFollowerYd", gather)
+        self.assertIn("lead ? kExactArriveYd : followerYd", gather)
         self.assertIn("f.leadInsideBossDoor, kExactArriveYd", gather)
         self.assertIn("!m.doorWait", gather)
 
