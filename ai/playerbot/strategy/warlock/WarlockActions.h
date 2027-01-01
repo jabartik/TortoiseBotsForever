@@ -1,5 +1,6 @@
 #pragma once
 #include "host/TbSpellHelpers.h"
+#include "host/TbWarlockRaid.h"
 
 #include <algorithm>
 
@@ -160,6 +161,11 @@ namespace ai
     {
     public:
 		CastSoulFireAction(PlayerbotAI* ai) : CastSpellAction(ai, "soul fire") {}
+        bool isUseful() override
+        {
+            Aura* proc = WarlockEndgameDps(ai, GetTarget()) ? ai->GetAura("decimation", bot) : nullptr;
+            return (playerOrder || (proc && proc->GetDuration() > 0)) && CastSpellAction::isUseful();
+        }
     };
 
 	BUFF_ACTION(CastDarkPactAction, "dark pact");
@@ -942,7 +948,12 @@ namespace ai
     public:
         CastLifeTapAction(PlayerbotAI* ai) : CastSpellAction(ai, "life tap") {}
         virtual std::string GetTargetName() override { return "self target"; }
-        virtual bool isUseful() override { return AI_VALUE2(uint8, "health", "self target") > sPlayerbotAIConfig.lowHealth; }
+        bool isUseful() override
+        {
+            return AI_VALUE2(uint8, "health", "self target") > sPlayerbotAIConfig.lowHealth &&
+                (playerOrder || !WarlockEndgameDps(ai, AI_VALUE(Unit*, "current target")) ||
+                    WarlockTapKeepsHealthFloor(ai));
+        }
     };
 
     class CastAmplifyCurseAction : public CastBuffSpellAction
