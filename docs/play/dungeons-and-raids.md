@@ -25,6 +25,7 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 ## Pulling
 
 If the dungeon leader logs out during a fight, bots bound to that leader keep attacking and healing while enemies attack the party or its pets, without starting another pull.
+Damage to the party or its pets between instant shots can keep the bots fighting while an enemy is still engaged.
 Logout grace starts after five quiet seconds. Idle enemies can extend that wait to 30 seconds. Rejoining ends it at once.
 
 When you open a fight without a boss in a five-player dungeon you lead, your tank sticks to the enemy you hit for up
@@ -379,7 +380,7 @@ In a run with a real player, the run says in your chat when the lead bot dies or
 ## The run leader
 
 At a marked boss door, the lead bot gathers within 1.5 yd of the point and the other bots within 3.5 yd.
-After a full wipe, the same distances apply inside the door during the 30-second retry.
+During every 30-second boss-door retry, the lead bot must gather within 1.5 yd and everyone else within 3.5 yd on the inside, including after a walk back from a wipe.
 Once the lead is in place, followers standing too far away for 3 seconds are sent to the point one at a time.
 If the boss is down, the door gather ends on the approach step or the boss step.
 

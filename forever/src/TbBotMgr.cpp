@@ -1143,7 +1143,7 @@ void BotMgr::GiveMovementBack(Bot& bot, Player* me)
     engine::HoldMovement(me, order);
 }
 
-static bool DungeonPartyAttacked(Player* bot, bool* active = nullptr)
+static bool DungeonPartyAttacked(Player* bot, std::pair<uint64, uint32>& health, bool* active = nullptr)
 {
     auto const attacking = [](Unit* from, Unit* to)
     {
@@ -1157,10 +1157,12 @@ static bool DungeonPartyAttacked(Player* bot, bool* active = nullptr)
                 return true;
         return false;
     };
+    auto const [lastHealth, lastAlive] = health;
+    health = {};
     bool hasReference = false;
     auto const attacked = [&](Unit* unit)
     {
-        if (unit && unit->IsInWorld() && unit->IsAlive())
+        if (active ? !*active : !hasReference)
             for (auto const& [guid, ref] : unit->GetCombatManager().GetPvECombatRefs())
                 if (Unit* const enemy = ref && !ref->IsSuppressedFor(unit) ? ref->GetOther(unit) : nullptr;
                     enemy && enemy->IsAlive() && enemy->IsInMap(unit) && !ref->IsSuppressedFor(enemy) &&
@@ -1181,8 +1183,17 @@ static bool DungeonPartyAttacked(Player* bot, bool* active = nullptr)
     if (Group* party = bot && bot->IsInWorld() && bot->GetMap()->IsDungeon() ? bot->GetGroup() : nullptr)
         for (Group::MemberSlot const& slot : party->GetMemberSlots())
             if (Player* member = ObjectAccessor::FindPlayer(slot.guid); member && member->IsInWorld() &&
-                member->FindMap() == bot->FindMap() && (attacked(member) || attacked(member->GetPet())))
-                return true;
+                member->FindMap() == bot->FindMap())
+                for (Unit* unit : std::initializer_list<Unit*>{member, member->GetPet()})
+                    if (unit && unit->IsInWorld() && unit->IsAlive())
+                    {
+                        health.first += unit->GetHealth();
+                        ++health.second;
+                        if (attacked(unit))
+                            hasReference = true;
+                    }
+    if (active && hasReference)
+        *active = *active || health.second < lastAlive || (health.second == lastAlive && health.first < lastHealth);
     return hasReference;
 }
 
@@ -1234,7 +1245,7 @@ bool BotMgr::UpdateMasterAway(Bot& bot, uint32 diff)
     {
         uint32 const now = GameTime::GetGameTimeMS();
         bool active = false;
-        bool const hasReference = DungeonPartyAttacked(me, &active);
+        bool const hasReference = DungeonPartyAttacked(me, bot.masterFightHealth, &active);
         bot.masterFightQuietSince = active ? now : bot.masterFightQuietSince.value_or(now);
         if (now - *bot.masterFightQuietSince < (hasReference ? 30000u : 5000u))
         {
@@ -1338,7 +1349,8 @@ void BotMgr::OnPlayerLogout(Player* player)
             continue;
         }
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-        if (bot.brain && !bot.session->LogoutRequested() && DungeonPartyAttacked(bot.session->GetPlayer()))
+        if (bot.brain && !bot.session->LogoutRequested() &&
+            DungeonPartyAttacked(bot.session->GetPlayer(), bot.masterFightHealth))
         {
             if (auto* ai = PlayerbotAIStorage::Instance().GetAI(bot.session->GetPlayer())) ai->ClearMasterPointer();
             bot.masterAway = true;

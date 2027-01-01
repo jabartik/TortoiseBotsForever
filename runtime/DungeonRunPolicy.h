@@ -45979,7 +45979,7 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
     {
         if (retry)
             return f.bossDoorSideKnown && inside && std::fabs(z - point->z) <= kStragglerDzYd &&
-                (!wipeRetry || distanceToPoint(x, y, z) <= range);
+                (ritualDoor || distanceToPoint(x, y, z) <= range);
         return distanceToPoint(x, y, z) <= range &&
             (!f.bossDoorSideKnown || (inside && std::fabs(z - point->z) <= kStragglerDzYd));
     };
@@ -45996,7 +45996,8 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
     auto const playerAtPoint = [&](const PlayerFact& p)
     {
         return p.online && p.alive && p.onMap && !p.otherCopy && !p.transferring &&
-            atPoint(p.x, p.y, p.z, p.insideBossDoor, f.bossDoorSideKnown ? kGatherYd : kExactArriveYd);
+            atPoint(p.x, p.y, p.z, p.insideBossDoor, retry ? kBossDoorFollowerYd :
+                (f.bossDoorSideKnown ? kGatherYd : kExactArriveYd));
     };
     bool const leadReady = f.leadAlive && !f.leadFalling &&
         atPoint(f.leadX, f.leadY, f.leadZ, f.leadInsideBossDoor, kExactArriveYd);

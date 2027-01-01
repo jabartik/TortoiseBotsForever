@@ -20,7 +20,7 @@ def body(source, signature):
 class RunLeaderLogoutWiring(unittest.TestCase):
     def test_logout_keeps_the_fighting_brain_even_for_owned_bots(self):
         logout = body(MGR, "void BotMgr::OnPlayerLogout(")
-        start = logout.find("DungeonPartyAttacked(bot.session->GetPlayer())")
+        start = logout.find("DungeonPartyAttacked(bot.session->GetPlayer(), bot.masterFightHealth)")
         self.assertGreaterEqual(start, 0)
         self.assertLess(start, logout.index("if (bot.session->LogoutRequested() || bot.owned)"))
         defence = logout[start:logout.index("#endif", start)]
@@ -33,9 +33,9 @@ class RunLeaderLogoutWiring(unittest.TestCase):
         self.assertGreaterEqual(MGR.find("bool DungeonPartyAttacked("), 0)
         fight = body(MGR, "bool DungeonPartyAttacked(")
         self.assertIn("member->FindMap() == bot->FindMap()", fight)
-        self.assertIn("attacked(member->GetPet())", fight)
+        self.assertIn("{member, member->GetPet()}", fight)
         away = body(MGR, "bool BotMgr::UpdateMasterAway(")
-        self.assertIn("DungeonPartyAttacked(me, &active)", away)
+        self.assertIn("DungeonPartyAttacked(me, bot.masterFightHealth, &active)", away)
         self.assertLess(away.index("engine::Tick("), away.index("DropBrain(bot)"))
         self.assertLess(away.index("DropBrain(bot)"), away.index("bot.graceLeftMs > diff"))
 
@@ -47,7 +47,7 @@ class RunLeaderLogoutWiring(unittest.TestCase):
         self.assertIn("IsInEvadeMode()", fight)
         self.assertNotIn("getAttackers()", fight)
         away = body(MGR, "bool BotMgr::UpdateMasterAway(")
-        self.assertLess(away.index("DungeonPartyAttacked(me, &active)"), away.index("5000"))
+        self.assertLess(away.index("DungeonPartyAttacked(me,"), away.index("5000"))
         self.assertLess(away.index("5000"), away.index("DropBrain(bot)"))
         self.assertNotIn("CombatStop", away)
 
@@ -63,13 +63,22 @@ class RunLeaderLogoutWiring(unittest.TestCase):
         self.assertIn("active ? now : bot.masterFightQuietSince.value_or(now)", away)
         self.assertIn("(hasReference ? 30000u : 5000u)", away)
 
+    def test_health_loss_between_sightings_only_counts_with_a_combat_reference(self):
+        fight = body(MGR, "bool DungeonPartyAttacked(")
+        self.assertIn("unit->GetHealth()", fight)
+        self.assertIn("if (active && hasReference)", fight)
+        self.assertIn("bot.masterFightHealth, &active", body(MGR, "bool BotMgr::UpdateMasterAway("))
+
     def test_party_combat_references_survive_the_tank_logout(self):
         fight = body(MGR, "bool DungeonPartyAttacked(") + "\n}\n"
         code = r'''
 #include <cassert>
+#include <cstdint>
 #include <map>
 #include <utility>
 #include <vector>
+using uint32 = std::uint32_t;
+using uint64 = std::uint64_t;
 struct Map { bool IsDungeon() const { return true; } } dungeon;
 enum { UNIT_STATE_MELEE_ATTACKING, BASE_ATTACK, RANGED_ATTACK };
 enum { CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL, CURRENT_AUTOREPEAT_SPELL, SPELL_STATE_FINISHED };
@@ -89,12 +98,14 @@ struct Unit {
     Unit* movingToward = nullptr;
     Spell* cast = nullptr;
     int guid = 0, attackTimer = 0;
+    uint64 health = 100;
     bool inWorld = true, alive = true, evading = false, melee = false;
     std::map<int, CombatReference*> refs;
     Unit& GetCombatManager() { return *this; }
     auto const& GetPvECombatRefs() const { return refs; }
     bool IsInWorld() const { return inWorld; }
     bool IsAlive() const { return alive; }
+    uint64 GetHealth() const { return health; }
     bool IsInMap(Unit* other) const { return inWorld && other->inWorld; }
     bool IsCreature() const { return true; }
     Unit* ToCreature() { return this; }
@@ -139,40 +150,69 @@ int main()
     CombatReference a{&first}, b{&second};
     fighter.refs[1] = &a;
     pet.refs[2] = &b;
-    assert(DungeonPartyAttacked(&healer));
+    std::pair<uint64, uint32> health;
+    assert(DungeonPartyAttacked(&healer, health));
 
     tank.inWorld = false;
     first.victim = second.victim = nullptr;
     bool active = false;
-    assert(DungeonPartyAttacked(&healer, &active) && !active);
+    assert(DungeonPartyAttacked(&healer, health, &active) && active);
+    active = false;
     first.victim = &fighter;
-    assert(DungeonPartyAttacked(&healer, &active) && !active);
+    assert(DungeonPartyAttacked(&healer, health, &active) && !active);
     first.melee = true;
     first.attackTimer = 2000;
-    assert(DungeonPartyAttacked(&healer, &active) && active);
+    assert(DungeonPartyAttacked(&healer, health, &active) && active);
     first.alive = false;
     active = false;
     second.movingToward = &pet;
-    assert(DungeonPartyAttacked(&healer, &active) && active);
+    assert(DungeonPartyAttacked(&healer, health, &active) && active);
     second.movingToward = nullptr;
     second.guid = 2;
     Spell cast;
     cast.m_targets.guid = second.guid;
     pet.cast = &cast;
     active = false;
-    assert(DungeonPartyAttacked(&healer, &active) && active);
-    b.suppressed = &pet;
+    assert(DungeonPartyAttacked(&healer, health, &active) && active);
+    pet.cast = nullptr;
+
+    // An instant shot leaves no cast or swing to sample. Alternate between a follower and a pet.
+    for (unsigned sec = 1; sec <= 90; ++sec)
+    {
+        if (sec <= 60)
+            --(sec % 2 ? fighter.health : pet.health);
+        active = false;
+        assert(DungeonPartyAttacked(&healer, health, &active));
+        assert(active == (sec <= 60));
+    }
+    pet.alive = false;
+    first.alive = true;
+    first.melee = false;
+    healer.health += 100;
     active = false;
-    assert(!DungeonPartyAttacked(&healer, &active) && !active);
+    assert(DungeonPartyAttacked(&healer, health, &active) && active);
+    pet.alive = true;
+    healer.health -= 100;
+    active = false;
+    assert(DungeonPartyAttacked(&healer, health, &active) && !active);
+
+    first.alive = false;
+    b.suppressed = &pet;
+    --pet.health;
+    active = false;
+    assert(!DungeonPartyAttacked(&healer, health, &active) && !active);
     b.suppressed = nullptr;
     second.evading = true;
-    assert(!DungeonPartyAttacked(&healer));
+    assert(!DungeonPartyAttacked(&healer, health));
+    pet.refs.clear();
+    --pet.health;
+    assert(!DungeonPartyAttacked(&healer, health, &active) && !active);
 }
 '''
         with tempfile.TemporaryDirectory() as tmp:
             source, binary = Path(tmp) / 'logout.cpp', Path(tmp) / 'logout'
             source.write_text(code)
-            built = subprocess.run(['g++', '-std=c++17', str(source), '-o', str(binary)],
+            built = subprocess.run(['g++', '-std=c++17', '-DTORTOISEBOTS_SLICE1=1', str(source), '-o', str(binary)],
                                    capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             ran = subprocess.run([str(binary)], capture_output=True, text=True)

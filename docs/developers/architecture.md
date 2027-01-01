@@ -333,7 +333,7 @@ stops ongoing attacks. A living member whose charm ends through damage puts the 
 
 `BotMgr` owns every bot record and session. A departing bot's engine brain is dropped before its `Player` is deleted.
 When a dungeon leader logs out mid-fight, followers clear the leader pointer and keep their AI against enemies attacking the group. The run's target guards limit direct and area attacks while the master is away.
-Combat activity resets the quiet timer. Idle combat references can hold followers for up to 30 seconds of quiet.
+While an unsuppressed enemy reference remains, fewer living party members and pets combined or a drop in their total health at the same count also resets the quiet timer. Idle combat references can hold followers for up to 30 seconds of quiet.
 At shutdown the module logs out every bot while the world is still up.
 Automatic saves and logout require a successful read of the default settings, including an empty result,
 or an explicit save or reset in that session.

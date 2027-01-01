@@ -133910,6 +133910,84 @@ static void TestFullBossWipeReplaysAndGathersInsideTheDoor()
     CHECK(r.wipeRetryBoss == static_cast<std::size_t>(-1));
 }
 
+static void TestBossDoorGatherAfterWalkingBackFromAWipe()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 60.0f), BossStep(0, 200)};
+    plan.steps[1].x = 70.0f;
+    plan.steps[1].door = 300;
+    enum class Return { WithPlayer, RescueOff, Raid };
+    for (Return mode : {Return::WithPlayer, Return::RescueOff, Return::Raid})
+    {
+        Facts f = Party(10.0f);
+        f.raid.on = mode == Return::Raid;
+        f.walkBackRescue = mode != Return::RescueOff;
+        f.total = f.alive = f.raid.on ? 40 : mode == Return::WithPlayer ? 4 : 5;
+        for (std::uint32_t i = 0; i < f.total; ++i)
+        {
+            auto member = MemberAt(i ? "Member " + std::to_string(i) : f.carrier, 10.0f, 0.0f, 0.0f, 0.0f);
+            member.tank = i < (f.raid.on ? 4u : 1u);
+            member.healer = !member.tank && i < (f.raid.on ? 14u : 2u);
+            f.members.push_back(member);
+        }
+        if (mode == Return::WithPlayer)
+        {
+            PlayerFact player;
+            player.name = "Player";
+            player.x = 10.0f;
+            f.players.push_back(player);
+        }
+        Run r = Start(&plan);
+        NextStep(r, "the party gathered before the first pull");
+        r.checkpoint = 0;
+        r.routeKnown = true;
+        Facts dead = f;
+        dead.leadX = 70.0f;
+        dead.leadAlive = false;
+        dead.dead = dead.total;
+        dead.alive = 0;
+        dead.members.clear();
+        for (PlayerFact& player : dead.players)
+            player.alive = false;
+        Tick(r, dead);
+        CHECK(r.regroup && r.autoRegroups == 1 && !r.wipeReturnOwed);
+        for (int i = 0; i < 4 && r.regroup; ++i)
+            Tick(r, f);
+        CHECK(r.walkBack && !r.strandDue);
+
+        f.leadX = 60.0f;
+        for (MemberFact& member : f.members)
+            member.x = f.leadX;
+        for (PlayerFact& player : f.players)
+            player.x = f.leadX;
+        for (int i = 0; i < 4 && r.walkBack; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1 && !r.walkBack && !r.regroup && !r.walkBackDue);
+        CHECK(r.autoRegroups == 1 && r.wipeRetryBoss == static_cast<std::size_t>(-1));
+        f.leadInsideBossDoor = f.bossDoorSideKnown = f.objectReadable = f.objectIsDoor = true;
+        f.objectState = 1;
+        for (MemberFact& member : f.members)
+            member.insideBossDoor = true;
+        for (PlayerFact& player : f.players)
+            player.insideBossDoor = true;
+
+        std::string order;
+        f.members.back().x = 53.0f;
+        CHECK(BossDoorGatherTick(r, f, plan.steps[1], order) && r.bossDoorGatherMs > 0);
+        f.members.back().x = 56.5f;
+        if (mode == Return::WithPlayer)
+        {
+            f.players.front().x = 53.0f;
+            CHECK(BossDoorGatherTick(r, f, plan.steps[1], order) && r.bossDoorGatherMs > 0);
+            f.players.front().x = 56.5f;
+        }
+        f.leadX = f.members.front().x = 58.0f;
+        CHECK(BossDoorGatherTick(r, f, plan.steps[1], order) && r.bossDoorGatherMs > 0);
+        f.leadX = f.members.front().x = 58.5f;
+        CHECK(!BossDoorGatherTick(r, f, plan.steps[1], order) && r.bossDoorGatherMs == 0);
+    }
+}
+
 static void TestEscortCompletionYieldsAtHeldFinalRow()
 {
     DungeonPlan plan;
@@ -134418,6 +134496,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestWipeRetryWaitsForTheLastMemberInsideTheDoor)
     RUN_CASE(TestWipedBossDoorGatherUsesTheRetryLimit)
     RUN_CASE(TestFullBossWipeReplaysAndGathersInsideTheDoor)
+    RUN_CASE(TestBossDoorGatherAfterWalkingBackFromAWipe)
     RUN_CASE(TestEscortCompletionYieldsAtHeldFinalRow)
     RUN_CASE(TestBossDoorGatherNamesMissingMembersAtItsLimit)
     RUN_CASE(TestBossDeathDuringDoorGatherRestoresIdleCeiling)

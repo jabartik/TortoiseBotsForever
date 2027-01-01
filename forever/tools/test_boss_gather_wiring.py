@@ -23,11 +23,11 @@ class BossGatherWiring(unittest.TestCase):
         self.assertIn("f.leadInsideBossDoor, kExactArriveYd", gather)
         self.assertIn("!m.doorWait", gather)
 
-    def test_full_boss_wipe_keeps_both_distance_and_door_side_checks(self):
+    def test_every_boss_retry_keeps_both_distance_and_door_side_checks(self):
         gather = body(read("runtime/DungeonRunPolicy.h"), "inline bool BossDoorGatherTick(")
         self.assertIn("bool const wipeRetry = boss && r.wipeRetryBoss", gather)
         self.assertRegex(gather, r"if \(retry\)\s+return f\.bossDoorSideKnown && inside &&[^;]+"
-                         r"\(!wipeRetry \|\| distanceToPoint\(x, y, z\) <= range\);")
+                         r"\(ritualDoor \|\| distanceToPoint\(x, y, z\) <= range\);")
         self.assertIn("cap = retry ? kGatherCapMs : kBossDoorGatherMs", gather)
 
     def test_boss_door_gather_walks_one_still_follower_when_the_lead_is_ready(self):
