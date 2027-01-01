@@ -127,6 +127,8 @@ namespace ai
 	{
 	public:
 		CastReviveAction(PlayerbotAI* ai) : ResurrectPartyMemberAction(ai, "revive") {}
+		// Without the spell or the mana for it the druid must not leave his form (`caster form` below) for nothing.
+		bool isUseful() override;
 
 		virtual NextAction** getPrerequisites()
 		{

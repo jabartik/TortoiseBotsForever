@@ -4,6 +4,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "DruidActions.h"
+#include "host/TbSpellHelpers.h"
 #include "playerbot/policy/combat/InterruptTargetPolicy.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"
 #include "playerbot/DungeonPlanMgr.h"
@@ -11,6 +12,14 @@
 #include "playerbot/strategy/values/LastMovementValue.h"   // #1317: the run's clock
 
 using namespace ai;
+
+bool CastReviveAction::isUseful()
+{
+    uint32 const spellId = AI_VALUE2(uint32, "spell id", "revive");
+    SpellInfo const* const spell = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+    return spell && uint32(bot->GetPower(POWER_MANA)) >= TbSpellHelpers::PowerCost(spell, bot) &&
+        ResurrectPartyMemberAction::isUseful();
+}
 
 bool CastCasterFormAction::Execute(Event& event)
 {
