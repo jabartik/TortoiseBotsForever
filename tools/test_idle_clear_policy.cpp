@@ -61,14 +61,14 @@ int main()
 
     // Scholomance, 184 s. The healer's recorded position stands in for the player, who has no trace row.
     Point const player{230.6f, 47.0f, 115.7f};
-    Point const tank{231.6f, 39.7f, 115.7f}, enemy{229.6f, 17.8f, 115.8f};
+    Point const tank{231.6f, 39.7f, 115.7f}, runner{229.6f, 17.8f, 115.8f};
     auto const fromPlayer = [&](Point p) {
         return ai::StandPullLeashDistance(player.x, player.y, player.z, p.x, p.y, p.z);
     };
-    auto const end = ai::IdleClearWalkEnd(tank, enemy, 5.0f);
+    auto const end = ai::IdleClearWalkEnd(tank, runner, 5.0f);
     CHECK(ai::PlayerChaseChecksPacks(fromPlayer(tank), fromPlayer(end)));
-    CHECK(ai::PlayerChaseHoldsRunner(false, true, fromPlayer(enemy), fromPlayer(end)));
-    CHECK(!ai::PlayerChaseHoldsRunner(false, false, fromPlayer(enemy), fromPlayer(end)));
+    CHECK(ai::PlayerChaseHoldsRunner(false, true, fromPlayer(runner), fromPlayer(end)));
+    CHECK(!ai::PlayerChaseHoldsRunner(false, false, fromPlayer(runner), fromPlayer(end)));
     // The tank reaches the far end at 193 s. A walk back toward the player is allowed.
     Point const farTank{229.5f, 14.3f, 115.7f};
     CHECK(!ai::PlayerChaseChecksPacks(fromPlayer(farTank), fromPlayer(end)));

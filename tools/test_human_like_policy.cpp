@@ -8,12 +8,16 @@
 namespace H = ai::humanlike;
 
 static int g_checks = 0;
+static int g_failures = 0;
 
 static void Check(bool ok, char const* what, int line)
 {
     ++g_checks;
     if (!ok)
+    {
+        ++g_failures;
         std::printf("FAIL line %d: %s\n", line, what);
+    }
 }
 
 #define CHECK(cond) Check((cond), #cond, __LINE__)
@@ -61,6 +65,6 @@ int main()
     CHECK(until == armed);
     CHECK(!H::HoldUntil(armed, until, guid, H::kMeal, 99));
 
-    std::printf("RESULT: %s test_human_like_policy: %d checks\n", g_checks == 0 ? "PASS" : "FAIL", g_checks);
-    return g_checks == 0 ? 0 : 1;
+    std::printf("RESULT: %s test_human_like_policy: %d checks\n", g_failures == 0 ? "PASS" : "FAIL", g_checks);
+    return g_failures == 0 ? 0 : 1;
 }
