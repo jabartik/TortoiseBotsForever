@@ -3,22 +3,18 @@
 #include <cstdint>
 
 // Pure decision rule for the druid out-of-combat resurrection port (DRU-1):
-// a vanilla druid has no normal resurrection spell, only Rebirth (30 min
-// cooldown, usable in combat). Burning it out of combat is only right when
-// nobody else in the group can do the job: a living priest, paladin or
-// shaman (the three vanilla classes with a normal out-of-combat resurrect)
-// is always preferred over a druid's battle rez.
+// a druid that does not know Revive (learned at level 12 in Forever) has only
+// Rebirth (30 min cooldown, usable in combat). Burning it out of combat is only
+// right when nobody else in the group can do the job: a living party member
+// with a normal out-of-combat resurrect is always preferred. A druid that
+// knows Revive casts that instead (`party member dead` -> `revive`).
 //
 // No core includes: callers in strategy/ translate game state into these
 // plain inputs, so the rule stays testable in
 // tools/test_ooc_rebirth_policy.cpp without the server.
 //
 // Donor: mod-playerbots `GenericDruidNonCombatStrategy.cpp:116-118`
-// (`party member dead` -> `revive`), adapted: the donor's `revive` spell
-// does not exist as a druid-taught spell in 1.18.1 (the only `Revive` row,
-// 24341, is a Zul'Gurub boss spell with no trainer path; druid trainers
-// teach Rebirth 20484+), so the port casts Rebirth out of combat instead —
-// and only when no living groupmate of a resurrecting class can do it.
+// (`party member dead` -> `revive`). This rule is the fallback without Revive.
 // Combat rebirth is unchanged (existing `rebirth` rows fire regardless).
 
 namespace ai
@@ -29,7 +25,7 @@ namespace ai
         bool botKnowsRebirth;        // the druid has Rebirth trained
         bool botAlive;               // the druid itself is alive
         bool botInCombat;            // out-of-combat row: must be false
-        bool livingResurrector;      // a living priest/paladin/shaman that
+        bool livingResurrector;      // a living member with a normal rez that
                                      // could actually rez: same map and in
                                      // spell range of the corpse
     };

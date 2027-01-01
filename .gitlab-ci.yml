@@ -5,10 +5,15 @@ include:
     ref: main
     file:
       - gitlab/release.yml
-      - gitlab/github-build.yml
+      - gitlab/build.yml
 
 variables:
   RELEASE_NAME: TortoiseBotsForever
+  RELEASE_USERS: sagiroth Pjerra
+  RELEASE_ANNOUNCEMENT: |
+    📖 **[Install and update](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/blob/{tag}/docs/server/install.md)**
+
+    Please update the module, the core and the database files together, and make a backup first.
   # The project's own changelog generator writes the notes and CHANGELOG.md.
   # The notes end with the ForeverCore commit the release was built against (tools/ci/core_ref.sh).
   NOTES_COMMAND: >-
@@ -31,23 +36,47 @@ variables:
     sha256sum tortoise-observability-linux-amd64 tortoise-observability-windows-amd64.exe \
       > tortoise-observability-sha256.txt || exit 1
 
-# A dev -> main MR builds on Linux and Windows on GitHub (tortoisebots-ci/build-runner), against the ForeverCore commit
-# in forever/PINNED_CORE. The shared trigger sends no core ref and the workflow would then build the head of the core's
-# branch, so this job sends it itself. To try another core, set the CI variable BUILD_CORE_REF to its full commit id.
-build-on-github:
-  extends: .tortoisebots-github-build
+# Linux and Windows builds on GitLab against the ForeverCore commit in forever/PINNED_CORE (BUILD_CORE_REF overrides it):
+# a dev -> main MR, or any branch through Run pipeline with BUILD=1.
+build-core:
   variables:
-    BUILD_WORKFLOW: tbf.yml
-  script:
-    - apk add --no-cache curl git >/dev/null
-    - |
-      core=$(sh tools/ci/core_ref.sh) || exit 1
-      echo "ForeverCore commit: $core"
-      curl -sS --fail-with-body -X POST \
-        -H "Authorization: Bearer $GITHUB_BUILD_TOKEN" -H "Accept: application/vnd.github+json" \
-        "https://api.github.com/repos/tortoisebots-ci/build-runner/actions/workflows/$BUILD_WORKFLOW/dispatches" \
-        -d "{\"ref\":\"main\",\"inputs\":{\"sha\":\"$CI_COMMIT_SHA\",\"ref\":\"$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME\",\"core_ref\":\"$core\"}}"
-    - echo "Build started on https://github.com/tortoisebots-ci/build-runner/actions (the result comes back as a github-build-result pipeline on $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME)"
+    CORE_REF_COMMAND: sh tools/ci/core_ref.sh
 
-github-build-result:
-  extends: .tortoisebots-github-build-result
+build-linux:
+  image: ubuntu:24.04
+  variables:
+    CORE_URL: https://github.com/Karrz1/ForeverCore.git
+    MODULE_PATH: src/modules/TortoiseBots
+    APT_PACKAGES: >-
+      libboost-dev libboost-filesystem-dev libboost-locale-dev libboost-program-options-dev libboost-regex-dev
+      libboost-thread-dev default-libmysqlclient-dev libssl-dev libreadline-dev zlib1g-dev libbz2-dev
+    CMAKE_FLAGS: >-
+      -DUSE_COREPCH=0 -DUSE_SCRIPTPCH=0 -DTOOLS=0 -DBUILD_PLAYERBOT_V2=0 -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON
+
+# The core's own scripts are left out (SCRIPTS=none): the module still compiles and links into worldserver.exe.
+build-windows:
+  variables:
+    CORE_URL: https://github.com/Karrz1/ForeverCore.git
+    MODULE_PATH: src/modules/TortoiseBots
+    WIN_DEPS: openssl boost mysql
+    # clang does not take the declarations this core setting adds to Microsoft's headers.
+    WIN_CXX_FLAGS: /U_CRT_SECURE_CPP_OVERLOAD_STANDARD_NAMES
+    CMAKE_FLAGS: >-
+      -DUSE_COREPCH=1 -DUSE_SCRIPTPCH=0 -DSCRIPTS=none -DTOOLS=0
+      -DBUILD_PLAYERBOT_V2=0 -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON
+
+windows-msvc:
+  variables:
+    CORE_URL: https://github.com/Karrz1/ForeverCore.git
+    MODULE_PATH: src/modules/TortoiseBots
+    WIN_DEPS: openssl boost mysql
+    CXXFLAGS: /EHsc /wd4100
+    CMAKE_FLAGS: >-
+      -DCMAKE_NINJA_FORCE_RESPONSE_FILE=1 -DUSE_COREPCH=1 -DUSE_SCRIPTPCH=1 -DSCRIPTS=none -DTOOLS=0
+      -DBUILD_PLAYERBOT_V2=0 -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON
+
+build-dashboard:
+  extends: .tortoisebots-build-dashboard
+
+build-result:
+  needs: [build-linux, build-windows, build-dashboard]

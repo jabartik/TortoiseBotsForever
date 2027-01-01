@@ -7,7 +7,7 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const appPath = path.resolve(process.argv[2]);
-const src = fs.readFileSync(appPath, "utf8");
+const src = fs.readFileSync(appPath, "utf8").replace(/\r\n/g, "\n");
 
 function grab(name) {
   const re = new RegExp(`^  function ${name}\\(`, "m"), m = re.exec(src);
@@ -111,3 +111,23 @@ missCtx.liveBot = () => null;
 const bare = vm.runInContext("armoryMissingHtml()", missCtx);
 assert.ok(bare.includes("No telemetry for this character yet."), "a character with no live row still gets the quiet line");
 assert.ok(!/HTTP|404/.test(bare), "and no HTTP error");
+
+const talentCtx = {
+  esc: value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+  talentTooltipHtml: (tree, node) => `${tree} ${node.name}`,
+  profile: { talents: [
+    { name: 'Frost', points: 2, talents: [{ name: 'Frôstbite', talent_id: 7, rank: 2, max_rank: 3 }] },
+    { name: 'Fire', points: 0, talents: [{ name: 'Improved Fireball <test>', talent_id: 8, rank: 0, max_rank: 5 }] },
+  ] },
+};
+vm.createContext(talentCtx);
+vm.runInContext([grab('talentName'), grab('findArmoryTalents'), grab('armoryTalentResults')].join('\n'), talentCtx);
+const checkTalents = expr => vm.runInContext(expr, talentCtx);
+assert.strictEqual(checkTalents("findArmoryTalents(profile.talents, 'FROSTBITE', false)[0].node.rank"), 2);
+assert.strictEqual(checkTalents("findArmoryTalents(profile.talents, 'frost', false)[0].tree"), 'Frost');
+assert.strictEqual(checkTalents("findArmoryTalents(profile.talents, 'fireball improved', false)[0].tree"), 'Fire');
+assert.strictEqual(checkTalents("findArmoryTalents(profile.talents, 'fireball', true).length"), 0);
+assert.strictEqual(checkTalents("findArmoryTalents(profile.talents, '', true).length"), 1);
+assert.match(checkTalents("armoryTalentResults(profile, 'fireball', false)"), /Improved Fireball &lt;test&gt;/);
+assert.match(checkTalents("armoryTalentResults(profile, 'frostbite', true)"), /2 \/ 3/);
+assert.match(checkTalents("armoryTalentResults(profile, 'missing', false)"), /No talents match/);

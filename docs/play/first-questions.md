@@ -43,7 +43,7 @@ Type `.bot revive <Name>`, or `.bot revive all`. Add `here` to raise the bot and
 
 ### What happens when I die?
 
-A party bot that knows a resurrection spell can raise you when the fight is over. A druid that knows Rebirth can use it if no living priest, paladin or shaman in the party is near the body. You can also release and walk back as usual. In a dungeon run with you in it, the run waits for you and tells you in chat if your bots cannot raise you and what to type.
+A party bot that knows a resurrection spell can raise you when the fight is over. A druid raises you with Revive from level 12. A druid that knows only Rebirth uses it if nobody else near the body (priest, paladin, shaman or a druid with Revive) can raise you. You can also release and walk back as usual. In a dungeon run with you in it, the run waits for you and tells you in chat if your bots cannot raise you and what to type.
 
 ### What happens when I lose the connection or log out?
 
