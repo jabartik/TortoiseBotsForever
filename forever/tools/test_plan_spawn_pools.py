@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Offline fixtures for the pooled pull report."""
+import os
+import sys
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from plan_spawn_pools import pool_places, pull_places
 
 
