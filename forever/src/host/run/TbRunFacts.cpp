@@ -5603,6 +5603,12 @@ void ReadStep(Ctx& c, Facts& f)
         f.bossEncounterKnown = record != midbind::BossRecord::None;
         f.bossEncounterDone = record == midbind::BossRecord::Done;
     }
+    if (DungeonRun::EscortEventOn(run) && (!bossRow || bossRow->kind != ai::PlanStepKind::Boss) && c.map &&
+        c.lead->FindMap() == c.map && run.plan && run.plan->map == lead.mapId)
+        if (ai::PlanStep const* const b = DungeonRun::EscortLastBoss(run)) {
+            f.bossEncounterKnown = BossRecordOf(c.map, b->entry) != midbind::BossRecord::None;
+            f.bossEncounterDone = BossRecordOf(c.map, b->entry) == midbind::BossRecord::Done;
+        }
     if (bossRow && c.map && c.lead->FindMap() == c.map && run.plan && run.plan->map == lead.mapId &&
         fx::BossFoughtBeforeHisRow(run, *bossRow) && BossRecordOf(c.map, bossRow->entry) == midbind::BossRecord::Done)
     {

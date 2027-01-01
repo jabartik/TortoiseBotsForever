@@ -582,6 +582,8 @@ The run protects itself with these rules:
   `.tb run stop` ends the run). A dead lead bot that can be read keeps the run fighting on with the others; the run says so once, as a `lead-dead`
   event, after 30 s of it.
 - If the lead bot logs out during a fight, `lead-off-map` pauses the plan while the remaining bots defend the party against its attackers.
+- While the lead bot is not in the instance, the run does not read an escort NPC as dead or gone; it reads him again when the lead bot is back.
+- If the last boss after the escort is dead, or the event reads done in the instance data, the escort's remaining steps count as done.
 - A lead bot dead 30 s into a fight is not left lying while the party fights on: with no plan boss engaged and its body reachable from the living (a member
   within 60 yd of it, on any floor), the living members within 52 yd of it (the pack scan's reach), out of a fight and farther than the resurrection spell's
   range (30 yd), are walked to its body by their own paths, one order a tick, the member walked longest ago first; a walk still carrying its member
