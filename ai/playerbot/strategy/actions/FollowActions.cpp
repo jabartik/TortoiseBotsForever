@@ -187,7 +187,8 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     SetDuration(sPlayerbotAIConfig.reactDelay);
     if (ai::FollowShutDoorRoundHasPriority(ai, bot))
         return true;
-    if (ai->IsSafe(followTarget) && (TransportOfCompat(bot) || TransportOfCompat(followTarget)) &&
+    if (ai->IsSafe(followTarget) && (TransportOfCompat(bot) || TransportOfCompat(followTarget) ||
+        ai->GetFollowShipLanding().first) &&
         !ai::ExitLatchBlocks(ai, bot) && !ai::StandLeashHoldsMember(ai, bot) && FollowOnTransport(followTarget))
         return true;
     auto* const wetTrail = ai->GetPlayerSwimTrail(followTarget, true);

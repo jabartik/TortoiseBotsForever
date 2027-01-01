@@ -47,6 +47,7 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 A movement order such as `come` ends the bot's meal and starts the ordered walk when the route is clear.
 With `follow`, bots walk to the pier, board a stopped boat or zeppelin when in reach and can catch up if they miss it.
 Bots leave a stopped boat or zeppelin to join you on dry ground within 100 yards, even while you are walking or running.
+Bots wait aboard until they can leave, then wait on land until their first follow walk has a complete dry path.
 At a boat stop with a known pier, bots outside boarding reach try a dry walk of up to 60 yards to that pier.
 They retry a refused walk after three seconds while the boat stays stopped and get fresh tries as they come closer.
 At other stops, they get up to four tries and get four fresh tries if you step off and board again.

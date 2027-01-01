@@ -5546,6 +5546,9 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     bool const followWalk = getName() == "follow" || getName() == "formation station" ||
         (castCancelSite && (std::strcmp(castCancelSite, "move_follow") == 0 ||
             std::strcmp(castCancelSite, "move_raise") == 0));
+    if (followWalk && (TransportOfCompat(bot) || ai->GetFollowShipLanding().first) &&
+        FollowOnTransport(followTarget ? followTarget : AI_VALUE(Unit*, "follow target")))
+        return true;
     // A walk up to an enemy (a reach, a pull, a walk into sight, the tank's rescue) is checked the same way; a heal walk is
     // a support walk.
     bool const enemyWalk = castCancelSite && (std::strcmp(castCancelSite, "move_reach") == 0 ||
@@ -8100,6 +8103,8 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target, bool prob
 
 bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
 {
+    if ((TransportOfCompat(bot) || ai->GetFollowShipLanding().first) && FollowOnTransport(target))
+        return true;
     auto& movement = AI_VALUE(LastMovement&, "last movement");
     if (GroundFloorMissing(ai, bot))
         return false;
@@ -11507,15 +11512,32 @@ void MovementAction::HoldTransportFollow()
 
 bool MovementAction::FollowOnTransport(Unit* target)
 {
-    if (!target || !bot->IsInWorld() || !target->IsInWorld() || bot->GetMapId() != target->GetMapId())
-        return false;
+    auto const* botShip = TransportOfCompat(bot);
+    auto& landing = ai->GetFollowShipLanding();
+    if (botShip || landing.first != bot->FindMap()) landing = {};
+    if (!target || !bot->IsInWorld() || !target->IsInWorld() || target->FindMap() != bot->FindMap() ||
+        (botShip && target->GetVehicle()))
+    {
+        if (botShip)
+            HoldTransportFollow();
+        return botShip || landing.first;
+    }
+    if (landing.first && !target->GetTransport())
+    {
+        if (!landing.second && ai->CanMove() && !ai::ExitLatchBlocks(ai, bot) &&
+            ai::RouteLeaveOnFoot(bot, target->ToPlayer()) && ai::WalkToDock(bot, target, {}, false, nullptr, true))
+            landing.second = bot->movespline->GetId();
+        if (!landing.second || (landing.second == bot->movespline->GetId() && !bot->movespline->Finalized()))
+            return true;
+        landing = {};
+    }
 
     // #577: a passenger whose attach landed while its platform moved (a catch-up teleport onto a
     // moving lift) carries an offset off the deck (+4.4 / -3.39 yd on the Deeprun Tram) and can neither board nor step
     // off: the deck check answers "not on the deck" and the platform is the same. Put it back on the deck surface under
     // it first, or detach it when the hull has none there, and decide on the corrected state.
     WorldObject* const botPlatformObject = tbhost::ride::PlatformObjectOf(bot);
-    if (botPlatformObject && (target->GetTransport() || !TransportOfCompat(bot)))
+    if (botPlatformObject && !botShip)
         tbhost::ride::ResetPassengerOnDeck(bot, botPlatformObject);
     // Either platform implementation counts: a ship or zeppelin, and the Deeprun Tram and the city lifts (animated
     // type-11 game objects) (review of 666975d9f, high 1). A vehicle seat is a TransportBase too: a bot carried by one
@@ -11660,6 +11682,8 @@ bool MovementAction::FollowOnTransport(Unit* target)
             ai->GetFollowDock() = {};
             ai->ForgetFollowGround();
             ai->ForgetStoredRoute();
+            if (in.botRouteTransport)
+                landing = {bot->FindMap(), 0};
             botPlatform->RemovePassenger(bot);
             // A same-map teleport, not a bare relocation: every client sees the bot land, and its movement info drops
             // the transport. Combat and the pet stay.

@@ -215,7 +215,7 @@ inline bool DockWalkDue(Player* bot, Position const* pier, uint32 elapsed, unsig
 }
 
 inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Map const*, Position> const& ground,
-    bool firstTry, Position const* approachPier)
+    bool firstTry, Position const* approachPier = nullptr, bool requireFullPath = false)
 {
     constexpr float kPierWalkLimitYd = 60.0f;
     auto const& [owner, map, pier] = ground;
@@ -245,6 +245,9 @@ inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Ma
     auto const end = blocked == points.end() ? blocked : std::next(blocked);
     auto const land = std::min_element(points.begin(), end, [&](auto const& a, auto const& b)
         { return (a - destination).squaredLength() < (b - destination).squaredLength(); });
+    if (requireFullPath && (type != PATHFIND_NORMAL || blocked != points.end() ||
+        (*land - destination).squaredLength() > 1.0f))
+        return false;
     if ((points.front() - *land).squaredLength() <= 1.0f)
         return false;
     // An off-mesh goal can give a dry partial path around the whole shore; a corner or tower stairs stay allowed.
@@ -256,6 +259,12 @@ inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Ma
     constexpr float dockLevelYd = 2.5f;
     if (hasPier && std::fabs(land->z - guide->GetPositionZ()) > dockLevelYd &&
         std::fabs(land->z - pier.GetPositionZ()) > dockLevelYd)
+        return false;
+    // Already at deck height: a path that leads down (the foot of a zeppelin tower) is no way to the ship.
+    constexpr float kDeckLevelBandYd = 6.0f;
+    float const deckZ = guide->GetPositionZ();
+    if (std::fabs(points.front().z - deckZ) <= kDeckLevelBandYd && std::any_of(points.begin(), std::next(land),
+            [&](auto const& point) { return point.z < std::min(points.front().z, deckZ) - kDeckLevelBandYd; }))
         return false;
     points.erase(std::next(land), points.end());
     bot->GetMotionMaster()->Clear();

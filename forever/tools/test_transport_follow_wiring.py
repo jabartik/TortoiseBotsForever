@@ -43,9 +43,9 @@ class TransportFollowWiring(unittest.TestCase):
         body = follow_body()
         self.assertIn("TransportBase* const botPlatform = PlatformOfCompat(bot);", body)
         self.assertIn("TransportBase* const masterPlatform = PlatformOfCompat(target);", body)
-        reseat = "if (botPlatformObject && (target->GetTransport() || !TransportOfCompat(bot)))"
+        reseat = "if (botPlatformObject && !botShip)"
         self.assertIn(reseat + "\n        tbhost::ride::ResetPassengerOnDeck(bot, botPlatformObject);", body)
-        self.assertNotIn("TransportOfCompat", body.replace(reseat, "", 1))
+        self.assertIn("auto const* botShip = TransportOfCompat(bot);", body)
         self.assertIn("if (followTarget && PlatformOfCompat(followTarget) != PlatformOfCompat(bot))", FOLLOW)
 
     def test_board_relocates_onto_the_masters_deck(self):
@@ -327,6 +327,16 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertNotIn("startDistanceSq", walk)
         self.assertIn("auto const land = std::min_element(points.begin(), end", walk)
 
+    def test_a_bot_on_top_of_the_tower_does_not_walk_down_to_the_ship(self):
+        # Live: both stood beside the docked zeppelin and walked down to these heights instead of boarding.
+        deck, top, walked = 54.0, 53.0, (30.7, 40.0)
+        walk = function(GROUND, "inline bool WalkToDock(")
+        band = float(re.search(r"kDeckLevelBandYd = ([\d.]+)f", walk)[1])
+        self.assertLessEqual(abs(top - deck), band)
+        for height in walked:
+            self.assertLess(height, min(top, deck) - band)
+        self.assertLess(walk.index("kDeckLevelBandYd"), walk.index("points.erase("))
+
     def test_the_recorded_pier_edge_can_board_after_the_dry_walk_runs_out(self):
         ratchet_pier = (-996.2, -3827.5, 5.5)
         ratchet_player = (-1003.0, -3838.0, 6.0)
@@ -494,6 +504,37 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertLess(execute.index("FollowOnTransport(followTarget)"), execute.index("GetPlayerSwimTrail("))
         walk = function(GROUND, "inline bool WalkToDock(")
         self.assertLess(walk.index("!bot->GetTransGUID().IsEmpty()"), walk.index("path.CalculatePath("))
+
+    def test_bay_passengers_wait_for_leave_instead_of_starting_a_formation_walk(self):
+        deck = (-14276.4, 587.1, 6.0)
+        first_drops = ((-14276.0, 587.3, 4.9), (-14275.7, 587.1, 4.8))
+        priest_landing = (-14280.9, 566.6, 7.3)
+        for drop in first_drops:
+            self.assertLess(dist(deck, drop), 1.5)
+            self.assertGreater(dist(drop, priest_landing), 20)
+        body = follow_body()
+        self.assertIn("if (botPlatformObject && !botShip)", body)
+        self.assertLess(body.index("!botShip)"), body.index("ResetPassengerOnDeck("))
+        point = function(MOVE, "bool MovementAction::MoveTo2(")
+        self.assertLess(point.index("followWalk && (TransportOfCompat(bot)"), point.index("ResolveMovePath("))
+        native = function(MOVE, "bool MovementAction::GuardedFollow(")
+        self.assertLess(native.index("FollowOnTransport(target)"), native.index("->MoveFollow("))
+
+    def test_first_walk_from_the_recorded_pier_requires_a_complete_dry_path(self):
+        landing = (-14280.9, 566.6, 7.3)
+        goal = (-14296.0, 551.0, 8.9)
+        offshore = (-14381.4, 486.4, 0.0)
+        self.assertLess(dist(landing, goal), 23)
+        self.assertGreater(dist(goal, offshore), 100)
+        leave = follow_body().split("TransportFollowStep::Leave:", 1)[1]
+        self.assertLess(leave.index("landing = {bot->FindMap(), 0};"), leave.index("RemovePassenger(bot)"))
+        body = follow_body()
+        self.assertIn("ai::WalkToDock(bot, target, {}, false, nullptr, true)", body)
+        self.assertLess(body.index("landing.second == bot->movespline->GetId()"), body.index("DecideTransportFollow(in)"))
+        walk = function(GROUND, "inline bool WalkToDock(")
+        dry = walk[walk.index("if (requireFullPath"):walk.index("points.erase(")]
+        for check in ("type != PATHFIND_NORMAL", "blocked != points.end()", "(*land - destination).squaredLength()"):
+            self.assertIn(check, dry)
 
     def test_dock_tries_require_movement_and_the_bot_stands_and_runs(self):
         wait = follow_body().split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
