@@ -916,6 +916,32 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     if (ai::UpdatePlayerFollowWalk(this))
         ResetAIInternalUpdateDelay();
 
+    // An attack order, damage taken or a fight in the group ends a meal sleep at
+    // once unless a spell is being cast; the bot stands so the meal cannot re-sleep.
+    if (aiInternalUpdateDelay > 0 && (mealSleepSinceMs != 0 ||
+        (aiInternalUpdateDelay > sPlayerbotAIConfig.globalCoolDown && HasSeatedAura(bot))))
+    {
+        bool const casting = bot->IsNonMeleeSpellCast(true);
+        bool const botFighting = sServerFacade.IsInCombat(bot) || bot->GetVictim() != nullptr ||
+            !bot->getAttackers().empty();
+        Unit* const selected = context->GetValue<Unit*>("current target")->Get();
+        bool const attackOrdered = !context->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty() ||
+            (selected && selected->IsAlive() && bot->IsHostileTo(selected));
+        bool const groupFighting = !botFighting && !attackOrdered && (IsGroupMemberNearInCombat() ||
+            RunFightHolds((uint32)context->GetValue<int32>("manual int", "run fight until ms")->Get(),
+                WorldTimer::getMSTime()));
+        if (ai::MealSleepEndsOnFight(true, isWaiting, casting, botFighting, attackOrdered, groupFighting))
+        {
+            if (bot->IsSitState())
+                bot->SetStandState(UNIT_STAND_STATE_STAND);
+            ResetAIInternalUpdateDelay();
+            mealSleepSinceMs = 0;
+            context->GetValue<std::list<ObjectGuid>>("attackers", 1)->Reset();
+            context->GetValue<std::list<ObjectGuid>>("attackers")->Reset();
+            context->GetValue<bool>("has attackers")->Reset();
+        }
+    }
+
     if(aiInternalUpdateDelay > elapsed)
     {
         aiInternalUpdateDelay -= elapsed;
