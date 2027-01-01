@@ -135,6 +135,7 @@ AiPlayerbot.WarriorGapCloser	group	0.4.1	0	Warriors swap stances to close gaps i
 AiPlayerbot.WarriorTankKeptRage	group	1.0	0	Warrior tanks use talents to judge rage after a stance change.	Opt-in.
 AiPlayerbot.WorldBuffsKeepInRaids	group	0.4.1	0	Bots can keep configured world buffs in raids.	Opt-in.
 AiPlayerbot.WorldDayRhythm	world	0.4.1	0	Free bots change their routines by time of day.	Opt-in.
+TortoiseBots.Bg.Ab.Plan	world	1.0	0	In Arathi Basin each side holds three bases and attacks in groups.	Opt-in.
 TortoiseBots.Bg.Autonomous	world	0.4.1	0	Bots can start battlegrounds without players waiting.	Opt-in.
 TortoiseBots.Bg.HumanLike	world	1.0	0	Bots in battlegrounds play more like people.	Opt-in.
 TortoiseBots.Bg.MakeRoomForPlayers	world	1.0	0	Free bots make room for players in full matches.	approved: This feature is optional in 1.0.

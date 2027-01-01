@@ -165,6 +165,7 @@ struct State
     bool autonomous = false;
     bool makeRoomForPlayers = false;
     bool humanLike = false;
+    bool abPlan = false;               // TortoiseBots.Bg.Ab.Plan
     std::uint32_t autonomousMaxInstances = 1;   // Bg.AutonomousMaxInstances, clamped below maxInstances
     std::uint32_t minPerTeam = 5;
     std::uint32_t avMinPerTeam = 10;
@@ -2372,6 +2373,7 @@ void LoadConfig()
     s.autonomous = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Autonomous", 0, true) != 0;
     s.makeRoomForPlayers = sConfigMgr->GetIntDefault("TortoiseBots.Bg.MakeRoomForPlayers", 0, true) != 0;
     s.humanLike = sConfigMgr->GetIntDefault("TortoiseBots.Bg.HumanLike", 0, true) != 0;
+    s.abPlan = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Ab.Plan", 0, true) != 0;
     if (!s.makeRoomForPlayers)
     {
         s.makeRoomRetry = false;
@@ -2463,6 +2465,11 @@ bool AvTactics()
     if (!s.configured)
         LoadConfig();
     return s.avTactics;
+}
+
+bool AbPlanEnabled()
+{
+    return S().enabled && S().abPlan;
 }
 
 bool HumanLikeBgBot(Player* bot)

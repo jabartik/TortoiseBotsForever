@@ -289,6 +289,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.TurnInRpg` | `0` | Free bots hand in quests during role-play activities. | Opt-in. | Set `1`. |
 | `AiPlayerbot.UpgradeStoredShipRoutes` | `0` | The server can update saved boat, zeppelin and outdoor walking routes at startup. | Off by default so admins can choose when to update saved routes. | Set `1`. |
 | `AiPlayerbot.WorldDayRhythm` | `0` | Free bots change their routines by time of day. | Opt-in. | Set `1`. |
+| `TortoiseBots.Bg.Ab.Plan` | `0` | In Arathi Basin each side holds three bases and attacks in groups. | Opt-in. | Set `1`. |
 | `TortoiseBots.Bg.Autonomous` | `0` | Bots can start battlegrounds without players waiting. | Opt-in. | Set `1`. |
 | `TortoiseBots.Bg.HumanLike` | `0` | Bots in battlegrounds play more like people. | Opt-in. | Set `1`. |
 | `TortoiseBots.Bg.MakeRoomForPlayers` | `0` | Free bots make room for players in full matches. | This feature is optional in 1.0. | Set `1`. |

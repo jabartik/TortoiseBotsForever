@@ -25,6 +25,7 @@ inline constexpr char const* kConfigKeys[] = {
     "TortoiseBots.AutoProfessions",
     "TortoiseBots.AutoTalentsOnLevel",
     "TortoiseBots.AutoTools",
+    "TortoiseBots.Bg.Ab.Plan",
     "TortoiseBots.Bg.Autonomous",
     "TortoiseBots.Bg.AutonomousMaxInstances",
     "TortoiseBots.Bg.Av.MinPlayersPerTeam",

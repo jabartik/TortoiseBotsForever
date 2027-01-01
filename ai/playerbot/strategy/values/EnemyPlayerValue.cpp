@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include <algorithm>
 #include "EnemyPlayerValue.h"
+#include "host/bg/TbBgAb.h"
 #include "host/bg/TbBgWsg.h"
 #include "WorldPvpSeekChecks.h"
 #include "TargetValue.h"
@@ -195,7 +196,7 @@ void EnemyPlayersValue::ApplyFilter(std::list<ObjectGuid>& targets, bool getOne,
     for (const ObjectGuid& targetGuid : targets)
     {
         Unit* target = ai->GetUnit(targetGuid);
-        if (IsValid(target, bot) && (!proximityScan || CanEngageFromHere(target)))
+        if (IsValid(target, bot) && (!proximityScan || CanEngageFromHere(target)) && TortoiseBots::bg::AbCanHit(bot, target))
         {
             filteredTargets.push_back(target->GetGUID());
 

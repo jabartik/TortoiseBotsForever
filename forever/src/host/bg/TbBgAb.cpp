@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <vector>
 
 #include "host/bg/TbBgMapData.h"
@@ -20,10 +21,18 @@
 #include "ai/playerbot/policy/bg/BgLimits.h"
 
 #include "Battleground.h"
+#include "GameObject.h"
 #include "Log.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "Spell.h"
+#include "SpellInfo.h"
+#include "StringFormat.h"
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "PlayerbotAI.h"
+#include "PlayerbotAIStorage.h"
+#endif
 #include "WorldStateDefines.h"
 #include "WorldStateMgr.h"
 
@@ -41,6 +50,8 @@ constexpr std::uint32_t kInstanceStaleMs = 60000;
 
 struct InstanceNodes
 {
+    mutable std::array<AbPlan, 2> plans;
+    std::uint32_t capturedAt = 0;
     std::uint32_t atMs = 0;
     std::array<AbNodeState, kAbNodeBannerCount> nodes{};
     std::array<AbNodeTrack, kAbNodeBannerCount> tracks{};   // per node: last owner and contest clock (AbNextNodeTrack)
@@ -90,6 +101,11 @@ struct Lane
     AbClickState click;
     AbMemory memory;
     bool defender = false;
+    bool waiting = false;
+    AbPoint base;
+    std::optional<AbPoint> fightOrigin;
+    std::uint32_t aloneSince = 0;
+    ObjectGuid enemy;
     std::array<std::uint32_t, kAbNodeBannerCount> routeRefusedAtMs{};
 };
 
@@ -175,6 +191,7 @@ void SideBots(Player* sample, std::vector<std::uint64_t> const& roster, std::map
         if (player)
         {
             bot.alive = player->IsAlive();
+            bot.fighting = player->IsInCombat();
             bot.position = { player->GetPositionX(), player->GetPositionY(), player->GetPositionZ() };
         }
         bot.lastDeadMs = AbStampDeath(lastDeadMs, counter, player == nullptr || bot.alive, now);
@@ -217,7 +234,9 @@ InstanceNodes& NodesOf(Player* sample, Battleground const* battleground, BgMapIn
         for (std::int32_t node = 0; node < std::int32_t(kAbNodeBannerCount); ++node)
         {
             std::size_t const index = std::size_t(node);
+            auto const owner = entry.tracks[index].owner;
             entry.tracks[index] = AbNextNodeTrack(entry.tracks[index], entry.nodes[index], now);
+            if (owner != entry.tracks[index].owner) entry.capturedAt = now;
         }
         std::array<AbPoint, kAbNodeBannerCount> points{};
         for (std::size_t node = 0; node < kAbNodeBannerCount; ++node)
@@ -242,10 +261,14 @@ InstanceNodes& NodesOf(Player* sample, Battleground const* battleground, BgMapIn
             for (std::size_t node = 0; node < kAbNodeBannerCount; ++node)
             {
                 wasOurs[node] = AbOursHeld(entry.tracks[node].owner, side);
+                if (wasOurs[node] && AbEnemyContested(entry.nodes[node], side) && entry.tracks[node].columnSinceMs == now)
+                    entry.plans[index].attacked = static_cast<int>(node);
                 holdExpired[node] = AbContestGivenUp(entry.tracks[node].contestedSinceMs, now);
             }
             entry.responders[index] = AbCallResponders(entry.roles[index], bots, now,
                 AbHomeCallNode(side, entry.nodes, wasOurs, entry.guarded[index], holdExpired), &entry.preempted[index]);
+            if (AbPlanEnabled()) entry.plans[index].bots = bots;
+            else entry.plans[index] = {};
         }
     }
     return entry;
@@ -254,6 +277,85 @@ InstanceNodes& NodesOf(Player* sample, Battleground const* battleground, BgMapIn
 AbPoint PointOf(BgPoint const& point)
 {
     return { point.x, point.y, point.z };
+}
+
+AbPoint Here(WorldObject const* unit)
+{
+    return { unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ() };
+}
+
+bool AbBaseFight(Player* bot, Battleground const* bg, Lane& lane, AbObjectiveFacts& facts, std::uint32_t now)
+{
+    auto distance = [&](AbPoint const& point) { return detail::AbDistance(facts.position, point); };
+    std::size_t node = lane.node >= 0 ? lane.node : AbDefenderPost(facts, lane.memory);
+    if (facts.attacker)
+        node = std::min_element(facts.nodePoints.begin(), facts.nodePoints.end(),
+            [&](AbPoint const& a, AbPoint const& b) { return distance(a) < distance(b); }) - facts.nodePoints.begin();
+    lane.base = facts.nodePoints[node];
+    float const baseDistance = distance(lane.base);
+    unsigned enemies = 0;
+    bool allyNear = false, hurt = false, healing = false;
+    AbPoint const origin = lane.fightOrigin.value_or(facts.position);
+    Player *local = nullptr, *opener = nullptr;
+    auto rank = [&](Player* enemy) { return std::make_pair(enemy != bot->GetVictim(), distance(Here(enemy))); };
+    for (auto const& entry : bg->GetPlayers())
+    {
+        Player* other = ObjectAccessor::GetPlayer(*bot, entry.first);
+        if (!other || other == bot || !other->IsAlive())
+            continue;
+        AbPoint const point = Here(other);
+        if (other->GetBGTeam() == bot->GetBGTeam())
+        {
+            allyNear |= distance(point) <= kBgNearYd;
+            hurt |= other->GetHealthPct() < 70 && distance(point) <= kBgLeashYd;
+        }
+        else if (bot->IsValidAttackTarget(other))
+        {
+            bool const atBase = AbFightInRange(lane.base, point);
+            enemies += atBase && baseDistance <= kBgLeashYd;
+            if (atBase && baseDistance <= kBgNearYd && bot->IsWithinLOSInMap(other, LINEOFSIGHT_ALL_CHECKS) &&
+                AbFightInRange(origin, point) && distance(origin) <= kBgNearYd && (!local || rank(other) < rank(local)))
+                local = other;
+            if (auto* cast = other->GetCurrentSpell(CURRENT_GENERIC_SPELL); cast && cast->GetSpellInfo()->Id == 21651 &&
+                (atBase || facts.attacker) && AbOurs(facts.nodes[node], facts.side) && distance(point) <= kBgLeashYd)
+                if (GameObject const* banner = bot->GetMap()->GetGameObject(cast->m_targets.GetGOTargetGUID());
+                    banner && detail::AbDistance(lane.base, Here(banner)) <= kAbBannerMatchYd &&
+                    (!opener || cast->GetTimer() < opener->GetCurrentSpell(CURRENT_GENERIC_SPELL)->GetTimer()))
+                    opener = other;
+        }
+    }
+    if (local || baseDistance > kBgLeashYd)
+        lane.fightOrigin = local ? std::optional(origin) : std::nullopt;
+    if (!lane.aloneSince || enemies < 2 || allyNear)
+        lane.aloneSince = now;
+    lane.waiting = !opener && AbWaitForBackup(lane.defender, enemies, allyNear, now - lane.aloneSince);
+    facts.routeBlocked[node] |= lane.waiting;
+    Player* target = opener ? opener : lane.waiting ? nullptr : local;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot))
+    {
+        if ((healing = hurt && PlayerbotAI::IsHeal(bot))) target = nullptr;
+        lane.waiting |= healing;
+        lane.enemy = target ? target->GetGUID() : ObjectGuid::Empty;
+        auto* context = ai->GetAiObjectContext();
+        auto* current = context->GetValue<Unit*>("current target");
+        if (current->Get() != target && (target || !AbCanHit(bot, current->Get())))
+        {
+            current->Set(target);
+            context->GetValue<ObjectGuid>("attack target")->Set(lane.enemy);
+            bot->AttackStop();
+            if (target && bot->Attack(target, true))
+                ai->OnCombatStarted();
+            else if (!target && ai->CanMove(true))
+                ai->StopMoving(false);
+        }
+        if (opener && !healing)
+            for (char const* spell : { "moonfire", "fire blast", "earth shock", "arcane shot", "death coil", "shoot" })
+                if (ai->CanCastSpell(spell, opener) && ai->CastSpell(spell, opener))
+                    break;
+    }
+#endif
+    return healing || target != nullptr;
 }
 
 void Prune(std::uint32_t now)
@@ -294,6 +396,21 @@ void LogStep(Lane& lane, Player* player, AbWhy why, std::int32_t node)
 }
 
 } // namespace
+
+bool AbCanHit(Player* player, Unit* enemy)
+{
+    if (player->GetMapId() != kAbMapId || !enemy || !enemy->IsPlayer() || !Enabled())
+        return true;
+    auto const it = Lanes().find(player->GetGUID().GetCounter());
+    if (it == Lanes().end() || it->second.instanceId != player->GetInstanceId() ||
+        !BotMgr::Instance().IsFreeBot(player->GetGUID()))
+        return true;
+    Lane const& lane = it->second;
+    auto inside = [&](AbPoint const& origin) { return AbFightInRange(origin, Here(player)) &&
+        AbFightInRange(origin, Here(enemy)); };
+    return lane.enemy == enemy->GetGUID() || (!lane.waiting &&
+        (!lane.fightOrigin || inside(*lane.fightOrigin)) && (!lane.defender || inside(lane.base)));
+}
 
 void TickAbTactics(Player* player, std::uint32_t now)
 {
@@ -378,7 +495,32 @@ void TickAbTactics(Player* player, std::uint32_t now)
     }
     AbPrepareClickFacts(lane.click, instance.nodes, now, facts);
 
-    AbObjective const objective = AbChooseObjective(facts, lane.memory, now);
+    AbPlan& plan = instance.plans[SideIndex(side)];
+    auto const& roster = instance.rosters[SideIndex(side)];
+    std::size_t const seat = std::find(roster.begin(), roster.end(), guid) - roster.begin();
+    bool const planned = facts.inProgress && !facts.bound && seat < plan.bots.size();
+    if (planned && AbPlanDue(now, plan.at, instance.capturedAt == now && plan.at != now))
+    {
+        std::array<int, kAbNodeBannerCount> seen{};
+        for (auto const& [guid, data] : battleground->GetPlayers())
+            if (Player* other = ObjectAccessor::GetPlayer(*player, guid); data.Team != player->GetBGTeam() &&
+                other && other->IsAlive())
+                for (std::size_t i = 0; i < seen.size(); ++i)
+                    seen[i] += AbFightInRange(facts.nodePoints[i], Here(other));
+        int const a = WorldStateMgr::GetValue(kAbResourcesAlliance, player->GetMap());
+        int const h = WorldStateMgr::GetValue(kAbResourcesHorde, player->GetMap());
+        bool const alliance = side == BgSide::Alliance;
+        AbRefreshPlan(plan, facts, seen, battleground->GetPlayersCountByTeam(player->GetBGTeam()), alliance ? a : h,
+            alliance ? h : a, WorldStateMgr::GetValue(1780, player->GetMap()), instance.capturedAt == now, now);
+        LogObjectiveEvent(player, "bg objective", Trinity::StringFormat("plan goal={} defenders={} groups={}",
+            plan.goal, plan.posts.size(), plan.rallies.size()).c_str(), plan.target);
+    }
+    int const post = planned && seat < plan.posts.size() ? plan.posts[seat] : -1;
+    if (planned) facts.attacker = !(lane.defender = post >= 0);
+    bool const defer = facts.inProgress && !facts.bound &&
+        (AbBaseFight(player, battleground, lane, facts, now) || (planned && lane.waiting));
+    AbObjective const objective = planned ? AbPlanStep(plan, facts, lane.memory, seat, post, now)
+        : AbChooseObjective(facts, lane.memory, now);
     lane.bound = facts.bound;
     if (objective.action == AbAction::None)
     {
@@ -397,7 +539,9 @@ void TickAbTactics(Player* player, std::uint32_t now)
     BgObjectiveStep step;
     step.point = { objective.point.x, objective.point.y, objective.point.z };
     step.humanLike = humanLike;
-    if (objective.action == AbAction::Click)
+    step.deferWalk = defer;
+    if (defer) PauseBgObjectiveWalk(player);
+    if (objective.action == AbAction::Click && !step.deferWalk && player->getAttackers().empty())
     {
         step.click.kind = BgClickKind::AbNode;
         step.click.node = objective.node;

@@ -2878,6 +2878,7 @@ TortoiseBots.Bg.Av.MinPlayersPerTeam = 10
 #
 
 TortoiseBots.Bg.Av.Tactics = 1
+TortoiseBots.Bg.Ab.Plan = 0
 
 #
 #    TortoiseBots.Bg.MaxInstancesWithBots

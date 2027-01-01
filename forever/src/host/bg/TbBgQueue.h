@@ -48,6 +48,7 @@ struct BgPoint;
 // The `# BG` keys of forever/conf/tortoisebots.conf.dist. Called at boot and on `.reload config`.
 void LoadConfig();
 bool Enabled();
+bool AbPlanEnabled();
 bool HumanLikeBgBot(Player* bot);
 bool HoldHumanLikeBgRelease(Player* bot);
 bool SayBgCall(Player* defender, BgPoint const& base, BgHumanCall& call, std::uint32_t now,
