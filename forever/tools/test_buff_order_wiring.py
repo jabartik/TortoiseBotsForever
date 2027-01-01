@@ -59,7 +59,7 @@ class BuffOrderWiring(unittest.TestCase):
         self.assertIn("ObjectGuid buffRetryMember;", read("ai/playerbot/PlayerbotAI.h"))
         ai = read("ai/playerbot/PlayerbotAI.cpp")
         self.assertRegex(ai, r"deferredFollow\.reset\(\);\s+buffTargets\.clear\(\);\s+"
-                             r"buffRetryMember = ObjectGuid::Empty\(\);")
+                             r"buffRetryMember = ObjectGuid::Empty;")
 
     def test_second_cast_order_keeps_pending_members(self):
         order = self.order_body()
@@ -72,7 +72,7 @@ class BuffOrderWiring(unittest.TestCase):
         update = update[update.index("void PlayerbotAI::UpdateAIInternal("):]
         update = update[:update.index("DoNextAction(minimal)")]
         self.assertRegex(update, r"if \(!bot->IsAlive\(\)\)\s*\{\s*buffTargets\.clear\(\);\s*"
-                                 r"buffRetryMember = ObjectGuid::Empty\(\);\s*\}")
+                                 r"buffRetryMember = ObjectGuid::Empty;\s*\}")
         self.assertRegex(update, r"!buffTargets\.empty\(\)\s*&&\s*!sServerFacade\.IsInCombat\(bot\)\s*&&")
         self.assertIn("PartyBuffOrder()", update)
 
