@@ -901,6 +901,12 @@ select.input {
   color: var(--text-muted);
 }
 
+.roster-map-link {
+  display: block;
+  width: fit-content;
+  font-size: 0.75rem;
+}
+
 .bot-name {
   font-weight: 650;
   white-space: nowrap;

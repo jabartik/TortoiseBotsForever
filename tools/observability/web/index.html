@@ -486,7 +486,16 @@
               <button class="btn" id="wm-zoom-reset" type="button" title="Show the whole world">Whole world</button>
             </span>
           </div>
+          <div class="toolbar wm-filters">
+            <input id="wm-search" type="search" class="input grow" placeholder="Search characters" aria-label="Search characters by name" autocomplete="off">
+            <select id="wm-kind" class="input" aria-label="Filter by character type">
+              <option value="all">Players and bots</option>
+              <option value="player">Players</option>
+              <option value="bot">Bots</option>
+            </select>
+          </div>
           <p class="wm-note" id="wm-note"></p>
+          <ul class="wm-results" id="wm-results" aria-label="Characters on the world map" hidden></ul>
         </div>
         <div class="card wm-off" id="wm-off" hidden>
           <p><strong>No map art folder yet.</strong> Start the daemon with <code>--map-art-dir DIR</code> (or <code>TBDASH_MAP_ART_DIR=DIR</code>), pointing at a folder built from your own game client with forever-agent's exporter. With its world frame and pictures the whole map draws here; with only the zone files, the zones and the bots still draw on a plain grid.</p>
@@ -494,7 +503,7 @@
           <p>The folder is never committed: it is built from your own client, and the daemon only reads it.</p>
         </div>
         <div class="map-viewport wm-stage" id="wm-stage">
-          <svg id="wm-svg" class="wm-svg" role="img" aria-label="World map of both continents with the live bots"></svg>
+          <svg id="wm-svg" class="wm-svg" role="img" aria-label="World map of both continents with live players and bots"></svg>
           <div id="wm-tooltip" class="map-tooltip wm-tooltip" hidden></div>
         </div>
       </section>

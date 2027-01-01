@@ -17,6 +17,9 @@
   const STYLE_KEY = "tortoisebots.worldmap.style";
   const ART_ASK_AGAIN_MS = 30000;
   const MIN_ZOOM = 60; // the closest view is the whole world / 60 across
+  const FOCUS_ZOOM = 6;
+  const RESULT_LIMIT = 40;
+  const EMPTY_ROSTER = [];
   const CLASS_COLORS = {
     warrior: "#c79c6e", paladin: "#f58cba", hunter: "#abd473", rogue: "#fff569",
     priest: "#ffffff", shaman: "#0070de", mage: "#69ccf0", warlock: "#9482c9",
@@ -45,12 +48,40 @@
   // projectBot places a roster row in the view's units: the continent's parchment pixels when world.json is there,
   // else the drawing plane's yards. null for a row with no position or a continent with no frame.
   function projectBot(b, world) {
-    if (!b || !Number.isFinite(+b.x) || !Number.isFinite(+b.y)) return null;
+    if (!b || b.x == null || b.y == null || !Number.isFinite(+b.x) || !Number.isFinite(+b.y)) return null;
     const p = planeOf(b.x, b.y);
     const fr = world ? MD.frameOf(world, b.map) : null;
     if (!fr) return world ? null : p;
     const q = MD.planeToFrame(fr, p.x, p.y, +world.w || 1002, +world.h || 668);
     return { x: q.u, y: q.v };
+  }
+
+  function canLocate(row) {
+    return !!row && row.guid != null && row.map != null && (+row.map === 0 || +row.map === 1) && !!projectBot(row, null);
+  }
+
+  function characterName(row) {
+    return [row.name, row.surname].filter(Boolean).join(" ");
+  }
+
+  function searchText(text) {
+    return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  }
+
+  function filterCharacters(rows, query, kind) {
+    const words = searchText(query).trim().split(/\s+/).filter(Boolean);
+    return rows.filter(row => {
+      if (kind !== "all" && (kind === "player") !== Boolean(row.player)) return false;
+      if (!words.length) return true;
+      const name = searchText(characterName(row));
+      return words.every(word => name.includes(word));
+    });
+  }
+
+  function centeredView(view, unit, point) {
+    const w = Math.min(view.w, unit.w / FOCUS_ZOOM);
+    const h = view.h * w / view.w;
+    return { x: point.x - w / 2, y: point.y - h / 2, w: w, h: h };
   }
 
   // planeBounds is the union of the two continents' zone boxes in plane yards, for the grid mode without world.json.
@@ -87,6 +118,7 @@
     arts: new Map(), artAsked: new Set(), artPending: new Set(), artMiss: new Map(),
     style: MD.DEFAULT_STYLE,
     unit: null, unitKey: "", view: null, hover: null,
+    selected: null, pendingFocus: null, rosterView: null, resultsKey: null, resultsRows: null, resultsSelection: null,
     drag: null, raf: 0
   };
 
@@ -354,22 +386,69 @@
     return p && p.x >= v.x && p.x <= v.x + v.w && p.y >= v.y && p.y <= v.y + v.h;
   }
 
-  function drawBots(frag) {
-    const dom = state.dom;
-    const source = state.opts && state.opts.bots ? state.opts.bots() : [];
-    const split = botsOnContinents(source);
+  function centerCharacter(row) {
+    const point = projectBot(row, state.world);
+    if (!point || !state.view) return;
+    state.view = centeredView(state.view, state.unit, point);
+    state.selected = String(row.guid);
+    state.hover = null;
+    if (state.dom.tip) state.dom.tip.hidden = true;
+    clampView();
+  }
+
+  function renderResults(rows, total, off) {
+    if (rows === state.resultsRows && state.selected === state.resultsSelection) return;
+    state.resultsRows = rows;
+    state.resultsSelection = state.selected;
+    const { count, note, results } = state.dom;
+    const players = rows.filter(row => row.player).length;
+    const bots = rows.length - players;
+    count.textContent = `${players} ${players === 1 ? "player" : "players"} · ${bots} ${bots === 1 ? "bot" : "bots"}`;
+    const notes = [];
+    if (!rows.length) notes.push(total ? "No characters match these filters." : "No live characters on the world map.");
+    if (rows.length > RESULT_LIMIT) notes.push(`Showing ${RESULT_LIMIT} of ${rows.length} characters. Search to narrow the list.`);
+    if (off) notes.push(`${off} in instances or other maps.`);
+    note.textContent = notes.join(" ");
+    const entries = rows.map(row => ({
+      guid: String(row.guid), label: `${characterName(row) || "Unknown"} · ${row.player ? "Player" : "Bot"}`
+    })).sort((a, b) => a.label.localeCompare(b.label));
+    const visible = entries.slice(0, RESULT_LIMIT);
+    const key = JSON.stringify([state.selected, visible]);
+    if (key === state.resultsKey) return;
+    state.resultsKey = key;
+    const focused = document.activeElement?.dataset.worldGuid;
+    let focusAgain;
+    const items = visible.map(({ guid, label }) => {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn";
+      button.dataset.worldGuid = guid;
+      button.textContent = label;
+      button.setAttribute("aria-pressed", String(guid === state.selected));
+      item.appendChild(button);
+      if (guid === focused) focusAgain = button;
+      return item;
+    });
+    results.replaceChildren(...items);
+    results.hidden = !items.length;
+    if (focusAgain) focusAgain.focus({ preventScroll: true });
+  }
+
+  function drawBots(frag, rows) {
     const r = 5.5 * pxPerUnit();
     const g = el("g", { class: "wm-bots" });
-    for (const b of split.shown) {
+    for (const b of rows) {
       const p = projectBot(b, state.world);
       if (!p || !insideView(p)) continue;
+      if (String(b.guid) === state.selected) g.appendChild(el("circle", { cx: p.x, cy: p.y, r: r * 1.65, class: "wm-selected" }));
       const color = (state.opts && state.opts.classColor ? state.opts.classColor(b.class) : classColor(b.class));
       const n = b.player
         ? el("circle", { cx: p.x, cy: p.y, r: r, fill: "none", stroke: color, "stroke-width": r * 0.55 })
         : el("circle", { cx: p.x, cy: p.y, r: r, fill: color, stroke: "#05070f", "stroke-width": r * 0.22 });
       n.setAttribute("class", "wm-bot" + (b.player ? " wm-player" : "") + (b.state === "dead" ? " wm-dead" : ""));
       const title = el("title");
-      title.textContent = (b.name || "bot") + (b.player ? " (player" : " (bot") + ", L" + (b.level || "?") + ")";
+      title.textContent = (characterName(b) || "Unknown") + (b.player ? " (player" : " (bot") + ", L" + (b.level || "?") + ")";
       n.appendChild(title);
       if (state.opts && state.opts.openBot && b.guid != null) {
         n.addEventListener("click", (e) => { e.stopPropagation(); state.opts.openBot(b.guid); });
@@ -377,11 +456,17 @@
       g.appendChild(n);
     }
     frag.appendChild(g);
-    const note = split.off.length
-      ? split.off.length + " in instances or other maps — not drawn here"
-      : "";
-    if (dom.note && dom.note.textContent !== note) dom.note.textContent = note;
-    if (dom.count) dom.count.textContent = split.shown.length + " on the two continents";
+  }
+
+  function filteredRoster(query, kind) {
+    const source = state.opts?.bots?.() || EMPTY_ROSTER;
+    const world = state.world;
+    const cached = state.rosterView;
+    if (cached && cached.source === source && cached.world === world && cached.query === query && cached.kind === kind) return cached;
+    const { shown, off } = botsOnContinents(source);
+    const mapped = shown.filter(row => canLocate(row) && (!world || MD.frameOf(world, row.map)));
+    state.rosterView = { source, world, query, kind, rows: filterCharacters(mapped, query, kind), total: mapped.length, off: off.length };
+    return state.rosterView;
   }
 
   function updateMessage() {
@@ -407,22 +492,37 @@
         updateMessage();
         if (dom.count) dom.count.textContent = "";
         if (dom.note) dom.note.textContent = "";
+        dom.results.hidden = true;
+        state.resultsKey = null;
+        state.resultsRows = null;
         return;
       }
       unit = b;
     }
     const key = world ? "world:" + unit.w + "x" + unit.h : "grid:" + [unit.x, unit.y, unit.w, unit.h].map((n) => n.toFixed(1)).join(",");
-    if (key !== state.unitKey) { state.unitKey = key; state.unit = unit; fitView(); }
+    const unitChanged = key !== state.unitKey;
+    state.unitKey = key;
     state.unit = unit;
-    if (!state.view) fitView();
+    if (unitChanged || !state.view) fitView();
+    const { rows, total, off } = filteredRoster(dom.search.value, dom.kind.value);
+    const focus = state.pendingFocus ?? (unitChanged ? state.selected : null);
+    if (focus !== null) {
+      const target = rows.find(row => String(row.guid) === focus);
+      if (target) {
+        centerCharacter(target);
+        state.pendingFocus = null;
+      }
+    }
+    if (state.selected !== null && !rows.some(row => String(row.guid) === state.selected)) state.selected = null;
     const v = state.view;
     dom.svg.setAttribute("viewBox", [v.x, v.y, v.w, v.h].map((n) => n.toFixed(3)).join(" "));
     const frag = document.createDocumentFragment();
     drawBackground(frag);
     drawLayers(frag);
     drawZones(frag);
-    drawBots(frag);
+    drawBots(frag, rows);
     dom.svg.replaceChildren(frag);
+    renderResults(rows, total, off);
     updateMessage();
     if (dom.zoomLabel) dom.zoomLabel.textContent = Math.round(unit.w / v.w) + "×";
   }
@@ -497,6 +597,9 @@
       off: document.getElementById("wm-off"),
       note: document.getElementById("wm-note"),
       count: document.getElementById("wm-count"),
+      search: document.getElementById("wm-search"),
+      kind: document.getElementById("wm-kind"),
+      results: document.getElementById("wm-results"),
       tip: document.getElementById("wm-tooltip"),
       zoomLabel: document.getElementById("wm-zoom-label"),
       bTerrain: document.getElementById("wm-style-terrain"),
@@ -521,13 +624,22 @@
     if (dom.bIn) dom.bIn.addEventListener("click", () => zoomAt(1.5, dom.svg.clientWidth / 2, dom.svg.clientHeight / 2));
     if (dom.bOut) dom.bOut.addEventListener("click", () => zoomAt(1 / 1.5, dom.svg.clientWidth / 2, dom.svg.clientHeight / 2));
     if (dom.bReset) dom.bReset.addEventListener("click", () => { fitView(); paint(); });
+    const applyFilters = () => { state.pendingFocus = null; paint(); };
+    dom.search.addEventListener("input", applyFilters);
+    dom.kind.addEventListener("change", applyFilters);
+    dom.results.addEventListener("click", e => {
+      const button = e.target.closest("button[data-world-guid]");
+      if (!button) return;
+      state.pendingFocus = button.dataset.worldGuid;
+      paint();
+    });
     svg.addEventListener("wheel", (e) => {
       e.preventDefault();
       const r = svg.getBoundingClientRect();
       zoomAt(e.deltaY < 0 ? 1.25 : 1 / 1.25, e.clientX - r.left, e.clientY - r.top);
     }, { passive: false });
     svg.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || e.target.closest(".wm-bot")) return;
       state.drag = { x: e.clientX, y: e.clientY };
       svg.setPointerCapture(e.pointerId);
       svg.classList.add("dragging");
@@ -566,7 +678,18 @@
     paint();
   }
 
-  function hide() { state.shown = false; }
+  function hide() {
+    state.shown = false;
+    state.pendingFocus = null;
+  }
+
+  function focusCharacter(guid) {
+    if (!state.shown) return;
+    state.pendingFocus = String(guid);
+    state.dom.search.value = "";
+    state.dom.kind.value = "all";
+    paint();
+  }
 
   // render repaints on a live update and asks again for anything still missing, so an open tab recovers from a
   // failed first request without being reopened.
@@ -580,6 +703,7 @@
   const api = {
     planeOf: planeOf, botsOnContinents: botsOnContinents, projectBot: projectBot, planeBounds: planeBounds,
     classColor: classColor, zoneAtPoint: zoneAtPoint, zoomView: zoomView,
+    canLocate: canLocate, filterCharacters: filterCharacters, centeredView: centeredView, focusCharacter: focusCharacter,
     init: init, show: show, hide: hide, render: render
   };
   if (hasModule) module.exports = api; else root.WorldMap = api;

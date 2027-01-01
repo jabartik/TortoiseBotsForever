@@ -30,6 +30,37 @@
   display: none;
 }
 
+#tab-worldmap .wm-filters {
+  margin-top: 10px;
+}
+
+#tab-worldmap .wm-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 7rem;
+  overflow: auto;
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 2px;
+}
+
+#tab-worldmap .wm-results[hidden] {
+  display: none;
+}
+
+#tab-worldmap .wm-results .btn[aria-pressed="true"] {
+  border-color: var(--accent, #e8c46a);
+}
+
+#tab-worldmap .wm-selected {
+  fill: none;
+  stroke: #e8c46a;
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
 /* The mat the map sits on: the same dark frame the other map tab uses. */
 #tab-worldmap .wm-stage {
   cursor: grab;

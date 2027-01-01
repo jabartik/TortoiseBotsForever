@@ -965,10 +965,11 @@
     const q = new URLSearchParams(query || '');
     const bot = parseInt(q.get('bot'), 10);
     const map = parseInt(q.get('map'), 10);
+    const mapFocus = tab === 'worldmap' && /^[1-9]\d{0,9}$/.test(q.get('character') || '') ? q.get('character') : null;
     // The debugger with a fight picked (a finished one, or the live view) carries its view in the query: range, filter, aura pick,
     // night, replay place and speed, live window. Every part is checked alone and a bad one is dropped (FdView.fromQuery).
     const fdq = cmdMode === 'debug' && cmdFight && typeof FdView !== 'undefined' ? FdView.fromQuery(q, { live: cmdFight === 'live' }) : null;
-    return { tab, bot: Number.isFinite(bot) ? bot : null, ptab: q.get('p'), demo: q.get('demo') === '1', run: q.get('run'), map: Number.isFinite(map) && map > 0 ? map : null, cmd, cmdMode, cmdFight, group: q.get('group'), fdq };
+    return { tab, bot: Number.isFinite(bot) ? bot : null, ptab: q.get('p'), demo: q.get('demo') === '1', run: q.get('run'), map: Number.isFinite(map) && map > 0 ? map : null, mapFocus, cmd, cmdMode, cmdFight, group: q.get('group'), fdq };
   }
 
   function routeHash(r) {
@@ -979,6 +980,7 @@
     }
     if (r.run) q.set('run', r.run);
     if (r.tab === 'raids' && r.group) q.set('group', r.group);
+    if (r.tab === 'worldmap' && r.mapFocus) q.set('character', r.mapFocus);
     if (r.demo && r.tab === 'commanders') q.set('demo', '1');
     let qs = q.toString();
     if (r.tab === 'commanders' && r.cmdMode === 'debug' && r.cmdFight && r.fdq && typeof FdView !== 'undefined') {
@@ -1042,6 +1044,7 @@
     else if (tab === 'commanders' && (fdPage.open !== prevCmd || fdPage.fight !== prevFight || fdPage.pending !== prevPending)) renderCommanders();
     routeApplied = true;
     if (r.map && tab === 'dungeon-runs') dgSelect(r.map); // #/dungeon-runs?map=209 (the glance panel's links)
+    if (r.mapFocus && typeof WorldMap !== 'undefined') WorldMap.focusCharacter(r.mapFocus);
     if (r.bot !== null) {
       state.profileTab = PROFILE_TABS.includes(r.ptab) ? r.ptab : 'overview';
       showProfile(r.bot);
@@ -3220,7 +3223,9 @@
         const pvp = pvpBadge(r.live) || worldPvpBadge(r.live);
         const kind = kindBadge(r.kind);
         const name = charName(r);
-        return `<a class="bot-name bot-link" style="color: ${classColor(r.cls)};" title="${esc(name)}" href="${esc(routeHash({ tab: 'roster', bot: r.guid, ptab: state.profileTab }))}">${esc(name)}</a>${kind}${pvp ? ` ${pvp}` : ''}${badge}`;
+        const mapLink = typeof WorldMap !== 'undefined' && WorldMap.canLocate(r.live)
+          ? `<a class="roster-map-link" href="${esc(routeHash({ tab: 'worldmap', mapFocus: r.guid }))}" aria-label="Show ${esc(name)} on the world map">Map</a>` : '';
+        return `<a class="bot-name bot-link" style="color: ${classColor(r.cls)};" title="${esc(name)}" href="${esc(routeHash({ tab: 'roster', bot: r.guid, ptab: state.profileTab }))}">${esc(name)}</a>${kind}${pvp ? ` ${pvp}` : ''}${badge}${mapLink}`;
       }
     },
     class: {
@@ -3536,14 +3541,16 @@
     });
 
     const online = rows.filter(r => r.online).length;
-    const players = rows.filter(r => r.kind === 'player' || r.kind === 'own').length;
+    const isPlayer = r => r.kind === 'player' || r.kind === 'own';
+    const players = rows.filter(isPlayer).length;
+    const onlinePlayers = rows.filter(r => r.online && isPlayer(r)).length;
     const alts = rows.filter(r => r.kind === 'alt').length;
     const companions = rows.filter(r => r.kind === 'companion').length;
     const noun = state.botsKind === 'player' ? 'players' : (players ? 'bots + players' : 'bots');
     if (el.rosterCount) el.rosterCount.textContent = `${list.length === rows.length ? rows.length : `${list.length} of ${rows.length}`} ${noun}`;
     if (el.rosterNote) {
-      el.rosterNote.textContent = `${online} online · ${rows.length - online} offline` +
-        (players ? ` · ${players} player${players === 1 ? '' : 's'}` : '') +
+      const onlineBots = online - onlinePlayers;
+      el.rosterNote.textContent = `${online} online (${onlinePlayers} ${onlinePlayers === 1 ? 'player' : 'players'}, ${onlineBots} ${onlineBots === 1 ? 'bot' : 'bots'}) · ${rows.length - online} offline` +
         (alts ? ` · ${alts} alt${alts === 1 ? '' : 's'}` : '') +
         (companions ? ` · ${companions} companion${companions === 1 ? '' : 's'}` : '') +
         (state.rosterError ? ' · offline bots unavailable (database list failed)' : '');
