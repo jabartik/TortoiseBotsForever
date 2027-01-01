@@ -11531,6 +11531,7 @@ bool MovementAction::FollowOnTransport(Unit* target)
     in.botAboard = botPlatform != nullptr;
     in.masterAboard = masterPlatform != nullptr;
     in.routeTransport = dynamic_cast<Transport*>(masterPlatform) != nullptr;
+    in.botRouteTransport = dynamic_cast<Transport*>(botPlatform) != nullptr;
     in.sameTransport = botPlatform == masterPlatform;
     in.botStaleTransport = !bot->GetTransport() && !bot->m_movementInfo.transport.guid.IsEmpty();
     // Feet to feet (review of 1139adb93): GetDistance subtracts both combat reaches.
@@ -11555,18 +11556,14 @@ bool MovementAction::FollowOnTransport(Unit* target)
         in.botPlatformStopped = botPlatformObject && tbhost::ride::PlatformStopped(botPlatformObject);
     // The leave gate: the master is off every transport and his own position has held still (never falling, never a
     // teleport in flight). The watch resets while he rides, so his step-off starts the clock; the relocation below is
-    // to that position when the stop has no checked pier.
+    // to the settled position for lifts and trams.
     if (in.botAboard || in.masterAboard)
         in.masterSettled = MasterSettledFor(bot, target, in.masterAboard);
 
-    Position const* const pier = in.botAboard
-        ? ai::BoatPierAtStop(in.botPlatformStopped && dynamic_cast<Transport*>(botPlatform) ? botPlatformObject : nullptr)
-        : ai::BoatPierAtStop(in.routeTransport && in.platformStopped ? masterPlatformObject : nullptr);
-    bool const leaveAtPier = in.botAboard && pier && !target->GetTransport() && target->IsPlayer();
+    in.masterOnDryGround = in.botRouteTransport && in.botPlatformStopped && !in.masterAboard &&
+        in.distance2d <= ai::TransportFollowPolicy::kRouteLeaveReachYd && ai::RouteLeaveOnFoot(bot, target->ToPlayer());
     bool boardAtEdge = false;
-    switch (leaveAtPier ? (ai::GroundStopOnFoot(target->ToPlayer()) && ai::DryPierPoint(bot, *pier)
-        ? ai::TransportFollowPolicy::TransportFollowStep::Leave : ai::TransportFollowPolicy::TransportFollowStep::Wait)
-        : ai::TransportFollowPolicy::DecideTransportFollow(in))
+    switch (ai::TransportFollowPolicy::DecideTransportFollow(in))
     {
         case ai::TransportFollowPolicy::TransportFollowStep::None:
             LogFollowRide(bot, target, FollowRideNone, in.distance2d, in.levelGap);
@@ -11605,6 +11602,7 @@ bool MovementAction::FollowOnTransport(Unit* target)
                     progress = {ai::GroundFollowPoint(bot), now};
                     return true;
                 }
+                Position const* const pier = ai::BoatPierAtStop(masterPlatformObject);
                 boardAtEdge = tries > 0 && tries < 4 && pier && ai::PierGapInReach(bot, target, masterPlatformObject, *pier);
                 spline.reset();
                 if (tries < 4)
@@ -11659,7 +11657,7 @@ bool MovementAction::FollowOnTransport(Unit* target)
             // A same-map teleport, not a bare relocation: every client sees the bot land, and its movement info drops
             // the transport. Combat and the pet stay.
             float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();
-            Position const& landing = leaveAtPier ? *pier : target->GetPosition();
+            Position const& landing = target->GetPosition();
             if (bot->TeleportTo(bot->GetMapId(), landing.GetPositionX(), landing.GetPositionY(), landing.GetPositionZ(),
                     target->GetOrientation(), TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET))
                 TortoiseBots::BotCommands::NoteRunBotMoved(bot, "ride-place", fromX, fromY, fromZ, landing.GetPositionX(),

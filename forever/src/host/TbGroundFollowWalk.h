@@ -180,6 +180,12 @@ inline bool DryPierPoint(Player* bot, Position const& point)
     return !TortoiseBots::run::liquid::PointRefusedOnMap(bot->GetMap(), x, y, z) && GroundStopFloor(mesh, x, y, z);
 }
 
+inline bool RouteLeaveOnFoot(Player* bot, Player* player)
+{
+    return player && player->FindMap() == bot->FindMap() && player->GetTransGUID().IsEmpty() &&
+        GroundStopOnFoot(player) && DryPierPoint(player, player->GetPosition());
+}
+
 inline bool PierGapInReach(Player* bot, Unit const* guide, WorldObject const* ship, Position const& pier)
 {
     constexpr float kPierBoardReachYd = 36.0f, kPierBoardLevelYd = 3.5f, kPierEdgeRadiusYd = 6.0f;
