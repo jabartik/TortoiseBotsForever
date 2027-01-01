@@ -397,6 +397,7 @@ public:
     auto& GetFollowDock() { return followDock; }
     auto& GetFollowShipLanding() { return followShipLanding; }
     auto& GetFollowShipDeparture() { return followShipDeparture; }
+    void ClearFollowShipLanding() { followShipLanding = {}; followShipDeparture = {}; }
     void ForgetFollowGround() { followGround = {}; }
     // The bot's own steps, oldest first; kept only with AiPlayerbot.AvoidAoePackGuard.
     std::vector<FollowTrailPoint> const& GetOwnTrail() const { return ownTrail; }

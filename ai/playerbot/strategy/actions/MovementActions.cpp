@@ -11514,7 +11514,7 @@ bool MovementAction::FollowOnTransport(Unit* target)
 {
     auto const* botShip = TransportOfCompat(bot);
     auto& landing = ai->GetFollowShipLanding();
-    if (botShip || landing.first != bot->FindMap()) landing = {};
+    if (landing.first && (botShip || landing.first != bot->FindMap())) ai->ClearFollowShipLanding();
     if (!target || !bot->IsInWorld() || !target->IsInWorld() || target->FindMap() != bot->FindMap() ||
         (botShip && target->GetVehicle()))
     {
@@ -11526,11 +11526,13 @@ bool MovementAction::FollowOnTransport(Unit* target)
     {
         auto& departure = ai->GetFollowShipDeparture();
         uint32 const now = WorldTimer::getMSTime();
+        uint32 const retryMs = departure.CatchUpDue(bot) ? 3000 : 1000;
+        if (landing.second != bot->movespline->GetId()) landing.second = 0;
         if (!landing.second && bot->GetExactDist(target) <= 1.0f &&
             ai::DryShipLanding(bot) && ai::RouteLeaveOnFoot(bot, target->ToPlayer()))
-            landing = {};
-        else if (!landing.second && (!departure.lastTryMs || now - departure.lastTryMs >= 1000) &&
-            ai->CanMove() && !ai::ExitLatchBlocks(ai, bot) && departure.MayStartWalk(bot))
+            ai->ClearFollowShipLanding();
+        else if (!landing.second && (!departure.lastTryMs || now - departure.lastTryMs >= retryMs) &&
+            ai->CanMove() && !ai::ExitLatchBlocks(ai, bot))
         {
             departure.lastTryMs = now;
             if (ai::RouteLeaveOnFoot(bot, target->ToPlayer()) && ai::WalkToDock(bot, target, {}, false, nullptr, true))
@@ -11539,7 +11541,7 @@ bool MovementAction::FollowOnTransport(Unit* target)
         if (landing.first && (!landing.second ||
             (landing.second == bot->movespline->GetId() && !bot->movespline->Finalized())))
             return true;
-        landing = {};
+        ai->ClearFollowShipLanding();
     }
 
     // #577: a passenger whose attach landed while its platform moved (a catch-up teleport onto a

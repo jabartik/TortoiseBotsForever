@@ -58,7 +58,7 @@ struct FollowShipDeparture
     ObjectGuid ship;
     uint32 leftMs = 0;
     uint32 lastTryMs = 0;
-    bool MayStartWalk(Player const* bot) const;
+    bool CatchUpDue(Player const* bot) const;
 };
 
 // Boards a bot on a lift platform from the landing: the deck is a small moving surface and the platform's model is not

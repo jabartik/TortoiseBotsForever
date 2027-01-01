@@ -1114,6 +1114,7 @@ void BotMgr::NoteMovementOrder(Player* bot, std::string const& verb)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     if (PlayerbotAI* const ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr)
     {
+        if (verb == "summon") ai->ClearFollowShipLanding();
         ai->NotePartyReturnOrder();
         ai->ForgetPartyRaiseBlocks(); // a player's order: a way judged blocked is judged anew
         if (verb == "follow" || verb == "come" || verb == "summon" || verb == "landed")
@@ -4587,6 +4588,21 @@ void BotMgr::Think(Bot& bot, Player* me)
     }
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    PlayerbotAI* const catchUpAI = PlayerbotAIStorage::Instance().GetAI(me);
+    Unit* followTarget = nullptr;
+    if (catchUpAI && catchUpAI->GetFollowShipLanding().first)
+    {
+        followTarget = catchUpAI->GetAiObjectContext()->GetValue<Unit*>("follow target")->Get();
+        if (!followTarget || catchUpAI->GetFollowShipLanding().first != me->FindMap() || me->GetTransport() ||
+            summoned || dungeonExitHeld || !engine::FollowsNow(me) || place::IsPlaced(me->GetGUID()) ||
+            (bot.move.Holds() && bot.move.map == me->GetMapId()) || engine::HasPinnedTravelTarget(me) ||
+            catchUpAI->RunHoldActive() || catchUpAI->SightHoldActive() || tbhost::ride::HoldsMovement(me) ||
+            catchUpAI->HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT) ||
+            catchUpAI->HasStrategy("passive", BotState::BOT_STATE_REACTION) ||
+            catchUpAI->HasStrategy("passive", BotState::BOT_STATE_COMBAT))
+            catchUpAI->ClearFollowShipLanding();
+    }
+
     // The downtime window walks the bot itself; the catch-up teleport below would yank it off the errand.
     if (tbhost::downtime::IsActive(me->GetGUID()))
     {
@@ -4611,13 +4627,11 @@ void BotMgr::Think(Bot& bot, Player* me)
     bool const far = sameMap && !me->IsWithinDist(master, 100.0f);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     bool const lostShipSeat = tbhost::ride::LostSharedShipSeat(me, master, sameMap && !far, bot.sharedShipMaster);
-    PlayerbotAI* const catchUpAI = PlayerbotAIStorage::Instance().GetAI(me);
     bool const reclaimHeld = catchUpAI && catchUpAI->PartyReclaimHeld();
     auto const* landed = catchUpAI ? &catchUpAI->GetFollowShipLanding() : nullptr;
     bool const landingHere = sameMap && landed && landed->first == me->FindMap() && !me->GetTransport();
-    if (landingHere && !landed->second && !catchUpAI->GetFollowShipDeparture().MayStartWalk(me))
-        catchUpAI->GetFollowShipDeparture() = {}; // Keep follow held until the host places the bot on dry ground.
-    bool const missedShipLanding = landingHere && catchUpAI->GetFollowShipDeparture().ship.IsEmpty();
+    bool const missedShipLanding = landingHere && !landed->second && followTarget == master &&
+        catchUpAI->GetFollowShipDeparture().CatchUpDue(me);
 #else
     bool const lostShipSeat = false;
     bool const reclaimHeld = false;
@@ -4821,7 +4835,7 @@ void BotMgr::Think(Bot& bot, Player* me)
                         ++bot.catchups;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
                         if (missedShipLanding)
-                            catchUpAI->GetFollowShipLanding() = {};
+                            catchUpAI->ClearFollowShipLanding();
                         if (reclaimHeld)
                             catchUpAI->ClearPartyReclaimHold();
 #endif

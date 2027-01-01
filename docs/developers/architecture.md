@@ -175,7 +175,9 @@ At the sampled Booty Bay and Ratchet stops, followers outside boarding reach fir
 At those stops, getting closer refreshes tries and a refused walk is retried after three seconds. The dry pier edge remains a boarding point.
 The Booty Bay sample spans 34 yards horizontally and 2.9 yards vertically.
 Ship follow holds ground movement aboard and clears the remembered pier, dock walk, and route cache when the bot leaves.
-A ship passenger skips the deck reseat. Once off, it resumes following within a yard of its dry goal or checks for a complete dry walk at one-second intervals. The five-second deadline and ship departure still hand a failed walk to host catch-up.
+A ship passenger skips the deck reseat. Once off, it resumes following within a yard of its dry goal or checks for a complete dry walk every second, then every three seconds after the five-second deadline or ship departure.
+New movement orders and holds discard the pending landing, as does stopping follow.
+Only a bot following its bound player can bypass the usual catch-up distance for a missed landing.
 A follower observed aboard the same ship can use host catch-up after losing its seat. The request waits through swimming and falling, and the destination needs a checked dry floor.
 A passenger can leave any stopped boat or zeppelin for the followed player's checked dry position within 100 yards.
 The optional startup ship route upgrade writes its changes in one transaction and keeps existing nodes and walk links.

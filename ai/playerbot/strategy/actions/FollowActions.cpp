@@ -1254,7 +1254,8 @@ bool FollowAction::isUseful()
         return false;
     if (ai->PartyFlightActive())
         return false;
-    if (ai->IsSafe(followTarget) && (TransportOfCompat(bot) || TransportOfCompat(followTarget)))
+    if (ai->IsSafe(followTarget) &&
+        (TransportOfCompat(bot) || TransportOfCompat(followTarget) || ai->GetFollowShipLanding().first))
         return CanDeadFollow(followTarget);
     if (ai->PartyReturnWaitMarked() && followTarget && followTarget == ai->GetLiveMaster() &&
         followTarget->FindMap() == bot->FindMap() && !bot->IsInCombat() && !followTarget->IsInCombat())

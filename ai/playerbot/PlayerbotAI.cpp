@@ -5062,6 +5062,7 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
     if (!IsAllowedCommand(filtered) &&
         !GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, silentDeny, &fromPlayer))
         return;
+    if (fromRealPlayer && TortoiseBots::IsMovementChatOrder(filtered)) ClearFollowShipLanding();
     if (order->queued)
     {
         int index = 1;
@@ -6183,6 +6184,7 @@ void PlayerbotAI::ChangeStrategy(const std::string& names, BotState type)
     bool const namesMovementMode = ai::StrategyListNamesMovementMode(edit);
     if (namesMovementMode)
     {
+        ClearFollowShipLanding();
         deferredFollow.reset();
         runHoldActive_ = false;
         ++movementEpoch_;   // a newer owner of the bot's movement: a deferred cleanup that read an older epoch is not its to run (MovementEpoch)

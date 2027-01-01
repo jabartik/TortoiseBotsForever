@@ -427,9 +427,9 @@ bool PlatformStopped(WorldObject const* platform)
     return found.base && found.stopped;
 }
 
-bool FollowShipDeparture::MayStartWalk(Player const* bot) const
+bool FollowShipDeparture::CatchUpDue(Player const* bot) const
 {
-    return !ship.IsEmpty() && getMSTime() - leftMs < 5000 && FindByGuid(bot->FindMap(), ship).stopped;
+    return getMSTime() - leftMs >= 5000 || !FindByGuid(bot->FindMap(), ship).stopped;
 }
 
 bool LostSharedShipSeat(Player const* bot, Player* master, bool nearby, ObjectGuid& sharedMaster)

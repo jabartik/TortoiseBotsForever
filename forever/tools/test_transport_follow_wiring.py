@@ -256,8 +256,7 @@ class TransportFollowWiring(unittest.TestCase):
         follow = follow_body()
         self.assertRegex(follow, r"if \(!landing.second && bot->GetExactDist\(target\) <= 1.0f &&\s+"
                                  r"ai::DryShipLanding\(bot\) && ai::RouteLeaveOnFoot\(bot, target->ToPlayer\(\)\)\)"
-                                 r"\s+landing = \{\};")
-        self.assertLess(follow.index("now - departure.lastTryMs >= 1000"), follow.index("ai::WalkToDock("))
+                                 r"\s+ai->ClearFollowShipLanding\(\);")
         self.assertLess(follow.index("departure.lastTryMs = now"), follow.index("ai::WalkToDock("))
 
     def test_no_post_exit_recovery_teleport(self):
@@ -604,7 +603,7 @@ class TransportFollowWiring(unittest.TestCase):
         for check in ("type != PATHFIND_NORMAL", "blocked != points.end()", "(*land - destination).squaredLength()"):
             self.assertIn(check, dry)
 
-    def test_stranded_booty_bay_passengers_stop_waiting_for_a_dry_walk(self):
+    def test_stranded_booty_bay_passengers_retry_a_dry_walk_when_catch_up_is_blocked(self):
         before_leave = (-14276.4, 587.1, 6.0)
         after_leave = (-14275.9, 587.0, 6.0)
         mage_landing = (-14280.9, 566.5, 7.3)
@@ -612,21 +611,66 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertGreater(dist(after_leave, mage_landing), 20)
         mgr = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
         think = function(mgr, "void BotMgr::Think(Bot& bot, Player* me)")
-        self.assertIn("bool FollowShipDeparture::MayStartWalk(", SEAM, "A refused dry walk has no deadline")
-        may_walk = function(SEAM, "bool FollowShipDeparture::MayStartWalk(")
-        deadline = re.search(r"getMSTime\(\) - leftMs < (\d+)", may_walk)
-        self.assertIsNotNone(deadline, "A refused dry walk has no deadline")
-        for elapsed, ship_stopped, expected in ((4999, True, True), (5000, True, False), (1, False, False)):
-            with self.subTest(elapsed=elapsed, ship_stopped=ship_stopped):
-                self.assertEqual(elapsed < int(deadline[1]) and ship_stopped, expected)
-        self.assertIn("&& FindByGuid(bot->FindMap(), ship).stopped", may_walk)
-        self.assertRegex(think, r"landingHere && !landed->second && !catchUpAI->GetFollowShipDeparture\(\)\."
-                                r"MayStartWalk\(me\)\)\s*catchUpAI->GetFollowShipDeparture\(\) = \{\};")
         follow = follow_body()
-        self.assertLess(follow.index("departure.MayStartWalk(bot)"), follow.index("ai::WalkToDock("))
+        pacing = re.search(r"departure\.CatchUpDue\(bot\) \? (\d+) : (\d+)", follow)
+        self.assertIsNotNone(pacing, "Walks need a retry interval even after catch-up is due")
+        due = function(SEAM, "bool FollowShipDeparture::CatchUpDue(")
+        deadline = int(re.search(r"getMSTime\(\) - leftMs >= (\d+)", due)[1])
+        self.assertIn("|| !FindByGuid(bot->FindMap(), ship).stopped", due)
+        for elapsed, ship_stopped, expected in ((4999, True, 1000), (5000, True, 3000), (1000, False, 3000)):
+            with self.subTest(elapsed=elapsed, ship_stopped=ship_stopped):
+                self.assertEqual(int(pacing[1 if elapsed >= deadline or not ship_stopped else 2]), expected)
+        combat = think.index('reason = "in combat";')
+        teleport = think.index("me->TeleportTo(landing)")
+        self.assertNotIn("ClearFollowShipLanding()", think[combat:teleport])
+        self.assertIn("if (wanted && reason.empty())", think[combat:teleport])
+        self.assertRegex(follow, r"now - departure.lastTryMs >= retryMs\) &&\s+"
+                                  r"ai->CanMove\(\) && !ai::ExitLatchBlocks\(ai, bot\)\)")
+        self.assertIn("ai::RouteLeaveOnFoot(bot, target->ToPlayer()) && "
+                      "ai::WalkToDock(bot, target, {}, false, nullptr, true)", follow)
+        triggers = (ROOT / "ai/playerbot/strategy/triggers/RangeTriggers.h").read_text()
+        update_follow = triggers.split("class UpdateFollowTrigger", 1)[1].split("\n    };", 1)[0]
+        self.assertIn("NotNearMasterTrigger::needCheck() || ai->GetFollowShipLanding().first", update_follow)
+        self.assertIn("if (ai->GetFollowShipLanding().first && ai->IsSafe(followTarget))", update_follow)
+        useful = function(FOLLOW, "bool FollowAction::isUseful()")
+        self.assertIn("TransportOfCompat(followTarget) || ai->GetFollowShipLanding().first", useful)
         leave = follow.split("TransportFollowStep::Leave:", 1)[1]
         self.assertLess(leave.index("{botPlatformObject->GetGUID(), WorldTimer::getMSTime()}"),
                         leave.index("RemovePassenger(bot)"))
+
+    def test_new_movement_or_a_hold_permanently_cancels_landing_recovery(self):
+        mgr = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
+        think = function(mgr, "void BotMgr::Think(Bot& bot, Player* me)")
+        guards = think[:think.index("bool const missedShipLanding")]
+        self.assertIn("!engine::FollowsNow(me) || place::IsPlaced(me->GetGUID())", guards)
+        for check in ('HasStrategy("passive",', "RunHoldActive()", "SightHoldActive()", "HasPinnedTravelTarget(me)"):
+            self.assertIn(check, guards)
+        self.assertIn("catchUpAI->ClearFollowShipLanding();", guards)
+        brain = (ROOT / "forever/src/host/TbEngineBrain.cpp").read_text()
+        follows = function(brain, "bool FollowsNow(Player* bot)")
+        for mode in ("stay", "guard"):
+            self.assertIn(f'!pai->HasStrategy("{mode}"', follows)
+        strategy = function(AI, "void PlayerbotAI::ChangeStrategy(")
+        self.assertRegex(strategy, r"if \(namesMovementMode\)\s*\{\s*ClearFollowShipLanding\(\);")
+        chat = function(AI, "void PlayerbotAI::HandleCommand(")
+        self.assertIn("if (fromRealPlayer && TortoiseBots::IsMovementChatOrder(filtered)) ClearFollowShipLanding();", chat)
+        orders = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
+        enqueue = function(orders, "bool Enqueue(Player* bot,")
+        for order in ('IsMovementChatOrder(order.verb)', 'order.verb == "come"', 'order.verb == "move-direct"',
+                      'order.verb == "hold"'):
+            self.assertLess(enqueue.index(order), enqueue.index("ai->ClearFollowShipLanding();"))
+        self.assertLess(enqueue.index("ai->ClearFollowShipLanding();"), enqueue.index("rec.queue.push_back("))
+        header = (ROOT / "ai/playerbot/PlayerbotAI.h").read_text()
+        self.assertIn("void ClearFollowShipLanding() { followShipLanding = {}; followShipDeparture = {}; }", header)
+
+    def test_only_following_the_bound_player_bypasses_the_normal_catch_up_distance(self):
+        mgr = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
+        think = function(mgr, "void BotMgr::Think(Bot& bot, Player* me)")
+        self.assertIn('GetValue<Unit*>("follow target")->Get()', think)
+        self.assertRegex(think, r"bool const missedShipLanding = .*followTarget == master &&")
+        self.assertIn("bool const far = sameMap && !me->IsWithinDist(master, 100.0f);", think)
+        self.assertIn("if (sameMap && !far && !missedShipLanding)", think)
+        self.assertIn("far && bot.outOfSightMs < 10000 && !reclaimHeld && !lostShipSeat && !missedShipLanding", think)
 
     def test_stranded_booty_bay_passengers_can_catch_up_to_dry_ground_within_100_yards(self):
         deck = (-14275.9, 587.0, 6.0)
@@ -642,7 +686,7 @@ class TransportFollowWiring(unittest.TestCase):
                         think.index("me->TeleportTo(landing)"))
         self.assertIn("WorldLocation landing = master->GetWorldLocation();", think)
         self.assertIn("for (int i = 0; (!missedShipLanding || lostShipSeat) && masterMapPtr", think)
-        self.assertRegex(think, r"if \(missedShipLanding\)\s*catchUpAI->GetFollowShipLanding\(\) = \{\};")
+        self.assertRegex(think, r"if \(missedShipLanding\)\s*catchUpAI->ClearFollowShipLanding\(\);")
 
     def test_dock_tries_require_movement_and_the_bot_stands_and_runs(self):
         wait = follow_body().split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
