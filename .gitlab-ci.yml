@@ -91,15 +91,7 @@ build-windows:
       -DBUILD_PLAYERBOT_V2=0 -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON
 
 build-dashboard:
-  extends: .tortoisebots-build-rules
-  stage: build
-  image: golang:1.22-alpine
-  script:
-    - cd tools/observability
-    - go vet ./...
-    - go test ./...
-    - CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/server
-    - CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/server
+  extends: .tortoisebots-build-dashboard
 
 build-result:
   needs: [build-linux, build-windows, build-dashboard]
