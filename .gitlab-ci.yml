@@ -5,13 +5,9 @@ include:
     ref: main
     file:
       - gitlab/release.yml
-      - gitlab/github-build.yml
-  - project: tortoisebots/gh-workflows
-    ref: feat/gitlab-builds
-    file: gitlab/build.yml
+      - gitlab/build.yml
 
 variables:
-  SHARED_CI_REF: feat/gitlab-builds
   RELEASE_NAME: TortoiseBotsForever
   RELEASE_USERS: sagiroth Pjerra
   RELEASE_ANNOUNCEMENT: |
@@ -39,27 +35,6 @@ variables:
     cd "$$ASSETS_DIR" &&
     sha256sum tortoise-observability-linux-amd64 tortoise-observability-windows-amd64.exe \
       > tortoise-observability-sha256.txt || exit 1
-
-# A dev -> main MR builds on Linux and Windows on GitHub (tortoisebots-ci/build-runner), against the ForeverCore commit
-# in forever/PINNED_CORE. The shared trigger sends no core ref and the workflow would then build the head of the core's
-# branch, so this job sends it itself. To try another core, set the CI variable BUILD_CORE_REF to its full commit id.
-build-on-github:
-  extends: .tortoisebots-github-build
-  variables:
-    BUILD_WORKFLOW: tbf.yml
-  script:
-    - apk add --no-cache curl git >/dev/null
-    - |
-      core=$(sh tools/ci/core_ref.sh) || exit 1
-      echo "ForeverCore commit: $core"
-      curl -sS --fail-with-body -X POST \
-        -H "Authorization: Bearer $GITHUB_BUILD_TOKEN" -H "Accept: application/vnd.github+json" \
-        "https://api.github.com/repos/tortoisebots-ci/build-runner/actions/workflows/$BUILD_WORKFLOW/dispatches" \
-        -d "{\"ref\":\"main\",\"inputs\":{\"sha\":\"$CI_COMMIT_SHA\",\"ref\":\"$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME\",\"core_ref\":\"$core\"}}"
-    - echo "Build started on https://github.com/tortoisebots-ci/build-runner/actions (the result comes back as a github-build-result pipeline on $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME)"
-
-github-build-result:
-  extends: .tortoisebots-github-build-result
 
 # Linux and Windows builds on GitLab against the ForeverCore commit in forever/PINNED_CORE (BUILD_CORE_REF overrides it):
 # a dev -> main MR, or any branch through Run pipeline with BUILD=1.

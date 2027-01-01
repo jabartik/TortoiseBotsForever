@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Check the core pin used by release jobs and the dashboard downloads they produce.
 
-Runs the real CI job lines with a fake `curl`/`apk` and a throwaway local repository as the core: no network.
+Runs the real CI job lines with a fake `apk` and a throwaway local repository as the core: no network.
 """
 import hashlib
-import json
 import os
 import pathlib
 import re
@@ -31,17 +30,11 @@ def block(text, head, indent):
     return out
 
 
-def job_script(job):
-    """The job's own `script:` entries as one shell program ('' when it only inherits the shared one)."""
-    body = "\n".join(block(CI.read_text(), job, 0))
-    parts = []
-    for line in block(body, "script", 2):
-        if line.startswith("    - "):
-            if line[6:].strip() != "|":
-                parts.append(line[6:])
-        else:
-            parts.append(line[6:])
-    return "\n".join(parts)
+def core_ref_command():
+    """The command build-core runs to get the core commit ('' when it is not set)."""
+    body = "\n".join(block(CI.read_text(), "build-core", 0))
+    match = re.search(r"^    CORE_REF_COMMAND: (.+)$", body, re.M)
+    return match.group(1) if match else ""
 
 
 def variable(name):
@@ -74,11 +67,8 @@ class ReleaseCorePin(unittest.TestCase):
         self.pin(self.pinned)
         self.bin = tmp / "bin"
         self.bin.mkdir()
-        self.payload = tmp / "payload"
-        for name, body in (("apk", "exit 0"),
-                           ("curl", 'while [ $# -gt 0 ]; do [ "$1" = -d ] && printf %s "$2" > "$PAYLOAD"; shift; done')):
-            (self.bin / name).write_text("#!/bin/sh\n" + body + "\n")
-            (self.bin / name).chmod(0o755)
+        (self.bin / "apk").write_text("#!/bin/sh\nexit 0\n")
+        (self.bin / "apk").chmod(0o755)
 
     def git(self, *args):
         env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@invalid", GIT_COMMITTER_NAME="t",
@@ -94,42 +84,33 @@ class ReleaseCorePin(unittest.TestCase):
         (self.work / "forever" / "PINNED_CORE").write_text(text + "\n")
 
     def run_shell(self, program, **extra):
-        env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", PAYLOAD=str(self.payload),
-                   CORE_REPO_URL=str(self.core), CI_COMMIT_SHA="a" * 40,
-                   CI_MERGE_REQUEST_SOURCE_BRANCH_NAME="dev", GITHUB_BUILD_TOKEN="x", BUILD_WORKFLOW="tbf.yml")
+        env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", CORE_REPO_URL=str(self.core))
         env.pop("BUILD_CORE_REF", None)
         env.update(extra)
         return subprocess.run(["sh", "-c", program], cwd=self.work, env=env, capture_output=True, text=True)
 
-    def dispatch(self, **extra):
-        script = job_script("build-on-github")
-        self.assertIn("core_ref", script, "build-on-github sends no core_ref: the release build takes its default, "
-                      "the head of core branch 'forever', not forever/PINNED_CORE")
-        self.payload.unlink(missing_ok=True)
-        result = self.run_shell("set -e\n" + script, **extra)
-        sent = json.loads(self.payload.read_text()) if self.payload.exists() else None
-        return result, sent
+    def build_ref(self, **extra):
+        command = core_ref_command()
+        self.assertIn("core_ref.sh", command, "build-core does not take the core commit from forever/PINNED_CORE")
+        return self.run_shell(command, **extra)
 
-    def test_build_gets_the_pinned_commit_and_logs_it(self):
-        result, sent = self.dispatch()
+    def test_build_gets_the_pinned_commit(self):
+        result = self.build_ref()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(sent["inputs"]["core_ref"], self.pinned)
-        self.assertEqual(sent["inputs"]["sha"], "a" * 40)
-        self.assertEqual(sent["inputs"]["ref"], "dev")
-        self.assertIn(self.pinned, result.stdout)
+        self.assertEqual(result.stdout.strip(), self.pinned)
 
     def test_explicit_full_commit_overrides_the_pin(self):
-        result, sent = self.dispatch(BUILD_CORE_REF=self.head)
+        result = self.build_ref(BUILD_CORE_REF=self.head)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(sent["inputs"]["core_ref"], self.head)
+        self.assertEqual(result.stdout.strip(), self.head)
 
     def test_override_by_name_or_short_id_is_refused(self):
         # a branch can move between the build job and the release job, and the release would name an untested core
         self.git("tag", "v1", self.head)
         for ref in ("forever", "v1", self.head[:10]):
-            result, sent = self.dispatch(BUILD_CORE_REF=ref)
+            result = self.build_ref(BUILD_CORE_REF=ref)
             self.assertNotEqual(result.returncode, 0, ref)
-            self.assertIsNone(sent)
+            self.assertEqual(result.stdout, "")
             self.assertIn("BUILD_CORE_REF", result.stderr)
             self.assertIn("full 40-character commit id", result.stderr)
 
@@ -150,9 +131,9 @@ class ReleaseCorePin(unittest.TestCase):
 
     def test_unfetchable_pin_stops_the_build_with_a_clear_line(self):
         self.pin("0" * 40)
-        result, sent = self.dispatch()
+        result = self.build_ref()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIsNone(sent)
+        self.assertEqual(result.stdout, "")
         self.assertIn("cannot fetch ForeverCore commit " + "0" * 40, result.stderr)
         self.assertIn("forever/PINNED_CORE", result.stderr)
 
@@ -162,9 +143,9 @@ class ReleaseCorePin(unittest.TestCase):
                 (self.work / "forever" / "PINNED_CORE").unlink()
             else:
                 self.pin(text)
-            result, sent = self.dispatch()
+            result = self.build_ref()
             self.assertNotEqual(result.returncode, 0, text)
-            self.assertIsNone(sent)
+            self.assertEqual(result.stdout, "")
             self.assertIn("forever/PINNED_CORE", result.stderr)
 
     def test_release_asset_names_the_commit(self):
