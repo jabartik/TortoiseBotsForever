@@ -4,6 +4,7 @@
 #include "RpgSubActions.h"
 #include "ChooseRpgTargetAction.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/policy/world/HumanLikePolicy.h"
 #include "playerbot/strategy/values/PossibleRpgTargetsValue.h"
 #include "playerbot/strategy/values/Formations.h"
 #include "playerbot/strategy/values/SharedValueContext.h"
@@ -125,6 +126,12 @@ void RpgHelper::setDelay(bool waitForGroup)
     }
 
     bool const hasPendingTravel = AI_VALUE(TravelTarget*, "travel target")->IsActive();
+    if (poolSolo && !hasPendingTravel && ai->HumanLikeOpenWorld())
+    {
+        ai->SetActionDuration(ai::humanlike::DelayMs(bot->GetGUID().GetCounter(), ai::humanlike::kDwell,
+            urand(0, 0xffffffffu)));
+        return;
+    }
 
     if ((!ai->HasRealPlayerMaster() && !bot->GetGroup() && !hasPendingTravel) || (bot->GetGroup() && bot->GetGroup()->IsLeader(bot->GetGUID()) && waitForGroup))
         ai->SetActionDuration(sPlayerbotAIConfig.rpgDelay);

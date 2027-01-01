@@ -5,7 +5,7 @@
 # Install as aiplayerbot.conf next to worldserver.conf, or set AiPlayerbot.ConfigFile in worldserver.conf.
 # Most settings need a restart. Keys marked for .reload config are read again by that command.
 # The GameMaster command .tb ahbot reload re-reads the auction-house cycle, item pool and price settings.
-# 699 keys, 687 with a literal default, 12 computed; 18 reads build the key name in the code.
+# 700 keys, 688 with a literal default, 12 computed; 18 reads build the key name in the code.
 # The world buff examples and the gear progression table below show keys of this kind.
 # The loader reads 78 additional settings. See docs/server/config-keys.md for their names and status.
 
@@ -2310,6 +2310,9 @@ AiPlayerbot.ThreatWipeHold = 0
 
 # AiPlayerbot.QuestsWithPlayer  (bool, PlayerbotAIConfig.cpp:1742)
 AiPlayerbot.QuestsWithPlayer = 0
+
+# AiPlayerbot.HumanLike  (bool, PlayerbotAIConfig.cpp:1743)
+AiPlayerbot.HumanLike = 0
 
 # World buffs a bot gives itself out of combat when it lacks the aura.
 # AiPlayerbot.WorldBuff[.Faction[.Class[.Spec[.MinLevel[.MaxLevel[.EventId]]]]]] = spellId[,spellId...]

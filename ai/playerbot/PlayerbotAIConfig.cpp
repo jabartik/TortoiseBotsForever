@@ -1740,6 +1740,7 @@ bool PlayerbotAIConfig::Initialize(void (*beforeWorldData)())
     aoeIgnoresLooseTrash = config.GetBoolDefault("AiPlayerbot.AoeIgnoresLooseTrash", false);
     threatWipeHold = config.GetBoolDefault("AiPlayerbot.ThreatWipeHold", false);
     questsWithPlayer = config.GetBoolDefault("AiPlayerbot.QuestsWithPlayer", false);
+    humanLike = config.GetBoolDefault("AiPlayerbot.HumanLike", false);
 
     sLog.outString("---------------------------------------");
     sLog.outString("        AI Playerbot initialized       ");

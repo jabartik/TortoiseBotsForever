@@ -42,6 +42,7 @@
 #include "playerbot/FollowTrailPolicy.h"
 #include "playerbot/DungeonFollowStallPolicy.h"
 #include "playerbot/PlayerSwimFollowPolicy.h"
+#include "playerbot/policy/world/HumanLikePolicy.h"
 #include "playerbot/policy/move/OwnerShorePolicy.h"
 #include "../../runtime/PublicNotePolicy.h"
 #include "playerbot/CastEventPolicy.h"
@@ -1596,6 +1597,13 @@ public:
     // The player's way with his jumps and this bot's walk on it (FollowAction::FollowOwnerSteps drives it).
     OwnerStepsState& GetOwnerSteps() { return ownerSteps; }
     bool OwnerStepsWalking() const { return ownerSteps.walk.active; }
+    bool HumanLikeOpenWorld() const
+    {
+        return bot && sPlayerbotAIConfig.humanLike && bot->GetMap() && !bot->GetMap()->IsDungeon() &&
+            !bot->InBattleground();
+    }
+    uint32 HumanLikeHold(uint32& untilMs, ai::humanlike::Pace const& pace) const;
+    uint32 HumanFollowStartWaitMs() const;
     bool PlayerDungeonSwimFollow(Unit* target);
     ai::PlayerSwimTrail* GetPlayerSwimTrail(Unit* target, bool active = false);
     bool KeepTrackedShore();
@@ -1648,6 +1656,8 @@ protected:
 	bool m_petTauntAutocastOrdered = false;
 	bool m_petAbandoned = false;
 	time_t m_dungeonCatchUpAt = 0;
+	bool humanMasterMoving = false;
+	uint32 humanMasterMoveAtMs = 0, humanMasterMoveSerial = 0, humanSitUntilMs = 0, humanStandUntilMs = 0;
 	// Mage-portal follow: the party portal the master just stepped through
 	// (map it stands on), the tick the episode started, the last tick a
 	// portal use packet went out or the walk to it was re-issued, and the

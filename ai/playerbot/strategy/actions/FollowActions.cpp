@@ -184,6 +184,11 @@ bool FollowAction::ExecuteDryFollow(Unit* target, bool observeOnly)
 
 bool FollowAction::ExecuteFollow(Unit* followTarget)
 {
+    if (uint32 const waitMs = ai->HumanFollowStartWaitMs())
+    {
+        SetDuration(waitMs);
+        return true;
+    }
     SetDuration(sPlayerbotAIConfig.reactDelay);
     if (ai::FollowShutDoorRoundHasPriority(ai, bot))
         return true;
