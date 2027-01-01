@@ -1544,8 +1544,14 @@ void PlayerbotAI::UpdateLeadTrail()
     Unit* const guide = map && aiObjectContext && (bot->GetGroup() || followingDock) ?
         aiObjectContext->GetValue<Unit*>("follow target")->Get() : nullptr;
     if (followingDock && (!guide || !guide->GetTransport() || guide->FindMap() != map))
+    {
+        if (std::get<2>(followDock) == bot->movespline->GetId() && !bot->movespline->Finalized())
+            StopMoving(false);
         followDock = {};
-    if (guide && bot->GetGroup() && guide->IsPlayer() && guide->FindMap() == map && ai::GroundStopOnFoot(guide->ToPlayer()))
+        followGround = {};
+    }
+    if (guide && bot->GetGroup() && guide->IsPlayer() && guide->FindMap() == map &&
+        guide->GetTransGUID().IsEmpty() && ai::GroundStopOnFoot(guide->ToPlayer()))
         followGround = {guide->GetGUID(), map, guide->GetPosition()};
     if (!bot || !map || !bot->GetGroup() || !(map->IsDungeon() || map->IsRaid()) || !aiObjectContext)
     {

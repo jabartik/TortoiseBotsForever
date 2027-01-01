@@ -8,6 +8,7 @@ and catch-up, summon and hire handling.
 import pathlib
 import re
 import unittest
+from math import dist
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 GLUE = (ROOT / "forever/src/host/TbEngineGlue.h").read_text()
@@ -42,7 +43,7 @@ class TransportFollowWiring(unittest.TestCase):
         body = follow_body()
         self.assertIn("TransportBase* const botPlatform = PlatformOfCompat(bot);", body)
         self.assertIn("TransportBase* const masterPlatform = PlatformOfCompat(target);", body)
-        self.assertNotIn("TransportOfCompat(", body)
+        self.assertIn("if (botPlatformObject && (target->GetTransport() || !TransportOfCompat(bot)))", body)
         self.assertIn("if (followTarget && PlatformOfCompat(followTarget) != PlatformOfCompat(bot))", FOLLOW)
 
     def test_board_relocates_onto_the_masters_deck(self):
@@ -261,7 +262,7 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertNotIn("HoldTransportFollow();", leave)
         hold = function(MOVE, "void MovementAction::HoldTransportFollow()")
         self.assertIn("FOLLOW_MOTION_TYPE", hold)
-        self.assertIn("bot->StopMoving();", hold)
+        self.assertIn("ai->StopMoving(false);", hold)
         follow = MOVE[MOVE.index("if (FollowOnTransport(target))"):][:60]
         self.assertIn("return true;", follow)
 
@@ -325,8 +326,42 @@ class TransportFollowWiring(unittest.TestCase):
         update = function(AI, "void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)")
         self.assertIn("UpdateLeadTrail();", update)
         trail = function(AI, "void PlayerbotAI::UpdateLeadTrail()")
-        self.assertRegex(trail, r"if \([^\n]*!guide->GetTransport\(\)[^\n]*\)\s+followDock = \{\};")
-        self.assertLess(trail.index("followDock = {};"), trail.index("map->IsDungeon()"))
+        reset = trail.split("if (followingDock &&", 1)[1].split("if (guide &&", 1)[0]
+        self.assertIn("!guide->GetTransport()", reset)
+        self.assertIn("std::get<2>(followDock) == bot->movespline->GetId()", reset)
+        self.assertLess(reset.index("StopMoving(false);"), reset.index("followDock = {};"))
+        self.assertIn("followGround = {};", reset)
+
+    def test_boat_follow_ends_deck_motion_before_ground_follow(self):
+        # The destination in the follow trace stayed near the player while the bot took the long way into the water.
+        deck = (-14276.4, 587.1, 6.0)
+        player = (-14296.0, 551.0, 8.9)
+        follow_goal = (-14294.0, 546.6, 8.8)
+        self.assertLess(dist(player, follow_goal), 5)
+        for point in ((-14398, 487, 0.0), (-14432, 462, 0.0), (-14435, 455, 0.0), (-14365, 516, 0.0)):
+            with self.subTest(point=point):
+                self.assertGreater(dist(deck, point), 100)
+                self.assertGreater(dist(player, point), 70)
+        body = follow_body()
+        same_ship = body.split("TransportFollowStep::None:", 1)[1].split("TransportFollowStep::DetachStale:", 1)[0]
+        self.assertIn("if (in.routeTransport)", same_ship)
+        self.assertIn("HoldTransportFollow();", same_ship)
+        leave = body.split("TransportFollowStep::Leave:", 1)[1]
+        self.assertLess(leave.index("StopMoving(false);"), leave.index("RemovePassenger(bot)"))
+        self.assertIn("ai->GetFollowGround() = {};", leave)
+        self.assertIn("ai->GetFollowDock() = {};", leave)
+        self.assertIn("ai->ForgetStoredRoute();", leave)
+
+    def test_ship_passengers_skip_ground_formation_paths(self):
+        useful = function(FOLLOW, "bool FollowAction::isUseful()")
+        self.assertLess(useful.index("TransportOfCompat(bot) || TransportOfCompat(followTarget)"),
+                        useful.index("FormationStationOwns("))
+        station = function(FOLLOW, "bool FormationStationAction::isUseful()")
+        self.assertIn("TransportOfCompat(bot)", station)
+        execute = function(FOLLOW, "bool FollowAction::ExecuteFollow(Unit* followTarget)")
+        self.assertLess(execute.index("FollowOnTransport(followTarget)"), execute.index("GetPlayerSwimTrail("))
+        walk = function(GROUND, "inline bool WalkToDock(")
+        self.assertLess(walk.index("!bot->GetTransGUID().IsEmpty()"), walk.index("path.CalculatePath("))
 
     def test_dock_tries_require_movement_and_the_bot_stands_and_runs(self):
         wait = follow_body().split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
@@ -384,7 +419,7 @@ class TransportFollowWiring(unittest.TestCase):
         useful = function(FOLLOW, "bool FollowAction::isUseful()")
         self.assertLess(useful.index("TransportOfCompat(followTarget)"), useful.index("FormationStationOwns("))
         station = function(FOLLOW, "bool FormationStationAction::isUseful()")
-        self.assertIn("!bot->GetTransport() && TransportOfCompat(leader)", station)
+        self.assertIn("TransportOfCompat(bot) || (leader && TransportOfCompat(leader))", station)
 
 
 

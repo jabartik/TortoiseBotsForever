@@ -173,7 +173,8 @@ inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Ma
     Position const goal = knownPier ? pier : guide->GetPosition();
     G3D::Vector3 const destination(goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ());
     PathGenerator path(bot);
-    if (!GroundStopOnFoot(bot) || !path.CalculatePath(destination.x, destination.y, destination.z))
+    if (!bot->GetTransGUID().IsEmpty() || !GroundStopOnFoot(bot) ||
+        !path.CalculatePath(destination.x, destination.y, destination.z))
         return false;
     auto const type = path.GetPathType();
     constexpr auto usable = PATHFIND_NORMAL | PATHFIND_INCOMPLETE;

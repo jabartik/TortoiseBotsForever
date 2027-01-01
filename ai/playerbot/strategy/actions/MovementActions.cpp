@@ -11502,10 +11502,7 @@ namespace
 void MovementAction::HoldTransportFollow()
 {
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE || !bot->movespline->Finalized())
-    {
-        bot->GetMotionMaster()->Clear();
-        bot->StopMoving();
-    }
+        ai->StopMoving(false);
 }
 
 bool MovementAction::FollowOnTransport(Unit* target)
@@ -11518,7 +11515,7 @@ bool MovementAction::FollowOnTransport(Unit* target)
     // off: the deck check answers "not on the deck" and the platform is the same. Put it back on the deck surface under
     // it first, or detach it when the hull has none there, and decide on the corrected state.
     WorldObject* const botPlatformObject = tbhost::ride::PlatformObjectOf(bot);
-    if (botPlatformObject)
+    if (botPlatformObject && (target->GetTransport() || !TransportOfCompat(bot)))
         tbhost::ride::ResetPassengerOnDeck(bot, botPlatformObject);
     // Either platform implementation counts: a ship or zeppelin, and the Deeprun Tram and the city lifts (animated
     // type-11 game objects) (review of 666975d9f, high 1). A vehicle seat is a TransportBase too: a bot carried by one
@@ -11566,6 +11563,11 @@ bool MovementAction::FollowOnTransport(Unit* target)
     {
         case ai::TransportFollowPolicy::TransportFollowStep::None:
             LogFollowRide(bot, target, FollowRideNone, in.distance2d, in.levelGap);
+            if (in.routeTransport)
+            {
+                HoldTransportFollow();
+                return true;
+            }
             return false;
         case ai::TransportFollowPolicy::TransportFollowStep::DetachStale:
             // State with no transport behind it freezes every later move: drop
@@ -11618,7 +11620,7 @@ bool MovementAction::FollowOnTransport(Unit* target)
             offset.Relocate(offset.GetPositionX() + kBoardSpotSideOffsetYd, offset.GetPositionY(),
                 offset.GetPositionZ(), target->GetOrientation());
             Position const deckSpot = masterPlatform->GetPositionWithOffset(offset);
-            bot->GetMotionMaster()->Clear();
+            ai->StopMoving(false);
             if (Map* const map = bot->GetMap())
                 map->PlayerRelocation(bot, deckSpot.GetPositionX(), deckSpot.GetPositionY(), deckSpot.GetPositionZ(),
                     deckSpot.GetOrientation());
@@ -11640,7 +11642,10 @@ bool MovementAction::FollowOnTransport(Unit* target)
             // put the bot on his own position. No ground probe, no edge search, no walk across the boundary; the
             // platform no longer carries it, so a same-map relocation is what the host ride seam uses.
             LogFollowRide(bot, target, FollowRideLeave, in.distance2d, in.levelGap);
-            bot->GetMotionMaster()->Clear();
+            ai->StopMoving(false);
+            ai->GetFollowDock() = {};
+            ai->GetFollowGround() = {};
+            ai->ForgetStoredRoute();
             botPlatform->RemovePassenger(bot);
             // A same-map teleport, not a bare relocation: every client sees the bot land, and its movement info drops
             // the transport. Combat and the pet stay.
