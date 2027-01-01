@@ -15,6 +15,7 @@ namespace ai
         bool areaChannel = false;    // the bot channels a spell with an enemy area
         bool breaksChannel = false;  // the core ends that channel when this spell starts
         bool harmful = false;        // not positive, aimed at an enemy or an enemy area
+        bool ownMana = false, repeatsArea = false; // a self mana use, or the same area spell again
         bool interrupt = false;      // or a dispel on the enemy (Tranquilizing Shot, Purge)
         bool control = false;        // roots, stuns, fears or sheeps
         bool threatDrop = false;     // sheds the bot's own threat on its target (Disengage)
@@ -28,7 +29,7 @@ namespace ai
     // The cast is held back so that the channel runs on.
     inline bool AreaChannelHoldsCast(AreaChannelCastFacts const& facts)
     {
-        if (!facts.areaChannel || !facts.breaksChannel || !facts.harmful)
+        if (!facts.areaChannel || !facts.breaksChannel || !(facts.harmful || facts.ownMana || facts.repeatsArea))
             return false;
         if (facts.interrupt || facts.control || facts.threatDrop || facts.playerOrder || facts.lowHealth || facts.ccInArea)
             return false;

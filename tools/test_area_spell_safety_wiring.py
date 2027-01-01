@@ -8,6 +8,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 AI = ROOT / "ai/playerbot"
 GENERIC = (AI / "strategy/actions/GenericSpellActions.cpp").read_text()
 CUSTOM = (AI / "strategy/actions/CastCustomSpellAction.cpp").read_text()
+ITEMS = (AI / "strategy/actions/UseItemAction.cpp").read_text()
 ENEMY_AREA = (AI / "strategy/actions/EnemyAreaSpell.h").read_text()
 ENGINE = (AI / "strategy/Engine.cpp").read_text()
 CHAT = (AI / "PlayerbotAI.cpp").read_text()
@@ -296,6 +297,31 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
         self.assertIn("AoeCountValue::CountFor(bot, spell->m_spellInfo)", CHANNELS["hunter"])
         self.assertIn("!AoeCountValue::ImmuneToAreaSpell(bot, unit, info)",
                       body(TARGET, "uint32 CcGuard::FightingInArea("))
+
+    def test_own_mana_and_the_same_area_spell_wait_for_the_channel(self):
+        holds = body(GENERIC, "bool CastSpellAction::HoldsForOwnAreaChannel(")
+        self.assertIn("channel->getState() == SPELL_STATE_FINISHED", holds)
+        self.assertIn('facts.ownMana = target == bot && (spellName == "life tap" || spellName == "evocation" ||',
+                      holds)
+        self.assertIn('spellName == "innervate");', holds)
+        self.assertIn("facts.repeatsArea = info->Id == channel->m_spellInfo->Id;", holds)
+        for name in ('"frost nova"', '"blink"', '"ice block"'):
+            self.assertNotIn(name, holds)
+        item = body(ITEMS, "bool UseAction::HoldsForOwnAreaChannel(")
+        self.assertIn('(name != "mana gem" && name != "mana potion" && name != "dark rune")', item)
+        for name in ('"healthstone"', '"healing potion"'):
+            self.assertNotIn(name, item)
+        self.assertIn("facts.lowHealth = bot->GetHealthPct() < float(sPlayerbotAIConfig.lowHealth);", item)
+        self.assertIn("if (ordered ||", item)
+        self.assertIn("facts.areaChannel = facts.breaksChannel = facts.ownMana = true;", item)
+        self.assertIn("if (!guard.RunningAreaEnemies(channel, ai::kAreaChannelKeepEnemies, facts.enemiesInside,",
+                      item)
+        self.assertIn("facts.ownMana", KEEP)
+        self.assertIn("facts.repeatsArea", KEEP)
+        self.assertIn("if (!facts.areaChannel || !facts.breaksChannel || "
+                      "!(facts.harmful || facts.ownMana || facts.repeatsArea))", KEEP)
+        warlock = (AI / "strategy/warlock/WarlockActions.h").read_text()
+        self.assertIn("class CastLifeTapAction: public CastSpellAction", warlock)
 
 
 if __name__ == "__main__":

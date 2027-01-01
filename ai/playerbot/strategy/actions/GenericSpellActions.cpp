@@ -818,6 +818,8 @@ bool CastSpellAction::HoldsForOwnAreaChannel(bool ordered)
     bool const enemyArea = ai::IsEnemyAreaSpell(info) || ai::GuardedAreaOf(info, atTarget, radius, reach);
     facts.harmful = !info->IsPositive() &&
         (enemyArea || (target && target != bot && !sServerFacade.IsFriendlyTo(target, bot)));
+    facts.ownMana = target == bot && (spellName == "life tap" || spellName == "evocation" || spellName == "innervate");
+    facts.repeatsArea = info->Id == channel->m_spellInfo->Id;
     facts.interrupt = info->HasEffect(SPELL_EFFECT_INTERRUPT_CAST) || info->HasEffect(SPELL_EFFECT_DISPEL) ||
         info->HasAura(SPELL_AURA_MOD_SILENCE);
     facts.control = FindNonCcTargetStrategy::IsCcSpell(info) || info->HasAura(SPELL_AURA_MOD_ROOT) ||
