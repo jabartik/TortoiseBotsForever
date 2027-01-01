@@ -1465,6 +1465,8 @@ struct Run
   standPullAwayPullFor: std::uint64_t
   standPullAwayCheckMs: std::uint32_t
   standPullAwayCheckPending: bool
+  standPullEarly: bool
+  standPullEarlyTried: std::set<std::uint64_t>
   standPullStill: Run::StandPullStill
   standPullAwayWhy: std::string
   standPullAwayRegroupEvent: bool
@@ -1906,6 +1908,7 @@ struct Run
   wipeReturnDue: bool
   wipeReturnOwed: bool
   wipeReturnStandRow: bool
+  wipeRetryBoss: std::size_t
   wipedPullStep: std::size_t
   standWalkBlocked: bool
   standRefused: bool
@@ -2821,6 +2824,7 @@ struct StandPullOwnBody
   stealthed: bool
   health: std::uint32_t
   maxHealth: std::uint32_t
+  still: bool
 struct TankFetchRoute
   target: std::uint64_t
   out: std::vector<ApproachPoint>

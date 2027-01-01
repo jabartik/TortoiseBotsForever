@@ -54,6 +54,7 @@ struct Threat {
     std::map<Unit*,float> threat;
     float GetThreat(Unit* u) { return threat[u]; }
 };
+enum { CLASS_WARRIOR=1, CLASS_ROGUE=4, LINEOFSIGHT_ALL_CHECKS=0 };
 struct Map { bool dungeon=true; bool IsDungeon() { return dungeon; } };
 struct Unit {
     virtual ~Unit()=default;
@@ -68,6 +69,9 @@ struct Unit {
     Unit* GetVictim() { return victim; }
     Threat& GetThreatManager() { return threat; }
     bool IsCreature() { return entry!=0; }
+    int GetClass() { return 0; }
+    float GetDistance(Unit*) { return 0; }
+    bool IsWithinLOSInMap(Unit*,int) { return true; }
 };
 struct Creature: Unit {
     bool evade=false, unreachable=false;
@@ -107,6 +111,7 @@ struct AiObjectContext {
 enum class BotState : unsigned char { BOT_STATE_COMBAT = 0 };
 struct Event;
 struct PlayerbotAI {
+    static bool IsTank(Player*) { return false; }
     Player* bot;
     Player* master;
     bool human=true;
@@ -128,7 +133,8 @@ struct RtiTargetValue { static int GetRtiIndex(std::string s) { return s=="skull
 struct { bool IsAlive(Unit* u) { return u->IsAlive(); } } sServerFacade;
 struct GuidPosition { GuidPosition(Unit*) {} };
 struct CanFreeMoveValue { static bool CanFreeTarget(PlayerbotAI*,GuidPosition) { return true; } };
-struct Event {};
+struct Event { Event()=default; Event(char const*,ObjectGuid) {} };
+struct { bool rangedPull=false; } sPlayerbotAIConfig;
 namespace ai {
 struct GrindTargetValue { static bool IsAllowedInstanceTarget(PlayerbotAI*,Unit*); };
 // The production pick leaves the grind path while a Working craft order
@@ -138,8 +144,17 @@ bool GuildOrderCraftWaiting(Player*) { return false; }
 bool GuildOrderRecovering(Player*) { return false; }
 bool GuildOrderLegOwnsBot(Player*) { return false; }
 inline bool SelfDefenceOrderCarriesWalk(bool targetEvading) { return !targetEvading; }
+// No pull strategy here: the ranged opening of a bot tank is not part of selection.
+struct PullStrategy {
+    static PullStrategy* Get(PlayerbotAI*) { return nullptr; }
+    float GetRangedOpeningMinRange() { return 0; }
+    float GetRangedOpeningRange() { return 0; }
+};
+bool NoGroupMemberNear(Player*) { return false; }
 struct AttackAction {
     int attacks=0;
+    Player* bot=nullptr;
+    bool IsTargetValid(Player*,Unit*) { return true; }
     void SetDuration(unsigned) {}
     bool Execute(Event&) { ++attacks; return true; }
 };
@@ -147,6 +162,7 @@ struct AttackAnythingAction: AttackAction {
     PlayerbotAI* ai;
     Unit* target;
     Unit* GetTarget() { return target; }
+    bool GiveUpOnGrindTarget(Unit*) { return false; }
     bool Execute(Event&);
 };
 }
@@ -168,7 +184,7 @@ int main() {
     PlayerbotAI ai{&bot,&master};ai.units[2]=&cave;ai.context.candidates.value={2};
     auto expect=[&](bool allowed) {
         for(auto selector:{Fresh,First,Idle}) assert((selector(&ai)==&cave)==allowed);
-        Event event; AttackAnythingAction action;action.ai=&ai;action.target=&cave;
+        Event event; AttackAnythingAction action;action.ai=&ai;action.bot=&bot;action.target=&cave;
         assert(action.Execute(event)==allowed);
         assert(action.attacks==(allowed?1:0));
     };
