@@ -938,7 +938,8 @@ bool ItemUsageValue::RangedShootsNow(Player* bot, PlayerbotAI* ai, ItemTemplate 
         ai::RangedShootsNow(ReadRangedFacts(bot, ai, proto, true));
 }
 
-ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot, PlayerbotAI* facade)
+ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot, PlayerbotAI* facade,
+    bool* specCorrection)
 {
     PlayerbotAI* ai = facade ? facade : PlayerbotAIStorage::Instance().GetAI(bot);
     AiObjectContext* context = ai->GetAiObjectContext();
@@ -1295,9 +1296,6 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         oldItemProto->GetInventoryType() == INVTYPE_2HWEAPON && itemProto->GetInventoryType() != INVTYPE_2HWEAPON &&
         sRandomItemMgr.ShouldEquipWeaponForSlot(bot, bot->GetClass(), specId, oldItemProto, slot, false);
 
-    if (newWeaponForSpec && oldWeaponAgainstSpec && !standInTwoHander)
-        return ItemUsage::ITEM_USAGE_EQUIP;
-
     // Shield transition: a bot that can return to a shield setup (protection or
     // holy spec, or the tank role - see BotCanReturnToShield) whose off hand
     // still holds a weapon takes the shield even at lower weight. No spec lets
@@ -1312,7 +1310,11 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         itemProto->GetSubClass() == ITEM_SUBCLASS_ARMOR_SHIELD &&
         BotCanReturnToShield(bot, specId, itemProto));
     bool const oldOffSpecWeapon = (oldItemProto->GetClass() == ITEM_CLASS_WEAPON);
-    if (shieldForSpec && oldOffSpecWeapon)
+    bool const correctSpec = (shieldForSpec && oldOffSpecWeapon) ||
+        (newWeaponForSpec && oldWeaponAgainstSpec && !standInTwoHander);
+    if (specCorrection)
+        *specCorrection = correctSpec;
+    if (correctSpec)
         return ItemUsage::ITEM_USAGE_EQUIP;
 
     bool existingShouldEquip = true;

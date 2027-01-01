@@ -149,7 +149,7 @@ Rules the manager enforces:
 - **The owner reclaims the character.** If the account's real session starts loading while a bot is in the world, the bot is asked to log out after a short guard window; its `Player` leaves and the human keeps the character.
 - **Master grace.** A bot whose master logs out normally waits for `TortoiseBots.Slice.MasterGraceSeconds`, then logs
   out. A player's own companion alt leaves without grace when that player logs out, even if the alt has no master.
-  In a dungeon fight, a bound companion keeps its combat AI until the party and its pets are clear of attackers. The usual grace or logout starts then.
+  In a dungeon fight, a bound companion keeps its combat AI until the party and its pets have had no live PvE combat references for five seconds.
   Alts playing on their own follow `AiPlayerbot.AltBotsLogoutWithOwner`.
   A quest buddy returns to the pool without using master grace.
   Logging out clears the cooldown for notices about followers falling behind in dungeons.
@@ -547,6 +547,7 @@ The task records the opener's order sequence when issued.
 Before use, the task checks the current party for combat in the same instance and for a dead tank or party bot.
 Run control accepts the player tank and retains the usual access for the server console and scripts.
 The raid guide resolves the raid roster once per tick and passes that roster to the encounter and object reader.
+The same roster read tracks how long enemies have attacked healers and members below half health.
 
 The guide's combat check lets a bot behind a shut Scholomance gate attack visible guardians before the tank hits them.
 

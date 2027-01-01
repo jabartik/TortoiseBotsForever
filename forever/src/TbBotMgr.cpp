@@ -50,6 +50,7 @@
 #include "AreaTriggerTemplate.h"
 #include "CellImpl.h"
 #include "CharacterPackets.h"
+#include "CombatManager.h"
 #include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "QuestDef.h"
@@ -1144,7 +1145,15 @@ void BotMgr::GiveMovementBack(Bot& bot, Player* me)
 
 static bool DungeonPartyAttacked(Player* bot)
 {
-    auto const attacked = [](Unit* unit) { return unit && unit->IsAlive() && !unit->getAttackers().empty(); };
+    auto const attacked = [](Unit* unit)
+    {
+        if (unit && unit->IsInWorld() && unit->IsAlive())
+            for (auto const& [guid, ref] : unit->GetCombatManager().GetPvECombatRefs())
+                if (Unit* const enemy = ref ? ref->GetOther(unit) : nullptr; enemy && enemy->IsAlive() &&
+                    enemy->IsInMap(unit) && (!enemy->IsCreature() || !enemy->ToCreature()->IsInEvadeMode()))
+                    return true;
+        return false;
+    };
     if (Group* party = bot && bot->IsInWorld() && bot->GetMap()->IsDungeon() ? bot->GetGroup() : nullptr)
         for (Group::MemberSlot const& slot : party->GetMemberSlots())
             if (Player* member = ObjectAccessor::FindPlayer(slot.guid); member && member->IsInWorld() &&
@@ -1197,13 +1206,18 @@ bool BotMgr::UpdateMasterAway(Bot& bot, uint32 diff)
     if (!master)
         bot.masterSeenGone = true;
     Player* const me = bot.session->GetPlayer();
-    if (bot.brain && !bot.session->LogoutRequested() && DungeonPartyAttacked(me) && !me->IsBeingTeleported())
+    if (bot.brain && !bot.session->LogoutRequested())
     {
-        engine::Tick(bot.brain.get(), diff);
-        return false;
+        uint32 const now = GameTime::GetGameTimeMS();
+        bot.masterFightQuietSince = DungeonPartyAttacked(me) ? std::nullopt :
+            std::optional{bot.masterFightQuietSince.value_or(now)};
+        if (!bot.masterFightQuietSince || now - *bot.masterFightQuietSince < 5000)
+        {
+            if (me && me->IsInWorld() && !me->IsBeingTeleported())
+                engine::Tick(bot.brain.get(), diff);
+            return false;
+        }
     }
-    if (bot.brain && me && me->IsInWorld())
-        me->CombatStopWithPets(false);
     DropBrain(bot);
     // The master's own logout runs in an update of its own session: until it has been missing once, a master that is still found is the one on
     // its way out, not one that came back.
@@ -1303,6 +1317,7 @@ void BotMgr::OnPlayerLogout(Player* player)
         {
             if (auto* ai = PlayerbotAIStorage::Instance().GetAI(bot.session->GetPlayer())) ai->ClearMasterPointer();
             bot.masterAway = true;
+            bot.masterFightQuietSince.reset();
             bot.graceLeftMs = bot.owned ? 0 : _masterGraceMs;
             continue;
         }

@@ -481,6 +481,7 @@ The world tick expires the guide's inactive attacker timers and player watches, 
 It retires a finished guide's record after the bot it started with has logged out.
 A bot-led run paused solely for a player can regroup after the roster confirms the player left and the party is out of combat.
 With the raid guide enabled, the player leads and pulls, bot tanks keep their roles, and the guide issues no movement orders.
+An untouched enemy that stays on a healer or wounded member for three seconds can be taken by one damage bot with single-target attacks.
 
 The guide and the mid-dungeon start use an open door as proof that a conversation which opens it is complete.
 

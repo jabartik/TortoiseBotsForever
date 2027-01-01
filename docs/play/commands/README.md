@@ -488,6 +488,7 @@ When a travel route calls for a boat or zeppelin, bots walk to the boarding poin
 For a walk beyond 300 yards, bots need linked travel locations with a reachable walk at each end.
 
 Automatic gear upgrades, including `.tb gear <bot> upgrade`, do not replace a worn item with a broken copy. A healthy duplicate in the bags can still replace broken gear. Explicit item equip commands remain available.
+During automatic bag upgrades, a tank can take a lower-scoring shield over an off-hand weapon, and a forced item can replace unlocked gear regardless of score.
 Gear checks after loot or quests count each copy's own bonuses, including hit, critical strike, attack power, spell power, healing and mana per five seconds from item stats and equip effects.
 Passive upgrades keep a working piece, including gear from `.tb gearup` or `.tb equip`, until a higher-scoring piece is available. A level 60 hire with a gear tier keeps its set. Player locks still hold.
 

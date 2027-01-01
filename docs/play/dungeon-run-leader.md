@@ -584,9 +584,9 @@ The run protects itself with these rules:
   stays out of the world or mid-teleport past that pauses the run for `lead-unreadable` (a `.tb run resume` goes on once the lead bot is back,
   `.tb run stop` ends the run). A dead lead bot that can be read keeps the run fighting on with the others; the run says so once, as a `lead-dead`
   event, after 30 s of it.
-- If the lead bot logs out during a fight, `lead-off-map` pauses the plan while the remaining bots defend the party against its attackers.
+- If the lead bot logs out, `lead-off-map` pauses the plan. Bots whose leader logged out keep fighting through enemy target changes, then wait five quiet seconds before logout grace.
 - While the lead bot is not in the instance, the run does not read an escort NPC as dead or gone; it reads him again when the lead bot is back.
-- If the last boss after the escort is dead, or the event reads done in the instance data, the escort's remaining steps count as done.
+- If the last boss after the escort is dead or the event has ended, remaining escort steps finish in batches and wait when combat holds the final step.
 - A lead bot dead 30 s into a fight is not left lying while the party fights on: with no plan boss engaged and its body reachable from the living (a member
   within 60 yd of it, on any floor), the living members within 52 yd of it (the pack scan's reach), out of a fight and farther than the resurrection spell's
   range (30 yd), are walked to its body by their own paths, one order a tick, the member walked longest ago first; a walk still carrying its member
@@ -857,7 +857,7 @@ Bots within 40 yards can open the door and cross while someone is away. After 60
 The door wait ends when someone dies, the party regroups or starts the way back, or the leader moves more than 40 yards away. It can start again on the next attempt.
 
 Inside a marked boss door, the party has up to 90 seconds to gather.
-After a wipe, the run gives living party members 30 seconds to get inside a closing boss door before it pauses and names who is missing.
+After a boss wipe, the run remembers the retry through the return walk and gives the party 30 seconds to get everyone inside the door.
 The lead bot must be within 1.5 yd of the point and the other bots within 3.5 yd, on the inside if the door's sides can be read.
 Players count within 20 yd on the same floor and inside, or within 1.5 yd if the door's sides cannot be read.
 With the lead in place and the door open, a follower standing too far away for 3 seconds is ordered within 2 yd, one per tick.
@@ -911,6 +911,7 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
 With both `TortoiseBots.Run.PlayerTankGuide = 1` and `TortoiseBots.Run.PlayerTankGuideRaid = 1`, the raid leader can use
 the guide in a raid instance, where bot tanks keep their roles and leave enemies on the player and on another real player
 who tanks, and the steps wait if the player dies or fewer than half the healers are up.
+After three seconds on a healer or a member below half health, an untouched enemy can be attacked by one damage bot, with melee preferred.
 The raid guide is not proven live, so before enabling it, test a player-led 40-member raid through a pull with adds on the
 player, a healer and a bot tank, one, three and twenty deaths, recovery, and a stop in combat that restores the player's role,
 checking that the guide gives no pull or movement orders, that its chat fits on one line and that each tick reads each member once.
