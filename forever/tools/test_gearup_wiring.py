@@ -198,7 +198,7 @@ class BagsAndRetiredItems(unittest.TestCase):
     def test_a_retired_item_is_no_candidate(self):
         gear = self.text.partition("void GearUpTarget(")[2].partition("} // namespace")[0]
         loop = gear.partition("gear::SlotCandidates(slot)")[2].partition("pool.push_back(entry);")[0]
-        self.assertIn("if (gear::GearItemIsRetired(candidate.itemId))\n                continue;", loop)
+        self.assertIn("if (!gear::SourceGateAllows(candidate.itemId, true))\n                continue;", loop)
         # The same question the source gate asks; its holiday rule is separate and not part of gearup.
         source = read(ROOT / "forever/src/host/gear/TbGearSourceTier.cpp")
         self.assertIn("record.retired = GearItemIsRetired(itemId) || holiday;", source)
@@ -206,7 +206,6 @@ class BagsAndRetiredItems(unittest.TestCase):
         self.assertIn("ITEM_FLAG_DEPRECATED", question)
         self.assertIn("GearNameLooksRetired(name)", question)
         self.assertNotIn("Holiday", question)
-        self.assertNotIn("SourceGateAllows", gear)
 
 
 class ReplacedPiece(unittest.TestCase):

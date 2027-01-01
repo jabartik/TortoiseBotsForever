@@ -612,7 +612,7 @@ std::vector<uint32> CreatureLootItems(uint32 lootId)
     return items;
 }
 
-bool SourceGateAllows(uint32 itemId)
+bool SourceGateAllows(uint32 itemId, bool basicOnly)
 {
     if (!itemId)
         return false;
@@ -641,6 +641,7 @@ bool SourceGateAllows(uint32 itemId)
 
     // An unindexed id has no known source: it fails unless the owner whitelisted it, and then only on the base tier with
     // no flags (there is nothing to classify).
+    if (basicOnly) return GearSourceGateAllows(facts, 2, true, true);
     return GearSourceGateAllows(facts, int32(config.randomGearMaxSourceTier),
         config.randomGearAllowReputation, config.randomGearAllowPvP);
 }

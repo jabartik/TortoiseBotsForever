@@ -219,7 +219,7 @@ void BuyFor(Player* buyer, Creature* auctioneer, std::uint32_t maxOperations, st
             break;
 
         ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item.itemId);
-        if (!proto || !tbhost::IsItemTemplateUsable(proto))
+        if (!proto || !tbhost::IsItemTemplateUsable(proto) || !TortoiseBots::gear::SourceGateAllows(proto->GetId(), true))
             continue;
 
         BuyCandidateInput in = MakeOfferInput(buyer, proto, item.cheapest);

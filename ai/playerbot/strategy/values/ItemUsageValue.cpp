@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbItemTemplateHelpers.h"
+#include "host/gear/TbGearSourceTier.h"
 #include "playerbot/AmmoBagPolicy.h"
 #include "ItemUsageValue.h"
 #include "CraftValues.h"
@@ -949,6 +950,8 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
 
     if (itemProto->GetInventoryType() == INVTYPE_NON_EQUIP)
         return ItemUsage::ITEM_USAGE_NONE;
+    if ((itemProto->GetClass() == ITEM_CLASS_WEAPON || itemProto->GetClass() == ITEM_CLASS_ARMOR) &&
+        !TortoiseBots::gear::SourceGateAllows(itemProto->GetId(), true)) return ItemUsage::ITEM_USAGE_NONE;
 
     // A weapon the bot could not open a pull with is no upgrade (a looted gun over the tank's bow, arrows only). What
     // a player handed the bot is the player's order.

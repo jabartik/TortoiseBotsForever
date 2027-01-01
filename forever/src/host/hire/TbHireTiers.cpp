@@ -39,6 +39,7 @@
 #include "WorldSession.h"
 
 
+#include "host/gear/TbGearSourceTier.h"
 #include "host/gear/TbGearVarietyPure.h"
 
 #include "playerbot/AiFactory.h"
@@ -536,6 +537,8 @@ void LoadAtStartup()
                 row.tier = fields[3].GetUInt8();
                 row.slot = fields[4].GetUInt8();
                 row.itemId = fields[5].GetUInt32();
+                if (row.itemId && !gear::SourceGateAllows(row.itemId, true))
+                    continue;
                 if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(row.itemId))
                     row.itemLevel = proto->GetBaseItemLevel();
                 rows.push_back(row);

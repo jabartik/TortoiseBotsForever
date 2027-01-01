@@ -480,7 +480,7 @@ void GearUpTarget(Reply* reply, Player* target, gearup::Role role, uint32 level,
                     candidate.requiredLevel, candidate.quality, candidate.inventoryType, candidate.itemClass,
                     candidate.subClass, 0 }, level))
                 continue;
-            if (gear::GearItemIsRetired(candidate.itemId))
+            if (!gear::SourceGateAllows(candidate.itemId, true))
                 continue;
             int32 const candidateScore = ScoreItem(candidate.itemId, role, target, specTab);
             if (gateTwoHand && candidate.inventoryType == INVTYPE_2HWEAPON &&
