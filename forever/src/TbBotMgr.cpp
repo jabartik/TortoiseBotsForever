@@ -1169,8 +1169,10 @@ static bool DungeonPartyAttacked(Player* bot, bool* active = nullptr)
                     if (!active)
                         return true;
                     hasReference = true;
-                    *active = attacking(unit, enemy) || attacking(enemy, unit) ||
-                        (enemy->isMoving() && TargetedMovementTargetCompat(enemy) == unit);
+                    *active = attacking(unit, enemy) || attacking(enemy, unit);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+                    *active = *active || (enemy->isMoving() && TargetedMovementTargetCompat(enemy) == unit);
+#endif
                     if (*active)
                         return true;
                 }
