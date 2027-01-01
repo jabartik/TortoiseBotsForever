@@ -879,6 +879,7 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
     // A dead bot releases and waits at the spirit healer.
     if (!player->IsAlive())
     {
+        TickAbTactics(player, now);
         ClearBgObjective(player);
         if (!player->HasPlayerFlag(PLAYER_FLAGS_GHOST))
         {

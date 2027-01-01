@@ -200,6 +200,8 @@ The engine and the battleground objective step yield during an active banner Ope
 The optional battleground pacing uses the existing tracked bot step for both clocks and the existing enemy list for target choice.
 The queue service on the world thread is the sole writer of the Arathi Basin and Alterac Valley node caches and their per-base call clocks.
 Arathi Basin reads the match roster during its objective step for nearby banner casts, opponents and backup. Its combat decisions can defer the shared objective walk.
+Its opponent scan uses the combat engine's target eligibility check, including the unreachable-target cooldown and
+retaliation exception.
 The optional team plan shares one goal, target and group assignments per side and uses the same objective walk.
 
 The packet hooks check the player's interaction before queueing an acceptance click or a confirmed hand-in.
