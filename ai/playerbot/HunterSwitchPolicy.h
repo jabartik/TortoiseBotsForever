@@ -410,9 +410,7 @@ namespace ai
         return HunterTrapGoesOff(centerDistYd, enemyReachYd) || (comingAtHunter && HunterTrapTargetInReach(edgeDistYd));
     }
 
-    inline constexpr float kHunterImmolationMinLifetimeSec = 15.0f, kHunterImmolationMaxWalkSec = 2.0f;
-    inline constexpr bool HunterImmolationTrapAllowed(float lifetimeSec, float walkSec, bool ccInReach)
-    { return !ccInReach && lifetimeSec >= kHunterImmolationMinLifetimeSec && walkSec <= kHunterImmolationMaxWalkSec; }
+    inline constexpr float kHunterImmolationMinLifetimeSec = 15.0f;
     // How the freezing trap on a CC target goes on.
     enum class HunterTrapChoice : uint8_t
     {

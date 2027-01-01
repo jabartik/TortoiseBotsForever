@@ -29,7 +29,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - *Auto Shot* needs a bow, gun or crossbow in the ranged slot and matching arrows or bullets in the bags. Eligible pool and hired bots can get matching ammunition from the module; the item cheat tops it up while playing. Your own character gets no automatic ammunition. A hunter below level 5 whose ranged slot is empty can get the starter bow back. A hunter with no ranged weapon logs one line on login and fights in melee until it gets one.
 - Free starter ammo and refills use an empty slot in the matching quiver or ammo pouch first, then other bags.
 - A bot takes a weapon of the other ammunition kind by itself only when it can feed it: where the server refills its ammunition (the `item` cheat, outside a dungeon run, with a bag slot free for the new stack) it swaps freely; a hunter without that cheat, or in a run, stays with his kind of ammunition until he has 100 rounds of the other (or his worn weapon cannot shoot).
-- Fires *Aimed Shot* (once trained, within range) and *Arcane Shot* on their own cooldowns. With *Aimed Shot* known, *Arcane Shot* stays on cooldown while mana is above the low-mana line (`AiPlayerbot.LowMana`).
+- *Aimed Shot* and *Arcane Shot* have separate cooldowns. Survival uses *Arcane Shot* on cooldown at or above `AiPlayerbot.LowMana`. Other hunters who know *Aimed Shot* use *Arcane Shot* above 80% mana while standing or from 40% while moving.
 - Beast Mastery hunter bots cast *Summon Hawk* by default on ForeverCore 0.1.45 or newer. It shares *Arcane Shot*'s
   cooldown and avoids targets under breakable crowd control. On older cores, leave `AiPlayerbot.HunterSummonHawk`
   at `0` because the server can stop.
@@ -120,7 +120,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
     are blocked by shut doors. If no shut door blocks a route, they can try every spot around the target.
   - Casts *Scare Beast* on assigned CC marks only; it sends the beast running, so the automatic pick does not use it.
 - **Combat Traps:**
-  - Lays *Immolation Trap*, *Frost Trap*, or *Explosive Trap* straight in combat, without *Feign Death*, from the level it knows the trap. *Immolation Trap* is placed only on an enemy that lives at least 15 seconds, when the walk takes at most 2 seconds and no crowd-controlled enemy stands in the trap's reach. Other combat traps are laid only where an enemy sets them off (about 2.5 yards, plus the enemy's size) or walks over them on the way to the hunter. The traps share one 30 second cooldown: *Freezing* wins, then *Explosive*, *Frost* and *Immolation*.
+  - Lays *Immolation Trap*, *Frost Trap*, or *Explosive Trap* at the hunter's feet in combat without *Feign Death* when an enemy is in reach. *Immolation Trap* needs a target expected to live at least 15 seconds and no nearby crowd-controlled enemy. The traps share a 30-second cooldown. *Freezing* wins, followed by *Explosive*, *Frost* and *Immolation*.
   - *Freezing Trap* is not laid under or on a mob the party is hitting or one with damage over time on it.
   - Until the core is fixed, hunter bots skip *Explosive Trap* while grouped in a dungeon or raid because the trap's blast can hurt the hunter and allies. They can still use it solo or in the open world.
   - If you order *Explosive Trap* in a dungeon or raid group, the hunter explains the risk without stopping.

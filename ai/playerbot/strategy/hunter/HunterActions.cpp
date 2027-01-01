@@ -890,17 +890,15 @@ bool TrapOnTargetAction::isPossible()
     return (!WalksToTrapTarget() || HasCatch()) && CastSpellAction::isPossible();
 }
 
-bool CastImmolationTrapOnTargetAction::Wanted(PlayerbotAI* ai, Player* bot, Unit* target) {
-    if (!target || !sServerFacade.IsAlive(target)) return false;
-    float const reach = target->GetCombatReach() + kHunterTrapReachYd;
-    float const walk = std::max(0.0f, bot->GetExactDist(target) - reach) / std::max(1.0f, bot->GetSpeed(MOVE_RUN));
-    float const life = ai->GetAiObjectContext()->GetValue<float>("estimated lifetime", "current target")->Get();
-    return HunterImmolationTrapAllowed(life, walk, CcGuard(ai).BreakableCcNear(target, reach)); }
-bool CastImmolationTrapOnTargetAction::isUseful() {
-    return CastSpellAction::isUseful() && ai->HasSpell(GetSpellName()) && Wanted(ai, bot, AI_VALUE(Unit*, "current target")); }
-bool CastImmolationTrapOnTargetAction::Execute(Event& event) { Unit* const target = AI_VALUE(Unit*, "current target");
-    return target && !Catches(bot,target) ? MoveNear(target, sPlayerbotAIConfig.contactDistance, nullptr, false, "trap step")
-        : CastSpellAction::Execute(event); }
+bool CastImmolationTrapOnTargetAction::isUseful()
+{
+    Unit* const target = AI_VALUE(Unit*, "current target");
+    if (!target || !target->IsAlive() || !TrapOnTargetAction::isUseful())
+        return false;
+    float const life = AI_VALUE2(float, "estimated lifetime", "current target");
+    return life >= kHunterImmolationMinLifetimeSec && !CcGuard(ai).BreakableCcNear(bot, kHunterTrapReachYd);
+}
+
 bool HunterFreezeTrapStepAction::isUseful()
 {
     Unit* const target = AI_VALUE2(Unit*, "cc target", "freezing trap");

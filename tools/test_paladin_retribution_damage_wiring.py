@@ -9,6 +9,7 @@ CC guard, and Exorcism its Undead/Demon (or Art of War) cast.
 Run: python3 -m unittest tools/test_paladin_retribution_damage_wiring.py
 """
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -71,6 +72,43 @@ class RetributionDamageWiring(unittest.TestCase):
         self.assertIn("CastConsecrationAction", (PALADIN / "PaladinActions.h").read_text())
         consecration = between(cpp, "bool CastConsecrationAction::isUseful", "\n}\n")
         self.assertIn("inReach == 2 && mana >= 70", consecration)
+
+    def test_player_ordered_crusader_is_recorded_and_protected(self):
+        cpp = (PALADIN / "PaladinActions.cpp").read_text()
+        crusader = between(cpp, "bool CastSealOfCrusaderAction::isUseful", "bool CastUnsealedWrathSeal::isUseful")
+        self.assertRegex(crusader, r"if \(playerOrder\)\s+return CastSealAction::isUseful\(\);")
+        header = (PALADIN / "PaladinActions.h").read_text()
+        seals = between(header, "class CastSealAction", "class CastSealOfRighteousnessAction")
+        self.assertIn("NotePlayerSealOrder(ai, GetSpellName())", seals)
+        self.assertRegex(seals, r"SealOrderHolds\(false, PlayerSealHeld\(ai, bot\)\)\)\s+return false;")
+
+    def test_missed_or_resisted_judgement_falls_back_to_damage_seal(self):
+        cpp = (PALADIN / "PaladinActions.cpp").read_text()
+        crusader = between(cpp, "bool CastSealOfCrusaderAction::isUseful", "bool CastUnsealedWrathSeal::isUseful")
+        self.assertRegex(crusader, r"!sServerFacade.IsSpellReady\(bot, judgement\)\)\s+return false;")
+        strategy = (PALADIN / "RetributionPaladinStrategy.cpp").read_text()
+        self.assertRegex(strategy, r'TriggerNode\(\s*"seal",\s*NextAction::array\(0, new NextAction\("seal of command"')
+        self.assertIn('ACTION_NODE_A(seal_of_command, "seal of command", "seal of righteousness")', strategy)
+        triggers = (PALADIN / "PaladinTriggers.cpp").read_text()
+        seal = between(triggers, "bool SealTrigger::IsActive", "\n}")
+        for damage_seal in ("seal of command", "seal of righteousness"):
+            self.assertIn(f'!ai->HasAura("{damage_seal}", target)', seal)
+
+    def test_seal_cycle_has_lower_priority_than_taunts_and_heals(self):
+        priority_header = (PALADIN.parent / "Strategy.h").read_text()
+        priorities = dict(re.findall(r"(ACTION_\w+)\s*=\s*(\d+)", priority_header))
+
+        def relevance(code, action):
+            matches = re.findall(rf'new NextAction\("{action}", (ACTION_\w+)(?: \+ ([\d.]+)f?)?\)', code)
+            self.assertTrue(matches, action)
+            return min(int(priorities[band]) + float(offset or 0) for band, offset in matches)
+
+        ret = (PALADIN / "RetributionPaladinStrategy.cpp").read_text()
+        prot = (PALADIN / "ProtectionPaladinStrategy.cpp").read_text()
+        cycle = max(relevance(ret, action) for action in ("seal of the crusader", "judgement", "seal of command"))
+        self.assertLess(cycle, relevance(ret, "holy light"))
+        for taunt in ("fury judgement", "fury swift judgement", "fury judgement on attacker"):
+            self.assertLess(cycle, relevance(prot, taunt))
 
 
 if __name__ == "__main__":

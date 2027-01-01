@@ -30,13 +30,22 @@ bool CastJudgementAction::isUseful()
         static_cast<uint8>(sPlayerbotAIConfig.mediumMana));
 }
 
-bool CastSealOfCrusaderAction::isUseful() {
+bool CastSealOfCrusaderAction::isUseful()
+{
+    if (playerOrder)
+        return CastSealAction::isUseful();
     Unit* const target = AI_VALUE(Unit*, "current target");
-    if (!target || !AI_VALUE2(bool, "combat", "self target") || bot->GetDistance(target) > 10.0f) return false;
+    if (!target || !AI_VALUE2(bool, "combat", "self target") || bot->GetDistance(target) > 10.0f)
+        return false;
+    uint32 const judgement = AI_VALUE2(uint32, "spell id", "judgement");
+    if (!judgement || !sServerFacade.IsSpellReady(bot, judgement))
+        return false;
     bool const judged = ai->HasAnyAuraOf(target, "judgement of the crusader", "judgement of wisdom", "judgement of light",
         "judgement of justice", "judgement of command", "judgement of righteousness", "judgement of fury", NULL);
     return CrusaderJudgementFirst(ai->HasSpell("seal of the crusader"), ai->HasSpell("judgement"), judged) &&
-        CastSealAction::isUseful(); }
+        CastSealAction::isUseful();
+}
+
 bool CastUnsealedWrathSeal::isUseful() {
     Aura* const echo = bot->GetAura(1311703); uint32 const judgement = AI_VALUE2(uint32, "spell id", "judgement");
     Unit* const target = AI_VALUE(Unit*, "current target");
