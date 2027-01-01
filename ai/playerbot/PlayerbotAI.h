@@ -394,6 +394,7 @@ public:
     std::vector<FollowTrailPoint> const& GetLeadTrail() const { return leadTrail; }
     auto const& GetFollowGround() const { return followGround; }
     auto& GetFollowDock() { return followDock; }
+    void ForgetFollowGround() { followGround = {}; }
     // The bot's own steps, oldest first; kept only with AiPlayerbot.AvoidAoePackGuard.
     std::vector<FollowTrailPoint> const& GetOwnTrail() const { return ownTrail; }
 

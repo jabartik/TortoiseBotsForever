@@ -348,7 +348,7 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertIn("HoldTransportFollow();", same_ship)
         leave = body.split("TransportFollowStep::Leave:", 1)[1]
         self.assertLess(leave.index("StopMoving(false);"), leave.index("RemovePassenger(bot)"))
-        self.assertIn("ai->GetFollowGround() = {};", leave)
+        self.assertIn("ai->ForgetFollowGround();", leave)
         self.assertIn("ai->GetFollowDock() = {};", leave)
         self.assertIn("ai->ForgetStoredRoute();", leave)
 

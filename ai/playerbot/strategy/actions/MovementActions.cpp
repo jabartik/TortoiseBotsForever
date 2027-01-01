@@ -11643,9 +11643,8 @@ bool MovementAction::FollowOnTransport(Unit* target)
             // platform no longer carries it, so a same-map relocation is what the host ride seam uses.
             LogFollowRide(bot, target, FollowRideLeave, in.distance2d, in.levelGap);
             ai->StopMoving(false);
-            auto& followDock = ai->GetFollowDock();
-            followDock = std::remove_reference_t<decltype(followDock)>();
-            ai->GetFollowGround() = {};
+            ai->GetFollowDock() = {};
+            ai->ForgetFollowGround();
             ai->ForgetStoredRoute();
             botPlatform->RemovePassenger(bot);
             // A same-map teleport, not a bare relocation: every client sees the bot land, and its movement info drops
