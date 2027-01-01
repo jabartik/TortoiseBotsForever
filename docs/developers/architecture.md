@@ -193,6 +193,7 @@ The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` an
 The hired companion loot handler releases Group Loot turns for hires with looting disabled on the world thread after the core creates the corpse's loot. Items, rolls and money stay with the core's normal loot handlers.
 
 The engine and the battleground objective step yield during an active banner Opening cast and interrupt it if its target is gone or unselectable.
+The optional battleground pacing uses the existing tracked bot step for both clocks and the existing enemy list for target choice.
 
 The packet hooks check the player's interaction before queueing an acceptance click or a confirmed hand-in.
 The world thread finds eligible party bots. The bot's next engine step checks whether it can use the giver at the extended

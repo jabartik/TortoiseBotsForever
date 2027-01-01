@@ -53,6 +53,7 @@ struct BgTargetContext
 {
     bool bound = false;                     // has a human master (a bound bot escorts him, D7)
     bool hasObjective = false;              // an objective position is set on this map (BG3 sets it); the leash needs it
+    float distanceWeight = 0;
 };
 
 struct BgTargetPick
@@ -130,10 +131,17 @@ inline BgTargetPick BgPickTarget(std::vector<BgTargetCandidate> const& list, BgT
     if (index >= 0)
         return take(index, BgTargetRule::Healer);
 
+    float const distanceWeight = context.bound ? 0.0f : context.distanceWeight;
     index = detail::BgBest(list, alive,
         [](BgTargetCandidate const& c) { return c.distanceYd <= kBgNearYd; },
-        [](BgTargetCandidate const& a, BgTargetCandidate const& b)
+        [distanceWeight](BgTargetCandidate const& a, BgTargetCandidate const& b)
         {
+            if (distanceWeight > 0.0f)
+            {
+                float const aScore = a.healthPct + distanceWeight * a.distanceYd;
+                float const bScore = b.healthPct + distanceWeight * b.distanceYd;
+                return aScore != bScore ? aScore < bScore : detail::BgNearer(a, b);
+            }
             if (a.healthPct != b.healthPct)
                 return a.healthPct < b.healthPct;
             return a.distanceYd < b.distanceYd;

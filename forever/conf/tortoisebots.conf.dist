@@ -2784,6 +2784,14 @@ TortoiseBots.Run.WalkFloorCheck = 0
 TortoiseBots.Bg.Enable = 1
 
 #
+#    TortoiseBots.Bg.HumanLike
+#        Description: 1 varies starts, target choices and corpse release times for free bots in Arathi Basin and
+#                     Alterac Valley. Apply with .reload config.
+#        Default:     0
+#
+TortoiseBots.Bg.HumanLike = 0
+
+#
 #    TortoiseBots.Bg.Maps
 #        Description: Owners can choose which battleground queues get bots. Use a comma-separated list of wsg (Warsong
 #                     Gulch), ab (Arathi Basin), av (Alterac Valley) and random. Random is available only if every map
