@@ -44,5 +44,5 @@ TortoiseBotsForever 1.1.0. Version numbers follow [semantic versioning](https://
 
 - A bot can stay behind on a pier in Booty Bay.
 - A follower can stand still although his way is free; this is repaired in the version after.
-- Each bot that a player commands writes a log file in the `bots` folder of the server logs. One file stops at 100 MB, but all files together have no limit. Set `AiPlayerbot.EnableActionLog = 0` if you do not need them.
+- Each bot that a player commands writes a log file in the `bots` folder of the server logs. One file stops at 100 MB, but all files together have no limit, and on Windows old files are never deleted by themselves. Set `AiPlayerbot.EnableActionLog = 0` if you do not need them.
 - Raid rules are off.
