@@ -18,6 +18,9 @@ class WeaponBuffSlot(unittest.TestCase):
                             ("shaman/ShamanWeaponUpkeepAction.cpp", 2), ("values/SpellCastUsefulValue.cpp", 1)):
             text = read(ACTIONS + path)
             self.assertEqual(text.count("GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT)"), count, path)
+            if path.startswith("rogue/"):
+                # Level 60 rogues also leave a stone alone that the player put on: it sits in the temporary slot.
+                continue
             self.assertNotIn("GetEnchantmentId(TEMP_ENCHANTMENT_SLOT)", text, path)
 
     def test_item_and_buff_checks_ask_the_spell(self):

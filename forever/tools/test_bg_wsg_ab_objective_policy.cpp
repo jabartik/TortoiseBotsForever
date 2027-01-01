@@ -2346,10 +2346,10 @@ int main()
             return plan;
         };
         bg::AbMemory memory;
-        bg::AbPlan far = gathering(0.0f), near = gathering(90.0f);
-        CHECK(bg::AbPlanStep(far, facts, memory, 0, -1, 2000).node == 0);      // nobody there yet: wait at our base
-        CHECK(bg::AbPlanStep(far, facts, memory, 0, -1, 16000).node == 1);     // 15 seconds are over: go
-        CHECK(bg::AbPlanStep(near, facts, memory, 0, -1, 2000).node == 1);     // half of the group is there: go
+        bg::AbPlan spread = gathering(0.0f), gathered = gathering(90.0f);
+        CHECK(bg::AbPlanStep(spread, facts, memory, 0, -1, 2000).node == 0);      // nobody there yet: wait at our base
+        CHECK(bg::AbPlanStep(spread, facts, memory, 0, -1, 16000).node == 1);     // 15 seconds are over: go
+        CHECK(bg::AbPlanStep(gathered, facts, memory, 0, -1, 2000).node == 1);     // half of the group is there: go
     }
 
     // ---- Arathi Basin team plans ----

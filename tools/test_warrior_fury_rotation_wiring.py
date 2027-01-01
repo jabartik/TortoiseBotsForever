@@ -113,7 +113,7 @@ class SharedBoostWiringTest(unittest.TestCase):
                 self.assertIn("target->IsAlive() && target->IsInCombat()", active)
 
     def test_new_routes_honor_existing_holds(self):
-        held = body(self.triggers, "bool OffensiveBoostHeld(")
+        held = body(self.triggers, "bool ai::OffensiveBoostHeld(")
         for check in ('"passive"', "WaitForAttackStrategy::ShouldWait",
                       "IsDpsHeld", '"high threat"', "ThreatResetHolds", "StrictThreatSuccessorRow"):
             self.assertIn(check, held)

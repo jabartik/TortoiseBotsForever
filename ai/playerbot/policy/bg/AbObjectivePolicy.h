@@ -1272,14 +1272,14 @@ inline AbObjective AbPlanStep(AbPlan& p, AbObjectiveFacts const& f, AbMemory& me
     for (std::size_t g = 0; g < groups && defenders + g < p.bots.size(); ++g)
     {
         int& node = p.rallies[g];
-        unsigned near = 0;
+        unsigned nearby = 0;
         bool fighting = false;
         for (std::size_t i = defenders + g; i < p.bots.size(); i += groups)
         {
             fighting |= p.bots[i].fighting;
-            near += node >= 0 && p.bots[i].alive && AbFightInRange(p.bots[i].position, f.nodePoints[node]);
+            nearby += node >= 0 && p.bots[i].alive && AbFightInRange(p.bots[i].position, f.nodePoints[node]);
         }
-        if (near * 2 >= (p.bots.size() - defenders - g + groups - 1) / groups || now - p.since >= kAbPlanMs) node = -1;
+        if (nearby * 2 >= (p.bots.size() - defenders - g + groups - 1) / groups || now - p.since >= kAbPlanMs) node = -1;
         auto const point = node >= 0 ? f.nodePoints[node] : p.bots[defenders + g].position;
         if (AbAtGraveyard(p.bots[seat], now) ? !fighting && (rally.action == AbAction::None ||
             detail::AbDistance(f.position, point) < detail::AbDistance(f.position, rally.point))

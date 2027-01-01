@@ -85,7 +85,7 @@ class PlayerTankGuide(unittest.TestCase):
         facts = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text()
         # one reader of a spawn and its pool slot, for the run's rows and for the guide
         self.assertEqual(facts.count("SpawnSlotOnMap("), 3)
-        self.assertEqual(facts.count("GetPoolData().IsSpawnedObject<Creature>(spawnId)"), 2)
+        self.assertEqual(facts.count("GetPoolData().IsSpawnedObject<Creature>(spawnId)"), 3)
         self.assertIn("guide::StandFor(", func(facts, "std::vector<guide::Unit> ReadGuideUnits("))
         tick = func(RUN_CPP, "void GuideRunTick(")
         self.assertIn("guide::Judge(s, GuidePack(rec, player, step)", tick)
