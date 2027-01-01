@@ -71,9 +71,8 @@ class TransportFollowWiring(unittest.TestCase):
         body = follow_body()
         leave = body[body.index("TransportFollowStep::Leave:"):]
         self.assertLess(leave.index("botPlatform->RemovePassenger(bot);"), leave.index("bot->TeleportTo("))
-        self.assertIn("Position const& landing = target->GetPosition();", leave)
-        self.assertIn("bot->TeleportTo(bot->GetMapId(), landing.GetPositionX(), landing.GetPositionY(), "
-                      "landing.GetPositionZ(),", leave)
+        self.assertIn("bot->TeleportTo(bot->GetMapId(), target->GetPositionX(), target->GetPositionY(), "
+                      "target->GetPositionZ(),", leave)
         for gone in ("MovebyPath", "SetTransportExit", "FindDeckEdgePoint", "GetStaticHeight", "PathGenerator",
                      "TakeTransportExit", "StandsOnStaticGround"):
             with self.subTest(gone=gone):
