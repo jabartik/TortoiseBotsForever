@@ -113,7 +113,7 @@ The party and actions panels send `action <intent>` to the server over the addon
 
 `follow`, `come` and the other movement orders act at once, also on a bot that is eating, drinking or waiting out a pause: `follow` and `come` stand a seated bot up (its meal ends), `stay` and `hold` let a meal go on. In a party you lead, a healer below 60% mana who is already drinking (or another mana user below 40%) finishes the drink while you stay within 60 yd (including height) in the same map and instance, nobody fights and nobody is below 60% health. Walking past 60 yd, a fight or a wounded member ends it at once and the bot runs after the group, while reaching 90% ends the hold without standing the bot up. An explicit follow, come, summon, attack or tank attack order from you breaks the hold at once and holds off every drink and food for 20 seconds unless the bot has arrived within 10 yd, you have stood still for 5 seconds and nobody fights; rest, drink, eat or stay clears that order at once, and so does a rest your dungeon run orders. Bot-led runs and raids keep their rules.
 
-An attack order, damage taken or a fight in the group ends a bot's eating and drinking at once without interrupting a spell being cast.
+An attack order or an enemy on the bot ends its eating and drinking at once, without interrupting a spell. A fight of the others does too, but a bot that is low on mana drinks on.
 
 Between fights in a five-player dungeon you lead, a bot following you stands up from a meal after 4 continuous seconds more than 25 yards away, or as soon as you are more than 35 yards away. Stay, guard, following someone else and an active meal order take priority over this distance rule.
 
