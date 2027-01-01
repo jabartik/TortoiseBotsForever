@@ -2117,6 +2117,10 @@ select.input {
   margin-bottom: 8px;
 }
 
+.talent-results td.mono {
+  white-space: nowrap;
+}
+
 .talent-results tbody th {
   font-size: inherit;
   font-weight: normal;

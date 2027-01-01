@@ -107,6 +107,7 @@ html[data-ui="v2"] .m3d-hint {
 
 html[data-ui="v2"] .m3d-inspection[open] {
   display: grid;
+  margin: auto;
   grid-template-rows: auto minmax(0, 1fr);
   gap: 8px;
   width: min(920px, calc(100vw - 24px));
@@ -190,4 +191,10 @@ html[data-ui="v2"] .m3d-status-bottom {
   html[data-ui="v2"] .m3d-inspection .m3d-hint {
     display: inline;
   }
+}
+
+/* The viewer writes its own position and height on the element; the large view fills the dialog instead. */
+html[data-ui="v2"] .m3d-inspection .m3d-view {
+  position: absolute !important;
+  height: auto !important;
 }

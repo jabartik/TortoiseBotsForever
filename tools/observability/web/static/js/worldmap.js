@@ -512,6 +512,7 @@
       const target = rows.find(row => String(row.guid) === focus);
       if (target) {
         centerCharacter(target);
+        if (state.pendingFocus !== null) dom.svg.scrollIntoView?.({ block: "nearest" });
         state.pendingFocus = null;
       }
     }
@@ -688,6 +689,7 @@
   function focusCharacter(guid) {
     if (!state.shown) return;
     state.pendingFocus = String(guid);
+    state.selected = null;
     state.dom.search.value = "";
     state.dom.kind.value = "all";
     paint();
