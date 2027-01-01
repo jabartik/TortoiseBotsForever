@@ -13,6 +13,11 @@ include:
 variables:
   SHARED_CI_REF: feat/gitlab-builds
   RELEASE_NAME: TortoiseBotsForever
+  RELEASE_USERS: sagiroth Pjerra
+  RELEASE_ANNOUNCEMENT: |
+    📖 **[Install and update](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/blob/{tag}/docs/server/install.md)**
+
+    Please update the module, the core and the database files together, and make a backup first.
   # The project's own changelog generator writes the notes and CHANGELOG.md.
   # The notes end with the ForeverCore commit the release was built against (tools/ci/core_ref.sh).
   NOTES_COMMAND: >-
