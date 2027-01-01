@@ -4467,7 +4467,7 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
     if (!bot->IsAlive())
     {
         buffTargets.clear();
-        buffRetryMember = ObjectGuid::Empty();
+        buffRetryMember = ObjectGuid::Empty;
     }
     if (!buffTargets.empty() && !sServerFacade.IsInCombat(bot) &&
         (SpellGlobalCooldownRemainingMs() || bot->IsNonMeleeSpellCast(false, true, true) || PartyBuffOrder()))
@@ -4600,7 +4600,7 @@ void PlayerbotAI::Reset(bool full)
 {
     deferredFollow.reset();
     buffTargets.clear();
-    buffRetryMember = ObjectGuid::Empty();
+    buffRetryMember = ObjectGuid::Empty;
     recoveringPets.clear();
     TortoiseBots::perfguard::ScopedStep perfStep("reset");
     AiObjectContext* context = aiObjectContext;
