@@ -69,7 +69,7 @@ def check_off_touches_nothing(src, conf):
     text = src[QUEUE]
     guard = re.search(
         r"if \(!track\.leaving && player->IsAlive\(\) && \(status == STATUS_WAIT_JOIN \|\| status == STATUS_IN_PROGRESS\)\)\s*"
-        r"\{\s*TickAvTactics\(player, now\);", text)
+        r"\{\s*if \(!humanLike \|\| !track\.openingPause\.Pending\(now\)\)\s*\{\s*TickAvTactics\(player, now\);", text)
     assert guard, "the AV tick runs only for a live bot before or inside its match, and not after a leave was sent"
     for needle in ("STATUS_WAIT_JOIN", "STATUS_IN_PROGRESS"):
         assert needle in guard.group(0), f"the tick's branch must name {needle}"
