@@ -276,17 +276,13 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - **Place verbs** (`place`, `rally`, `fallback`, `resume`) address the bots you command (your `.tb master` binding or a `.bot commander bind` binding), with the same check as the whisper and party-chat form: a player who commands no bots, even a member of the same group, is refused `not-bound`. During a dungeon run they still move the bots and the run pauses itself (`outside-order`), as in chat.
 - **The usual orders to a bot in a running dungeon run are refused, including orders from a GameMaster.** Pause or stop the run instead, or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (default `0`, the player bot-key switch, which also makes the bots carry the plan's door keys): then player orders such as `.tb order`, `.tb role` and `.bot strategy` can reach eligible bots. A tactical order causes a bot-led run to pause with the outside-order note.
 
-| Bot | Whom it normally follows | Whose orders it takes |
-| :--- | :--- | :--- |
-| Own bot | A player on your Battle.net account. | Your owner orders and eligible tactical orders. |
-| Other player's bot | A player on its owner's Battle.net account. | Its owner's orders and eligible tactical orders. |
-| Hired bot | The player who hired it. | Its hirer's orders and eligible tactical orders. |
-| Free bot | Its master or party fallback when grouped. | Tactical orders and its master's permitted whispers. |
+Who follows whom, whose orders each kind of bot takes, what happens when the party leader changes and when its player leaves and comes back is one table on [Getting Started](../getting-started.md#who-follows-whom).
 
-A masterless own bot or hire in a party can move with the group while it waits for an owner or hirer to return.
+A masterless own bot in a party follows the party leader, or another character on its owner's account there, until the owner returns to the party.
+A hire whose hirer leaves the party is dismissed; one whose hirer only logs out waits where it stands for the grace period.
 An owned bot takes its returning owner as master even with its AI stopped and resumes following when it can reach the owner.
 An ordinary bot that gains party leadership passes it to its owner if present, or to the first real player in the party.
-An ordinary change of party leader leaves a present master in control.
+An ordinary change of party leader leaves a present master in control; a bot with no master follows the new leader.
 Eligible party members can give tactical orders by whisper or party chat. In a raid, party chat reaches the sender's
 subgroup. A named `follow` order selects a movement target while keeping the master assignment.
 The [autonomous alt invite rules](roster-and-hiring.md#alts-playing-on-their-own) and dungeon run leadership still apply.
