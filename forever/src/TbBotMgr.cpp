@@ -931,11 +931,12 @@ void BotMgr::BindMaster(Bot& bot, ObjectGuid master)
     }
     if (bot.master != master)
     {
-#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-        if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(bot.session->GetPlayer()))
-            ai->ClearFollowShipLanding();
-#endif
         bot.move = MovementOrder();     // the old master's word
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (Player* const rider = bot.session->GetPlayer())
+            if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(rider))
+                ai->ClearFollowShipLanding();
+#endif
         bot.returnInstance = 0;
         bot.portalErrandCheckedInstance = 0;
         bot.EndDungeonReleaseWait();
