@@ -187,6 +187,10 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     SetDuration(sPlayerbotAIConfig.reactDelay);
     if (ai::FollowShutDoorRoundHasPriority(ai, bot))
         return true;
+    if (ai->IsSafe(followTarget) && (TransportOfCompat(bot) || TransportOfCompat(followTarget) ||
+        ai->GetFollowShipLanding().first) &&
+        !ai::ExitLatchBlocks(ai, bot) && !ai::StandLeashHoldsMember(ai, bot) && FollowOnTransport(followTarget))
+        return true;
     auto* const wetTrail = ai->GetPlayerSwimTrail(followTarget, true);
     bool const liveSwim = wetTrail && wetTrail->swimSpline == bot->movespline->GetId() && !bot->movespline->Finalized();
     bool const playerLedDungeon = wetTrail && TortoiseBots::aoe::PlayerLedDungeon(bot);
@@ -213,9 +217,6 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
         return true;
     if (ai->IsFollowDrinkHold() && bot->IsSitState() && ai->HasSeatedMeal(true))
         return false;
-    if (!bot->GetTransport() && ai->IsSafe(followTarget) && TransportOfCompat(followTarget) &&
-        !ai::ExitLatchBlocks(ai, bot) && !ai::StandLeashHoldsMember(ai, bot) && FollowOnTransport(followTarget))
-        return true;
     if (ai->KeepTrackedShore())
         return true;
     if (wetTrail && TryPlayerSwimEntry(followTarget))
@@ -1253,7 +1254,8 @@ bool FollowAction::isUseful()
         return false;
     if (ai->PartyFlightActive())
         return false;
-    if (!bot->GetTransport() && ai->IsSafe(followTarget) && TransportOfCompat(followTarget))
+    if (ai->IsSafe(followTarget) &&
+        (TransportOfCompat(bot) || TransportOfCompat(followTarget) || ai->GetFollowShipLanding().first))
         return CanDeadFollow(followTarget);
     if (ai->PartyReturnWaitMarked() && followTarget && followTarget == ai->GetLiveMaster() &&
         followTarget->FindMap() == bot->FindMap() && !bot->IsInCombat() && !followTarget->IsInCombat())
@@ -2337,7 +2339,7 @@ bool FormationStationAction::isUseful()
     if (ai->IsFollowDrinkHold())
         return false;
     Unit* const leader = AI_VALUE(Unit*, "follow target");
-    if (ai->PartyHoldFollow(leader) || (leader && !bot->GetTransport() && TransportOfCompat(leader)))
+    if (ai->PartyHoldFollow(leader) || TransportOfCompat(bot) || (leader && TransportOfCompat(leader)))
         return false;
     TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
     if (travelTarget && ai::TbTravelSuppressesGroupMovement(travelTarget->IsTbPinned()))

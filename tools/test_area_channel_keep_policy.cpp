@@ -57,6 +57,17 @@ int main()
         { "an ordered channel before the pull", [](AreaChannelCastFacts& f) { f.orderedChannel = true; f.enemiesInside = 0; }, true },
         { "an ordered channel with a sheep inside", [](AreaChannelCastFacts& f) { f.orderedChannel = true; f.ccInArea = true; }, false },
         { "an ordered channel, low health", [](AreaChannelCastFacts& f) { f.orderedChannel = true; f.lowHealth = true; }, false },
+        { "a self mana spell", [](AreaChannelCastFacts& f) { f.harmful = false; f.ownMana = true; }, true },
+        { "a self mana spell, one enemy left", [](AreaChannelCastFacts& f)
+            { f.harmful = false; f.ownMana = true; f.enemiesInside = 1; }, false },
+        { "a self mana spell, low health", [](AreaChannelCastFacts& f)
+            { f.harmful = false; f.ownMana = true; f.lowHealth = true; }, false },
+        { "a self mana spell, player order", [](AreaChannelCastFacts& f)
+            { f.harmful = false; f.ownMana = true; f.playerOrder = true; }, false },
+        { "the same area spell again", [](AreaChannelCastFacts& f)
+            { f.harmful = false; f.repeatsArea = true; }, true },
+        { "the same area spell again, player order", [](AreaChannelCastFacts& f)
+            { f.harmful = false; f.repeatsArea = true; f.playerOrder = true; }, false },
     };
     for (Row const& row : rows)
     {

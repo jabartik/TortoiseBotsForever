@@ -1,4 +1,5 @@
 #include "host/TbHostTransport.h"
+#include "host/TbGroundFollowWalk.h"
 
 #include "DB2Structure.h"
 #include "GameObject.h"
@@ -424,6 +425,22 @@ bool PlatformStopped(WorldObject const* platform)
         return false;
     FoundTransport const found = FindByGuid(platform->GetMap(), platform->GetGUID());
     return found.base && found.stopped;
+}
+
+bool FollowShipDeparture::CatchUpDue(Player const* bot) const
+{
+    return getMSTime() - leftMs >= 5000 || !FindByGuid(bot->FindMap(), ship).stopped;
+}
+
+bool LostSharedShipSeat(Player const* bot, Player* master, bool nearby, ObjectGuid& sharedMaster)
+{
+    auto const* ride = bot->GetTransport();
+    auto const* masterShip = dynamic_cast<Transport const*>(master->GetTransport());
+    if (masterShip && ride == masterShip)
+        sharedMaster = master->GetGUID();
+    else if (ride || sharedMaster != master->GetGUID() || (!masterShip && nearby && ai::DryShipLanding(master)))
+        sharedMaster.Clear();
+    return !ride && !sharedMaster.IsEmpty();
 }
 
 bool DockDeckInReach(Player const* bot, WorldObject const* platform)

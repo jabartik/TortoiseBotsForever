@@ -16,7 +16,7 @@
 // - Stay: a passenger rides with its platform while the master is aboard. A
 //   master who steps off mid-ride does not pull the bot off until the platform
 //   stops: never step off under way, never reseat into the air.
-// - Leave: once the platform is stopped, the master is off every transport and
+// - Lift and tram exit: once the platform is stopped, the master is off every transport and
 //   his position has settled (MasterSettled), a bot within reach in 2D and height
 //   is relocated to his own position. No ground probe, no edge search, no path.
 // - Otherwise: keep riding; the host catch-up handles a master who walked away.
@@ -47,6 +47,7 @@ namespace ai::TransportFollowPolicy
     // station, across a pier, or down the tram platform still counts.
     constexpr float kLeaveReachYd = 30.0f;
     constexpr float kLeaveLevelYd = 15.0f;
+    constexpr float kRouteLeaveReachYd = 100.0f;
     // "Settled": his position has not moved by a yard over at least a second, and he is neither falling nor in a
     // teleport. A teleport whose acknowledgement has not landed leaves him at the deck's (x, y) for a tick or more.
     constexpr float kMasterSettleMoveYd = 1.0f;
@@ -66,6 +67,8 @@ namespace ai::TransportFollowPolicy
         // boarded, whatever the distance.
         bool platformStopped = false;
         bool routeTransport = false;
+        bool botRouteTransport = false;
+        bool masterOnDryGround = false;
         bool dockDeckInReach = false;
         // A bot that is itself a passenger rides its own platform until that platform stops.
         bool botPlatformStopped = true;
@@ -183,6 +186,9 @@ namespace ai::TransportFollowPolicy
         // A passenger never steps off a moving deck: it rides to the next stop.
         if (!in.botPlatformStopped)
             return TransportFollowStep::Wait;
+        if (in.botRouteTransport)
+            return in.masterOnDryGround && std::hypot(in.distance2d, in.levelGap) <= kRouteLeaveReachYd
+                ? TransportFollowStep::Leave : TransportFollowStep::Wait;
         // Only a master who has finished moving can be a landing spot.
         if (!in.masterSettled)
             return TransportFollowStep::Wait;

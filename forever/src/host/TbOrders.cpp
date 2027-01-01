@@ -65,6 +65,7 @@
 #include "host/run/TbRun.h"               // #846: the run record a remembered hold belongs to (RunOf, run::Find)
 #include "host/run/TbRunTuning.h"
 #include "runtime/DungeonRunPolicy.h"     // #313: the pull healer's hold rule (PullHoldHealer, PullHoldHealerStillHeld)
+#include "runtime/QueuedOrderPolicy.h"
 #include "slice/SliceHybridPolicy.h"
 #include "slice/SliceSpecPolicy.h"
 #include "slice/SliceDbStore.h"
@@ -2880,6 +2881,10 @@ bool Enqueue(Player* bot, Order order, std::string& code, std::string& detail, u
     Outcomes().Push(order.seq, "queued");
     if (!order.fromRun && !order.placeMaintenance && order.verb != "rekit")
         ai->ClearPartyReclaimHold();
+    if (IsMovementChatOrder(order.verb) || order.verb == "come" || order.verb == "move-direct" ||
+        order.verb == "hold" || order.verb == "ride" ||
+        ((order.verb == "co" || order.verb == "nc") && ai::StrategyListNamesMovementMode(order.arg)))
+        ai->ClearFollowShipLanding();
     rec.queue.push_back(std::move(order));
     return true;
 }

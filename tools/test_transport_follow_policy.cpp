@@ -151,6 +151,45 @@ static void TestStayAndLeave()
     CHECK(DecideTransportFollow(in) == TransportFollowStep::Wait);
 }
 
+static void TestStoppedRouteLeave()
+{
+    constexpr float deckX = 1371.0f, deckY = -4626.0f, deckZ = 54.0f;
+    TransportFollowInput in = Base();
+    in.botAboard = true;
+    in.botRouteTransport = true;
+    in.sameTransport = false;
+    in.masterOnDryGround = true;
+    in.distance2d = std::hypot(1407.0f - deckX, -4626.0f - deckY);
+    in.levelGap = std::fabs(54.0f - deckZ);
+    for (int passenger = 0; passenger < 3; ++passenger)
+        CHECK(DecideTransportFollow(in) == TransportFollowStep::Leave);
+
+    in.botPlatformStopped = false;
+    CHECK(DecideTransportFollow(in) == TransportFollowStep::Wait);
+    in.botPlatformStopped = true;
+    in.masterAboard = true;
+    CHECK(DecideTransportFollow(in) == TransportFollowStep::Wait);
+    in.masterAboard = false;
+    in.sameMap = false;
+    CHECK(DecideTransportFollow(in) == TransportFollowStep::None);
+    in.sameMap = true;
+    in.botRouteTransport = false;
+    CHECK(DecideTransportFollow(in) == TransportFollowStep::Wait);
+    in.botRouteTransport = true;
+
+    in.distance2d = 96.0f;
+    in.levelGap = 28.0f;
+    CHECK(DecideTransportFollow(in) == TransportFollowStep::Leave);
+    in.distance2d = 96.1f;
+    CHECK(DecideTransportFollow(in) == TransportFollowStep::Wait);
+
+    in.distance2d = 5.0f;
+    in.levelGap = 0.0f;
+    in.masterOnDryGround = false;
+    in.masterSettled = true;
+    CHECK(DecideTransportFollow(in) == TransportFollowStep::Wait);
+}
+
 // A bot aboard whose master is out of the leave reach never hands back to ordinary following: it keeps riding.
 static void TestNoHandOffAboard()
 {
@@ -292,6 +331,7 @@ int main()
     TestBoard();
     TestBoardOutOfReachIsNotABoard();
     TestStayAndLeave();
+    TestStoppedRouteLeave();
     TestNoHandOffAboard();
     TestMasterSettledWatch();
     TestDeckSampleReuse();

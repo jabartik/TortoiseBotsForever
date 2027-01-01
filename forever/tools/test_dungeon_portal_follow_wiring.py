@@ -115,10 +115,10 @@ class PortalFollow(unittest.TestCase):
     def test_successful_instance_exit_remembers_the_source_copy(self):
         start = MGR.index("void BotMgr::Think(Bot& bot, Player* me)")
         end = MGR.index('reason = "Player::TeleportTo refused the teleport"', start)
-        catchup = MGR[MGR.index("if (!foundLanding)", start):end]
+        catchup = MGR[MGR.index("bool foundLanding = false;", start):end]
         self.assertIn("instanceExitHere ? me->GetInstanceId() : 0", catchup)
         self.assertLess(catchup.index("me->GetInstanceId()"), catchup.index("if (me->TeleportTo(landing))"))
-        self.assertRegex(catchup, r"if \(me->TeleportTo\(landing\)\)\s*\{\s*if \(returnInstance\)"
+        self.assertRegex(catchup, r"if \(me->TeleportTo\(landing\)\)\s*\{\s*(?:bot\.sharedShipMaster\.Clear\(\);\s*)?if \(returnInstance\)"
                                   r"\s*bot.returnInstance = returnInstance;")
 
     def test_return_memory_clears_on_landing_rebinding_and_dismissal(self):

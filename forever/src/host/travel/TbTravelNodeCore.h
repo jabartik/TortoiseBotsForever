@@ -35,6 +35,7 @@
 
 #include "host/TbHostTaxi.h"
 #include "host/TbHostTransport.h"
+#include "playerbot/RandomBotFacade.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/policy/travel/CreatureLevelPolicy.h"
 #include "playerbot/policy/travel/TaxiChoicePolicy.h"
@@ -147,7 +148,7 @@ inline bool MmapTileLoad(uint32 mapId, uint32 instanceId, int x, int y)
 // fare is the path's own price. A refused link costs -1 and the A* routes around it.
 inline bool FlightLinkUsable(Player* bot, TaxiPathEntry const* taxiPath, uint32 cGold)
 {
-    if (!bot || !taxiPath)
+    if (!bot || !taxiPath || !sRandomBotFacade.IsFreeBot(bot))
         return false;
     uint32 const fromId = taxiPath->FromTaxiNode;
     uint32 const toId = taxiPath->ToTaxiNode;
@@ -175,7 +176,7 @@ inline bool TaxiFly(PlayerbotAI* ai, uint32 pathId, bool* handled)
         *handled = true;
     Player* bot = ai ? ai->GetBot() : nullptr;
     TaxiPathEntry const* taxiPath = bot ? sTaxiPathStore.LookupEntry(pathId) : nullptr;
-    if (!taxiPath)
+    if (!taxiPath || !sRandomBotFacade.IsFreeBot(bot))
         return false;
     Creature* npc = tbhost::taxi::NearestFlightMaster(bot);
     if (!npc)

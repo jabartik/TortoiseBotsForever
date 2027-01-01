@@ -48,6 +48,8 @@ If `AiPlayerbot.CommandPrefix` is set, a whisper without that prefix gets no rep
 
 A line from someone the bot may not receive is dropped without a reply. An admitted line that fails its tier answers in chat (`Only this bot's owner (or a GameMaster) may do that.`); a GM-only word from a non-GM answers `That command is restricted to GameMasters.` An admitted whisper that matches no word answers `I do not understand that command.` Other chat kinds stay silent.
 
+A sell order from a player who is not the bot's owner or hirer is answered `Only the owner or hirer can order a bot to sell.`, at most once in 10 seconds per bot.
+
 ## Chaining with `\\`
 
 A whisper or party line can carry several commands separated by the configured separator. The default is two backslashes:
@@ -203,6 +205,7 @@ The bot tries it once per living party member in range who lacks it, including i
 The bot checks who can receive the buff before queuing and casting it. For example, Arcane Intellect goes to mana users.
 It uses a group version only when at least three eligible members need it and the normal buff and reagent checks pass.
 Otherwise, it casts on members individually.
+In combat the remaining queued casts wait until the fight ends, and a dead bot drops them.
 Select a friendly target to buff just that target. Short spells such as Renew use a single cast, as does Fear Ward.
 Thorns and long blessings qualify. A new blessing replaces that paladin's previous blessing on the same target.
 Self-only spells still cast on the bot.

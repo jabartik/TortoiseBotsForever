@@ -322,7 +322,7 @@ For enemies over six yards above or below, basic assistants require a walkable r
 | TBM addon messages | `host/TbAddonChannel.cpp` plus the `TbAddon*` verb services | Prefix `TBM`, bounded queue shared with supported `.bot` fallback commands, separate world `OnUpdate` drain and Send/Ack/Err answers. |
 | Bot chat | `host/chat/TbChatIn.cpp` | `PlayerScript::OnChat` copies the line; the engine's `chat` strategy turns registered words into triggers/actions. |
 
-Party buff orders check the duration for the caster before queuing eligible member GUIDs, then recheck each before casting.
+Party buff orders check the duration for the caster before queuing eligible member GUIDs, then recheck each before casting. A bot that was sitting keeps the member for one more try and retries it at most once.
 Both checks use the automatic buff target filter with the normalized spell name.
 With no eligible targets, the bot replies to the requester and queues nothing.
 
@@ -343,6 +343,8 @@ It reads the caller's destination during a teleport and rechecks party membershi
 With portal return enabled, both door picks use the copy the bot manager recorded on exit.
 The bot manager reports followers outside portal reach, including bots away on errands, through the existing system chat.
 Cross-map catch-up defers movement and engine cleanup during a taxi flight.
+The money-change hook waives a companion's fare when its taxi advances a leg. The logout save keeps only the current leg if the companion is still in flight, including during an orderly shutdown.
+The travel graph reserves autonomous taxi legs for free bots and checks again at boarding in case a cached route is reused.
 The portal entry job stands a follower up before walking into a player-led five-player dungeon.
 It gives the follower its movement back if a fight starts outside.
 The post-wipe entry job preserves a returning bot's knockback motion if combat starts.
@@ -381,8 +383,20 @@ Auction, vendor, repair and trainer charges use the same guild order spending ch
 
 Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
 For followers at a stopped boat or zeppelin, the host can check whether a deck point is within boarding reach of the dock.
-A follower outside boarding reach can use the host's land walk from the saved pier toward the deck within a four-attempt limit per stop.
-The walk accepts usable partial paths and ends before the first wet or unsupported segment.
+A follower outside boarding reach gets four attempts at an unmarked stop, reset when the followed player steps off.
+The land walk starts standing at run speed and a blocked moment forgets its spline before charging a try.
+The walk uses dry, supported paths; with a saved pier the landing ends within 2.5 yards vertically of the pier or the deck.
+At a known pier, followers outside boarding reach first take a checked dry path of up to 60 yards toward the pier point.
+Getting closer refreshes the attempts. A refused walk is tried again after three seconds for as long as the ship stays stopped.
+Dock pathfinding starts only when the follower has no transport state and uses world coordinates.
+At the sampled Booty Bay and Ratchet stops, a failed deck approach can board from the dry pier edge within 50 yards
+horizontally and 3.5 yards vertically of the player, with line of sight to the player or the boat and both out of combat.
+The `pier-board-check` log records the first refused boarding check on each due attempt at these piers.
+At any boat or zeppelin stop, passengers can leave for the followed player's supported dry position on the same map within 100 yards.
+New movement orders, stays, guards, passive mode and holds or placements clear the pending landing, as does stopping follow.
+The near-distance catch-up exception for a missed landing requires the current follow target to be the bound player.
+After leaving, a bot within one yard of its dry goal resumes following. Complete dry-route checks run every second until five seconds or ship departure, then every three seconds while the landing remains pending.
+The engine build remembers a shared ship so a detached follower can catch up even with line of sight, once the player has dry footing and the host finds a checked dry floor.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 When the startup logger accepts warnings, the host submits pending route backup and skip notices and marks them as shown.
 The route backup notice read and write both use the world database schema guards.

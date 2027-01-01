@@ -474,7 +474,7 @@ namespace ai
         bool needCheck() override
         {
             // The idle formation check runs every three seconds; ground rescue can retry sooner.
-            return NotNearMasterTrigger::needCheck() || PlayerMovedOn() ||
+            return NotNearMasterTrigger::needCheck() || ai->GetFollowShipLanding().first || PlayerMovedOn() ||
                 ai::GroundFollowTrailDue(ai, bot, AI_VALUE(Unit*, "follow target")) ||
                 ai::GroundFollowCatchUpNeeded(ai, bot, AI_VALUE(Unit*, "follow target")) ||
                 ai::GroundFollowRetryDue(ai, bot, AI_VALUE(Unit*, "follow target"));
@@ -488,6 +488,8 @@ namespace ai
                 return false;
 
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
+            if (ai->GetFollowShipLanding().first && ai->IsSafe(followTarget))
+                return true;
             if (ai->PartyReturnWaitMarked() && followTarget && followTarget == ai->GetLiveMaster() &&
                 followTarget->FindMap() == bot->FindMap() && followTarget->IsAlive() &&
                 !bot->IsInCombat() && !followTarget->IsInCombat() && ai->PartyReturnMarkActive())

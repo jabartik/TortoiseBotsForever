@@ -30,6 +30,9 @@ struct Click
 // The reward reply is sent on the packet handler's thread, even for repeatable quests.
 thread_local std::optional<Click> rewardClick;
 constexpr unsigned MaxClicks = 8;
+constexpr uint32 ChallengeQuestId = 80388;
+constexpr uint32 MysteriousStrangerEntry = 81030;
+constexpr uint32 EchoEntry = 62609;
 TortoiseBots::WorldThreadQueue<Click> playerClicks{MaxClicks};
 std::map<ObjectGuid, std::deque<Click>> botClicks; // World thread only.
 std::map<ObjectGuid, std::set<uint32>> refusalTold; // World thread only.
@@ -67,9 +70,11 @@ bool GiverAvailable(WorldObject* giver, Player* bot)
 void HandIn(PlayerbotAI* ai, Player* bot, Quest const* quest, WorldObject* giver)
 {
     uint32 const questId = quest->GetQuestId();
+    // Challenge quests (Hardcore mode, etc.) at the Mysterious Stranger variants are never handed in by bots.
     if (bot->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE || !GiverAvailable(giver, bot) ||
         !InQuestShareRange(bot->GetDistance(giver)) || !giver->hasInvolvedQuest(questId) ||
-        questId == 80388 || giver->GetEntry() == 81030 || giver->GetEntry() == 62609)
+        questId == ChallengeQuestId || giver->GetEntry() == MysteriousStrangerEntry ||
+        giver->GetEntry() == EchoEntry)
         return;
     ::ai::TalkToQuestGiverAction::RewardFinishedQuest(ai, quest, giver);
 }

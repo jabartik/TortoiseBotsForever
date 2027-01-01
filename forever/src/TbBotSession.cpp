@@ -972,6 +972,8 @@ bool BotSession::Tick(uint32 diff)
     if (Player* player = GetPlayer())
     {
         _sawPlayer = true;
+        if (companionTaxi.second && player->m_taxi.empty())
+            companionTaxi = {};
 
         // The core shows a player nothing (Player::CanNeverSee) until its client has reported its clock after the
         // loading screen (CMSG_MOVE_INIT_ACTIVE_MOVER_COMPLETE -> time sync). Without this a bot is in the world but

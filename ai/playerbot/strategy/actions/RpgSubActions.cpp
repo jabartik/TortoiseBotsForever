@@ -209,6 +209,7 @@ bool RpgCancelAction::Execute(Event& event)
 
 bool RpgTaxiAction::Execute(Event& event)
 {
+    if (!sRandomBotFacade.IsFreeBot(bot)) return false;
     rpg->BeforeExecute();
 
     GuidPosition guidP = rpg->guidP();

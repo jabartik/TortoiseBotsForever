@@ -616,7 +616,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
         recovery = update[update.index("if (dungeonLeader && GroundStopOnFoot(bot))"):
                           update.index("if (ledgeFoot &&")]
-        self.assertIn("GroundFloorMissing(ai, bot)", recovery)
+        self.assertIn("GroundFloorMissing(ai, bot, false)", recovery)
         self.assertIn("footing.anchor.last", recovery)
         self.assertIn("footing.instanceId != bot->GetInstanceId()", body(MOVE, "static bool GroundFloorMissing("))
         self.assertLess(recovery.index("StopMoving(false)"), recovery.index("NearTeleportTo("))
@@ -647,7 +647,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         trace_start = 'std::string const detail = "from "'
         self.assertIn(trace_start, update)
         trace = update[update.index(trace_start):update.index("bot->NearTeleportTo(safe.x")]
-        for check in ("from.x", "from.y", "from.z", "safe.x, safe.y, safe.z", "far", "kFollowFootingRescue"):
+        for check in ("from.x", "from.y", "from.z", "safe.x, safe.y, safe.z", "longWay", "kFollowFootingRescue"):
             self.assertIn(check, trace)
         records = (ROOT / "runtime/RunTraceRecords.h").read_text()
         self.assertRegex(body(records, "inline uint32_t FollowPlaceIntervalMs("),
@@ -746,6 +746,32 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         self.assertIn("NearTeleportTo(safe.x, safe.y, safe.z", rescue)
         anchor = body(MOVE, "static ai::GroundStopAnchor<ai::TrailStep>* PlayerGroundStopAnchor(")
         self.assertRegex(anchor, r"footing\.recoveryProgressMs && !GroundTrailWalkArrived\(bot, move\)\)\s+return nullptr;")
+
+    def test_capped_footing_returns_let_the_follower_follow_again(self):
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        rescue = update[update.index("if (GroundFloorMissing("):]
+        rescue = rescue[:rescue.index("if (spline.Finalized() || move.followGroundTrailSpline != id)")]
+        gate = rescue.index("if (!footing.olderReturn || now - *footing.olderReturn >= 30000)")
+        self.assertLess(gate, rescue.index("ai->StopMoving(false)"))
+        self.assertLess(gate, rescue.index("move.BlockFollow(dungeonLeader->GetGUID(), false, now)"))
+        self.assertLess(rescue.index("ai->StopMoving(false)"), rescue.index("NearTeleportTo("))
+        self.assertNotIn("footing.anchor", rescue[gate:])
+        self.assertRegex(rescue[gate:], r"NearTeleportTo\(safe\.x, safe\.y, safe\.z, bot->GetOrientation\(\)\);\s*"
+                                      r"return true;\s*\}\s*return false;")
+
+    def test_the_capped_return_wait_lets_follow_and_chase_walk_on_floor(self):
+        # During the 30 s wait after two returns the safe point stays set; movement gates let the bot walk while its
+        # path has floor support, while the follow-walk update still detects the missing floor and tries the trail.
+        missing = body(MOVE, "static bool GroundFloorMissing(")
+        self.assertIn("bool allowWalkDuringReturn = true", missing)
+        self.assertRegex(missing, r"if \(allowWalkDuringReturn && footing\.olderReturn &&\s*"
+                                  r"WorldTimer::getMSTime\(\) - \*footing\.olderReturn < 30000\)\s+return false;")
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        self.assertIn("GroundFloorMissing(ai, bot, false)", update)
+        for signature in ("GuardedFollow", "GuardedChase", "DispatchMovement"):
+            with self.subTest(signature=signature):
+                step = body(MOVE, f"bool MovementAction::{signature}(")
+                self.assertRegex(step, r"GroundFloorMissing\((ai|botAi), bot\)")
 
     def test_running_chase_is_checked_before_waiting_for_the_next_action(self):
         start, enemy = (-63.0, -318.2, 71.3), (-60.0, -320.7, 72.0)

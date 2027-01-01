@@ -46,8 +46,26 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 
 A movement order such as `come` ends the bot's meal and starts the ordered walk when the route is clear.
 With `follow`, bots walk to the pier, board a stopped boat or zeppelin when in reach and can catch up if they miss it.
-They can walk past your last dry spot, with up to four tries per stop. They retry if the walk ends short, is interrupted, or makes no progress for three seconds.
-Bots finish their flight path before catching up when you change maps.
+Bots that lose their place aboard wait until you are on firm, dry ground and there is a checked landing, even if they can see you.
+Bots leave a stopped boat or zeppelin to join you on dry ground within 100 yards, even while you are walking or running.
+New movement orders, stays, guards, passive mode and holds or placements end pending ship landing recovery, as does stopping follow.
+Nearby ship landing recovery applies only when the bot follows its bound player. Bots following another member use normal catch-up rules.
+After leaving, bots already at the dry goal resume following. Otherwise they check for a complete dry path every second, then every three seconds once catch-up is due after five seconds or ship departure.
+At a boat stop with a known pier, bots outside boarding reach try a dry walk of up to 60 yards to that pier.
+They retry a refused walk after three seconds while the boat stays stopped and get fresh tries as they come closer.
+At other stops, they get up to four tries and get four fresh tries if you step off and board again.
+They retry if the walk ends short, is interrupted, or makes no progress for three seconds.
+They stand up and run toward the boarding point when a dry path gets them closer. Otherwise they wait on the pier.
+A blocked moment interrupts the walk without spending a try.
+When bots remember where you stood on the pier, their walk toward the ship ends within 2.5 yards of that spot's height or the deck height.
+At Booty Bay and Ratchet, bots at the dry pier edge can board from up to 50 yards away and 3.5 yards above or below you
+after approaching the pier, if neither of you is fighting.
+Companions pay no fare on any leg when following your flight. If the companion logs out during the flight, it resumes only the leg it had started. You can still order a flight.
+Bots farther than 300 yards from the flight master cannot start walking there to board your flight.
+They board your whole booked route to its last stop, not only the next stop.
+After boarding they ignore that flight and follow your next one after you land.
+Your landing ends their chance to board. If you change maps, companions finish any flight already underway and then catch up.
+Free bots still choose their own flights.
 Bots can trade while eating or drinking. A warlock's automatic stone service waits until the meal ends.
 Bots check every open loot roll at each voting interval, even while eating or drinking. The Loot tab shows votes the game accepted.
 Bots pass when they cannot take the item, and tell you why if you ordered need or greed. Items that fit in existing stacks can still be rolled on.
@@ -374,7 +392,7 @@ The [autonomous alt invite rules](roster-and-hiring.md#alts-playing-on-their-own
 - Followers can copy your latest drop to a checked landing with a route to you, even after you walk uphill from it.
 - In five-player dungeons you lead, melee bots stop chasing across gaps unless a walking route or your recorded steps lead to the enemy.
 - Followers keep their original footing check along a walk. Doors and other hazards still stop unsafe walks.
-- A follower that loses footing tries a recorded step below it, then returns to the same spot at most twice in 30 seconds.
+- A follower that loses footing tries a recorded step below it, then returns to the same spot at most twice in 30 seconds; after that it follows normally, keeps that spot as its anchor and walks only where the next step has floor.
 - In dungeons you lead, healers can take a safe detour of up to 80 yards to get within healing range and sight or
   reach a nearby body.
 - A healer on a [resurrection walk](../dungeons-and-raids.md#dead-bots) keeps going between legs. Your movement orders
