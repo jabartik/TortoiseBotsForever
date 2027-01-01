@@ -157,6 +157,8 @@ bool KnowsNormalResurrection(Player* member, bool isRealPlayer)
             return knows("redemption", {7328, 10322, 10324, 20772, 20773});
         case CLASS_SHAMAN:
             return knows("ancestral spirit", {2008, 20609, 20610, 20776, 20777});
+        case CLASS_DRUID:
+            return knows("revive", {437138, 1237948, 1237949, 1237950, 1237951});
         default:
             return false;
     }
@@ -166,6 +168,9 @@ bool KnowsNormalResurrection(Player* member, bool isRealPlayer)
 bool OocRebirthTrigger::IsTargetValid(Unit* target)
 {
     if (!RebirthTrigger::IsTargetValid(target))
+        return false;
+    // Revive raises the same body without spending the 30 min cooldown.
+    if (ai->HasSpell("revive"))
         return false;
     // A nearby healer should never override an explicit revive order.
     if (!AI_VALUE(std::list<ObjectGuid>, "revive targets").empty())

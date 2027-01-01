@@ -537,12 +537,10 @@ namespace ai
         }
     };
 
-    // mod-playerbots parity (DRU-1): out-of-combat resurrection. Vanilla
-    // druids have no normal resurrect, only Rebirth, so a dead party member
-    // out of combat sits until a priest/paladin/shaman wakes up — or the
-    // druid burns its 30 min battle rez. This trigger stays quiet while any
-    // living groupmate of a resurrecting class (priest/paladin/shaman) is
-    // around; their normal rez is always preferred. Gates on IsTargetValid
+    // Out-of-combat Rebirth for a druid that does not know Revive: it burns
+    // its 30 min battle rez only while no living groupmate near the body knows
+    // a normal resurrection (priest, paladin, shaman, druid). A druid that
+    // knows Revive never uses this trigger. Gates on IsTargetValid
     // (public) rather than IsActive (private in SpellTargetTrigger), so the
     // base cooldown/spellbook checks and manual revive-target assignment
     // keep working untouched. Defined in DruidTriggers.cpp.
