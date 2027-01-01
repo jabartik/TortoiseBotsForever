@@ -39,6 +39,7 @@
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbGridHelpers.h"
 #include "host/TbHostIdleTank.h"
+#include "host/TbHostSocial.h"
 #include "host/TbIdCheck.h"
 #include "playerbot/policy/combat/CombatIdlePolicy.h"
 #include "playerbot/policy/combat/PetHoldPolicy.h"
@@ -407,6 +408,7 @@ Player* PlayerbotAI::GetGroupMaster()
     Group* group = bot->GetGroup();
     if (group)
     {
+        uint32 const ownerBnet = tbhost::social::PartyMasterOwnerAccount(bot, *group);
         // 1. If the bot already has an active real player master in this group,
         // that master takes supreme authority.
         Player* liveMaster = GetLiveMaster();
@@ -416,7 +418,7 @@ Player* PlayerbotAI::GetGroupMaster()
 
         // 2. If the group leader is a real player, that leader takes authority.
         Player* leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
-        if (leader && leader->IsInWorld() && IsRealPlayer(leader))
+        if (!ownerBnet && leader && leader->IsInWorld() && IsRealPlayer(leader))
             return leader;
 
         // 3. If the group leader is a bot, look for any real player in the group.
@@ -428,9 +430,12 @@ Player* PlayerbotAI::GetGroupMaster()
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
         {
             Player* member = ObjectAccessor::FindPlayer(slot.guid);
-            if (member && member->IsInWorld() && IsRealPlayer(member))
+            if (member && member->IsInWorld() && IsRealPlayer(member) &&
+                (!ownerBnet || member->GetSession()->GetBattlenetAccountId() == ownerBnet))
                 return member;
         }
+        if (ownerBnet)
+            return nullptr;
 
         // 4. No real player in the group: fall back to the bot group leader.
         if (leader)
@@ -5405,6 +5410,15 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
         return;
     }
 
+    Group* const party = bot->GetGroup();
+    bool const ownerWait = party && tbhost::social::PartyMasterOwnerAccount(bot, *party) && !GetGroupMaster();
+    if (!std::exchange(waitingForOwner_, ownerWait) && ownerWait)
+    {
+        StopMoving();
+        static TortoiseBots::partyghost::PartyLines lines;
+        if (bot->GetMap()->IsDungeon() && lines.Take(party->GetGUID().GetCounter(), 0, time(nullptr)))
+            SayToParty("I am waiting for my owner.");
+    }
     // Sample actual separation before another flee/spread can replace its
     // pending observation. A new heading is never bad merely for being used.
     LastMovement& movement = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();

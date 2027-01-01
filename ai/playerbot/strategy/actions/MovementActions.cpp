@@ -14555,6 +14555,8 @@ bool MoveToLootAction::Execute(Event& event)
     bool const orderedLoot = (lootStack && lootStack->HasPlayerOrder(loot.guid)) ||
         TortoiseBots::RemoteCommander::LootOrders().Watching(tbhost::GuidKey(bot->GetGUID()),
             tbhost::GuidKey(loot.guid), orderedItem);
+    if (ai->IsWaitingForOwner() && !orderedLoot)
+        return false;
     bool const wakeGuard = ai::LootWalkWakeGuardApplies(
         bot->GetMap() && (bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid()), orderedLoot);
     if (wakeGuard)

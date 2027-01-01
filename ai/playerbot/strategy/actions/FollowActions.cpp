@@ -2016,7 +2016,7 @@ bool StopFollowAction::isUseful()
 
 Unit* ReachLeaderFightAction::FindAnchor(bool hasTarget)
 {
-    bool const joinAllowed = ai::LeaderFightJoinAllowed(
+    bool const joinAllowed = !ai->IsWaitingForOwner() && ai::LeaderFightJoinAllowed(
         ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState()));
     bool const inCombatState = ai->IsStateActive(BotState::BOT_STATE_COMBAT);
     bool const alive = bot->IsAlive();

@@ -100,7 +100,7 @@ account's real session begins loading, so an owner reclaiming the character keep
 Ordinary party adoption checks the owned bot's cached Battle.net account or the hire registry's hirer character.
 Party leadership passes to a real member, with preference for the bot's owner.
 The host can bind a masterless owned bot to its returning owner before the bot's AI restarts.
-The movement fallback can follow the party while the bot waits for an eligible master.
+An ordinary masterless owned bot with a known owner account waits in place when no character on that account is in the party.
 
 ## 4. One world thread
 
