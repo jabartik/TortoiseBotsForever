@@ -9,6 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = (ROOT / 'forever/src/slice/SliceCharmYield.cpp').read_text()
+RUN = (ROOT / 'forever/src/host/run/TbRun.cpp').read_text()
 
 
 def span(text, start, end):
@@ -48,10 +49,10 @@ class GuideHold(unittest.TestCase):
 
     def test_sealed_room_guardians_bypass_the_shared_hold(self):
         hold = span(SRC, 'bool GuideHoldsUnit(', 'bool GuideHoldsArea(')
-        exception = 'if (ai::SideRoomPlayerGuardian(ai, bot, unit))\n        return false;'
+        exception = 'if (!raid && ai::SideRoomPlayerGuardian(ai, bot, unit))\n        return false;'
         self.assertIn(exception, hold)
         self.assertLess(hold.index('GuideControlled(ai, unit)'), hold.index(exception))
-        self.assertLess(hold.index(exception), hold.index('gd::MayHarm(GuideEnemyOf(bot, player, unit, false)'))
+        self.assertLess(hold.index(exception), hold.index('GuideEnemyOf(bot, player, unit)'))
         for function, end in (('bool GuideHoldVeto(', 'Unit* GuidePickTarget('),
                               ('Unit* GuidePickTarget(', 'bool SpellIsCleaveToggle('),
                               ('bool GuideHoldsSpell(', 'bool HeldBystanderInTotemReach(')):
@@ -62,6 +63,7 @@ class GuideHold(unittest.TestCase):
         cleave = span(SRC, 'bool IsCleaveToggleAction(Action* action)', '// Whether a single-target action hurts')
         hold = span(SRC, 'gd::Enemy GuideEnemyOf(', 'bool SpellIsCleaveToggle(')
         taunt = span(SRC, 'bool GuideRaidTauntHeld(', '// The cast gate,')
+        rescuer = span(RUN, 'bool GuideNearestMelee(', 'bool RunnerGuardOfMember(')
         code = r'''
 #include "host/run/TbRunGuidePure.h"
 #include <algorithm>
@@ -69,9 +71,15 @@ class GuideHold(unittest.TestCase):
 #include <cstdio>
 #include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 namespace gd = TortoiseBots::run::guide;
 struct Player;
+struct Group {
+    struct MemberSlot { Player* guid; };
+    std::vector<MemberSlot> members;
+    std::vector<MemberSlot> const& GetMemberSlots() const { return members; }
+} group;
 struct Unit {
     std::uint64_t id = 0; Unit* victim = nullptr; std::map<Unit const*, float> threat; float x = 0;
     std::uint32_t health = 100;
@@ -79,13 +87,16 @@ struct Unit {
     float GetHealthPct() const { return static_cast<float>(health); }
     Player* ToPlayer() { return player; }
     Player* player = nullptr;
-    bool IsPlayer() const { return false; } bool IsAlive() const { return true; } Unit* GetVictim() const { return victim; }
+    bool alive = true;
+    bool IsPlayer() const { return false; } bool IsAlive() const { return alive; } Unit* GetVictim() const { return victim; }
+    bool IsInMap(Unit*) const { return true; }
+    float GetDistance(Unit* unit) const { return std::abs(x - unit->x); }
     float GetDistance(float centre, float, float) const { return std::abs(x - centre); }
 };
 struct Player : Unit {
     Player() { player = this; }
     bool IsValidAttackTarget(Unit* u) const { return u->id < 100; }
-    unsigned GetGroup() const { return 1; }
+    Group* GetGroup() const { return &group; }
     bool healer = false, isBot = false, tanks = false;
     Player* GetGUID() { return this; }
     std::vector<Unit*> incoming;
@@ -106,6 +117,10 @@ struct PlayerbotAI {
     static bool IsTank(Player* who) { return who == asker ? tank : who->tanks; }
 };
 bool PlayerbotAI::melee = false; bool PlayerbotAI::tank = false; Player* PlayerbotAI::asker = nullptr;
+struct PlayerbotAIStorage {
+    static PlayerbotAIStorage& Instance() { static PlayerbotAIStorage storage; return storage; }
+    PlayerbotAI* GetAI(Player*) { static PlayerbotAI ai; return &ai; }
+};
 struct Action {
     Unit* target = nullptr; std::string name, targetName = "current target"; bool area = false;
     virtual ~Action() = default;
@@ -132,7 +147,15 @@ Player* GuidePlayerOf(Player* bot, bool* raid = nullptr) {
 }
 bool GuideHitSince(Player*, Unit* u, std::uint32_t& since) { return hits.Since(1, u->id, now, since); }
 std::uint32_t GuideOnWeakMs(Player*, Unit* u) { return weakBy.count(u) ? weakBy[u] : weakMs; }
-bool GuideNearestMelee(Player*, Unit*) { ++nearestReads; return nearest; }
+struct RunRec { bool guideRaid = false; };
+RunRec const* GuideRunOfBot(Player*) { static RunRec rec; rec.guideRaid = raidGuide; return &rec; }
+bool GuideRosterBot(RunRec const&, Player* member, Group const*) { return member->isBot; }
+Player* InWorld(Player* member) { return member; }
+''' + rescuer.replace('GuideNearestMelee', 'NearestRescuer') + r'''
+bool GuideNearestMelee(Player* bot, Unit* unit) {
+    ++nearestReads;
+    return group.members.empty() ? nearest : NearestRescuer(bot, unit);
+}
 } }
 Unit* sealedGuardian = nullptr;
 namespace ai {
@@ -277,6 +300,43 @@ int main()
     second.isBot = false; PlayerbotAI::tank = false;
     hits.Note(1, d.id, 1000); hits.Note(1, e.id, 1000); attackers = { &e, &d }; area = attackers; selected = &e;
     CHECK(!held(single)); CHECK(pick() == &d);
+    // An untouched add stays on a healer while the player tanks and any off tanks are dead.
+    hits = gd::HitLog(); single.target = &c; attackers = { &c }; area = attackers;
+    for (int size : {5, 40})
+    {
+        raidGuide = size == 40;
+        int const tanks = raidGuide ? 4 : 1, healers = raidGuide ? 10 : 1;
+        std::vector<Player> members(size - 1);
+        group.members = {{&player}};
+        for (int i = 0; i < size - 1; ++i)
+        {
+            Player& member = members[i];
+            member.isBot = true;
+            member.tanks = i < tanks - 1;
+            member.alive = !member.tanks;
+            member.healer = i >= tanks - 1 && i < tanks - 1 + healers;
+            member.x = static_cast<float>(i + 1);
+            group.members.push_back({&member});
+        }
+        c.victim = &members[tanks - 1];
+        Player* const first = &members[tanks - 1 + healers];
+        Player* const second = first + 1;
+        weakBy[&c] = 2999;
+        CHECK(GuideHoldsUnit(&ai, first, &player, &c, false, raidGuide));
+        weakBy[&c] = 3001;
+        CHECK(!GuideHoldsUnit(&ai, first, &player, &c, false, raidGuide));
+        CHECK(GuideHoldsUnit(&ai, second, &player, &c, false, raidGuide));
+        CHECK(GuideHoldsUnit(&ai, first, &player, &c, true, raidGuide));
+        CHECK(GuidePickTarget(&ai, first, &player, raidGuide) == &c);
+        CHECK(GuidePickTarget(&ai, second, &player, raidGuide) == nullptr);
+        if (raidGuide)
+        {
+            second->x = first->x;
+            CHECK(!GuideHoldsUnit(&ai, first, &player, &c, false, true));
+            CHECK(GuideHoldsUnit(&ai, second, &player, &c, false, true));
+        }
+        group.members.clear();
+    }
     if (fails) std::printf("%d failures\n", fails);
     return fails ? 1 : 0;
 }

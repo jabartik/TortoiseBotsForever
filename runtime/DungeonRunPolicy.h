@@ -36478,7 +36478,8 @@ inline void WipeReturnLanded(Run& r, std::size_t target, const std::string& note
     r.strandWaits = 0;
     ForgetLootAhead(r);
     ForgetLootAheadDeaths(r);
-    r.wipeRetryBoss = WipeRetryBoss(r) ? r.step : static_cast<std::size_t>(-1);
+    if (WipeRetryBoss(r))
+        r.wipeRetryBoss = r.step;
     // #1265: the return of a skipped living boss leaves the run on the boss row (BossSkipSettle pauses or goes on).
     if (r.bossSkipRow != r.step)
         r.step = target;
@@ -45950,7 +45951,8 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
 {
     const PlanStep* const boss = BossDoorRow(r);
     const PlanStep* const ritualDoor = RitualRetryDoor(r);
-    bool const retry = ritualDoor || r.autoRegroups;
+    bool const retry = ritualDoor || r.autoRegroups || (boss && r.wipeRetryBoss < r.plan->steps.size() &&
+        boss == &r.plan->steps[r.wipeRetryBoss]);
     if ((!boss && !ritualDoor) || f.anyInCombat || f.leadInCombat || (boss && BossDoorBossDown(r, f, *boss)) ||
         (retry && (r.regroup || r.walkBack || r.walkBackDue)))
         return false;
@@ -63961,8 +63963,10 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     BossFallTick(r, base, dt);
     PlanStep const* pointUse = Current(r);
     if (const PlanStep* const boss = BossDoorRow(r);
-        r.bossDoorGatherMs && boss && BossDoorBossDown(r, base, *boss))
+        (r.bossDoorGatherMs || r.wipeRetryBoss != std::size_t(-1)) && boss && BossDoorBossDown(r, base, *boss))
     {
+        if (r.wipeRetryBoss == static_cast<std::size_t>(boss - r.plan->steps.data()))
+            r.wipeRetryBoss = static_cast<std::size_t>(-1);
         r.bossDoorGatherMs = 0;
         if (r.phase == Phase::Gather)
             EnterPhase(r, Phase::Begin);
@@ -66728,8 +66732,14 @@ inline std::string TickBody(Run& r, const Facts& input, std::uint32_t dt, const 
         (f.bossEncounterDone || f.bossDeadNearSpot || f.eventData == 3 || (f.bossOwnDead && f.bossOwnDeadEntry == b->entry)))
     {
         std::size_t const last = static_cast<std::size_t>(b - r.plan->steps.data());
-        while (Current(r) && r.step <= last && !r.untilHit && !r.escortWait)
+        constexpr unsigned kEscortStepsPerTick = 8;
+        for (unsigned i = 0; i < kEscortStepsPerTick && Current(r) && r.step <= last && !r.untilHit && !r.escortWait; ++i)
+        {
+            std::size_t const before = r.step;
             NextStep(r, "event done: the escort's last boss is dead or the event is done");
+            if (r.step == before)
+                break;
+        }
         return order;
     }
     // An escort's NPC read dead or gone stops the run on this tick, wherever the event's steps stand: its holds, its

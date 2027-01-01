@@ -3570,6 +3570,9 @@ RaidGuideMembers ReadRaidGuideMembers(RunRec& rec, Player* player, Group* group)
         bool const inside = inDungeon && inWorld && member->IsInMap(player);
         bool const alive = member && member->IsAlive();
         bool const healer = !commander && (member ? PlayerbotAI::IsHeal(member) : rec.guideHealers.count(slot.guid) != 0);
+        if (inside && alive)
+            for (Unit* attacker : member->getAttackers())
+                GuideOnWeakMs(member, attacker);
         if (healer)
             healers.insert(slot.guid);
         read.deaths.Read(slot.name, inside && !alive, healer, inside && alive);
@@ -7464,11 +7467,17 @@ bool GuideNearestMelee(Player* bot, Unit* enemy)
     RunRec const* const rec = GuideRunOfBot(bot);
     if (!rec || !group)
         return true;
+    bool const raid = rec->guideRaid;
     float const mine = bot->GetDistance(enemy);
+    PlayerbotAI* const myAi = PlayerbotAIStorage::Instance().GetAI(bot);
+    auto const myRank = std::tuple{raid && myAi && myAi->IsRanged(bot), mine, bot->GetGUID()};
     for (Group::MemberSlot const& slot : group->GetMemberSlots())
         if (Player* const other = InWorld(slot.guid); other && other != bot && GuideRosterBot(*rec, slot.guid, group) &&
-            other->IsAlive() && other->IsInMap(enemy) && !PlayerbotAI::IsHeal(other) && other->GetDistance(enemy) < mine)
-            if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(other); ai && !ai->IsRanged(other))
+            other->IsAlive() && other->IsInMap(enemy) && !PlayerbotAI::IsHeal(other) &&
+            (!raid || !PlayerbotAI::IsTank(other)))
+            if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(other); ai &&
+                (raid ? std::tuple{ai->IsRanged(other), other->GetDistance(enemy), slot.guid} < myRank
+                      : other->GetDistance(enemy) < mine && !ai->IsRanged(other)))
                 return false;
     return true;
 }

@@ -133819,6 +133819,93 @@ static void TestWipedBossDoorGatherUsesTheRetryLimit()
     CHECK(Has(retry.note, "300 within 30 s") && Has(retry.note, "Follower"));
 }
 
+static void TestFullBossWipeReplaysAndGathersInsideTheDoor()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), Step(PlanStepKind::Move, 35.0f),
+        Step(PlanStepKind::Move, 60.0f), BossStep(0, 200), Step(PlanStepKind::Move, 110.0f)};
+    plan.steps[3].x = 70.0f;
+    plan.steps[3].radius = 40.0f;
+    plan.steps[3].door = 300;
+    Run r = Start(&plan, 3);
+    Facts dead = Party(70.0f);
+    dead.alive = 0;
+    dead.dead = dead.total;
+    dead.leadAlive = false;
+    Tick(r, dead);
+    CHECK(r.wipeReturnOwed);
+
+    Facts f = Party(10.0f);
+    f.members = {MemberAt(f.carrier, 10, 0, 0, 0), MemberAt("Member 1", 10, 0, 0, 0),
+        MemberAt("Member 2", 10, 0, 0, 0), MemberAt("Member 3", 10, 0, 0, 0), MemberAt("Follower", 10, 0, 0, 0)};
+    f.pointLiquid = [](float, float, float) { return false; };
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    RescueReadAt(f, 10.0f, 0.0f, 0.0f);
+    for (int i = 0; i < 4 && r.step == 3; ++i)
+        Tick(r, f);
+    CHECK(r.step == 0 && !r.wipeReturnOwed && r.wipeRetryBoss == 3 && r.autoRegroups == 0);
+    for (std::size_t row = 0; row < 2; ++row)
+    {
+        f.leadX = plan.steps[row].x;
+        for (MemberFact& member : f.members)
+            member.x = f.leadX;
+        Tick(r, f);
+        CHECK(r.step == row + 1 && r.wipeRetryBoss == 3);
+    }
+    if (r.step != 2)
+        return;
+    f.leadX = 60.0f;
+    for (MemberFact& member : f.members)
+        member.x = f.leadX;
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+    Tick(r, f); // nearby, but the door sides have no read yet
+    CHECK(r.step == 2 && r.bossDoorGatherMs > 0);
+    f.leadInsideBossDoor = f.bossDoorSideKnown = true;
+    for (MemberFact& member : f.members)
+        member.insideBossDoor = true;
+    Tick(r, f);
+    CHECK(r.step == 3 && r.wipeRetryBoss == 3);
+    if (r.step != 3)
+        return;
+    f.members.back().insideBossDoor = false;
+    Run timeout = r;
+    std::string order;
+    CHECK(BossDoorGatherTick(timeout, f, *Current(timeout), order, 30000));
+    CHECK(timeout.state == State::Paused && Has(timeout.note, "300 within 30 s") && Has(timeout.note, "Follower"));
+
+    Run past = r;
+    NextStep(past, "skipped the boss");
+    CHECK(past.step == 4 && past.wipeRetryBoss == static_cast<std::size_t>(-1));
+    f.bossEncounterDone = true;
+    Tick(r, f);
+    CHECK(r.wipeRetryBoss == static_cast<std::size_t>(-1));
+}
+
+static void TestEscortCompletionYieldsAtHeldFinalRow()
+{
+    DungeonPlan plan;
+    PlanStep hold = Step(PlanStepKind::Hold);
+    hold.flags |= ai::kPlanFlagEscortNpc;
+    plan.steps.push_back(hold);
+    plan.steps.resize(12, Step(PlanStepKind::Move));
+    plan.steps.push_back(BossStep(0, 200));
+    Run r = Start(&plan);
+    r.escortTracked = true;
+    r.walkPastHeld = true;
+    Facts f = Party();
+    f.bossEncounterDone = true;
+
+    TickBody(r, f, kTickMs, Tuning().restLines, false);
+    CHECK(r.step > 0 && r.step < plan.steps.size() - 1);
+    TickBody(r, f, kTickMs, Tuning().restLines, false);
+    CHECK(r.state == State::Running && r.step == plan.steps.size() - 1);
+    CHECK(Has(r.note, "waiting for combat to end"));
+    r.heldCombatDue = true;
+    TickBody(r, f, kTickMs, Tuning().restLines, false);
+    CHECK(r.state == State::Done);
+}
+
 static void TestBossDoorGatherNamesMissingMembersAtItsLimit()
 {
     DungeonPlan plan;
@@ -134302,6 +134389,8 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestClosingBossDoorGather)
     RUN_CASE(TestWipeRetryWaitsForTheLastMemberInsideTheDoor)
     RUN_CASE(TestWipedBossDoorGatherUsesTheRetryLimit)
+    RUN_CASE(TestFullBossWipeReplaysAndGathersInsideTheDoor)
+    RUN_CASE(TestEscortCompletionYieldsAtHeldFinalRow)
     RUN_CASE(TestBossDoorGatherNamesMissingMembersAtItsLimit)
     RUN_CASE(TestBossDeathDuringDoorGatherRestoresIdleCeiling)
     RUN_CASE(TestDeadMemberAtAShutBossDoorIsRevivedFirst)

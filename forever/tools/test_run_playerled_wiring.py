@@ -186,7 +186,7 @@ class RaidGuide(unittest.TestCase):
         commander = (ROOT / "forever/src/host/player/TbPlayerCommanderPure.h").read_text()
         self.assertIn("raidGuide ? RC::kMaxRaidBindSize : kMaxParty", commander)
 
-    def test_forty_slots_resolve_once_and_no_raid_enemy_scans_the_roster(self):
+    def test_forty_slots_resolve_once(self):
         tick = func(RUN_CPP, "void GuideRunTick(")
         self.assertEqual(tick.count("ReadRaidGuideMembers("), 1)
         read = func(RUN_CPP, "RaidGuideMembers ReadRaidGuideMembers(")
@@ -194,9 +194,22 @@ class RaidGuide(unittest.TestCase):
         self.assertEqual(read.count("FindConnectedPlayer(slot.guid)"), 1)
         self.assertIn("rec.guideRaid ? &raidMembers.players : nullptr", tick)
         self.assertIn("if (!roster && group)", func(MIDBIND, "std::vector<midbind::StepObs> ReadMidBindSteps("))
-        holds = func(HOLD, "bool GuideHoldsUnit(")
-        self.assertLess(holds.index("if (raid)"), holds.index("GuideNearestMelee("))
         self.assertIn("victim->GetGroup()", func(HOLD, "gd::RaidVictim GuideRaidVictim("))
+
+    def test_untouched_raid_add_on_healer_gets_one_rescuer(self):
+        tick = func(RUN_CPP, "void GuideRunTick(")
+        self.assertIn("raidMembers = ReadRaidGuideMembers(rec, player, group)", tick)
+        roster = func(RUN_CPP, "RaidGuideMembers ReadRaidGuideMembers(")
+        self.assertIn("GuideOnWeakMs(member, attacker)", roster)
+        enemy = func(HOLD, "gd::Enemy GuideEnemyOf(")
+        self.assertNotIn("if (!raid)", enemy)
+        self.assertIn("e.onWeakMs = TortoiseBots::run::GuideOnWeakMs(bot, unit);", enemy)
+        holds = func(HOLD, "bool GuideHoldsUnit(")
+        self.assertIn("!area && enemy.onWeakMs > gd::kWeakMs", holds)
+        self.assertIn("GuideNearestMelee(bot, unit)", holds)
+        nearest = func(RUN_CPP, "bool GuideNearestMelee(")
+        self.assertIn("other->IsAlive()", nearest)
+        self.assertIn("(!raid || !PlayerbotAI::IsTank(other))", nearest)
 
     def test_raid_taunts_and_guide_movement_have_separate_gates(self):
         spell = func(HOLD, "bool GuideHoldsSpell(")

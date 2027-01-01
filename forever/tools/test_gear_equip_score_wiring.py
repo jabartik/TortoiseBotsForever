@@ -60,6 +60,19 @@ class GearEquipScoreTest(unittest.TestCase):
         self.assertIn('ItemStatWeight(bot, item, ai) <= wornScore', before_reserving_slot)
         self.assertIn('FORCE_USAGE_EQUIP', before_reserving_slot.split('<= wornScore')[0])
 
+    def test_tank_takes_a_lower_scoring_shield_and_forced_items_respect_locks(self):
+        source = (ROOT / 'ai/playerbot/strategy/actions/EquipAction.cpp').read_text()
+        audit = source.split('bool EquipUpgradesAction::Execute(')[1].split('filledSlots.insert(slot)')[0]
+        self.assertLess(audit.index('forced != locked(j)'), audit.index('iWeight > jWeight'))
+        comparison = audit[audit.index('if (locked(worn) || locked(offhand))'):]
+        self.assertLess(comparison.index('if (locked(worn) || locked(offhand))'), comparison.index('!locked(item)'))
+        self.assertIn('!locked(item) && sRandomItemMgr.ItemStatWeight(bot, item, ai) <= wornScore', comparison)
+        self.assertIn('QueryItemUsageForEquip(qualifier, bot, ai, &specCorrection)', comparison)
+        self.assertIn('if (!specCorrection)', comparison)
+        usage = (ROOT / 'ai/playerbot/strategy/values/ItemUsageValue.cpp').read_text()
+        shield = usage.split('bool const correctSpec = (shieldForSpec && oldOffSpecWeapon)')[1]
+        self.assertIn('*specCorrection = correctSpec;', shield.split('bool existingShouldEquip')[0])
+
     def test_a_hired_bot_keeps_its_tier_set(self):
         action = (ROOT / "ai/playerbot/strategy/actions/EquipAction.cpp").read_text()
         body = action[action.index("bool EquipUpgradesAction::Execute("):]

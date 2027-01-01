@@ -495,15 +495,14 @@ std::vector<Unit*> GuideEnemiesAround(PlayerbotAI* ai, Player* bot, float x, flo
     return out;
 }
 
-gd::Enemy GuideEnemyOf(Player* bot, Player* player, Unit* unit, bool raid)
+gd::Enemy GuideEnemyOf(Player* bot, Player* player, Unit* unit)
 {
     gd::Enemy e;
     e.hit = TortoiseBots::run::GuideHitSince(player, unit, e.sinceHitMs);
     e.onPlayer = unit->GetVictim() == player;
     e.playerThreat = ThreatValue::GetThreat(player, unit);
     e.botThreat = ThreatValue::GetThreat(bot, unit);
-    if (!raid)
-        e.onWeakMs = TortoiseBots::run::GuideOnWeakMs(bot, unit);
+    e.onWeakMs = TortoiseBots::run::GuideOnWeakMs(bot, unit);
     return e;
 }
 
@@ -532,14 +531,15 @@ bool GuideHoldsUnit(PlayerbotAI* ai, Player* bot, Player* player, Unit* unit, bo
         return false;       // an order of the player always goes through
     if (GuideControlled(ai, unit))
         return true;        // a control mark lets only the control through
-    if (raid)
-        return PlayerbotAI::IsTank(bot) ? !gd::MayHarm({}, area, false, false, GuideRaidVictim(bot, player, unit), true) :
-            !gd::MayHarm(GuideEnemyOf(bot, player, unit, true), area, false, false);
-    if (ai::SideRoomPlayerGuardian(ai, bot, unit))
+    if (raid && PlayerbotAI::IsTank(bot))
+        return !gd::MayHarm({}, area, false, false, GuideRaidVictim(bot, player, unit), true);
+    if (!raid && ai::SideRoomPlayerGuardian(ai, bot, unit))
         return false;
-    bool const melee = !ai->IsRanged(bot) && !PlayerbotAI::IsHeal(bot);
-    return !gd::MayHarm(GuideEnemyOf(bot, player, unit, false), area, melee,
-        melee && TortoiseBots::run::GuideNearestMelee(bot, unit));
+    gd::Enemy const enemy = GuideEnemyOf(bot, player, unit);
+    bool const needsRescuer = raid || (!ai->IsRanged(bot) && !PlayerbotAI::IsHeal(bot));
+    bool const nearest = !area && enemy.onWeakMs > gd::kWeakMs && needsRescuer && !gd::Free(enemy) &&
+        !PlayerbotAI::IsHeal(bot) && TortoiseBots::run::GuideNearestMelee(bot, unit);
+    return !gd::MayHarm(enemy, area, needsRescuer, nearest);
 }
 
 bool GuideHoldsArea(PlayerbotAI* ai, Player* bot, Player* player, float x, float y, float z, float radius, bool raid)

@@ -760,7 +760,14 @@ bool EquipUpgradesAction::Execute(Event& event)
     // weapons.
     PlayerbotAI* sortAi = ai;
     AiObjectContext* sortContext = sortAi->GetAiObjectContext();
-    items.sort([sortContext, sortAi, plr = bot](Item* i, Item* j) {
+    auto const locked = [context](Item* piece)
+    {
+        return piece && AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", piece->GetEntry(),
+            ForceItemUsage::FORCE_USAGE_NONE) == ForceItemUsage::FORCE_USAGE_EQUIP;
+    };
+    items.sort([sortContext, sortAi, &locked, plr = bot](Item* i, Item* j) {
+        if (bool const forced = locked(i); forced != locked(j))
+            return forced;
         ItemUsage iUsage = sortContext->GetValue<ItemUsage>("item usage", ItemQualifier(i).GetQualifier())->Get();
         ItemUsage jUsage = sortContext->GetValue<ItemUsage>("item usage", ItemQualifier(j).GetQualifier())->Get();
         if (iUsage != jUsage)
@@ -933,14 +940,19 @@ bool EquipUpgradesAction::Execute(Event& event)
         }
         Item* const offhand = proto->GetInventoryType() == INVTYPE_2HWEAPON && !bot->CanTitanGrip(item)
             ? bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND) : nullptr;
+        if (locked(worn) || locked(offhand))
+            continue;
         uint64 wornScore = 0;
         for (Item* previous : {worn, offhand})
-            if (previous)
-                wornScore += AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", previous->GetEntry(),
-                    ForceItemUsage::FORCE_USAGE_NONE) == ForceItemUsage::FORCE_USAGE_EQUIP ? UINT32_MAX :
-                    previous->IsBroken() ? 0 : sRandomItemMgr.ItemStatWeight(bot, previous, ai);
-        if ((worn || offhand) && sRandomItemMgr.ItemStatWeight(bot, item, ai) <= wornScore)
-            continue;
+            if (previous && !previous->IsBroken())
+                wornScore += sRandomItemMgr.ItemStatWeight(bot, previous, ai);
+        if ((worn || offhand) && !locked(item) && sRandomItemMgr.ItemStatWeight(bot, item, ai) <= wornScore)
+        {
+            bool specCorrection = false;
+            ItemUsageValue::QueryItemUsageForEquip(qualifier, bot, ai, &specCorrection);
+            if (!specCorrection)
+                continue;
+        }
         filledSlots.insert(slot);
         didEquip = true;
 
