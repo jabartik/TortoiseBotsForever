@@ -410,6 +410,8 @@ The [autonomous alt invite rules](roster-and-hiring.md#alts-playing-on-their-own
 | Diagnostics | `.tb perf`, `.tb state`, `.tb snapshot`, `.tb threat`, `.tb trace`, `.tb why`, `.tb los <a> <b>`, `.tb unported`, `.tb onyxia` |
 | Test helpers | `.tb level`, `.tb train`, `.tb mount`, `.tb cast`, `.tb additem`, `.tb gearup`, `.tb arena`, `.tb spellcheck`, `.tb removeitem <bot> <item id> [count]`, `.tb removeitem <bot> guid <guid>`, `.tb bags <bot>`, `.tb unequip`, `.tb setskill`, `.tb knock`, `.tb speed` |
 
+The [run trace](../../server/run-trace.md#trace-records) gives the check that refused a pull action when available.
+
 Commands that create bot characters, including hires, are blocked during shutdown and work again if it is cancelled.
 
 The full row-by-row list, with every argument and refusal, is `forever/docs/TB-COMMANDS.md`. `.tb plan` and `.tb run` are documented on the [Dungeon Run Leader](../dungeon-run-leader.md) page; `.tb los` (the server line-of-sight query) is on the [Line of Sight Query](los-query.md) page; `.tb snapshot` (talents, worn items, enchants and item source as data) is on the [Bot Snapshot](bot-snapshot.md) page.
