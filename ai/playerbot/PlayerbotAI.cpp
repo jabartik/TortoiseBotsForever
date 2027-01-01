@@ -191,7 +191,6 @@
 #include "host/player/TbPlayerCmd.h"
 #include "host/player/TbPlayerGmContext.h"
 #include "host/TbChatLinkPure.h"
-#include "playerbot/strategy/values/AttackerOfNonTankTargetValue.h"
 
 using namespace ai;
 
@@ -4360,9 +4359,6 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
     // Observation only (see BotDiagnostics.h): no action, value or movement is touched.
     UpdateEvadeProbe();
     TickCastEvents();
-    // ForeverCore local: why tanks lose mobs (observation only, off by default; AttackerOfNonTankTargetValue.cpp).
-    if (sPlayerbotAIConfig.logAggroLoss)
-        ai::WatchAggroLoss(this);
     // A bot raised into a running fight goes from the dead engine straight to the combat one (OnCombatStarted) and never passes
     // the "resurrect" trigger: its death stayed marked as handled, and the next one was not logged, counted or given a clock of
     // its own (it released at once). Alive with the dead engine left behind = that death is over.

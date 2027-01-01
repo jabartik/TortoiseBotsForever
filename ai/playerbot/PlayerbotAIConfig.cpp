@@ -228,7 +228,6 @@ void PlayerbotAIConfig::LoadDungeonRunKeys()
     dungeonRunCarrierHold = config.GetBoolDefault("AiPlayerbot.DungeonRunCarrierHold", false);
     dungeonRunThreatSuccessorNotHolder = config.GetBoolDefault("AiPlayerbot.DungeonRunThreatSuccessorNotHolder", false);
     dungeonRunCureIgnoresThreat = config.GetBoolDefault("AiPlayerbot.DungeonRunCureIgnoresThreat", false);
-    logAggroLoss = config.GetBoolDefault("AiPlayerbot.LogAggroLoss", false);
     dungeonRunThreatSuccessorStrict = config.GetBoolDefault("AiPlayerbot.DungeonRunThreatSuccessorStrict", false);
     dungeonRunThreatSuccessorKeepsAway = config.GetBoolDefault("AiPlayerbot.DungeonRunThreatSuccessorKeepsAway", false);
     dungeonRunFactJudgeCharmedLead = config.GetBoolDefault("AiPlayerbot.DungeonRunFactJudgeCharmedLead", false);
