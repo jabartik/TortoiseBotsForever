@@ -12,6 +12,7 @@ enum PathType : uint8_t
 {
     PATHFIND_NORMAL = 0,
     PATHFIND_NOPATH = 1,
+    PATHFIND_INCOMPLETE = 2,
 };
 
 namespace bgtest
@@ -66,6 +67,7 @@ public:
 
     PathType GetPathType() const { return type_; }
     Movement::PointsArray const& GetPath() const { return path_; }
+    G3D::Vector3 GetActualEndPosition() const { return path_.empty() ? G3D::Vector3() : path_.back(); }
 
 private:
     Player const* player_;

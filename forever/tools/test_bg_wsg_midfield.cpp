@@ -8,6 +8,7 @@
 #include "host/bg/TbBgWsgMidfield.h"
 
 #include "Map.h"
+#include "PathGenerator.h"
 #include "Player.h"
 
 #include "ai/playerbot/policy/bg/WsgObjectivePolicy.h"
@@ -55,6 +56,59 @@ int main()
         bg::WsgPoint const cached = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint.point, facts.position, cache);
         CHECK_NEAR(cached.z, 308.0f);
         CHECK(bot.map.heightLookups == 1);
+    }
+
+    // ---- an incomplete path that stops near the point uses the reachable end on the mesh ----
+    {
+        Player bot;
+        bot.x = 510.0f;
+        bot.y = 0.0f;
+        bot.z = 310.0f;
+        bot.map.groundHeight = 308.0f;
+        bg::WsgPoint const midpoint = { 500.0f, 0.0f, 348.6f };
+        bg::WsgPoint const botPosition = { bot.x, bot.y, bot.z };
+
+        bgtest::pathCalls = 0;
+        bgtest::script = [](bgtest::PathQuery const& q, PathType& type, Movement::PointsArray& points)
+        {
+            type = PATHFIND_INCOMPLETE;
+            points = { G3D::Vector3(q.sx, q.sy, q.sz), G3D::Vector3(503.0f, 0.0f, 308.0f) };
+            return true;
+        };
+        bg::WsgMidfieldCache cache;
+        bg::WsgPoint const snapped = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint, botPosition, cache);
+        CHECK_NEAR(snapped.x, 503.0f);
+        CHECK_NEAR(snapped.y, 0.0f);
+        CHECK_NEAR(snapped.z, 308.0f);
+        CHECK(bot.map.heightLookups == 1);
+        CHECK(bgtest::pathCalls == 1);
+
+        // The snapped point is cached: no second path or height lookup.
+        bgtest::pathCalls = 0;
+        bg::WsgPoint const cachedSnap = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint, botPosition, cache);
+        CHECK_NEAR(cachedSnap.x, 503.0f);
+        CHECK_NEAR(cachedSnap.z, 308.0f);
+        CHECK(bot.map.heightLookups == 1);
+        CHECK(bgtest::pathCalls == 0);
+
+        // A partial path that ends far from the point is not accepted as the goal.
+        Player farBot;
+        farBot.x = 510.0f;
+        farBot.y = 0.0f;
+        farBot.z = 310.0f;
+        farBot.map.groundHeight = 308.0f;
+        bgtest::script = [](bgtest::PathQuery const& q, PathType& type, Movement::PointsArray& points)
+        {
+            type = PATHFIND_INCOMPLETE;
+            points = { G3D::Vector3(q.sx, q.sy, q.sz), G3D::Vector3(520.0f, 0.0f, 308.0f) };
+            return true;
+        };
+        bg::WsgMidfieldCache farCache;
+        bg::WsgPoint const kept = bg::WsgMidfieldStepPoint(&farBot, &farBot.map, midpoint, botPosition, farCache);
+        CHECK_NEAR(kept.x, 500.0f);
+        CHECK_NEAR(kept.y, 0.0f);
+        CHECK_NEAR(kept.z, 308.0f);
+        bgtest::script = {};
     }
 
     // ---- an invalid height never reaches the walk as the averaged height or zero ----

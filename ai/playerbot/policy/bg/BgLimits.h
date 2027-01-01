@@ -53,6 +53,7 @@ inline constexpr float kWsgAssistYd = 60.0f;               // a flag on the grou
 inline constexpr float kWsgCaptureRadiusYd = 6.0f;         // the core area trigger's capture radius (CaptureRadius 6.0)
 inline constexpr std::uint32_t kWsgCarrierRouteReleaseMs = 10000; // a carrier whose way home was refused yields movement after standing still this long
 inline constexpr float kWsgMidfieldGroundSearchYd = 80.0f; // the midfield point is about 41 yd above the field; the core default search is 50 yd
+inline constexpr float kWsgMidfieldPathSnapYd = 8.0f; // an incomplete route to the midfield point may end this close on the connected field
 // The way out of a refused route: one short step after this stall, then a pause, at most three tries.
 inline constexpr std::uint32_t kBgWayOutAfterMs = 10000;
 inline constexpr std::uint32_t kBgWayOutPauseMs = 5000;
