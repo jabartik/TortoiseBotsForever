@@ -48,6 +48,13 @@ class OocRebirthWiring(unittest.TestCase):
         known = trigger.index('if (ai->HasSpell("revive"))')
         self.assertLess(known, trigger.index('"revive targets"'))
 
+    def test_revive_is_not_tried_without_the_spell_or_the_mana(self):
+        actions = (ROOT / "ai/playerbot/strategy/druid/DruidActions.cpp").read_text()
+        start = actions.index("bool CastReviveAction::isUseful()")
+        useful = actions[start:actions.index("\n}\n", start)]
+        self.assertIn("spell && uint32(bot->GetPower(POWER_MANA)) >= TbSpellHelpers::PowerCost(spell, bot)", useful)
+        self.assertIn("ResurrectPartyMemberAction::isUseful()", useful)
+
 
 if __name__ == "__main__":
     unittest.main()
