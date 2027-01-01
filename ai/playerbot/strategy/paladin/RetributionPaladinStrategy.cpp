@@ -81,8 +81,10 @@ void RetributionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
 
     triggers.push_back(new TriggerNode("seal",
         NextAction::array(0, new NextAction("seal of the crusader", ACTION_NORMAL + 5), NULL)));
-    triggers.push_back(new TriggerNode("seal",
+    triggers.push_back(new TriggerNode("unsealed wrath spend",
         NextAction::array(0, new NextAction("unsealed wrath righteousness", ACTION_NORMAL + 3.5f), NULL)));
+    triggers.push_back(new TriggerNode("unsealed wrath restore",
+        NextAction::array(0, new NextAction("unsealed wrath back", ACTION_NORMAL + 4.75f), NULL)));
     triggers.push_back(new TriggerNode(
         "seal",
         NextAction::array(0, new NextAction("seal of command", ACTION_NORMAL + 3), NULL)));
@@ -108,6 +110,9 @@ void RetributionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
 void RetributionPaladinStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     PaladinStrategy::InitNonCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode("unsealed wrath restore",
+        NextAction::array(0, new NextAction("unsealed wrath back", ACTION_NORMAL + 4.75f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "low health",

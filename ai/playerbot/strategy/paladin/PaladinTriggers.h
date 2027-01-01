@@ -56,6 +56,16 @@ namespace ai
 		bool IsActive() override;
 	};
 
+    class UnsealedWrathTrigger : public Trigger
+    {
+    public:
+        UnsealedWrathTrigger(PlayerbotAI* ai, bool restore)
+            : Trigger(ai, restore ? "unsealed wrath restore" : "unsealed wrath spend"), restore(restore) {}
+        bool IsActive() override;
+    private:
+        bool const restore;
+    };
+
     // Protection seal choice (AiPlayerbot.ProtPaladinDungeonWisdom): which
     // Seal the tank wants is one decision (ProtPaladinWantedSeal); one trigger
     // per Seal fires while the wanted Seal is missing. On this core a Judgement

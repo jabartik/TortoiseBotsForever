@@ -284,6 +284,8 @@ namespace ai
                 creators["judgement of light"] = [](PlayerbotAI* ai) { return new JudgementOfLightTrigger(ai); };
                 creators["seal"] = [](PlayerbotAI* ai) { return new SealTrigger(ai); };
                 creators["seal in melee"] = [](PlayerbotAI* ai) { return new SealInMeleeTrigger(ai); };
+                creators["unsealed wrath spend"] = [](PlayerbotAI* ai) { return new UnsealedWrathTrigger(ai, false); };
+                creators["unsealed wrath restore"] = [](PlayerbotAI* ai) { return new UnsealedWrathTrigger(ai, true); };
                 creators["prot seal of wisdom"] = [](PlayerbotAI* ai) { return new ProtPaladinSealTrigger(ai, "prot seal of wisdom", TortoiseBots::ProtPaladinSeal::Wisdom); };
                 creators["prot seal of righteousness"] = [](PlayerbotAI* ai) { return new ProtPaladinSealTrigger(ai, "prot seal of righteousness", TortoiseBots::ProtPaladinSeal::Righteousness); };
                 creators["prot seal of fury"] = [](PlayerbotAI* ai) { return new ProtPaladinSealTrigger(ai, "prot seal of fury", TortoiseBots::ProtPaladinSeal::Fury); };
@@ -386,6 +388,8 @@ namespace ai
                 creators["seal of command"] = [](PlayerbotAI* ai) { return new CastSealOfCommandAction(ai); };
                 creators["seal of the crusader"] = [](PlayerbotAI* ai) { return new CastSealOfCrusaderAction(ai); };
                 creators["unsealed wrath righteousness"] = [](PlayerbotAI* ai) { return new CastUnsealedWrathSeal(ai); };
+                // The regular Command action waits for Echoes to clear even when combat has ended.
+                creators["unsealed wrath back"] = [](PlayerbotAI* ai) { return new CastSealAction(ai, "seal of command"); };
                 creators["pve blessing"] = [](PlayerbotAI* ai) { return new CastPveBlessingAction(ai); };
                 creators["pve greater blessing"] = [](PlayerbotAI* ai) { return new CastPveGreaterBlessingAction(ai); };
                 creators["pvp blessing"] = [](PlayerbotAI* ai) { return new CastPvpBlessingAction(ai); };

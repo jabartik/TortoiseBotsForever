@@ -61,7 +61,11 @@ namespace ai
 	struct CastSealOfCrusaderAction : CastSealAction
 	{ CastSealOfCrusaderAction(PlayerbotAI* ai) : CastSealAction(ai, "seal of the crusader") {} bool isUseful() override; };
 	struct CastUnsealedWrathSeal : CastSealAction
-	{ CastUnsealedWrathSeal(PlayerbotAI* ai) : CastSealAction(ai, "seal of righteousness") {} bool isUseful() override; };
+	{
+		CastUnsealedWrathSeal(PlayerbotAI* ai) : CastSealAction(ai, "seal of righteousness") {}
+		bool isUseful() override { return CanSpend(ai) && CastSealAction::isUseful(); }
+		static bool CanSpend(PlayerbotAI* ai);
+	};
 	// ForeverCore's tank Seal (level 10); its Judgement (Judgement of Fury) taunts, see CastFuryJudgementAction.
 	class CastSealOfFuryAction : public CastSealAction
 	{

@@ -2,7 +2,7 @@
 
 Seal of the Crusader is judged first only when no judgement is already on the target; the damage seal follows.
 At three Echoes of Command (1311703) with the Unsealed Wrath talent (1310735) and Judgement on cooldown, the
-paladin swaps to Seal of Righteousness for the swing and holds Seal of Command while the Echoes last.
+paladin swaps to Seal of Righteousness for the swing and restores Seal of Command after it or when the fight stops.
 Holy Shock is cast only when learned and nobody needs healing. Consecration stays a 2+ enemy cast with the area
 CC guard, and Exorcism its Undead/Demon (or Art of War) cast.
 
@@ -58,7 +58,7 @@ class RetributionDamageWiring(unittest.TestCase):
         self.assertIn("judgement of wisdom", crusader)
         self.assertIn("CrusaderJudgementFirst(", crusader)
         self.assertIn("GetDistance(target) > 10.0f", crusader)
-        unsealed = between(cpp, "bool CastUnsealedWrathSeal::isUseful", "\n}\n")
+        unsealed = between(cpp, "bool CastUnsealedWrathSeal::CanSpend", "\n}\n")
         self.assertIn("1310735", unsealed)
         self.assertIn("1311703", unsealed)
         self.assertIn("UnsealedWrathSpends(", unsealed)
@@ -73,9 +73,50 @@ class RetributionDamageWiring(unittest.TestCase):
         consecration = between(cpp, "bool CastConsecrationAction::isUseful", "\n}\n")
         self.assertIn("inReach == 2 && mana >= 70", consecration)
 
+    def test_unsealed_wrath_seal_cycle(self):
+        strategy = (PALADIN / "RetributionPaladinStrategy.cpp").read_text()
+        combat = between(strategy, "void RetributionPaladinStrategy::InitCombatTriggers", "\n}")
+        downtime = between(strategy, "void RetributionPaladinStrategy::InitNonCombatTriggers", "\n}")
+        row = r'TriggerNode\(\s*"{}",\s*NextAction::array\(0, new NextAction\("{}"'
+        self.assertRegex(combat, row.format("unsealed wrath spend", "unsealed wrath righteousness"))
+        for phase in (combat, downtime):
+            self.assertRegex(phase, row.format("unsealed wrath restore", "unsealed wrath back"))
+        self.assertNotIn('"unsealed wrath spend"', downtime)
+
+        factories = (PALADIN / "PaladinAiObjectContext.cpp").read_text()
+        for phase, restoring in (("spend", "false"), ("restore", "true")):
+            self.assertRegex(factories, rf'creators\["unsealed wrath {phase}"\][^;]+'
+                                        rf'new UnsealedWrathTrigger\(ai, {restoring}\)')
+        self.assertRegex(factories, r'creators\["unsealed wrath righteousness"\][^;]+new CastUnsealedWrathSeal\(ai\)')
+        self.assertRegex(factories, r'creators\["unsealed wrath back"\][^;]+new CastSealAction\(ai, "seal of command"\)')
+
+        actions = (PALADIN / "PaladinActions.cpp").read_text()
+        header = (PALADIN / "PaladinActions.h").read_text()
+        swap = between(header, "struct CastUnsealedWrathSeal", "\n\t};")
+        self.assertIn('CastUnsealedWrathSeal(PlayerbotAI* ai) : CastSealAction(ai, "seal of righteousness")', swap)
+        self.assertIn("CanSpend(ai) && CastSealAction::isUseful()", swap)
+        spend = between(actions, "bool CastUnsealedWrathSeal::CanSpend", "\n}")
+        self.assertIn('ai->HasAura("seal of command", bot)', spend)
+        self.assertIn("echo->GetStackAmount()", spend)
+        self.assertIn("judgement && UnsealedWrathSpends(", spend)
+        self.assertIn("sServerFacade.IsSpellReady(bot, judgement)", spend)
+        self.assertIn('ai->HasSpell("seal of righteousness")', spend)
+        self.assertIn('AI_VALUE2(uint8, "mana", "self target") < sPlayerbotAIConfig.mediumMana', spend)
+
+        triggers = (PALADIN / "PaladinTriggers.cpp").read_text()
+        restore = between(triggers, "bool UnsealedWrathTrigger::IsActive", "\n}")
+        self.assertIn("CastUnsealedWrathSeal::CanSpend(ai)", restore)
+        self.assertIn('ai->HasAura("seal of righteousness", bot)', restore)
+        self.assertIn('ai->HasSpell("seal of command")', restore)
+        self.assertIn('AI_VALUE2(uint8, "mana", "self target") < sPlayerbotAIConfig.mediumMana', restore)
+        self.assertIn("PlayerSealHeld(ai, bot)", restore)
+        self.assertIn("bot->GetAura(1311703)", restore)
+        self.assertRegex(restore, r"return !echo \|\| !echo->GetStackAmount\(\) \|\| !bot->IsInCombat\(\)"
+                                  r"\s*\|\| !target \|\| !sServerFacade.IsAlive\(target\);")
+
     def test_player_ordered_crusader_is_recorded_and_protected(self):
         cpp = (PALADIN / "PaladinActions.cpp").read_text()
-        crusader = between(cpp, "bool CastSealOfCrusaderAction::isUseful", "bool CastUnsealedWrathSeal::isUseful")
+        crusader = between(cpp, "bool CastSealOfCrusaderAction::isUseful", "bool CastUnsealedWrathSeal::CanSpend")
         self.assertRegex(crusader, r"if \(playerOrder\)\s+return CastSealAction::isUseful\(\);")
         header = (PALADIN / "PaladinActions.h").read_text()
         seals = between(header, "class CastSealAction", "class CastSealOfRighteousnessAction")
@@ -84,7 +125,7 @@ class RetributionDamageWiring(unittest.TestCase):
 
     def test_missed_or_resisted_judgement_falls_back_to_damage_seal(self):
         cpp = (PALADIN / "PaladinActions.cpp").read_text()
-        crusader = between(cpp, "bool CastSealOfCrusaderAction::isUseful", "bool CastUnsealedWrathSeal::isUseful")
+        crusader = between(cpp, "bool CastSealOfCrusaderAction::isUseful", "bool CastUnsealedWrathSeal::CanSpend")
         self.assertRegex(crusader, r"!sServerFacade.IsSpellReady\(bot, judgement\)\)\s+return false;")
         strategy = (PALADIN / "RetributionPaladinStrategy.cpp").read_text()
         self.assertRegex(strategy, r'TriggerNode\(\s*"seal",\s*NextAction::array\(0, new NextAction\("seal of command"')

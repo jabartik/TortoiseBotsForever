@@ -46,14 +46,20 @@ bool CastSealOfCrusaderAction::isUseful()
         CastSealAction::isUseful();
 }
 
-bool CastUnsealedWrathSeal::isUseful() {
-    Aura* const echo = bot->GetAura(1311703); uint32 const judgement = AI_VALUE2(uint32, "spell id", "judgement");
+bool CastUnsealedWrathSeal::CanSpend(PlayerbotAI* ai)
+{
+    Player* const bot = ai->GetBot();
+    Aura* const echo = bot->GetAura(1311703);
+    if (!echo || !bot->IsInCombat() || !ai->HasSpell("seal of righteousness"))
+        return false;
+    AiObjectContext* const context = ai->GetAiObjectContext();
+    uint32 const judgement = AI_VALUE2(uint32, "spell id", "judgement");
     Unit* const target = AI_VALUE(Unit*, "current target");
-    return UnsealedWrathSpends(bot->HasAura(1310735), ai->HasSpell("seal of command"),
-        ai->HasAura("seal of command", bot), echo ? echo->GetStackAmount() : 0, target && bot->IsWithinMeleeRange(target),
-        judgement && sServerFacade.IsSpellReady(bot, judgement),
-        AI_VALUE2(uint8, "mana", "self target") < static_cast<uint8>(sPlayerbotAIConfig.mediumMana), PlayerSealHeld(ai, bot)) &&
-        CastSealAction::isUseful(); }
+    bool const inMelee = target && sServerFacade.IsAlive(target) && bot->IsWithinMeleeRange(target);
+    return judgement && UnsealedWrathSpends(bot->HasAura(1310735), ai->HasSpell("seal of command"),
+        ai->HasAura("seal of command", bot), echo->GetStackAmount(), inMelee, sServerFacade.IsSpellReady(bot, judgement),
+        AI_VALUE2(uint8, "mana", "self target") < sPlayerbotAIConfig.mediumMana, PlayerSealHeld(ai, bot));
+}
 bool CastSealOfCommandAction::isUseful() { Aura* const echo = bot->GetAura(1311703);
     return !UnsealedWrathHoldsCommand(bot->HasAura(1310735), ai->HasAura("seal of righteousness", bot),
         echo ? echo->GetStackAmount() : 0) && CastSealAction::isUseful(); }
