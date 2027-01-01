@@ -294,13 +294,17 @@ bool ai::TravelBlockedInsideInstance(PlayerbotAI* ai)
     Player* bot = ai->GetBot();
     Map* map = bot->GetMap();
     bool const inInstance = map && (map->IsDungeon() || map->IsRaid());
+    bool const inBattleground = bot->InBattleground();
 
     // Map check first: the master lookup walks the object accessor, and this
     // guard runs for every travel action on every tick in the open world too.
-    if (!inInstance)
+    if (!inInstance && !inBattleground)
         return false;
 
-    return TravelSelectionBlockedByInstance(ai->HasRealPlayerMaster(), inInstance);
+    bool const realMaster = ai->HasRealPlayerMaster();
+    if (inBattleground && !realMaster)
+        return true;
+    return TravelSelectionBlockedByInstance(realMaster, inInstance);
 }
 
 // Diagnostic for an empty travel search (idle brief Q2): one throttled row

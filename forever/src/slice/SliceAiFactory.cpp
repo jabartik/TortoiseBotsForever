@@ -541,7 +541,7 @@ void ApplyDruidCatProwlKit(Player* player, PlayerbotAI* const facade, Engine* no
 }
 
 // "battleground" is the strategy PlayerbotAI::UpdateAIGroupMaster looks for in the non-combat engine of a bot inside a match (it resets the
-// strategies on every tick without it). A free bot has no grind in a battleground.
+// strategies on every tick without it). A free bot has no world errands in a battleground.
 void ApplyBattlegroundNonCombatKit(Player* player, PlayerbotAI* const facade, Engine* nonCombatEngine)
 {
     if (!player || !nonCombatEngine || !player->InBattleground())
@@ -552,6 +552,9 @@ void ApplyBattlegroundNonCombatKit(Player* player, PlayerbotAI* const facade, En
         nonCombatEngine->removeStrategy("grind");
         nonCombatEngine->removeStrategy("follow");
         nonCombatEngine->removeStrategy("wander");
+        nonCombatEngine->removeStrategy("travel");
+        nonCombatEngine->removeStrategy("explore");
+        nonCombatEngine->removeStrategy("rpg");
     }
 }
 

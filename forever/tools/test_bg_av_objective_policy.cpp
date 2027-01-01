@@ -7,7 +7,7 @@
 // defends node 2; the Frostwolf towers down sends the Alliance to Drek'Thar; before the start the objective is Hold; the decode
 // reads world state 1326 = 1 as "node 0, Alliance assaulted". Plus every rule edge: both attack orders, the assault hold and the
 // five-minute hold window, Snowfall for an even guid (only while neutral or enemy-held), a bound bot, the neutral Snowfall node,
-// and a failed step to one objective leaving the walk to another one alone.
+// and every action and hold edge, and a failed step to one objective leaving the walk to another one alone.
 #include "ai/playerbot/policy/bg/AvObjectivePolicy.h"
 #include "host/bg/TbBgObjective.h"
 

@@ -15,6 +15,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Mages, warlocks and hunters no longer cut their own area spells short to get mana.
 - A warlock who plays alone keeps his mana up with Life Tap.
 - A refused order to sell gets an answer in every chat.
+- Warsong Gulch: the flag carrier walks home and waits there without getting stuck, some bots fight for the middle of the field, and bots no longer leave a battleground for an errand in the world.
 - With `AiPlayerbot.QuestsWithPlayer = 1` (off by default), a bot says why it cannot take your quest. It needs bot texts or party chat to be on.
 
 ## v1.0.1 (2027-01-01)
@@ -40,6 +41,8 @@ All notable changes to TortoiseBotsForever are documented here.
 ### For server owners
 
 - This version uses ForeverCore 0.1.45.2. Update the core's source and its world database too: creatures' fire and ice on the ground no longer hits far too hard, and the quests The Defias Brotherhood and In Dreams can be finished again.
+- Warsong Gulch flag carriers wait on their stand for the return and head back if displaced.
+- Free Warsong Gulch midfielders and defenders engage nearby enemies on the way to an objective and break off pursuit 30 yards from where the fight began.
 
 - After 1.0.0: main back into dev, open the changelog [!1435](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1435)
 - Version 1.0.1: small repairs from player reports (#1323, #1324) [!1436](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1436)
