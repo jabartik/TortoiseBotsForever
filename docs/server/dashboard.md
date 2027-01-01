@@ -240,6 +240,10 @@ The Server tab draws the three groups plus the far-off note from the `behaviour`
 
 Clicking a bot opens a profile read from the character database: vitals, location, strategies, gear and item level, talents, spells, professions, skills, bags, and recent kills, quests and loot.
 
+In **Talents**, search across the Classic talent trees by talent or tree name, or choose **Learned only**. Results show the saved rank and the maximum rank. Clear the filters to return to the tree grid.
+
+With the optional 3D preview enabled in UI v2, open **Gear**, choose **Show 3D**, then **Inspect** for a larger view of the same model. **Pause** and **Resume** control animations. **Esc** returns to the profile. The preview names equipped slots with missing appearance metadata and says when the item catalog is unavailable. Hunters keep their armor in the preview when their ranged weapon is shown.
+
 ### 3D map positions
 
 `GET /api/v1/map/positions` is the bounded, read-only feed a 3D viewer (the agent repository's reusable scene component) draws. It is served from the roster the module already publishes on the world thread every `TortoiseBots.Dashboard.IntervalMs` (at least 500 ms), so a request adds no world-thread work, no database read and no new datagram: it is a projection of the last complete snapshot, filtered and capped in memory.

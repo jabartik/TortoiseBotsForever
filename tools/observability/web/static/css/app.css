@@ -2082,6 +2082,47 @@ select.input {
   padding: 12px;
 }
 
+.talent-summary {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  margin-bottom: 10px;
+}
+
+.talent-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 10px;
+}
+
+.talent-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+
+.talent-results {
+  overflow-x: auto;
+}
+
+.talent-results table {
+  width: 100%;
+}
+
+.talent-results caption {
+  text-align: left;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.talent-results tbody th {
+  font-size: inherit;
+  font-weight: normal;
+  text-transform: none;
+}
+
 .talent-tree-head {
   display: flex;
   justify-content: space-between;

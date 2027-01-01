@@ -5,6 +5,10 @@ html[data-ui="v2"] .v2-model-stage {
   overflow: hidden;
 }
 
+html[data-ui="v2"] .v2-model-stage[hidden] {
+  display: none;
+}
+
 html[data-ui="v2"] .m3d-view {
   position: absolute;
   inset: 0 0 44px 0;
@@ -70,7 +74,8 @@ html[data-ui="v2"] .m3d-hint {
 html[data-ui="v2"] .m3d-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  overflow-x: auto;
 }
 
 html[data-ui="v2"] .m3d-actions button {
@@ -89,6 +94,55 @@ html[data-ui="v2"] .m3d-actions button {
 html[data-ui="v2"] .m3d-actions button:hover {
   border-color: var(--v2-gold);
   background: rgba(232, 196, 106, .12);
+}
+
+html[data-ui="v2"] .m3d-actions button:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+
+html[data-ui="v2"] .m3d-hint {
+  display: none;
+}
+
+html[data-ui="v2"] .m3d-inspection[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  width: min(920px, calc(100vw - 24px));
+  height: min(780px, calc(100dvh - 24px));
+  max-width: none;
+  max-height: none;
+  padding: 12px;
+  color: var(--v2-gold-light);
+  background: #080a14;
+  border: 1px solid var(--v2-line-strong);
+  border-radius: var(--v2-radius);
+}
+
+.m3d-inspection::backdrop {
+  background: rgba(3, 5, 12, .8);
+}
+
+.m3d-inspection > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.m3d-inspection h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+html[data-ui="v2"] .m3d-inspection .v2-model-stage {
+  grid-area: 2 / 1;
+  min-height: 0;
+}
+
+.m3d-inspection .m3d-inspect {
+  display: none;
 }
 
 html[data-ui="v2"] .m3d-reset {
@@ -132,8 +186,8 @@ html[data-ui="v2"] .m3d-status-bottom {
   }
 }
 
-@media (max-width: 520px) {
-  html[data-ui="v2"] .m3d-hint {
-    display: none;
+@media (min-width: 640px) {
+  html[data-ui="v2"] .m3d-inspection .m3d-hint {
+    display: inline;
   }
 }

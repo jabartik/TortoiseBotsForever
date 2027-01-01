@@ -25,6 +25,8 @@ type ModelAppearance struct {
 	Approximate    bool                 `json:"approximate"`
 	Customizations []ModelCustomization `json:"customizations"`
 	Items          [][2]uint32          `json:"items"`
+	MissingSlots   []uint32             `json:"missingEquipmentSlots,omitempty"`
+	CatalogMissing bool                 `json:"equipmentCatalogUnavailable,omitempty"`
 }
 
 // Character equipment slots the preview reads.
@@ -67,6 +69,10 @@ func modelItemFor(slot uint8, invType, display uint32) (modelItem, bool) {
 	case slotRanged:
 		// The bow, gun or thrown weapon's own type: the viewer puts a bow
 		// (15) in the left hand and a ranged-right weapon (26) in the right.
+		// Type zero can only be reported as missing when a catalog entry is absent.
+		if invType != 15 && invType != 25 && invType != 26 && (invType != 0 || display != 0) {
+			return modelItem{}, false
+		}
 	default:
 		mapped, ok := modelEquipSlots[slot]
 		if !ok {
@@ -139,7 +145,8 @@ func (s *Service) ModelAppearance(guid uint32) (*ModelAppearance, error) {
 		}
 	}
 
-	if s.cfg.Items == nil {
+	if s.cfg.Items == nil || s.cfg.Items.Len() == 0 {
+		out.CatalogMissing = true
 		return &out, nil
 	}
 	rows, err := s.db.Query(fmt.Sprintf(
@@ -151,7 +158,6 @@ func (s *Service) ModelAppearance(guid uint32) (*ModelAppearance, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	seen := map[uint32]bool{}
 	var items []modelItem
 	for rows.Next() {
 		var slot uint8
@@ -159,21 +165,16 @@ func (s *Service) ModelAppearance(guid uint32) (*ModelAppearance, error) {
 		if err := rows.Scan(&slot, &entry); err != nil {
 			return nil, err
 		}
-		item, ok := s.cfg.Items.Get(entry)
-		if !ok || item.DisplayID == 0 {
-			continue
-		}
+		item, _ := s.cfg.Items.Get(entry)
 		piece, ok := modelItemFor(slot, item.InvType, item.DisplayID)
-		if !ok || seen[piece.invType] {
-			continue
+		if ok {
+			items = append(items, piece)
 		}
-		seen[piece.invType] = true
-		items = append(items, piece)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	out.Items = previewItems(out.Class, items)
+	out.Items, out.MissingSlots = previewItems(out.Class, items)
 	return &out, nil
 }
 
@@ -182,27 +183,36 @@ func (s *Service) ModelAppearance(guid uint32) (*ModelAppearance, error) {
 // one item per hand and the ranged slot shares the main-hand attachment with a
 // main-hand weapon, so the later item (the ranged one) would replace the
 // sword. Every class but a hunter therefore keeps only its melee pair; a
-// hunter with a ranged weapon keeps only that, the way it fights.
-func previewItems(class uint8, items []modelItem) [][2]uint32 {
+// hunter with a displayable ranged weapon keeps that instead of its melee pair.
+// Report missing appearances after applying the weapon display rules.
+func previewItems(class uint8, items []modelItem) ([][2]uint32, []uint32) {
 	const classHunter = 3
 	hasRanged := false
 	for _, it := range items {
-		if it.slot == slotRanged {
+		if it.slot == slotRanged && it.display != 0 {
 			hasRanged = true
 			break
 		}
 	}
 	out := make([][2]uint32, 0, len(items))
+	var missing []uint32
+	seen := map[uint32]bool{}
 	for _, it := range items {
 		switch {
 		case it.slot == slotRanged && class != classHunter:
 			continue
-		case hasRanged && class == classHunter && it.slot != slotRanged:
+		case hasRanged && class == classHunter && (it.slot == slotMainHand || it.slot == slotOffHand):
+			continue
+		case it.display == 0:
+			missing = append(missing, uint32(it.slot))
+			continue
+		case seen[it.invType]:
 			continue
 		}
+		seen[it.invType] = true
 		out = append(out, [2]uint32{it.invType, it.display})
 	}
-	return out
+	return out, missing
 }
 
 // equippedRow is one equipped item as the character tables hold it.

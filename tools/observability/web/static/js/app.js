@@ -120,6 +120,7 @@
     profileTab: 'overview',
     profileRecent: null,
     profilePvp: null,
+    armoryTalents: null,
     armorySpellFilter: '',
     activity: null,
     lootFeed: [],
@@ -5034,6 +5035,7 @@
   function showProfile(guid) {
     const changed = state.profileGuid !== guid;
     state.profileGuid = guid;
+    el.profileDrawer.dataset.profileGuid = String(guid);
     el.profileDrawer.classList.add('open');
     el.profileDrawer.setAttribute('aria-hidden', 'false');
     el.profileBackdrop.classList.add('active');
@@ -5044,6 +5046,7 @@
       state.profile = null;
       state.profileRecent = null;
       state.profilePvp = null;
+      state.armoryTalents = null;
       const body = el.profileDrawer.querySelector('.profile-body');
       if (body) body.scrollTop = 0;
       if (el.armoryError) el.armoryError.style.display = 'none';
@@ -5059,6 +5062,7 @@
   function hideProfile() {
     if (state.profileGuid === null) return;
     state.profileGuid = null;
+    delete el.profileDrawer.dataset.profileGuid;
     state.profile = null;
     state.profileRecent = null;
     state.profilePvp = null;
@@ -5482,6 +5486,7 @@
 
   function renderArmoryPanel(p, tab) {
     state.profileTab = tab;
+    if (el.profileDrawer.dataset.profileTab !== tab) el.profileDrawer.dataset.profileTab = tab;
     document.querySelectorAll('#profile-tabs .armory-subtab[data-subtab]').forEach(b => b.classList.toggle('active', b.dataset.subtab === tab));
     PROFILE_TABS.forEach(t => {
       const panel = document.getElementById(`armory-content-${t}`);
@@ -6146,8 +6151,11 @@
     host.innerHTML = html;
     bindItemTooltips(host);
   }
+  function talentName(node) {
+    return node.name || `Talent ${node.talent_id}`;
+  }
+
   function talentTooltipHtml(treeName, n, p) {
-    const name = n.name || `Talent ${n.talent_id}`;
     const req = n.row * 5;
     let spDesc = '';
     if (n.spell_id && p && p.spells) {
@@ -6162,21 +6170,33 @@
     if (!spDesc) {
       spDesc = `${treeName} talent (Rank ${n.rank}/${n.max_rank}).`;
     }
-    return `<div class="tip-name" style="color: #e6cc80;">${esc(name)}</div><div class="tip-sub" style="color: var(--accent-yellow); font-weight: 600;">Rank ${n.rank}/${n.max_rank}</div>${req > 0 ? `<div class="tip-sub">Requires ${req} points in ${esc(treeName)}</div>` : ''}<div class="tip-stat" style="margin-top: 6px; color: #fff; max-width: 280px;">${esc(spDesc)}</div>${n.spell_id ? `<div class="tip-sub mono" style="margin-top: 4px; font-size: 0.7rem;">Spell #${n.spell_id}</div>` : ''}`;
+    return `<div class="tip-name" style="color: #e6cc80;">${esc(talentName(n))}</div><div class="tip-sub" style="color: var(--accent-yellow); font-weight: 600;">Rank ${esc(n.rank)}/${esc(n.max_rank)}</div>${req > 0 ? `<div class="tip-sub">Requires ${req} points in ${esc(treeName)}</div>` : ''}<div class="tip-stat" style="margin-top: 6px; color: #fff; max-width: 280px;">${esc(spDesc)}</div>${n.spell_id ? `<div class="tip-sub mono" style="margin-top: 4px; font-size: 0.7rem;">Spell #${esc(n.spell_id)}</div>` : ''}`;
   }
 
-  function renderArmoryTalents(p) {
-    const host = document.getElementById('armory-content-talents');
-    if (!host) return;
-    const trees = p.talents || [];
-    const spent = trees.reduce((a, t) => a + (t.points || 0), 0);
-    if (!trees.length) {
-      host.innerHTML = `<div class="empty-hint">No talent points spent yet — this bot is level ${esc((p.summary || {}).level)} with ${esc((p.summary || {}).level >= 10 ? (p.summary.level - 9) : 0)} point(s) available. Trees appear here once points are allocated.</div>`;
-      return;
-    }
-    const active = state.armoryTalentTab || 0;
+  function findArmoryTalents(trees, query, learnedOnly) {
+    const normalize = value => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+    const terms = normalize(query).trim().split(/\s+/).filter(Boolean);
+    return trees.flatMap(tree => (tree.talents || []).filter(node => {
+      if (learnedOnly && !(node.rank > 0)) return false;
+      const label = normalize(`${talentName(node)} ${tree.name}`);
+      return terms.every(term => label.includes(term));
+    }).map(node => ({ tree: tree.name, node })));
+  }
+
+  function armoryTalentResults(p, query, learnedOnly) {
+    const matches = findArmoryTalents(p.talents, query, learnedOnly);
+    if (!matches.length) return '<div class="empty-hint">No talents match these filters.</div>';
+    const rows = matches.map(({ tree, node }) => `<tr data-sptip="${esc(talentTooltipHtml(tree, node, p))}">
+      <th scope="row">${esc(talentName(node))}</th><td>${esc(tree)}</td>
+      <td class="mono">${esc(node.rank)} / ${esc(node.max_rank)}</td></tr>`).join('');
+    return `<div class="talent-results"><table class="data-table"><caption>${matches.length} ${matches.length === 1 ? 'talent' : 'talents'} found</caption>
+      <thead><tr><th scope="col">Talent</th><th scope="col">Tree</th><th scope="col">Rank</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+
+  function armoryTalentTree(p, active) {
+    const trees = p.talents;
     const tabs = trees.map((t, i) => `<button class="armory-subtab${i === active ? ' active' : ''}" data-ttab="${i}">${esc(t.name)} (${esc(t.points)})</button>`).join('');
-    const tree = trees[Math.min(active, trees.length - 1)];
+    const tree = trees[active];
     // 1.12 talent frame: 7 tiers x 4 columns. Index by (row, col) so each
     // talent sits in its DBC tier/column cell; empty cells stay as gaps.
     const maxRow = Math.max(0, ...(tree.talents || []).map(n => n.row || 0));
@@ -6192,16 +6212,50 @@
           ? `<img src="${iconUrl}" alt="${esc(n.name)}" onerror="this.onerror=null; this.style.display='none';" class="talent-icon-img">`
           : `<div class="talent-icon-placeholder">${esc((n.name || 'T')[0])}</div>`;
         const tip = talentTooltipHtml(tree.name, n, p);
-        cells.push(`<div class="talent-node-box ${cls}" data-sptip="${esc(tip)}"><div class="talent-node-icon-wrap">${iconHtml}<div class="talent-rank-badge">${esc(n.rank)}/${esc(n.max_rank)}</div></div><div class="talent-node-name">${esc(n.name || `Talent ${n.talent_id}`)}</div></div>`);
+        cells.push(`<div class="talent-node-box ${cls}" data-sptip="${esc(tip)}"><div class="talent-node-icon-wrap">${iconHtml}<div class="talent-rank-badge">${esc(n.rank)}/${esc(n.max_rank)}</div></div><div class="talent-node-name">${esc(talentName(n))}</div></div>`);
       }
       const need = r * 5;
       grid.push(`<div class="talent-tier"><div class="talent-tier-label">Tier ${r + 1}<span>req ${need}</span></div><div class="talent-tier-nodes">${cells.join('')}</div></div>`);
     }
-    host.innerHTML = `<div class="empty-hint" style="margin-bottom: 10px;">${esc(spent)} point(s) spent</div><div class="armory-subtabs" style="border-bottom: none; padding-bottom: 0;">${tabs}</div><div class="talent-tree"><div class="talent-tree-head"><span>${esc(tree.name)}</span><span class="badge badge-info">${esc(tree.points)} pts</span></div>${grid.join('')}</div>`;
-    bindSpellTooltips(host);
-    host.querySelectorAll('[data-ttab]').forEach(btn => {
-      btn.addEventListener('click', () => { state.armoryTalentTab = parseInt(btn.dataset.ttab, 10) || 0; renderArmoryTalents(p); });
+    return `<div class="armory-subtabs" style="border-bottom: none; padding-bottom: 0;">${tabs}</div><div class="talent-tree"><div class="talent-tree-head"><span>${esc(tree.name)}</span><span class="badge badge-info">${esc(tree.points)} pts</span></div>${grid.join('')}</div>`;
+  }
+
+  function renderArmoryTalents(p) {
+    const host = document.getElementById('armory-content-talents');
+    if (!host) return;
+    const trees = p.talents || [];
+    if (!trees.some(tree => (tree.talents || []).length)) {
+      host.innerHTML = '<div class="empty-hint">Talent data is unavailable for this character.</div>';
+      return;
+    }
+    const view = state.armoryTalents ||= { tab: 0, query: '', learnedOnly: false };
+    view.tab = Math.min(view.tab, trees.length - 1);
+    const spent = trees.reduce((total, tree) => total + (tree.points || 0), 0);
+    const learned = findArmoryTalents(trees, '', true).length;
+    host.innerHTML = `<div class="talent-summary">${spent} ${spent === 1 ? 'point' : 'points'} spent · ${learned} ${learned === 1 ? 'talent' : 'talents'} learned</div>
+      <div class="talent-controls">
+        <input type="search" class="input" id="armory-talent-search" aria-label="Search all talent trees" aria-controls="armory-talent-content" placeholder="Search talents or trees" value="${esc(view.query)}">
+        <label><input type="checkbox" id="armory-talent-learned" aria-controls="armory-talent-content"${view.learnedOnly ? ' checked' : ''}> Learned only</label>
+      </div>
+      <div id="armory-talent-content"></div>`;
+    const search = host.querySelector('#armory-talent-search');
+    const learnedOnly = host.querySelector('#armory-talent-learned');
+    const content = host.querySelector('#armory-talent-content');
+    const renderContents = () => {
+      content.innerHTML = view.query.trim() || view.learnedOnly
+        ? armoryTalentResults(p, view.query, view.learnedOnly) : armoryTalentTree(p, view.tab);
+      bindSpellTooltips(content);
+    };
+    search.addEventListener('input', () => { view.query = search.value; renderContents(); });
+    learnedOnly.addEventListener('change', () => { view.learnedOnly = learnedOnly.checked; renderContents(); });
+    content.addEventListener('click', e => {
+      const button = e.target.closest('[data-ttab]');
+      if (!button) return;
+      view.tab = Number(button.dataset.ttab);
+      renderContents();
+      content.querySelector(`[data-ttab="${view.tab}"]`)?.focus();
     });
+    renderContents();
   }
 
   // One spellbook table. Passive spells carry no cast state of their own, so
