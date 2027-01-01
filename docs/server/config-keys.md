@@ -587,7 +587,7 @@ The other 78 keys are omitted. Some listed keys are read but have no effect on F
 | `AiPlayerbot.HireRaidPresets` | `TortoiseBots::kHireRaidPresetsDefault` | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/hire/TbHireRaid.cpp` |
 | `AiPlayerbot.BotGearPresets` | `TortoiseBots::BotGear::kPresetsDefault` | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.HireGearTiersEnabled` | `1` | bool | yes | `ai/playerbot/strategy/actions/EquipAction.cpp`, `forever/src/host/hire/TbHireProvision.cpp`, `forever/src/host/hire/TbHireRaid.cpp` +2 more |
-| `AiPlayerbot.HireGearStartTier` | `0` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/strategy/actions/EquipAction.cpp`, `forever/src/host/hire/TbHireTiers.cpp` |
+| `AiPlayerbot.HireGearStartTier` | `0` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/hire/TbHireTiers.cpp` |
 | `AiPlayerbot.HireGearUnlockAccountWide` | `0` | bool | yes | `forever/src/host/hire/TbHireTiers.cpp` |
 | `AiPlayerbot.HireGearAllQuestsAvailable` | `0` | bool | yes | `forever/src/host/hire/TbHireTiers.cpp` |
 | `AiPlayerbot.HireGearOptionalMaps` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
