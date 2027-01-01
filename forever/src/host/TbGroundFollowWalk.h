@@ -162,6 +162,34 @@ inline bool GroundStopOnFoot(Player* bot, bool allowShallowWater = false)
         (!bot->movespline || !bot->movespline->isFalling() || bot->movespline->Finalized());
 }
 
+inline Position const* BoatPierAtStop(WorldObject const* boat)
+{
+    constexpr float kDockStopToleranceYd = 2.0f;
+    static Position const bay(-14287.3f, 555.0f, 8.9f), ratchet(-996.2f, -3827.5f, 5.5f);
+    if (boat && boat->GetMapId() == 0 && boat->GetExactDist2d(-14277.7f, 582.9f) <= kDockStopToleranceYd)
+        return &bay;
+    if (boat && boat->GetMapId() == 1 && boat->GetExactDist2d(-1005.6f, -3841.6f) <= kDockStopToleranceYd)
+        return &ratchet;
+    return nullptr;
+}
+
+inline bool DryPierPoint(Player* bot, Position const& point)
+{
+    GroundMeshProbe mesh(bot);
+    float const x = point.GetPositionX(), y = point.GetPositionY(), z = point.GetPositionZ();
+    return !TortoiseBots::run::liquid::PointRefusedOnMap(bot->GetMap(), x, y, z) && GroundStopFloor(mesh, x, y, z);
+}
+
+inline bool PierGapInReach(Player* bot, Unit const* guide, WorldObject const* ship, Position const& pier)
+{
+    constexpr float kPierBoardReachYd = 36.0f, kPierBoardLevelYd = 3.5f, kPierEdgeRadiusYd = 6.0f;
+    return guide->IsPlayer() && !bot->IsInCombat() && !guide->IsInCombat() && GroundStopOnFoot(bot) &&
+        bot->GetExactDist(pier.GetPositionX(), pier.GetPositionY(), pier.GetPositionZ()) <= kPierEdgeRadiusYd &&
+        bot->GetExactDist2d(guide) <= kPierBoardReachYd &&
+        std::fabs(bot->GetPositionZ() - guide->GetPositionZ()) <= kPierBoardLevelYd &&
+        (bot->IsWithinLOSInMap(guide) || bot->IsWithinLOSInMap(ship)) && DryPierPoint(bot, bot->GetPosition());
+}
+
 inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Map const*, Position> const& ground,
     bool firstTry)
 {

@@ -46,13 +46,14 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 
 A movement order such as `come` ends the bot's meal and starts the ordered walk when the route is clear.
 With `follow`, bots walk to the pier, board a stopped boat or zeppelin when in reach and can catch up if they miss it.
-Bots wait aboard while you step onto the dock, then resume following from land with a fresh route.
+At Booty Bay and Ratchet, bots step onto the pier while the boat is stopped as soon as you are on foot, then follow you from land.
 They get up to four tries at each stop and get four fresh tries if you step off and board again.
 They retry if the walk ends short, is interrupted, or makes no progress for three seconds.
 They stand up and run toward the boarding point when a dry path gets them closer. Otherwise they wait on the pier.
 A blocked moment interrupts the walk without spending a try.
 When a pier is known, their dock approach ends within 2.5 yards of the pier or deck height; without one, dry supported ground beside the ship is enough.
-If you are more than 20 yards away, boarding from the pier can fail when the deck is over 2.5 yards higher or lower.
+At those two stops, bots at the dry pier edge can board from up to 36 yards away and 3.5 yards above or below you
+when they cannot walk closer, have a clear view of you or the boat, and neither of you is fighting.
 Bots finish their flight path before catching up when you change maps.
 Bots can trade while eating or drinking. A warlock's automatic stone service waits until the meal ends.
 Bots try each open loot roll once per normal voting interval while eating or drinking. The Loot tab shows votes the game accepted.

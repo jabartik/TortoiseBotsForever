@@ -43,7 +43,9 @@ class TransportFollowWiring(unittest.TestCase):
         body = follow_body()
         self.assertIn("TransportBase* const botPlatform = PlatformOfCompat(bot);", body)
         self.assertIn("TransportBase* const masterPlatform = PlatformOfCompat(target);", body)
-        self.assertIn("if (botPlatformObject && (target->GetTransport() || !TransportOfCompat(bot)))", body)
+        reseat = "if (botPlatformObject && (target->GetTransport() || !TransportOfCompat(bot)))"
+        self.assertIn(reseat + "\n        tbhost::ride::ResetPassengerOnDeck(bot, botPlatformObject);", body)
+        self.assertNotIn("TransportOfCompat", body.replace(reseat, "", 1))
         self.assertIn("if (followTarget && PlatformOfCompat(followTarget) != PlatformOfCompat(bot))", FOLLOW)
 
     def test_board_relocates_onto_the_masters_deck(self):
@@ -65,14 +67,13 @@ class TransportFollowWiring(unittest.TestCase):
                 self.assertNotIn(gone, board)
         self.assertNotIn("HoldTransportFollow();", board)
 
-    def test_leave_relocates_to_the_master(self):
-        # The platform stands at its stop and the master is off every platform and settled: drop the seat and put the
-        # bot on his own position. No step, no edge search, no ground probe.
+    def test_leave_relocates_to_the_pier_or_the_master(self):
         body = follow_body()
         leave = body[body.index("TransportFollowStep::Leave:"):]
         self.assertLess(leave.index("botPlatform->RemovePassenger(bot);"), leave.index("bot->TeleportTo("))
-        self.assertIn("bot->TeleportTo(bot->GetMapId(), target->GetPositionX(), target->GetPositionY(), "
-                      "target->GetPositionZ(),", leave)
+        self.assertIn("Position const& landing = leaveAtPier ? *pier : target->GetPosition();", leave)
+        self.assertIn("bot->TeleportTo(bot->GetMapId(), landing.GetPositionX(), landing.GetPositionY(), "
+                      "landing.GetPositionZ(),", leave)
         for gone in ("MovebyPath", "SetTransportExit", "FindDeckEdgePoint", "GetStaticHeight", "PathGenerator",
                      "TakeTransportExit", "StandsOnStaticGround"):
             with self.subTest(gone=gone):
@@ -255,7 +256,7 @@ class TransportFollowWiring(unittest.TestCase):
         # themselves and never hold.
         body = follow_body()
         wait = body[body.index("TransportFollowStep::Wait:"):body.index("TransportFollowStep::Board:")]
-        self.assertIn("HoldTransportFollow();\n            return true;", wait)
+        self.assertRegex(wait, r"HoldTransportFollow\(\);\s+return true;")
         board = body[body.index("TransportFollowStep::Board:"):body.index("TransportFollowStep::Leave:")]
         leave = body[body.index("TransportFollowStep::Leave:"):]
         self.assertNotIn("HoldTransportFollow();", board)
@@ -323,20 +324,54 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertRegex(walk, r"\(b - destination\)\.squaredLength\(\) > startDistanceSq\s*\|\|")
         self.assertIn("auto const land = std::min_element(points.begin(), end", walk)
 
-    def test_the_recorded_stops_use_the_existing_short_boarding_limits(self):
+    def test_the_recorded_pier_edge_can_board_after_the_dry_walk_runs_out(self):
         ratchet_pier = (-996.2, -3827.5, 5.5)
         ratchet_player = (-1003.0, -3838.0, 6.0)
         bay_pier = (-14281.0, 566.0, 7.3)
         bay_player = (-14275.9, 587.0, 6.0)
         bay_short = (-14287.3, 555.0, 8.9)
         bay_behind = (-14291.9, 529.2, 8.9)
+        self.assertIn("inline bool PierGapInReach(", GROUND)
+        gap = function(GROUND, "inline bool PierGapInReach(")
+        reach, level, edge = (float(re.search(rf"{name} = ([\d.]+)f", gap)[1]) for name in
+                              ("kPierBoardReachYd", "kPierBoardLevelYd", "kPierEdgeRadiusYd"))
         self.assertLess(dist(ratchet_pier[:2], ratchet_player[:2]), 20)
-        for point in (bay_pier, bay_short, bay_behind):
-            self.assertGreater(dist(point[:2], bay_player[:2]), 20)
-        self.assertGreater(abs(bay_short[2] - bay_player[2]), 2.5)
-        self.assertIn("kBoardReachYd = 20.0f", POLICY)
-        self.assertIn("kMaxDeckZDiffYd = 2.5f", SEAM)
-        self.assertIn("kDirectStepYd = 10.0f", SEAM)
+        self.assertLess(20, dist(bay_pier[:2], bay_player[:2]))
+        self.assertLess(20, dist(bay_short[:2], bay_player[:2]))
+        self.assertLessEqual(dist(bay_short[:2], bay_player[:2]), reach)
+        self.assertLess(2.5, abs(bay_short[2] - bay_player[2]))
+        self.assertLessEqual(abs(bay_short[2] - bay_player[2]), level)
+        self.assertGreater(dist(bay_behind, bay_short), edge)
+        self.assertIn("!bot->IsInCombat() && !guide->IsInCombat() && GroundStopOnFoot(bot)", gap)
+        self.assertIn("bot->IsWithinLOSInMap(guide) || bot->IsWithinLOSInMap(ship)", gap)
+        self.assertIn("DryPierPoint(bot, bot->GetPosition())", gap)
+        wait = follow_body().split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
+        self.assertLess(wait.index("WalkToDock("), wait.index("PierGapInReach("))
+        self.assertIn("tries > 0 && tries < 4 && pier", wait)
+        self.assertIn("[[fallthrough]];", wait)
+
+    def test_the_recorded_boat_stops_let_a_running_player_leave_bots_on_dry_pier(self):
+        self.assertIn("inline Position const* BoatPierAtStop(", GROUND)
+        stops = function(GROUND, "inline Position const* BoatPierAtStop(")
+        for map_id, ship, pier, deck, player in (
+            (0, (-14277.7, 582.9), (-14287.3, 555.0, 8.9), (-14276.4, 587.1), (-14296.0, 551.0)),
+            (1, (-1005.6, -3841.6), (-996.2, -3827.5, 5.5), (-1003.0, -3838.0), (-989.5, -3813.0)),
+        ):
+            with self.subTest(map_id=map_id):
+                self.assertLess(dist(deck, player), 100)
+                self.assertEqual(dist(deck, player) > 30, map_id == 0)
+                self.assertIn(f"boat->GetMapId() == {map_id} && boat->GetExactDist2d({ship[0]}f, {ship[1]}f)", stops)
+                self.assertIn(", ".join(f"{axis}f" for axis in pier), stops)
+        dry = function(GROUND, "inline bool DryPierPoint(")
+        self.assertIn("!TortoiseBots::run::liquid::PointRefusedOnMap", dry)
+        self.assertIn("GroundStopFloor(mesh, x, y, z)", dry)
+        body = follow_body()
+        self.assertIn("in.botPlatformStopped && dynamic_cast<Transport*>(botPlatform)", body)
+        self.assertIn("leaveAtPier = in.botAboard && pier && !target->GetTransport() && target->IsPlayer()", body)
+        self.assertIn("ai::GroundStopOnFoot(target->ToPlayer()) && ai::DryPierPoint(bot, *pier)", body)
+        self.assertRegex(body, r"\? ai::TransportFollowPolicy::TransportFollowStep::Leave "
+                               r": ai::TransportFollowPolicy::TransportFollowStep::Wait\)\s*"
+                               r": ai::TransportFollowPolicy::DecideTransportFollow\(in\)\)")
 
     def test_a_saved_pier_is_used_once_per_stop_before_trying_nearer_the_deck(self):
         body = follow_body()
