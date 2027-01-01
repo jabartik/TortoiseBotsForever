@@ -349,8 +349,10 @@ class TransportFollowWiring(unittest.TestCase):
         # Review 7: the lip lies 14 yd past the sampled point, nearer to the ship, and must board too.
         lip = (-14281.6, 567.7, 6.8)
         self.assertGreater(dist(lip, bay_short), edge)
+        bay_ship = (-14277.7, 582.9)  # its stop point: the line stays put while the player walks on deck
+        self.assertIn("ship->GetPositionX() - pier.GetPositionX()", gap)
         def off_line(spot):
-            dx, dy = bay_player[0] - bay_short[0], bay_player[1] - bay_short[1]
+            dx, dy = bay_ship[0] - bay_short[0], bay_ship[1] - bay_short[1]
             t = ((spot[0] - bay_short[0]) * dx + (spot[1] - bay_short[1]) * dy) / (dx * dx + dy * dy)
             t = min(max(t, 0), 1)
             return dist(spot[:2], (bay_short[0] + t * dx, bay_short[1] + t * dy))

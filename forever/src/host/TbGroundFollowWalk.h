@@ -189,8 +189,8 @@ inline bool RouteLeaveOnFoot(Player* bot, Player* player)
 inline bool PierGapInReach(Player* bot, Unit const* guide, WorldObject const* ship, Position const& pier)
 {
     constexpr float kPierBoardReachYd = 36.0f, kPierBoardLevelYd = 3.5f, kPierEdgeRadiusYd = 6.0f;
-    // The pier's end may reach past its sampled point: measure to the line from that point towards the player on deck.
-    float const dx = guide->GetPositionX() - pier.GetPositionX(), dy = guide->GetPositionY() - pier.GetPositionY();
+    // The pier's end may reach past its sampled point: measure to the line from that point to the stopped ship.
+    float const dx = ship->GetPositionX() - pier.GetPositionX(), dy = ship->GetPositionY() - pier.GetPositionY();
     float const along = std::clamp(((bot->GetPositionX() - pier.GetPositionX()) * dx +
         (bot->GetPositionY() - pier.GetPositionY()) * dy) / std::max(dx * dx + dy * dy, 1.0f), 0.0f, 1.0f);
     return guide->IsPlayer() && !bot->IsInCombat() && !guide->IsInCombat() && GroundStopOnFoot(bot) &&
