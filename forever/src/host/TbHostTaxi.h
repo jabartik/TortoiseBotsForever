@@ -46,6 +46,10 @@ Creature* NearestFlightMaster(Player const* bot, float range = 30.0f);
 bool FlightMasterAtNode(Player const* bot, uint32_t nodeId, uint32_t& mapId,
     float& x, float& y, float& z);
 
+// The DBC position of a taxi node on the bot's map, for walking before its grid loads.
+bool NodePosition(Player const* bot, uint32_t nodeId, uint32_t& mapId,
+    float& x, float& y, float& z);
+
 // Returns the taxi node id associated with a flight master for the bot's team (0 if none).
 uint32_t NodeOfFlightMaster(Player const* bot, Creature const* npc);
 

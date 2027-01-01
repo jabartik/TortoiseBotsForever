@@ -15,6 +15,7 @@ MGR = ROOT / "forever" / "src" / "TbBotMgr.cpp"
 SUMMON = ROOT / "forever" / "src" / "host" / "player" / "TbPlayerCmd.cpp"
 H4 = ROOT / "forever" / "src" / "host" / "TbH4.cpp"
 AI = ROOT / "ai/playerbot/PlayerbotAI.cpp"
+TAXI = ROOT / "forever" / "src" / "host" / "TbHostTaxi.cpp"
 MOVE = ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp"
 RPG = ROOT / "ai/playerbot/strategy/actions/RpgSubActions.cpp"
 GRAPH = ROOT / "forever/src/host/travel/TbTravelNodeCore.h"
@@ -71,17 +72,50 @@ class CompanionFlights(unittest.TestCase):
         rpg = RPG.read_text(encoding="utf-8").split("bool RpgTaxiAction::Execute(", 1)[1]
         self.assertRegex(rpg, r"^Event& event\)\s*\{\s*if \(!sRandomBotFacade\.IsFreeBot\(bot\)\)\s+return false;")
 
-    def test_companion_boards_the_current_leg_from_its_own_flight_master(self):
+    def test_companion_boards_the_booked_route_from_its_own_flight_master(self):
         party = AI.read_text(encoding="utf-8").split("void PlayerbotAI::UpdatePartyFlight(", 1)[1]
         party = party.split("void PlayerbotAI::ReInitCurrentEngine(", 1)[0]
         self.assertIn("m_partyFlightStartMs && master && master->IsInFlight()", party)
         self.assertIn("master->m_taxi.GetTaxiSource()", party)
-        self.assertIn("master->m_taxi.GetTaxiDestination()", party)
+        self.assertIn("master->m_taxi.GetPath()", party)
         self.assertIn("tbhost::taxi::FlightMasterAtNode(bot, movement.taxiNodes.front()", party)
         self.assertIn("tbhost::taxi::NodeOfFlightMaster(bot, flightMaster) == movement.taxiNodes.front()", party)
         activated = party.split("if (activated)", 1)[1].split("else", 1)[0]
         self.assertIn("movement.taxiNodes.clear();", activated)
-        self.assertNotIn("m_partyFlightStartMs = 0", activated)
+        self.assertIn("m_partyFlightStartMs = 0;", activated)
+        self.assertIn("m_partyFlightBoardedEnd = movement.taxiNodes.back();", activated)
+
+    def test_boarding_follows_the_whole_player_route_not_the_next_stop(self):
+        party = AI.read_text(encoding="utf-8").split("void PlayerbotAI::UpdatePartyFlight(", 1)[1]
+        party = party.split("void PlayerbotAI::ReInitCurrentEngine(", 1)[0]
+        init = party[party.index("if (movement.taxiNodes.empty())"):party.index("if (!m_partyFlightStartMs)\n        return;")]
+        self.assertIn("auto const& path = master->m_taxi.GetPath();", init)
+        self.assertIn("movement.taxiNodes.assign(path.begin(), path.end());", init)
+        self.assertNotIn("GetTaxiDestination()", party)
+
+    def test_far_flight_master_walks_to_the_node_and_retries(self):
+        party = AI.read_text(encoding="utf-8").split("void PlayerbotAI::UpdatePartyFlight(", 1)[1]
+        party = party.split("void PlayerbotAI::ReInitCurrentEngine(", 1)[0]
+        self.assertRegex(party, r"if \(!tbhost::taxi::FlightMasterAtNode\(bot, movement\.taxiNodes\.front\(\), "
+            r"fromMapId, fromX, fromY, fromZ\) &&\s*\n\s*"
+            r"!tbhost::taxi::NodePosition\(bot, movement\.taxiNodes\.front\(\), fromMapId, fromX, fromY, fromZ\)\)")
+        self.assertRegex(party, r"\n            \{\n                Creature\* flightMaster = nullptr;")
+        taxi = TAXI.read_text(encoding="utf-8")
+        node_pos = taxi[taxi.index("bool NodePosition("):]
+        node_pos = node_pos[:node_pos.index("\n}\n", node_pos.index("{")) + 3]
+        self.assertIn("sTaxiNodesStore.LookupEntry(nodeId)", node_pos)
+        self.assertIn("node->ContinentID != bot->GetMapId()", node_pos)
+        self.assertIn("x = node->Pos.X", node_pos)
+        self.assertIn("y = node->Pos.Y", node_pos)
+        self.assertIn("z = node->Pos.Z", node_pos)
+
+    def test_boarding_ignores_that_flight_and_follows_a_later_one(self):
+        party = AI.read_text(encoding="utf-8").split("void PlayerbotAI::UpdatePartyFlight(", 1)[1]
+        party = party.split("void PlayerbotAI::ReInitCurrentEngine(", 1)[0]
+        self.assertIn("m_partyFlightBoardedEnd && (!master || !master->IsInFlight() ||", party)
+        self.assertIn("master->m_taxi.GetTaxiSource() == m_partyFlightBoardedEnd", party)
+        self.assertRegex(party, r"if \(!m_partyFlightStartMs && master && master->IsInFlight\(\) && "
+            r"!m_partyFlightBoardedEnd\)")
 
     def test_landing_or_a_changed_leg_discards_the_goal_before_boarding(self):
         party = AI.read_text(encoding="utf-8").split("void PlayerbotAI::UpdatePartyFlight(", 1)[1]
@@ -89,8 +123,9 @@ class CompanionFlights(unittest.TestCase):
         self.assertRegex(party, r"if \(crossMap \|\| \(ai::PartyFlightAtMaster[^\n]+\)\s*\{[^}]+return;")
         check = party[party.index("if (!movement.taxiNodes.empty())"):party.index("bot->ActivateTaxiPathTo(")]
         self.assertRegex(check, r"if \(!master->IsInFlight\(\) \|\| [^{}]+\s*\{\s*movement.taxiNodes.clear\(\);")
-        self.assertIn("movement.taxiNodes.front() != master->m_taxi.GetTaxiSource()", check)
-        self.assertIn("movement.taxiNodes.back() != master->m_taxi.GetTaxiDestination()", check)
+        self.assertIn("master->m_taxi.GetPath().empty()", check)
+        self.assertIn("movement.taxiNodes.back() != master->m_taxi.GetPath().back()", check)
+        self.assertNotIn("GetTaxiDestination()", check)
 
     def test_landing_during_combat_drops_the_goal(self):
         ai = AI.read_text(encoding="utf-8").split("void PlayerbotAI::UpdatePartyFlight(", 1)[1]

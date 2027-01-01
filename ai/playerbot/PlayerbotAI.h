@@ -1648,6 +1648,7 @@ protected:
 	uint32 m_portalFollowMageClearMs = 0;
 	uint32 m_partyFlightStartMs = 0;
 	uint32 m_partyFlightMoveMs = 0;
+	uint32 m_partyFlightBoardedEnd = 0;
 	// GUID-shadow of `master` so we can verify the pointer is still
 	// alive each tick without dereferencing it. Set in SetMaster().
 	// Used by RevalidateMasterPointer() at the top of UpdateAI.
