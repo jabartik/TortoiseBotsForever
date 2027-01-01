@@ -6,7 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
-- Boats and zeppelins: your bots get off at every stop and come to you. A bot that cannot walk off is brought to you once you stand on dry ground. Nobody walks into the water after the trip.
+- Boats and zeppelins: your bots get off at every stop and come to you. A bot that cannot walk off is brought to you once you stand on dry ground. Nobody walks into the water after the trip. If you jump into the sea, your bots stay aboard until you are ashore.
 - Boats and zeppelins: bots that wait farther back walk to the ship, and a bot that misses it comes after you. In Booty Bay one of them can still stay on the pier, and a bot behind the zeppelin tower in Orgrimmar does not get on.
 - Flights: your bots run to the flight master, take the same flight and land where you land. They pay nothing for it, also when the flight has several stops. They no longer start a second flight by themselves. A bot more than 300 yards away from the flight master cannot join.
 - Your own bots stay with you when somebody else leads the group.
