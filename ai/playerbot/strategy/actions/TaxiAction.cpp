@@ -70,7 +70,10 @@ bool TaxiAction::Execute(Event& event)
             bool didTaxi = ai::BotTaxiRouteAllowed({ entry->FromTaxiNode, entry->ToTaxiNode }) &&
                 bot->ActivateTaxiPathTo({ entry->FromTaxiNode, entry->ToTaxiNode }, npc, 0);
             if (didTaxi)
+            {
+                ai->ClearFollowShipLanding();
                 ai::BotInstantFlightFinish(bot, { entry->FromTaxiNode, entry->ToTaxiNode });
+            }
             else
                 ai->TellPlayerNoFacing(requester, "I can't fly there");
             return didTaxi;
@@ -92,6 +95,7 @@ bool TaxiAction::Execute(Event& event)
                 return false;
             }
 
+            ai->ClearFollowShipLanding();
             ai::BotInstantFlightFinish(bot, movement.taxiNodes);
             movement.taxiNodes.clear();
             movement.Set(NULL);

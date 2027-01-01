@@ -1154,12 +1154,15 @@ static bool GroundTrailWalkArrived(Player* bot, LastMovement const& move)
         bot->GetExactDist(end.x, end.y, end.z) <= 0.1f;
 }
 
-static bool GroundFloorMissing(PlayerbotAI* ai, Player* bot)
+static bool GroundFloorMissing(PlayerbotAI* ai, Player* bot, bool allowWalkDuringReturn = true)
 {
     auto const& move = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
     auto const& footing = move.groundFooting;
     auto const feet = ai::GroundFollowPoint(bot);
     auto const id = bot->movespline->GetId();
+    if (allowWalkDuringReturn && footing.olderReturn &&
+        WorldTimer::getMSTime() - *footing.olderReturn < 30000)
+        return false;
     if (!footing.anchor.last || footing.mapId != bot->GetMapId() || footing.instanceId != bot->GetInstanceId() ||
         footing.anchor.last->z - feet.z <= ai::kGroundTrailHeightYd || !ai::GroundStopOnFoot(bot) ||
         bot->movespline->isFalling() || move.gapDropSpline == id ||
@@ -1216,6 +1219,8 @@ static ai::GroundStopAnchor<ai::TrailStep>* PlayerGroundStopAnchor(PlayerbotAI* 
         footing.trailEnd = false;
     if (Player* const leader = PlayerDungeonGroundLeader(ai, bot); leader && ai::GroundStopOnFoot(bot))
     {
+        if (footing.recoveryProgressMs && !GroundTrailWalkArrived(bot, move))
+            return nullptr;
         auto* const trail = FollowWalkTrail(ai, bot, leader);
         if (GroundTrailWalkArrived(bot, move))
         {
@@ -1906,28 +1911,68 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
         if (footing.mapId != bot->GetMapId() || footing.instanceId != bot->GetInstanceId() ||
             (!footing.trailEnd && (spline.isFalling() || move.gapDropSpline == id)))
             footing = {bot->GetMapId(), bot->GetInstanceId(), {}, {}};
-        if (GroundFloorMissing(ai, bot))
+        auto const from = GroundFollowPoint(bot);
+        bool const recovering = footing.recoveryProgressMs.has_value();
+        if (recovering && move.followGroundTrailSpline == id && !spline.Finalized())
+        {
+            if (GroundWalkDistance(footing.recoveryProgress, from) >= 0.5f)
+            {
+                footing.recoveryProgress = from;
+                footing.recoveryProgressMs = now;
+            }
+            // A stalled trail spline would otherwise mask the missing-floor check.
+            if (now - *footing.recoveryProgressMs >= kDungeonFollowStallMs)
+                move.followGroundTrailSpline.reset();
+        }
+        if (GroundFloorMissing(ai, bot, false))
         {
             auto const safe = *footing.anchor.last;
-            if (std::optional<bool> floorReaches; AI_VALUE(Unit*, "follow target") == dungeonLeader &&
+            if (std::optional<bool> floorReaches; !recovering && AI_VALUE(Unit*, "follow target") == dungeonLeader &&
                 MovementAction(ai, "follow").TryFollowGroundTrail(dungeonLeader, floorReaches, true))
+            {
+                footing.recoveryProgress = from;
+                footing.recoveryProgressMs = now;
                 return true;
-            ai->StopMoving(false);
-            move.BlockFollow(dungeonLeader->GetGUID(), false, now);
+            }
+            constexpr float kShortFootingReturnYd = 8.0f;
+            bool const longWay = GroundWalkDistance(from, safe) > kShortFootingReturnYd;
+            if (longWay)
+            {
+                GroundMeshProbe mesh(bot);
+                if (auto const floor = mesh(from); floor && *floor <= from.z && GroundStopFloorNear(from.z, *floor))
+                {
+                    footing.anchor = {};
+                    footing.recoveryProgressMs.reset();
+                    return false;
+                }
+            }
+            footing.recoveryProgressMs.reset();
             if (GroundWalkDistance(footing.returnedAnchor, safe) > 0.5f)
                 footing.olderReturn = footing.lastReturn = std::nullopt;
             if (!footing.olderReturn || now - *footing.olderReturn >= 30000)
             {
+                ai->StopMoving(false);
+                if (GroundWalkDistance(from, GroundFollowPoint(bot)) > 0.0f)
+                    return true;
+                move.BlockFollow(dungeonLeader->GetGUID(), false, now);
                 footing.returnedAnchor = safe;
                 footing.olderReturn = footing.lastReturn;
                 footing.lastReturn = now;
                 move.followLevelPlace.reset();
+                if (auto& trace = TortoiseBots::RunTraceService::Instance(); trace.Active())
+                {
+                    using namespace TortoiseBots::RunTrace;
+                    std::string const detail = "from " + FixedStr(from.x, 1) + " " + FixedStr(from.y, 1) + " " +
+                        FixedStr(from.z, 1) + " reason missing floor" + (longWay ? " and no walk" : "");
+                    trace.NoteFollowPlace(bot, dungeonLeader, safe.x, safe.y, safe.z, kFollowFootingRescue, detail.c_str());
+                }
                 bot->NearTeleportTo(safe.x, safe.y, safe.z, bot->GetOrientation());
+                return true;
             }
-            else
-                footing.anchor = {};
-            return true;
+            return false;
         }
+        if (spline.Finalized() || move.followGroundTrailSpline != id)
+            footing.recoveryProgressMs.reset();
     }
     if ((!GroundStopOnFoot(bot) || ai->IsJumping()) &&
         (!footing.trailEnd || footing.mapId != bot->GetMapId() || footing.instanceId != bot->GetInstanceId()))
@@ -3376,7 +3421,7 @@ bool MovementAction::MinimalMove(PlayerbotAI* ai)
         // map id is a bad path point, not a flight: the hop below would carry
         // the bot there. Refuse it instead so the stale path is dropped and a
         // fresh destination is picked.
-        if (nextStep->point.GetMapId() != bot->GetMapId())
+        if (!sRandomBotFacade.IsFreeBot(bot) || nextStep->point.GetMapId() != bot->GetMapId())
         {
             lastMove.lastPath.clear();
             return false;
@@ -5501,6 +5546,9 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     bool const followWalk = getName() == "follow" || getName() == "formation station" ||
         (castCancelSite && (std::strcmp(castCancelSite, "move_follow") == 0 ||
             std::strcmp(castCancelSite, "move_raise") == 0));
+    if (followWalk && (TransportOfCompat(bot) || ai->GetFollowShipLanding().first) &&
+        FollowOnTransport(followTarget ? followTarget : AI_VALUE(Unit*, "follow target")))
+        return true;
     // A walk up to an enemy (a reach, a pull, a walk into sight, the tank's rescue) is checked the same way; a heal walk is
     // a support walk.
     bool const enemyWalk = castCancelSite && (std::strcmp(castCancelSite, "move_reach") == 0 ||
@@ -8055,6 +8103,8 @@ std::optional<bool> MovementAction::WalkStalledRunFollow(Unit* target, bool prob
 
 bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
 {
+    if ((TransportOfCompat(bot) || ai->GetFollowShipLanding().first) && FollowOnTransport(target))
+        return true;
     auto& movement = AI_VALUE(LastMovement&, "last movement");
     if (GroundFloorMissing(ai, bot))
         return false;
@@ -8244,7 +8294,7 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
     bool const playerLedDungeon = TortoiseBots::aoe::PlayerLedDungeon(bot);
     bool const continuing = playerLedDungeon && bot->movespline->Finalized() &&
         move.followGroundTrailSpline == bot->movespline->GetId();
-    if (continuing)
+    if (continuing && !recoverFooting)
         PlayerGroundStopAnchor(ai);
     auto const refuse = [&](char const* reason, ai::TrailStep const* point = nullptr)
     {
@@ -8267,7 +8317,7 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
     }
     auto* const trail = FollowWalkTrail(ai, bot, leader);
     WorldPosition const start(bot), goal(leader);
-    if (continuing && (!ai->CanMove() || ai::ExitLatchBlocks(ai, bot) || !ai::GroundFollowOnFoot(bot) ||
+    if ((continuing || recoverFooting) && (!ai->CanMove() || ai::ExitLatchBlocks(ai, bot) || !ai::GroundFollowOnFoot(bot) ||
         bot->IsFalling() || ai->IsJumping()))
         return refuse("follow-ground-trail-end: held");
     if (continuing && (start.getVector3() - bot->movespline->FinalDestination()).squaredLength() >
@@ -8331,8 +8381,6 @@ bool MovementAction::TryFollowGroundTrail(Player* leader, std::optional<bool>& f
         }
     if (shortLanding)
         append(*shortLanding, false);
-    else if (recoverFooting)
-        return false;
     while (!shortLanding)
     {
         auto const firstJoin = piece.nextJoin;
@@ -11459,23 +11507,49 @@ namespace
 void MovementAction::HoldTransportFollow()
 {
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE || !bot->movespline->Finalized())
-    {
-        bot->GetMotionMaster()->Clear();
-        bot->StopMoving();
-    }
+        ai->StopMoving(false);
 }
 
 bool MovementAction::FollowOnTransport(Unit* target)
 {
-    if (!target || !bot->IsInWorld() || !target->IsInWorld() || bot->GetMapId() != target->GetMapId())
-        return false;
+    auto const* botShip = TransportOfCompat(bot);
+    auto& landing = ai->GetFollowShipLanding();
+    if (landing.first && (botShip || landing.first != bot->FindMap())) ai->ClearFollowShipLanding();
+    if (!target || !bot->IsInWorld() || !target->IsInWorld() || target->FindMap() != bot->FindMap() ||
+        (botShip && target->GetVehicle()))
+    {
+        if (botShip)
+            HoldTransportFollow();
+        return botShip || landing.first;
+    }
+    if (landing.first && !target->GetTransport())
+    {
+        auto& departure = ai->GetFollowShipDeparture();
+        uint32 const now = WorldTimer::getMSTime();
+        uint32 const retryMs = departure.CatchUpDue(bot) ? 3000 : 1000;
+        if (landing.second != bot->movespline->GetId()) landing.second = 0;
+        if (!landing.second && bot->GetExactDist(target) <= 1.0f &&
+            ai::DryShipLanding(bot) && ai::RouteLeaveOnFoot(bot, target->ToPlayer()))
+            ai->ClearFollowShipLanding();
+        else if (!landing.second && (!departure.lastTryMs || now - departure.lastTryMs >= retryMs) &&
+            ai->CanMove() && !ai::ExitLatchBlocks(ai, bot))
+        {
+            departure.lastTryMs = now;
+            if (ai::RouteLeaveOnFoot(bot, target->ToPlayer()) && ai::WalkToDock(bot, target, {}, false, nullptr, true))
+                landing.second = bot->movespline->GetId();
+        }
+        if (landing.first && (!landing.second ||
+            (landing.second == bot->movespline->GetId() && !bot->movespline->Finalized())))
+            return true;
+        ai->ClearFollowShipLanding();
+    }
 
     // #577: a passenger whose attach landed while its platform moved (a catch-up teleport onto a
     // moving lift) carries an offset off the deck (+4.4 / -3.39 yd on the Deeprun Tram) and can neither board nor step
     // off: the deck check answers "not on the deck" and the platform is the same. Put it back on the deck surface under
     // it first, or detach it when the hull has none there, and decide on the corrected state.
     WorldObject* const botPlatformObject = tbhost::ride::PlatformObjectOf(bot);
-    if (botPlatformObject)
+    if (botPlatformObject && !botShip)
         tbhost::ride::ResetPassengerOnDeck(bot, botPlatformObject);
     // Either platform implementation counts: a ship or zeppelin, and the Deeprun Tram and the city lifts (animated
     // type-11 game objects) (review of 666975d9f, high 1). A vehicle seat is a TransportBase too: a bot carried by one
@@ -11490,6 +11564,8 @@ bool MovementAction::FollowOnTransport(Unit* target)
     ai::TransportFollowPolicy::TransportFollowInput in;
     in.botAboard = botPlatform != nullptr;
     in.masterAboard = masterPlatform != nullptr;
+    in.routeTransport = dynamic_cast<Transport*>(masterPlatform) != nullptr;
+    in.botRouteTransport = dynamic_cast<Transport*>(botPlatform) != nullptr;
     in.sameTransport = botPlatform == masterPlatform;
     in.botStaleTransport = !bot->GetTransport() && !bot->m_movementInfo.transport.guid.IsEmpty();
     // Feet to feet (review of 1139adb93): GetDistance subtracts both combat reaches.
@@ -11498,36 +11574,100 @@ bool MovementAction::FollowOnTransport(Unit* target)
     // The master's platform must stand at its stop before the bot is put on it; an unreadable platform reads as moving.
     if (masterPlatformObject)
         in.platformStopped = tbhost::ride::PlatformStopped(masterPlatformObject);
+    auto& [dock, stop, spline, tries, progress, closestPier] = ai->GetFollowDock();
+    if (!in.routeTransport || !in.platformStopped)
+        dock.Clear();
+    else if (dock != masterPlatformObject->GetGUID() ||
+        masterPlatformObject->GetExactDistSq(stop.GetPositionX(), stop.GetPositionY(), stop.GetPositionZ()) > 1.0f)
+        ai->GetFollowDock() = {masterPlatformObject->GetGUID(), masterPlatformObject->GetPosition(), {}, 0, {},
+            std::numeric_limits<float>::max()};
+    if (in.routeTransport && in.platformStopped && !in.botAboard &&
+        (in.distance2d > ai::TransportFollowPolicy::kBoardReachYd ||
+            in.levelGap > ai::TransportFollowPolicy::kBoardLevelYd))
+        in.dockDeckInReach = tbhost::ride::DockDeckInReach(bot, masterPlatformObject);
     // A bot aboard its own platform rides it until that platform stops; an unreadable platform never lets it off.
     in.botPlatformStopped = !in.botAboard;
     if (in.botAboard)
         in.botPlatformStopped = botPlatformObject && tbhost::ride::PlatformStopped(botPlatformObject);
     // The leave gate: the master is off every transport and his own position has held still (never falling, never a
     // teleport in flight). The watch resets while he rides, so his step-off starts the clock; the relocation below is
-    // to that position alone.
+    // to the settled position for lifts and trams.
     if (in.botAboard || in.masterAboard)
         in.masterSettled = MasterSettledFor(bot, target, in.masterAboard);
 
+    in.masterOnDryGround = in.botRouteTransport && in.botPlatformStopped && !in.masterAboard &&
+        in.distance2d <= ai::TransportFollowPolicy::kRouteLeaveReachYd && ai::RouteLeaveOnFoot(bot, target->ToPlayer());
+    bool boardAtEdge = false;
     switch (ai::TransportFollowPolicy::DecideTransportFollow(in))
     {
         case ai::TransportFollowPolicy::TransportFollowStep::None:
             LogFollowRide(bot, target, FollowRideNone, in.distance2d, in.levelGap);
+            if (in.routeTransport)
+            {
+                HoldTransportFollow();
+                return true;
+            }
             return false;
         case ai::TransportFollowPolicy::TransportFollowStep::DetachStale:
             // State with no transport behind it freezes every later move: drop
             // it here, without a teleport, and let ordinary following resume.
             LogFollowRide(bot, target, FollowRideDetach, in.distance2d, in.levelGap);
             ClearStaleTransportStateCompat(bot);
-            return false;
+            if (in.routeTransport)
+                HoldTransportFollow();
+            return in.routeTransport;
         case ai::TransportFollowPolicy::TransportFollowStep::Wait:
+            if (in.routeTransport && in.platformStopped && !in.botAboard && !ai->CanMove())
+                spline.reset();
+            if (in.routeTransport && in.platformStopped && !in.botAboard && ai->CanMove())
+            {
+                uint32 const now = WorldTimer::getMSTime();
+                if (spline == bot->movespline->GetId() && !bot->movespline->Finalized())
+                {
+                    auto const& [lastProgress, progressMs] = progress;
+                    if (ai::GroundWalkDistance(lastProgress, ai::GroundFollowPoint(bot)) >= 0.1f)
+                        progress = {ai::GroundFollowPoint(bot), now};
+                    if (now - progressMs < 3000)
+                        return true;
+                }
+                tries += spline.has_value();
+                Position const* const pier = ai::BoatPierAtStop(masterPlatformObject);
+                bool const retry = ai::DockWalkDue(bot, pier, now - progress.second, tries, closestPier);
+                if (retry && pier)
+                {
+                    char const* const refusal = tries > 0 || closestPier <= 1.0f ?
+                        ai::PierGapRefusal(bot, target, masterPlatformObject, *pier) : "approach";
+                    boardAtEdge = !refusal;
+                    if (refusal)
+                        sLog.outString("[W5] pier-board-check refusal=%s tries=%u closest=%.1f dist2d=%.1f dz=%.1f",
+                            refusal, tries, closestPier, in.distance2d, in.levelGap);
+                }
+                if (!boardAtEdge && retry && ai::WalkToDock(bot, target, ai->GetFollowGround(), !pier && tries == 0,
+                    closestPier > 1.0f ? pier : nullptr))
+                {
+                    spline = bot->movespline->GetId();
+                    progress = {ai::GroundFollowPoint(bot), now};
+                    return true;
+                }
+                spline.reset();
+                if (retry)
+                {
+                    tries += tries < 4;
+                    progress.second = now;
+                }
+            }
             // Out of reach, a moving platform, or a falling master: a HOLD,
             // not a hand-off (review of 3cd066baa): the core follow checks
             // neither transports nor a falling target, so ordinary following
             // would walk a passenger off toward the master or up a lift shaft.
             // Stop and consume the follow step; this step looks again next tick.
-            LogFollowRide(bot, target, FollowRideHold, in.distance2d, in.levelGap);
-            HoldTransportFollow();
-            return true;
+            if (!boardAtEdge)
+            {
+                LogFollowRide(bot, target, FollowRideHold, in.distance2d, in.levelGap);
+                HoldTransportFollow();
+                return true;
+            }
+            [[fallthrough]];
         case ai::TransportFollowPolicy::TransportFollowStep::Board:
         {
             // The master's own transport offset is the only trusted deck spot: relocate the bot there (just beside him)
@@ -11538,7 +11678,7 @@ bool MovementAction::FollowOnTransport(Unit* target)
             offset.Relocate(offset.GetPositionX() + kBoardSpotSideOffsetYd, offset.GetPositionY(),
                 offset.GetPositionZ(), target->GetOrientation());
             Position const deckSpot = masterPlatform->GetPositionWithOffset(offset);
-            bot->GetMotionMaster()->Clear();
+            ai->StopMoving(false);
             if (Map* const map = bot->GetMap())
                 map->PlayerRelocation(bot, deckSpot.GetPositionX(), deckSpot.GetPositionY(), deckSpot.GetPositionZ(),
                     deckSpot.GetOrientation());
@@ -11556,19 +11696,27 @@ bool MovementAction::FollowOnTransport(Unit* target)
         }
         case ai::TransportFollowPolicy::TransportFollowStep::Leave:
         {
-            // The master is off every transport and settled, and this platform stands at its stop: drop the seat and
-            // put the bot on his own position. No ground probe, no edge search, no walk across the boundary; the
-            // platform no longer carries it, so a same-map relocation is what the host ride seam uses.
             LogFollowRide(bot, target, FollowRideLeave, in.distance2d, in.levelGap);
-            bot->GetMotionMaster()->Clear();
-            botPlatform->RemovePassenger(bot);
+            ai->StopMoving(false);
+            ai->GetFollowDock() = {};
+            ai->ForgetFollowGround();
+            ai->ForgetStoredRoute();
+            if (!in.botRouteTransport)
+                botPlatform->RemovePassenger(bot);
             // A same-map teleport, not a bare relocation: every client sees the bot land, and its movement info drops
             // the transport. Combat and the pet stay.
             float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();
             if (bot->TeleportTo(bot->GetMapId(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
                     target->GetOrientation(), TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET))
+            {
+                if (in.botRouteTransport && botPlatformObject)
+                {
+                    landing = {bot->FindMap(), 0};
+                    ai->GetFollowShipDeparture() = {botPlatformObject->GetGUID(), WorldTimer::getMSTime()};
+                }
                 TortoiseBots::BotCommands::NoteRunBotMoved(bot, "ride-place", fromX, fromY, fromZ, target->GetPositionX(),
                     target->GetPositionY(), target->GetPositionZ(), "left a transport its leader is off");
+            }
             return true;
         }
     }
@@ -11638,7 +11786,7 @@ static bool HealsOtherInNeed(PlayerbotAI* botAi, Player* bot)
     return false;
 }
 
-bool MovementAction::Flee(Unit *target, bool ordered)
+bool MovementAction::Flee(Unit* target, bool ordered, bool spellSpacing)
 {
     // dmn-r10: every flee walk (the lead trail, the step away, the manager's spot, the walk to a member) is the Flee source.
     LeashSourceScope const leashScope(*this, ai::StandLeashSource::Flee);
@@ -11725,6 +11873,8 @@ bool MovementAction::Flee(Unit *target, bool ordered)
             return true;
         };
 
+    if (spellSpacing && bot->GetClass() == CLASS_MAGE && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+        return FleeStepAway(target, ai->GetRange("flee"), ai->GetRange("spell") - sPlayerbotAIConfig.contactDistance);
     const bool isHealer = ai->IsHeal(bot);
     const bool isTank = ai->IsTank(bot);
     const bool isDps = !isHealer && !isTank;
@@ -12120,7 +12270,7 @@ void MovementAction::NoteFleeDispatch(Unit* target, float heading, float startDi
     fleeIdleRefusedMs = 0;
 }
 
-bool MovementAction::FleeStepAway(Unit* target, float distance)
+bool MovementAction::FleeStepAway(Unit* target, float distance, float spellRange)
 {
     LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
     uint32 const nowMs = WorldTimer::getMSTime();
@@ -12184,6 +12334,11 @@ bool MovementAction::FleeStepAway(Unit* target, float distance)
             candZ = onMesh.getZ();
         }
         cand.setZ(candZ);
+        // The cast queries from the target and the core lifts the destination itself.
+        if (spellRange > 0.0f && (!target->IsInMap(bot) ||
+            target->GetDistance(cand.getX(), cand.getY(), candZ) > spellRange + bot->GetCombatReach() ||
+            !target->IsWithinLOS(cand.getX(), cand.getY(), candZ, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::M2)))
+            continue;
         if (cand.isInWater())
             continue;
 
@@ -12712,7 +12867,8 @@ bool MovementAction::GeneratePathAvoidingHazards(std::vector<WorldPosition>& mov
 
 bool FleeAction::Execute(Event& event)
 {
-    return Flee(AI_VALUE(Unit*, "current target"), event.IsPlayerOrder());
+    return Flee(AI_VALUE(Unit*, "current target"), event.IsPlayerOrder(),
+        !event.IsPlayerOrder() && event.getSource() == "enemy too close for spell");
 }
 
 bool FleeAction::isUseful()
@@ -15264,6 +15420,9 @@ bool JumpAction::Execute(ai::Event &event)
         {
             Unit* chaseTarget = AI_VALUE(Unit*, "current target");
             if (!chaseTarget || !ai->IsSafe(chaseTarget) || GroundFightBlocksDrop(ai, bot, chaseTarget))
+                return false;
+            if (!owner && bot->GetClass() == CLASS_MAGE &&
+                bot->IsWithinLOSInMap(chaseTarget, LINEOFSIGHT_ALL_CHECKS))
                 return false;
 
             if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE &&

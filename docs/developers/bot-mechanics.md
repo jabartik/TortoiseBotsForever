@@ -70,16 +70,22 @@ Checks on channeled area spells discard records for stopped channels and expire 
 
 Transport following handles boats, zeppelins, the Deeprun Tram and city lifts. When the master is on another
 platform, a bot on foot within 20 yd horizontally and 12 yd vertically is put beside the master's deck position
-using the platform's own coordinates and becomes a passenger. It can board a moving platform within reach. Out
-of reach it waits if the platform is moving, or follows toward the pier or station edge if it is stopped.
+using the platform's own coordinates and becomes a passenger. Boats and zeppelins must be stopped. A bot on a pier or
+tower can also board within 10 yd of a deck point at about the same height.
+At a known pier, a distant follower first tries a dry path of up to 60 yd to the pier. Getting closer refreshes its tries, and it retries a refused walk after three seconds.
+At other stops it can try the player's last dry spot first, then look for a closer approach, up to four attempts per stop.
+The bot can follow the dry, supported part of a partial path. If it misses the boat, it can catch up after the player gets off.
+For a stopped tram or lift, distant bots still follow toward the station edge.
 
-A passenger waits for its own platform to stop. When the master is off every transport, has moved less than
-one yard for at least one second, is neither falling nor teleporting, and is within 30 yd horizontally and 15 yd
-vertically, the bot leaves the platform and teleports to the master's position on the same map. Otherwise it
-stays aboard and checks again; the host's ordinary catch-up handles a master who walked away. The follow code
-uses no deck point sample or path at the boundary, where the navmesh can answer with the mesa over the Great Lift,
-the coast beside the Theramore pier or the floor under the tram. Vehicle seats stay under core control. Stale
-transport state with no transport behind it is cleared. Each changed follow decision is logged as
+A passenger waits for its own platform to stop. On a boat or zeppelin, the bot teleports to a player on foot on dry,
+supported ground on the same map within 100 yd. Static ground or the dry navmesh must support the landing. The player can keep moving.
+If the player jumps off a moving ship, followers can catch up from aboard once the player reaches dry ground.
+If no complete dry walk starts within five seconds after leaving or the ship departs, the host can place the bot at the player's dry position.
+On a lift or tram, the bot teleports to the master on the same map once the master has left the platform, moved less
+than one yard for at least one second, is neither falling nor teleporting, and is within 30 yd horizontally and 15 yd
+vertically. If the bot cannot leave, it stays aboard and checks again. The host's ordinary catch-up handles a master
+who walked away. The boat and zeppelin boarding fallback samples the model because a land path can lead into water.
+Vehicle seats stay under core control. Stale transport state is cleared. Each changed follow decision is logged as
 `[W5] follow-ride`. See `runtime/policy/movement/TransportFollowPolicy.h` and `MovementActions.cpp`.
 
 With `AiPlayerbot.MovementReasonLog = 1` (default `0`), an out-of-combat grouped bot writes at most one point-move line

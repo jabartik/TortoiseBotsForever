@@ -1,6 +1,7 @@
 #include "host/TbHostSocial.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/policy/world/FreeSocialPolicy.h"
+#include "runtime/AltBotService.h"
 #include "runtime/BotActivityLease.h"
 #include "runtime/BotManager.h"
 #include "runtime/CommandedGroupQuery.h"
@@ -9,6 +10,7 @@
 #include "TbBotMgr.h"
 
 #include "Group.h"
+#include "ObjectAccessor.h"
 #include "PartyPackets.h"
 #include "Player.h"
 #include "WorldSession.h"
@@ -110,6 +112,14 @@ void Tick(Player* bot, bool ownedBot)
 
     ObjectGuid const groupGuid = group->GetGUID();
     ObjectGuid const master = TortoiseBots::BotMgr::Instance().MasterOf(guid);
+    if (uint32 const ownerBnet = master.IsEmpty() && ownedBot ? TortoiseBots::BotMgr::Instance().OwnerBnetOf(guid) : 0;
+        ownerBnet && !TortoiseBots::BotCommands::IsInCommandedGroup(bot))
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* owner = ObjectAccessor::FindPlayer(slot.guid);
+                owner && owner->IsInWorld() && HasNetworkTransportCompat(owner->GetSession()) &&
+                owner->GetSession()->GetBattlenetAccountId() == ownerBnet &&
+                TortoiseBots::BotManager::Instance().BindBotMaster(guid, slot.guid))
+                return;
 
     SeenParty& record = Seen()[key];
     if (record.group != groupGuid)
@@ -128,7 +138,10 @@ void Tick(Player* bot, bool ownedBot)
 
     if (ai::social::LeavesWithMaster(masterLeft, true, hired, commanded, dungeonCrew))
     {
-        LeaveGroupNow(bot, GiveBackFreeLife(bot, guid, ownedBot, hired, dungeonCrew));
+        if (ownedBot && !TortoiseBots::AltBotService::Instance().IsAutonomous(guid))
+            ForgetMasterNow(bot, false);
+        else
+            LeaveGroupNow(bot, GiveBackFreeLife(bot, guid, ownedBot, hired, dungeonCrew));
         Seen().erase(key);
         return;
     }

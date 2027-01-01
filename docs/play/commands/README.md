@@ -45,6 +45,31 @@ Names in `position <name> set` cannot contain an equals sign, a caret, a comma, 
 The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc <mark> [bot]`, `cc clear [bot]`, `aoe`, `loot`, `auto cc`, `sap`, `corpse run`, `ready`, `campfire`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use`, `trade`, `raid status`, `raid tankface` and `raid douse`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (the `raid custom` intents, for example).
 
 A movement order such as `come` ends the bot's meal and starts the ordered walk when the route is clear.
+With `follow`, bots walk to the pier, board a stopped boat or zeppelin when in reach and can catch up if they miss it.
+Bots that lose their place aboard wait until you are on firm, dry ground and there is a checked landing, even if they can see you.
+Bots leave a stopped boat or zeppelin only for checked dry ground within 100 yards, even while you are walking or running.
+If you jump off while the ship is moving, your bots stay aboard and can catch up once you reach dry ground.
+New movement orders, stays, guards, passive mode and holds or placements end pending ship landing recovery, as does stopping follow.
+Changing who commands the bot, ordering `fly` or starting a flight with `taxi` also ends that recovery.
+Nearby ship landing recovery applies only when the bot follows its bound player.
+After leaving, bots already at the dry goal resume following. Otherwise they check for a complete dry path every second, then every three seconds once catch-up is due after five seconds or ship departure.
+When catch-up is due and the bot follows another group member, it resumes ordinary follow and its usual water-entry checks.
+A successful catch-up clears any pending ship landing recovery.
+At a boat stop with a known pier, bots outside boarding reach try a dry walk of up to 60 yards to that pier.
+They retry a refused walk after three seconds while the boat stays stopped and get fresh tries as they come closer.
+At other stops, they get up to four tries and get four fresh tries if you step off and board again.
+They retry if the walk ends short, is interrupted, or makes no progress for three seconds.
+They stand up and run toward the boarding point when a dry path gets them closer. Otherwise they wait on the pier.
+A blocked moment interrupts the walk without spending a try.
+When bots remember where you stood on the pier, their walk toward the ship ends within 2.5 yards of that spot's height or the deck height.
+At Booty Bay and Ratchet, bots at the dry pier edge can board from up to 50 yards away and 3.5 yards above or below you
+after approaching the pier, if neither of you is fighting.
+Companions pay no fare on any leg when following your flight. If the companion logs out during the flight, it resumes only the leg it had started. You can still order a flight.
+Bots farther than 300 yards from the flight master cannot start walking there to board your flight.
+They board your whole booked route to its last stop, not only the next stop.
+After boarding they ignore that flight and follow your next one after you land.
+Your landing ends their chance to board. If you change maps, companions finish any flight already underway and then catch up.
+Free bots still choose their own flights.
 Bots can trade while eating or drinking. A warlock's automatic stone service waits until the meal ends.
 Bots try each open loot roll once per normal voting interval while eating or drinking. The Loot tab shows votes the game accepted.
 Bots pass when they cannot take the item, and tell you why if you ordered need or greed. Items that fit in existing stacks can still be rolled on.
@@ -66,6 +91,7 @@ It can use the walking mesh to pass a floor lookup miss and stop before a later 
 It stops a yard short and checks for enemies, doors and hazards.
 At the same spot or with a gap at its feet, the follower looks for a reachable point on your route at or after its last step.
 Solid walls and floors block the join.
+A follower who loses footing keeps its last safe spot and can return there if it has no floor beneath it and its recovery walk cannot start or stalls.
 After ten seconds without progress, separated followers in a five-player dungeon you lead try a checked rescue from scratch and
 keep checking other routes if it fails.
 If the rescue fails and you are more than one yard below the follower, a bot that has yet to walk a checked part of the refused
@@ -235,9 +261,32 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 ### Ownership and tiers
 
 - **Your bots** are the characters on your Battle.net account; a GameMaster may name any bot. Ownership is read fresh on every command, so a moved game account stops being yours at once.
-- **Tactical verbs** (`follow`, `stay`, `attack`, `flee`, `action`, `guard`, `free`, `interrupt`, `pullback`, `repair`, `sell`, `rest`/`drink`/`eat`, `formation`, `strategy`, `use`, `who`, `roster`/`list`, `stats`, `status`, `command`, `cc`, `ready`, `loot`, `focus`, `release`, `corpse run`/`corpserun`, `learn`) also accept the bot's master, the player whose binding commands it, and the leader of a group the bot is in. Everything else (`add`, `summon`, `revive`, `goto`, `maintenance`, `autogear`, `role`, `talents`, `trade`, ...) needs the owner, a guild bot the player may control, or a GM; `logout`/`remove`, `summon`, `revive`, `role`, `talents` and `trade` also accept the recorded hirer of a hired companion, and a hire's recorded master may also use `goto` on that hire. `role` and `talents` do not accept the bot's master or a group leader who is not the owner.
+- **Tactical verbs** (`follow`, `stay`, `attack`, `flee`, `action`, `guard`, `free`, `interrupt`, `pullback`, `repair`,
+  `rest`/`drink`/`eat`, `formation`, `strategy`, `use`, `who`, `roster`/`list`, `stats`, `status`, `command`, `cc`,
+  `ready`, `loot`, `focus`, `release`, `corpse run`/`corpserun`, `learn`) also accept the bot's master, the player whose
+  binding commands it, and the leader of a group the bot is in. Other commands such as `add`, `summon`, `revive`, `goto`,
+  `maintenance`, `autogear`, `role`, `talents` and `trade` need the owner, an eligible guild bot controller, or a GM.
+  `logout`/`remove`, `summon`, `revive`, `role`, `talents` and `trade` also accept the recorded hirer. A hire's recorded
+  master may also use `goto` on that hire. `role` and `talents` do not accept a master or group leader on that basis alone.
+- Only the owner or hirer can order a bot to sell.
 - **Place verbs** (`place`, `rally`, `fallback`, `resume`) address the bots you command (your `.tb master` binding or a `.bot commander bind` binding), with the same check as the whisper and party-chat form: a player who commands no bots, even a member of the same group, is refused `not-bound`. During a dungeon run they still move the bots and the run pauses itself (`outside-order`), as in chat.
 - **The usual orders to a bot in a running dungeon run are refused, including orders from a GameMaster.** Pause or stop the run instead, or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (default `0`, the player bot-key switch, which also makes the bots carry the plan's door keys): then player orders such as `.tb order`, `.tb role` and `.bot strategy` can reach eligible bots. A tactical order causes a bot-led run to pause with the outside-order note.
+
+| Bot | Whom it normally follows | Whose orders it takes |
+| :--- | :--- | :--- |
+| Own bot | A player on your Battle.net account. | Your owner orders and eligible tactical orders. |
+| Other player's bot | A player on its owner's Battle.net account. | Its owner's orders and eligible tactical orders. |
+| Hired bot | The player who hired it. | Its hirer's orders and eligible tactical orders. |
+| Free bot | Its master or party fallback when grouped. | Tactical orders and its master's permitted whispers. |
+
+A masterless own bot or hire in a party can move with the group while it waits for an owner or hirer to return.
+An owned bot takes its returning owner as master even with its AI stopped and resumes following when it can reach the owner.
+An ordinary bot that gains party leadership passes it to its owner if present, or to the first real player in the party.
+An ordinary change of party leader leaves a present master in control.
+Eligible party members can give tactical orders by whisper or party chat. In a raid, party chat reaches the sender's
+subgroup. A named `follow` order selects a movement target while keeping the master assignment.
+The [autonomous alt invite rules](roster-and-hiring.md#alts-playing-on-their-own) and dungeon run leadership still apply.
+
 - A bot-led run can pull its next pack while a water creature it left behind still keeps the party in combat.
 - The tank steps closer for a second attempt when a nearby pull starts no fight.
 - In bot-led five-player runs, a follow goal over three yards below a lead on foot moves to the lead's feet for that order.
@@ -299,6 +348,8 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Combat from hostile spells counts while the member is still in combat with a living enemy.
 - The same 80-yard limit applies to checked detours at any health. The healer waits if there is no safe route into sight and range.
 - For an enemy over six yards above or below without a walkable route, ranged bots can fire from where they stand if they have sight, and melee bots look for a reachable enemy.
+- A mage closes on a visible enemy by walking into spell range. When it backs away to make room for casting, it looks for a spot that keeps the enemy in range and in sight.
+- When a wall, stairs or terrain blocks sight, a mage uses its usual movement to find a casting position.
 - After stopping, a melee bot can still try your recorded crossing for an enemy on the same floor within 15 yards.
 - Between fights in dungeons and raids you lead, bots on foot within 80 yards can walk your recorded route if their
   route is more than twice as long, including the walk to the first step. They join at the nearest visible step
@@ -343,7 +394,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - Followers can copy your latest drop to a checked landing with a route to you, even after you walk uphill from it.
 - In five-player dungeons you lead, melee bots stop chasing across gaps unless a walking route or your recorded steps lead to the enemy.
 - Followers keep their original footing check along a walk. Doors and other hazards still stop unsafe walks.
-- A follower that loses footing tries a recorded step below it, then returns to the same spot at most twice in 30 seconds.
+- A follower that loses footing tries a recorded step below it, then returns to the same spot at most twice in 30 seconds; after that it follows normally, keeps that spot as its anchor and walks only where the next step has floor.
 - In dungeons you lead, healers can take a safe detour of up to 80 yards to get within healing range and sight or
   reach a nearby body.
 - A healer on a [resurrection walk](../dungeons-and-raids.md#dead-bots) keeps going between legs. Your movement orders

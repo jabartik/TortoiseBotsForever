@@ -1,12 +1,58 @@
 """Wiring for emergency tank protection in a player-led dungeon."""
 import pathlib
+import re
 import unittest
 
 
 STRATEGY = pathlib.Path(__file__).resolve().parents[1] / "ai/playerbot/strategy"
+HOST = STRATEGY.parents[2] / "forever/src/host"
 
 
 class TankPlayerRescueWiringTest(unittest.TestCase):
+    def cooldown_rescue(self):
+        source = (HOST / "TbHostIdleTank.cpp").read_text()
+        self.assertIn("tbhost::TankRescueDuringTauntCooldown(", source)
+        return source.split("tbhost::TankRescueDuringTauntCooldown(", 1)[1]
+
+    def test_a_held_dungeon_boss_keeps_the_tank(self):
+        rescue = self.cooldown_rescue()
+        for target in ("current", "target"):
+            self.assertIn(f"({target}->ToCreature() && {target}->ToCreature()->IsDungeonBoss())", rescue)
+
+    def test_two_enemies_taunt_cooling_allows_a_switch_only_with_a_threat_lead(self):
+        trigger = (STRATEGY / "triggers/GenericTriggers.cpp").read_text()
+        assist = trigger.split("bool TankAssistTrigger::IsActive()", 1)[1].split("\nbool ", 1)[0]
+        self.assertIn("return tbhost::TankRescueDuringTauntCooldown(ai, currentTarget, tankTarget,", assist)
+        rescue = self.cooldown_rescue()
+        self.assertIn("HasCooldown(taunt)", rescue)
+        self.assertIn("ai->IsTank(victim)", rescue)
+        self.assertIn("current->GetVictim() != bot", rescue)
+        self.assertIn("bot->getAttackers()", rescue)
+        self.assertRegex(rescue, r"GetThreat\(bot\) <= 1\.3f \* ref->GetThreat\(\)\)\s+return false;")
+        self.assertIn("current->GetHealthPct() > 10.0f", rescue)
+
+    def test_sheep_and_sleeping_packs_block_the_whole_route(self):
+        rescue = self.cooldown_rescue()
+        self.assertIn("StandLeashHoldsMember(ai, bot)", rescue)
+        self.assertIn("getPathStepFrom(WorldPosition(bot), bot)", rescue)
+        self.assertIn("HealSightWalkWakes(ai, bot, to, &points)", rescue)
+        self.assertIn("FindNonCcTargetStrategy::IsCrowdControlled(ai, unit)", rescue)
+        self.assertRegex(rescue, r"StandPullSegmentDistanceYd\([\s\S]+?\) < 5\.0f\)\s+return false;")
+
+    def test_only_a_successful_rescue_switch_starts_the_clock(self):
+        rescue = self.cooldown_rescue()
+        clock = 'time_t, "manual time", "last tank assist"'
+        self.assertIn("getMSTime() - last < 4000", rescue)
+        self.assertIn(f"AI_VALUE2({clock})", rescue)
+        stamp = f"SET_AI_VALUE2({clock}, WorldTimer::getMSTime())"
+        self.assertNotIn(stamp, rescue)
+        source = (STRATEGY / "actions/ChooseTargetActions.cpp").read_text()
+        assist = source.split("bool TankAssistAction::Execute(", 1)[1].split("\nbool ", 1)[0]
+        self.assertIn("TankRescueDuringTauntCooldown(ai, current, next, false)", assist)
+        self.assertIn("next != bot->GetVictim()", assist)
+        self.assertRegex(assist, rf"if \(attacked && rescue && bot->GetVictim\(\) == next\)\s+{re.escape(stamp)}")
+        self.assertIn('SET_AI_VALUE(Unit*, "current target", current)', assist)
+
     def test_chase_guard_does_not_promote_marks_over_loose_adds(self):
         source = (STRATEGY / "values/TankTargetValue.cpp").read_text()
         pick = source.split("Unit* TankTargetValue::Calculate()", 1)[1]

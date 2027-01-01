@@ -31,6 +31,7 @@ namespace ai
     public:
         // Used when this action is executed as a reaction
         virtual bool ShouldReactionInterruptCast() const override { return true; }
+        bool HoldsForOwnAreaChannel(bool ordered) override;
 
     protected:
         virtual bool Execute(Event& event) override;

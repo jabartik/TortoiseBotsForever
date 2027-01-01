@@ -214,7 +214,8 @@ It queues eligible accepts and queues a reward click only after the core sends t
 The world thread distributes the notes to eligible party bots. Each queue keeps up to eight notes per player or bot.
 On the next engine step each bot rechecks its eligibility in the original instance. It checks the player's quest state on
 accepts. Hand-ins require a finished bot copy and use the reward path shared with `talk`.
-The bot records one quest ledger event on acceptance. If refusal messages are enabled, it whispers the owner.
+The bot records one quest ledger event on acceptance. If refusal messages are enabled, it whispers the owner the reason
+once per bot and quest.
 Notes expire after five seconds.
 
 `WorldScript::OnBeforeMapsUpdate` calls `BotMgr::Update` first; that pass drains the chat arrivals queued since the last tick, confirms pending character creations and then updates the bots. After it the world script runs the pool reset and (slice build) passing buffs, the pool scheduler and character creation, the battleground service, the dashboard, and the slice-build run/feed/trace services.
@@ -317,7 +318,7 @@ For enemies over six yards above or below, basic assistants require a walkable r
 | TBM addon messages | `host/TbAddonChannel.cpp` plus the `TbAddon*` verb services | Prefix `TBM`, bounded queue shared with supported `.bot` fallback commands, separate world `OnUpdate` drain and Send/Ack/Err answers. |
 | Bot chat | `host/chat/TbChatIn.cpp` | `PlayerScript::OnChat` copies the line; the engine's `chat` strategy turns registered words into triggers/actions. |
 
-Party buff orders check the duration for the caster before queuing eligible member GUIDs, then recheck each before casting.
+Party buff orders check the duration for the caster before queuing eligible member GUIDs, then recheck each before casting. A bot that was sitting keeps the member for one more try and retries it at most once.
 Both checks use the automatic buff target filter with the normalized spell name.
 With no eligible targets, the bot replies to the requester and queues nothing.
 
@@ -337,6 +338,9 @@ The `.bot dungeon` order takes its landing and same-map outside portal from the 
 It reads the caller's destination during a teleport and rechecks party membership while late bots are pending.
 With portal return enabled, both door picks use the copy the bot manager recorded on exit.
 The bot manager reports followers outside portal reach, including bots away on errands, through the existing system chat.
+Cross-map catch-up defers movement and engine cleanup during a taxi flight.
+The money-change hook waives a companion's fare when its taxi advances a leg. The logout save keeps only the current leg if the companion is still in flight, including during an orderly shutdown.
+The travel graph reserves autonomous taxi legs for free bots and checks again at boarding in case a cached route is reused.
 The portal entry job stands a follower up before walking into a player-led five-player dungeon.
 It gives the follower its movement back if a fight starts outside.
 The post-wipe entry job preserves a returning bot's knockback motion if combat starts.
@@ -374,9 +378,30 @@ Stores with 32-bit keys also skip those characters.
 Auction, vendor, repair and trainer charges use the same guild order spending check.
 
 Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
+For followers at a stopped boat or zeppelin, the host can check whether a deck point is within boarding reach of the dock.
+A follower outside boarding reach gets four attempts at an unmarked stop, reset when the followed player steps off.
+The land walk starts standing at run speed and a blocked moment forgets its spline before charging a try.
+The walk uses dry, supported paths; with a saved pier the landing ends within 2.5 yards vertically of the pier or the deck.
+At a known pier, followers outside boarding reach first take a checked dry path of up to 60 yards toward the pier point.
+Getting closer refreshes the attempts. A refused walk is tried again after three seconds for as long as the ship stays stopped.
+Dock pathfinding starts only when the follower has no transport state and uses world coordinates.
+At the sampled Booty Bay and Ratchet stops, a failed deck approach can board from the dry pier edge within 50 yards
+horizontally and 3.5 yards vertically of the player, with line of sight to the player or the boat and both out of combat.
+The `pier-board-check` log records the first refused boarding check on each due attempt at these piers.
+At any boat or zeppelin stop, passengers can teleport to the followed player's dry position on the same map within 100 yards once static ground or the dry navmesh supports it.
+New movement orders, stays, guards, passive mode and holds or placements clear the pending landing, as does stopping follow.
+A changed master, an accepted `fly` order or a successful chat `taxi` activation also clears it.
+The near-distance catch-up exception for a missed landing or a departing ship requires the current follow target to be the bound player.
+After leaving, a bot within one yard of its dry goal resumes following. Complete dry-route checks run every second until five seconds or ship departure, then every three seconds while the landing remains pending.
+At that deadline the host releases other follow targets to ordinary follow. Every successful catch-up clears the landing.
+The engine build remembers a shared ship so a detached follower can catch up even with line of sight, once the player has dry footing and the host finds a checked dry floor.
+For followers still aboard, the host checks the player's own dry position and uses it directly for catch-up.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 When the startup logger accepts warnings, the host submits pending route backup and skip notices and marks them as shown.
 The route backup notice read and write both use the world database schema guards.
+
+`TbHostSocial` clears an ordinary owned bot's master when that player leaves a surviving group and keeps the bot in it.
+The host can restore the master when the owner rejoins the group in world, allowing the normal AI startup path to run.
 
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |
@@ -540,6 +565,9 @@ For a long rest walk, the host checks that the path reaches the point and that e
 The run uses the lead bot's movement and stay position to confirm a stop before resting.
 
 ### Body-pull routes
+
+The host checks a tank's route to a loose enemy while its taunt recovers. It checks doors, sleeping packs and the
+distance from each path segment to crowd-controlled enemies.
 
 The host reads the navmesh, enemy waking ranges and sight lines. The run policy owns the choice and return.
 The host launches the checked points through the core's movement spline API. A refused return pauses the run

@@ -512,6 +512,7 @@ bool HireMoneyMayLeave(Player* bot, std::uint64_t copper)
 namespace
 {
 thread_local Player const* t_serviceCharge = nullptr;
+} // namespace
 
 // What the core takes in flight for a later leg (FlightPathMovementGenerator::LoadPath); the finished leg is off the
 // list by then, so the first two nodes are the leg being charged. 0 = no such leg.
@@ -521,7 +522,6 @@ std::uint64_t LegFare(Player* bot)
     sObjectMgr->GetTaxiPath(bot->m_taxi.GetTaxiSource(), bot->m_taxi.GetTaxiDestination(), path, cost);
     return std::uint64_t(std::ceil(cost * bot->GetReputationPriceDiscount(bot->m_taxi.GetFlightMasterFactionTemplate())));
 }
-} // namespace
 
 HireServiceCharge::HireServiceCharge(Player const* bot) : _outer(t_serviceCharge) { t_serviceCharge = bot; }
 HireServiceCharge::~HireServiceCharge() { t_serviceCharge = _outer; }

@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 HOST = "forever/src/host/TbHostQuestsWithPlayer.cpp"
 TALK = "ai/playerbot/strategy/actions/TalkToQuestGiverAction.cpp"
 HELPERS = "forever/src/host/TbQuestHelpers.h"
+ACCEPT = "Accept(PlayerbotAI* ai, Player* bot, Quest const* quest, WorldObject* giver)"
 
 
 def read(path):
@@ -76,7 +77,7 @@ class QuestsWithPlayer(unittest.TestCase):
                                 r"playerClicks\.Enqueue\(")
 
     def test_accept_checks_core_eligibility_and_keeps_the_core_party_offer(self):
-        take = read(HOST).split("char const* Accept(", 1)[1].split("\n}", 1)[0]
+        take = body(HOST, ACCEPT)
         for check in ("quest->IsPushedToPartyOnAccept()", "bot->IsActiveQuest(questId)",
                       "bot->GetSharedQuestID() == questId", "giver->hasQuest(questId)",
                       "bot->CanTakeQuest(quest, false)", "bot->SatisfyQuestLog(false)",
@@ -93,7 +94,7 @@ class QuestsWithPlayer(unittest.TestCase):
             with self.subTest(check=check):
                 self.assertIn(check, available)
         self.assertNotRegex(available, r"Distance|GetNPCIfCanInteractWith|GetGameObjectIfCanInteractWith")
-        take = read(HOST).split("char const* Accept(", 1)[1].split("\n}", 1)[0]
+        take = body(HOST, ACCEPT)
         self.assertLess(take.index("!GiverAvailable(giver, bot)"), take.index("bot->AddQuestAndCheckCompletion("))
 
     def test_fast_turn_in_still_counts_as_an_accept(self):
@@ -116,6 +117,16 @@ class QuestsWithPlayer(unittest.TestCase):
         self.assertNotIn("CompleteQuest(", hand_in)
         turn_in = body(TALK, "bool TalkToQuestGiverAction::TurnInQuest(")
         self.assertLess(turn_in.index("bot->GetQuestRewardStatus(questID)"), turn_in.index("RewardNoItem("))
+
+    def test_hand_in_exclusions_are_named_and_explained(self):
+        source = read(HOST)
+        self.assertRegex(source, r"constexpr uint32 (?:k)?ChallengeQuestId = 80388;")
+        self.assertRegex(source, r"constexpr uint32 (?:k)?MysteriousStrangerEntry = 81030;")
+        self.assertRegex(source, r"constexpr uint32 (?:k)?EchoEntry = 62609;")
+        self.assertIn("Challenge quests (Hardcore mode, etc.)", source)
+        hand_in = body(HOST, "void HandIn(")
+        for number in ("80388", "81030", "62609"):
+            self.assertNotIn(number, hand_in)
 
     def test_full_bags_refuse_the_bots_own_reward(self):
         self.assertIn("RewardFinishedQuest(ai, quest, giver)", body(HOST, "void HandIn("))
@@ -170,8 +181,33 @@ class QuestsWithPlayer(unittest.TestCase):
         self.assertRegex(update, r'bot->Whisper\("I could not take [^;]+, LANG_UNIVERSAL, owner\);')
         self.assertNotRegex(update, r"TellPlayer|SayToParty|SayToRaid")
 
+    def test_refusal_uses_the_core_check_for_a_specific_reason(self):
+        source = read(HOST)
+        for check, reason in (
+            ("bot->SatisfyQuestStatus(quest, false)", "I have already done it"),
+            ("bot->SatisfyQuestClass(quest, false)", "my class cannot take it"),
+            ("bot->SatisfyQuestRace(quest, false)", "my race or faction cannot take it"),
+            ("bot->SatisfyQuestMinLevel(quest, false)", "I need level "),
+            ("bot->SatisfyQuestReputation(quest, false)", "my reputation does not fit this quest"),
+            ("bot->SatisfyQuestPreviousQuest(quest, false)", "a quest before it is missing"),
+            ("bot->SatisfyQuestDependentPreviousQuests(quest, false)", "a quest before it is missing"),
+        ):
+            with self.subTest(check=check):
+                self.assertIn(check, source)
+                self.assertIn(reason, source)
+        self.assertIn("bot->GetQuestMinLevel(quest)", source)
+        self.assertIn('return "I do not meet the quest requirements";', source)
+
+    def test_refusal_is_silent_when_already_holding_the_quest_and_whispered_once_per_quest(self):
+        take = body(HOST, ACCEPT)
+        self.assertRegex(take, r"(?s)bot->IsActiveQuest\(questId\).*?return nullptr;")
+        source = read(HOST)
+        self.assertIn('I have already done it" : nullptr;', source)
+        self.assertIn("refusalTold[bot->GetGUID()].insert(click.questId).second", source)
+        self.assertIn("refusalTold.erase(bot)", source)
+
     def test_accept_records_one_event_after_receiving_quest(self):
-        take = read(HOST).split("char const* Accept(", 1)[1].split("\n}", 1)[0]
+        take = body(HOST, ACCEPT)
         after_add = take.split("bot->AddQuestAndCheckCompletion(quest, giver);", 1)[1]
         self.assertRegex(after_add, r"if \(bot->IsActiveQuest\(questId\) \|\| "
                                     r"bot->GetQuestStatus\(questId\) == QUEST_STATUS_REWARDED\)\s+"

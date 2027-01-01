@@ -97,6 +97,11 @@ Quest payouts use the core's eligibility and inventory checks before the core co
 owner's Battle.net account and every bot already on it is that owner's alt. A bot is also logged out when the game
 account's real session begins loading, so an owner reclaiming the character keeps it.
 
+Ordinary party adoption checks the owned bot's cached Battle.net account or the hire registry's hirer character.
+Party leadership passes to a real member, with preference for the bot's owner.
+The host can bind a masterless owned bot to its returning owner before the bot's AI restarts.
+The movement fallback can follow the party while the bot waits for an eligible master.
+
 ## 4. One world thread
 
 The first configuration load tries to sweep saved rows for absent characters before creation or guild order loading.
@@ -133,6 +138,7 @@ Native follow and chase check for mesh near the floor before starting and during
 Outside combat in a player-led five-player dungeon, a refused follow leg can add points from connected floor or use a short directed mesh connection.
 On a complete normal route, a follower starting over missing height data can use mesh directly above similarly blind samples.
 On a complete walking route, a follower can step down up to three yards where the height check and connected mesh agree on the floor.
+After two returns at one footing spot in 30 seconds, a follower follows normally and keeps that spot as its anchor, walking only where the next step has floor.
 If repair fails on a complete route, a follower can walk the supported part once,
 stopping one yard before the failed sample from the check that verified the most ground along the route.
 The next fallback joins the nearest reachable part of the recorded route at or after the last step the bot reached.
@@ -162,6 +168,21 @@ reusing saved positions. A reload retires earlier searches and picks, and the pi
 
 Boat and zeppelin graph nodes sit on walkable docks at timed stops, with directed ride costs for one lap.
 The world-thread ride tick checks the bot's movement spline before starting the walk onto the deck.
+Followers get four tries at unmarked stops, refreshed at a new stop or when the followed player steps off.
+Dock approaches start standing at run speed. The retry checks wait until the bot can move and forget their walk spline then, so a blocked moment spends no try.
+Dock walks can use dry, supported partial paths; with a saved pier the landing ends within 2.5 yards vertically of the pier or the deck.
+At the sampled Booty Bay and Ratchet stops, followers outside boarding reach first try a dry, supported path of up to 60 yards to the known pier point.
+At those stops, getting closer refreshes tries and a refused walk is retried after three seconds. The dry pier edge remains a boarding point.
+The Booty Bay sample spans 34 yards horizontally and 2.9 yards vertically.
+Ship follow holds ground movement aboard and clears the remembered pier, dock walk, and route cache when the bot leaves.
+A ship passenger skips the deck reseat. Once off, it resumes following within a yard of its dry goal or checks for a complete dry walk every second, then every three seconds after the five-second deadline or ship departure.
+New movement orders and holds discard the pending landing, as does stopping follow.
+A changed master, a queued `fly` order or a started chat `taxi` flight also discards the pending landing.
+Only a bot following its bound player can bypass the usual catch-up distance for a missed landing or a ship that has sailed on without the player.
+When catch-up becomes due for another follow target, ordinary follow resumes. Every successful catch-up clears the landing.
+A follower observed aboard the same ship can use host catch-up after losing its seat. The request waits through swimming and falling, and the destination needs a checked dry floor.
+A passenger can leave any stopped boat or zeppelin for the followed player's dry position within 100 yards, supported by static ground or the dry navmesh.
+A passenger still aboard catches up to the player's checked position after the player reaches dry ground.
 The optional startup ship route upgrade writes its changes in one transaction and keeps existing nodes and walk links.
 Outdoor walk repair saves its unfinished maps and failed pairs by node ID in the same transaction as the graph changes.
 During startup, the travel graph tracks the navigation tiles it opens, including during the saved ship upgrade.
@@ -227,6 +248,7 @@ Player-facing entry points:
 | Cast result | `BotSession::SendPacket` may be called from any sending thread; it only touches the cast-result queue's mutex and counters. The engine drains it on the world thread. |
 
 For untargeted long buff orders, the bot's world-thread turn consumes one target at a time as the caster becomes available.
+In combat the queue makes no early return and resumes after the fight; a dead bot clears it.
 Dispatching a group variant requires the automatic buff quorum among eligible members and an active group-buff trigger.
 
 The `.bot dungeon` trip checks pending summons on the world thread. Automatic portal following runs independently.
@@ -257,6 +279,12 @@ instance, normal portal follow gets the rest of the wait.
 The bot manager records the source instance when a catch-up teleport takes a bot outside. It clears the record on instance
 arrival, a change of master or dismissal. The optional portal return extends the door range for the recorded dungeon copy.
 The bot manager groups out-of-reach portal notices for two seconds and checks the dungeon copy and followers before sending.
+Cross-map catch-up keeps the bot's engine and taxi movement in place until the flight lands.
+Companion boarding can use the flight master's node beyond the NPC lookup range, up to the 300-yard local path limit.
+Companion boarding saves the player's whole booked taxi route, so the last stop is the goal rather than the next stop.
+Companion boarding clears its start time after the bot boards and ignores that same flight until the player lands.
+The bot manager lets a taxi flight land before stopping the bot's movement when its owner logs out.
+The bot session tracks companion fare waivers separately from the AI. The companion's own logout save keeps the current leg so it can resume without owing any further fares.
 Battlegrounds, arenas and test fights cancel pending automatic portal walks and block automatic entry and catch-up teleports.
 Party checks and engine startup still run, and the post-wipe return also skips portal entry during a fight.
 A checked portal walk into a player-led five-player dungeon waits for movement control and stands the bot up before moving.
@@ -468,6 +496,8 @@ ordinary rescue checks. A damaging ability or the timer ends that preference.
 The action engine uses that choice for queued and direct actions. Attack and pull orders take precedence.
 The opening lock covers temporary target invalidation and allows target selection when the tank has no target or victim.
 Combat exit still checks nearby hostile attackers once the opening ends.
+Tank assist checks the taunt cooldown, threat lead and approach route before approving a switch to a loose enemy
+on a healer or caster. A tank holding a dungeon boss stays on it; other tanks may switch. A successful switch starts the four-second pause.
 
 The patrol wait can end a pull as uncleared while a patrol is alive. Later patrol checks can still see it.
 If an enemy still holds loot the route needs, the run handles that enemy before skipping the pull.

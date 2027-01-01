@@ -1,4 +1,5 @@
 #include "host/TbHostTransport.h"
+#include "host/TbGroundFollowWalk.h"
 
 #include "DB2Structure.h"
 #include "GameObject.h"
@@ -326,7 +327,7 @@ bool SampleBoardingPoint(Player const* bot, WorldObject const* transportObj, ai:
 }
 
 // The last deck sample per bot (#577 review of 87349867f, low): a ride asking for its boarding point every tick would
-// cast ~530 rays each; the follow step no longer samples a deck (live rounds 2 and 3). The sample is reused while
+// cast ~530 rays each. The sample is reused while
 // neither the bot nor the platform moved, its stop state is the same, and it is fresh (TransportFollowPolicy
 // DeckSampleReusable). Per thread: a map
 // updates its bots on one thread, so no lock; a bot read on another thread just samples again.
@@ -424,6 +425,32 @@ bool PlatformStopped(WorldObject const* platform)
         return false;
     FoundTransport const found = FindByGuid(platform->GetMap(), platform->GetGUID());
     return found.base && found.stopped;
+}
+
+bool FollowShipDeparture::CatchUpDue(Player const* bot) const
+{
+    return getMSTime() - leftMs >= 5000 || !FindByGuid(bot->FindMap(), ship).stopped;
+}
+
+bool LostSharedShipSeat(Player const* bot, Player* master, bool nearby, ObjectGuid& sharedMaster)
+{
+    auto const* ride = bot->GetTransport();
+    auto const* masterShip = dynamic_cast<Transport const*>(master->GetTransport());
+    if (masterShip && ride == masterShip)
+        sharedMaster = master->GetGUID();
+    else if (ride || sharedMaster != master->GetGUID() || (!masterShip && nearby && ai::DryShipLanding(master)))
+        sharedMaster.Clear();
+    return !ride && !sharedMaster.IsEmpty();
+}
+
+bool DockDeckInReach(Player const* bot, WorldObject const* platform)
+{
+    if (!platform || bot->IsInWater() || bot->IsUnderWater() || bot->IsFalling() ||
+        bot->GetExactDist2d(platform) > kDeckSampleRadiusYd + kDirectStepYd)
+        return false;
+    ai::DeckPoint deck;
+    return FindBoardingPoint(bot, platform, deck) &&
+        Dist2D(bot->GetPositionX(), bot->GetPositionY(), deck.x, deck.y) <= kDirectStepYd;
 }
 
 bool AttachPassengerOnLift(Player* bot, WorldObject const* platform, bool clampToCabin)

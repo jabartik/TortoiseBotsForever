@@ -21,7 +21,9 @@ a creature or object you can use. Your bots must be within 60 yards in the same 
 requirements.
 A creature must be alive, out of combat, uncharmed, and at least neutral to the bot. Bots in flight cannot take the quest.
 Party-accept quests use the game's normal offer. Use sharing or `accept *` for repeatable quests.
-A bot can whisper you why it could not take a quest if bot texts or party chat are on.
+A bot can whisper you why it could not take a quest if bot texts or party chat are on. Each bot says it once for each
+quest: its level and the level needed, class, race or faction, a missing earlier quest, reputation, already done, or a
+full quest log. A bot that already has the quest or is too far away is silent.
 
 When your hand-in succeeds, each eligible bot can hand in its own finished copy if it is also within 60 yards of the
 same giver. The bot uses its own reward preferences. If its reward items do not fit or it needs you to choose a reward,

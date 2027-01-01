@@ -119,6 +119,7 @@
 #include "host/TbFreeAmmo.h"
 #include "host/run/TbRunPlan.h"
 #include "playerbot/PartyFlightPolicy.h"
+#include "host/TbHostTaxi.h"
 #include "playerbot/TaxiRouteGuard.h"
 #include "BotDiagnostics.h"
 #include "BotActionLog.h"
@@ -1540,6 +1541,19 @@ bool PlayerbotAI::UpdateAIReaction(uint32 elapsed, bool minimal, bool isStunned)
 void PlayerbotAI::UpdateLeadTrail()
 {
     Map* map = bot ? bot->FindMap() : nullptr;
+    bool const followingDock = !std::get<0>(followDock).IsEmpty();
+    Unit* const guide = map && aiObjectContext && (bot->GetGroup() || followingDock) ?
+        aiObjectContext->GetValue<Unit*>("follow target")->Get() : nullptr;
+    if (followingDock && (!guide || !guide->GetTransport() || guide->FindMap() != map))
+    {
+        if (std::get<2>(followDock) == bot->movespline->GetId() && !bot->movespline->Finalized())
+            StopMoving(false);
+        followDock = {};
+        followGround = {};
+    }
+    if (guide && bot->GetGroup() && guide->IsPlayer() && guide->FindMap() == map &&
+        guide->GetTransGUID().IsEmpty() && ai::GroundStopOnFoot(guide->ToPlayer()))
+        followGround = {guide->GetGUID(), map, guide->GetPosition()};
     if (!bot || !map || !bot->GetGroup() || !(map->IsDungeon() || map->IsRaid()) || !aiObjectContext)
     {
         leadTrail.clear();
@@ -4451,7 +4465,12 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
         }
     }
 
-    if (!buffTargets.empty() &&
+    if (!bot->IsAlive())
+    {
+        buffTargets.clear();
+        buffRetryMember = ObjectGuid::Empty;
+    }
+    if (!buffTargets.empty() && !sServerFacade.IsInCombat(bot) &&
         (SpellGlobalCooldownRemainingMs() || bot->IsNonMeleeSpellCast(false, true, true) || PartyBuffOrder()))
         return;
     SC_PHASE("UpdateAIInternal.DoNextAction", bot ? bot->GetName().c_str() : "(null)");
@@ -4582,6 +4601,7 @@ void PlayerbotAI::Reset(bool full)
 {
     deferredFollow.reset();
     buffTargets.clear();
+    buffRetryMember = ObjectGuid::Empty;
     recoveringPets.clear();
     TortoiseBots::perfguard::ScopedStep perfStep("reset");
     AiObjectContext* context = aiObjectContext;
@@ -4658,6 +4678,7 @@ void PlayerbotAI::Reset(bool full)
         RESET_AI_VALUE(LastMovement&,"last taxi");
         m_partyFlightStartMs = 0;
         m_partyFlightMoveMs = 0;
+        m_partyFlightBoardedEnd = 0;
 
         TravelTarget* target = AI_VALUE(TravelTarget*, "travel target");
         if (target && target->IsTbPinned())
@@ -5041,6 +5062,7 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
     if (!IsAllowedCommand(filtered) &&
         !GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, silentDeny, &fromPlayer))
         return;
+    if (fromRealPlayer && TortoiseBots::IsMovementChatOrder(filtered)) ClearFollowShipLanding();
     if (order->queued)
     {
         int index = 1;
@@ -5556,6 +5578,16 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
     // test BG master set
     if (!dungeonCrew && group && !IsRealPlayer())
     {
+        auto const& bots = TortoiseBots::BotMgr::Instance();
+        bool const owned = bots.IsOwnedBot(bot->GetGUID());
+        uint32 const ownerBnet = owned ? bots.OwnerBnetOf(bot->GetGUID()) : 0;
+        auto mayAdopt = [&](Player* member)
+        {
+            if (hired)
+                return IsRealPlayer(member) && member->GetGUID() == hirerGuid;
+            return !owned || (ownerBnet && IsRealPlayer(member) &&
+                member->GetSession()->GetBattlenetAccountId() == ownerBnet);
+        };
         // If this bot is group leader and there is a real player in the group, yield leadership to the real player.
         // (Not in a commanded group, see `commanded`: handing the lead over would end the binding.)
         if (group->IsLeader(bot->GetGUID()) && !commanded)
@@ -5568,11 +5600,13 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
             for (Group::MemberSlot const& slot : group->GetMemberSlots())
             {
                 Player* member = ObjectAccessor::FindPlayer(slot.guid);
-                if (member && member->IsInWorld() && IsRealPlayer(member))
+                if (member && member->IsInWorld() && IsRealPlayer(member) && (!ownerBnet || mayAdopt(member)))
                 {
                     realPlayerGuid = slot.guid;
                     break;
                 }
+                if (realPlayerGuid.IsEmpty() && member && member->IsInWorld() && IsRealPlayer(member))
+                    realPlayerGuid = slot.guid;
             }
             if (!realPlayerGuid.IsEmpty())
                 group->ChangeLeader(realPlayerGuid);
@@ -5584,7 +5618,7 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
             Player* newMaster = GetGroupMaster();
 
             // Are there any non-bot players in the group?
-            if (!newMaster || !IsRealPlayer(newMaster))
+            if (!newMaster || !IsRealPlayer(newMaster) || !mayAdopt(newMaster))
                 for (Player* member : LiveGroupMembers(group))
                 {
 
@@ -5607,7 +5641,7 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
                     if (!IsRealPlayer(member) && !bot->InBattleground())
                         continue;
 
-                    if (bot->InBattleground())
+                    if (bot->InBattleground() || !mayAdopt(member))
                         continue;
 
                     newMaster = member;
@@ -5618,7 +5652,7 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
         // is only between maps. A bot whose bound master is between maps keeps
         // that master and adopts nobody.
         // A commanded bot never takes a real player of its group as master (see `commanded`).
-        if (newMaster && (!master || master != newMaster) && bot != newMaster &&
+        if (newMaster && mayAdopt(newMaster) && (!master || master != newMaster) && bot != newMaster &&
             !(commanded && IsRealPlayer(newMaster)) && !commanded &&
             TortoiseBots::BoundMasterAllowsAdoption(boundMasterBetweenMaps, hired, hirerBetweenMaps,
                 IsRealPlayer(newMaster)))
@@ -5933,22 +5967,24 @@ bool PlayerbotAI::PartyFlightActive() const
 
 void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
 {
+    if (m_partyFlightBoardedEnd && (!master || !master->IsInFlight() ||
+        master->m_taxi.GetTaxiSource() == m_partyFlightBoardedEnd))
+        m_partyFlightBoardedEnd = 0;
+
     if (!m_partyFlightStartMs && (!master || !master->IsInFlight()))
         return;
 
     uint32 const nowMs = WorldTimer::getMSTime();
 
-    if (!m_partyFlightStartMs && master && master->IsInFlight())
+    if (!m_partyFlightStartMs && master && master->IsInFlight() && !m_partyFlightBoardedEnd)
     {
         m_partyFlightStartMs = nowMs;
         LastMovement& movement = aiObjectContext->GetValue<LastMovement&>("last taxi")->Get();
         if (movement.taxiNodes.empty())
         {
-            uint32 src = 0;
-            uint32 dst = 0;
-            TaxiSourceDestinationCompat(master, src, dst);
-            if (src && dst)
-                movement.taxiNodes = { src, dst };
+            auto const& path = master->m_taxi.GetPath();
+            if (path.size() >= 2)
+                movement.taxiNodes.assign(path.begin(), path.end());
         }
     }
 
@@ -5970,7 +6006,7 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
 
     if (!eligible)
     {
-        if (bot->IsInCombat())
+        if (bot->IsInCombat() && master && master->IsInFlight())
             return;
 
         m_partyFlightStartMs = 0;
@@ -5988,7 +6024,7 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
     if (bot->IsInFlight())
         return;
 
-    if (ai::PartyFlightAtMaster(crossMap, masterDistance) && !master->IsInFlight())
+    if (crossMap || (ai::PartyFlightAtMaster(crossMap, masterDistance) && !master->IsInFlight()))
     {
         m_partyFlightStartMs = 0;
         aiObjectContext->GetValue<LastMovement&>("last taxi")->Get().taxiNodes.clear();
@@ -5999,7 +6035,8 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
 
     if (!movement.taxiNodes.empty())
     {
-        if (ai::PartyFlightBoardExpired(elapsed))
+        if (!master->IsInFlight() || master->IsBeingTeleported() || ai::PartyFlightBoardExpired(elapsed) ||
+            master->m_taxi.GetPath().empty() || movement.taxiNodes.back() != master->m_taxi.GetPath().back())
         {
             movement.taxiNodes.clear();
             movement.taxiMaster.Clear();
@@ -6008,7 +6045,8 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
         {
             uint32 fromMapId = 0;
             float fromX = 0.0f, fromY = 0.0f, fromZ = 0.0f;
-            if (!TaxiNodePositionCompat(movement.taxiNodes[0], fromMapId, fromX, fromY, fromZ) || fromMapId != bot->GetMapId())
+            if (!tbhost::taxi::FlightMasterAtNode(bot, movement.taxiNodes.front(), fromMapId, fromX, fromY, fromZ) &&
+                !tbhost::taxi::NodePosition(bot, movement.taxiNodes.front(), fromMapId, fromX, fromY, fromZ))
             {
                 movement.taxiNodes.clear();
                 movement.taxiMaster.Clear();
@@ -6029,7 +6067,7 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
                     }
                 }
 
-                if (flightMaster)
+                if (flightMaster && tbhost::taxi::NodeOfFlightMaster(bot, flightMaster) == movement.taxiNodes.front())
                 {
                     RemoveShapeshift();
                     Unmount();
@@ -6046,21 +6084,24 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
                     if (routeAllowed)
                     {
                         bool const wasCheater = bot->isTaxiCheater();
-                        uint32 const purse = bot->GetMoney();
+                        uint64_t const purse = bot->GetMoney();
                         bot->SetTaxiCheater(true);
-                        bot->SetMoney(std::max<uint32>(purse, 500000));
+                        bot->SetMoney(std::max<uint64_t>(purse, 500000));
                         activated = bot->ActivateTaxiPathTo(movement.taxiNodes, flightMaster, 0);
                         bot->SetTaxiCheater(wasCheater);
                         bot->SetMoney(purse);
                     }
                     if (activated)
                     {
+                        tbhost::taxi::RememberCompanionFlight(bot);
+                        ClearFollowShipLanding();
                         // No behaviour flight here: this branch is reached only with an active player master (the
                         // eligibility gate above requires it), and a master-led bot is not a counted one.
                         ai::BotInstantFlightFinish(bot, movement.taxiNodes);
+                        m_partyFlightBoardedEnd = movement.taxiNodes.back();
+                        m_partyFlightStartMs = 0;
                         movement.taxiNodes.clear();
                         movement.taxiMaster.Clear();
-                        m_partyFlightStartMs = 0;
                         return;
                     }
                     else
@@ -6144,6 +6185,7 @@ void PlayerbotAI::ChangeStrategy(const std::string& names, BotState type)
     bool const namesMovementMode = ai::StrategyListNamesMovementMode(edit);
     if (namesMovementMode)
     {
+        ClearFollowShipLanding();
         deferredFollow.reset();
         runHoldActive_ = false;
         ++movementEpoch_;   // a newer owner of the bot's movement: a deferred cleanup that read an older epoch is not its to run (MovementEpoch)

@@ -8,6 +8,7 @@
 #include "host/TbSavedCharKey.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbH3.h"
+#include "host/player/TbPlayerCommander.h"
 #include "host/player/TbPlayerGmContext.h"
 #include "host/player/TbTbPlayerCmd.h"
 #include "host/player/TbTbPlayerScopePure.h"
@@ -62,6 +63,7 @@
 #include "host/run/TbRunRolesPure.h"   // RoleAfterTemporary: a temporary role's release goes back to the bot's own role
 #include "host/run/TbRun.h"               // #846: the run record a remembered hold belongs to (RunOf, run::Find)
 #include "runtime/DungeonRunPolicy.h"     // #313: the pull healer's hold rule (PullHoldHealer, PullHoldHealerStillHeld)
+#include "runtime/QueuedOrderPolicy.h"
 #include "slice/SliceHybridPolicy.h"
 #include "slice/SliceSpecPolicy.h"
 #include "slice/SliceDbStore.h"
@@ -2812,6 +2814,10 @@ bool Enqueue(Player* bot, Order order, std::string& code, std::string& detail, u
     Outcomes().Push(order.seq, "queued");
     if (!order.fromRun && !order.placeMaintenance && order.verb != "rekit")
         ai->ClearPartyReclaimHold();
+    if (IsMovementChatOrder(order.verb) || order.verb == "come" || order.verb == "move-direct" ||
+        order.verb == "hold" || order.verb == "ride" || order.verb == "fly" ||
+        ((order.verb == "co" || order.verb == "nc") && ai::StrategyListNamesMovementMode(order.arg)))
+        ai->ClearFollowShipLanding();
     rec.queue.push_back(std::move(order));
     return true;
 }
@@ -4398,6 +4404,11 @@ bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             emit(rec);
         };
 
+        if (verb == "sell" && sender && !player::cmdr::MayOrderSell(sender, bot))
+        {
+            refuse("not-allowed", "Only the owner or hirer can order a bot to sell.");
+            continue;
+        }
         PlayerbotAI* ai = AiOf(bot);
         if (!ai || !ai->GetAiObjectContext())
         {

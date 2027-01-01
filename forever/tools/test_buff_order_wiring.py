@@ -50,11 +50,37 @@ class BuffOrderWiring(unittest.TestCase):
                 self.assertIn(gate, order)
         self.assertLess(order.index("buffTargets.pop_front()"), order.index("CastSpell(info->Id, member)"))
 
+    def test_a_sitting_bot_keeps_the_member_for_one_more_try(self):
+        order = self.order_body()
+        self.assertRegex(order, r"bot->GetStandState\(\) != UNIT_STAND_STATE_STAND")
+        self.assertRegex(order, r"bool const keep = [^;]*buffRetryMember != \w+;")
+        self.assertIn("buffRetryMember = keep ? ", order)
+        self.assertRegex(order, r"if \(!keep\)\s+buffTargets\.pop_front\(\);")
+        self.assertIn("ObjectGuid buffRetryMember;", read("ai/playerbot/PlayerbotAI.h"))
+        ai = read("ai/playerbot/PlayerbotAI.cpp")
+        self.assertRegex(ai, r"deferredFollow\.reset\(\);\s+buffTargets\.clear\(\);\s+"
+                             r"buffRetryMember = ObjectGuid::Empty;")
+
     def test_second_cast_order_keeps_pending_members(self):
         order = self.order_body()
         self.assertNotIn("buffTargets.clear()", order)
         self.assertIn("std::find(buffTargets.begin(), buffTargets.end()", order)
         self.assertIn("buffTargets.emplace_back(spellId, slot.guid)", order)
+
+    def test_combat_holds_the_queue_and_death_drops_it(self):
+        update = read("ai/playerbot/PlayerbotAI.cpp")
+        update = update[update.index("void PlayerbotAI::UpdateAIInternal("):]
+        update = update[:update.index("DoNextAction(minimal)")]
+        self.assertRegex(update, r"if \(!bot->IsAlive\(\)\)\s*\{\s*buffTargets\.clear\(\);\s*"
+                                 r"buffRetryMember = ObjectGuid::Empty;\s*\}")
+        self.assertRegex(update, r"!buffTargets\.empty\(\)\s*&&\s*!sServerFacade\.IsInCombat\(bot\)\s*&&")
+        self.assertIn("PartyBuffOrder()", update)
+
+    def test_single_cast_order_in_combat_still_casts_directly(self):
+        cast = function_body(read("ai/playerbot/strategy/actions/CastCustomSpellAction.cpp"),
+                             "bool CastCustomSpellAction::Execute(")
+        self.assertIn("ai->PartyBuffOrder(spellId, owner)", cast)
+        self.assertIn("ai->CastSpell(spellId, target)", cast)
 
     def test_buff_target_fit_applies_at_selection_and_cast(self):
         order = self.order_body()

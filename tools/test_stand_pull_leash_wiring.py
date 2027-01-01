@@ -769,7 +769,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         self.assertIn("MOVE_FAIL_STAND_LEASH = 17", (ROOT / "ai/playerbot/strategy/values/LastMovementValue.h").read_text())
 
     def test_named_sources(self):
-        start = self.MOVE.index("bool MovementAction::Flee(Unit *target,")
+        start = self.MOVE.index("bool MovementAction::Flee(Unit* target,")
         self.assertIn("LeashSourceScope const leashScope(*this, ai::StandLeashSource::Flee);",
                       self.MOVE[start:start + 400])
         follow = self.MOVE[self.MOVE.index("bool MovementAction::Follow(Unit* target, float distance, float angle)"):][:300]

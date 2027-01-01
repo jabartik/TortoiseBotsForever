@@ -278,7 +278,7 @@ class WaterReachWiring(unittest.TestCase):
     def test_heal_reach_yields_to_a_cast_in_range_and_sight(self):
         useful = body(REACH, "virtual bool isUseful() override")
         self.assertIn("waterSupport ? SightCastSees(bot, target)", useful)
-        self.assertIn("walks = !inLos || !IsWithinReach(target);", useful)
+        self.assertIn("walks = !inLos || !IsWithinReach(target)", useful)
         cast = body((ACTIONS / "GenericSpellActions.cpp").read_text(), "bool CastSpellAction::isPossible()")
         self.assertIn("canReach = ai::SpellInCastReach(", cast)
 

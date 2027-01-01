@@ -694,6 +694,7 @@ TbTravelOutcome StartPinnedTravel(Player* bot, uint32 mapId, float x, float y, f
     if (target->IsTbPinned())
         target->FinishTbTravel("given-up", "replaced");
 
+    pai->ClearFollowShipLanding();
     if (!pai->HasStrategy("travel", BotState::BOT_STATE_NON_COMBAT))
     {
         pai->ChangeStrategy("+travel", BotState::BOT_STATE_NON_COMBAT);

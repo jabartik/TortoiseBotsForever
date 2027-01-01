@@ -43,7 +43,9 @@ class CatchUpLandingWiringTest(unittest.TestCase):
         self.assertIn("masterMapPtr->GetHeight(", block)
         self.assertIn("IsInLineOfSightCompat(masterMapPtr", block)
         # No floor beside the master (swimming, a boat): the master's own spot, as before; never a blocked catch-up.
-        self.assertIn("if (!foundLanding)\n                    landing = master->GetWorldLocation();", block)
+        # The master's spot is the start value; a bot who lost his ship seat never uses it unchecked.
+        self.assertIn("WorldLocation landing = master->GetWorldLocation();", block)
+        self.assertIn('if (!foundLanding && lostShipSeat)\n                    reason = "no dry ship landing";', block)
         self.assertIn("me->TeleportTo(landing)", block)
         self.assertNotIn("me->TeleportTo(master->GetWorldLocation())", block)
 

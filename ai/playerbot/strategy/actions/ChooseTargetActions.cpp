@@ -1,6 +1,7 @@
 #include "host/TbCoreGlue.h"
 #include "playerbot/strategy/Action.h"
 #include "host/TbGuidKey.h"
+#include "host/TbHostIdleTank.h"
 #include "host/TbAoeKeepLanding.h"
 #include "host/TbPetHelpers.h"
 #include "ChooseTargetActions.h"
@@ -31,7 +32,18 @@ bool TankAssistAction::Execute(Event& event)
 {
     Unit* const target = TankPlayerRescueTarget(ai);
     if (!target)
-        return AttackAction::Execute(event);
+    {
+        Unit* const current = AI_VALUE(Unit*, "current target");
+        Unit* const next = GetTarget();
+        bool const rescue = current && next && current != next && next != bot->GetVictim() &&
+            tbhost::TankRescueDuringTauntCooldown(ai, current, next, false);
+        bool const attacked = AttackAction::Execute(event);
+        if (attacked && rescue && bot->GetVictim() == next)
+            SET_AI_VALUE2(time_t, "manual time", "last tank assist", WorldTimer::getMSTime());
+        else if (rescue && AI_VALUE(Unit*, "current target") == next)
+            SET_AI_VALUE(Unit*, "current target", current);
+        return attacked;
+    }
 
     bool const changed = AI_VALUE(Unit*, "current target") != target;
     if (changed && !AttackAction::Execute(event))

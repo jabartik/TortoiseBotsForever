@@ -9,6 +9,7 @@
 #include "BotState.h"
 #include "PlayerTalentSpec.h"
 #include "host/TbBotGiftPure.h"
+#include "host/TbHostTransport.h"
 #include <deque>
 #include <map>
 #include <optional>
@@ -392,6 +393,12 @@ public:
     // when the leader camps at the entrance, so the trail still covers the
     // ground the bot walked in on.
     std::vector<FollowTrailPoint> const& GetLeadTrail() const { return leadTrail; }
+    auto const& GetFollowGround() const { return followGround; }
+    auto& GetFollowDock() { return followDock; }
+    auto& GetFollowShipLanding() { return followShipLanding; }
+    auto& GetFollowShipDeparture() { return followShipDeparture; }
+    void ClearFollowShipLanding() { followShipLanding = {}; followShipDeparture = {}; }
+    void ForgetFollowGround() { followGround = {}; }
     // The bot's own steps, oldest first; kept only with AiPlayerbot.AvoidAoePackGuard.
     std::vector<FollowTrailPoint> const& GetOwnTrail() const { return ownTrail; }
 
@@ -1592,6 +1599,10 @@ private:
     bool TrackedDiveFighting(Player* guide);
     bool TrackedDiveFinishing();
     std::vector<FollowTrailPoint> leadTrail;
+    std::tuple<ObjectGuid, Map const*, Position> followGround;
+    std::tuple<ObjectGuid, Position, std::optional<uint32>, unsigned, std::pair<ai::TrailStep, uint32>, float> followDock;
+    std::pair<Map const*, uint32> followShipLanding{};
+    tbhost::ride::FollowShipDeparture followShipDeparture;
     std::vector<FollowTrailPoint> ownTrail;
     uint32 ownTrailInstance = 0, ownTrailMap = 0;
     ai::OwnerTrail recentFollowTrail;
@@ -1605,6 +1616,7 @@ private:
     ai::TrackedShoreExit trackedShore;
     std::optional<Event> deferredFollow;
     std::deque<std::pair<uint32, ObjectGuid>> buffTargets;
+    ObjectGuid buffRetryMember;
     ai::TrackedShoreEntry trackedDive;
     bool trackedShoreDiving = false;
     bool trackedDiveApproaching = false;
@@ -1642,6 +1654,7 @@ protected:
 	uint32 m_portalFollowMageClearMs = 0;
 	uint32 m_partyFlightStartMs = 0;
 	uint32 m_partyFlightMoveMs = 0;
+	uint32 m_partyFlightBoardedEnd = 0;
 	// GUID-shadow of `master` so we can verify the pointer is still
 	// alive each tick without dereferencing it. Set in SetMaster().
 	// Used by RevalidateMasterPointer() at the top of UpdateAI.

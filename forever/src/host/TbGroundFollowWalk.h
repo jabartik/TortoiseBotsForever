@@ -18,6 +18,7 @@
 #include <iterator>
 #include <limits>
 #include <string_view>
+#include <tuple>
 
 namespace ai
 {
@@ -77,11 +78,12 @@ inline dtPolyRef GroundMeshNearFloor(dtNavMeshQuery const& query, TrailStep cons
 class GroundMeshProbe
 {
 public:
-    explicit GroundMeshProbe(Player* bot) : bot_(bot) {}
+    explicit GroundMeshProbe(Player* bot, bool staticOnly = false) : bot_(bot), staticOnly_(staticOnly) {}
 
     float Height(float x, float y, float z, float depth) const
     {
-        return bot_->GetMap()->GetHeight(bot_->GetPhaseShift(), x, y, z, true, depth);
+        return staticOnly_ ? bot_->GetMap()->GetStaticHeight(bot_->GetPhaseShift(), x, y, z, true, depth)
+            : bot_->GetMap()->GetHeight(bot_->GetPhaseShift(), x, y, z, true, depth);
     }
 
     // The caller holds the tile read lock through each use of the query.
@@ -110,6 +112,7 @@ public:
 
 private:
     Player* bot_;
+    bool staticOnly_;
     std::optional<dtNavMeshQuery> query_;
     bool ready_ = false;
 };
@@ -159,6 +162,130 @@ inline bool GroundStopOnFoot(Player* bot, bool allowShallowWater = false)
         !bot->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING) &&
         bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != EFFECT_MOTION_TYPE &&
         (!bot->movespline || !bot->movespline->isFalling() || bot->movespline->Finalized());
+}
+
+inline Position const* BoatPierAtStop(WorldObject const* boat)
+{
+    constexpr float kDockStopToleranceYd = 2.0f;
+    static Position const bay(-14287.3f, 555.0f, 8.9f), ratchet(-996.2f, -3827.5f, 5.5f);
+    if (boat && boat->GetMapId() == 0 && boat->GetExactDist2d(-14277.7f, 582.9f) <= kDockStopToleranceYd)
+        return &bay;
+    if (boat && boat->GetMapId() == 1 && boat->GetExactDist2d(-1005.6f, -3841.6f) <= kDockStopToleranceYd)
+        return &ratchet;
+    return nullptr;
+}
+
+inline bool DryPierPoint(Player* bot, Position const& point, bool staticOnly = false)
+{
+    GroundMeshProbe mesh(bot, staticOnly);
+    float const x = point.GetPositionX(), y = point.GetPositionY(), z = point.GetPositionZ();
+    return !TortoiseBots::run::liquid::PointRefusedOnMap(bot->GetMap(), x, y, z) && GroundStopFloor(mesh, x, y, z);
+}
+
+inline bool DryShipLanding(Player* player)
+{
+    // A player can lose the passenger flag while still over the hull, which also answers the dynamic height probe.
+    return player->GetTransGUID().IsEmpty() &&
+        GroundStopOnFoot(player) && DryPierPoint(player, player->GetPosition(), true);
+}
+
+inline bool RouteLeaveOnFoot(Player* bot, Player* player)
+{
+    return player && player->FindMap() == bot->FindMap() && DryShipLanding(player);
+}
+
+inline char const* PierGapRefusal(Player* bot, Unit const* guide, WorldObject const* ship, Position const& pier)
+{
+    constexpr float kPierBoardReachYd = 50.0f, kPierBoardLevelYd = 3.5f, kPierEdgeRadiusYd = 8.0f;
+    // The pier's end may reach past its sampled point: measure to the line from that point to the stopped ship.
+    float const dx = ship->GetPositionX() - pier.GetPositionX(), dy = ship->GetPositionY() - pier.GetPositionY();
+    float const along = std::clamp(((bot->GetPositionX() - pier.GetPositionX()) * dx +
+        (bot->GetPositionY() - pier.GetPositionY()) * dy) / std::max(dx * dx + dy * dy, 1.0f), 0.0f, 1.0f);
+    if (!guide->IsPlayer() || bot->IsInCombat() || guide->IsInCombat())
+        return "guide-or-combat";
+    if (!GroundStopOnFoot(bot)) return "footing";
+    if (!(bot->GetExactDist2d(pier.GetPositionX() + along * dx, pier.GetPositionY() + along * dy) <= kPierEdgeRadiusYd &&
+        std::fabs(bot->GetPositionZ() - pier.GetPositionZ()) <= kPierBoardLevelYd &&
+        bot->GetExactDist2d(guide) <= kPierBoardReachYd &&
+        std::fabs(bot->GetPositionZ() - guide->GetPositionZ()) <= kPierBoardLevelYd))
+        return "geometry";
+    // No sight check: pier, stop, side and distances are fixed here, and hull or railing hide the player on deck.
+    return DryPierPoint(bot, bot->GetPosition()) ? nullptr : "dry-floor";
+}
+
+inline bool DockWalkDue(Player* bot, Position const* pier, uint32 elapsed, unsigned& tries, float& closestPier)
+{
+    if (!pier)
+        return tries < 4;
+    float const pierDistance = bot->GetExactDist(pier->GetPositionX(), pier->GetPositionY(), pier->GetPositionZ());
+    if (pierDistance + 1.0f <= closestPier || (pierDistance <= 1.0f && closestPier > 1.0f))
+    {
+        closestPier = pierDistance;
+        tries = 0;
+    }
+    return !tries || elapsed >= 3000;
+}
+
+inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Map const*, Position> const& ground,
+    bool firstTry, Position const* approachPier = nullptr, bool requireFullPath = false)
+{
+    constexpr float kPierWalkLimitYd = 60.0f;
+    auto const& [owner, map, pier] = ground;
+    bool const hasPier = owner == guide->GetGUID() && map == guide->FindMap() &&
+        guide->GetExactDist(pier.GetPositionX(), pier.GetPositionY(), pier.GetPositionZ()) <= 40.0f;
+    bool const knownPier = firstTry && hasPier &&
+        bot->GetExactDistSq(pier.GetPositionX(), pier.GetPositionY(), pier.GetPositionZ()) > 1.0f;
+    Position const goal = approachPier ? *approachPier : (knownPier ? pier : guide->GetPosition());
+    G3D::Vector3 const destination(goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ());
+    PathGenerator path(bot);
+    if (!bot->GetTransGUID().IsEmpty() || !GroundStopOnFoot(bot) ||
+        (approachPier && (bot->FindMap() != guide->FindMap() ||
+            bot->GetExactDist(destination.x, destination.y, destination.z) > kPierWalkLimitYd)) ||
+        !path.CalculatePath(destination.x, destination.y, destination.z))
+        return false;
+    auto const type = path.GetPathType();
+    constexpr auto usable = PATHFIND_NORMAL | PATHFIND_INCOMPLETE;
+    if (path.GetPath().size() < 2 || !(type & usable) || (type & ~(usable | PATHFIND_FARFROMPOLY_END)))
+        return false;
+    auto points = path.GetPath();
+    points.front() = {bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
+    GroundMeshProbe mesh(bot, requireFullPath);
+    auto const unsafe = [&](float x, float y, float z)
+        { return TortoiseBots::run::liquid::PointRefusedOnMap(bot->GetMap(), x, y, z) || !GroundStopFloor(mesh, x, y, z); };
+    auto const blocked = std::adjacent_find(points.begin(), points.end(), [&](auto const& a, auto const& b)
+        { return TortoiseBots::run::liquid::SegmentRefused(a.x, a.y, a.z, b.x, b.y, b.z, unsafe); });
+    auto const end = blocked == points.end() ? blocked : std::next(blocked);
+    auto const land = std::min_element(points.begin(), end, [&](auto const& a, auto const& b)
+        { return (a - destination).squaredLength() < (b - destination).squaredLength(); });
+    if (requireFullPath && (type != PATHFIND_NORMAL || blocked != points.end() ||
+        (*land - destination).squaredLength() > 1.0f))
+        return false;
+    if ((points.front() - *land).squaredLength() <= 1.0f)
+        return false;
+    // An off-mesh goal can give a dry partial path around the whole shore; a corner or tower stairs stay allowed.
+    float walked = 0.0f;
+    for (auto point = points.begin(); point != land; ++point)
+        walked += (*std::next(point) - *point).length();
+    if (walked > (approachPier ? kPierWalkLimitYd : 3.0f * (points.front() - destination).length() + 15.0f))
+        return false;
+    constexpr float dockLevelYd = 2.5f;
+    if (hasPier && std::fabs(land->z - guide->GetPositionZ()) > dockLevelYd &&
+        std::fabs(land->z - pier.GetPositionZ()) > dockLevelYd)
+        return false;
+    // Already at deck height: a path that leads down (the foot of a zeppelin tower) is no way to the ship.
+    constexpr float kDeckLevelBandYd = 6.0f;
+    float const deckZ = guide->GetPositionZ();
+    if (std::fabs(points.front().z - deckZ) <= kDeckLevelBandYd && std::any_of(points.begin(), std::next(land),
+            [&](auto const& point) { return point.z < std::min(points.front().z, deckZ) - kDeckLevelBandYd; }))
+        return false;
+    points.erase(std::next(land), points.end());
+    bot->GetMotionMaster()->Clear();
+    if (bot->IsSitState())
+        bot->SetStandState(UNIT_STAND_STATE_STAND);
+    Movement::MoveSplineInit init(bot);
+    init.MovebyPath(points);
+    init.SetWalk(false);
+    return init.Launch() > 0;
 }
 
 inline void RememberGroundStop(Player* bot, GroundStopAnchor<TrailStep>& anchor)

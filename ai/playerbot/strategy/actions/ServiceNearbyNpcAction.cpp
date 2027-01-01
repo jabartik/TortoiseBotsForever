@@ -142,7 +142,8 @@ bool ServiceNearbyNpcAction::TryVerb(Event& event, GuidPosition target, NearbySe
         if (SellAction::VendorSaleStock(ai).empty())
             return false;
 
-        return RunVerb(npcGuid, verbId, kind, verb, "sell", Event("rpg action", "vendor"), target, now);
+        Event sale("rpg action", "vendor", event.GetOwnerGuid());
+        return RunVerb(npcGuid, verbId, kind, verb, "sell", sale, target, now);
     }
 
     return RunVerb(npcGuid, verbId, kind, verb, "trainer", Event("rpg action", target), target, now);

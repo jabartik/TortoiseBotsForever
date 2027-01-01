@@ -187,6 +187,10 @@ bool FollowAction::ExecuteFollow(Unit* followTarget)
     SetDuration(sPlayerbotAIConfig.reactDelay);
     if (ai::FollowShutDoorRoundHasPriority(ai, bot))
         return true;
+    if (ai->IsSafe(followTarget) && (TransportOfCompat(bot) || TransportOfCompat(followTarget) ||
+        ai->GetFollowShipLanding().first) &&
+        !ai::ExitLatchBlocks(ai, bot) && !ai::StandLeashHoldsMember(ai, bot) && FollowOnTransport(followTarget))
+        return true;
     auto* const wetTrail = ai->GetPlayerSwimTrail(followTarget, true);
     bool const liveSwim = wetTrail && wetTrail->swimSpline == bot->movespline->GetId() && !bot->movespline->Finalized();
     bool const playerLedDungeon = wetTrail && TortoiseBots::aoe::PlayerLedDungeon(bot);
@@ -1250,6 +1254,9 @@ bool FollowAction::isUseful()
         return false;
     if (ai->PartyFlightActive())
         return false;
+    if (ai->IsSafe(followTarget) &&
+        (TransportOfCompat(bot) || TransportOfCompat(followTarget) || ai->GetFollowShipLanding().first))
+        return CanDeadFollow(followTarget);
     if (ai->PartyReturnWaitMarked() && followTarget && followTarget == ai->GetLiveMaster() &&
         followTarget->FindMap() == bot->FindMap() && !bot->IsInCombat() && !followTarget->IsInCombat())
         return true;
@@ -2331,7 +2338,11 @@ bool FormationStationAction::isUseful()
     // A held drinker keeps his seat: the slot walk would stand him and end the drink (FollowDrinkHoldPolicy.h).
     if (ai->IsFollowDrinkHold())
         return false;
-    if (ai->PartyHoldFollow(AI_VALUE(Unit*, "follow target")))
+    Unit* const leader = AI_VALUE(Unit*, "follow target");
+    if (ai->PartyHoldFollow(leader) || TransportOfCompat(bot) || (leader && TransportOfCompat(leader)))
+        return false;
+    // After a ship the follow step owns the walk until the bot stands by its player: a slot walk ends in the water.
+    if (ai->GetFollowShipLanding().first)
         return false;
     TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
     if (travelTarget && ai::TbTravelSuppressesGroupMovement(travelTarget->IsTbPinned()))

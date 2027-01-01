@@ -310,14 +310,13 @@ bool LifeTapTrigger::IsActive()
     FillWarlockTapInputs(ai, inputs);
     bool const inCombat = ai->GetBot()->IsInCombat();
     bool const urgentBand = TortoiseBots::DecideWarlockTap(inputs, inCombat) == TortoiseBots::WarlockTapDecision::TapUrgent;
-    // Raid rotation: in combat the two-filler test replaces the mana line, so
-    // a warlock that cannot fund two Shadow Bolts taps even above 40%. The
-    // health floor and the learned spell still gate it; every other tap is a
-    // GCD and healing the raid does not get back.
     if (!inCombat || !sPlayerbotAIConfig.warlockRaidRotation)
         return urgentBand;
     if (!inputs.knowsLifeTap || inputs.healthPct <= inputs.lowHealth)
         return false;
+    // The wand reserve can veto both Shadow Bolts even when there is mana to pay for them.
+    if (inputs.manaPct < sPlayerbotAIConfig.lowMana && HasWandEquipped(bot))
+        return true;
     uint32 const cost = WarlockShadowBoltCost(ai);
     if (!cost)
         return urgentBand;
