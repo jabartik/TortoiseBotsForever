@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <iterator>
 #include <map>
 #include <vector>
@@ -70,8 +71,11 @@ struct ObjectiveState
     std::pair<ObjectGuid, std::uint32_t> bannerRefusal;
     bool routeFailed = false;
     bool carrying = false;
+    bool holdReleased = false;
     BgPoint sample{};
     std::uint32_t stillSince = 0;
+    std::uint32_t traceSince = 0;
+    std::uint32_t pathType = 0;
     char const* pathResult = "none";
 };
 
@@ -195,6 +199,12 @@ bool RouteBackedOff(ObjectiveState const& state, BgPoint const& target, std::uin
         getMSTimeDiff(state.failedAtMs, now) < kAvObjectiveRouteRetryMs;
 }
 
+bool CarrierHoldReleased(ObjectiveState const& state, std::uint32_t now)
+{
+    return state.holdReleased ||
+        (state.routeFailed && getMSTimeDiff(state.stillSince, now) >= kWsgCarrierRouteReleaseMs);
+}
+
 // Crowd control owns the body's movement: the core does not check a raw spline against a stun, a root, a fear or a confusion,
 // so a walk launched now would slide the bot through the control, and a charmed or possessed bot is not the bot's to walk.
 bool CrowdControlled(Player* bot)
@@ -225,13 +235,13 @@ bool OpenBanner(Player* bot, GameObject* target, std::uint32_t now)
     return true;
 }
 
-bool ShouldStartObjectiveMove(Player* bot, BgPoint const& target, bool crowdControlled, std::uint32_t now)
+bool ShouldStartObjectiveMove(Player* bot, BgPoint const& target, bool crowdControlled, bool allowOverPoint, std::uint32_t now)
 {
     MotionMaster* mm = bot->GetMotionMaster();
     if (!mm || crowdControlled)
         return false;
     // A point walk from another layer (the bot's own AI) is the bot's current business; the AV walk is not started over it.
-    if (mm->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+    if (!allowOverPoint && mm->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
         return false;
     ObjectiveState* state = FindObjectiveState(bot);
     if (!state)
@@ -271,8 +281,9 @@ WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCom
     state.lastMs = now;
 
     PathGenerator path(bot);
-    bool const routed = path.CalculatePath(target.x, target.y, target.z, false) &&
-        path.GetPathType() == PATHFIND_NORMAL;
+    bool const calculated = path.CalculatePath(target.x, target.y, target.z, false);
+    state.pathType = static_cast<std::uint32_t>(path.GetPathType());
+    bool const routed = calculated && path.GetPathType() == PATHFIND_NORMAL;
     if (!routed)
     {
         state.pathResult = "no-complete-path";
@@ -292,9 +303,11 @@ WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCom
     // A combat walk starts over the engine's normal movement: a chase generator left active would re-launch its spline and cancel
     // this route on its next update. Only the normal priority goes: fear, confusion and the other highest-priority generators
     // keep their hold on the body, and the walk never starts under them anyway.
-    if (movesInCombat && bot->IsInCombat())
+    if (movesInCombat)
         if (MotionMaster* mm = bot->GetMotionMaster())
-            mm->Clear(MOTION_PRIORITY_NORMAL);
+            if (bot->IsInCombat() || mm->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE ||
+                mm->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
+                mm->Clear(MOTION_PRIORITY_NORMAL);
 
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(route);
@@ -307,6 +320,7 @@ WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCom
         return WalkStart::Refused;
     }
     state.routeFailed = false;
+    state.holdReleased = false;
     state.target = target;
     state.pathResult = "launched";
     state.splineId = bot->movespline ? bot->movespline->GetId() : 0;
@@ -406,7 +420,7 @@ bool BgObjectiveWalkHolds(Player* bot)
     if (!bot || bot->GetMapId() != kWsgMapId || !bot->InBattleground() || !bot->IsInWorld() || !bot->IsAlive())
         return false;
     ObjectiveState* state = FindObjectiveState(bot);
-    return state && state->carrying && !CrowdControlled(bot) &&
+    return state && state->carrying && !CarrierHoldReleased(*state, getMSTime()) && !CrowdControlled(bot) &&
         (bot->HasAura(kWsgCarrierAuraWarsong) || bot->HasAura(kWsgCarrierAuraSilverwing)) &&
         BotMgr::Instance().IsFreeBot(bot->GetGUID());
 }
@@ -468,10 +482,18 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
         {
             home.sample = {bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()};
             home.stillSince = now;
+            home.traceSince = now;
         }
         home.carrying = true;
+        if (Distance3d(bot, step.point) <= kAvObjectiveMoveYd)
+        {
+            home.routeFailed = false;
+            home.holdReleased = false;
+        }
+        else if (home.routeFailed && getMSTimeDiff(home.stillSince, now) >= kWsgCarrierRouteReleaseMs)
+            home.holdReleased = true;
         MotionMaster* mm = bot->GetMotionMaster();
-        if (!crowdControlled && mm)
+        if (!crowdControlled && mm && !home.holdReleased)
         {
             // A queued point can survive the pickup or replace our spline between ticks.
             if (mm->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE ||
@@ -560,11 +582,17 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     bool routeRefused = refused;
     // One walk at a time: a bot already walking to the same objective keeps its path, unrelated movement stays, and a rejected
     // banner interaction approaches the live banner until the core accepts it.
-    if (wantsMove && !refused && ShouldStartObjectiveMove(bot, moveTarget, crowdControlled, now))
+    if (wantsMove && !refused && ShouldStartObjectiveMove(bot, moveTarget, crowdControlled, carrying, now))
     {
         WalkStart const started = StartObjectiveMove(bot, moveTarget, step.movesInCombat, now);
         acted = started == WalkStart::Started;
         routeRefused = started == WalkStart::Refused;
+        if (started == WalkStart::Arrived)
+            if (ObjectiveState* arrived = FindObjectiveState(bot))
+            {
+                arrived->routeFailed = false;
+                arrived->holdReleased = false;
+            }
     }
 
     // No new walk was launched, but the bot may still be on one this layer started for the objective it had before: a step that
@@ -578,16 +606,19 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     {
         ObjectiveState& home = ObjectiveStates().at(bot->GetGUID().GetCounter());
         PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
-        if (getMSTimeDiff(home.stillSince, now) >= 20000 && WhyTraceService::Instance().Traces(ai))
+        if (getMSTimeDiff(home.traceSince, now) >= 20000 && WhyTraceService::Instance().Traces(ai))
         {
-            home.stillSince = now;
+            home.traceSince = now;
             MotionMaster* mm = bot->GetMotionMaster();
             char const* veto = crowdControlled ? "control" : !wantsMove ? "stand" : refused ? "backoff" :
                 routeRefused ? "route" : !mm ? "no-motion" : acted ? "none" :
                 IsObjectiveWalkActive(bot, home) ? "walking" : "no-start";
+            char ptypeBuf[16];
+            std::snprintf(ptypeBuf, sizeof(ptypeBuf), "0x%x", home.pathType);
             WhyTraceService::Instance().Note(ai, "wsg-carrier", "order=carry-home generator=" +
                 std::to_string(mm ? int(mm->GetCurrentMovementGeneratorType()) : -1) +
-                " spline=" + std::to_string(home.splineId) + " path=" + home.pathResult + " veto=" + veto);
+                " spline=" + std::to_string(home.splineId) + " path=" + home.pathResult +
+                " ptype=" + ptypeBuf + " veto=" + veto);
         }
     }
 #endif

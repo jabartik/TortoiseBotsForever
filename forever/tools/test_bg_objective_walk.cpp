@@ -335,9 +335,97 @@ static void CheckCarrierOwnership()
     bg::ClearBgObjective(&bot);
 }
 
+static void CheckCarrierRouteRelease()
+{
+    Player bot;
+    Reset(bot);
+    bot.guidLow = 92;
+    bot.inCombat = false;
+    bg::BgObjectiveResult result;
+    auto step = CarryHomeStep(result);
+
+    // 1. Route refused for 9 s: carrier is still held.
+    bgtest::pathOk = false;
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    CHECK(bg::BgObjectiveWalkHolds(&bot));
+
+    bgtest::nowMs += 5000;
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    CHECK(bg::BgObjectiveWalkHolds(&bot));
+
+    bgtest::nowMs += 4000; // 9 s stationary with routeFailed
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    CHECK(bg::BgObjectiveWalkHolds(&bot));
+
+    // 2. At 10 s stationary with routeFailed: hold is released and a foreign point walk survives a tick.
+    bgtest::nowMs += bg::kWsgCarrierRouteReleaseMs - 9000; // 10 s total
+    CHECK(!bg::BgObjectiveWalkHolds(&bot));
+    bot.motionMaster.currentType = POINT_MOTION_TYPE;
+    ++bot.movespline->id;
+    auto const foreignId = bot.movespline->id;
+    bot.movespline->finalized = false;
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    CHECK(!bg::BgObjectiveWalkHolds(&bot));
+    CHECK(bot.motionMaster.currentType == POINT_MOTION_TYPE);
+    CHECK(bot.movespline->GetId() == foreignId && !bot.movespline->Finalized());
+
+    // Moving while the foreign point walk escapes does not snap-clear it before a route home succeeds.
+    bot.x += 3.0f;
+    bgtest::nowMs += 1000;
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    CHECK(!bg::BgObjectiveWalkHolds(&bot));
+    CHECK(bot.motionMaster.currentType == POINT_MOTION_TYPE);
+    CHECK(bot.movespline->GetId() == foreignId && !bot.movespline->Finalized());
+
+    // 3. Route works again after backoff: home walk starts and hold is back.
+    bgtest::pathOk = true;
+    bgtest::nowMs += bg::kAvObjectiveRouteRetryMs;
+    CHECK(bg::ApplyBgObjective(&bot, step) && result.acted && !result.routeRefused);
+    CHECK(bot.movespline->GetId() != foreignId && !bot.movespline->Finalized());
+    CHECK(bot.motionMaster.currentType == IDLE_MOTION_TYPE);
+    CHECK(bg::BgCarrierWalkActive(&bot));
+    CHECK(bg::BgObjectiveWalkHolds(&bot));
+
+    // 4. Waiting on the stand for 60 s is NOT a failed route: hold never ends.
+    bot.x = step.point.x;
+    bot.y = step.point.y;
+    bot.z = step.point.z;
+    bot.movespline->finalized = true;
+    CHECK(!bg::ApplyBgObjective(&bot, step) && !result.routeRefused);
+    CHECK(bg::BgObjectiveWalkHolds(&bot));
+
+    bgtest::nowMs += 60000;
+    CHECK(bg::BgObjectiveWalkHolds(&bot));
+    bot.motionMaster.currentType = POINT_MOTION_TYPE;
+    ++bot.movespline->id;
+    bot.movespline->finalized = false;
+    CHECK(!bg::ApplyBgObjective(&bot, step) && !result.routeRefused);
+    CHECK(bg::BgObjectiveWalkHolds(&bot));
+    CHECK(bot.motionMaster.currentType == IDLE_MOTION_TYPE);
+    CHECK(bot.movespline->Finalized());
+
+    // 5. Reaching the stand while released also restores the hold immediately.
+    bot.x = 0.0f;
+    bgtest::pathOk = false;
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    bgtest::nowMs += bg::kWsgCarrierRouteReleaseMs;
+    CHECK(!bg::BgObjectiveWalkHolds(&bot));
+    bot.x = step.point.x;
+    bot.motionMaster.currentType = POINT_MOTION_TYPE;
+    ++bot.movespline->id;
+    bot.movespline->finalized = false;
+    CHECK(!bg::ApplyBgObjective(&bot, step) && !result.routeRefused);
+    CHECK(bg::BgObjectiveWalkHolds(&bot));
+    CHECK(bot.motionMaster.currentType == IDLE_MOTION_TYPE);
+    CHECK(bot.movespline->Finalized());
+
+    bg::ClearBgObjective(&bot);
+}
+
 int main()
 {
     CheckCarrierOwnership();
+    CheckCarrierRouteRelease();
     // ---- a stunned or rooted carrier cannot walk home and is free to fight where it stands ----
     CheckNoWalkUnderControl(UNIT_STATE_STUNNED);
     CheckNoWalkUnderControl(UNIT_STATE_ROOT);
