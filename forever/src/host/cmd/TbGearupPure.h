@@ -255,11 +255,11 @@ inline std::string_view SpecForRole(uint8_t playerClass, Role role, int specTab 
         if (role == Role::Healer || role == Role::Caster) return "holy";
         return "retrib";
     case 3: // Hunter
-        return "marks";
+        return specTab == 0 ? "beast" : specTab == 2 ? "surv" : "marks";
     case 4: // Rogue: Assassination, Combat, Subtlety
         return specTab == 0 ? "assas" : specTab == 2 ? "subtle" : "combat";
     case 5: // Priest
-        if (role == Role::Healer) return "holy";
+        if (role == Role::Healer) return specTab == 0 ? "disc" : "holy";
         if (role == Role::Caster) return "shadow";
         return "disc";
     case 7: // Shaman
@@ -268,9 +268,9 @@ inline std::string_view SpecForRole(uint8_t playerClass, Role role, int specTab 
         if (role == Role::Caster) return "elem";
         return "enhance";
     case 8: // Mage
-        return "frost";
+        return specTab == 0 ? "arcane" : specTab == 1 ? "fire" : "frost";
     case 9: // Warlock
-        return "afflic";
+        return specTab == 1 ? "demo" : specTab == 2 ? "destro" : "afflic";
     case 11: // Druid
         if (role == Role::Tank) return "feraltank";
         if (role == Role::Healer) return "resto";

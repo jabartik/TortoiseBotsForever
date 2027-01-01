@@ -931,6 +931,16 @@ bool EquipUpgradesAction::Execute(Event& event)
                     continue;
             }
         }
+        Item* const offhand = proto->GetInventoryType() == INVTYPE_2HWEAPON && !bot->CanTitanGrip(item)
+            ? bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND) : nullptr;
+        uint64 wornScore = 0;
+        for (Item* previous : {worn, offhand})
+            if (previous)
+                wornScore += AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", previous->GetEntry(),
+                    ForceItemUsage::FORCE_USAGE_NONE) == ForceItemUsage::FORCE_USAGE_EQUIP ? UINT32_MAX :
+                    previous->IsBroken() ? 0 : sRandomItemMgr.ItemStatWeight(bot, previous, ai);
+        if ((worn || offhand) && sRandomItemMgr.ItemStatWeight(bot, item, ai) <= wornScore)
+            continue;
         filledSlots.insert(slot);
         didEquip = true;
 

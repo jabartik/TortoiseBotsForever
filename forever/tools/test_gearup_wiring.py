@@ -118,7 +118,9 @@ class EquipPath(unittest.TestCase):
 
     def test_scoring_reads_the_core_caster_power(self):
         # A flagged caster weapon's implicit spell power or healing is part of its tooltip value, so the score reads it.
-        self.assertIn("GetClassicCasterPower(", self.text)
+        self.assertIn("sRandomItemMgr.CalculateStatWeight(", self.text)
+        scorer = (ROOT / "ai/playerbot/RandomItemWeights.cpp").read_text()
+        self.assertIn("GetClassicCasterPower(", scorer.split("uint32 RandomItemMgr::CalculateRandomEnchantId")[0])
 
     def test_a_grant_on_the_wrong_body_slot_is_rolled_back(self):
         # A dual wielder's free off hand can take a one-hander the command picked for the main hand. The handler first stages it in the

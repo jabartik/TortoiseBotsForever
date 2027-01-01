@@ -11,7 +11,6 @@
 // so the option-OFF build answers through TbH3Off.cpp.
 #include "host/TbH3.h"
 #include "host/TbLiveKeys.h"
-#include "host/TbItemTemplateHelpers.h"
 #include "host/TbLootHelpers.h"
 #include "host/TbPetFactory.h"
 #include "host/TbPoolBags.h"
@@ -49,6 +48,7 @@
 #include "WorldSession.h"
 #include "playerbot/AiFactory.h"
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/RandomItemMgr.h"
 #include "runtime/PlayerbotAIStorage.h"
 #include "playerbot/policy/world/PoolRegistryPolicy.h"
 
@@ -76,40 +76,6 @@ std::string ItemName(uint32 itemId)
 {
     ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
     return proto ? proto->GetName(LOCALE_enUS) : std::string();
-}
-
-// The role weights read armour, weapon damage and the at-most-ten stat pairs; the core's template gives the values.
-gearup::ItemFacts FactsOf(ItemTemplate const* proto)
-{
-    gearup::ItemFacts facts;
-    if (!proto)
-        return facts;
-    if (proto->GetClass() == ITEM_CLASS_ARMOR)
-    {
-        facts.armour = proto->GetArmor(proto->GetBaseItemLevel());
-        if (proto->GetSubClass() == ITEM_SUBCLASS_ARMOR_SHIELD)
-            facts.blockValue = sObjectMgr->GetItemClassicBlock(proto->GetId());
-    }
-    if (proto->IsWeapon())
-    {
-        facts.rangedWeapon = proto->IsRangedWeapon();
-        float minDamage = 0.0f;
-        float maxDamage = 0.0f;
-        if (tbhost::GetSafeItemDamage(proto, minDamage, maxDamage) && maxDamage > 0.0f && proto->GetDelay() > 0)
-            facts.weaponDps = uint32((minDamage + maxDamage) / (proto->GetDelay() / 1000.0f) / 2.0f);
-        proto->GetClassicCasterPower(proto->GetBaseItemLevel(), facts.spellPower, facts.spellHealing, facts.spellDamage);
-    }
-    for (uint32 i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
-    {
-        int32 const type = proto->GetStatModifierBonusStat(i);
-        if (type < 0)
-            continue;
-        int32 const value = tbhost::GetBaseStatValue(proto, i);
-        if (value == 0)
-            continue;
-        facts.Add(uint8(type), value);
-    }
-    return facts;
 }
 
 // The spec tab the combat kit plays the bot with (AiFactory::GetKitSpecTab: an ordered spec, else the tab with the most points, a forced
@@ -171,7 +137,11 @@ bool WornBlocks(Player* target, gearup::Role role, int specTab, uint8 slot)
 
 int32 ScoreItem(uint32 itemId, gearup::Role role, Player* target, int specTab)
 {
-    return gearup::ScoreItem(FactsOf(sObjectMgr->GetItemTemplate(itemId)), role, uint8(target->GetClass()), specTab);
+    uint8 const cls = target->GetClass();
+    auto const spec = gearup::SpecForRole(cls, role, specTab);
+    ItemSpecType type;
+    return sRandomItemMgr.CalculateStatWeight(cls, sRandomItemMgr.GetSpecIdFor(cls, std::string(spec)),
+        sObjectMgr->GetItemTemplate(itemId), type);
 }
 
 // The role the character is geared for: the word the command named (`dps` and `ranged` read per class), else the forced role (the stored
