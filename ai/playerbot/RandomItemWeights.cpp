@@ -594,6 +594,8 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTem
         itSpec = ITEM_SPEC_NONE;
         return 0;
     }
+    if (!spec)
+        spec = static_cast<uint8>(GetFallbackSpecId(playerclass));
 
     uint32 specType = ITEM_SPEC_NONE;
     uint32 statWeight = 0;
@@ -760,6 +762,12 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTem
     // check weapon dps
     if (tpl->IsWeapon())
     {
+        int32 power = 0, healing = 0, damage = 0;
+        tpl->GetClassicCasterPower(tpl->GetBaseItemLevel(), power, healing, damage);
+        spellPower += CalculateSingleStatWeight(playerclass, spec, "splpwr", damage);
+        spellHeal += CalculateSingleStatWeight(playerclass, spec, "splheal", healing);
+        statWeight += std::max(CalculateSingleStatWeight(playerclass, spec, "splpwr", power),
+            CalculateSingleStatWeight(playerclass, spec, "splheal", power));
         float minDmg = 0.0f;
         float maxDmg = 0.0f;
         if (tbhost::GetSafeItemDamage(tpl, minDmg, maxDmg) && maxDmg > 0.0f && tpl->GetDelay() > 0)
@@ -806,7 +814,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTem
         uint32 effectAuraHealStatWeight = 0;
         uint32 effectAuraDamageStatWeight = 0;
 
-        for (size_t j = 0; j < std::min<size_t>(MAX_EFFECT_INDEX, spellproto->GetEffects().size()); ++j)
+        for (size_t j = 0; j < spellproto->GetEffects().size(); ++j)
         {
             SpellEffectInfo const& eff = spellproto->GetEffects()[j];
             int32 const basePoints = TbSpellHelpers::EffectBasePoints(spellproto, uint32(j));
@@ -865,7 +873,8 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTem
 
                 // Vanilla spell crit rating
                 // SPELL_AURA_MOD_SPELL_CRIT_CHANCE, SPELL_AURA_MOD_SPELL_CRIT_CHANCE_SCHOOL
-                if (eff.ApplyAuraName == SPELL_AURA_MOD_SPELL_CRIT_CHANCE)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_SPELL_CRIT_CHANCE ||
+                    eff.ApplyAuraName == SPELL_AURA_MOD_SPELL_CRIT_CHANCE_SCHOOL)
                 {
                     isCasterItem = true;
                     effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "spellcritstrkrtng", simpleVal);
@@ -953,11 +962,18 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTem
 
                 // Vanilla crit rating
                 // SPELL_AURA_MOD_HIT_CHANCE
-                if (eff.ApplyAuraName == SPELL_AURA_MOD_CRIT_PCT)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_CRIT_PCT || eff.ApplyAuraName == SPELL_AURA_MOD_WEAPON_CRIT_PERCENT)
                 {
                     isAttackItem = true;
                     effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "critstrkrtng", simpleVal);
                 }
+
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_RATING)
+                    for (uint32 mod : tbhost::HitCritItemStatsForRating(eff.MiscValue, ai::SpecPricesSpellRatings(spec)))
+                        if (char const* name = ai::ClassicItemStatWeightName(mod))
+                            effectAuraStatWeight += ai::ClassicItemStatRounded(
+                                CalculateSingleStatWeight(playerclass, spec, name, simpleVal),
+                                ai::ClassicItemStatRatingDivisor(mod));
 
                 //check defense SPELL_AURA_MOD_SKILL
                 if (eff.ApplyAuraName == SPELL_AURA_MOD_SKILL)
@@ -972,7 +988,7 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTem
 
                 // mana regen
                 // SPELL_AURA_MOD_POWER_REGEN
-                if (eff.ApplyAuraName == SPELL_AURA_MOD_POWER_REGEN)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_POWER_REGEN && eff.MiscValue == POWER_MANA)
                 {
                     isCasterItem = true;
                     effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "manargn", simpleVal);
@@ -1477,6 +1493,10 @@ uint32 RandomItemMgr::CalculateSingleStatWeight(uint8 playerclass, uint8 spec, s
         }
     }
 
+    if (stat == "hitrtng" || stat == "critstrkrtng")
+        return 10 * CalculateSingleStatWeight(playerclass, spec, spec == 30 ? "feratkpwr" : "atkpwr", value);
+    if (stat == "spellhitrtng" || stat == "spellcritstrkrtng" || stat == "manargn")
+        return (stat == "manargn" ? 1 : 2) * CalculateSingleStatWeight(playerclass, spec, "splpwr", value);
     return statWeight;
 }
 
