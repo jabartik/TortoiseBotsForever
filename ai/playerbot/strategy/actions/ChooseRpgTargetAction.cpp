@@ -592,6 +592,8 @@ bool ChooseRpgTargetAction::isUseful()
 
     Map* map = bot->GetMap();
     bool const inInstance = map && (map->IsDungeon() || map->IsRaid());
+    if (bot->InBattleground() && !ai->HasRealPlayerMaster())
+        return false;
     if (ai::CompanionFieldErrandBlockedByInstance(ai->HasRealPlayerMaster(), bot->GetGroup() != nullptr,
             inInstance, bot->IsInCombat()))
         return false;
