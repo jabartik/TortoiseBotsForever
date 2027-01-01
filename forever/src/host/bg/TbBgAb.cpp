@@ -32,6 +32,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "PlayerbotAI.h"
 #include "PlayerbotAIStorage.h"
+#include "playerbot/strategy/values/EnemyPlayerValue.h"
 #endif
 #include "WorldStateDefines.h"
 #include "WorldStateMgr.h"
@@ -47,6 +48,7 @@ namespace
 // and status line outlive that; a bot that left the match starts a new stay with a clean lane.
 constexpr std::uint32_t kLaneStaleMs = 60000;
 constexpr std::uint32_t kInstanceStaleMs = 60000;
+constexpr std::uint32_t kAbFightQuietMs = 5000;
 
 struct InstanceNodes
 {
@@ -104,6 +106,7 @@ struct Lane
     bool waiting = false;
     AbPoint base;
     std::optional<AbPoint> fightOrigin;
+    std::uint32_t lastFightTargetMs = 0;
     std::uint32_t aloneSince = 0;
     ObjectGuid enemy;
     std::array<std::uint32_t, kAbNodeBannerCount> routeRefusedAtMs{};
@@ -295,6 +298,18 @@ bool AbBaseFight(Player* bot, Battleground const* bg, Lane& lane, AbObjectiveFac
     float const baseDistance = distance(lane.base);
     unsigned enemies = 0;
     bool allyNear = false, hurt = false, healing = false;
+    Unit const* victim = bot->GetVictim();
+    bool hasLivingTarget = victim && victim->IsAlive();
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+    auto* current = ai ? ai->GetAiObjectContext()->GetValue<Unit*>("current target") : nullptr;
+    Unit* const currentTarget = current ? current->Get() : nullptr;
+    hasLivingTarget |= currentTarget && currentTarget->IsAlive();
+#endif
+    if (hasLivingTarget)
+        lane.lastFightTargetMs = now;
+    else if (now - lane.lastFightTargetMs >= kAbFightQuietMs)
+        lane.fightOrigin.reset();
     AbPoint const origin = lane.fightOrigin.value_or(facts.position);
     Player *local = nullptr, *opener = nullptr;
     auto rank = [&](Player* enemy) { return std::make_pair(enemy != bot->GetVictim(), distance(Here(enemy))); };
@@ -311,6 +326,10 @@ bool AbBaseFight(Player* bot, Battleground const* bg, Lane& lane, AbObjectiveFac
         }
         else if (bot->IsValidAttackTarget(other))
         {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            if (!ai::EnemyPlayersValue::IsValid(other, bot))
+                continue;
+#endif
             bool const atBase = AbFightInRange(lane.base, point);
             enemies += atBase && baseDistance <= kBgLeashYd;
             if (atBase && baseDistance <= kBgNearYd && bot->IsWithinLOSInMap(other, LINEOFSIGHT_ALL_CHECKS) &&
@@ -324,22 +343,19 @@ bool AbBaseFight(Player* bot, Battleground const* bg, Lane& lane, AbObjectiveFac
                     opener = other;
         }
     }
-    if (local || baseDistance > kBgLeashYd)
-        lane.fightOrigin = local ? std::optional(origin) : std::nullopt;
     if (!lane.aloneSince || enemies < 2 || allyNear)
         lane.aloneSince = now;
     lane.waiting = !opener && AbWaitForBackup(lane.defender, enemies, allyNear, now - lane.aloneSince);
     facts.routeBlocked[node] |= lane.waiting;
     Player* target = opener ? opener : lane.waiting ? nullptr : local;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    if (PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot))
+    if (ai)
     {
         if ((healing = hurt && PlayerbotAI::IsHeal(bot))) target = nullptr;
         lane.waiting |= healing;
         lane.enemy = target ? target->GetGUID() : ObjectGuid::Empty;
         auto* context = ai->GetAiObjectContext();
-        auto* current = context->GetValue<Unit*>("current target");
-        if (current->Get() != target && (target || !AbCanHit(bot, current->Get())))
+        if (currentTarget != target && (target || !AbCanHit(bot, currentTarget)))
         {
             current->Set(target);
             context->GetValue<ObjectGuid>("attack target")->Set(lane.enemy);
@@ -355,6 +371,10 @@ bool AbBaseFight(Player* bot, Battleground const* bg, Lane& lane, AbObjectiveFac
                     break;
     }
 #endif
+    if (target)
+        lane.lastFightTargetMs = now;
+    if (target && target == local)
+        lane.fightOrigin = origin;
     return healing || target != nullptr;
 }
 
@@ -416,6 +436,15 @@ void TickAbTactics(Player* player, std::uint32_t now)
 {
     if (!player || player->GetMapId() != kAbMapId)
         return;
+    if (!player->IsAlive())
+    {
+        if (auto const lane = Lanes().find(player->GetGUID().GetCounter()); lane != Lanes().end())
+        {
+            lane->second.fightOrigin.reset();
+            lane->second.enemy = ObjectGuid::Empty;
+        }
+        return;
+    }
 
     BgMapInfo const* map = BgMapByMapId(kAbMapId);
     if (!map || !map->offWhy.empty() || map->nodesLoaded != kAbNodeBannerCount)
