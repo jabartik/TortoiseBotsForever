@@ -175,6 +175,7 @@ The dock walk stays within the starting distance to its goal and ends at the clo
 At the sampled Booty Bay and Ratchet stops, a failed walk toward the deck can take the boarding step from the dry pier edge.
 The Booty Bay sample spans 34 yards horizontally and 2.9 yards vertically.
 Ship follow holds ground movement aboard and clears the remembered pier, dock walk, and route cache when the bot leaves.
+A ship passenger skips the deck reseat, and the first follow walk after leaving must use a complete dry path.
 A passenger can leave any stopped boat or zeppelin for the followed player's checked dry position within 100 yards.
 The optional startup ship route upgrade writes its changes in one transaction and keeps existing nodes and walk links.
 Outdoor walk repair saves its unfinished maps and failed pairs by node ID in the same transaction as the graph changes.

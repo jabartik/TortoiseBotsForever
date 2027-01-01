@@ -386,6 +386,7 @@ Dock pathfinding starts only when the follower has no transport state and uses w
 At the sampled Booty Bay and Ratchet stops, a failed deck approach can board from the dry pier edge within 36 yards
 horizontally and 3.5 yards vertically of the player, with line of sight to the player or the boat and both out of combat.
 At any boat or zeppelin stop, passengers can leave for the followed player's supported dry position on the same map within 100 yards.
+After landing, the first follow walk uses the dock path checks with a complete dry route to the player's position.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 When the startup logger accepts warnings, the host submits pending route backup and skip notices and marks them as shown.
 The route backup notice read and write both use the world database schema guards.

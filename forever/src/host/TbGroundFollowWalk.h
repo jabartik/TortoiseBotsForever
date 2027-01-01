@@ -202,7 +202,7 @@ inline bool PierGapInReach(Player* bot, Unit const* guide, WorldObject const* sh
 }
 
 inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Map const*, Position> const& ground,
-    bool firstTry)
+    bool firstTry, bool requireFullPath = false)
 {
     auto const& [owner, map, pier] = ground;
     bool const hasPier = owner == guide->GetGUID() && map == guide->FindMap() &&
@@ -229,6 +229,9 @@ inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Ma
     auto const end = blocked == points.end() ? blocked : std::next(blocked);
     auto const land = std::min_element(points.begin(), end, [&](auto const& a, auto const& b)
         { return (a - destination).squaredLength() < (b - destination).squaredLength(); });
+    if (requireFullPath && (type != PATHFIND_NORMAL || blocked != points.end() ||
+        (*land - destination).squaredLength() > 1.0f))
+        return false;
     if ((points.front() - *land).squaredLength() <= 1.0f)
         return false;
     // An off-mesh goal can give a dry partial path around the whole shore; a corner or tower stairs stay allowed.
