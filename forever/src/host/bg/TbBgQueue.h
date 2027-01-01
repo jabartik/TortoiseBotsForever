@@ -47,6 +47,7 @@ void LoadConfig();
 bool Enabled();
 bool HumanLikeBgBot(Player* bot);
 bool HoldHumanLikeBgRelease(Player* bot);
+bool SayBgCall(Player* p, std::uint32_t team, float x, float y, bool defender, std::uint32_t& lastMs, std::uint32_t now);
 
 // R2: `TortoiseBots.Bg.Av.Tactics`, the Alterac Valley objective layer's switch (host/bg/TbBgAv.cpp). Read with the keys above.
 bool AvTactics();

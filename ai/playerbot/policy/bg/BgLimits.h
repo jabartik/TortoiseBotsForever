@@ -63,6 +63,10 @@ inline constexpr std::uint32_t kAbDefendHoldMs = 10000;    // a defence outlives
 inline constexpr std::uint32_t kAbRisenMs = 10000;         // a defender that died this recently is still at (or walking from) its graveyard: it guards no node
 inline constexpr std::uint32_t kAbContestHoldMs = 4000;     // a node both teams fight on names one team, then the other, every second; the step
                                                            // at it keeps one answer until the other column has stood this long
+inline constexpr float kBgOwnLineGroundYd = 1.5f;
+inline constexpr float kBgIdleRadiusYd = 8.0f;
+inline constexpr float kBgHumanCallNearYd = 60.0f;
+inline constexpr float kBgIdleTurnRad = 6.2831853f;
 
 
 } // namespace bg

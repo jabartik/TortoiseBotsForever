@@ -9,6 +9,7 @@
 
 #include "host/TbGameObjectUse.h"
 
+#include "ai/playerbot/policy/bg/BgHumanLikePolicy.h"
 #include "ai/playerbot/policy/bg/BgIds.h"
 #include "ai/playerbot/policy/bg/BgLimits.h"
 #include "ai/playerbot/policy/bg/BgObjectiveMove.h"
@@ -68,6 +69,7 @@ struct ObjectiveState
     std::pair<ObjectGuid, std::uint32_t> bannerRefusal;
     bool routeFailed = false;
     bool movesInCombat = false;       // this walk belongs to a step that outranks the combat engine's chase
+    BgHumanIdle idle;
 };
 
 std::map<std::uint32_t, ObjectiveState>& ObjectiveStates()
@@ -135,6 +137,19 @@ bool IsObjectiveWalkActive(Player* bot, ObjectiveState const& state)
         !bot->movespline->Finalized();
 }
 
+void OffsetRoute(Player* bot, Movement::PointsArray& route, float sideYd) {
+    for (std::size_t i = 1; i + 1 < route.size(); ++i) {
+        G3D::Vector3& p = route[i];
+        float dx = route[i + 1].x - route[i - 1].x, dy = route[i + 1].y - route[i - 1].y, len = std::sqrt(dx * dx + dy * dy);
+        if (len <= kMoveSampleYd || std::hypot(route.back().x - p.x, route.back().y - p.y) <= kAbDefendStandYd) continue;
+        float x = p.x - dy / len * sideYd, y = p.y + dx / len * sideYd;
+        float z = bot->GetMap()->GetHeight(bot->GetPhaseShift(), x, y, p.z + kBgOwnLineGroundYd, true, kAbHoldYd);
+        float t = bot->GetMap()->GetHeight(bot->GetPhaseShift(), x, y, p.z + kBgOwnLineGroundYd, false, kAbHoldYd);
+        if (z > INVALID_HEIGHT && std::fabs(z - p.z) <= kBgOwnLineGroundYd && std::fabs(z - t) <= kBgOwnLineGroundYd &&
+            bot->IsWithinLOS(x, y, z))
+            p = G3D::Vector3(x, y, z);
+    }
+}
 ObjectiveState* FindObjectiveState(Player* bot)
 {
     std::map<std::uint32_t, ObjectiveState>& states = ObjectiveStates();
@@ -260,7 +275,7 @@ void RefuseObjectiveMove(Player* bot, ObjectiveState& state, BgPoint const& targ
 // Launches the walk only on a route the core's path search completed on the terrain. A point move's own path fallback is a
 // direct line (PointMovementGenerator::Initialize), so an unreachable banner or a missing navmesh tile would send the bot
 // through a tower wall; this walk leaves the bot standing instead.
-WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCombat, std::uint32_t now)
+WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCombat, bool ownLine, std::uint32_t now)
 {
     ObjectiveState& state = ObjectiveStates()[bot->GetGUID().GetCounter()];
     state.lastMs = now;
@@ -276,9 +291,12 @@ WalkStart StartObjectiveMove(Player* bot, BgPoint const& target, bool movesInCom
 
     // A route that ends where it starts is not a walk: launching it would make the core end the spline the bot is on, which may
     // be another layer's movement (the search rounds the destination to the nearest point on its polygon).
-    Movement::PointsArray const& route = path.GetPath();
+    Movement::PointsArray route = path.GetPath();
     if (route.size() < 2 || (route.back() - route.front()).squaredLength() <= kMoveSampleYd * kMoveSampleYd)
         return WalkStart::Arrived;
+    if (ownLine)
+        OffsetRoute(bot, route, BgHumanOwnLineYd(bot->GetGUID().GetCounter(),
+            std::uint32_t(std::int32_t(target.x)) ^ (std::uint32_t(std::int32_t(target.y)) << 16)));
 
     // A combat walk starts over the engine's normal movement: a chase generator left active would re-launch its spline and cancel
     // this route on its next update. Only the normal priority goes: fear, confusion and the other highest-priority generators
@@ -427,8 +445,15 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
     std::uint32_t const now = getMSTime();
     PruneObjectiveStates(now);
 
+    BgPoint point = step.point; bool const idle = step.humanLike && step.idle;
+    if (idle) {
+        auto const guid = bot->GetGUID().GetCounter(); ObjectiveState& s = ObjectiveStates()[guid]; s.lastMs = now;
+        if (!s.idle.seen) s.idle = { 0, now, true };
+        else if (now - s.idle.atMs >= BgHumanIdleWait(guid, s.idle.cycle)) ++s.idle.cycle, s.idle.atMs = now;
+        BgHumanStep(step.idleCentre.x, step.idleCentre.y, step.idleCentre.z, guid, s.idle.cycle, point.x, point.y, point.z);
+    }
     bool acted = false;
-    BgPoint moveTarget = step.point;
+    BgPoint moveTarget = point;
     bool approachBanner = false;
 
     // A bot under crowd control can only fight where it stands: no walk starts under it, and one this layer already had is
@@ -507,14 +532,14 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
         }
     }
     else
-        WriteObjective(bot, step.point);
+        WriteObjective(bot, point);
 
     bool routeRefused = refused;
     // One walk at a time: a bot already walking to the same objective keeps its path, unrelated movement stays, and a rejected
     // banner interaction approaches the live banner until the core accepts it.
     if (wantsMove && !refused && ShouldStartObjectiveMove(bot, moveTarget, crowdControlled, now))
     {
-        WalkStart const started = StartObjectiveMove(bot, moveTarget, step.movesInCombat, now);
+        WalkStart const started = StartObjectiveMove(bot, moveTarget, step.movesInCombat, step.humanLike, now);
         acted = started == WalkStart::Started;
         routeRefused = started == WalkStart::Refused;
     }
@@ -525,6 +550,8 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
         if (BgStepEndsOtherWalk(acted, routeRefused, IsObjectiveWalkActive(bot, *walk), Distance2d(walk->target, moveTarget)))
             StopObjectiveWalk(bot, *walk);
 
+    if (idle && !acted && !bot->IsInCombat())
+        bot->SetFacingTo(std::atan2(step.entrance.y - bot->GetPositionY(), step.entrance.x - bot->GetPositionX()));
     if (step.result)
     {
         step.result->acted = acted;

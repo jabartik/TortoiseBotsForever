@@ -6,6 +6,7 @@
 #include "ai/playerbot/policy/bg/BgTargetPolicy.h"
 #include "ai/playerbot/policy/bg/BgHumanLikePolicy.h"
 
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
@@ -180,6 +181,42 @@ int main()
         b.isFlagCarrier = true;
         CHECK(Pick({ a, b }).handle == 2);
     }
+
+    // Round 2: own line offset, idle defender steps, and the base call.
+    for (std::uint32_t guid = 1; guid < 20; ++guid)
+        for (std::uint32_t trip = 0; trip < 4; ++trip)
+        {
+            float const off = bg::BgHumanOwnLineYd(guid, trip);
+            CHECK(std::fabs(off) >= 3.0f && std::fabs(off) <= 12.0f);
+            CHECK(off == bg::BgHumanOwnLineYd(guid, trip));
+            std::uint32_t const delay = bg::BgHumanIdleWait(guid, trip);
+            CHECK(delay >= 8000 && delay <= 25000);
+            float x = 0, y = 0, z = 0;
+            bg::BgHumanStep(10.0f, 20.0f, 30.0f, guid, trip, x, y, z);
+            CHECK(z == 30.0f);
+            CHECK(std::hypot(x - 10.0f, y - 20.0f) <= 8.0f);
+            CHECK(std::hypot(x - 10.0f, y - 20.0f) >= 2.0f);
+        }
+    CHECK(bg::BgHumanOwnLineYd(1, 0) != bg::BgHumanOwnLineYd(1, 1));
+    {
+        bg::BgHumanIdle idle;
+        float x = 0, y = 0, z = 0;
+        bg::BgHumanStep(0.0f, 0.0f, 0.0f, 7, 0, x, y, z);
+        float const x0 = x, y0 = y;
+        std::uint32_t const wait = bg::BgHumanIdleWait(7, 0);
+        CHECK(wait >= 8000 && wait <= 25000);
+        bg::BgHumanStep(0.0f, 0.0f, 0.0f, 7, 1, x, y, z);
+        CHECK(x != x0 || y != y0);
+        (void)idle;
+    }
+    CHECK(bg::BgHumanCallDue(true, 1, 0, 1000));
+    CHECK(bg::BgHumanCallDue(true, 2, 0, 1000));
+    CHECK(!bg::BgHumanCallDue(true, 3, 0, 1000));
+    CHECK(!bg::BgHumanCallDue(true, 0, 0, 1000));
+    CHECK(!bg::BgHumanCallDue(false, 1, 0, 1000));
+    CHECK(!bg::BgHumanCallDue(true, 1, 5000, 5000 + bg::kBgHumanCallCooldownMs - 1));
+    CHECK(bg::BgHumanCallDue(true, 1, 5000, 5000 + bg::kBgHumanCallCooldownMs));
+    CHECK(bg::kBgHumanCallLine[0] != '\0');
 
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;

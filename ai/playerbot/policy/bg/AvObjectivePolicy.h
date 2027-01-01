@@ -194,6 +194,7 @@ struct AvObjectiveFacts
     std::array<bool, kAvNodeCount> holdExpired{};  // the node has read as assaulted for kAvAssaultHoldMs: no longer worth holding
     std::array<bool, kAvNodeCount> clickBlocked{}; // bounded click retries exhausted without a node-state change
     std::array<bool, kAvNodeCount> routeBlocked{}; // no walkable route to this node's objective for now: take the next one
+    std::int32_t helpNode = -1;                    // Round 2: a called base this free bot is near enough to answer
 };
 
 struct AvClickState
@@ -332,6 +333,10 @@ inline AvObjective AvChooseObjective(AvObjectiveFacts const& facts)
     if (!facts.inProgress)
         return detail::AvHold(facts.start, -1);
 
+    if (facts.helpNode >= 0 && facts.helpNode < std::int32_t(kAvNodeCount) &&
+        AvEnemyAssaulted(facts.nodes[facts.helpNode], facts.side) && !facts.clickBlocked[facts.helpNode] &&
+        !facts.routeBlocked[facts.helpNode])
+        return detail::AvClick(facts.helpNode, facts.nodePoints[facts.helpNode]);
     // Rules 3-6: a defender saves what it has, an attacker takes what the enemy has.
     if (!facts.attacker)
     {

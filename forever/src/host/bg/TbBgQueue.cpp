@@ -41,6 +41,7 @@
 #include "BattlegroundPackets.h"
 #include "BattlegroundScore.h"
 #include "Chat.h"
+#include "ChatPackets.h"
 #include "Config.h"
 #include "Creature.h"
 #include "DB2Stores.h"
@@ -2476,6 +2477,23 @@ bool HoldHumanLikeBgRelease(Player* bot)
     return !pause.durationMs || pause.Pending(NowMs());
 }
 
+bool SayBgCall(Player* p, std::uint32_t team, float x, float y, bool defender, std::uint32_t& lastMs, std::uint32_t now) {
+    std::uint8_t there = 0;
+    for (auto const& [guid, member] : p->GetBattleground()->GetPlayers())
+        if (member.Team == team && BotMgr::Instance().IsFreeBot(guid))
+            if (Player* b = ObjectAccessor::GetPlayer(*p, guid); b && b->IsAlive() &&
+                b->GetExactDist(x, y, p->GetPositionZ()) <= kBgHumanCallNearYd) ++there;
+    if (!there || there > kBgHumanCallMaxDefenders || !defender || !BgHumanCallDue(true, there, lastMs, now))
+        return there && there <= kBgHumanCallMaxDefenders;
+    lastMs = now;
+    WorldPackets::Chat::Chat packet;
+    for (auto const& [guid, member] : p->GetBattleground()->GetPlayers())
+        if (member.Team == team)
+            if (Player* to = ObjectAccessor::GetPlayer(*p, guid); to && to->IsInWorld())
+                packet.Initialize(CHAT_MSG_BATTLEGROUND, LANG_UNIVERSAL, p, to, kBgHumanCallLine),
+                    to->SendDirectMessage(packet.Write());
+    return true;
+}
 void LogObjectiveEvent(Player* player, char const* kind, char const* why, std::int32_t node)
 {
     if (!player)
