@@ -932,6 +932,11 @@ void BotMgr::BindMaster(Bot& bot, ObjectGuid master)
     if (bot.master != master)
     {
         bot.move = MovementOrder();     // the old master's word
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (Player* const rider = bot.session->GetPlayer())
+            if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(rider))
+                ai->ClearFollowShipLanding();
+#endif
         bot.returnInstance = 0;
         bot.portalErrandCheckedInstance = 0;
         bot.EndDungeonReleaseWait();
@@ -4618,17 +4623,22 @@ void BotMgr::Think(Bot& bot, Player* me)
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     PlayerbotAI* const catchUpAI = PlayerbotAIStorage::Instance().GetAI(me);
+    bool const shipPassenger = dynamic_cast<Transport const*>(me->GetTransport()) != nullptr;
     Unit* followTarget = nullptr;
-    if (catchUpAI && catchUpAI->GetFollowShipLanding().first)
+    if (catchUpAI && (catchUpAI->GetFollowShipLanding().first ||
+        (shipPassenger && !master->GetTransport())))
     {
         followTarget = catchUpAI->GetAiObjectContext()->GetValue<Unit*>("follow target")->Get();
-        if (!followTarget || catchUpAI->GetFollowShipLanding().first != me->FindMap() || me->GetTransport() ||
-            summoned || dungeonExitHeld || !engine::FollowsNow(me) || place::IsPlaced(me->GetGUID()) ||
+        if (!followTarget || summoned || dungeonExitHeld || !engine::FollowsNow(me) || place::IsPlaced(me->GetGUID()) ||
             (bot.move.Holds() && bot.move.map == me->GetMapId()) || engine::HasPinnedTravelTarget(me) ||
             catchUpAI->RunHoldActive() || catchUpAI->SightHoldActive() || tbhost::ride::HoldsMovement(me) ||
             catchUpAI->HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT) ||
             catchUpAI->HasStrategy("passive", BotState::BOT_STATE_REACTION) ||
             catchUpAI->HasStrategy("passive", BotState::BOT_STATE_COMBAT))
+            followTarget = nullptr;
+        if (catchUpAI->GetFollowShipLanding().first &&
+            (!followTarget || catchUpAI->GetFollowShipLanding().first != me->FindMap() || me->GetTransport() ||
+                (followTarget != master && catchUpAI->GetFollowShipDeparture().CatchUpDue(me))))
             catchUpAI->ClearFollowShipLanding();
     }
 
@@ -4661,10 +4671,18 @@ void BotMgr::Think(Bot& bot, Player* me)
     bool const landingHere = sameMap && landed && landed->first == me->FindMap() && !me->GetTransport();
     bool const missedShipLanding = landingHere && !landed->second && followTarget == master &&
         catchUpAI->GetFollowShipDeparture().CatchUpDue(me);
+    // Aboard without a follow target (stay, hold, passive) or beside the member he follows: he rides on. Anybody else
+    // aboard is fetched like a bot who follows his player, or he would go round for ever.
+    bool const shipWaits = shipPassenger && (!followTarget ||
+        (followTarget != master && followTarget->GetTransport() == me->GetTransport()));
+    bool const shipRecovery = missedShipLanding || (shipPassenger && !shipWaits && !master->GetTransport() &&
+        (far || !sameMap || !tbhost::ride::PlatformStopped(tbhost::ride::PlatformObjectOf(me))));
 #else
     bool const lostShipSeat = false;
     bool const reclaimHeld = false;
     bool const missedShipLanding = false;
+    bool const shipPassenger = false;
+    bool const shipRecovery = false;
 #endif
     if (sameMap && !far)
         bot.outOfSightMs = 0;
@@ -4679,7 +4697,7 @@ void BotMgr::Think(Bot& bot, Player* me)
         NoteBehind(bot, me, master);
     else
         bot.behind = BehindWatch();
-    if (sameMap && !far && !missedShipLanding)
+    if (sameMap && !far && !shipRecovery)
     {
         bot.placed = true;
         bot.followBlocked = false;
@@ -4739,10 +4757,12 @@ void BotMgr::Think(Bot& bot, Player* me)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         else if (tbhost::ride::HoldsMovement(me))
             reason = "riding";             // #215: a catch-up would pull it off the dock or the deck
+        else if (shipWaits)
+            reason = "riding";
 #endif
         else if (master->GetTransport())
             reason = lostShipSeat ? "left behind by ship" : "master aboard";
-        else if ((missedShipLanding || lostShipSeat) && !ai::DryShipLanding(master))
+        else if ((shipPassenger || missedShipLanding || lostShipSeat) && !ai::DryShipLanding(master))
             reason = "waiting for dry landing";
         else if (master->IsInFlight())
             reason = "master in flight";
@@ -4767,9 +4787,9 @@ void BotMgr::Think(Bot& bot, Player* me)
         }
         else if (inInstance && !instanceExitHere)
             reason = "bot in an instance";
-        else if (sameMap && !bot.placed && !far && !missedShipLanding)
+        else if (sameMap && !bot.placed && !far && !shipRecovery)
             wanted = false;
-        else if (far && bot.outOfSightMs < 10000 && !reclaimHeld && !lostShipSeat && !missedShipLanding)
+        else if (far && bot.outOfSightMs < 10000 && !reclaimHeld && !lostShipSeat && !shipRecovery)
         {
             wanted = false;                     // in sight (or not yet 10 s out of it): the engine's own follow walks
             bot.followBlocked = false;
@@ -4810,7 +4830,7 @@ void BotMgr::Think(Bot& bot, Player* me)
                 float const masterZ = master->GetPositionZ();
                 WorldLocation landing = master->GetWorldLocation();
                 bool foundLanding = false;
-                for (int i = 0; (!missedShipLanding || lostShipSeat) && masterMapPtr &&
+                for (int i = 0; !shipPassenger && (!missedShipLanding || lostShipSeat) && masterMapPtr &&
                     i < tbhost::catchup::CatchUpLandingCandidateCount(); ++i)
                 {
                     float dx = 0.0f, dy = 0.0f;
@@ -4829,7 +4849,7 @@ void BotMgr::Think(Bot& bot, Player* me)
                         IsInLineOfSightCompat(masterMapPtr, masterX, masterY, masterZ + 1.0f, x, y, groundZ + 1.0f);
                     if (!tbhost::catchup::CatchUpLandingOk(floorKnown, groundZ, masterZ, seesMaster, isMasterSpot))
                         continue;
-                    if (lostShipSeat && !ai::DryPierPoint(master, Position(x, y, groundZ)))
+                    if (lostShipSeat && !ai::DryPierPoint(master, Position(x, y, groundZ), true))
                         continue;
                     landing = WorldLocation(master->GetMapId(), x, y, groundZ, master->GetOrientation());
                     foundLanding = true;
@@ -4863,7 +4883,7 @@ void BotMgr::Think(Bot& bot, Player* me)
                         bot.instanceExitMaster.Clear();
                         ++bot.catchups;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-                        if (missedShipLanding)
+                        if (catchUpAI)
                             catchUpAI->ClearFollowShipLanding();
                         if (reclaimHeld)
                             catchUpAI->ClearPartyReclaimHold();
@@ -4900,7 +4920,7 @@ void BotMgr::Think(Bot& bot, Player* me)
                 {
                     bool rideHoldsMove = false;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-                    rideHoldsMove = tbhost::ride::HoldsMovement(me);
+                    rideHoldsMove = shipPassenger || tbhost::ride::HoldsMovement(me);
 #endif
                     kept = EngineKeptOnOtherMap(me->IsAlive(), inInstance, partyHere, rideHoldsMove, me->IsInCombat());
                     // A bot that was just added and could not be brought into the player's dungeon keeps its controller

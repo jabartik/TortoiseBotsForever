@@ -181,9 +181,12 @@ The Booty Bay sample spans 34 yards horizontally and 2.9 yards vertically.
 Ship follow holds ground movement aboard and clears the remembered pier, dock walk, and route cache when the bot leaves.
 A ship passenger skips the deck reseat. Once off, it resumes following within a yard of its dry goal or checks for a complete dry walk every second, then every three seconds after the five-second deadline or ship departure.
 New movement orders and holds discard the pending landing, as does stopping follow.
-Only a bot following its bound player can bypass the usual catch-up distance for a missed landing.
+A changed master, a queued `fly` order or a started chat `taxi` flight also discards the pending landing.
+Only a bot following its bound player can bypass the usual catch-up distance for a missed landing or a ship that has sailed on without the player.
+When catch-up becomes due for another follow target, ordinary follow resumes. Every successful catch-up clears the landing.
 A follower observed aboard the same ship can use host catch-up after losing its seat. The request waits through swimming and falling, and the destination needs a checked dry floor.
-A passenger can leave any stopped boat or zeppelin for the followed player's checked dry position within 100 yards.
+A passenger can leave any stopped boat or zeppelin for the followed player's dry position within 100 yards, supported by static ground or the dry navmesh.
+A passenger still aboard catches up to the player's checked position after the player reaches dry ground.
 The optional startup ship route upgrade writes its changes in one transaction and keeps existing nodes and walk links.
 Outdoor walk repair saves its unfinished maps and failed pairs by node ID in the same transaction as the graph changes.
 During startup, the travel graph tracks the navigation tiles it opens, including during the saved ship upgrade.
