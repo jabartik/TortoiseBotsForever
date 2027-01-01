@@ -14,21 +14,21 @@ using ai::HunterArcaneShotManaAllows;
 
 int main()
 {
-    // Without Aimed Shot Arcane Shot is the hunter's only instant shot: no floor, moving or not.
-    CHECK(HunterArcaneShotManaAllows(false, 0, false));
-    CHECK(HunterArcaneShotManaAllows(false, 5, true));
+    // Without Aimed Shot Arcane Shot is the hunter's only instant shot: no floor.
+    CHECK(HunterArcaneShotManaAllows(false, 0, 15, false, false));
+    CHECK(HunterArcaneShotManaAllows(false, 5, 15, false, true));
 
-    // With Aimed Shot, standing: only with mana to spare.
-    CHECK(HunterArcaneShotManaAllows(true, 100, false));
-    CHECK(HunterArcaneShotManaAllows(true, 81, false));
-    CHECK(!HunterArcaneShotManaAllows(true, 80, false));
-    CHECK(!HunterArcaneShotManaAllows(true, 60, false));
+    CHECK(HunterArcaneShotManaAllows(true, 81, 15, false, false));
+    CHECK(!HunterArcaneShotManaAllows(true, 80, 15, false, false));
+    CHECK(HunterArcaneShotManaAllows(true, 40, 15, false, true));
+    CHECK(!HunterArcaneShotManaAllows(true, 39, 15, false, true));
 
-    // Must not change: the moving hunter's instant shot keeps the 40 % floor.
-    CHECK(HunterArcaneShotManaAllows(true, 60, true));
-    CHECK(HunterArcaneShotManaAllows(true, 40, true));
-    CHECK(!HunterArcaneShotManaAllows(true, 39, true));
-    CHECK(!HunterArcaneShotManaAllows(true, 20, true));
+    // Survival uses the configured floor in either movement state.
+    CHECK(HunterArcaneShotManaAllows(true, 15, 15, true, false));
+    CHECK(!HunterArcaneShotManaAllows(true, 14, 15, true, false));
+    CHECK(HunterArcaneShotManaAllows(true, 25, 25, true, true));
+    CHECK(!HunterArcaneShotManaAllows(true, 24, 25, true, true));
+    CHECK(!HunterArcaneShotManaAllows(false, 14, 15, true, false));
 
     std::cout << "All hunter arcane shot policy checks PASSED!\n";
     return 0;

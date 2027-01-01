@@ -384,6 +384,8 @@ namespace ai
             AiObjectContextInternal()
             {
                 creators["seal of command"] = [](PlayerbotAI* ai) { return new CastSealOfCommandAction(ai); };
+                creators["seal of the crusader"] = [](PlayerbotAI* ai) { return new CastSealOfCrusaderAction(ai); };
+                creators["unsealed wrath righteousness"] = [](PlayerbotAI* ai) { return new CastUnsealedWrathSeal(ai); };
                 creators["pve blessing"] = [](PlayerbotAI* ai) { return new CastPveBlessingAction(ai); };
                 creators["pve greater blessing"] = [](PlayerbotAI* ai) { return new CastPveGreaterBlessingAction(ai); };
                 creators["pvp blessing"] = [](PlayerbotAI* ai) { return new CastPvpBlessingAction(ai); };

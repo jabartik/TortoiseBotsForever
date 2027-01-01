@@ -12,10 +12,12 @@
 #include "runtime/policy/class/ProtStrikePolicy.h"
 
 using namespace ai;
+using namespace TortoiseBots;
 
 bool CastJudgementAction::isUseful()
 {
-    if (!ai->HasAnyAuraOf(bot, "seal of justice", "seal of command", "seal of righteousness", "seal of light", "seal of wisdom", "seal of fury", NULL))
+    if (!ai->HasAnyAuraOf(bot, "seal of justice", "seal of command", "seal of righteousness", "seal of light",
+            "seal of wisdom", "seal of fury", "seal of the crusader", NULL))
         return false;
 
     // With Seal of Fury up this is Judgement of Fury (20183, 20411-20414, 1311650, 1311655): a taunt, the top threat matched
@@ -28,6 +30,33 @@ bool CastJudgementAction::isUseful()
         static_cast<uint8>(sPlayerbotAIConfig.mediumMana));
 }
 
+bool CastSealOfCrusaderAction::isUseful()
+{
+    if (playerOrder)
+        return CastSealAction::isUseful();
+    Unit* const target = AI_VALUE(Unit*, "current target");
+    if (!target || !AI_VALUE2(bool, "combat", "self target") || bot->GetDistance(target) > 10.0f)
+        return false;
+    uint32 const judgement = AI_VALUE2(uint32, "spell id", "judgement");
+    if (!judgement || !sServerFacade.IsSpellReady(bot, judgement))
+        return false;
+    bool const judged = ai->HasAnyAuraOf(target, "judgement of the crusader", "judgement of wisdom", "judgement of light",
+        "judgement of justice", "judgement of command", "judgement of righteousness", "judgement of fury", NULL);
+    return CrusaderJudgementFirst(ai->HasSpell("seal of the crusader"), ai->HasSpell("judgement"), judged) &&
+        CastSealAction::isUseful();
+}
+
+bool CastUnsealedWrathSeal::isUseful() {
+    Aura* const echo = bot->GetAura(1311703); uint32 const judgement = AI_VALUE2(uint32, "spell id", "judgement");
+    Unit* const target = AI_VALUE(Unit*, "current target");
+    return UnsealedWrathSpends(bot->HasAura(1310735), ai->HasSpell("seal of command"),
+        ai->HasAura("seal of command", bot), echo ? echo->GetStackAmount() : 0, target && bot->IsWithinMeleeRange(target),
+        judgement && sServerFacade.IsSpellReady(bot, judgement),
+        AI_VALUE2(uint8, "mana", "self target") < static_cast<uint8>(sPlayerbotAIConfig.mediumMana), PlayerSealHeld(ai, bot)) &&
+        CastSealAction::isUseful(); }
+bool CastSealOfCommandAction::isUseful() { Aura* const echo = bot->GetAura(1311703);
+    return !UnsealedWrathHoldsCommand(bot->HasAura(1310735), ai->HasAura("seal of righteousness", bot),
+        echo ? echo->GetStackAmount() : 0) && CastSealAction::isUseful(); }
 bool CastFurySwiftJudgementAction::isUseful()
 {
     Unit* const target = GetTarget();
