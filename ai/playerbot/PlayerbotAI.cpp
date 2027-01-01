@@ -119,6 +119,7 @@
 #include "host/TbFreeAmmo.h"
 #include "host/run/TbRunPlan.h"
 #include "playerbot/PartyFlightPolicy.h"
+#include "host/TbHostTaxi.h"
 #include "playerbot/TaxiRouteGuard.h"
 #include "BotDiagnostics.h"
 #include "BotActionLog.h"
@@ -5975,9 +5976,7 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
         LastMovement& movement = aiObjectContext->GetValue<LastMovement&>("last taxi")->Get();
         if (movement.taxiNodes.empty())
         {
-            uint32 src = 0;
-            uint32 dst = 0;
-            TaxiSourceDestinationCompat(master, src, dst);
+            uint32 const src = master->m_taxi.GetTaxiSource(), dst = master->m_taxi.GetTaxiDestination();
             if (src && dst)
                 movement.taxiNodes = { src, dst };
         }
@@ -6001,7 +6000,7 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
 
     if (!eligible)
     {
-        if (bot->IsInCombat())
+        if (bot->IsInCombat() && master && master->IsInFlight())
             return;
 
         m_partyFlightStartMs = 0;
@@ -6019,7 +6018,7 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
     if (bot->IsInFlight())
         return;
 
-    if (ai::PartyFlightAtMaster(crossMap, masterDistance) && !master->IsInFlight())
+    if (crossMap || (ai::PartyFlightAtMaster(crossMap, masterDistance) && !master->IsInFlight()))
     {
         m_partyFlightStartMs = 0;
         aiObjectContext->GetValue<LastMovement&>("last taxi")->Get().taxiNodes.clear();
@@ -6030,7 +6029,9 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
 
     if (!movement.taxiNodes.empty())
     {
-        if (ai::PartyFlightBoardExpired(elapsed))
+        if (!master->IsInFlight() || master->IsBeingTeleported() || ai::PartyFlightBoardExpired(elapsed) ||
+            movement.taxiNodes.front() != master->m_taxi.GetTaxiSource() ||
+            movement.taxiNodes.back() != master->m_taxi.GetTaxiDestination())
         {
             movement.taxiNodes.clear();
             movement.taxiMaster.Clear();
@@ -6039,7 +6040,7 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
         {
             uint32 fromMapId = 0;
             float fromX = 0.0f, fromY = 0.0f, fromZ = 0.0f;
-            if (!TaxiNodePositionCompat(movement.taxiNodes[0], fromMapId, fromX, fromY, fromZ) || fromMapId != bot->GetMapId())
+            if (!tbhost::taxi::FlightMasterAtNode(bot, movement.taxiNodes.front(), fromMapId, fromX, fromY, fromZ))
             {
                 movement.taxiNodes.clear();
                 movement.taxiMaster.Clear();
@@ -6060,7 +6061,7 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
                     }
                 }
 
-                if (flightMaster)
+                if (flightMaster && tbhost::taxi::NodeOfFlightMaster(bot, flightMaster) == movement.taxiNodes.front())
                 {
                     RemoveShapeshift();
                     Unmount();
@@ -6077,9 +6078,9 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
                     if (routeAllowed)
                     {
                         bool const wasCheater = bot->isTaxiCheater();
-                        uint32 const purse = bot->GetMoney();
+                        uint64_t const purse = bot->GetMoney();
                         bot->SetTaxiCheater(true);
-                        bot->SetMoney(std::max<uint32>(purse, 500000));
+                        bot->SetMoney(std::max<uint64_t>(purse, 500000));
                         activated = bot->ActivateTaxiPathTo(movement.taxiNodes, flightMaster, 0);
                         bot->SetTaxiCheater(wasCheater);
                         bot->SetMoney(purse);
@@ -6091,7 +6092,6 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
                         ai::BotInstantFlightFinish(bot, movement.taxiNodes);
                         movement.taxiNodes.clear();
                         movement.taxiMaster.Clear();
-                        m_partyFlightStartMs = 0;
                         return;
                     }
                     else

@@ -339,6 +339,7 @@ It reads the caller's destination during a teleport and rechecks party membershi
 With portal return enabled, both door picks use the copy the bot manager recorded on exit.
 The bot manager reports followers outside portal reach, including bots away on errands, through the existing system chat.
 Cross-map catch-up defers movement and engine cleanup during a taxi flight.
+The travel graph reserves autonomous taxi legs for free bots and checks again at boarding in case a cached route is reused.
 The portal entry job stands a follower up before walking into a player-led five-player dungeon.
 It gives the follower its movement back if a fight starts outside.
 The post-wipe entry job preserves a returning bot's knockback motion if combat starts.

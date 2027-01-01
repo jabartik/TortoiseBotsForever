@@ -3421,7 +3421,7 @@ bool MovementAction::MinimalMove(PlayerbotAI* ai)
         // map id is a bad path point, not a flight: the hop below would carry
         // the bot there. Refuse it instead so the stale path is dropped and a
         // fresh destination is picked.
-        if (nextStep->point.GetMapId() != bot->GetMapId())
+        if (!sRandomBotFacade.IsFreeBot(bot) || nextStep->point.GetMapId() != bot->GetMapId())
         {
             lastMove.lastPath.clear();
             return false;

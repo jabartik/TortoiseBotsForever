@@ -14,6 +14,11 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 MGR = ROOT / "forever" / "src" / "TbBotMgr.cpp"
 SUMMON = ROOT / "forever" / "src" / "host" / "player" / "TbPlayerCmd.cpp"
 H4 = ROOT / "forever" / "src" / "host" / "TbH4.cpp"
+AI = ROOT / "ai/playerbot/PlayerbotAI.cpp"
+MOVE = ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp"
+RPG = ROOT / "ai/playerbot/strategy/actions/RpgSubActions.cpp"
+GRAPH = ROOT / "forever/src/host/travel/TbTravelNodeCore.h"
+ORDERS = ROOT / "forever/src/host/TbOrders.cpp"
 
 
 class BotInFlightHold(unittest.TestCase):
@@ -47,6 +52,62 @@ class BotInFlightHold(unittest.TestCase):
         self.assertIn('if (player->IsInFlight())\n    {\n        Refuse(player, "summon", "in-flight"', cmd)
         h4 = H4.read_text(encoding="utf-8")
         self.assertIn("source->IsInFlight() || dest->IsInFlight()", h4)
+
+
+class CompanionFlights(unittest.TestCase):
+    def test_follow_cannot_plan_or_board_a_paid_graph_flight(self):
+        graph = GRAPH.read_text(encoding="utf-8")
+        planner = graph[graph.index("inline bool FlightLinkUsable("):graph.index("inline bool TaxiFly(")]
+        self.assertRegex(planner, r"if \([^\n]*!sRandomBotFacade\.IsFreeBot\(bot\)\)\s+return false;")
+        board = graph[graph.index("inline bool TaxiFly("):graph.index("inline bool RideBoard(")]
+        self.assertRegex(board, r"if \([^\n]*!sRandomBotFacade\.IsFreeBot\(bot\)\)\s+return false;")
+        self.assertLess(board.index("IsFreeBot(bot)"), board.index("tbhost::taxi::Fly("))
+
+    def test_other_automatic_flight_paths_keep_companions_on_the_ground(self):
+        move = MOVE.read_text(encoding="utf-8")
+        passive = move[move.index("bool MovementAction::MinimalMove("):move.index("void MovementAction::BeforeExecute(")]
+        taxi = passive[passive.index("if (nextStep->type == PathNodeType::NODE_FLIGHTPATH)"):]
+        self.assertIn("!sRandomBotFacade.IsFreeBot(bot)", taxi.split("bot->TeleportTo(", 1)[0])
+        rpg = RPG.read_text(encoding="utf-8").split("bool RpgTaxiAction::Execute(", 1)[1]
+        self.assertRegex(rpg, r"^Event& event\)\s*\{\s*if \(!sRandomBotFacade\.IsFreeBot\(bot\)\)\s+return false;")
+
+    def test_companion_boards_the_current_leg_from_its_own_flight_master(self):
+        party = AI.read_text(encoding="utf-8").split("void PlayerbotAI::UpdatePartyFlight(", 1)[1]
+        party = party.split("void PlayerbotAI::ReInitCurrentEngine(", 1)[0]
+        self.assertIn("m_partyFlightStartMs && master && master->IsInFlight()", party)
+        self.assertIn("master->m_taxi.GetTaxiSource()", party)
+        self.assertIn("master->m_taxi.GetTaxiDestination()", party)
+        self.assertIn("tbhost::taxi::FlightMasterAtNode(bot, movement.taxiNodes.front()", party)
+        self.assertIn("tbhost::taxi::NodeOfFlightMaster(bot, flightMaster) == movement.taxiNodes.front()", party)
+        activated = party.split("if (activated)", 1)[1].split("else", 1)[0]
+        self.assertIn("movement.taxiNodes.clear();", activated)
+        self.assertNotIn("m_partyFlightStartMs = 0", activated)
+
+    def test_landing_or_a_changed_leg_discards_the_goal_before_boarding(self):
+        party = AI.read_text(encoding="utf-8").split("void PlayerbotAI::UpdatePartyFlight(", 1)[1]
+        party = party.split("void PlayerbotAI::ReInitCurrentEngine(", 1)[0]
+        self.assertRegex(party, r"if \(crossMap \|\| \(ai::PartyFlightAtMaster[^\n]+\)\s*\{[^}]+return;")
+        check = party[party.index("if (!movement.taxiNodes.empty())"):party.index("bot->ActivateTaxiPathTo(")]
+        self.assertRegex(check, r"if \(!master->IsInFlight\(\) \|\| [^{}]+\s*\{\s*movement.taxiNodes.clear\(\);")
+        self.assertIn("movement.taxiNodes.front() != master->m_taxi.GetTaxiSource()", check)
+        self.assertIn("movement.taxiNodes.back() != master->m_taxi.GetTaxiDestination()", check)
+
+    def test_landing_during_combat_drops_the_goal(self):
+        ai = AI.read_text(encoding="utf-8").split("void PlayerbotAI::UpdatePartyFlight(", 1)[1]
+        eligibility = ai[ai.index("if (!eligible)"):ai.index("if (ai::PartyFlightEpisodeExpired(")]
+        self.assertIn("if (bot->IsInCombat() && master && master->IsInFlight())", eligibility)
+        self.assertIn("taxiNodes.clear();", eligibility)
+
+    def test_companion_flight_restores_the_full_purse(self):
+        party = AI.read_text(encoding="utf-8").split("void PlayerbotAI::UpdatePartyFlight(", 1)[1]
+        boarding = party[party.index("bool activated = false"):party.index("if (activated)")]
+        self.assertIn("uint64_t const purse = bot->GetMoney();", boarding)
+        self.assertIn("bot->SetMoney(purse);", boarding)
+
+    def test_explicit_flight_order_uses_the_shared_taxi_service(self):
+        orders = ORDERS.read_text(encoding="utf-8")
+        flight = orders[orders.index('if (o.verb == "fly")'):orders.index('if (o.verb == "ride")')]
+        self.assertIn("tbhost::taxi::Fly(bot, npc, toNode, &failCode)", flight)
 
 
 if __name__ == "__main__":
