@@ -278,11 +278,12 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 
 Who follows whom, whose orders each kind of bot takes, what happens when the party leader changes and when its player leaves and comes back is one table on [Getting Started](../getting-started.md#who-follows-whom).
 
-A masterless own bot in a party follows the party leader, or another character on its owner's account there, until the owner returns to the party.
+A masterless own bot in a party follows a character on its owner's account. If none is in the party, it waits in place for an order and tells the party in a dungeon.
+Battlegrounds, bot-led dungeon runs, commander bindings and bots that lead their own parties use their usual movement rules.
 A hire whose hirer leaves the party is dismissed; one whose hirer only logs out waits where it stands for the grace period.
 An owned bot takes its returning owner as master even with its AI stopped and resumes following when it can reach the owner.
 An ordinary bot that gains party leadership passes it to its owner if present, or to the first real player in the party.
-An ordinary change of party leader leaves a present master in control; a bot with no master follows the new leader.
+An ordinary change of party leader leaves a present master in control. A free bot with no master follows the new leader.
 Eligible party members can give tactical orders by whisper or party chat. In a raid, party chat reaches the sender's
 subgroup. A named `follow` order selects a movement target while keeping the master assignment.
 The [autonomous alt invite rules](roster-and-hiring.md#alts-playing-on-their-own) and dungeon run leadership still apply.
