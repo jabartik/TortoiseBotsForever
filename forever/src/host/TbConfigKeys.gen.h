@@ -31,6 +31,7 @@ inline constexpr char const* kConfigKeys[] = {
     "TortoiseBots.Bg.Av.Tactics",
     "TortoiseBots.Bg.Enable",
     "TortoiseBots.Bg.FillHumanQueues",
+    "TortoiseBots.Bg.HumanLike",
     "TortoiseBots.Bg.MakeRoomForPlayers",
     "TortoiseBots.Bg.Maps",
     "TortoiseBots.Bg.MaxBots",

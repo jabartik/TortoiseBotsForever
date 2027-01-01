@@ -273,6 +273,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.GearScoreCheck` | `0` | Free bots can refuse orders based on your gear score. | Opt-in. | Set `1`. |
 | `AiPlayerbot.GlobalSoundEffects` | `0` | Bot sound effects can be heard in the world. | Keeps the world quieter. | Set `1`. |
 | `AiPlayerbot.GuildOrderPlayerBuy` | `0` | You can ask guild bots to buy items for the bank. | Spends guild gold. | Set `1`. |
+| `AiPlayerbot.HumanLike` | `0` | World bots move, pause and react more like people. | Opt-in. | Set `1`. |
 | `AiPlayerbot.JumpInBg` | `0` | Bots can jump in battlegrounds. | Opt-in. | Set `1`. |
 | `AiPlayerbot.PoolBotTradeMode` | `0` | Free bots can accept trade from strangers. | Opt-in. | Set `2` to let strangers give, `3` to let them take, or `4` for both. |
 | `AiPlayerbot.PoolGearTopUpOnLevel` | `0` | Pool bots replace empty or outdated gear when they level. | Opt-in. | Set `1`. |

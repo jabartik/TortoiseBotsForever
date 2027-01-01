@@ -75,6 +75,7 @@ AiPlayerbot.HireCrossFactionNeutralInns	group	0.4.1	0	You can hire across factio
 AiPlayerbot.HireGearAllQuestsAvailable	group	0.4.1	0	All gear-tier contracts are offered.	Tiers unlock in order.
 AiPlayerbot.HireGearUnlockAccountWide	group	0.4.1	0	Gear tiers unlock account-wide.	Normally per character.
 AiPlayerbot.HireLoot	group	0.4.1	0	Hired bots can roll on group loot.	Leaves loot for players.
+AiPlayerbot.HumanLike	world	1.0	0	World bots move, pause and react more like people.	Opt-in.
 AiPlayerbot.HunterCarveInReachOnly	group	0.4.1	0	Hunters use Carve only once in melee range.	Opt-in.
 AiPlayerbot.HunterSummonHawk	group	1.0	1	Hunter bots can summon a hawk to help in combat.	approved: Requires ForeverCore 0.1.45 or newer.
 AiPlayerbot.InterruptAllowStun	group	0.4.1	0	Bots can use stuns as interrupts.	Opt-in.

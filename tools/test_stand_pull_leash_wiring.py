@@ -650,7 +650,7 @@ class PullWindowWiringTest(unittest.TestCase):
                       "bool travelDispatch = false, bool walkStartRestored = false, "
                       "std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false, "
                       "bool fixedSpline = false, bool swimLeg = false, Player* followLeader = nullptr, "
-                      "Unit* followTarget = nullptr, bool allowShortDetour = true);", " ".join(header.split()))
+                      "Unit* followTarget = nullptr, bool allowShortDetour = true, WalkFloorGoal const& floorGoal = {});", " ".join(header.split()))
         move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
         self.assertEqual(move.count("DispatchMovement("), 2)  # the definition and MoveTo2's one call
         self.assertIn("bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& requested, "
@@ -658,7 +658,7 @@ class PullWindowWiringTest(unittest.TestCase):
                       "bool travelDispatch, bool walkStartRestored,", " ".join(move.split()))
         self.assertIn(DISPATCH_ROUTE_FLAGS + " travelDispatch, walkStartRestored, clouds, leadTrackPath, "
                       "fixedSpline || playerDungeonDoor, swimLeg, readDetour ? followLeader : nullptr, "
-                      "followTarget, allowShortDetour)", " ".join(move.split()))
+                      "followTarget, allowShortDetour, floorGoal)", " ".join(move.split()))
 
     def test_swim_handoff_runs_the_support_route_guard(self):
         # Codex r6: a support walk in water could hand its move to the swim hand-off, which launched its own spline (or let
@@ -1690,7 +1690,7 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn('bool const travelDispatch = castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0;', mto2)
         self.assertIn("travelDispatch, walkStartRestored, clouds, leadTrackPath, "
                       "fixedSpline || playerDungeonDoor, swimLeg,\n"
-                      "            readDetour ? followLeader : nullptr, followTarget, allowShortDetour)", mto2)
+                      "            readDetour ? followLeader : nullptr, followTarget, allowShortDetour, floorGoal)", mto2)
         dispatch = body(self.MOVE, "bool MovementAction::DispatchMovement(", "\n}\n")
         check = dispatch.index("if (walkStartRestored &&")
         self.assertLess(dispatch.index("pointPath = std::move(*replacement);"), check)
