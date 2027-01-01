@@ -15,6 +15,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Mages, warlocks and hunters no longer cut their own area spells short to get mana.
 - A warlock who plays alone keeps his mana up with Life Tap.
 - A refused order to sell gets an answer in every chat.
+- Warsong Gulch: the flag carrier walks home and waits there without getting stuck, some bots fight for the middle of the field, and bots no longer leave a battleground for an errand in the world.
 - With `AiPlayerbot.QuestsWithPlayer = 1` (off by default), a bot says why it cannot take your quest. It needs bot texts or party chat to be on.
 
 ## v1.0.1 (2027-01-01)
