@@ -2878,6 +2878,16 @@ TortoiseBots.Bg.Av.MinPlayersPerTeam = 10
 #
 
 TortoiseBots.Bg.Av.Tactics = 1
+
+#
+#    TortoiseBots.Bg.Ab.Plan
+#        Description: Arathi Basin: the bots of a side play to one plan. They hold three bases, defend when they are
+#                     ahead, attack when they are behind, and attackers travel in small groups. Off: every bot chooses
+#                     its base by itself, but still stops an enemy who takes its base. Needs `ab` in Bg.Maps. Apply
+#                     with .reload config.
+#        Default:     0
+#
+
 TortoiseBots.Bg.Ab.Plan = 0
 
 #
