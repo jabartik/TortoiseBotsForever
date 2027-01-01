@@ -760,7 +760,7 @@ bool EquipUpgradesAction::Execute(Event& event)
     // weapons.
     PlayerbotAI* sortAi = ai;
     AiObjectContext* sortContext = sortAi->GetAiObjectContext();
-    auto const locked = [context](Item* piece)
+    auto const locked = [this](Item* piece)
     {
         return piece && AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", piece->GetEntry(),
             ForceItemUsage::FORCE_USAGE_NONE) == ForceItemUsage::FORCE_USAGE_EQUIP;
