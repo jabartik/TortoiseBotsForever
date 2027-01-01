@@ -123,6 +123,32 @@ static void TestUnobtainableGear()
     CHECK(GearSourceGateAllows(legendary, 0, false, false));
 }
 
+static void TestQualityItemLevelLimit()
+{
+    GearSourceFacts green = VendorItem();
+    green.quality = 2;
+    green.itemLevel = 65;
+    CHECK(GearSourceGateAllows(green, 0, false, false));
+    green.itemLevel = 66;
+    CHECK(!GearSourceGateAllows(green, 0, false, false));
+    green.itemLevel = 90;
+    CHECK(!GearSourceGateAllows(green, 0, false, false));
+    green.whitelisted = true;
+    CHECK(GearSourceGateAllows(green, 0, false, false));
+
+    GearSourceFacts blue = VendorItem();
+    blue.quality = 3;
+    blue.itemLevel = 75;
+    CHECK(GearSourceGateAllows(blue, 0, false, false));
+    blue.itemLevel = 76;
+    CHECK(!GearSourceGateAllows(blue, 0, false, false));
+
+    GearSourceFacts epic = VendorItem();
+    epic.quality = 4;
+    epic.itemLevel = 92;
+    CHECK(GearSourceGateAllows(epic, 0, false, false));
+}
+
 static void TestWhitelistDoesNotLiftSourceRules()
 {
     GearSourceFacts raid = VendorItem();
@@ -150,6 +176,7 @@ int main()
     TestReputationAndPvp();
     TestUnknownSourceFailsClosed();
     TestUnobtainableGear();
+    TestQualityItemLevelLimit();
     TestWhitelistDoesNotLiftSourceRules();
     std::printf("gear source tier policy: %d checks passed\n", checks);
     return 0;

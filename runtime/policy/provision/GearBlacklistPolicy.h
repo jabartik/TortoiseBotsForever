@@ -46,13 +46,14 @@ inline bool GearWhitelistApplies(std::list<uint32_t> const& blacklist, bool whit
 // "dnt" (do-not-use developer rows) count only as whole words, so "Testament
 // of Hope" and "The Greatest Wizzard Hat" pass while "Martin Thunder3 jesse
 // test" and "276719 DNT HEAD" do not.
+// "qa", a leading level number and colour, and "Monster -" are test signs too.
 inline bool GearNameLooksRetired(std::string const& name)
 {
     std::string lower(name);
     for (char& ch : lower)
         ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
 
-    for (char const* marker : { "deprecated", "unused", "placeholder", "[ph]", "(old)", "zzz" })
+    for (char const* marker : { "deprecated", "depricated", "unused", "placeholder", "monster -", "[ph]", "(old)", "zzz" })
         if (lower.find(marker) != std::string::npos)
             return true;
 
@@ -69,13 +70,25 @@ inline bool GearNameLooksRetired(std::string const& name)
         }
         return false;
     };
-    for (char const* word : { "test", "dnt" })
+    for (char const* word : { "test", "dnt", "qa" })
         if (containsWord(word))
             return true;
+
+    size_t digits = 0, at = 0;
+    while (digits < lower.size() && std::isdigit(static_cast<unsigned char>(lower[digits]))) ++digits;
+    for (at = digits; at < lower.size() && std::isspace(static_cast<unsigned char>(lower[at])); ++at) {}
+    if (digits > 0 && at > digits)
+        for (char const* colour : { "red", "blue", "green", "purple", "orange", "yellow", "white", "black", "grey", "gray" })
+            if (lower.compare(at, std::strlen(colour), colour) == 0 &&
+                (at + std::strlen(colour) >= lower.size() || !isLetter(lower[at + std::strlen(colour)])))
+                return true;
     return false;
 }
 
 inline constexpr uint32_t kGearQualityLegendary = 5;
+
+inline bool GearQualityItemLevelAllowed(uint32_t quality, uint32_t itemLevel)
+{ return quality == 2 ? itemLevel <= 65 : quality == 3 ? itemLevel <= 75 : true; }
 
 struct BotGearFacts
 {
@@ -98,7 +111,8 @@ inline bool BotGearForbidden(BotGearFacts const& facts)
         return true;
     if (facts.itemLevel == 0 && !facts.cosmeticSlot)
         return true;
-    return facts.quality >= kGearQualityLegendary;
+    return facts.quality >= kGearQualityLegendary ||
+        !GearQualityItemLevelAllowed(facts.quality, facts.itemLevel);
 }
 
 // A pool or hired bot already wearing a forbidden item re-gears the slot: the

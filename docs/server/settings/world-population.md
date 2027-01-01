@@ -401,6 +401,8 @@ A slot still empty after that pass takes the best legal piece under the same har
 
 Two pool rules keep the generated kit realistic: a quest-only reward whose quest is more than two levels above the bot is out, and seasonal or holiday quests (and holiday items) are not a source at all.
 
+Any auto-gear path also skips developer test items (a name starting with a level number and a colour, or `Test`, `QA`, `Monster -` or `Deprecated`), green items above item level 65 and blue items above item level 75.
+
 ### `AiPlayerbot.RandomGearBlacklist`
 Item ids that never enter a generated outfit.
 **Default:** `10,163,19972,58260,21524,21525,7` · **Values:** comma-separated item ids · **Restart:** needed
