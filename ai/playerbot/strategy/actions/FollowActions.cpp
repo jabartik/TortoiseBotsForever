@@ -2341,6 +2341,9 @@ bool FormationStationAction::isUseful()
     Unit* const leader = AI_VALUE(Unit*, "follow target");
     if (ai->PartyHoldFollow(leader) || TransportOfCompat(bot) || (leader && TransportOfCompat(leader)))
         return false;
+    // After a ship the follow step owns the walk until the bot stands by its player: a slot walk ends in the water.
+    if (ai->GetFollowShipLanding().first)
+        return false;
     TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
     if (travelTarget && ai::TbTravelSuppressesGroupMovement(travelTarget->IsTbPinned()))
         return false;

@@ -587,6 +587,12 @@ class TransportFollowWiring(unittest.TestCase):
         native = function(MOVE, "bool MovementAction::GuardedFollow(")
         self.assertLess(native.index("FollowOnTransport(target)"), native.index("->MoveFollow("))
 
+    def test_the_formation_walk_waits_while_a_ship_landing_is_open(self):
+        # Booty Bay, recorded twice: follow was refused, the formation walk left the deck and the bot was in the water 1 s later.
+        station = function(FOLLOW, "bool FormationStationAction::isUseful()")
+        self.assertIn("ai->GetFollowShipLanding().first", station)
+        self.assertLess(station.index("ai->GetFollowShipLanding().first"), station.index("memory.wantWalk"))
+
     def test_bay_landing_requires_shore_support_before_releasing_the_passenger(self):
         deck = (-14276.4, 587.1, 6.0)
         first_drop = (-14276.0, 583.0, 3.7)
