@@ -8,7 +8,10 @@ bool PlayerbotAI::PoolPoisonSupplies() const
 
 bool PlayerbotAI::PoolPoisonDue(Item const* weapon) const
 {
-    return weapon && !bot->IsInCombat() && !bot->IsNonMeleeSpellCast(false) &&
+    ItemTemplate const* proto = weapon ? weapon->GetTemplate() : nullptr;
+    // A ranged auto-repeat spell can still be set after combat ends.
+    return proto && proto->GetClass() == ITEM_CLASS_WEAPON &&
+        !bot->IsInCombat() && !bot->IsNonMeleeSpellCast(false, false, true) &&
         !weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT) && !weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) &&
         (!poolPoisonFailedAt || WorldTimer::getMSTime() - poolPoisonFailedAt >= 60000);
 }
