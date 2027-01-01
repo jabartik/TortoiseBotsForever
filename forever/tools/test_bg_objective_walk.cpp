@@ -827,6 +827,120 @@ static void CheckWayOutHoldOrderNeverSteps()
     bg::ClearBgObjective(&bot);
 }
 
+static void LaunchWayOutStep(Player& bot, bg::BgObjectiveStep const& step)
+{
+    bgtest::pathOk = false;
+    bgtest::nowMs += 2000;
+    bg::BgObjectiveResult result;
+    bg::BgObjectiveStep first = step;
+    first.result = &result;
+    CHECK(!bg::ApplyBgObjective(&bot, first));
+    CHECK(result.routeRefused);
+    bgtest::nowMs += bg::kBgWayOutAfterMs;
+    bg::BgObjectiveResult launched;
+    bg::BgObjectiveStep copy = step;
+    copy.result = &launched;
+    CHECK(!bg::ApplyBgObjective(&bot, copy));
+    CHECK(!bot.movespline->Finalized());
+}
+
+static void CheckWayOutStopsOnControlOrderClearAndDeath()
+{
+    // Stun/root stops the launched step.
+    {
+        Player bot;
+        Reset(bot);
+        bot.guidLow = 211;
+        bot.inCombat = false;
+        bot.aura = 0;
+        TortoiseBots::BotMgr::Instance().free = true;
+        bg::BgObjectiveResult result;
+        bg::BgObjectiveStep step = MoveStep(result, { 100.0f, 0.0f, 0.0f });
+        LaunchWayOutStep(bot, step);
+        std::uint32_t const wayOutId = bot.movespline->id;
+        bot.state = UNIT_STATE_STUNNED;
+        bg::BgObjectiveResult stunned;
+        bg::BgObjectiveStep stunnedStep = step;
+        stunnedStep.result = &stunned;
+        CHECK(!bg::ApplyBgObjective(&bot, stunnedStep));
+        CHECK(bot.movespline->Finalized());
+        CHECK(bot.movespline->id == wayOutId);
+        bg::ClearBgObjective(&bot);
+    }
+
+    // A new order stops the old step before the new route is refused.
+    {
+        Player bot;
+        Reset(bot);
+        bot.guidLow = 212;
+        bot.inCombat = false;
+        bot.aura = 0;
+        TortoiseBots::BotMgr::Instance().free = true;
+        bg::BgObjectiveResult result;
+        bg::BgObjectiveStep step = MoveStep(result, { 100.0f, 0.0f, 0.0f });
+        LaunchWayOutStep(bot, step);
+        std::uint32_t const wayOutId = bot.movespline->id;
+        bg::BgObjectiveResult other;
+        bg::BgObjectiveStep otherStep = MoveStep(other, { 0.0f, 100.0f, 0.0f });
+        bgtest::pathOk = false;
+        CHECK(!bg::ApplyBgObjective(&bot, otherStep));
+        CHECK(bot.movespline->Finalized());
+        CHECK(bot.movespline->id == wayOutId);
+        bg::ClearBgObjective(&bot);
+    }
+
+    // ClearBgObjective stops the step, and death/leaving routes clear through it.
+    {
+        Player bot;
+        Reset(bot);
+        bot.guidLow = 213;
+        bot.inCombat = false;
+        bot.aura = 0;
+        TortoiseBots::BotMgr::Instance().free = true;
+        bg::BgObjectiveResult result;
+        bg::BgObjectiveStep step = MoveStep(result, { 100.0f, 0.0f, 0.0f });
+        LaunchWayOutStep(bot, step);
+        bg::ClearBgObjective(&bot);
+        CHECK(bot.movespline->Finalized());
+
+        Reset(bot);
+        bot.guidLow = 214;
+        bot.inCombat = false;
+        bot.aura = 0;
+        TortoiseBots::BotMgr::Instance().free = true;
+        bg::BgObjectiveResult deadResult;
+        bg::BgObjectiveStep deadStep = MoveStep(deadResult, { 100.0f, 0.0f, 0.0f });
+        LaunchWayOutStep(bot, deadStep);
+        bot.alive = false;
+        bg::BgObjectiveResult deadWalk;
+        bg::BgObjectiveStep deadWalkStep = deadStep;
+        deadWalkStep.result = &deadWalk;
+        CHECK(!bg::ApplyBgObjective(&bot, deadWalkStep));
+        CHECK(bot.movespline->Finalized());
+        bg::ClearBgObjective(&bot);
+    }
+
+    // Another layer's spline is left running when the recorded way-out id is stale.
+    {
+        Player bot;
+        Reset(bot);
+        bot.guidLow = 215;
+        bot.inCombat = false;
+        bot.aura = 0;
+        TortoiseBots::BotMgr::Instance().free = true;
+        bg::BgObjectiveResult result;
+        bg::BgObjectiveStep step = MoveStep(result, { 100.0f, 0.0f, 0.0f });
+        LaunchWayOutStep(bot, step);
+        ++bot.movespline->id;
+        std::uint32_t const foreignId = bot.movespline->id;
+        int const stopsBefore = bot.stopCalls;
+        bg::ClearBgObjective(&bot);
+        CHECK(bot.movespline->id == foreignId);
+        CHECK(!bot.movespline->Finalized());
+        CHECK(bot.stopCalls == stopsBefore);
+    }
+}
+
 static void CheckWayOutCarrierOnScoringSpotNeverSteps()
 {
     Player bot;
@@ -947,6 +1061,7 @@ int main()
     CheckWayOutOrder(true);                           // enemy-flag order (click order without a live flag near)
     CheckWayOutThreeTriesThenStop();
     CheckWayOutCrowdControlDoesNotCount();
+    CheckWayOutStopsOnControlOrderClearAndDeath();
     CheckWayOutCarrierOnScoringSpotNeverSteps();
     CheckWayOutPrefersCompleteOrderRoute();
     CheckWayOutHoldOrderNeverSteps();

@@ -860,6 +860,7 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
     // D6: a dead bot in a battleground does not corpse-run (W1 is off here): it releases at once and waits at the spirit healer.
     if (!player->IsAlive())
     {
+        ClearBgObjective(player);
         if (!player->HasPlayerFlag(PLAYER_FLAGS_GHOST))
         {
             if (!track.released)
@@ -938,6 +939,7 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
         std::uint32_t const away = track.masterAbsentSinceMs ? now - track.masterAbsentSinceMs : 0;
         if (!track.leaving && BgMasterLeave(false, masterHere, away))
         {
+            ClearBgObjective(player);
             player->LeaveBattleground(true, /*withoutDeserterDebuff*/ true);
             LogEvent("leave", track, "master-gone", TeamWord(player->GetBGTeam()));
             track.leaving = true;
@@ -950,11 +952,13 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
     {
         if (action == BgLeaveAction::LeaveMatchOver)
         {
+            ClearBgObjective(player);
             player->LeaveBattleground();                 // the core casts no Deserter in STATUS_WAIT_LEAVE
             LogEvent("leave", track, "match-over", TeamWord(player->GetBGTeam()));
         }
         else
         {
+            ClearBgObjective(player);
             player->LeaveBattleground(true, /*withoutDeserterDebuff*/ true);
             LogEvent("leave", track, "max-minutes", TeamWord(player->GetBGTeam()));
         }
@@ -1222,6 +1226,8 @@ void TickBots(std::uint32_t now)
         }
         if (!track.leaving)
             LogEvent("leave", track, track.inside ? "out" : "queue-end");
+        if (track.inside)
+            ClearBgObjective(player);
         itr = s.bots.erase(itr);
     }
 }

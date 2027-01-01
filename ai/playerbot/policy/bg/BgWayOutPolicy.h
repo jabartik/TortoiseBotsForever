@@ -74,11 +74,6 @@ struct BgWayOutMemory
     std::uint8_t chainTries = 0;
 };
 
-inline void BgWayOutClear(BgWayOutMemory& memory)
-{
-    memory = BgWayOutMemory{};
-}
-
 // Returns Try when this tick may probe a step. `ownStep` is true while the bot moves on a spline this way out launched; that
 // movement clears the per-spot count, while only a movement outside our chain (or a new order point / a good route) clears
 // the chain cap. `paused` covers every state that must not count toward the stall (crowd control, combat, casting, a held

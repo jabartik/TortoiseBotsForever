@@ -168,6 +168,12 @@ bool IsObjectiveWalkActive(Player* bot, ObjectiveState const& state)
         !bot->movespline->Finalized();
 }
 
+bool IsWayOutActive(Player* bot, ObjectiveState const& state)
+{
+    return state.wayOutSplineId != 0 && bot->movespline && bot->movespline->GetId() == state.wayOutSplineId &&
+        !bot->movespline->Finalized();
+}
+
 ObjectiveState* FindObjectiveState(Player* bot)
 {
     std::map<std::uint32_t, ObjectiveState>& states = ObjectiveStates();
@@ -175,12 +181,21 @@ ObjectiveState* FindObjectiveState(Player* bot)
     return found == states.end() ? nullptr : &found->second;
 }
 
-// Stops the walk while the record still names the spline this layer launched, so another layer's movement is never stopped.
+// Stops a spline while the record still names it and it is still running, so another layer's movement is never stopped.
+void StopOwnedSpline(Player* bot, std::uint32_t& splineId)
+{
+    if (!splineId)
+        return;
+    if (bot->movespline && bot->movespline->GetId() == splineId && !bot->movespline->Finalized())
+        bot->StopMoving();
+    splineId = 0;
+}
+
+// Stops the objective walk and any active way-out step while either record still names the running spline.
 void StopObjectiveWalk(Player* bot, ObjectiveState& state)
 {
-    if (IsObjectiveWalkActive(bot, state))
-        bot->StopMoving();
-    state.splineId = 0;
+    StopOwnedSpline(bot, state.splineId);
+    StopOwnedSpline(bot, state.wayOutSplineId);
 }
 
 void ClearObjectiveMove(Player* bot)
@@ -565,7 +580,7 @@ bool WayOutOrderRouteComplete(Player* bot, BgPoint const& from, BgPoint const& o
     return calculated && path.GetPathType() == PATHFIND_NORMAL;
 }
 
-void TryWayOut(Player* bot, ObjectiveState& state, BgPoint const& order, std::uint32_t now)
+void TryWayOut(Player* bot, ObjectiveState& state, BgPoint const& order)
 {
     Map* map = bot->GetMap();
     if (!map)
@@ -632,7 +647,6 @@ void TryWayOut(Player* bot, ObjectiveState& state, BgPoint const& order, std::ui
         }
     }
 #endif
-    (void)now;
 }
 
 } // namespace
@@ -641,7 +655,14 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
 {
     if (step.result)
         *step.result = BgObjectiveResult{};
-    if (!bot || !bot->IsInWorld() || !bot->IsAlive() || BgObjectiveCastHolds(bot))
+    if (!bot || !bot->IsInWorld() || !bot->IsAlive())
+    {
+        if (bot && (!bot->IsInWorld() || !bot->IsAlive()))
+            if (ObjectiveState* state = FindObjectiveState(bot))
+                StopOwnedSpline(bot, state->wayOutSplineId);
+        return false;
+    }
+    if (BgObjectiveCastHolds(bot))
         return false;
 
     std::uint32_t const now = getMSTime();
@@ -746,6 +767,14 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
         }
     }
 
+    if (ObjectiveState* state = FindObjectiveState(bot))
+    {
+        BgWayOutPoint const orderPoint = { moveTarget.x, moveTarget.y, moveTarget.z };
+        bool const sameOrder = state->wayOut.hasOrder &&
+            !BgObjectiveMoved(BgWayOutDistance2d(state->wayOut.order, orderPoint));
+        if ((!sameOrder || step.orderHolds || step.deferWalk) && IsWayOutActive(bot, *state))
+            StopOwnedSpline(bot, state->wayOutSplineId);
+    }
     if (ObjectiveState* held = crowdControlled ? FindObjectiveState(bot) : nullptr)
         StopObjectiveWalk(bot, *held);
     // Nothing to walk when the bot already stands at the point: a route of zero length would only make the core stop whatever
@@ -767,7 +796,12 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
         else
         {
             if (ObjectiveState* refusedState = FindObjectiveState(bot))
-                StopObjectiveWalk(bot, *refusedState);
+            {
+                if (IsWayOutActive(bot, *refusedState))
+                    StopOwnedSpline(bot, refusedState->splineId);
+                else
+                    StopObjectiveWalk(bot, *refusedState);
+            }
             ClearLeash(bot);
         }
     }
@@ -827,11 +861,11 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
         bool const due = BgWayOutObserve(state->wayOut, herePoint, orderPoint, routeFailed, objectiveRouteGood, ownStep,
             paused, now);
         if (objectiveRouteGood)
-            state->wayOutSplineId = 0;
+            StopOwnedSpline(bot, state->wayOutSplineId);
         if (due && canStepNow && WayOutProbeTurn(now))
         {
             BgWayOutRecordTry(state->wayOut, now);
-            TryWayOut(bot, *state, moveTarget, now);
+            TryWayOut(bot, *state, moveTarget);
         }
     }
 
