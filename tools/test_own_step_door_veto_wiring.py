@@ -414,7 +414,7 @@ class OwnStepsAsk(unittest.TestCase):
     def test_follow_stand_edge_is_checked_before_either_walk(self):
         execute = function_body(read(FOLLOW), r"bool FollowAction::ExecuteFollow\(")
         edge = function_body(execute, r"if \(leashVerdict.move == StandLeashMove::ToEdge\)")
-        self.assertIn('leashVerdict.z, "follow stand edge"))\n                return false;', edge)
+        self.assertIn('leashVerdict.z, "follow stand edge"))\n                return held(MOVE_FAIL_HELD_SHUT_DOOR);', edge)
         self.assertEqual(edge.count("return MoveTo("), 2)
         self.assertLess(edge.index("OwnStepShutDoorPathVetoed("), edge.index("return MoveTo("))
         self.assertLess(execute.index("FollowShutDoorWaitBeforeFollow("), execute.index(edge))

@@ -785,7 +785,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         fn = body(self.FOLLOW, "bool FollowAction::ExecuteFollow(Unit* followTarget)", "\n}\n")
         ask = fn.index("StandLeashJudgeDestination(ai, bot, StandLeashSource::Follow,")
         self.assertLess(ask, fn.index("FollowOwnerSteps(followTarget, moved)"))  # every follow path below it
-        self.assertIn("if (leashVerdict.move == StandLeashMove::Hold)\n            return false;", fn)
+        self.assertIn("if (leashVerdict.move == StandLeashMove::Hold)\n            return held(MOVE_FAIL_HELD_STAND);", fn)
         self.assertIn("return MoveTo(bot->GetMapId(), leashVerdict.x, leashVerdict.y, leashVerdict.z);", fn)
 
     def test_friendly_walk_is_a_point_move_under_the_leash(self):
