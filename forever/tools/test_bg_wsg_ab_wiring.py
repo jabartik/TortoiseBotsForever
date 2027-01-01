@@ -168,6 +168,15 @@ def check_ab_hold_window(src):
         "the expiry leaves a node whichever contested column is live"
 
 
+def check_wsg_midfield(src):
+    wsg = src[WSG]
+    assert "if (objective.why == WsgWhy::Midfield)" in wsg, "only the midfield order uses the host ground lookup"
+    assert "WsgMidfieldStepPoint(player, player->GetMap(), objective.point, facts.position," in wsg, \
+        "the midfield point is put on the map's ground before the shared layer sees it"
+    assert wsg.index("if (objective.why == WsgWhy::Midfield)") < wsg.index("step.point = { objective.point.x"), \
+        "the host resolves the midfield height before building the step"
+
+
 def check_both_sides_in_host(src):
     wsg = src[WSG]
     assert "map->flags[side == BgSide::Alliance ? 0 : 1]" in wsg, "a side's own flag stand is its own base's"
@@ -385,6 +394,9 @@ class BgWsgAbWiringTest(unittest.TestCase):
             "entry.tracks[index] = AbNextNodeTrack(entry.tracks[index], entry.nodes[index], now);",
             "entry.tracks[index].state = entry.nodes[index];", 1)
         self.assertFails(check_ab_hold_window, mutated)
+
+    def test_wsg_midfield(self):
+        check_wsg_midfield(sources())
 
     def test_both_sides_in_host(self):
         check_both_sides_in_host(sources())

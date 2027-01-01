@@ -1,6 +1,7 @@
 // BG3, see host/bg/TbBgWsg.h. World thread only: one 1 s step per bot, the flag states and carrier positions read once per
 // instance per second, and the events in `.tb bg events` only when a bot's step changes.
 #include "host/bg/TbBgWsg.h"
+#include "host/bg/TbBgWsgMidfield.h"
 
 #include <algorithm>
 #include <array>
@@ -82,6 +83,7 @@ struct InstanceFlags
     std::array<DroppedFlagTrack, 2> dropped;
     // Each side's roles, kept for the bots' whole stay: a death does not move a role, a leaver's role is refilled.
     std::array<std::vector<WsgRoleSlot>, 2> roles;
+    mutable WsgMidfieldCache midfieldGround;
 };
 
 struct Lane
@@ -393,7 +395,12 @@ void TickWsgTactics(Player* player, std::uint32_t now)
     facts.enemyDroppedKnown = flags.dropped[enemy].known;
     facts.enemyDroppedPoint = { flags.dropped[enemy].x, flags.dropped[enemy].y, flags.dropped[enemy].z };
 
-    WsgObjective const objective = WsgChooseObjective(facts);
+    WsgObjective objective = WsgChooseObjective(facts);
+    // The midfield point's averaged stand height is the flag rooms' height, not the field's. Only that order gets the map's
+    // ground height; with no valid ground the step stays at the bot's position instead of walking to air or zero.
+    if (objective.why == WsgWhy::Midfield)
+        objective.point = WsgMidfieldStepPoint(player, player->GetMap(), objective.point, facts.position,
+            flags.midfieldGround);
     lane.bound = facts.bound;
     LogStep(lane, player, facts.role, objective.why);
     if (!facts.inProgress || !WsgMayIntercept(facts.role, facts.bound, facts.carriesEnemyFlag))

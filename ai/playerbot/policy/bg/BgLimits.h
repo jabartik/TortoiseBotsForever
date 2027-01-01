@@ -50,6 +50,7 @@ inline constexpr float kWsgDefendStandYd = 12.0f;          // a defender with no
 inline constexpr float kWsgEscortYd = 8.0f;                // an escort walks to within this of its carrier
 inline constexpr float kWsgAssistYd = 60.0f;               // a flag on the ground is picked up or returned by a non-specialist only inside this
 inline constexpr std::uint32_t kWsgCarrierRouteReleaseMs = 10000; // a carrier whose way home was refused yields movement after standing still this long
+inline constexpr float kWsgMidfieldGroundSearchYd = 80.0f; // the midfield point is about 41 yd above the field; the core default search is 50 yd
 inline constexpr float kAbHoldYd = 8.0f;                   // a bot waits this close to a node it is taking until it flips
 inline constexpr float kAbDefendStandYd = 10.0f;           // a defender with nothing to save stands this far from the node it guards
 inline constexpr float kAbNearestSwitchYd = 15.0f;        // the fallback pick keeps its node until another reachable one is this much nearer

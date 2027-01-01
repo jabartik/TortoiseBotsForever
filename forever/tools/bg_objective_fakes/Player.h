@@ -31,6 +31,11 @@ public:
     Player() : movespline(std::make_unique<Movement::MoveSpline>()) {}
 
     ObjectGuid GetGUID() const { return ObjectGuid(guidLow); }
+    PhaseShift const& GetPhaseShift() const
+    {
+        static PhaseShift const phase;
+        return phase;
+    }
 
     float GetPositionX() const { return x; }
     float GetPositionY() const { return y; }

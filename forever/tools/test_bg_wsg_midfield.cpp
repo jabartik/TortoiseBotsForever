@@ -1,0 +1,108 @@
+// Behaviour test of the Warsong Gulch midfield point's ground height (forever/src/host/bg/TbBgWsgMidfield.h), compiled against
+// forever/tools/bg_objective_fakes. Build (one line):
+//   g++ -std=c++17 -O1 -Wall -Wextra -Iforever/tools/bg_objective_fakes -I. -Iforever/src test_bg_wsg_midfield.cpp -o /tmp/test_bg_wsg_midfield
+//
+// Cases: the policy's midfield point (the average of the two flag stands, high above the field) reaches the walk with the map's
+// ground height; the lookup is cached for the match; an invalid or out-of-range ground height falls back to the bot's own
+// position instead of the averaged air height or zero.
+#include "host/bg/TbBgWsgMidfield.h"
+
+#include "Map.h"
+#include "Player.h"
+
+#include "ai/playerbot/policy/bg/WsgObjectivePolicy.h"
+
+#include <cmath>
+#include <cstdio>
+
+namespace bg = TortoiseBots::bg;
+
+static int g_checks = 0, g_fail = 0;
+#define CHECK(cond) do { ++g_checks; if (!(cond)) { ++g_fail; std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
+#define CHECK_NEAR(a, b) do { ++g_checks; if (std::fabs((a) - (b)) > 0.01f) { ++g_fail; \
+    std::printf("FAIL %s:%d: %.3f != %.3f\n", __FILE__, __LINE__, double(a), double(b)); } } while (0)
+
+int main()
+{
+    // ---- the midfield point from the policy reaches the walk on the ground ----
+    {
+        bg::WsgObjectiveFacts facts;
+        facts.inProgress = true;
+        facts.role = bg::WsgRole::Midfielder;
+        facts.position = { 510.0f, 0.0f, 310.0f };
+        facts.ownFlagStand = { 0.0f, 0.0f, 355.0f };
+        facts.enemyFlagStand = { 1000.0f, 0.0f, 342.2f };
+        bg::WsgObjective const midpoint = bg::WsgChooseObjective(facts);
+        CHECK(midpoint.why == bg::WsgWhy::Midfield);
+        CHECK_NEAR(midpoint.point.z, 348.6f);          // the policy averages the tall flag stands
+
+        Player bot;
+        bot.x = facts.position.x;
+        bot.y = facts.position.y;
+        bot.z = facts.position.z;
+        bot.map.groundHeight = 308.0f;
+        bg::WsgMidfieldCache cache;
+        bg::WsgPoint const point = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint.point, facts.position, cache);
+        CHECK_NEAR(point.x, midpoint.point.x);
+        CHECK_NEAR(point.y, midpoint.point.y);
+        CHECK_NEAR(point.z, 308.0f);
+        CHECK_NEAR(bot.map.lastHeightZ, midpoint.point.z);
+        CHECK_NEAR(bot.map.lastSearchYd, bg::kWsgMidfieldGroundSearchYd);
+        CHECK(bot.map.heightLookups == 1);
+
+        // The match's ground lookup is kept: a second bot tick does not call the map again.
+        bot.map.groundHeight = 305.0f;
+        bg::WsgPoint const cached = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint.point, facts.position, cache);
+        CHECK_NEAR(cached.z, 308.0f);
+        CHECK(bot.map.heightLookups == 1);
+    }
+
+    // ---- an invalid height never reaches the walk as the averaged height or zero ----
+    {
+        Player bot;
+        bot.x = 510.0f;
+        bot.y = 0.0f;
+        bot.z = 310.0f;
+        bg::WsgPoint const midpoint = { 500.0f, 0.0f, 348.6f };
+        bg::WsgPoint const botPosition = { bot.x, bot.y, bot.z };
+
+        bot.map.groundHeight = INVALID_HEIGHT;
+        bg::WsgMidfieldCache cache;
+        bg::WsgPoint const invalid = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint, botPosition, cache);
+        CHECK_NEAR(invalid.x, botPosition.x);
+        CHECK_NEAR(invalid.y, botPosition.y);
+        CHECK_NEAR(invalid.z, botPosition.z);
+        CHECK(bot.map.heightLookups == 1);
+
+        // The failed answer is cached as well: no map lookup every tick while the point has no floor.
+        bot.map.groundHeight = 308.0f;
+        bg::WsgPoint const stillInvalid = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint, botPosition, cache);
+        CHECK_NEAR(stillInvalid.z, botPosition.z);
+        CHECK(bot.map.heightLookups == 1);
+    }
+
+    // ---- a zero or out-of-search-range height is invalid too ----
+    {
+        Player bot;
+        bot.z = 310.0f;
+        bg::WsgPoint const midpoint = { 500.0f, 0.0f, 348.6f };
+        bg::WsgPoint const botPosition = { bot.x, bot.y, bot.z };
+        bot.map.groundHeight = 0.0f;
+        bg::WsgMidfieldCache zeroCache;
+        bg::WsgPoint const zero = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint, botPosition, zeroCache);
+        CHECK_NEAR(zero.z, botPosition.z);
+
+        bot.map.groundHeight = 100.0f;                 // far below the field, outside the search
+        bg::WsgMidfieldCache farCache;
+        bg::WsgPoint const far = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint, botPosition, farCache);
+        CHECK_NEAR(far.z, botPosition.z);
+
+        bot.map.groundHeight = 400.0f;                 // above the averaged stands: not the field
+        bg::WsgMidfieldCache aboveCache;
+        bg::WsgPoint const above = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint, botPosition, aboveCache);
+        CHECK_NEAR(above.z, botPosition.z);
+    }
+
+    std::printf("%d checks, %d failed\n", g_checks, g_fail);
+    return g_fail == 0 ? 0 : 1;
+}
