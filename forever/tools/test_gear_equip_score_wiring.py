@@ -60,6 +60,11 @@ class GearEquipScoreTest(unittest.TestCase):
         self.assertIn('ItemStatWeight(bot, item, ai) <= wornScore', before_reserving_slot)
         self.assertIn('FORCE_USAGE_EQUIP', before_reserving_slot.split('<= wornScore')[0])
 
+    def test_a_hired_bot_keeps_its_tier_set(self):
+        action = (ROOT / "ai/playerbot/strategy/actions/EquipAction.cpp").read_text()
+        body = action[action.index("bool EquipUpgradesAction::Execute("):]
+        self.assertIn("HireGearTierEligible(", body[:body.index("GearProgressionSystem.Enable")])
+
 
 if __name__ == '__main__':
     unittest.main()

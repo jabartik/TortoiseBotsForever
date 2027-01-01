@@ -217,8 +217,8 @@ restoration	build	104927 Nature's Majesty	forever-only	aotc 60: 96.7%	forever/da
 restoration	build	783 Moonglow	forever-only	replaces TB 304 (Sylvan Blessing: mana regen while casting after a kill); aotc 60: 77.7%	forever/data/waterys/talent-builds.csv:528
 restoration	build	104928 Nature's Splendor	forever-only	aotc 60: 90.8%	forever/data/waterys/talent-builds.csv:529
 restoration	build	764 Nature's Reach	forever-only	aotc 60: 64.1%	forever/data/waterys/talent-builds.csv:530
-balance	condition	HasSpell("travel form")	live	trainer level 30	ai/playerbot/strategy/druid/DruidActions.cpp:23
-balance	condition	HasAura("travel form", bot)	live	trainer level 30	ai/playerbot/strategy/druid/DruidActions.cpp:23
+balance	condition	HasSpell("travel form")	live	trainer level 30	ai/playerbot/strategy/druid/DruidActions.cpp:24
+balance	condition	HasAura("travel form", bot)	live	trainer level 30	ai/playerbot/strategy/druid/DruidActions.cpp:24
 balance	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:190
 balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:295
 balance	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:295
@@ -252,8 +252,8 @@ balance	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec
 balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:368
 balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:400
 balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:418
-bear	condition	HasSpell("travel form")	live	trainer level 30	ai/playerbot/strategy/druid/DruidActions.cpp:23
-bear	condition	HasAura("travel form", bot)	live	trainer level 30	ai/playerbot/strategy/druid/DruidActions.cpp:23
+bear	condition	HasSpell("travel form")	live	trainer level 30	ai/playerbot/strategy/druid/DruidActions.cpp:24
+bear	condition	HasAura("travel form", bot)	live	trainer level 30	ai/playerbot/strategy/druid/DruidActions.cpp:24
 bear	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:190
 bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:295
 bear	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:295
@@ -287,8 +287,8 @@ bear	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec kn
 bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:368
 bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:400
 bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:418
-feral	condition	HasSpell("travel form")	live	trainer level 30	ai/playerbot/strategy/druid/DruidActions.cpp:23
-feral	condition	HasAura("travel form", bot)	live	trainer level 30	ai/playerbot/strategy/druid/DruidActions.cpp:23
+feral	condition	HasSpell("travel form")	live	trainer level 30	ai/playerbot/strategy/druid/DruidActions.cpp:24
+feral	condition	HasAura("travel form", bot)	live	trainer level 30	ai/playerbot/strategy/druid/DruidActions.cpp:24
 feral	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:190
 feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:295
 feral	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:295
@@ -322,8 +322,8 @@ feral	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec k
 feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:368
 feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:400
 feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:418
-restoration	condition	HasSpell("travel form")	live	trainer level 30	ai/playerbot/strategy/druid/DruidActions.cpp:23
-restoration	condition	HasAura("travel form", bot)	live	trainer level 30	ai/playerbot/strategy/druid/DruidActions.cpp:23
+restoration	condition	HasSpell("travel form")	live	trainer level 30	ai/playerbot/strategy/druid/DruidActions.cpp:24
+restoration	condition	HasAura("travel form", bot)	live	trainer level 30	ai/playerbot/strategy/druid/DruidActions.cpp:24
 restoration	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:190
 restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:295
 restoration	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:295

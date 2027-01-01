@@ -488,7 +488,7 @@ For a walk beyond 300 yards, bots need linked travel locations with a reachable 
 
 Automatic gear upgrades, including `.tb gear <bot> upgrade`, do not replace a worn item with a broken copy. A healthy duplicate in the bags can still replace broken gear. Explicit item equip commands remain available.
 Gear checks after loot or quests count each copy's own bonuses, including hit, critical strike, attack power, spell power, healing and mana per five seconds from item stats and equip effects.
-Passive upgrades keep a working piece, including gear supplied by a hire tier, `.tb gearup` or `.tb equip`, until a higher-scoring piece is available. Player locks still hold.
+Passive upgrades keep a working piece, including gear from `.tb gearup` or `.tb equip`, until a higher-scoring piece is available. A level 60 hire with a gear tier keeps its set. Player locks still hold.
 
 Administrators can use `.tb gearup` on player-owned bots they control. The order uses the bot's spec weights and weapon rules.
 

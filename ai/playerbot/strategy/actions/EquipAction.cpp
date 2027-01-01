@@ -642,6 +642,15 @@ bool EquipUpgradesAction::Execute(Event& event)
         sPlayerbotAIConfig.claimedBotSelfEquip);
     if (gearLocked && !tbs_w6::ExplicitEquipOrderFlag())
         return false;
+    // Issue #490: level-60 hires at tier >= 1 wear a static set; loot
+    // auto-equip must not replace it (player-equipped and traded items via
+    // EquipAction still apply: those are explicit orders, not automation).
+    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()) &&
+        TortoiseBots::HireGearTierEligible(bot->GetLevel(),
+            sPlayerbotAIConfig.hireGearTiersEnabled,
+            TortoiseBots::EffectiveHireGearTier(
+                sPlayerbotAIConfig.hireGearTiersEnabled, sPlayerbotAIConfig.hireGearStartTier)))
+        return false;
     // The milestone table (AiPlayerbot.GearProgressionSystem.Enable) dresses a
     // level-60 pool bot that plays with a real player; a bag upgrade that scores
     // higher must not swap pieces straight back out of the curated set. An

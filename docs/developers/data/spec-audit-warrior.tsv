@@ -49,34 +49,34 @@ fury	spell	sunder armor	yes	trainer level 22	ai/playerbot/strategy/warrior/FuryW
 fury	spell	thunder clap	yes	trainer level 6	ai/playerbot/strategy/warrior/WarriorStrategy.cpp:249
 fury	spell	victory rush	yes	trainer level 20	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:67
 fury	spell	whirlwind	yes	trainer level 36	ai/playerbot/strategy/warrior/FuryWarriorStrategy.cpp:75
-protection	spell	battle shout	yes	trainer level 1	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:371
-protection	spell	battle stance	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:249
+protection	spell	battle shout	yes	trainer level 1	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:374
+protection	spell	battle stance	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:252
 protection	spell	berserker rage	yes	trainer level 30	ai/playerbot/strategy/warrior/WarriorStrategy.cpp:349
-protection	spell	bloodrage	yes	trainer level 10	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:263
-protection	spell	bloodthirst	no-talent	talent node the build does not take	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:214
-protection	spell	challenging shout	yes	trainer level 26	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:367
-protection	spell	charge	yes	trainer level 4	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:102
+protection	spell	bloodrage	yes	trainer level 10	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:266
+protection	spell	bloodthirst	no-talent	talent node the build does not take	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:217
+protection	spell	challenging shout	yes	trainer level 26	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:370
+protection	spell	charge	yes	trainer level 4	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:105
 protection	spell	cleave	yes	trainer level 20	ai/playerbot/strategy/warrior/WarriorStrategy.cpp:245
-protection	spell	concussion blow	yes-talent	talent node is in the build	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:238
+protection	spell	concussion blow	yes-talent	talent node is in the build	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:241
 protection	spell	defensive stance	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:68
-protection	spell	demoralizing shout	yes	trainer level 14	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:151
-protection	spell	disarm	yes	trainer level 18	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:229
-protection	spell	heroic strike	yes	trainer level 8	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:223
-protection	spell	intervene	allow	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:123
+protection	spell	demoralizing shout	yes	trainer level 14	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:154
+protection	spell	disarm	yes	trainer level 18	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:232
+protection	spell	heroic strike	yes	trainer level 8	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:226
+protection	spell	intervene	allow	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:126
 protection	spell	last stand	yes-talent	talent node is in the build	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:84
-protection	spell	mocking blow	yes	trainer level 16	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:136
-protection	spell	mortal strike	no-talent	talent node the build does not take	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:218
-protection	spell	overpower	yes	trainer level 12	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:250
+protection	spell	mocking blow	yes	trainer level 16	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:139
+protection	spell	mortal strike	no-talent	talent node the build does not take	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:221
+protection	spell	overpower	yes	trainer level 12	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:253
 protection	spell	pummel	yes	trainer level 38	ai/playerbot/strategy/warrior/WarriorStrategy.cpp:133
-protection	spell	revenge	yes	trainer level 14	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:192
+protection	spell	revenge	yes	trainer level 14	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:195
 protection	spell	shield bash	yes	trainer level 12	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:72
-protection	spell	shield block	yes	trainer level 16	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:155
-protection	spell	shield slam	yes-talent	talent node is in the build	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:197
+protection	spell	shield block	yes	trainer level 16	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:158
+protection	spell	shield slam	yes-talent	talent node is in the build	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:200
 protection	spell	shield wall	yes	trainer level 28	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:84
-protection	spell	sunder armor	yes	trainer level 22	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:165
-protection	spell	taunt	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:133
-protection	spell	thunder clap	yes	trainer level 6	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:178
-protection	spell	victory rush	yes	trainer level 20	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:188
+protection	spell	sunder armor	yes	trainer level 22	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:168
+protection	spell	taunt	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:136
+protection	spell	thunder clap	yes	trainer level 6	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:181
+protection	spell	victory rush	yes	trainer level 20	ai/playerbot/strategy/warrior/ProtectionWarriorStrategy.cpp:191
 arms	build	tb 57	kept	rank 5; forever 641; matched_by spell	forever/data/waterys/talents-detail.csv:37
 arms	build	tb 58	kept	rank 2; forever 127; matched_by spell	forever/data/waterys/talents-detail.csv:38
 arms	build	tb 59	replaced	rank 2; forever 126; matched_by spell	forever/data/waterys/talents-detail.csv:39

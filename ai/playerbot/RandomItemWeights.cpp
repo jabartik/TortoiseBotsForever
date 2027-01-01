@@ -872,9 +872,8 @@ uint32 RandomItemMgr::CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTem
                 }
 
                 // Vanilla spell crit rating
-                // SPELL_AURA_MOD_SPELL_CRIT_CHANCE, SPELL_AURA_MOD_SPELL_CRIT_CHANCE_SCHOOL
-                if (eff.ApplyAuraName == SPELL_AURA_MOD_SPELL_CRIT_CHANCE ||
-                    eff.ApplyAuraName == SPELL_AURA_MOD_SPELL_CRIT_CHANCE_SCHOOL)
+                // SPELL_AURA_MOD_SPELL_CRIT_CHANCE (the core has no separate aura per school)
+                if (eff.ApplyAuraName == SPELL_AURA_MOD_SPELL_CRIT_CHANCE)
                 {
                     isCasterItem = true;
                     effectAuraStatWeight += CalculateSingleStatWeight(playerclass, spec, "spellcritstrkrtng", simpleVal);
