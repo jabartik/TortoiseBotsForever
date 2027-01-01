@@ -85,7 +85,15 @@ bool SellAction::Execute(Event& event)
 
     if (event.IsPlayerOrder() && event.getSource() != "tb order" &&
         !TortoiseBots::player::cmdr::MayOrderSell(event.GetOwner(), bot))
+    {
+        Player* const owner = event.GetOwner();
+        if (owner && AI_VALUE2(time_t, "manual time", "sell refusal told") <= time(0))
+        {
+            SET_AI_VALUE2(time_t, "manual time", "sell refusal told", time(0) + 10);
+            ai->TellPlayer(owner, "Only the owner or hirer can order a bot to sell.");
+        }
         return false;
+    }
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
 
     if (event.getSource() == "vendor between runs")
