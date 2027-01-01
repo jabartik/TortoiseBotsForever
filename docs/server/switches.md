@@ -290,6 +290,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.UpgradeStoredShipRoutes` | `0` | The server can update saved boat, zeppelin and outdoor walking routes at startup. | Off by default so admins can choose when to update saved routes. | Set `1`. |
 | `AiPlayerbot.WorldDayRhythm` | `0` | Free bots change their routines by time of day. | Opt-in. | Set `1`. |
 | `TortoiseBots.Bg.Autonomous` | `0` | Bots can start battlegrounds without players waiting. | Opt-in. | Set `1`. |
+| `TortoiseBots.Bg.HumanLike` | `0` | Bots in battlegrounds play more like people. | Opt-in. | Set `1`. |
 | `TortoiseBots.Bg.MakeRoomForPlayers` | `0` | Free bots make room for players in full matches. | This feature is optional in 1.0. | Set `1`. |
 | `TortoiseBots.BotTexts.Enable` | `0` | Bots use the optional reply text for orders and actions. | Opt-in. | Set `1`. |
 | `TortoiseBots.Chat.Rpg` | `0` | Bots say role-play lines near players. | Keeps chat quiet. | Set `1`. |
