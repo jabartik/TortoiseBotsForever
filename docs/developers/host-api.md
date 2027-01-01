@@ -149,6 +149,7 @@ Rules the manager enforces:
 - **The owner reclaims the character.** If the account's real session starts loading while a bot is in the world, the bot is asked to log out after a short guard window; its `Player` leaves and the human keeps the character.
 - **Master grace.** A bot whose master logs out normally waits for `TortoiseBots.Slice.MasterGraceSeconds`, then logs
   out. A player's own companion alt leaves without grace when that player logs out, even if the alt has no master.
+  In a dungeon fight, a bound companion keeps its combat AI until the party and its pets are clear of attackers. The usual grace or logout starts then.
   Alts playing on their own follow `AiPlayerbot.AltBotsLogoutWithOwner`.
   A quest buddy returns to the pool without using master grace.
   Logging out clears the cooldown for notices about followers falling behind in dungeons.

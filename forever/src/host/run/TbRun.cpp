@@ -120,6 +120,7 @@
 #include "playerbot/policy/gear/BetweenRunsVendorPolicy.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/ReviveFromCorpseAction.h"
+#include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "PlayerbotAIStorage.h"
 #include "TbBotSession.h"
 #include "runtime/BotManager.h"
@@ -6927,6 +6928,8 @@ bool BotRunDoorApproachClear(Player* lead, GameObject* door, std::vector<ai::App
 
 bool AvoidHeldTarget(Player* bot, Unit const* target)
 {
+    if (bot && target && BotMgr::Instance().MasterAway(bot->GetGUID()))
+        return !ai::TargetFightsGroup(bot, ObjectAccessor::GetUnit(*bot, target->GetGUID()));
     RunRec const* rec = target && bot && target->FindMap() == bot->FindMap() ? RunOfBot(bot) : nullptr;
     return rec && AvoidHeldTarget(*rec, *target);
 }

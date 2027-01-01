@@ -1135,6 +1135,17 @@ void BotMgr::GiveMovementBack(Bot& bot, Player* me)
     engine::HoldMovement(me, order);
 }
 
+static bool DungeonPartyAttacked(Player* bot)
+{
+    auto const attacked = [](Unit* unit) { return unit && unit->IsAlive() && !unit->getAttackers().empty(); };
+    if (Group* party = bot && bot->IsInWorld() && bot->GetMap()->IsDungeon() ? bot->GetGroup() : nullptr)
+        for (Group::MemberSlot const& slot : party->GetMemberSlots())
+            if (Player* member = ObjectAccessor::FindPlayer(slot.guid); member && member->IsInWorld() &&
+                member->FindMap() == bot->FindMap() && (attacked(member) || attacked(member->GetPet())))
+                return true;
+    return false;
+}
+
 void BotMgr::DetachFromMaster(Bot& bot)
 {
     DropBrain(bot);
@@ -1177,6 +1188,15 @@ bool BotMgr::UpdateMasterAway(Bot& bot, uint32 diff)
     Player* master = ObjectAccessor::FindPlayer(bot.master);
     if (!master)
         bot.masterSeenGone = true;
+    Player* const me = bot.session->GetPlayer();
+    if (bot.brain && !bot.session->LogoutRequested() && DungeonPartyAttacked(me) && !me->IsBeingTeleported())
+    {
+        engine::Tick(bot.brain.get(), diff);
+        return false;
+    }
+    if (bot.brain && me && me->IsInWorld())
+        me->CombatStopWithPets(false);
+    DropBrain(bot);
     // The master's own logout runs in an update of its own session: until it has been missing once, a master that is still found is the one on
     // its way out, not one that came back.
     if (master && bot.masterSeenGone)
@@ -1270,6 +1290,15 @@ void BotMgr::OnPlayerLogout(Player* player)
             bot.wantParty = false;
             continue;
         }
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (bot.brain && !bot.session->LogoutRequested() && DungeonPartyAttacked(bot.session->GetPlayer()))
+        {
+            if (auto* ai = PlayerbotAIStorage::Instance().GetAI(bot.session->GetPlayer())) ai->ClearMasterPointer();
+            bot.masterAway = true;
+            bot.graceLeftMs = bot.owned ? 0 : _masterGraceMs;
+            continue;
+        }
+#endif
         // Owned companions leave without grace, even on a pending login.
         if (bot.session->LogoutRequested() || bot.owned)
         {

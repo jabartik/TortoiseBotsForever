@@ -3426,7 +3426,9 @@ bool PlayerbotAI::AvoidsHeldTarget(Unit const* target)
 
 bool PlayerbotAI::HeldRunTargetNear(float x, float y, float z, float radius)
 {
-    if (!bot || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() || TortoiseBots::run::BotLedRunLeadOfParty(bot).IsEmpty())
+    if (!bot || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() ||
+        (TortoiseBots::run::BotLedRunLeadOfParty(bot).IsEmpty() &&
+            !TortoiseBots::BotMgr::Instance().MasterAway(bot->GetGUID())))
         return false;
     auto const& possible = aiObjectContext->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get();
     for (ObjectGuid const& guid : possible)

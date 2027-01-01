@@ -687,7 +687,8 @@ bool HeldBystanderInTotemReach(Player* bot)
 
 bool HeldBystanderBlocksSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* target, float const* dest)
 {
-    if (TortoiseBots::run::BotLedRunLeadOfParty(bot).IsEmpty())
+    if (TortoiseBots::run::BotLedRunLeadOfParty(bot).IsEmpty() &&
+        !TortoiseBots::BotMgr::Instance().MasterAway(bot->GetGUID()))
         return false;
     if (TortoiseBots::spelltarget::TargetsEnemy(info->Id, info->IsPositive()) &&
         TortoiseBots::run::AvoidHeldTarget(bot, target))

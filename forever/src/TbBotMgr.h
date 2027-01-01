@@ -240,6 +240,7 @@ public:
     FleetCounts GetFleetCounts() const;
     // H3 (slice 3): the host master guid of a bot (empty = none or not a bot), and what `.tb state` shows of its follow state.
     ObjectGuid MasterOf(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr == _bots.end() ? ObjectGuid::Empty : itr->second.master; }
+    bool MasterAway(ObjectGuid guid) const { return IsBot(guid) && _bots.at(guid).masterAway; }
     // TBF-B1 (review finding 5): the Battle.net account that OWNS the bot's character: its own game account's Battle.net id, cached
     // at login from the session the module already builds (BotSession hands WorldSession Battlenet::AccountMgr::GetIdByGameAccount,
     // the module's one lookup at login: nothing is queried on a game thread here). It is the character's account for every login path

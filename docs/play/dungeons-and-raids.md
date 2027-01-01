@@ -24,6 +24,8 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 
 ## Pulling
 
+If the dungeon leader logs out during a fight, bots bound to that leader keep attacking and healing while enemies attack the party or its pets, without starting another pull.
+
 When you open a fight without a boss in a five-player dungeon you lead, your tank sticks to the enemy you hit for up
 to eight seconds.
 Its first landed swing or damaging ability on that enemy ends the priority, even if the swing is fully absorbed.

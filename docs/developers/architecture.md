@@ -303,8 +303,9 @@ In a five-player dungeon outside a bot-led run, the charm guard applies if a rea
 or the real party leader is returning after release. The map-thread damage hook blocks damage and the next bot update
 stops ongoing attacks. A living member whose charm ends through damage puts the party back on the existing damage-break rules.
 
-`BotMgr` owns every bot record and session. Logout paths drop the engine brain before the `Player` is deleted,
-because the legacy engine holds a `Player` pointer. At shutdown the module logs out every bot while the world is still up.
+`BotMgr` owns every bot record and session. A departing bot's engine brain is dropped before its `Player` is deleted.
+When a dungeon leader logs out mid-fight, followers clear the leader pointer and keep their AI against enemies attacking the group. The run's target guards limit direct and area attacks while the master is away.
+At shutdown the module logs out every bot while the world is still up.
 Automatic saves and logout require a successful read of the default settings, including an empty result,
 or an explicit save or reset in that session.
 A bot whose master logs out normally waits for the configured grace period, then logs out. An
