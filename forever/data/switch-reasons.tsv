@@ -44,3 +44,4 @@ TortoiseBots.Run.AmmoFreeSlotReserve	dungeon	Refills can leave space for loot in
 TortoiseBots.Run.CorruptAbort	dungeon	The server stops if a check finds damaged records of deaths in a run. At zero, the affected run can stop while the server stays up.	Stopping the server preserves information needed to diagnose the fault.
 TortoiseBots.Run.PackMopUp	dungeon	The tank tries to pull the last enemy of a pack before the run pauses.	A distant enemy can still belong to the pack the party is fighting.
 TortoiseBots.Run.RecallWalkFirst	dungeon	A bot called back to its fighting spot finishes its current cast and then moves.	Starting more casts can leave the bot out of position.
+TortoiseBots.Run.PlayerTankGuideRaid	dungeon	The player tank guide can operate in raids with the general guide enabled.	This extends the guide beyond five-player dungeons.

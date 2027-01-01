@@ -75,7 +75,8 @@ class MeshHoleWiringTest(unittest.TestCase):
         self.assertNotIn("PathGenerator", escape)
         note = body(TRACE, "void RunTraceSession::NoteBotEvent(")
         self.assertIn('bool const meshHole = eventName == "mesh-hole";', note)
-        branch = note[note.index("if (targetReselect || meshHole)"):]
+        condition = 'if (pullRefused || targetReselect || meshHole || eventName == "rogue_strike_refused")'
+        branch = note[note.index(condition):]
         self.assertIn("e.ev = eventName;", branch[:branch.index("else if")])
 
     def test_escape_checks_the_door_and_the_callers_guard_before_launching(self):

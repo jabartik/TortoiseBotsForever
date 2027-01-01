@@ -1618,7 +1618,7 @@ void SuperviseIdleClearRunningChase(Player* bot, PlayerbotAI* ai)
     Player* lead = nullptr;
     bool restRule = false;
     if (!ai || !run::IdleClearOfMember(bot, fight, lead, restRule) || restRule || !bot->IsAlive() ||
-        !bot->GetMap()->IsNonRaidDungeon() || bot->GetTransport() || !PlayerbotAI::IsTank(bot, true) ||
+        !bot->GetMap()->IsNonRaidDungeon() || bot->GetTransport() || !run::IsTankMember(bot) ||
         !ai->GetAiObjectContext())
         return;
     ai::IdleClearChaseMemory& chase =

@@ -93,7 +93,7 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         move = body(MOVE, "bool MovementAction::MoveTo2(")
         self.assertRegex(move, r"DispatchMovement\([^;]+clouds, leadTrackPath, "
                                r"fixedSpline \|\| playerDungeonDoor, swimLeg,\s*"
-                               r"readDetour \? followLeader : nullptr, followTarget, allowShortDetour\)")
+                               r"readDetour \? followLeader : nullptr, followTarget, allowShortDetour, floorGoal\)")
         self.assertIn("if (!fixedSpline && !playerDungeonDoor && FlyDirect(", move)
         self.assertIn("if (!fixedSpline && !(followWalk && ai::GroundFollowLeader(ai, bot, followTarget)))\n"
                       "            TryPlaceUnstick(lastMove);", move)

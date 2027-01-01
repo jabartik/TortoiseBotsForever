@@ -66,6 +66,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | :--- | :---: | :--- | :--- | :--- |
 | `TortoiseBots.Run.AmmoFreeSlotReserve` | `0` | Refills can leave space for loot in ordinary bags. | Zero reserves no slots. | Set `1`. |
 | `TortoiseBots.Run.PatrollerShotGate` | `0` | The tank can wait for a patrol to enter the planned pull area before shooting at it. | The tests behind these defaults ran without the extra wait. | Set `1`. |
+| `TortoiseBots.Run.PlayerTankGuideRaid` | `0` | The player tank guide can operate in raids with the general guide enabled. | This extends the guide beyond five-player dungeons. | Set `1`. |
 | `TortoiseBots.Run.PullShotStop` | `0` | A bot can stop moving to fire a weapon shot when it starts a pull on its own. | Dungeon plans can already ask the bot to stop for specific pulls. | Set `1`. |
 | `TortoiseBots.Run.StandHoldRangedHitKeep` | `0` | The tank can hold its position when an enemy shoots or casts at another party member from beyond the fighting spot. | The tests behind these defaults ran without this extra hold. | Set `1`. |
 | `TortoiseBots.Run.StandPullShotLosAhead` | `0` | The tank waits to shoot if a moving enemy is about to go out of sight. | The tests behind these defaults ran with this extra check off. | Set `1`. |
