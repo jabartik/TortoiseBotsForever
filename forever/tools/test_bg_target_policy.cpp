@@ -5,6 +5,7 @@
 // 10 yd; the leash drops a non-carrier chase at 41 yd; a bound bot assists its human's target.
 #include "ai/playerbot/policy/bg/BgTargetPolicy.h"
 
+#include "ai/playerbot/policy/bg/WsgObjectivePolicy.h"
 #include <cstdio>
 #include <vector>
 
@@ -32,6 +33,96 @@ static bg::BgTargetPick Pick(std::vector<bg::BgTargetCandidate> const& list, boo
 
 int main()
 {
+    // A free midfielder should intercept here, even on the way to a distant objective.
+    {
+        auto enemy = Enemy(1, 25);
+        enemy.objectiveDistanceYd = 100;
+        auto intercept = [&](bg::WsgRole role, float distance, bool los, bool bound = false, bool carrying = false)
+        {
+            enemy.distanceYd = distance;
+            enemy.localFight = bg::WsgMayIntercept(role, bound, carrying) && bg::WsgInFightRange(distance, 0, los);
+            return Pick({enemy}, false, true).found;
+        };
+        CHECK(intercept(bg::WsgRole::Midfielder, 25, true));
+        CHECK(intercept(bg::WsgRole::Defender, 30, true));
+        CHECK(!intercept(bg::WsgRole::Midfielder, 31, true));
+        CHECK(!intercept(bg::WsgRole::Carrier, 25, true));
+        CHECK(!intercept(bg::WsgRole::Defender, 25, false));
+        CHECK(!intercept(bg::WsgRole::Defender, 25, true, false, true));
+        CHECK(!bg::WsgMayIntercept(bg::WsgRole::Midfielder, true, false));
+        bg::WsgFight fight;
+        fight.Start(1, {100, 200, 0});
+        fight.Start(1, {120, 200, 0});
+        CHECK(!fight.Outside({130, 200, 0}));
+        CHECK(fight.Outside({131, 200, 0}));
+        CHECK(fight.Outside({100, 225, 20}));
+        CHECK(fight.Blocks(1, {120, 200, 0}, {131, 200, 0}));
+        CHECK(fight.Blocks(1, {131, 200, 0}, {120, 200, 0}));
+        fight.stopped = true;
+        CHECK(fight.Blocks(1, {125, 200, 0}, {131, 200, 0}));
+        CHECK(!fight.Blocks(2, {125, 200, 0}, {135, 200, 0}));
+        CHECK(fight.Engagement(1, {125, 200, 0}, {131, 200, 0}, false, true) == bg::WsgEngage::Refuse);
+        CHECK(fight.Engagement(1, {125, 200, 0}, {131, 200, 0}, true, true) == bg::WsgEngage::Standard);
+        enemy.isMyAttacker = true;
+        CHECK(Pick({enemy}, false, true).found);
+        fight.Start(2, {125, 200, 0});
+        CHECK(!fight.Blocks(2, {125, 200, 0}, {135, 200, 0}));
+    }
+
+    {
+        bg::WsgFight fight;
+        CHECK(fight.Engagement(1, {}, {25, 0, 0}, false, false) == bg::WsgEngage::Standard);
+        CHECK(fight.Engagement(1, {}, {25, 0, 30}, false, true) == bg::WsgEngage::Standard);
+        CHECK(fight.Engagement(1, {}, {30, 0, 0}, false, true) == bg::WsgEngage::Local);
+        CHECK(fight.Engagement(1, {}, {32, 0, 0}, false, true) == bg::WsgEngage::Standard);
+    }
+
+    // The local rule adds opportunities. The usual defence rule can still pick a
+    // player attacking our carrier 35 yd away, provided the objective leash allows it.
+    {
+        bg::WsgFight fight;
+        auto enemy = Enemy(3, 35);
+        enemy.hitsOurCarrier = true;
+        CHECK(fight.Engagement(3, {}, {35, 0, 0}, false, false) == bg::WsgEngage::Standard);
+        enemy.objectiveDistanceYd = 40;
+        CHECK(Pick({enemy}, false, true).rule == bg::BgTargetRule::Defend);
+        enemy.objectiveDistanceYd = 41;
+        CHECK(!Pick({enemy}, false, true).found);
+        fight.Start(1, {});
+        CHECK(fight.Engagement(3, {}, {35, 0, 0}, false, false) == bg::WsgEngage::Standard);
+        CHECK(fight.Engagement(1, {}, {35, 0, 0}, false, true) == bg::WsgEngage::Refuse);
+        CHECK(fight.Engagement(1, {}, {35, 0, 0}, true, true) == bg::WsgEngage::Standard);
+        auto local = Enemy(1, 5, 1);
+        local.localFight = true;
+        local.objectiveDistanceYd = 100;
+        enemy.isFlagCarrier = true;
+        CHECK(Pick({local, enemy}, false, true).rule == bg::BgTargetRule::FlagCarrier);
+    }
+
+    // An active fight's origin circle applies to another opponent too: outside it is
+    // Standard, inside it is Local. A stopped fight blocks only its own opponent.
+    {
+        bg::WsgFight fight;
+        fight.Start(1, {0, 0, 0});
+        CHECK(fight.Engagement(2, {29, 0, 0}, {58, 0, 0}, false, true) == bg::WsgEngage::Standard);
+        CHECK(fight.Engagement(2, {10, 0, 0}, {20, 0, 0}, false, true) == bg::WsgEngage::Local);
+        CHECK(fight.Engagement(1, {25, 0, 0}, {50, 0, 0}, false, true) == bg::WsgEngage::Refuse);
+        fight.Stop(100);
+        CHECK(fight.Engagement(1, {25, 0, 0}, {50, 0, 0}, false, true) == bg::WsgEngage::Refuse);
+        CHECK(fight.Engagement(2, {25, 0, 0}, {50, 0, 0}, false, true) == bg::WsgEngage::Local);
+    }
+
+    // The stopped-opponent block expires after ten seconds, including across tick wrap.
+    {
+        bg::WsgFight fight;
+        fight.Start(7, {});
+        fight.Stop(0xfffffff0u);
+        CHECK(fight.Blocks(7, {}, {1, 0, 0}));
+        CHECK(!fight.StoppedExpired(0x0000000fu));
+        CHECK(fight.StoppedExpired(0x00002700u));
+        CHECK(fight.Blocks(7, {}, {1, 0, 0})); // host clears the expired record
+    }
+
     // Nothing to pick.
     CHECK(!Pick({}).found);
 

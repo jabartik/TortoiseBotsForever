@@ -168,6 +168,36 @@ def check_ab_hold_window(src):
         "the expiry leaves a node whichever contested column is live"
 
 
+def check_wayout_wiring(src):
+    wsg = src[WSG]
+    objective = src["forever/src/host/bg/TbBgObjective.cpp"]
+    assert "step.orderHolds = objective.action == WsgAction::Hold;" in wsg, \
+        "a WSG hold order is marked so the way out never steps it"
+    for call in ("BgWayOutEligible(", "BgWayOutObserve(", "BgWayOutRecordTry(", "TryWayOut("):
+        assert call in objective, f"the shared objective layer uses {call}"
+    assert 'WhyTraceService::Instance().Note(ai, "wsg-wayout"' in objective, \
+        "starting a way out step writes the wsg-wayout trace line"
+
+
+def check_wsg_midfield(src):
+    wsg = src[WSG]
+    objective = src["forever/src/host/bg/TbBgObjective.cpp"]
+    assert "if (objective.why == WsgWhy::Midfield)" in wsg, "only the midfield order uses the host ground lookup"
+    assert "WsgMidfieldStepPoint(player, player->GetMap(), objective.point, facts.position," in wsg, \
+        "the midfield point is put on the map's ground before the shared layer sees it"
+    assert wsg.index("if (objective.why == WsgWhy::Midfield)") < wsg.index("step.point = { objective.point.x"), \
+        "the host resolves the midfield height before building the step"
+    assert "mutable std::array<WsgMidfieldCache, 2> midfieldGround;" in wsg, \
+        "each team keeps its own midfield point so opposing refusals cannot flip it"
+    assert "flags.midfieldGround[own]" in wsg and "WsgMidfieldPointRefused(flags.midfieldGround[own]);" in wsg, \
+        "a refused WSG midfield walk reopens that team's cached point"
+    assert "step.midfield = objective.why == WsgWhy::Midfield;" in wsg, \
+        "only the WSG midfield order is marked as a plan change for the shared layer"
+    assert "if (step.midfield)" in objective and "!changed->walkMidfield && IsObjectiveWalkActive(bot, *changed)" in objective \
+        and "state.walkMidfield = midfield;" in objective, \
+        "entering the midfield order stops an old-plan walk, while a same-plan retarget keeps it"
+
+
 def check_both_sides_in_host(src):
     wsg = src[WSG]
     assert "map->flags[side == BgSide::Alliance ? 0 : 1]" in wsg, "a side's own flag stand is its own base's"
@@ -235,6 +265,139 @@ class BgWsgAbWiringTest(unittest.TestCase):
     def test_dispatch(self):
         check_dispatch(sources())
 
+    def test_carrier_does_not_fail_the_update_stop_gate(self):
+        ai = read(ROOT / "ai/playerbot/PlayerbotAI.cpp")
+        gate = ai.split("bool PlayerbotAI::CanMove(", 1)[1].split("\n}", 1)[0]
+        self.assertNotIn("BgObjectiveWalkHolds", gate)
+        movement = read(ROOT / MOVEMENT)
+        for name in ("isPossible", "LaunchLandWalk", "MoveTo2", "ChaseTo", "Flee"):
+            body = movement.split("bool MovementAction::" + name + "(", 1)[1].split("\n}", 1)[0]
+            self.assertIn("BgObjectiveWalkHolds(bot)", body, name)
+    def test_carrier_hazard_reactions_stay_off_the_home_walk(self):
+        movement = read(ROOT / MOVEMENT)
+        header = read(ROOT / "ai/playerbot/strategy/actions/MovementActions.h")
+        expected_header = {
+            "AvoidAoeAction": "bool isPossible() override { return ai->CanMove(false, PlayerbotAI::MovePurpose::Hazard); }",
+            "LeaveMagmaAction": "virtual bool isPossible() override { return ai->CanMove(true); }",
+            "SurfaceForBreathAction": "bool isPossible() override { return ai->CanSurfaceForBreath(); }",
+        }
+        for cls, line in expected_header.items():
+            header_class = header.split("class " + cls + " : public MovementAction", 1)[1].split("\n    };", 1)[0]
+            self.assertIn(line, header_class, cls)
+            if cls != "SurfaceForBreathAction":
+                body = movement.split("bool " + cls + "::isUseful()", 1)[1].split("\n}", 1)[0]
+                self.assertIn("BgObjectiveWalkHolds(bot)", body, cls)
+
+    def test_carrier_keeps_player_go_order(self):
+        manager = read(ROOT / "forever/src/TbBotMgr.cpp")
+        walk_by = manager.split("bool BotMgr::WalkBy(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("NoteBgObjectivePlayerOrder(me)", walk_by)
+        objective = read(ROOT / "forever/src/host/bg/TbBgObjective.cpp")
+        self.assertIn("if (!crowdControlled && mm && !home.holdReleased && !playerWalk)", objective)
+        self.assertIn("if (wantsMove && !refused && !playerWalk && ShouldStartObjectiveMove", objective)
+
+    def test_carrier_healer_drops_out_of_range_allies_when_held(self):
+        heal = read(ROOT / "ai/playerbot/strategy/values/PartyMemberToHeal.cpp")
+        self.assertIn("candidate.inRange = bot->GetDistance(target) <= std::max(HealReachLimit(ai), kHeldHealerReachYd);", heal)
+        self.assertIn("DropUnreachableRangeCandidates(candidates, !bgCarrierHeld);", heal)
+        self.assertLess(heal.index("DropUnreachableRangeCandidates"), heal.index("FilterHealingLineOfSight"))
+
+
+    def test_carrier_facing_keeps_the_home_spline(self):
+        facade = read(ROOT / "ai/playerbot/ServerFacade.cpp")
+        facing = facade.split("void ServerFacade::SetFacingTo(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("BgCarrierWalkActive(unit->ToPlayer())", facing)
+        self.assertLess(facing.index("BgCarrierWalkActive"), facing.index("unit->SetFacingTo"))
+        self.assertNotIn("BgObjectiveWalkHolds", facing)
+    def test_local_fight(self):
+        enemy = read(ROOT / "ai/playerbot/strategy/values/EnemyPlayerValue.cpp")
+        attack = read(ROOT / "ai/playerbot/strategy/actions/ChooseTargetActions.cpp")
+        action = attack[attack.index("bool AttackEnemyPlayerAction::Execute"):].split("\n}", 1)[0]
+        host = sources()[WSG]
+        self.assertIn("WsgEngagement(bot, target)", enemy.split("bool EnemyPlayersValue::CanEngageFromHere")[1].split("\n}", 1)[0])
+        self.assertIn("candidate.localFight = fight == TortoiseBots::bg::WsgEngage::Local", enemy)
+        self.assertIn("player->GetMapId() != kWsgMapId", host)
+        self.assertIn("player->IsWithinLOSInMap(enemy, LINEOFSIGHT_ALL_CHECKS)", host)
+        self.assertLess(action.index("WsgEngagement("), action.index("AttackAction::Execute(event)"))
+        self.assertLess(action.index("AttackAction::Execute(event)"), action.index("StartWsgFight("))
+        self.assertLess(action.index("StartWsgFight("), action.index("CommitEnemyPlayerOrder("))
+        self.assertIn("KeepWsgFight(player, lane.fight, now)", host)
+        release = host.split("fight.Stop(now);", 1)[1].split("\n}", 1)[0]
+        for call in ("order->Set(ObjectGuid::Empty)", "current->Set(nullptr)", "AttackStop()", "StopMoving()"):
+            self.assertIn(call, release)
+
+    def test_local_fight_release_stops_repeat_and_pet(self):
+        host = sources()[WSG]
+        release = host.split("fight.Stop(now);", 1)[1].split("\n}", 1)[0]
+        self.assertIn("GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)", release)
+        self.assertIn("m_targets.GetUnitTargetGUID() == enemy->GetGUID()", release)
+        self.assertIn("InterruptSpell(CURRENT_AUTOREPEAT_SPELL)", release)
+        self.assertIn("Pet* pet = bot->GetPet()", release)
+        self.assertIn("pet->GetVictim() == enemy", release)
+        self.assertIn("pet->AttackStop()", release)
+        self.assertIn("MoveFollow(bot, PET_FOLLOW_DIST, pet->GetFollowAngle())", release)
+
+    def test_local_fight_uses_center_distance_for_leash(self):
+        src = sources()
+        host = src[WSG]
+        stopped = host.split("if (fight.stopped)", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("bot->GetDistance(old) > kBgNearYd", stopped)
+        self.assertNotIn("GetExactDist", stopped)
+        engagement = host.split("WsgEngage WsgEngagement(", 1)[1].split("\n}", 1)[0]
+        self.assertNotIn("GetExactDist", engagement)
+        # only a cheap first check before the sight ray; the range itself is measured center to center
+        self.assertIn("player->GetDistance(enemy) <= kBgNearYd && player->IsWithinLOSInMap", engagement)
+        self.assertIn("IsWithinLOSInMap", engagement)
+        policy = src[PWSG].split("WsgEngage Engagement(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("centerDistance", policy)
+        self.assertIn("WsgInFightRange(centerDistance", policy)
+        self.assertIn("enemy->GetDistance(bot)", read(ROOT / "ai/playerbot/strategy/values/EnemyPlayerValue.cpp"))
+
+    def test_disabling_bg_round_clears_wsg_fights(self):
+        src = sources()
+        queue = src[QUEUE]
+        load = queue[queue.index("void LoadConfig()"):]
+        load = load[:load.index("\nbool Enabled()")]
+        self.assertIn("ClearWsgFights();", load)
+        host = src[WSG]
+        engagement = host.split("WsgEngage WsgEngagement(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("if (!Enabled()", engagement)
+        active = host.split("bool WsgLocalFightActive(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("if (!Enabled()", active)
+        self.assertIn("void ClearWsgFights()", host)
+        self.assertIn("entry.second.fight = {};", host.split("void ClearWsgFights()", 1)[1].split("\n}", 1)[0])
+
+    def test_server_pause_keeps_fight_start(self):
+        host = sources()[WSG]
+        tick = host.split("void TickWsgTactics(", 1)[1].split("\n}", 1)[0]
+        self.assertNotIn("now - lane.lastTickMs > 3000", tick)
+        self.assertNotIn("if (now - lane.lastTickMs > 3000)", host)
+
+    def test_local_fight_keeps_flag_steps(self):
+        host = sources()[WSG]
+        tick = host.split("void TickWsgTactics(", 1)[1].split("\n}", 1)[0]
+        self.assertNotRegex(tick, r"if \(KeepWsgFight.*\)\s*return;")
+        self.assertIn("ApplyBgObjective(player, step)", tick)
+        self.assertNotIn("ClearBgObjective(player)", host.split("void StartWsgFight(", 1)[1].split("\n}", 1)[0])
+
+    def test_local_fight_checks_passing_carrier(self):
+        enemy = read(ROOT / "ai/playerbot/strategy/values/EnemyPlayerValue.cpp")
+        scan = enemy.split("EnemyPlayersValue::Calculate()", 1)[1].split("\n}", 1)[0]
+        self.assertIn("WsgLocalFightActive(bot)", scan)
+        self.assertIn("WsgEnemyCarrierAura", scan)
+
+    def test_priority_objectives_keep_standard_engagement(self):
+        host = sources()[WSG]
+        engagement = host.split("WsgEngage WsgEngagement(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("found->second.why == WsgWhy::ReturnFlag", engagement)
+        self.assertIn("found->second.why == WsgWhy::Chase", engagement)
+
+    def test_stopped_fight_has_timed_release(self):
+        host = sources()[WSG]
+        stopped = host.split("if (fight.stopped)", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("fight.StoppedExpired(now)", stopped)
+        self.assertIn("fight.Stop(now)", host)
+
     def test_status_roles(self):
         check_status_roles(sources())
 
@@ -257,6 +420,12 @@ class BgWsgAbWiringTest(unittest.TestCase):
             "entry.tracks[index] = AbNextNodeTrack(entry.tracks[index], entry.nodes[index], now);",
             "entry.tracks[index].state = entry.nodes[index];", 1)
         self.assertFails(check_ab_hold_window, mutated)
+
+    def test_wayout_wiring(self):
+        check_wayout_wiring(sources())
+
+    def test_wsg_midfield(self):
+        check_wsg_midfield(sources())
 
     def test_both_sides_in_host(self):
         check_both_sides_in_host(sources())

@@ -1,4 +1,6 @@
 #include "host/TbCoreGlue.h"
+#include "host/bg/TbBgWsg.h"
+#include "playerbot/policy/bg/BgIds.h"
 #include "playerbot/strategy/Action.h"
 #include "host/TbGuidKey.h"
 #include "host/TbHostIdleTank.h"
@@ -642,7 +644,9 @@ bool AttackEnemyPlayerAction::isUseful()
 
 bool AttackEnemyPlayerAction::Execute(Event& event)
 {
-    if (!AttackAction::Execute(event))
+    auto const fight = bot->GetMapId() == TortoiseBots::bg::kWsgMapId
+        ? TortoiseBots::bg::WsgEngagement(bot, GetTarget()) : TortoiseBots::bg::WsgEngage::Standard;
+    if (fight == TortoiseBots::bg::WsgEngage::Refuse || !AttackAction::Execute(event))
         return false;
 
     Unit* target = GetTarget();
@@ -660,6 +664,9 @@ bool AttackEnemyPlayerAction::Execute(Event& event)
             WorldPvpSeekLog::LogEngagement(ai, bot, target);
         }
     }
+
+    if (fight == TortoiseBots::bg::WsgEngage::Local)
+        TortoiseBots::bg::StartWsgFight(bot, target);
 
     // The nested reach booked its own walk wait; carry it as this action's duration
     // (see AttackAnythingAction::Execute), or release the default when nothing moved.
