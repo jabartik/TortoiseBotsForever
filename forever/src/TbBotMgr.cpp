@@ -931,6 +931,10 @@ void BotMgr::BindMaster(Bot& bot, ObjectGuid master)
     }
     if (bot.master != master)
     {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(bot.session->GetPlayer()))
+            ai->ClearFollowShipLanding();
+#endif
         bot.move = MovementOrder();     // the old master's word
         bot.returnInstance = 0;
         bot.portalErrandCheckedInstance = 0;
@@ -4603,7 +4607,8 @@ void BotMgr::Think(Bot& bot, Player* me)
             catchUpAI->HasStrategy("passive", BotState::BOT_STATE_COMBAT))
             followTarget = nullptr;
         if (catchUpAI->GetFollowShipLanding().first &&
-            (!followTarget || catchUpAI->GetFollowShipLanding().first != me->FindMap() || me->GetTransport()))
+            (!followTarget || catchUpAI->GetFollowShipLanding().first != me->FindMap() || me->GetTransport() ||
+                (followTarget != master && catchUpAI->GetFollowShipDeparture().CatchUpDue(me))))
             catchUpAI->ClearFollowShipLanding();
     }
 
@@ -4844,7 +4849,7 @@ void BotMgr::Think(Bot& bot, Player* me)
                         bot.instanceExitMaster.Clear();
                         ++bot.catchups;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-                        if (missedShipLanding)
+                        if (catchUpAI)
                             catchUpAI->ClearFollowShipLanding();
                         if (reclaimHeld)
                             catchUpAI->ClearPartyReclaimHold();

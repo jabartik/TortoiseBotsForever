@@ -2815,7 +2815,7 @@ bool Enqueue(Player* bot, Order order, std::string& code, std::string& detail, u
     if (!order.fromRun && !order.placeMaintenance && order.verb != "rekit")
         ai->ClearPartyReclaimHold();
     if (IsMovementChatOrder(order.verb) || order.verb == "come" || order.verb == "move-direct" ||
-        order.verb == "hold" || order.verb == "ride" ||
+        order.verb == "hold" || order.verb == "ride" || order.verb == "fly" ||
         ((order.verb == "co" || order.verb == "nc") && ai::StrategyListNamesMovementMode(order.arg)))
         ai->ClearFollowShipLanding();
     rec.queue.push_back(std::move(order));

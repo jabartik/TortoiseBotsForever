@@ -709,6 +709,53 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertIn("if (sameMap && !far && !shipRecovery)", think)
         self.assertIn("far && bot.outOfSightMs < 10000 && !reclaimHeld && !lostShipSeat && !shipRecovery", think)
 
+    def test_pending_landing_releases_a_follower_of_another_member_when_due(self):
+        mgr = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
+        think = function(mgr, "void BotMgr::Think(Bot& bot, Player* me)")
+        guards = think[think.index('GetValue<Unit*>("follow target")->Get()'):think.index("// The downtime window")]
+        for case, refused_check in (
+            ("member is swimming", "ai::RouteLeaveOnFoot(bot, target->ToPlayer())"),
+            ("member has no dry path", "ai::WalkToDock(bot, target, {}, false, nullptr, true)"),
+        ):
+            with self.subTest(case=case):
+                self.assertIn(refused_check, follow_body())
+                self.assertTrue(re.search(
+                    r"\(followTarget != master && catchUpAI->GetFollowShipDeparture\(\).CatchUpDue\(me\)\)\)\)"
+                    r"\s+catchUpAI->ClearFollowShipLanding\(\);", guards),
+                    "The pending landing must expire so ordinary follow can resume")
+                self.assertNotIn("TeleportTo(", guards)
+
+    def test_a_successful_far_catch_up_also_clears_the_landing(self):
+        mgr = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
+        think = function(mgr, "void BotMgr::Think(Bot& bot, Player* me)")
+        outcome = think[think.index("if (me->TeleportTo(landing))"):]
+        success, failure = outcome.split('reason = "Player::TeleportTo refused the teleport";', 1)
+        self.assertTrue(re.search(r"if \(catchUpAI\)\s*catchUpAI->ClearFollowShipLanding\(\);", success),
+                        "A regular catch-up must clear the landing even when missedShipLanding is false")
+        self.assertNotIn("ClearFollowShipLanding()", failure)
+
+    def test_a_new_master_clears_the_old_landing(self):
+        mgr = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
+        bind = function(mgr, "void BotMgr::BindMaster(")
+        changed = bind[bind.index("if (bot.master != master)"):].split("\n    }", 1)[0]
+        self.assertIn("ai->ClearFollowShipLanding();", changed)
+
+    def test_fly_clears_the_pending_landing_before_queueing(self):
+        orders = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
+        enqueue = function(orders, "bool Enqueue(Player* bot,")
+        movement = enqueue[enqueue.index("if (IsMovementChatOrder(order.verb)"):enqueue.index("rec.queue.push_back(")]
+        self.assertTrue(re.search(r'order.verb == "fly".*ai->ClearFollowShipLanding\(\);', movement, re.S),
+                        "The fly order must discard the pending ship landing")
+
+    def test_chat_taxi_clears_the_landing_when_a_flight_starts(self):
+        taxi = (ROOT / "ai/playerbot/strategy/actions/TaxiAction.cpp").read_text()
+        execute = function(taxi, "bool TaxiAction::Execute(")
+        for route in ('{ entry->FromTaxiNode, entry->ToTaxiNode }', 'movement.taxiNodes'):
+            with self.subTest(route=route):
+                self.assertTrue(re.search(r"ai->ClearFollowShipLanding\(\);\s*"
+                                          r"ai::BotInstantFlightFinish\(bot, " + re.escape(route) + r"\);", execute),
+                                "A started taxi flight must discard the pending ship landing")
+
     def test_stranded_booty_bay_passengers_can_catch_up_to_dry_ground_within_100_yards(self):
         deck = (-14275.9, 587.0, 6.0)
         player_on_pier = (-14283.5, 563.5, 7.6)
@@ -723,7 +770,6 @@ class TransportFollowWiring(unittest.TestCase):
                         think.index("me->TeleportTo(landing)"))
         self.assertIn("WorldLocation landing = master->GetWorldLocation();", think)
         self.assertIn("for (int i = 0; !shipPassenger && (!missedShipLanding || lostShipSeat) && masterMapPtr", think)
-        self.assertRegex(think, r"if \(missedShipLanding\)\s*catchUpAI->ClearFollowShipLanding\(\);")
 
     def test_dock_tries_require_movement_and_the_bot_stands_and_runs(self):
         wait = follow_body().split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]

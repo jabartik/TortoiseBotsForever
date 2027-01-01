@@ -50,8 +50,11 @@ Bots that lose their place aboard wait until you are on firm, dry ground and the
 Bots leave a stopped boat or zeppelin only for checked dry ground within 100 yards, even while you are walking or running.
 If you jump off while the ship is moving, your bots stay aboard and can catch up once you reach dry ground.
 New movement orders, stays, guards, passive mode and holds or placements end pending ship landing recovery, as does stopping follow.
+Changing who commands the bot, ordering `fly` or starting a flight with `taxi` also ends that recovery.
 Nearby ship landing recovery applies only when the bot follows its bound player.
 After leaving, bots already at the dry goal resume following. Otherwise they check for a complete dry path every second, then every three seconds once catch-up is due after five seconds or ship departure.
+When catch-up is due and the bot follows another group member, it resumes ordinary follow and its usual water-entry checks.
+A successful catch-up clears any pending ship landing recovery.
 At a boat stop with a known pier, bots outside boarding reach try a dry walk of up to 60 yards to that pier.
 They retry a refused walk after three seconds while the boat stays stopped and get fresh tries as they come closer.
 At other stops, they get up to four tries and get four fresh tries if you step off and board again.
