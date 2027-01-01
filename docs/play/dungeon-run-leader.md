@@ -584,7 +584,8 @@ The run protects itself with these rules:
   stays out of the world or mid-teleport past that pauses the run for `lead-unreadable` (a `.tb run resume` goes on once the lead bot is back,
   `.tb run stop` ends the run). A dead lead bot that can be read keeps the run fighting on with the others; the run says so once, as a `lead-dead`
   event, after 30 s of it.
-- If the lead bot logs out, `lead-off-map` pauses the plan. Bots whose leader logged out keep fighting through enemy target changes, then wait five quiet seconds before logout grace.
+- If the lead bot logs out, `lead-off-map` pauses the plan. Followers keep fighting through enemy target changes.
+  Logout grace starts after five quiet seconds, with up to 30 seconds for idle enemies. A returning leader ends the wait.
 - While the lead bot is not in the instance, the run does not read an escort NPC as dead or gone; it reads him again when the lead bot is back.
 - If the last boss after the escort is dead or the event has ended, remaining escort steps finish in batches and wait when combat holds the final step.
 - A lead bot dead 30 s into a fight is not left lying while the party fights on: with no plan boss engaged and its body reachable from the living (a member
@@ -857,7 +858,7 @@ Bots within 40 yards can open the door and cross while someone is away. After 60
 The door wait ends when someone dies, the party regroups or starts the way back, or the leader moves more than 40 yards away. It can start again on the next attempt.
 
 Inside a marked boss door, the party has up to 90 seconds to gather.
-After a boss wipe, the run remembers the retry through the return walk and gives the party 30 seconds to get everyone inside the door.
+After a full boss wipe, the party has 30 seconds to gather inside the door at the same distances.
 The lead bot must be within 1.5 yd of the point and the other bots within 3.5 yd, on the inside if the door's sides can be read.
 Players count within 20 yd on the same floor and inside, or within 1.5 yd if the door's sides cannot be read.
 With the lead in place and the door open, a follower standing too far away for 3 seconds is ordered within 2 yd, one per tick.

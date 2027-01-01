@@ -149,7 +149,8 @@ Rules the manager enforces:
 - **The owner reclaims the character.** If the account's real session starts loading while a bot is in the world, the bot is asked to log out after a short guard window; its `Player` leaves and the human keeps the character.
 - **Master grace.** A bot whose master logs out normally waits for `TortoiseBots.Slice.MasterGraceSeconds`, then logs
   out. A player's own companion alt leaves without grace when that player logs out, even if the alt has no master.
-  In a dungeon fight, a bound companion keeps its combat AI until the party and its pets have had no live PvE combat references for five seconds.
+  In a dungeon fight, five quiet seconds end the combat hold. Only unsuppressed PvE references can extend it to 30 seconds.
+  A returning master ends the hold immediately.
   Alts playing on their own follow `AiPlayerbot.AltBotsLogoutWithOwner`.
   A quest buddy returns to the pool without using master grace.
   Logging out clears the cooldown for notices about followers falling behind in dungeons.
@@ -470,6 +471,7 @@ While paused, a new walk outside the run clears the action remembered by the run
 The watch reads combat targets only at a shut gate during combat in a bot-led run with the gate wait enabled.
 
 For a boss door gather, `TbRunFacts` uses the door's collision model to read which side each party member is on.
+After a full wipe at the boss, the retry requires a known inside position within the usual gathering distance.
 For an altar retry after a wipe, the host reads the door from the open step immediately before the ritual in the same leg.
 `BotRunDoorOpeningYd` gives how near the run opens a door. `BotRunDoorApproachClear` checks the current key door's opener and reads for idle packs along the shortened leader walk.
 `BotRunOpenGateTarget` names the game object an active open order of a bot targets, so the shut-door check leaves that gate to the opener.
