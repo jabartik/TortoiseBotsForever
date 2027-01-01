@@ -51,6 +51,7 @@ WorldObject* PlatformObjectOf(Unit const* unit);
 // left.
 bool PlatformStopped(WorldObject const* platform);
 bool DockDeckInReach(Player const* bot, WorldObject const* platform);
+bool LostSharedShipSeat(Player const* bot, Player const* master, bool nearby, ObjectGuid& sharedMaster);
 
 // Boards a bot on a lift platform from the landing: the deck is a small moving surface and the platform's model is not
 // sampled (a lift's collision is not reliable enough to raycast). The local offset is clamped to the deck's height, so

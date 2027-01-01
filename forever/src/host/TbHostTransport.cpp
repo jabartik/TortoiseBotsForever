@@ -426,6 +426,17 @@ bool PlatformStopped(WorldObject const* platform)
     return found.base && found.stopped;
 }
 
+bool LostSharedShipSeat(Player const* bot, Player const* master, bool nearby, ObjectGuid& sharedMaster)
+{
+    auto const* ride = bot->GetTransport();
+    auto const* masterShip = dynamic_cast<Transport const*>(master->GetTransport());
+    if (masterShip && ride == masterShip)
+        sharedMaster = master->GetGUID();
+    else if (ride || sharedMaster != master->GetGUID() || (!masterShip && nearby))
+        sharedMaster.Clear();
+    return !ride && !sharedMaster.IsEmpty();
+}
+
 bool DockDeckInReach(Player const* bot, WorldObject const* platform)
 {
     if (!platform || bot->IsInWater() || bot->IsUnderWater() || bot->IsFalling() ||

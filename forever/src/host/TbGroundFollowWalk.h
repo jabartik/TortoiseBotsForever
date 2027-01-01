@@ -186,19 +186,24 @@ inline bool RouteLeaveOnFoot(Player* bot, Player* player)
         GroundStopOnFoot(player) && DryPierPoint(player, player->GetPosition());
 }
 
-inline bool PierGapInReach(Player* bot, Unit const* guide, WorldObject const* ship, Position const& pier)
+inline char const* PierGapRefusal(Player* bot, Unit const* guide, WorldObject const* ship, Position const& pier)
 {
     constexpr float kPierBoardReachYd = 50.0f, kPierBoardLevelYd = 3.5f, kPierEdgeRadiusYd = 6.0f;
     // The pier's end may reach past its sampled point: measure to the line from that point to the stopped ship.
     float const dx = ship->GetPositionX() - pier.GetPositionX(), dy = ship->GetPositionY() - pier.GetPositionY();
     float const along = std::clamp(((bot->GetPositionX() - pier.GetPositionX()) * dx +
         (bot->GetPositionY() - pier.GetPositionY()) * dy) / std::max(dx * dx + dy * dy, 1.0f), 0.0f, 1.0f);
-    return guide->IsPlayer() && !bot->IsInCombat() && !guide->IsInCombat() && GroundStopOnFoot(bot) &&
-        bot->GetExactDist2d(pier.GetPositionX() + along * dx, pier.GetPositionY() + along * dy) <= kPierEdgeRadiusYd &&
+    if (!guide->IsPlayer() || bot->IsInCombat() || guide->IsInCombat())
+        return "guide-or-combat";
+    if (!GroundStopOnFoot(bot)) return "footing";
+    if (!(bot->GetExactDist2d(pier.GetPositionX() + along * dx, pier.GetPositionY() + along * dy) <= kPierEdgeRadiusYd &&
         std::fabs(bot->GetPositionZ() - pier.GetPositionZ()) <= kPierBoardLevelYd &&
         bot->GetExactDist2d(guide) <= kPierBoardReachYd &&
-        std::fabs(bot->GetPositionZ() - guide->GetPositionZ()) <= kPierBoardLevelYd &&
-        (bot->IsWithinLOSInMap(guide) || bot->IsWithinLOSInMap(ship)) && DryPierPoint(bot, bot->GetPosition());
+        std::fabs(bot->GetPositionZ() - guide->GetPositionZ()) <= kPierBoardLevelYd))
+        return "geometry";
+    if (!bot->IsWithinLOSInMap(guide) && !bot->IsWithinLOSInMap(ship))
+        return "sight";
+    return DryPierPoint(bot, bot->GetPosition()) ? nullptr : "dry-floor";
 }
 
 inline bool DockWalkDue(Player* bot, Position const* pier, uint32 elapsed, unsigned& tries, float& closestPier)

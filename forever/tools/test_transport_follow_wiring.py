@@ -208,8 +208,31 @@ class TransportFollowWiring(unittest.TestCase):
         # #577 item 3: the engine catch-up already stands down while the owner rides (PlayerbotAI.cpp `carried`); the
         # host catch-up's teleport would land on the deck (or in the shaft), so it brakes too.
         mgr = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
-        self.assertIn('else if (master->GetTransport())\n            reason = "master aboard";', mgr)
-        self.assertLess(mgr.index('reason = "master aboard";'), mgr.index("me->TeleportTo(landing)"))
+        guard = 'else if (master->GetTransport())\n            reason = '
+        self.assertIn(guard, mgr)
+        self.assertIn('"master aboard";', mgr)
+        self.assertLess(mgr.index(guard), mgr.index("me->TeleportTo(landing)"))
+
+    def test_a_lost_ship_seat_can_catch_up_after_the_player_steps_off(self):
+        reach, level = (float(re.search(rf"{name} = ([\d.]+)f", POLICY)[1]) for name in
+                        ("kBoardReachYd", "kBoardLevelYd"))
+        self.assertLessEqual(16.0, reach)
+        self.assertLessEqual(6.0, level)
+        detached = (-1971.5, -4929.0, 6.0)
+        ashore = (-989.5, -3813.0, 5.6)
+        self.assertGreater(dist(detached, ashore), 100.0)
+        self.assertLess(abs(detached[2] - ashore[2]), 30.0)
+        mgr = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
+        self.assertIn("tbhost::ride::LostSharedShipSeat(me, master, sameMap && !far, bot.sharedShipMaster)", mgr)
+        self.assertIn('reason = lostShipSeat ? "left behind by ship" : "master aboard";', mgr)
+        self.assertIn("far && bot.outOfSightMs < 10000 && !reclaimHeld && !lostShipSeat", mgr)
+        self.assertLess(mgr.index('reason = lostShipSeat ? "left behind by ship"'), mgr.index("&& !lostShipSeat"))
+        self.assertRegex(mgr, r"if \(me->TeleportTo\(landing\)\)\s*\{\s*bot\.sharedShipMaster\.Clear\(\);")
+        seat = function(SEAM, "bool LostSharedShipSeat(")
+        self.assertIn("dynamic_cast<Transport const*>(master->GetTransport())", seat)
+        self.assertIn("if (masterShip && ride == masterShip)", seat)
+        self.assertIn("sharedMaster != master->GetGUID() || (!masterShip && nearby)", seat)
+        self.assertIn("return !ride && !sharedMaster.IsEmpty();", seat)
 
     def test_no_post_exit_recovery_teleport(self):
         # The board and the leave are relocations themselves, so the round-4 stuck watch has no work left: a bot is
@@ -344,8 +367,7 @@ class TransportFollowWiring(unittest.TestCase):
         bay_player = (-14275.9, 587.0, 6.0)
         bay_short = (-14287.3, 555.0, 8.9)
         bay_behind = (-14291.9, 529.2, 8.9)
-        self.assertIn("inline bool PierGapInReach(", GROUND)
-        gap = function(GROUND, "inline bool PierGapInReach(")
+        gap = function(GROUND, "inline char const* PierGapRefusal(")
         reach, level, edge = (float(re.search(rf"{name} = ([\d.]+)f", gap)[1]) for name in
                               ("kPierBoardReachYd", "kPierBoardLevelYd", "kPierEdgeRadiusYd"))
         self.assertLess(dist(ratchet_pier[:2], ratchet_player[:2]), 20)
@@ -370,14 +392,34 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertLessEqual(abs(lip[2] - bay_short[2]), level)
         self.assertIn("pier.GetPositionX() + along * dx, pier.GetPositionY() + along * dy) <= kPierEdgeRadiusYd", gap)
         self.assertIn("std::fabs(bot->GetPositionZ() - pier.GetPositionZ()) <= kPierBoardLevelYd", gap)
-        self.assertIn("!bot->IsInCombat() && !guide->IsInCombat() && GroundStopOnFoot(bot)", gap)
-        self.assertIn("bot->IsWithinLOSInMap(guide) || bot->IsWithinLOSInMap(ship)", gap)
+        self.assertIn("!guide->IsPlayer() || bot->IsInCombat() || guide->IsInCombat()", gap)
+        self.assertIn("!GroundStopOnFoot(bot)", gap)
+        self.assertIn("!bot->IsWithinLOSInMap(guide) && !bot->IsWithinLOSInMap(ship)", gap)
         self.assertIn("DryPierPoint(bot, bot->GetPosition())", gap)
         wait = follow_body().split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
-        self.assertLess(wait.index("PierGapInReach("), wait.index("WalkToDock("))
+        self.assertLess(wait.index("PierGapRefusal("), wait.index("WalkToDock("))
         self.assertIn("Position const* const pier = ai::BoatPierAtStop(masterPlatformObject);", wait)
-        self.assertIn("pier && (tries > 0 || closestPier <= 1.0f)", wait)
+        self.assertIn("if (retry && pier)", wait)
+        self.assertIn("tries > 0 || closestPier <= 1.0f", wait)
         self.assertIn("[[fallthrough]];", wait)
+
+    def test_the_recorded_pier_hold_reports_the_first_refused_check(self):
+        pier = (-14287.3, 555.0, 8.9)
+        ship = (-14277.7, 582.9)
+        for x, y, reach in ((-14289.1, 551.4, 37.9), (-14288.3, 553.0, 36.2)):
+            with self.subTest(reach=reach):
+                # Both stand beyond the pier end of the line segment.
+                self.assertLess(sum((v - p) * (s - p) for v, p, s in zip((x, y), pier, ship)), 0)
+                self.assertLess(1.0, dist((x, y), pier[:2]))
+                self.assertLessEqual(dist((x, y), pier[:2]), 6.0)
+                self.assertLessEqual(reach, 50.0)
+                self.assertLessEqual(abs(pier[2] - 6.0), 3.5)
+        wait = follow_body().split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
+        self.assertIn("pier-board-check refusal=%s tries=%u closest=%.1f dist2d=%.1f dz=%.1f", wait)
+        self.assertIn('ai::PierGapRefusal(bot, target, masterPlatformObject, *pier) : "approach"', wait)
+        gap = function(GROUND, "inline char const* PierGapRefusal(")
+        checks = ('"guide-or-combat"', '"footing"', '"geometry"', '"sight"', '"dry-floor"')
+        self.assertEqual([gap.index(check) for check in checks], sorted(gap.index(check) for check in checks))
 
     def test_three_zeppelin_passengers_can_leave_before_catch_up(self):
         passengers = [(1371, -4626, 54)] * 3

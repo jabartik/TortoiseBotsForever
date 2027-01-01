@@ -4609,6 +4609,7 @@ void BotMgr::Think(Bot& bot, Player* me)
     // A refused catch-up sets the blocked reason shown by `.tb state`.
     bool const sameMapId = me->GetMapId() == master->GetMapId();
     bool const far = sameMap && !me->IsWithinDist(master, 100.0f);
+    bool const lostShipSeat = tbhost::ride::LostSharedShipSeat(me, master, sameMap && !far, bot.sharedShipMaster);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     PlayerbotAI* const catchUpAI = PlayerbotAIStorage::Instance().GetAI(me);
     bool const reclaimHeld = catchUpAI && catchUpAI->PartyReclaimHeld();
@@ -4688,7 +4689,7 @@ void BotMgr::Think(Bot& bot, Player* me)
             reason = "riding";             // #215: a catch-up would pull it off the dock or the deck
 #endif
         else if (master->GetTransport())
-            reason = "master aboard";      // #577: a plain teleport would land on the deck (or in the shaft)
+            reason = lostShipSeat ? "left behind by ship" : "master aboard";
         else if (master->IsInFlight())
             reason = "master in flight";
         else if (me->IsInFlight())
@@ -4714,7 +4715,7 @@ void BotMgr::Think(Bot& bot, Player* me)
             reason = "bot in an instance";
         else if (sameMap && !bot.placed && !far)
             wanted = false;
-        else if (far && bot.outOfSightMs < 10000 && !reclaimHeld)
+        else if (far && bot.outOfSightMs < 10000 && !reclaimHeld && !lostShipSeat)
         {
             wanted = false;                     // in sight (or not yet 10 s out of it): the engine's own follow walks
             bot.followBlocked = false;
@@ -4796,6 +4797,7 @@ void BotMgr::Think(Bot& bot, Player* me)
                         returnInstance == bot.portalTriedInstance;
                     if (me->TeleportTo(landing))
                     {
+                        bot.sharedShipMaster.Clear();
                         if (returnInstance)
                             bot.returnInstance = returnInstance;
                         if (retryPortal)

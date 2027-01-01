@@ -11621,8 +11621,15 @@ bool MovementAction::FollowOnTransport(Unit* target)
                 tries += spline.has_value();
                 Position const* const pier = ai::BoatPierAtStop(masterPlatformObject);
                 bool const retry = ai::DockWalkDue(bot, pier, now - progress.second, tries, closestPier);
-                boardAtEdge = retry && pier && (tries > 0 || closestPier <= 1.0f) &&
-                    ai::PierGapInReach(bot, target, masterPlatformObject, *pier);
+                if (retry && pier)
+                {
+                    char const* const refusal = tries > 0 || closestPier <= 1.0f ?
+                        ai::PierGapRefusal(bot, target, masterPlatformObject, *pier) : "approach";
+                    boardAtEdge = !refusal;
+                    if (refusal)
+                        sLog.outString("[W5] pier-board-check refusal=%s tries=%u closest=%.1f dist2d=%.1f dz=%.1f",
+                            refusal, tries, closestPier, in.distance2d, in.levelGap);
+                }
                 if (!boardAtEdge && retry && ai::WalkToDock(bot, target, ai->GetFollowGround(), !pier && tries == 0,
                     closestPier > 1.0f ? pier : nullptr))
                 {
