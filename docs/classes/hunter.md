@@ -57,6 +57,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 
 ### Dead-Zone & Melee Weaving
 - If enemies close inside Auto Shot minimum range, ranged hunters trade into melee using *Wing Clip*, *Raptor Strike*, and *Mongoose Bite*, then step back out.
+- Switching to melee ends the walk to shooting range. Hunters can start that walk again after switching back to ranged attacks.
 - In the melee kit the hunter always swings: the kit's own attack row arms the auto-attack, so *Raptor Strike* and *Mongoose Bite* (both on-next-swing) land even while the pet or a tank holds the mob's attention.
 - When stepping out to shooting range, the hunter prefers a spot with line of sight to its target that steers clear of unpulled hostile packs and enemies approaching from the sides or behind, fanning out away from threats. The step always names why each candidate point was refused (`idlePack`, `sight`, `path`, `tether`, `floor`, `tooNear`) in its log line and the run trace. With `TortoiseBots.Run.HunterStepOutRealRange` on (off by default, only in a bot-led dungeon run and never a raid) it also judges sleeping packs by their real 3D waking range, floor height and line of sight along the whole walk and waits 1 s after a failed attempt.
 - If every step back is refused with that setting on, the hunter checks two rings around the target, 1.5 and 5 yd beyond minimum shot range, measured edge to edge. It tries the shortest safe walk first, up to 25 yd, and stays clear of other enemies' melee reach along the way.

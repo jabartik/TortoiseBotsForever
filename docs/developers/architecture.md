@@ -14,7 +14,7 @@ relates_to:
 
 TortoiseBots is an optional module for ForeverCore (a TrinityCore-based core). The core builds and runs without it; everything bot-specific lives in the module.
 
-The build targets ForeverCore 0.1.45.1 at the [pinned commit](../../forever/PINNED_CORE) on branch `forever`.
+The build targets ForeverCore 0.1.45.2 at the [pinned commit](../../forever/PINNED_CORE) on branch `forever`.
 
 ## Architectural Boundaries
 
@@ -47,6 +47,8 @@ The host synchronizes a bot's swim pose through the core's movement API from the
 when the bot has no active engine. A local floor probe detects submerged ledges shallow enough to wade on.
 A checked straight swim sets the pose before launch. Water contact preserves it through queued moves and active splines.
 Water Walking excludes surface contact from that check.
+
+Solo grind selection checks for nearby hostiles and creature assistance from its existing candidate lists without another grid visit.
 
 ## The four invariants
 
@@ -105,6 +107,10 @@ The resistance-gear host checks recovery records before moving gear and replaces
 The world tick retries unanswered guild order store reads. See [the host tick](host-api.md#5-world-tick).
 The auction buyer keeps at most 2,000 failed account lookups in its retry cache.
 
+An accepted player `come` can start the stay walk after waking the bot from a meal, before regular action selection.
+During a meal, group loot votes use the regular roll trigger's clock and preserve the meal's action clock.
+When the bag floor blocks taking an item, the regular vote path submits a pass through the core, clears that slot after acceptance, and logs and reports the pass reason instead of the original one.
+
 The engine checks for a deferred walk round a shut door after the bot's ordinary actions on the world thread.
 The shared shut-door check reads the final launch vertices and the remaining vertices of running movement before the maps update.
 A stopped round can retry once the bot is idle. The run event queue records the launched spline and its ending as a `gate-wait` event.
@@ -162,13 +168,14 @@ During startup, the travel graph tracks the navigation tiles it opens, including
 It releases those tiles before dropping its terrain references.
 
 The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` and then the pool, battleground, dashboard and (in the slice build) run/feed/trace services. Bots with a master and owned bots are visited first and whole; the rest form a turn queue that the per-tick budget may cut. Bot sessions that are still loading, teleporting or logging out are never cut.
+The hired companion loot handler releases Group Loot turns for hires with looting disabled on the world thread after the core creates the corpse's loot. Items, rolls and money stay with the core's normal loot handlers.
 
 The engine and the battleground objective step yield during an active banner Opening cast and interrupt it if its target is gone or unselectable.
 
-The packet hook checks the player's interaction and quest eligibility before queueing an acceptance click.
-The world thread finds the eligible party bots. Each bot's next engine step checks the player's quest result and whether
-the bot can use the giver at the extended range. The step logs successful accepts and whispers any enabled refusals to
-the owner.
+The packet hooks check the player's interaction before queueing an acceptance click or a confirmed hand-in.
+The world thread finds eligible party bots. The bot's next engine step checks whether it can use the giver at the extended
+range. It checks the player's quest result before taking a quest and uses the `talk` reward path for a finished copy.
+The step logs successful accepts and whispers any enabled accept refusals to the owner.
 
 The pool checks both registry lists against their counts before loading the roster. Reconciliation, pruning and reset
 verification use the same complete read. The account limit uses a fresh, complete read of the account list.
@@ -218,6 +225,9 @@ Player-facing entry points:
 | `.tb` console/GM command | `CommandScript` table in `forever/src/TbScripts.cpp`; each handler validates the caller and reads live state through the public API. |
 | Player `.tb order` and `.tb role` | The player hook routes through the order handlers, which apply player scope to each resolved target before dispatch. |
 | Cast result | `BotSession::SendPacket` may be called from any sending thread; it only touches the cast-result queue's mutex and counters. The engine drains it on the world thread. |
+
+For untargeted long buff orders, the bot's world-thread turn consumes one target at a time as the caster becomes available.
+Dispatching a group variant requires the automatic buff quorum among eligible members and an active group-buff trigger.
 
 The `.bot dungeon` trip checks pending summons on the world thread. Automatic portal following runs independently.
 
@@ -325,6 +335,8 @@ hold on a pet still present after a save. A player's stance order takes priority
 Forever raid groups are module-only: the host converts and seats through the core's public `Group` API, and the raid layout reuses the plain-data `runtime/RaidLayoutPolicy.h` unchanged (`forever/docs/RAID-GROUPS.md`).
 
 ## Dungeon run movement
+
+The Deathwalker's Spirit uses the creature keep-out ring for all roles while the run continues past it.
 
 On a direct update from 0.4.1 with the original route table schema, the world migrations back up all eight route tables
 and reset shipped routes before applying pending updates. Notices cover keys shipped in 0.4.1 or written by a pending

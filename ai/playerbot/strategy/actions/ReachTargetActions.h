@@ -259,6 +259,8 @@ namespace ai
         bool Execute(Event& event) final
         {
             Unit* const target = GetTarget();
+            if (HunterMeleeBlocksRangedReach(target))
+                return false;
             if (!playerOrder && BossBeforeRangedAdd(ai, bot, target))
                 return false;
             bool const paced = PacesGroundReach();
@@ -308,6 +310,12 @@ namespace ai
     protected:
         bool WaitNearPlayer(Unit* target);
         bool RecoverRefusedMelee(Unit* target);
+
+        bool HunterMeleeBlocksRangedReach(Unit* target) const
+        {
+            return bot->GetClass() == CLASS_HUNTER && range > ATTACK_DISTANCE && !RequiresAttackableTarget() &&
+                target && !ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT) && !sServerFacade.IsFriendlyTo(bot, target);
+        }
 
         virtual bool ExecuteReach(Event& event)
         {
@@ -1802,6 +1810,8 @@ namespace ai
             if (!ai->HasStrategy("stay", ai->GetState()))
             {
             Unit* const target = GetTarget();
+            if (HunterMeleeBlocksRangedReach(target))
+                return false;
             if (OpeningHoldFor(ai, bot, target, playerOrder) || (PacesGroundReach() && GroundReachHeld(ai, target)))
                 return false;
             // A step-out owns a bot that stands inside a hostile ground ring:
@@ -2199,7 +2209,8 @@ namespace ai
                 ai::MoveBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true), false))
                 return false;
             Unit* const target = GetTarget();
-            if (!target || OpeningHoldFor(ai, bot, target, playerOrder) || GroundReachHeld(ai, target))
+            if (!target || HunterMeleeBlocksRangedReach(target) ||
+                OpeningHoldFor(ai, bot, target, playerOrder) || GroundReachHeld(ai, target))
                 return false;
             std::vector<AoeHazardCircle> rings;
             CollectDamagingDynObjHazards(ai, bot, rings, true);

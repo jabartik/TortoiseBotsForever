@@ -27,6 +27,7 @@ inline bool SetForceItemUsageIfChanged(PlayerbotAI* ai, uint32 itemId, ForceItem
         return false;
     SET_AI_VALUE2(ForceItemUsage, "force item usage", itemId, usage);
     RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(itemId).GetQualifier());
+    context->ClearValues("item usage::" + std::to_string(itemId) + ":");
     return true;
 }
 
@@ -37,8 +38,6 @@ inline bool SetForceItemUsageIfChanged(PlayerbotAI* ai, Item* item, ForceItemUsa
         return false;
     if (!SetForceItemUsageIfChanged(ai, item->GetEntry(), usage, onlyIfNone))
         return false;
-    AiObjectContext* context = ai->GetAiObjectContext();
-    RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
     return true;
 }
 

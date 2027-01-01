@@ -162,6 +162,7 @@
 #include "strategy/ItemVisitors.h"
 #include "strategy/values/LootValues.h"
 #include "strategy/values/AttackersValue.h"
+#include "strategy/values/PossibleTargetsValue.h"
 #include "Transport.h"
 #include "GuildMgr.h"
 #include "ChannelMgr.h"
@@ -3404,7 +3405,7 @@ bool PlayerbotAI::WalkIgnoresUnattackable(Unit* target)
 {
     if (!bot || !target)
         return false;
-    if (TortoiseBots::run::AvoidHeldTarget(bot, target))
+    if (PossibleTriggersValue::IsHazardOnly(target) || TortoiseBots::run::AvoidHeldTarget(bot, target))
         return true;
     if (!TortoiseBots::DungeonRun::Tuning().ignoreUnattackable)
         return false;
@@ -4450,6 +4451,9 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
         }
     }
 
+    if (!buffTargets.empty() &&
+        (SpellGlobalCooldownRemainingMs() || bot->IsNonMeleeSpellCast(false, true, true) || PartyBuffOrder()))
+        return;
     SC_PHASE("UpdateAIInternal.DoNextAction", bot ? bot->GetName().c_str() : "(null)");
 	DoNextAction(minimal);
     if (sPlayerbotAIConfig.reactionMetrics)
@@ -4577,6 +4581,7 @@ void PlayerbotAI::ForgetStoredRoute()
 void PlayerbotAI::Reset(bool full)
 {
     deferredFollow.reset();
+    buffTargets.clear();
     recoveringPets.clear();
     TortoiseBots::perfguard::ScopedStep perfStep("reset");
     AiObjectContext* context = aiObjectContext;

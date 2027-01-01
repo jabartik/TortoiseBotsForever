@@ -84,7 +84,7 @@ The party and actions panels send `action <intent>` to the server over the addon
 | `guard` | Each bot guards the spot it stands on. |
 | `stance <near\|tank\|turnback\|behind>` | Sets the combat stance. |
 | `engage [seconds 0-60]` | Holds the bots until your first hit, then joins after the delay (default 4). |
-| `rebuff` | Opens the force-rebuff window out of combat. |
+| `rebuff` | Asks for a buff pass out of combat. If automatic buffing is off, the bot reports that. |
 | `pull [seconds] [ranged\|body]` | Orders a pull by the tank; a bot that cannot pull refuses. The party holds and then joins. |
 | `pullback [seconds] [ranged\|body]` | Orders the tank to open from range and return to you. |
 | `end pull` | Aborts the running pull. |
@@ -216,7 +216,7 @@ A GameMaster with a standing binding gives the party-wide versions through `.tb 
 | `.tb cmd stop [bot]` / `flee` / `guard` | Break off, run, or hold the current spot. |
 | `.tb cmd stance <near\|tank\|turnback\|behind> [bot]` | Combat stance. |
 | `.tb cmd engage [seconds]` | Player-pull hold. |
-| `.tb cmd rebuff` | Force a buff pass out of combat. |
+| `.tb cmd rebuff` | Ask for a buff pass out of combat. Reports if automatic buffing is off. |
 | `.tb cmd rest` / `revive party` | Sit and recover, or release all dead bots. |
 | `.tb cmd corpserun [bot]` | Send a ghost back to its corpse. |
 | `.tb cmd move <x> <y> <z> [direct]` | Walk the lead bot; followers follow. |

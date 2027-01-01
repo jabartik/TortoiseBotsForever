@@ -2,6 +2,30 @@
 
 All notable changes to TortoiseBotsForever are documented here.
 
+## Unreleased (1.0)
+
+### For players
+
+- A hunter stops running and fights back when an enemy reaches him.
+- A cat or bear druid leaves his form for a heal only when he has the mana to change back.
+- Paladins no longer spend Hand of Freedom when somebody is only dazed.
+- Bots that eat or drink come at once when you call them, and answer loot rolls.
+- A bot with full bags passes on a loot roll at once, so nobody has to wait for him.
+- Green items with a suffix such as "of Defense" get their real value when bots choose their gear. Two copies of the same item are not compared yet.
+- Bots of level 60 that the addon shows as "Locked" keep their gear. An order from you still works.
+- With group loot, a hired bot that does not loot no longer blocks a corpse for you.
+- A protection warrior who plays alone attacks at once instead of standing and waiting.
+- The answer "Re-geared" comes only when something has changed.
+- Mages and warlocks finish Blizzard and Rain of Fire much more often. Sometimes they still cut the spell short, for example with Life Tap.
+- Bots that play alone look at the whole camp before they attack.
+- In the Sunken Temple, bots leave the spirit of the Atal'ai Deathwalker alone and step away from it.
+- "cast Arcane Intellect" and orders for other long buffs reach the whole party when you have no target selected.
+- With `AiPlayerbot.QuestsWithPlayer = 1` (off by default), your own bots also hand in a finished quest together with you.
+
+### For server owners
+
+- This version uses ForeverCore 0.1.45.2. Update the core's source and its world database too: creatures' fire and ice on the ground no longer hits far too hard, and the quests The Defias Brotherhood and In Dreams can be finished again.
+
 ## v1.0.0 (2026-12-31)
 
 ### For players

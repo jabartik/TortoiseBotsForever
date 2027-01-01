@@ -90,6 +90,103 @@ class FreeGrindTargetWiringTest(unittest.TestCase):
                                 "the refusal does not skip the candidate: " + statement)
 
 
+class SoloCampWiringTest(unittest.TestCase):
+    def test_camp_count_uses_core_assistance_and_the_bots_condition(self):
+        host = (ROOT / "forever/src/host/TbGridHelpers.h").read_text()
+        self.assertIn("GrindCampHelpers(", host)
+        count = body(host, "GrindCampHelpers(", "\n}\n")
+        for check in ("GetHealthPct() < 60", "GetMaxPower(POWER_MANA)", "GetPowerPct(POWER_MANA) < 40",
+                      "? 1 : 2", "CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS",
+                      "IsWithinDistInMap(other, range, true, false, false)",
+                      "other == target", "other->IsAlive()", "other->IsInCombat()", "UNIT_STAND_STATE_SLEEP",
+                      "target->GetFormation() == other->GetFormation()", "other->IsValidAttackTarget(bot)",
+                      "other->CanAssistTo(target, bot)", "target->IsWithinLOSInMap(other)", "++count > limit",
+                      "count > bestHelpers"):
+            with self.subTest(check=check):
+                self.assertIn(check, count)
+        self.assertNotIn("Visit", count)
+
+    def test_normal_pick_prefers_the_camp_edge_after_defence_and_orders(self):
+        pick = body(GRIND, "Unit* GrindTargetValue::FindTargetForGrinding(", "\n}\n")
+        self.assertIn("!group && !ai->HasRealPlayerMaster() && !bot->GetMap()->Instanceable()", pick)
+        self.assertIn("checkCamp && creature ? TortoiseBots::units::GrindCampHelpers(creature, bot, targets,", pick)
+        count = pick.index("GrindCampHelpers(")
+        self.assertLess(pick.index("return attacker;"), count)
+        self.assertLess(pick.index("return orderPrey;"), count)
+        self.assertIn("if (!helpers) continue;", pick[count:])
+        self.assertIn("(!result || *helpers < bestHelpers || newdistance < distance)", pick[count:])
+        self.assertIn("!result || *helpers < bestHelpers", pick[count:])
+
+    def test_better_camp_candidates_still_get_the_legacy_pack_verdict(self):
+        pick = body(GRIND, "Unit* GrindTargetValue::FindTargetForGrinding(", "\n}\n")
+        self.assertIn("if (soloPool &&", pick)
+        pack = body(pick, "if (soloPool &&", "if (group)")
+        self.assertIn("*helpers < bestHelpers", pack)
+        self.assertIn("isRareHunt && !resultIsRare", pack)
+        self.assertIn("other->IsHostileTo(bot) && unit->IsWithinDist(other, ai::PACK_RADIUS_YD)", pack)
+        self.assertIn("PackPullVerdict(idleNear, (int)unit->GetLevel(), bot->GetLevel(), needForQuest)", pack)
+        self.assertIn("newdistance += ai::PACK_NEIGHBOUR_PENALTY_YD", pack)
+
+    def test_melee_approach_and_assistance_count_a_creature_once(self):
+        host = (ROOT / "forever/src/host/TbGridHelpers.h").read_text()
+        count = body(host, "GrindCampHelpers(", "\n}\n")
+        self.assertIn("other->IsHostileTo(bot) && target->IsWithinDist(other, approachRadius)", count)
+        self.assertRegex(count, r"(?s)\(nearbyHostile \|\| linkedHelper \|\|.*?&&\s*\(\+\+count > limit")
+        self.assertEqual(count.count("++count"), 1)
+
+    def test_ranged_quest_pulls_do_not_count_melee_approach_threats(self):
+        pick = body(GRIND, "Unit* GrindTargetValue::FindTargetForGrinding(", "\n}\n")
+        self.assertIn("checkCamp && soloPool && !ai->IsRanged(bot)", pick)
+        self.assertIn("checkMeleeApproach && !needForQuest", pick)
+        self.assertIn("ai::PACK_RADIUS_YD : 0.0f", pick)
+        self.assertIn("return ai->GetUnit(guid); }, approachRadius)", pick)
+
+    def test_idle_fallback_counts_its_own_list_with_the_melee_approach_radius(self):
+        idle = body(GRIND, "Unit* GrindTargetValue::FindIdleFallbackTarget(", "\n}\n")
+        self.assertIn("!bot->GetGroup() && !bot->GetMap()->Instanceable()", idle)
+        self.assertIn("soloPool && !ai->IsRanged(bot) && !needForQuest", idle)
+        self.assertIn("(int)bot->GetLevel() - ai::PACK_SAFE_LEVELS_BELOW ? ai::PACK_RADIUS_YD : 0.0f", idle)
+        self.assertRegex(idle, r"GrindCampHelpers\(\s*creature, bot, units, bestHelpers,.*?, approachRadius\)")
+        self.assertIn("if (!helpers ||", idle)
+        self.assertIn("*helpers == bestHelpers && !(dist < bestDist)", idle)
+        self.assertEqual(idle.count("VisitUnfriendlyUnits("), 1)
+
+    def test_idle_fallback_collects_camp_neighbours_beyond_target_range(self):
+        idle = body(GRIND, "Unit* GrindTargetValue::FindIdleFallbackTarget(", "\n}\n")
+        scan = body(idle, "std::list<Unit*> units;", "bool const soloPool")
+        self.assertIn("VisitUnfriendlyUnits(bot, ai::GRIND_IDLE_FALLBACK_RANGE_YD + campRadius, units);", scan)
+        self.assertRegex(scan, r"campRadius = std::max\(ai::PACK_RADIUS_YD,\s*"
+                               r"sWorld->getFloatConfig\(CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS\)\)")
+        self.assertRegex(idle, r"if \(!PossibleAttackTargetsValue::IsPossibleTarget\("
+                               r"unit, bot, ai::GRIND_IDLE_FALLBACK_RANGE_YD, false\)\)\s+continue;")
+
+    def test_idle_fallback_skips_or_penalizes_packs_before_ranking(self):
+        idle = body(GRIND, "Unit* GrindTargetValue::FindIdleFallbackTarget(", "\n}\n")
+        self.assertIn("PackPullVerdict(", idle)
+        pack = body(idle, "if (helpers && soloPool)", "if (!helpers ||")
+        self.assertIn("bool const soloPool = !bot->GetGroup();", idle)
+        self.assertIn('needForQuest = soloPool && AI_VALUE2(bool, "need for quest",', idle)
+        self.assertIn("for (Unit* other : units)", pack)
+        self.assertIn("other != unit && other->IsCreature() && sServerFacade.IsAlive(other) && !other->IsInCombat()", pack)
+        self.assertIn("other->IsHostileTo(bot) && unit->IsWithinDist(other, ai::PACK_RADIUS_YD)", pack)
+        self.assertIn("PackPullVerdict(idleNear, (int)unit->GetLevel(), bot->GetLevel(), needForQuest)", pack)
+        self.assertRegex(pack, r"if \(pack == ai::PackVerdict::Skip\)\s+continue;")
+        self.assertRegex(pack, r"if \(pack == ai::PackVerdict::Penalize\)\s+dist \+= ai::PACK_NEIGHBOUR_PENALTY_YD;")
+        self.assertIn("Unit* best = nullptr;", idle)
+        self.assertIn("return best;", idle)
+
+    def test_empty_grind_pick_leaves_travel_and_wandering_available(self):
+        strategy = (ROOT / "ai/playerbot/strategy/generic/TravelStrategy.cpp").read_text()
+        actions = (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp").read_text()
+        multiplier = body(strategy, "float TravelActionMultiplier::GetValue(", "\n}\n")
+        self.assertRegex(multiplier, r'(?s)if \(AI_VALUE\(Unit\*, "grind target"\)\).*?'
+                                     r'if \(TravelSearchesStarved\(parked\)\)\s+return 0\.0f;\s*}\s*}\s*return 1\.0f;')
+        self.assertRegex(strategy, r'"val::not::travel target active",\s*NextAction::array\(0, '
+                                   r'new NextAction\("reset travel target"')
+        reset = body(actions, "bool ResetTargetAction::Execute(", "\n}\n")
+        self.assertIn("WanderOnEmptyPick(ai, bot);", reset)
+
+
 TRAVEL = (ROOT / "ai/playerbot/TravelMgr.cpp").read_text()
 DENY = "GrindPreyDenied(GetEntry())"
 QUEST_VALUES = (ROOT / "ai/playerbot/strategy/values/QuestValues.cpp").read_text()

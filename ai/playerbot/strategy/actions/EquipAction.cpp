@@ -637,7 +637,10 @@ bool EquipUpgradesAction::Execute(Event& event)
         return false;
 
     bool const isClaimed = TortoiseBots::ClaimLifecycle::Instance().MayBeClaimed(bot->GetGUID().GetCounter());
-    if (!TortoiseBots::MayClaimedBotSelfEquip(bot->GetLevel(), isClaimed, sPlayerbotAIConfig.claimedBotSelfEquip))
+    bool const isOwnAlt = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID());
+    bool const gearLocked = TortoiseBots::IsGearLocked(bot->GetLevel(), isClaimed, isOwnAlt,
+        sPlayerbotAIConfig.claimedBotSelfEquip);
+    if (gearLocked && !tbs_w6::ExplicitEquipOrderFlag())
         return false;
     // Issue #490: level-60 hires at tier >= 1 wear a static set; loot
     // auto-equip must not replace it (player-equipped and traded items via

@@ -8,6 +8,7 @@
 #include "CreatureAI.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
+#include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
 #include "playerbot/policy/pull/PullRegenPolicy.h"
 #include "playerbot/SurvivePolicy.h"
@@ -262,7 +263,9 @@ bool ai::AttackAnythingAction::Execute(Event& event)
                 {
                     if (PullStrategy* strategy = PullStrategy::Get(ai))
                     {
-                        if (strategy->CanDoPullAction(grindTarget) && (ai->GetBot()->GetClass() == CLASS_DRUID || ai->GetBot()->GetClass() == CLASS_PALADIN || AI_VALUE2(uint32, "item count", "ammo")))
+                        if (strategy->CanDoPullAction(grindTarget) && !NoGroupMemberNear(bot) &&
+                            (ai->GetBot()->GetClass() == CLASS_DRUID || ai->GetBot()->GetClass() == CLASS_PALADIN ||
+                             AI_VALUE2(uint32, "item count", "ammo")))
                         {
                             Event pullEvent("attack anything", grindTarget->GetGUID());
                             bool doAction = ai->DoSpecificAction("pull my target", pullEvent, true);

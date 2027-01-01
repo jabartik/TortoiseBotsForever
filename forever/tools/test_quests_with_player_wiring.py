@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring checks for accepting quests with a player's own bots."""
+"""Wiring checks for taking and handing in quests with a player's own bots."""
 
 import unittest
 from pathlib import Path
@@ -7,10 +7,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HOST = "forever/src/host/TbHostQuestsWithPlayer.cpp"
+TALK = "ai/playerbot/strategy/actions/TalkToQuestGiverAction.cpp"
+HELPERS = "forever/src/host/TbQuestHelpers.h"
 
 
 def read(path):
     return (ROOT / path).read_text(encoding="utf-8")
+
+
+def body(path, signature):
+    _, found, remainder = read(path).partition(signature)
+    if not found:
+        raise AssertionError(f"Missing {signature} in {path}")
+    return remainder.split("\n}", 1)[0]
 
 
 class QuestsWithPlayer(unittest.TestCase):
@@ -34,7 +43,7 @@ class QuestsWithPlayer(unittest.TestCase):
                       "!bot->IsInSameRaidWith(owner)", "!bot->IsAlive()", "InQuestShareRange(bot->GetDistance(owner))"):
             self.assertIn(check, source)
 
-    def test_packet_hook_only_queues_a_creature_or_object_accept_from_a_real_player(self):
+    def test_packet_hook_reads_quest_clicks_from_a_real_player(self):
         self.assertIn("tbhost::quests_with_player::OnPacket(session, packet);", read("forever/src/TbScripts.cpp"))
         source = read(HOST)
         self.assertIn("TortoiseBots::WorldThreadQueue<Click> playerClicks{MaxClicks};", source)
@@ -45,7 +54,7 @@ class QuestsWithPlayer(unittest.TestCase):
                       "playerClicks.Enqueue(click.player.GetCounter(), click)"):
             self.assertIn(check, packet)
         self.assertRegex(packet, r"copy\s*>>\s*click\.giver\s*>>\s*click\.questId")
-        self.assertNotRegex(packet, r"packet\.rpos\(|CMSG_QUEST_GIVER_CHOOSE_REWARD")
+        self.assertNotIn("packet.rpos(", packet)
         self.assertNotRegex(packet, r"\b(?:GetGroup|BotMgr|CanQuestTogether|LiveGroupMembers|AddQuestAndCheckCompletion)")
 
     def test_world_thread_distributes_clicks_before_updating_bots(self):
@@ -62,7 +71,7 @@ class QuestsWithPlayer(unittest.TestCase):
                                 r"owner->GetNPCIfCanInteractWith\(click\.giver, UNIT_NPC_FLAG_QUESTGIVER,")
         self.assertRegex(packet, r"else if \(click\.giver\.IsGameObject\(\)\)\s+giver = "
                                 r"owner->GetGameObjectIfCanInteractWith\(click\.giver\);")
-        self.assertRegex(packet, r"if \(giver && quest && giver->hasQuest\(click\.questId\) &&[^;]+"
+        self.assertRegex(packet, r"if \(!reward && giver && quest && giver->hasQuest\(click\.questId\) &&[^;]+"
                                 r"owner->CanTakeQuest\(quest, false\) && owner->CanAddQuest\(quest, false\)\)\s+"
                                 r"playerClicks\.Enqueue\(")
 
@@ -99,6 +108,60 @@ class QuestsWithPlayer(unittest.TestCase):
         for check in ("ClickExpired(click.captured,", "CanQuestTogether(owner, bot)",
                       "bot->GetMapId() != click.mapId", "bot->GetInstanceId() != click.instanceId"):
             self.assertLess(update.index(check), update.index("Accept(ai, bot, quest,"))
+
+    def test_unfinished_or_rewarded_copy_cannot_be_handed_in(self):
+        hand_in = body(HOST, "void HandIn(")
+        self.assertRegex(hand_in, r"if \(bot->GetQuestStatus\(questId\) != QUEST_STATUS_COMPLETE[^;]+return;")
+        self.assertIn("RewardFinishedQuest(ai, quest, giver)", hand_in)
+        self.assertNotIn("CompleteQuest(", hand_in)
+        turn_in = body(TALK, "bool TalkToQuestGiverAction::TurnInQuest(")
+        self.assertLess(turn_in.index("bot->GetQuestRewardStatus(questID)"), turn_in.index("RewardNoItem("))
+
+    def test_full_bags_refuse_the_bots_own_reward(self):
+        self.assertIn("RewardFinishedQuest(ai, quest, giver)", body(HOST, "void HandIn("))
+        self.assertIn("action.TurnInQuest(", body(TALK, "bool TalkToQuestGiverAction::RewardFinishedQuest("))
+        choice = body(TALK, "bool TalkToQuestGiverAction::RewardMultipleItem(")
+        self.assertLess(choice.index("BestRewards(quest)"), choice.index("PayReward(quest, rewardIndex,"))
+        self.assertIn("tbhost::quest::RewardDirect(", body(TALK, "bool TalkToQuestGiverAction::PayReward("))
+        reward = body(HELPERS, "inline bool RewardDirect(")
+        self.assertRegex(reward, r"if \(!CanStoreReward\(bot, quest, rewardIndex, false\)\)[\s\S]+?return false;")
+        self.assertLess(reward.index("CanStoreReward("), reward.index("bot->RewardQuest("))
+
+    def test_cancelled_or_refused_player_reward_does_not_reach_bots(self):
+        receive = body(HOST, "void OnPacket(")
+        self.assertIn("CMSG_QUEST_GIVER_CHOOSE_REWARD", receive)
+        self.assertRegex(receive, r"if \(reward && giver && quest && giver->hasInvolvedQuest\(click\.questId\)\)\s*"
+                                  r"rewardClick = click;\s*else if \(!reward &&")
+        self.assertIn("rewardClick.reset()", receive)
+        send = body(HOST, "void OnPacketSent(")
+        self.assertIn("quests_with_player::OnPacketSent(session, packet);", read("forever/src/TbScripts.cpp"))
+        for check in ("SMSG_QUEST_GIVER_QUEST_COMPLETE", "rewardClick->player", "rewardClick->questId"):
+            self.assertLess(send.index(check), send.index("playerClicks.Enqueue("))
+        self.assertGreater(send.index("rewardClick.reset()"), send.index("playerClicks.Enqueue("))
+
+    def test_one_confirmed_click_reaches_each_eligible_bot(self):
+        self.assertIn("playerClicks.Enqueue(", body(HOST, "void OnPacketSent("))
+        distribute = body(HOST, "void DistributeClicks()")
+        self.assertRegex(distribute, r"for \(Player\* bot : LiveGroupMembers\(owner->GetGroup\(\)\)\)\s*"
+                                     r"if \(CanQuestTogether\(owner, bot\)\)[\s\S]+?notes\.push_back\(click\);")
+        update = body(HOST, "void Update(PlayerbotAI* ai)")
+        self.assertLess(update.index("botClicks.extract(bot->GetGUID())"), update.index("HandIn(ai, bot, quest,"))
+
+    def test_hand_in_requires_owner_and_giver_in_range(self):
+        update = body(HOST, "void Update(PlayerbotAI* ai)")
+        for check in ("CanQuestTogether(owner, bot)", "bot->GetMapId() != click.mapId",
+                      "bot->GetInstanceId() != click.instanceId"):
+            self.assertLess(update.index(check), update.index("HandIn(ai, bot, quest,"))
+        hand_in = body(HOST, "void HandIn(")
+        for check in ("GiverAvailable(giver, bot)", "InQuestShareRange(bot->GetDistance(giver))",
+                      "giver->hasInvolvedQuest(questId)"):
+            self.assertLess(hand_in.index(check), hand_in.index("RewardFinishedQuest("))
+
+    def test_switch_off_blocks_pending_reward_clicks(self):
+        send = body(HOST, "void OnPacketSent(")
+        self.assertLess(send.index("!sPlayerbotAIConfig.questsWithPlayer"), send.index("playerClicks.Enqueue("))
+        update = body(HOST, "void Update(PlayerbotAI* ai)")
+        self.assertLess(update.index("!sPlayerbotAIConfig.questsWithPlayer"), update.index("HandIn(ai, bot, quest,"))
 
     def test_bot_whispers_refusal_to_owner_when_bot_texts_or_party_chat_are_enabled(self):
         update = read(HOST).split("void Update(PlayerbotAI* ai)", 1)[1]

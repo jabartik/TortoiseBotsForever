@@ -79,6 +79,17 @@ class AutogearWiring(unittest.TestCase):
     def test_ranged_judgement_precedes_both_modes(self):
         check_ranged_judgement_in_both_modes(AUTOGEAR_CPP)
 
+    def test_owned_bot_reply_counts_final_equipment_changes(self):
+        start = AUTOGEAR_CPP.index("bool HandleBotAutogear(")
+        body = AUTOGEAR_CPP[start:AUTOGEAR_CPP.index("\n}\n", start)]
+        self.assertIn("equipmentBefore[slot] = item->GetGUID();", body)
+        self.assertIn("if (guid != equipmentBefore[slot])\n            ++changed;", body)
+        self.assertLess(body.index("equipmentBefore[slot] ="), body.index("RunAutogearPass(bot,"))
+        self.assertLess(body.index("MoveAboveCapWorn(bot,"), body.index("++changed;"))
+        self.assertRegex(body, r'if \(changed\)\s+Say\(caller, "Re-geared .*\);\s+else\s+'
+                         r'Say\(caller, "TortoiseBots: autogear " \+ bot->GetName\(\) '
+                         r'\+ ": ok Gear is already right\."\);')
+
 
 if __name__ == "__main__":
     if "--mutate" in sys.argv:

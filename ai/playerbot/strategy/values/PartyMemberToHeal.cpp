@@ -659,7 +659,7 @@ Unit* PartyMemberToRemoveRoots::Calculate()
                 if (!DuelOpponentGuid(player).IsEmpty())
                     continue;
 
-                if (player->HasAuraType(SPELL_AURA_MOD_ROOT) || player->HasAuraType(SPELL_AURA_MOD_DECREASE_SPEED))
+                if (RootedOrSlowedCompat(player))
                 {
                     if (!ai->HasAura("stealth", player) && !ai->HasAura("prowl", player))
                     {
@@ -685,7 +685,7 @@ Unit* TankToRemoveRoots::Calculate()
             continue;
         if (!DuelOpponentGuid(player).IsEmpty())
             continue;
-        if (player->HasAuraType(SPELL_AURA_MOD_ROOT) || player->HasAuraType(SPELL_AURA_MOD_DECREASE_SPEED))
+        if (RootedOrSlowedCompat(player))
         {
             if (!ai->HasAura("stealth", player) && !ai->HasAura("prowl", player))
                 return player;

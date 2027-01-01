@@ -13,6 +13,7 @@
 
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
+#include "AoeValues.h"
 #include "PossibleAttackTargetsValue.h"
 #include "RtiTargetValue.h"
 #include "Unit.h"
@@ -809,7 +810,7 @@ bool CcGuard::UninvolvedEnemyInSwingReach()
         float(ATTACK_DISTANCE) + ai::kAreaUninvolvedMarginYd, nullptr, false, 0.0f, 0.0f, 0.0f, bot->GetCombatReach());
 }
 
-bool CcGuard::AreaChannelStop(Spell const* spell)
+bool CcGuard::AreaChannelStop(Spell const* spell, uint32 minimum)
 {
     Player* const bot = ai->GetBot();
     float x = 0.0f, y = 0.0f, z = 0.0f, radius = 0.0f, reach = 0.0f;
@@ -841,14 +842,13 @@ bool CcGuard::AreaChannelStop(Spell const* spell)
             watch = it->second;
     }
     SpellInfo const* const info = spell->m_spellInfo;
-    bool const stop = ai::AreaChannelShouldStop(watch, info->Id, now, [this, info, x, y, z, mapId, radius, reach]()
+    bool const stop = ai::AreaChannelShouldStop(watch, info->Id, now, [this, info, x, y, z, mapId, radius, reach, minimum]()
     {
         ai::AreaChannelLook look;
         look.ccInReach = BreakableCcNear(x, y, z, mapId, ai::AreaChannelCcReach(reach));
         if (look.ccInReach)
             return look;
-        // Any living enemy that fights the group inside the radius keeps the channel going.
-        look.fightingEnemyInside = FightingInArea(info, x, y, z, mapId, radius, 1) > 0;
+        look.fightingEnemyInside = FightingInArea(info, x, y, z, mapId, radius, minimum) >= minimum;
         return look;
     }, ai->OrderedChannelSpared(spell));
     {
@@ -878,7 +878,8 @@ uint32 CcGuard::FightingInArea(SpellInfo const* info, float x, float y, float z,
             continue;
         bool const playerControlled = unit->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
         if (ai::CountsAsFightingInChannel(playerControlled, playerControlled && bot->IsValidAttackTarget(unit, info),
-                !playerControlled && FightsGroup(unit)) && ++count >= enough)
+                !playerControlled && FightsGroup(unit)) &&
+            !AoeCountValue::ImmuneToAreaSpell(bot, unit, info) && ++count >= enough)
             break;
     }
     return count;

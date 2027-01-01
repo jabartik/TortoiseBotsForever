@@ -426,7 +426,7 @@ bool PossibleAttackTargetsValue::IsValid(Unit* target, Player* player, float ran
 
 bool PossibleAttackTargetsValue::IsPossibleTarget(Unit* target, Player* player, float range, bool ignoreCC)
 {
-    if (IgnoreFankrissGauntlet(player, target))
+    if (PossibleTriggersValue::IsHazardOnly(target) || IgnoreFankrissGauntlet(player, target))
         return false;
 
     if(target)

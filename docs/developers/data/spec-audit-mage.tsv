@@ -161,15 +161,15 @@ arcane	condition	HasSpell(SPELL_CONJURE_MANA_JADE)	unread	the regex cannot read 
 arcane	condition	HasSpell(SPELL_CONJURE_MANA_AGATE)	unread	the regex cannot read SPELL_CONJURE_MANA_AGATE	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:102
 arcane	condition	HasSpell(28271)	live	spell id 28271 is in a known row	ai/playerbot/strategy/mage/MageActions.h:321
 arcane	condition	HasSpell(28272)	live	spell id 28272 is in a known row	ai/playerbot/strategy/mage/MageActions.h:323
-arcane	condition	HasSpell("mana shield")	live	trainer level 20	ai/playerbot/strategy/mage/MageTriggers.cpp:170
-arcane	condition	HasAura("mana shield", bot)	live	trainer level 20	ai/playerbot/strategy/mage/MageTriggers.cpp:173
-arcane	condition	HasSpell("arcane missiles")	live	trainer level 8	ai/playerbot/strategy/mage/MageTriggers.cpp:179
-arcane	condition	HasAura(MISSILE_BARRAGE_PROC, bot)	unread	the regex cannot read MISSILE_BARRAGE_PROC	ai/playerbot/strategy/mage/MageTriggers.cpp:181
-arcane	condition	HasAura(FINGERS_OF_FROST_PROC, bot)	unread	the regex cannot read FINGERS_OF_FROST_PROC	ai/playerbot/strategy/mage/MageTriggers.cpp:192
-arcane	condition	HasSpell("pyroblast")	live	talent node is in the build	ai/playerbot/strategy/mage/MageTriggers.cpp:223
-arcane	condition	HasSpell(11095)	dead	spell id 11095 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.cpp:245
-arcane	condition	HasSpell(12872)	dead	spell id 12872 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.cpp:245
-arcane	condition	HasSpell(12873)	dead	spell id 12873 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.cpp:245
+arcane	condition	HasSpell("mana shield")	live	trainer level 20	ai/playerbot/strategy/mage/MageTriggers.cpp:171
+arcane	condition	HasAura("mana shield", bot)	live	trainer level 20	ai/playerbot/strategy/mage/MageTriggers.cpp:174
+arcane	condition	HasSpell("arcane missiles")	live	trainer level 8	ai/playerbot/strategy/mage/MageTriggers.cpp:180
+arcane	condition	HasAura(MISSILE_BARRAGE_PROC, bot)	unread	the regex cannot read MISSILE_BARRAGE_PROC	ai/playerbot/strategy/mage/MageTriggers.cpp:182
+arcane	condition	HasAura(FINGERS_OF_FROST_PROC, bot)	unread	the regex cannot read FINGERS_OF_FROST_PROC	ai/playerbot/strategy/mage/MageTriggers.cpp:193
+arcane	condition	HasSpell("pyroblast")	live	talent node is in the build	ai/playerbot/strategy/mage/MageTriggers.cpp:224
+arcane	condition	HasSpell(11095)	dead	spell id 11095 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.cpp:246
+arcane	condition	HasSpell(12872)	dead	spell id 12872 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.cpp:246
+arcane	condition	HasSpell(12873)	dead	spell id 12873 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.cpp:246
 arcane	condition	HasSpell(11095)	dead	spell id 11095 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.h:335
 arcane	condition	HasSpell(12872)	dead	spell id 12872 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.h:335
 arcane	condition	HasSpell(12873)	dead	spell id 12873 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.h:335
@@ -179,15 +179,15 @@ fire	condition	HasSpell(SPELL_CONJURE_MANA_JADE)	unread	the regex cannot read SP
 fire	condition	HasSpell(SPELL_CONJURE_MANA_AGATE)	unread	the regex cannot read SPELL_CONJURE_MANA_AGATE	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:102
 fire	condition	HasSpell(28271)	live	spell id 28271 is in a known row	ai/playerbot/strategy/mage/MageActions.h:321
 fire	condition	HasSpell(28272)	live	spell id 28272 is in a known row	ai/playerbot/strategy/mage/MageActions.h:323
-fire	condition	HasSpell("mana shield")	live	trainer level 20	ai/playerbot/strategy/mage/MageTriggers.cpp:170
-fire	condition	HasAura("mana shield", bot)	live	trainer level 20	ai/playerbot/strategy/mage/MageTriggers.cpp:173
-fire	condition	HasSpell("arcane missiles")	live	trainer level 8	ai/playerbot/strategy/mage/MageTriggers.cpp:179
-fire	condition	HasAura(MISSILE_BARRAGE_PROC, bot)	unread	the regex cannot read MISSILE_BARRAGE_PROC	ai/playerbot/strategy/mage/MageTriggers.cpp:181
-fire	condition	HasAura(FINGERS_OF_FROST_PROC, bot)	unread	the regex cannot read FINGERS_OF_FROST_PROC	ai/playerbot/strategy/mage/MageTriggers.cpp:192
-fire	condition	HasSpell("pyroblast")	live	talent node is in the build	ai/playerbot/strategy/mage/MageTriggers.cpp:223
-fire	condition	HasSpell(11095)	live	spell id 11095 is in a known row	ai/playerbot/strategy/mage/MageTriggers.cpp:245
-fire	condition	HasSpell(12872)	live	spell id 12872 is in a known row	ai/playerbot/strategy/mage/MageTriggers.cpp:245
-fire	condition	HasSpell(12873)	live	spell id 12873 is in a known row	ai/playerbot/strategy/mage/MageTriggers.cpp:245
+fire	condition	HasSpell("mana shield")	live	trainer level 20	ai/playerbot/strategy/mage/MageTriggers.cpp:171
+fire	condition	HasAura("mana shield", bot)	live	trainer level 20	ai/playerbot/strategy/mage/MageTriggers.cpp:174
+fire	condition	HasSpell("arcane missiles")	live	trainer level 8	ai/playerbot/strategy/mage/MageTriggers.cpp:180
+fire	condition	HasAura(MISSILE_BARRAGE_PROC, bot)	unread	the regex cannot read MISSILE_BARRAGE_PROC	ai/playerbot/strategy/mage/MageTriggers.cpp:182
+fire	condition	HasAura(FINGERS_OF_FROST_PROC, bot)	unread	the regex cannot read FINGERS_OF_FROST_PROC	ai/playerbot/strategy/mage/MageTriggers.cpp:193
+fire	condition	HasSpell("pyroblast")	live	talent node is in the build	ai/playerbot/strategy/mage/MageTriggers.cpp:224
+fire	condition	HasSpell(11095)	live	spell id 11095 is in a known row	ai/playerbot/strategy/mage/MageTriggers.cpp:246
+fire	condition	HasSpell(12872)	live	spell id 12872 is in a known row	ai/playerbot/strategy/mage/MageTriggers.cpp:246
+fire	condition	HasSpell(12873)	live	spell id 12873 is in a known row	ai/playerbot/strategy/mage/MageTriggers.cpp:246
 fire	condition	HasSpell(11095)	live	spell id 11095 is in a known row	ai/playerbot/strategy/mage/MageTriggers.h:335
 fire	condition	HasSpell(12872)	live	spell id 12872 is in a known row	ai/playerbot/strategy/mage/MageTriggers.h:335
 fire	condition	HasSpell(12873)	live	spell id 12873 is in a known row	ai/playerbot/strategy/mage/MageTriggers.h:335
@@ -197,15 +197,15 @@ frost	condition	HasSpell(SPELL_CONJURE_MANA_JADE)	unread	the regex cannot read S
 frost	condition	HasSpell(SPELL_CONJURE_MANA_AGATE)	unread	the regex cannot read SPELL_CONJURE_MANA_AGATE	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:102
 frost	condition	HasSpell(28271)	live	spell id 28271 is in a known row	ai/playerbot/strategy/mage/MageActions.h:321
 frost	condition	HasSpell(28272)	live	spell id 28272 is in a known row	ai/playerbot/strategy/mage/MageActions.h:323
-frost	condition	HasSpell("mana shield")	live	trainer level 20	ai/playerbot/strategy/mage/MageTriggers.cpp:170
-frost	condition	HasAura("mana shield", bot)	live	trainer level 20	ai/playerbot/strategy/mage/MageTriggers.cpp:173
-frost	condition	HasSpell("arcane missiles")	live	trainer level 8	ai/playerbot/strategy/mage/MageTriggers.cpp:179
-frost	condition	HasAura(MISSILE_BARRAGE_PROC, bot)	unread	the regex cannot read MISSILE_BARRAGE_PROC	ai/playerbot/strategy/mage/MageTriggers.cpp:181
-frost	condition	HasAura(FINGERS_OF_FROST_PROC, bot)	unread	the regex cannot read FINGERS_OF_FROST_PROC	ai/playerbot/strategy/mage/MageTriggers.cpp:192
-frost	condition	HasSpell("pyroblast")	dead	talent node the build does not take	ai/playerbot/strategy/mage/MageTriggers.cpp:223
-frost	condition	HasSpell(11095)	dead	spell id 11095 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.cpp:245
-frost	condition	HasSpell(12872)	dead	spell id 12872 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.cpp:245
-frost	condition	HasSpell(12873)	dead	spell id 12873 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.cpp:245
+frost	condition	HasSpell("mana shield")	live	trainer level 20	ai/playerbot/strategy/mage/MageTriggers.cpp:171
+frost	condition	HasAura("mana shield", bot)	live	trainer level 20	ai/playerbot/strategy/mage/MageTriggers.cpp:174
+frost	condition	HasSpell("arcane missiles")	live	trainer level 8	ai/playerbot/strategy/mage/MageTriggers.cpp:180
+frost	condition	HasAura(MISSILE_BARRAGE_PROC, bot)	unread	the regex cannot read MISSILE_BARRAGE_PROC	ai/playerbot/strategy/mage/MageTriggers.cpp:182
+frost	condition	HasAura(FINGERS_OF_FROST_PROC, bot)	unread	the regex cannot read FINGERS_OF_FROST_PROC	ai/playerbot/strategy/mage/MageTriggers.cpp:193
+frost	condition	HasSpell("pyroblast")	dead	talent node the build does not take	ai/playerbot/strategy/mage/MageTriggers.cpp:224
+frost	condition	HasSpell(11095)	dead	spell id 11095 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.cpp:246
+frost	condition	HasSpell(12872)	dead	spell id 12872 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.cpp:246
+frost	condition	HasSpell(12873)	dead	spell id 12873 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.cpp:246
 frost	condition	HasSpell(11095)	dead	spell id 11095 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.h:335
 frost	condition	HasSpell(12872)	dead	spell id 12872 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.h:335
 frost	condition	HasSpell(12873)	dead	spell id 12873 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.h:335

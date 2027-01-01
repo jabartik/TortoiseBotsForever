@@ -9,6 +9,7 @@
 #include "BotState.h"
 #include "PlayerTalentSpec.h"
 #include "host/TbBotGiftPure.h"
+#include <deque>
 #include <map>
 #include <optional>
 #include <queue>
@@ -732,6 +733,7 @@ public:
     // The rank the two casts by name above use: `spellId`, or in combat one rank lower for an unpayable HoT or shield.
     uint32 PayableRank(uint32 spellId) const;
     bool CastSpell(uint32 spellId, Unit* target, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
+    bool PartyBuffOrder(uint32 spellId = 0, Player* requester = nullptr);
     bool CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
     bool CastSpell(uint32 spellId, float x, float y, float z, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
     bool CastPetSpell(uint32 spellId, Unit* target);
@@ -1602,6 +1604,7 @@ private:
     ai::OwnerShoreTrail ownerShore;
     ai::TrackedShoreExit trackedShore;
     std::optional<Event> deferredFollow;
+    std::deque<std::pair<uint32, ObjectGuid>> buffTargets;
     ai::TrackedShoreEntry trackedDive;
     bool trackedShoreDiving = false;
     bool trackedDiveApproaching = false;
