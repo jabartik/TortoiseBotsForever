@@ -587,6 +587,20 @@ class TransportFollowWiring(unittest.TestCase):
         native = function(MOVE, "bool MovementAction::GuardedFollow(")
         self.assertLess(native.index("FollowOnTransport(target)"), native.index("->MoveFollow("))
 
+    def test_a_passenger_who_follows_another_member_is_not_left_aboard_for_ever(self):
+        # He waits only without a follow target (stay, hold, passive) or while that member is on the same ship.
+        mgr = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
+        think = function(mgr, "void BotMgr::Think(Bot& bot, Player* me)")
+        self.assertRegex(think, r"shipWaits = shipPassenger && \(!followTarget \|\|\s*"
+                                r"\(followTarget != master && followTarget->GetTransport\(\) == me->GetTransport\(\)\)\);")
+        self.assertRegex(think, r"else if \(shipWaits\)\s*reason = \"riding\";")
+        self.assertNotIn("shipPassenger && followTarget != master", think)
+
+    def test_a_party_flight_ends_the_help_after_a_landing(self):
+        ai = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
+        flight = ai[ai.index("tbhost::taxi::RememberCompanionFlight(bot);"):]
+        self.assertIn("ClearFollowShipLanding();", flight[:flight.index("return;")])
+
     def test_the_formation_walk_waits_while_a_ship_landing_is_open(self):
         # Booty Bay, recorded twice: follow was refused, the formation walk left the deck and the bot was in the water 1 s later.
         station = function(FOLLOW, "bool FormationStationAction::isUseful()")
@@ -711,7 +725,7 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertIn('GetValue<Unit*>("follow target")->Get()', think)
         self.assertRegex(think, r"bool const missedShipLanding = .*followTarget == master &&")
         self.assertIn("bool const far = sameMap && !me->IsWithinDist(master, 100.0f);", think)
-        self.assertIn("shipRecovery = missedShipLanding || (shipPassenger && followTarget == master", think)
+        self.assertIn("shipRecovery = missedShipLanding || (shipPassenger && !shipWaits && !master->GetTransport()", think)
         self.assertIn("if (sameMap && !far && !shipRecovery)", think)
         self.assertIn("far && bot.outOfSightMs < 10000 && !reclaimHeld && !lostShipSeat && !shipRecovery", think)
 

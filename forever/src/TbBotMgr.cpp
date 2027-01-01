@@ -4642,7 +4642,11 @@ void BotMgr::Think(Bot& bot, Player* me)
     bool const landingHere = sameMap && landed && landed->first == me->FindMap() && !me->GetTransport();
     bool const missedShipLanding = landingHere && !landed->second && followTarget == master &&
         catchUpAI->GetFollowShipDeparture().CatchUpDue(me);
-    bool const shipRecovery = missedShipLanding || (shipPassenger && followTarget == master && !master->GetTransport() &&
+    // Aboard without a follow target (stay, hold, passive) or beside the member he follows: he rides on. Anybody else
+    // aboard is fetched like a bot who follows his player, or he would go round for ever.
+    bool const shipWaits = shipPassenger && (!followTarget ||
+        (followTarget != master && followTarget->GetTransport() == me->GetTransport()));
+    bool const shipRecovery = missedShipLanding || (shipPassenger && !shipWaits && !master->GetTransport() &&
         (far || !sameMap || !tbhost::ride::PlatformStopped(tbhost::ride::PlatformObjectOf(me))));
 #else
     bool const lostShipSeat = false;
@@ -4724,7 +4728,7 @@ void BotMgr::Think(Bot& bot, Player* me)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         else if (tbhost::ride::HoldsMovement(me))
             reason = "riding";             // #215: a catch-up would pull it off the dock or the deck
-        else if (shipPassenger && followTarget != master)
+        else if (shipWaits)
             reason = "riding";
 #endif
         else if (master->GetTransport())
