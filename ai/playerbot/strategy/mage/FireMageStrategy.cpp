@@ -93,6 +93,12 @@ void FireMagePveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     FireMageStrategy::InitCombatTriggers(triggers);
     MagePveStrategy::InitCombatTriggers(triggers);
+
+    // Instant on cooldown, above the Fireball filler and the Scorch refresh, below the
+    // Heating Up Pyroblast and the opening Scorch.
+    triggers.push_back(new TriggerNode(
+        "fire blast",
+        NextAction::array(0, new NextAction("fire blast", ACTION_NORMAL + 2.5f), NULL)));
 }
 
 void FireMagePveStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -141,6 +147,10 @@ void FireMageRaidStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     FireMageStrategy::InitCombatTriggers(triggers);
     MageRaidStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "fire blast",
+        NextAction::array(0, new NextAction("fire blast", ACTION_NORMAL + 2.5f), NULL)));
 }
 
 void FireMageRaidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

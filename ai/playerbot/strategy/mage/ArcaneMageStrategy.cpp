@@ -106,6 +106,12 @@ void ArcaneMagePveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
 {
     ArcaneMageStrategy::InitCombatTriggers(triggers);
     MagePveStrategy::InitCombatTriggers(triggers);
+
+    // Instant, between Arcane Wrath and the Arcane Blast filler; the Improved Fire Blast
+    // points and the Heating Up stacks it can add pay for the global cooldown.
+    triggers.push_back(new TriggerNode(
+        "fire blast",
+        NextAction::array(0, new NextAction("fire blast", ACTION_NORMAL + 1.5f), NULL)));
 }
 
 void ArcaneMagePveStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -154,6 +160,10 @@ void ArcaneMageRaidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigger
 {
     ArcaneMageStrategy::InitCombatTriggers(triggers);
     MageRaidStrategy::InitCombatTriggers(triggers);
+
+    triggers.push_back(new TriggerNode(
+        "fire blast",
+        NextAction::array(0, new NextAction("fire blast", ACTION_NORMAL + 1.5f), NULL)));
 }
 
 void ArcaneMageRaidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
