@@ -1,8 +1,8 @@
-"""A hunter with Aimed Shot fires Arcane Shot with mana to spare (above 80 %), or while moving above 40 %.
+"""A hunter with Aimed Shot fires Arcane Shot on cooldown while mana is above the low-mana line.
 
 Aimed Shot (19434) and Multi-Shot share one cooldown, Arcane Shot has another, so knowing Aimed Shot must not
-switch the Arcane Shot row off. The floors are in HunterArcaneShotPolicy.h, and both the trigger and the action
-(Aimed Shot's fallback) enforce them; a hunter without Aimed Shot keeps firing whenever he can.
+switch the Arcane Shot row off. The floor is AiPlayerbot.LowMana, read by both the trigger and the action
+(Aimed Shot's fallback).
 
 Run: python3 -m unittest tools/test_hunter_arcane_shot_wiring.py
 """
@@ -28,14 +28,17 @@ class HunterArcaneShotWiring(unittest.TestCase):
     def test_knowing_aimed_shot_does_not_switch_the_row_off(self):
         self.assertNotRegex(arcane_trigger(), r"HasSpell\(19434\)\)\s*return false")
 
-    def test_the_trigger_asks_the_mana_policy(self):
+    def test_the_trigger_asks_the_low_mana_policy(self):
         body = arcane_trigger()
-        self.assertIn("HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, \"mana\", \"self target\"), moving)", body)
+        self.assertIn("sPlayerbotAIConfig.lowMana", body)
+        self.assertIn("HunterArcaneShotManaAllows(bot->HasSpell(19434)", body)
+        self.assertNotIn("kArcaneShotSpareMana", body)
         self.assertIn('ai->CanCastSpell("arcane shot", target', body)
 
-    def test_the_action_asks_the_mana_policy_too(self):
+    def test_the_action_asks_the_low_mana_policy_too(self):
         body = arcane_action()
-        self.assertIn("HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, \"mana\", \"self target\"), moving)", body)
+        self.assertIn("sPlayerbotAIConfig.lowMana", body)
+        self.assertIn("HunterArcaneShotManaAllows(bot->HasSpell(19434)", body)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 #include "ai/playerbot/HunterTrapPolicyPure.h"
+#include "ai/playerbot/HunterSwitchPolicy.h"
 
 #include <cstdio>
 
@@ -31,5 +32,11 @@ int main()
                 return 1;
             }
         }
+    // Immolation Trap: a long-lived target, at most a two second walk, and no crowd control in reach.
+    if (!ai::HunterImmolationTrapAllowed(15.0f, 2.0f, false)) return 1;
+    if (!ai::HunterImmolationTrapAllowed(30.0f, 0.0f, false)) return 1;
+    if (ai::HunterImmolationTrapAllowed(14.9f, 0.0f, false)) return 1;
+    if (ai::HunterImmolationTrapAllowed(30.0f, 2.01f, false)) return 1;
+    if (ai::HunterImmolationTrapAllowed(30.0f, 0.0f, true)) return 1;
     return 0;
 }

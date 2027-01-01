@@ -14,21 +14,18 @@ using ai::HunterArcaneShotManaAllows;
 
 int main()
 {
-    // Without Aimed Shot Arcane Shot is the hunter's only instant shot: no floor, moving or not.
-    CHECK(HunterArcaneShotManaAllows(false, 0, false));
-    CHECK(HunterArcaneShotManaAllows(false, 5, true));
+    // Without Aimed Shot Arcane Shot is the hunter's only instant shot: no floor.
+    CHECK(HunterArcaneShotManaAllows(false, 0, 15));
+    CHECK(HunterArcaneShotManaAllows(false, 5, 15));
 
-    // With Aimed Shot, standing: only with mana to spare.
-    CHECK(HunterArcaneShotManaAllows(true, 100, false));
-    CHECK(HunterArcaneShotManaAllows(true, 81, false));
-    CHECK(!HunterArcaneShotManaAllows(true, 80, false));
-    CHECK(!HunterArcaneShotManaAllows(true, 60, false));
-
-    // Must not change: the moving hunter's instant shot keeps the 40 % floor.
-    CHECK(HunterArcaneShotManaAllows(true, 60, true));
-    CHECK(HunterArcaneShotManaAllows(true, 40, true));
-    CHECK(!HunterArcaneShotManaAllows(true, 39, true));
-    CHECK(!HunterArcaneShotManaAllows(true, 20, true));
+    // With Aimed Shot it fires on cooldown while mana is at or above the low-mana line.
+    CHECK(HunterArcaneShotManaAllows(true, 100, 15));
+    CHECK(HunterArcaneShotManaAllows(true, 15, 15));
+    CHECK(!HunterArcaneShotManaAllows(true, 14, 15));
+    CHECK(!HunterArcaneShotManaAllows(true, 0, 15));
+    // A configured low-mana line moves the floor with it.
+    CHECK(HunterArcaneShotManaAllows(true, 30, 25));
+    CHECK(!HunterArcaneShotManaAllows(true, 24, 25));
 
     std::cout << "All hunter arcane shot policy checks PASSED!\n";
     return 0;

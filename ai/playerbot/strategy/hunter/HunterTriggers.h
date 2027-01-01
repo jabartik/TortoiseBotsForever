@@ -656,7 +656,7 @@ private:
 
     // Forever teaches Aimed Shot (19434) to every hunter at 20, on its own
     // cooldown (shared with Multi-Shot). Arcane Shot's is another, so both
-    // rows run; a hunter with Aimed Shot keeps mana floors for this one.
+    // rows run; it stays on cooldown while mana is above the low-mana line.
     class ArcaneShotTrigger : public Trigger
     {
     public:
@@ -668,9 +668,8 @@ private:
             Unit* target = GetTarget();
             if (!target)
                 return false;
-            bool const moving = !bot->IsStopped() || sServerFacade.isMoving(bot);
-            if (!HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, "mana", "self target"), moving))
-                return false;
+            if (!HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, "mana", "self target"),
+                    static_cast<uint8>(sPlayerbotAIConfig.lowMana))) return false;
             return ai->CanCastSpell("arcane shot", target, true, nullptr, true);
         }
     };

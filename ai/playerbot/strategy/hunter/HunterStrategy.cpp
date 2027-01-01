@@ -249,7 +249,7 @@ void HunterPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
     // Traps must be on ACTION_INTERRUPT or higher. They share one cooldown: freeze first, then explosive, frost, immolation.
     triggers.push_back(new TriggerNode(
-        "often",
+        "timer",
         NextAction::array(0, new NextAction("immolation trap on target", ACTION_INTERRUPT), NULL)));
 }
 
