@@ -197,6 +197,7 @@ namespace ai
                 creators["slice and dice"] = [](PlayerbotAI* ai) { return new SliceAndDiceTrigger(ai); };
                 creators["subtlety rupture"] = [](PlayerbotAI* ai) { return new SubtletyRuptureTrigger(ai); };
                 creators["subtlety slice and dice"] = [](PlayerbotAI* ai) { return new SubtletySliceAndDiceTrigger(ai); };
+                creators["subtlety garrote"] = [](PlayerbotAI* ai) { return new SubtletyGarroteTrigger(ai); };
                 creators["expose armor"] = [](PlayerbotAI* ai) { return new ExposeArmorTrigger(ai); };
                 creators["kick on enemy healer"] = [](PlayerbotAI* ai) { return new KickInterruptEnemyHealerSpellTrigger(ai); };
                 creators["adrenaline rush"] = [](PlayerbotAI* ai) { return new RogueBoostBuffTrigger(ai, "adrenaline rush"); };
@@ -252,6 +253,8 @@ namespace ai
                 creators["choice poison main hand"] = [](PlayerbotAI* ai) { return new ChoicePoisonTrigger(ai, true); };
                 creators["choice poison off hand"] = [](PlayerbotAI* ai) { return new ChoicePoisonTrigger(ai, false); };
                 creators["main hand weapon no enchant"] = [](PlayerbotAI* ai) { return new MainHandWeaponNoEnchantTrigger(ai); };
+                creators["main hand deadly poison fallback"] =
+                    [](PlayerbotAI* ai) { return new MainHandWeaponNoEnchantTrigger(ai, true); };
                 creators["off hand weapon no enchant"] = [](PlayerbotAI* ai) { return new OffHandWeaponNoEnchantTrigger(ai); };
             }
         };

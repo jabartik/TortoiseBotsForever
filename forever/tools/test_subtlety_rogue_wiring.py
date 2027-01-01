@@ -29,11 +29,16 @@ STEALTHED = ROGUE / "RogueStrategy.cpp"
 
 def play(level=60, behind=True, dagger=True, combo=0, energy=100, health=100, lifetime=30,
          slicebuff=False, bleed=False, ghostly_ready=False, hemorrhage_ready=True, death_mark=False,
-         off_hand=True, knows_backstab=True, stealthed=False, stealth_aura=False):
+         off_hand=True, knows_backstab=True, stealthed=False, stealth_aura=False, pvp=False,
+         garrote_aura=False, garrote_needs_stealth=True, slice_remaining_ms=0, slice_upgrade_ms=0):
     knows_hemorrhage = level >= 31
     backstab_position = knows_backstab and behind and dagger
+    max_level_pve = level >= 60 and not pvp
+    refresh_slice = max_level_pve and (0 < slice_remaining_ms < 2000 or slice_upgrade_ms >= 3000)
     active = {
-        "subtlety slice and dice": 1 <= combo <= 3 and health > 40 and not slicebuff and energy >= 25,
+        "subtlety garrote": max_level_pve and behind and not garrote_aura
+        and (stealth_aura or not garrote_needs_stealth) and energy >= 50,
+        "subtlety slice and dice": 1 <= combo <= 3 and health > 40 and (not slicebuff or refresh_slice) and energy >= 25,
         "subtlety rupture": combo >= 4 and lifetime >= 8 and not bleed and energy >= 25,
         "subtlety eviscerate": combo == 5 and energy >= 35,
         "target with combo points almost dead": combo > 0 and health <= 25,
@@ -62,6 +67,7 @@ def play(level=60, behind=True, dagger=True, combo=0, energy=100, health=100, li
         "sinister strike": active["sinister strike"] and combo < 5,
         "shank": True,
         "death mark": True,
+        "garrote": active["subtlety garrote"],
     }
     old_nodes = {"hemorrhage back": ("backstab", "hemorrhage"), "hemorrhage front": ("hemorrhage", "sinister strike")}
     ranked = rows(STRATEGY, CLASS, "InitCombatTriggers")
@@ -139,8 +145,26 @@ class SubtletyRotation(unittest.TestCase):
     def test_no_energy_leaves_stealth_up(self):
         self.assertEqual(play(stealthed=True, stealth_aura=True, energy=0), "wait")
 
-    def test_still_in_stealth_can_use_ambush(self):
-        self.assertEqual(play(stealthed=True, stealth_aura=True), "ambush")
+    def test_stealth_opener_at_level_60_and_legacy_fallbacks(self):
+        state = dict(stealthed=True, stealth_aura=True)
+        self.assertEqual(play(**state), "garrote")
+        self.assertEqual(play(**state, garrote_aura=True), "ambush")
+        self.assertEqual(play(**state, pvp=True), "ambush")
+        self.assertEqual(play(**state, level=59), "ambush")
+
+    def test_garrote_refresh_depends_on_spell_castability(self):
+        self.assertEqual(play(), "hemorrhage")
+        self.assertEqual(play(garrote_needs_stealth=False), "garrote")
+        self.assertEqual(play(garrote_needs_stealth=False, garrote_aura=True), "hemorrhage")
+        self.assertEqual(play(garrote_needs_stealth=False, behind=False), "hemorrhage")
+
+    def test_slice_and_dice_refresh_preserves_other_finishers(self):
+        self.assertEqual(play(slicebuff=True, combo=2, slice_remaining_ms=1999), "slice and dice")
+        self.assertEqual(play(slicebuff=True, combo=2, slice_remaining_ms=2000), "hemorrhage")
+        self.assertEqual(play(slicebuff=True, combo=2, slice_upgrade_ms=2999), "hemorrhage")
+        self.assertEqual(play(slicebuff=True, combo=2, slice_upgrade_ms=3000), "slice and dice")
+        self.assertEqual(play(slicebuff=True, combo=4, slice_upgrade_ms=3000), "rupture")
+        self.assertEqual(play(slicebuff=True, combo=2, slice_remaining_ms=1999, pvp=True), "hemorrhage")
 
     def test_builders_from_full_energy_through_regeneration(self):
         costs = {"backstab": 60, "hemorrhage": 35, "sinister strike": 45}

@@ -65,9 +65,28 @@ bool DeathMarkTrigger::IsActive()
 bool SubtletySliceAndDiceTrigger::IsActive()
 {
     Unit* target = AI_VALUE(Unit*, "current target");
+    Aura const* aura = target && RogueLevel60Pve(ai) ? ai->GetAura("slice and dice", bot, true) : nullptr;
+    if (aura && target->IsAlive() && target->GetHealthPct() > 40.0f)
+    {
+        uint8 const combo = AI_VALUE2(uint8, "combo", "current target");
+        if (!combo || combo > 3 || aura->GetDuration() < 0)
+            return false;
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(AI_VALUE2(uint32, "spell id", "slice and dice"), DIFFICULTY_NONE);
+        int32 const base = info ? info->GetDuration() : 0;
+        int32 const duration = info ? base + (info->GetMaxDuration() - base) * combo / 5 : 0;
+        return (aura->GetDuration() < 2000 || duration >= aura->GetMaxDuration() + 3000) &&
+            ai->CanCastSpell("slice and dice", target, true, nullptr, true);
+    }
     return target && target->IsAlive() && target->GetHealthPct() > 40.0f &&
         AI_VALUE2(uint8, "combo", "current target") <= 3 && SliceAndDiceTrigger::IsActive() &&
         ai->CanCastSpell("slice and dice", target, true, nullptr, true);
+}
+
+bool SubtletyGarroteTrigger::IsActive()
+{
+    Unit* target = GetTarget();
+    return target && RogueLevel60Pve(ai) && !target->HasInArc(M_PI_F, bot) &&
+        !ai->GetAura("garrote", target, true) && SpellCanBeCastedTrigger::IsActive();
 }
 
 bool SubtletyRuptureTrigger::IsActive()
@@ -173,12 +192,12 @@ bool ExposeArmorTrigger::IsActive()
 
 bool MainHandWeaponNoEnchantTrigger::IsActive()
 {
-    if (!OrderedPoisonWord(ai, true).empty())
+    if ((deadlyFallback && !RogueLevel60Pve(ai)) || !OrderedPoisonWord(ai, true).empty())
         return false;
     Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
-    if (!weapon || weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT))
+    if (!weapon || weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT) ||
+        (RogueLevel60Pve(ai) && weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT)))
         return false;
-
     static const uint32 mhPoisons[] = { 6947, 6949, 6950, 8926, 8927, 8928, 21927, 2892, 2893, 8984, 8985, 20844, 22053, 22054, 10918, 10920, 10921, 10922, 22055, 3775, 3776, 5237, 6951, 9186 };
     return HasUsablePoisonItem(ai, bot, mhPoisons);
 }
@@ -188,7 +207,8 @@ bool OffHandWeaponNoEnchantTrigger::IsActive()
     if (!OrderedPoisonWord(ai, false).empty())
         return false;
     Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
-    if (!weapon || weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT))
+    if (!weapon || weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT) ||
+        (RogueLevel60Pve(ai) && weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT)))
         return false;
 
     static const uint32 ohPoisons[] = { 2892, 2893, 8984, 8985, 20844, 22053, 22054, 6947, 6949, 6950, 8926, 8927, 8928, 21927, 10918, 10920, 10921, 10922, 22055, 3775, 3776, 5237, 6951, 9186 };
@@ -207,6 +227,8 @@ bool ChoicePoisonTrigger::IsActive()
     if (!HasUsablePoisonItem(ai, bot, ChoicePoisonItemIds(word)))
         return false;
     uint32 const current = weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT);
+    if (RogueLevel60Pve(ai))
+        return !current && !weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT);
     if (!current)
         return true;
     std::vector<uint32> const wanted = ChoicePoisonEnchantIds(word);
