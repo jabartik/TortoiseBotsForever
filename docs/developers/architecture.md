@@ -138,7 +138,7 @@ Native follow and chase check for mesh near the floor before starting and during
 Outside combat in a player-led five-player dungeon, a refused follow leg can add points from connected floor or use a short directed mesh connection.
 On a complete normal route, a follower starting over missing height data can use mesh directly above similarly blind samples.
 On a complete walking route, a follower can step down up to three yards where the height check and connected mesh agree on the floor.
-After two returns at one footing spot in 30 seconds, a follower follows normally while keeping that spot as its anchor.
+After two returns at one footing spot in 30 seconds, a follower follows normally and keeps that spot as its anchor, walking only where the next step has floor.
 If repair fails on a complete route, a follower can walk the supported part once,
 stopping one yard before the failed sample from the check that verified the most ground along the route.
 The next fallback joins the nearest reachable part of the recorded route at or after the last step the bot reached.
@@ -169,8 +169,8 @@ reusing saved positions. A reload retires earlier searches and picks, and the pi
 Boat and zeppelin graph nodes sit on walkable docks at timed stops, with directed ride costs for one lap.
 The world-thread ride tick checks the bot's movement spline before starting the walk onto the deck.
 Followers get four tries to board, refreshed at a new stop or when the followed player steps off.
-Dock approaches start standing at run speed. The retry checks wait until the bot can move.
-Dock walks can use dry, supported partial paths that end within 2.5 yards vertically of the saved pier or the deck.
+Dock approaches start standing at run speed. The retry checks wait until the bot can move and forget their walk spline then, so a blocked moment spends no try.
+Dock walks can use dry, supported partial paths; with a saved pier the landing ends within 2.5 yards vertically of the pier or the deck.
 The optional startup ship route upgrade writes its changes in one transaction and keeps existing nodes and walk links.
 Outdoor walk repair saves its unfinished maps and failed pairs by node ID in the same transaction as the graph changes.
 During startup, the travel graph tracks the navigation tiles it opens, including during the saved ship upgrade.

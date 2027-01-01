@@ -192,8 +192,8 @@ inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Ma
     if ((points.front() - *land).squaredLength() <= 1.0f)
         return false;
     constexpr float dockLevelYd = 2.5f;
-    if (std::fabs(land->z - guide->GetPositionZ()) > dockLevelYd &&
-        (!hasPier || std::fabs(land->z - pier.GetPositionZ()) > dockLevelYd))
+    if (hasPier && std::fabs(land->z - guide->GetPositionZ()) > dockLevelYd &&
+        std::fabs(land->z - pier.GetPositionZ()) > dockLevelYd)
         return false;
     points.erase(std::next(land), points.end());
     bot->GetMotionMaster()->Clear();

@@ -1154,12 +1154,15 @@ static bool GroundTrailWalkArrived(Player* bot, LastMovement const& move)
         bot->GetExactDist(end.x, end.y, end.z) <= 0.1f;
 }
 
-static bool GroundFloorMissing(PlayerbotAI* ai, Player* bot)
+static bool GroundFloorMissing(PlayerbotAI* ai, Player* bot, bool allowWalkDuringReturn = true)
 {
     auto const& move = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
     auto const& footing = move.groundFooting;
     auto const feet = ai::GroundFollowPoint(bot);
     auto const id = bot->movespline->GetId();
+    if (allowWalkDuringReturn && footing.olderReturn &&
+        WorldTimer::getMSTime() - *footing.olderReturn < 30000)
+        return false;
     if (!footing.anchor.last || footing.mapId != bot->GetMapId() || footing.instanceId != bot->GetInstanceId() ||
         footing.anchor.last->z - feet.z <= ai::kGroundTrailHeightYd || !ai::GroundStopOnFoot(bot) ||
         bot->movespline->isFalling() || move.gapDropSpline == id ||
@@ -1921,7 +1924,7 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
             if (now - *footing.recoveryProgressMs >= kDungeonFollowStallMs)
                 move.followGroundTrailSpline.reset();
         }
-        if (GroundFloorMissing(ai, bot))
+        if (GroundFloorMissing(ai, bot, false))
         {
             auto const safe = *footing.anchor.last;
             if (std::optional<bool> floorReaches; !recovering && AI_VALUE(Unit*, "follow target") == dungeonLeader &&
@@ -11573,6 +11576,8 @@ bool MovementAction::FollowOnTransport(Unit* target)
                 HoldTransportFollow();
             return in.routeTransport;
         case ai::TransportFollowPolicy::TransportFollowStep::Wait:
+            if (in.routeTransport && in.platformStopped && !in.botAboard && !ai->CanMove())
+                spline.reset();
             if (in.routeTransport && in.platformStopped && !in.botAboard && ai->CanMove())
             {
                 uint32 const now = WorldTimer::getMSTime();
