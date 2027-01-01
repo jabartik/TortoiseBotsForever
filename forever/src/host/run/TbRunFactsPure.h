@@ -3936,6 +3936,8 @@ public:
 // though the point is out of sight; false with him alive and too far (the ordinary gate then holds).
 inline bool ReadEscortNpc(Facts& f, DungeonRun::Run const& run, StepWorld& w, LeadView const& lead)
 {
+    if (!run.plan || lead.mapId != run.plan->map)
+        return false;
     std::size_t const start = DungeonRun::EventGossipStartStep(run);
     if (start == static_cast<std::size_t>(-1) || !run.plan || start >= run.plan->steps.size() ||
         run.plan->steps[start].kind != ai::PlanStepKind::Gossip || !run.plan->steps[start].entry)
@@ -4193,6 +4195,14 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
     {
         ReadEscortNpc(f, run, w, lead);
         ReadEscortAttackers(f, w);
+        if (const PlanStep* const b = EscortLastBoss(run);
+            b && run.step <= static_cast<std::size_t>(b - run.plan->steps.data()))
+        {
+            auto const found = w.CreaturesOfEntry(b->entry, DungeonRun::kEscortNpcRangeYd);
+            bool const alive = std::any_of(found.begin(), found.end(), [](CreatureObs const& c) { return c.alive; });
+            if (!alive && std::any_of(found.begin(), found.end(), [](CreatureObs const& c) { return !c.alive; }))
+                f.bossOwnDead = true, f.bossOwnDeadEntry = b->entry, f.bossDeadNearSpot = true;
+        }
     }
     bool const wantsApproach = !f.seen && run.phase != Phase::Walk && !run.regroup && lead.mapId == run.plan->map;
     f.approachRead = f.seen || wantsApproach;

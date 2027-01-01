@@ -16,6 +16,8 @@ const PlanStep* BossDoorRow(const Run& r);
 
 bool EscortEventOn(const Run& r);
 
+const PlanStep* EscortLastBoss(const Run& r);
+
 const PlanStep* EventHoldAhead(const Run& r);
 
 bool InEvent(const Run& r);

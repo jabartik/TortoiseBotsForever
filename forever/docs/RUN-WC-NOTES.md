@@ -1006,6 +1006,17 @@ Two read/retry rules went with it:
   drops that member's point and sets `Run::escortMemberRefused` (retry after `kEscortWalkResendMs`), so a member left
   behind the wave stop is brought in on a later tick.
 
+## 21. The escort after the leader leaves the instance (order 4329)
+
+* **The NPC read is not made outside the instance.** `ReadEscortNpc` returns without a read when the lead bot's map is
+  not the plan's map, as `ReadKeyNpc` already does, so the run judges neither dead nor gone while the leader is away
+  and reads again when the leader is back; the gone clock is cleared by the unread tick.
+* **A finished escort counts its steps done.** `EscortLastBoss` finds the first boss after the escort's last flagged
+  hold; when that boss is read dead or its encounter reads done in the instance (or the event data reads 3), the run
+  advances its remaining escort steps and enters the ordinary end wait instead of failing on the NPC's despawn.
+* Tests: `TestEscortLeaderOutsideInstance` and `TestEscortStepDoneOnLastBossOrEventData` in
+  `forever/tools/test_run_wc.cpp`; the ordinary walk and escort tests stay unchanged.
+
 Tests: `TestEscortFollowsOnTheWalk` (a Disciple 60 yd ahead of a leg-29 move row takes the lead after him out of
 combat; the lead stops within 15 yd; an accepted move that never moves the lead is re-sent twice and then the follow
 lets go instead of holding the step forever, with a moving escort too, and a Disciple past a repeated wave point still

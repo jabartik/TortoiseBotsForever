@@ -7736,6 +7736,19 @@ TB_RUN_FN bool EscortEventOn(const Run& r)
     return r.escortWait || r.escortTracked || EscortEventStep(r);
 }
 
+TB_RUN_FN const PlanStep* EscortLastBoss(const Run& r)
+{
+    if (!r.plan) return nullptr;
+    auto const& st = r.plan->steps;
+    std::size_t last = st.size();
+    for (std::size_t i = st.size(); i-- > 0;)
+        if (st[i].kind == PlanStepKind::Hold && (st[i].flags & ai::kPlanFlagEscortNpc)) { last = i; break; }
+    for (std::size_t i = last + 1; i < st.size(); ++i)
+        if (st[i].kind == PlanStepKind::Boss) return &st[i];
+        else if (st[i].kind == PlanStepKind::Gossip) return nullptr;
+    return nullptr;
+}
+
 // The event a run that is about to end still has on: the plan carries an escort event, the run began at or before its
 // start gossip (a run placed after it never saw the event start) and ended past that gossip. Only the plan and the
 // run's own indices are read here: a tick at the plan's end may not have read the NPC, and the wait's own ticks do.
@@ -66656,6 +66669,15 @@ inline std::string TickBody(Run& r, const Facts& input, std::uint32_t dt, const 
         return order;
     }
     StandTankHoldTick(r, f, dt); // #1016: the tank walks back to the stand once the pack is engaged (the walk goes out in Tick)
+    if (const PlanStep* const b = (r.escortTracked || EscortEventStep(r)) ? EscortLastBoss(r) : nullptr;
+        b && r.step <= static_cast<std::size_t>(b - r.plan->steps.data()) &&
+        (f.bossEncounterDone || f.bossDeadNearSpot || f.eventData == 3 || (f.bossOwnDead && f.bossOwnDeadEntry == b->entry)))
+    {
+        std::size_t const last = static_cast<std::size_t>(b - r.plan->steps.data());
+        while (Current(r) && r.step <= last && !r.untilHit && !r.escortWait)
+            NextStep(r, "event done: the escort's last boss is dead or the event is done");
+        return order;
+    }
     // An escort's NPC read dead or gone stops the run on this tick, wherever the event's steps stand: its holds, its
     // walk legs between them, and a fight on either (not only the hold's own read).
     if (EscortNpcGoneTick(r, f, dt))
