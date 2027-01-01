@@ -239,6 +239,7 @@ After a wipe in a dungeon you lead, use `.bot summon` if a bot reports that it c
 Bots revived at the entrance walk back in short legs, using paths that reach only partway when needed.
 They wait if the next leg would wake an enemy and check it again within ten seconds.
 In Uldaman, `release` and `corpse run` skip the back entrance if the Echomok Door is shut or missing.
+The `.bot release` order can release a bot during its optional automatic release pause in a battleground.
 Your attack orders and target marks take priority over [the optional chase limit](../dungeons-and-raids.md#pulling).
 Direct orders also take priority over the opening hold near idle enemies in five-player dungeons you lead. Bots can approach an enemy attacking a living party member below 60% health.
 An attack order for a different enemy ends the tank's opening target priority.

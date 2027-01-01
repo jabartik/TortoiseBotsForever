@@ -225,6 +225,8 @@ Notes expire after five seconds.
 The battleground objective layer casts Opening on banners with the shared node lock and uses the object handler for unlocked flags.
 It checks the core's battleground eligibility and the banner's selectability before touching movement, and stops attacks only when the cast starts.
 A refused cast puts the banner's GUID on a five-second retry delay in the bot's objective state.
+With `TortoiseBots.Bg.HumanLike` on, the queue service times opening departures and spirit release for free bots in Arathi Basin
+and Alterac Valley. The engine's automatic spirit release checks the same clock. The core handles the repop request and waves.
 
 Pool creation confirms ownership for up to 30 seconds. If the check is still unanswered, the pool keeps the unfinished entry
 for reconciliation. It marks a pool character ready after verifying its matching ready account row.

@@ -4,6 +4,7 @@
 // The spec's cases (BATTLEGROUNDS-SPEC.md section 4, test_bg_target_policy): the enemy flag carrier at 35 yd beats a 10 % HP enemy at
 // 10 yd; the leash drops a non-carrier chase at 41 yd; a bound bot assists its human's target.
 #include "ai/playerbot/policy/bg/BgTargetPolicy.h"
+#include "ai/playerbot/policy/bg/BgHumanLikePolicy.h"
 
 #include <cstdio>
 #include <vector>
@@ -32,6 +33,37 @@ static bg::BgTargetPick Pick(std::vector<bg::BgTargetCandidate> const& list, boo
 
 int main()
 {
+    CHECK(bg::BgHumanLikeMap(bg::kAbMapId) && bg::BgHumanLikeMap(bg::kAvMapId));
+    CHECK(!bg::BgHumanLikeMap(bg::kWsgMapId) && !bg::BgHumanLikeMap(0));
+    CHECK(bg::BgHumanDelayMs(13, 499) - bg::BgHumanDelayMs(13, 0) == 499);
+    CHECK(bg::BgHumanDelayMs(1, 0) > bg::BgHumanDelayMs(13, 499));
+    CHECK(bg::BgHumanDelayMs(1, 499) < 4600);
+    bg::BgHumanPause const pause{ 0xffffff00u, 512u };
+    CHECK(pause.Pending(255) && !pause.Pending(256));
+    CHECK(!bg::BgHumanPause{}.Pending(0));
+
+    {
+        bg::BgTargetCandidate const nearby = Enemy(1, 5.0f, 75.0f);
+        bg::BgTargetCandidate farther = Enemy(2, 28.0f, 35.0f);
+        bg::BgTargetContext context;
+        CHECK(bg::BgPickTarget({ nearby, farther }, context).handle == 2);
+        context.distanceWeight = bg::BgHumanDistanceWeight(13);
+        CHECK(bg::BgPickTarget({ nearby, farther }, context).handle == 2);
+        context.distanceWeight = bg::BgHumanDistanceWeight(1);
+        CHECK(bg::BgPickTarget({ nearby, farther }, context).handle == 1);
+        context.bound = true;
+        CHECK(bg::BgPickTarget({ nearby, farther }, context).handle == 2);
+        context.bound = false;
+        farther.isHealer = true;
+        CHECK(bg::BgPickTarget({ nearby, farther }, context).rule == bg::BgTargetRule::Healer);
+        farther.isHealer = false;
+        farther.hitsOurHealer = true;
+        CHECK(bg::BgPickTarget({ nearby, farther }, context).rule == bg::BgTargetRule::Defend);
+        farther.objectiveDistanceYd = bg::kBgLeashYd + 1;
+        context.hasObjective = true;
+        CHECK(bg::BgPickTarget({ nearby, farther }, context).handle == 1);
+    }
+
     // Nothing to pick.
     CHECK(!Pick({}).found);
 

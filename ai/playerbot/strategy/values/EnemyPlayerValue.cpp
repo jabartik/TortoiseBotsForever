@@ -4,6 +4,8 @@
 #include "WorldPvpSeekChecks.h"
 #include "TargetValue.h"
 #include "PositionValue.h"
+#include "host/bg/TbBgQueue.h"
+#include "playerbot/policy/bg/BgHumanLikePolicy.h"
 #include "playerbot/policy/bg/BgIds.h"
 #include "playerbot/policy/bg/BgTargetPolicy.h"
 
@@ -335,6 +337,8 @@ Unit* EnemyPlayerValue::PickInBattleground(std::list<ObjectGuid> const& enemyPla
 
     TortoiseBots::bg::BgTargetContext policyContext;
     policyContext.bound = ai->HasRealPlayerMaster();
+    if (!policyContext.bound && TortoiseBots::bg::HumanLikeBgBot(bot))
+        policyContext.distanceWeight = TortoiseBots::bg::BgHumanDistanceWeight(bot->GetGUID().GetCounter());
 
     PositionEntry objective = context->GetValue<PositionMap&>("position")->Get()["bg objective"];
     policyContext.hasObjective = objective.isSet() && objective.mapId == bot->GetMapId();
