@@ -15,6 +15,7 @@
 class DynamicObject;
 class Map;
 class Player;
+class SpellInfo;
 class Unit;
 class WorldObject;
 
@@ -39,6 +40,8 @@ void CollectAreaTriggers(WorldObject const* center, float range, std::vector<Liv
 
 // The live data of one trigger by guid on the bot's map; false when it is gone.
 bool AreaTriggerInfo(Player* bot, ObjectGuid guid, LiveAreaTrigger& info);
+
+bool IsHarmlessAreaCaster(Unit const* target, Unit const* caster, ObjectGuid casterGuid, SpellInfo const* spell);
 
 // The same scan around a map point.
 void CollectAreaTriggersAt(float x, float y, float z, Map* map, float range, std::vector<LiveAreaTrigger>& out);

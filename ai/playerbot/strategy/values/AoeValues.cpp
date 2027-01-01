@@ -401,6 +401,8 @@ bool HasAreaDebuffValue::Calculate()
             SpellInfo const* spellProto = sSpellMgr->GetSpellInfo(go->GetSpellId(), DIFFICULTY_NONE);
             if (!spellProto)
                 continue;
+            if (TortoiseBots::hazards::IsHarmlessAreaCaster(checkTarget, go->GetCaster(), go->GetCasterGUID(), spellProto))
+                continue;
 
             uint8 effIdx = TortoiseBots::hazards::DynamicObjectEffectIndex(go);
             // The legacy 3-slot view: an effect past the third is not a positive effect to it.
@@ -412,10 +414,7 @@ bool HasAreaDebuffValue::Calculate()
         }
     }
 
-    // A live ground ring's mark (a CREATE_AREATRIGGER effect, e.g. Flamestrike
-    // 8422): no DynamicObject carries it, so the aura of the ring's own spell
-    // from the ring's caster counts the same way. (No seek_aura exemption:
-    // no listed seek cloud is an area trigger today.)
+    // Ground rings can leave a spell mark without a DynamicObject. No listed seek cloud is an area trigger.
     std::list<ObjectGuid> nearestRings = *context->GetValue<std::list<ObjectGuid> >("nearest area triggers no los");
     for (std::list<ObjectGuid>::iterator i = nearestRings.begin(); i != nearestRings.end(); ++i)
     {
@@ -424,6 +423,8 @@ bool HasAreaDebuffValue::Calculate()
             continue;
         SpellInfo const* spellProto = sSpellMgr->GetSpellInfo(info.spellId, DIFFICULTY_NONE);
         if (!spellProto)
+            continue;
+        if (TortoiseBots::hazards::IsHarmlessAreaCaster(checkTarget, info.caster, info.casterGuid, spellProto))
             continue;
         bool hurting = false;
         for (size_t e = 0, n = std::min<size_t>(3, spellProto->GetEffects().size()); e < n; ++e)

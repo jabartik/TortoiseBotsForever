@@ -106,6 +106,12 @@ bool AreaTriggerInfo(Player* bot, ObjectGuid guid, LiveAreaTrigger& info)
     return true;
 }
 
+bool IsHarmlessAreaCaster(Unit const* target, Unit const* caster, ObjectGuid casterGuid, SpellInfo const* spell)
+{
+    return casterGuid == target->GetGUID() ||
+        (caster && caster->IsFriendlyTo(target) && !caster->IsValidAttackTarget(target, spell));
+}
+
 void CollectAreaTriggersAt(float x, float y, float z, Map* map, float range, std::vector<LiveAreaTrigger>& out)
 {
     out.clear();

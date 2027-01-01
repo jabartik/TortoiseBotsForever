@@ -211,6 +211,8 @@ creature auras and mines. `AiPlayerbot.AvoidAoePackGuard` (off by default) check
 enemies. A bot with no clear way out tries moving towards a party member standing clear. If it finds no safe route, it
 stays and can keep casting. Some boss mechanics need specific movement, such as kiting, jumping or spreading out.
 
+Bots ignore their own ground spells and harmless allies' spells. An opponent's cast of the same spell still poses danger.
+
 Bots can keep their escape destination from a cloud or trap in player-led five-player dungeons and in five-player runs.
 A walk headed for the chosen safe spot is held until the bot arrives, the spot becomes harmful or time runs out.
 In player-led five-player dungeons, bots can leave overlapping creature auras in one walk.
