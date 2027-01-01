@@ -1935,8 +1935,8 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
                 return true;
             }
             constexpr float kShortFootingReturnYd = 8.0f;
-            bool const far = GroundWalkDistance(from, safe) > kShortFootingReturnYd;
-            if (far)
+            bool const longWay = GroundWalkDistance(from, safe) > kShortFootingReturnYd;
+            if (longWay)
             {
                 GroundMeshProbe mesh(bot);
                 if (auto const floor = mesh(from); floor && *floor <= from.z && GroundStopFloorNear(from.z, *floor))
@@ -1963,7 +1963,7 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
                 {
                     using namespace TortoiseBots::RunTrace;
                     std::string const detail = "from " + FixedStr(from.x, 1) + " " + FixedStr(from.y, 1) + " " +
-                        FixedStr(from.z, 1) + " reason missing floor" + (far ? " and no walk" : "");
+                        FixedStr(from.z, 1) + " reason missing floor" + (longWay ? " and no walk" : "");
                     trace.NoteFollowPlace(bot, dungeonLeader, safe.x, safe.y, safe.z, kFollowFootingRescue, detail.c_str());
                 }
                 bot->NearTeleportTo(safe.x, safe.y, safe.z, bot->GetOrientation());
