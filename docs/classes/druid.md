@@ -50,6 +50,7 @@ Druids fulfill Tank, Healer, Melee DPS, or Ranged Caster roles using flexible sh
 
 ### Restoration (Healer)
 - Maintains *Rejuvenation* and *Regrowth* HoTs (Heal-over-Time spells) on injured allies.
+- In level-60 raid combat, a non-tank above 85% health receives *Rejuvenation* only with an attacker or a periodic damage effect.
 - Casts *Wild Growth* when two or more hurt members stand within 15 yards of the most wounded member: an instant group HoT on that member that also heals allies around it.
 - In the low band (20–50%), casts *Regrowth* first and falls through to *Healing Touch* while Regrowth's heal-over-time is still running on the target, or when the druid has not learned Regrowth yet.
 - In the medium band (50–70%, self and party), casts downranked *Healing Touch* first when incoming damage is slow or healer mana is low (falling back to *Regrowth*), and switches to *Regrowth* ahead of *Healing Touch* when incoming melee damage would push the target out of the band before *Healing Touch* lands (or into critical health).

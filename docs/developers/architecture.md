@@ -366,6 +366,7 @@ hold on a pet still present after a save. A player's stance order takes priority
 Forever raid groups are module-only: the host converts and seats through the core's public `Group` API, and the raid layout reuses the plain-data `runtime/RaidLayoutPolicy.h` unchanged (`forever/docs/RAID-GROUPS.md`).
 
 Level-60 raid healing and tank defensive timing read the unit's current attackers and the module's boss index.
+Routine raid healing uses the same combat scope and reads the target's role, attackers and periodic damage auras.
 
 ## Dungeon run movement
 

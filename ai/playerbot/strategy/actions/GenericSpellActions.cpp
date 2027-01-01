@@ -1002,6 +1002,9 @@ bool CastAuraSpellAction::isUseful()
     Unit* target = GetTarget();
     if (!target)
         return false;
+    if (!playerOrder && (GetSpellName() == "rejuvenation" || GetSpellName() == "renew") &&
+        GetTargetName() != "main tank" && SkipRaidLightWoundHot(bot, target))
+        return false;
     // Issue #468 (donor BuffBelowRefreshTarget): re-arm while a LONG aura is
     // still up but expiring, so the recast lands before the buff drops.
     // Short combat buffs (max < 5 min) only re-arm on fall-off, as before.

@@ -167,6 +167,7 @@ In five-player dungeons you lead, an idle enemy can block a follow or formation 
 ## Player commands (`.bot`)
 
 The `potions` behavior switch controls automatic mana potion and Dark Rune use in [combat](../../classes/overview.md#combat-mana-recovery).
+Level-60 raid healers also use [wound and target checks](../../classes/overview.md#raid-healing) to save mana in combat.
 
 | Command | What it does | Documented in |
 | :--- | :--- | :--- |

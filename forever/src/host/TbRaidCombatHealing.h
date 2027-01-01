@@ -3,6 +3,8 @@
 #include "Map.h"
 #include "Player.h"
 #include "playerbot/InstanceBoss.h"
+#include "playerbot/PlayerbotAI.h"
+#include "playerbot/strategy/values/PeriodicDamageAura.h"
 
 namespace ai
 {
@@ -10,6 +12,26 @@ namespace ai
     {
         return player && player->GetLevel() == 60 && player->IsInWorld() && player->IsInCombat() &&
             player->GetMap()->IsRaid() && !player->GetCombatManager().HasPvPCombat();
+    }
+
+    inline bool IsRoutineRaidHealTarget(Player* healer, Unit* target)
+    {
+        Player* member = target ? target->ToPlayer() : nullptr;
+        return member && IsLevel60RaidCombat(healer) && member->IsAlive() && member->IsInWorld() &&
+            member->GetMap() == healer->GetMap() &&
+            member->getAttackers().empty() && !member->GetCombatManager().HasPvPCombat() &&
+            !PlayerbotAI::IsTank(member, false);
+    }
+
+    inline bool SkipRaidLightWoundHot(Player* healer, Unit* target)
+    {
+        if (!target || target->GetHealthPct() <= 85.0f || !IsRoutineRaidHealTarget(healer, target) ||
+            !PlayerbotAI::IsHeal(healer))
+            return false;
+        for (uint32 auraType : kPeriodicDamageAuraTypes)
+            if (target->HasAuraType(static_cast<AuraType>(auraType)))
+                return false;
+        return true;
     }
 
     inline uint32 RaidBossSwingDamage(Unit* target)
