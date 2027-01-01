@@ -64,6 +64,18 @@ class TalentBuildsTest(unittest.TestCase):
                 errors, _ = tb.check_build(self.trees[cls], points[:level - 9], level - 9)
                 self.assertEqual(errors, [], '%s %s level %d' % (cls, spec, level))
 
+    def test_subtlety_finishes_with_death_mark_and_boot_knife(self):
+        steps = self.builds[('rogue', 'subtlety')]
+        self.assertEqual(steps[-1], (self.step_id(self.node('rogue', 'Death Mark')), 1))
+        self.assertIn((self.step_id(self.node('rogue', 'Boot Knife')), 2), steps)
+        self.assertIn((self.step_id(self.node('rogue', 'Improved Slice and Dice')), 2), steps)
+        self.assertNotIn(self.step_id(self.node('rogue', 'Improved Gouge')), [step_id for step_id, _ in steps])
+
+    def test_survival_finishes_with_lacerating_strikes(self):
+        steps = self.builds[('hunter', 'survival')]
+        self.assertEqual(steps[-1], (self.step_id(self.node('hunter', 'Lacerating Strikes')), 1))
+        self.assertIn((self.step_id(self.node('hunter', 'Improved Stings')), 2), steps)
+
     def test_tree_file_carries_the_server_hotfixes(self):
         """The Balance rework of 25 November is a hotfix over client 70959: a tree from the client files alone would let the
         build ask for 5 ranks of Improved Starfire."""

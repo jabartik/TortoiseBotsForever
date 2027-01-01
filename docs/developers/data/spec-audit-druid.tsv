@@ -130,34 +130,34 @@ balance	build	tb 320	kept	rank 1; forever 793; matched_by position-custom	foreve
 balance	build	tb 285	replaced	rank 5; forever 821; matched_by spell	forever/data/waterys/talents-detail.csv:463
 balance	build	tb 287	kept	rank 3; forever 824; matched_by spell	forever/data/waterys/talents-detail.csv:464
 balance	build	tb 289	replaced	rank 5; forever 841; matched_by spell	forever/data/waterys/talents-detail.csv:465
-balance	build	104924 Genesis	forever-only	aotc 60: 71.2%	forever/data/waterys/talent-builds.csv:455
-balance	build	104927 Nature's Majesty	forever-only	aotc 60: 99.9%	forever/data/waterys/talent-builds.csv:457
-balance	build	104928 Nature's Splendor	forever-only	aotc 60: 99%	forever/data/waterys/talent-builds.csv:460
-balance	build	827 Insect Swarm	forever-only	aotc 60: 99%	forever/data/waterys/talent-builds.csv:461
-balance	build	104935 Eclipse	forever-only	aotc 60: 93.2%	forever/data/waterys/talent-builds.csv:464
-balance	build	104924 Genesis	forever-only	the 3 points Improved Starfire lost (25 November rework); not measured on the dummy yet; trait node id	forever/data/waterys/talent-builds.csv:465
-balance	build	104936 Dreamstate	forever-only	the node that was Moonfury until the client rework of 25 November (aotc 60: 96.9% then); trait node id	forever/data/waterys/talent-builds.csv:468
-balance	build	823 Nature's Focus	forever-only	aotc 60: 83%	forever/data/waterys/talent-builds.csv:469
-balance	build	829 Reflection	forever-only	aotc 60: 90.2%	forever/data/waterys/talent-builds.csv:470
-bear	build	796 Ferocity	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:492
-bear	build	807 Feral Swiftness	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:493
-bear	build	794 Thick Hide	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:494
-bear	build	104944 Feral Charge	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:495
-bear	build	805 Savage Fury	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:496
-bear	build	798 Sharpened Claws	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:497
-bear	build	104949 Lacerate	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:498
-bear	build	803 Predatory Strikes	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:499
-bear	build	799 Feral Instinct	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:500
-bear	build	809 Leader of the Pack	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:501
-bear	build	104950 Natural Instinct	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:502
-bear	build	801 Blood Frenzy	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:503
-bear	build	104953 Rend and Tear	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:504
-bear	build	104956 Primal Bite	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:505
-bear	build	808 Heart of the Wild	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:506
-bear	build	824 Naturalist	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:507
-bear	build	104924 Genesis	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:508
-bear	build	764 Nature's Reach	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:509
-bear	build	104927 Nature's Majesty	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:510
+balance	build	104924 Genesis	forever-only	aotc 60: 71.2%	forever/data/waterys/talent-builds.csv:457
+balance	build	104927 Nature's Majesty	forever-only	aotc 60: 99.9%	forever/data/waterys/talent-builds.csv:459
+balance	build	104928 Nature's Splendor	forever-only	aotc 60: 99%	forever/data/waterys/talent-builds.csv:462
+balance	build	827 Insect Swarm	forever-only	aotc 60: 99%	forever/data/waterys/talent-builds.csv:463
+balance	build	104935 Eclipse	forever-only	aotc 60: 93.2%	forever/data/waterys/talent-builds.csv:466
+balance	build	104924 Genesis	forever-only	the 3 points Improved Starfire lost (25 November rework); not measured on the dummy yet; trait node id	forever/data/waterys/talent-builds.csv:467
+balance	build	104936 Dreamstate	forever-only	the node that was Moonfury until the client rework of 25 November (aotc 60: 96.9% then); trait node id	forever/data/waterys/talent-builds.csv:470
+balance	build	823 Nature's Focus	forever-only	aotc 60: 83%	forever/data/waterys/talent-builds.csv:471
+balance	build	829 Reflection	forever-only	aotc 60: 90.2%	forever/data/waterys/talent-builds.csv:472
+bear	build	796 Ferocity	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:494
+bear	build	807 Feral Swiftness	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:495
+bear	build	794 Thick Hide	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:496
+bear	build	104944 Feral Charge	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:497
+bear	build	805 Savage Fury	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:498
+bear	build	798 Sharpened Claws	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:499
+bear	build	104949 Lacerate	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:500
+bear	build	803 Predatory Strikes	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:501
+bear	build	799 Feral Instinct	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:502
+bear	build	809 Leader of the Pack	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:503
+bear	build	104950 Natural Instinct	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:504
+bear	build	801 Blood Frenzy	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:505
+bear	build	104953 Rend and Tear	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:506
+bear	build	104956 Primal Bite	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:507
+bear	build	808 Heart of the Wild	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:508
+bear	build	824 Naturalist	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:509
+bear	build	104924 Genesis	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:510
+bear	build	764 Nature's Reach	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:511
+bear	build	104927 Nature's Majesty	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:512
 feral	build	tb 302	replaced	rank 1; forever 761; matched_by spell	forever/data/waterys/talents-detail.csv:466
 feral	build	tb 303	replaced	rank 4; forever 921; matched_by spell	forever/data/waterys/talents-detail.csv:467
 feral	build	tb 307	replaced	rank 3; forever 791; matched_by position-custom	forever/data/waterys/talents-detail.csv:468
@@ -178,18 +178,18 @@ feral	build	tb 281	replaced	rank 1; forever 1162; matched_by position-custom	for
 feral	build	tb 282	kept	rank 5; forever 808; matched_by spell	forever/data/waterys/talents-detail.csv:483
 feral	build	tb 283	kept	rank 2; forever 805; matched_by spell	forever/data/waterys/talents-detail.csv:484
 feral	build	tb 284	kept	rank 1; forever 809; matched_by spell	forever/data/waterys/talents-detail.csv:485
-feral	build	104944 Feral Charge	forever-only	aotc 60: 94.7%	forever/data/waterys/talent-builds.csv:476
-feral	build	801 Blood Frenzy	forever-only	replaces TB 276 (Primal Fury: extra rage and combo points on crit); aotc 60: 93.5%	forever/data/waterys/talent-builds.csv:479
-feral	build	104951 Predatory Discipline	forever-only	aotc 60: 76.8%	forever/data/waterys/talent-builds.csv:481
-feral	build	104950 Natural Instinct	forever-only	aotc 60: 97.4%	forever/data/waterys/talent-builds.csv:482
-feral	build	104949 Lacerate	forever-only	aotc 60: 67%	forever/data/waterys/talent-builds.csv:483
-feral	build	104953 Rend and Tear	forever-only	aotc 60: 91.4%	forever/data/waterys/talent-builds.csv:484
-feral	build	113563 Shifting Power	forever-only	aotc 60: 71.6%	forever/data/waterys/talent-builds.csv:485
-feral	build	104956 Primal Bite	forever-only	aotc 60: 68%	forever/data/waterys/talent-builds.csv:487
-feral	build	104924 Genesis	forever-only	aotc 60: 87.3%	forever/data/waterys/talent-builds.csv:488
-feral	build	824 Naturalist	forever-only	aotc 60: 83.6%	forever/data/waterys/talent-builds.csv:489
-feral	build	764 Nature's Reach	forever-only	aotc 60: 79.3%	forever/data/waterys/talent-builds.csv:490
-feral	build	104927 Nature's Majesty	forever-only	aotc 60: 78.8%	forever/data/waterys/talent-builds.csv:491
+feral	build	104944 Feral Charge	forever-only	aotc 60: 94.7%	forever/data/waterys/talent-builds.csv:478
+feral	build	801 Blood Frenzy	forever-only	replaces TB 276 (Primal Fury: extra rage and combo points on crit); aotc 60: 93.5%	forever/data/waterys/talent-builds.csv:481
+feral	build	104951 Predatory Discipline	forever-only	aotc 60: 76.8%	forever/data/waterys/talent-builds.csv:483
+feral	build	104950 Natural Instinct	forever-only	aotc 60: 97.4%	forever/data/waterys/talent-builds.csv:484
+feral	build	104949 Lacerate	forever-only	aotc 60: 67%	forever/data/waterys/talent-builds.csv:485
+feral	build	104953 Rend and Tear	forever-only	aotc 60: 91.4%	forever/data/waterys/talent-builds.csv:486
+feral	build	113563 Shifting Power	forever-only	aotc 60: 71.6%	forever/data/waterys/talent-builds.csv:487
+feral	build	104956 Primal Bite	forever-only	aotc 60: 68%	forever/data/waterys/talent-builds.csv:489
+feral	build	104924 Genesis	forever-only	aotc 60: 87.3%	forever/data/waterys/talent-builds.csv:490
+feral	build	824 Naturalist	forever-only	aotc 60: 83.6%	forever/data/waterys/talent-builds.csv:491
+feral	build	764 Nature's Reach	forever-only	aotc 60: 79.3%	forever/data/waterys/talent-builds.csv:492
+feral	build	104927 Nature's Majesty	forever-only	aotc 60: 78.8%	forever/data/waterys/talent-builds.csv:493
 restoration	build	tb 301	replaced	rank 5; forever 762; matched_by spell	forever/data/waterys/talents-detail.csv:486
 restoration	build	tb 304	dropped	rank 2; forever -; matched_by custom	forever/data/waterys/talents-detail.csv:487
 restoration	build	tb 306	replaced	rank 1; forever 763; matched_by spell	forever/data/waterys/talents-detail.csv:488
@@ -207,16 +207,16 @@ restoration	build	tb 297	kept	rank 3; forever 828; matched_by row-custom	forever
 restoration	build	tb 298	kept	rank 5; forever 825; matched_by spell	forever/data/waterys/talents-detail.csv:500
 restoration	build	tb 299	replaced	rank 2; forever 842; matched_by spell	forever/data/waterys/talents-detail.csv:501
 restoration	build	tb 300	kept	rank 1; forever 844; matched_by position-custom	forever/data/waterys/talents-detail.csv:502
-restoration	build	808 Heart of the Wild	forever-only	aotc 60: 91.8%	forever/data/waterys/talent-builds.csv:511
-restoration	build	104918 Bloom	forever-only	aotc 60: 99.4%	forever/data/waterys/talent-builds.csv:514
-restoration	build	823 Nature's Focus	forever-only	aotc 60: 47.8%	forever/data/waterys/talent-builds.csv:515
-restoration	build	104911 Living Spirit	forever-only	replaces TB 295 (Aessina's Bloom: faster and cheaper Healing Touch after a HoT heal); aotc 60: 97.5%	forever/data/waterys/talent-builds.csv:519
-restoration	build	104910 Wild Growth	forever-only	aotc 60: 89.2%	forever/data/waterys/talent-builds.csv:520
-restoration	build	104924 Genesis	forever-only	aotc 60: 97.4%	forever/data/waterys/talent-builds.csv:523
-restoration	build	104927 Nature's Majesty	forever-only	aotc 60: 96.7%	forever/data/waterys/talent-builds.csv:525
-restoration	build	783 Moonglow	forever-only	replaces TB 304 (Sylvan Blessing: mana regen while casting after a kill); aotc 60: 77.7%	forever/data/waterys/talent-builds.csv:526
-restoration	build	104928 Nature's Splendor	forever-only	aotc 60: 90.8%	forever/data/waterys/talent-builds.csv:527
-restoration	build	764 Nature's Reach	forever-only	aotc 60: 64.1%	forever/data/waterys/talent-builds.csv:528
+restoration	build	808 Heart of the Wild	forever-only	aotc 60: 91.8%	forever/data/waterys/talent-builds.csv:513
+restoration	build	104918 Bloom	forever-only	aotc 60: 99.4%	forever/data/waterys/talent-builds.csv:516
+restoration	build	823 Nature's Focus	forever-only	aotc 60: 47.8%	forever/data/waterys/talent-builds.csv:517
+restoration	build	104911 Living Spirit	forever-only	replaces TB 295 (Aessina's Bloom: faster and cheaper Healing Touch after a HoT heal); aotc 60: 97.5%	forever/data/waterys/talent-builds.csv:521
+restoration	build	104910 Wild Growth	forever-only	aotc 60: 89.2%	forever/data/waterys/talent-builds.csv:522
+restoration	build	104924 Genesis	forever-only	aotc 60: 97.4%	forever/data/waterys/talent-builds.csv:525
+restoration	build	104927 Nature's Majesty	forever-only	aotc 60: 96.7%	forever/data/waterys/talent-builds.csv:527
+restoration	build	783 Moonglow	forever-only	replaces TB 304 (Sylvan Blessing: mana regen while casting after a kill); aotc 60: 77.7%	forever/data/waterys/talent-builds.csv:528
+restoration	build	104928 Nature's Splendor	forever-only	aotc 60: 90.8%	forever/data/waterys/talent-builds.csv:529
+restoration	build	764 Nature's Reach	forever-only	aotc 60: 64.1%	forever/data/waterys/talent-builds.csv:530
 balance	condition	HasSpell("travel form")	live	trainer level 30	ai/playerbot/strategy/druid/DruidActions.cpp:23
 balance	condition	HasAura("travel form", bot)	live	trainer level 30	ai/playerbot/strategy/druid/DruidActions.cpp:23
 balance	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:190

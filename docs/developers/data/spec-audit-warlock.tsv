@@ -144,15 +144,15 @@ affliction	build	tb 354	replaced	rank 1; forever 1022; matched_by position-custo
 affliction	build	tb 322	replaced	rank 5; forever 941; matched_by spell	forever/data/waterys/talents-detail.csv:410
 affliction	build	tb 324	replaced	rank 5; forever 943; matched_by spell	forever/data/waterys/talents-detail.csv:411
 affliction	build	tb 327	replaced	rank 1; forever 963; matched_by spell	forever/data/waterys/talents-detail.csv:412
-affliction	build	105917 Pandemic	forever-only	aotc 60: 98.9% (replaces TB 340 Resilient Shadows: -5%/rank Affliction dispel chance; no Forever dispel node)	forever/data/waterys/talent-builds.csv:405
-affliction	build	110876 Malevolence	forever-only	aotc 60: 97%	forever/data/waterys/talent-builds.csv:407
-affliction	build	105909 Wrack	forever-only	aotc 60: 93.7%	forever/data/waterys/talent-builds.csv:411
-affliction	build	1061 Amplify Curse	forever-only	aotc 60: 77%	forever/data/waterys/talent-builds.csv:413
-affliction	build	1223 Demonic Embrace	forever-only	aotc 60: 79.7%	forever/data/waterys/talent-builds.csv:414
-affliction	build	1242 Fel Vitality	forever-only	aotc 60: 75.8%	forever/data/waterys/talent-builds.csv:415
-affliction	build	105902 Demonic Aegis	forever-only	aotc 60: 66.5%	forever/data/waterys/talent-builds.csv:416
-affliction	build	1281 Demonic Sacrifice	forever-only	aotc 60: 69.8%	forever/data/waterys/talent-builds.csv:417
-affliction	build	944 Improved Shadow Bolt	forever-only	aotc 60: 52.6%	forever/data/waterys/talent-builds.csv:418
+affliction	build	105917 Pandemic	forever-only	aotc 60: 98.9% (replaces TB 340 Resilient Shadows: -5%/rank Affliction dispel chance; no Forever dispel node)	forever/data/waterys/talent-builds.csv:407
+affliction	build	110876 Malevolence	forever-only	aotc 60: 97%	forever/data/waterys/talent-builds.csv:409
+affliction	build	105909 Wrack	forever-only	aotc 60: 93.7%	forever/data/waterys/talent-builds.csv:413
+affliction	build	1061 Amplify Curse	forever-only	aotc 60: 77%	forever/data/waterys/talent-builds.csv:415
+affliction	build	1223 Demonic Embrace	forever-only	aotc 60: 79.7%	forever/data/waterys/talent-builds.csv:416
+affliction	build	1242 Fel Vitality	forever-only	aotc 60: 75.8%	forever/data/waterys/talent-builds.csv:417
+affliction	build	105902 Demonic Aegis	forever-only	aotc 60: 66.5%	forever/data/waterys/talent-builds.csv:418
+affliction	build	1281 Demonic Sacrifice	forever-only	aotc 60: 69.8%	forever/data/waterys/talent-builds.csv:419
+affliction	build	944 Improved Shadow Bolt	forever-only	aotc 60: 52.6%	forever/data/waterys/talent-builds.csv:420
 demonology	build	tb 338	kept	rank 5; forever 1003; matched_by spell	forever/data/waterys/talents-detail.csv:413
 demonology	build	tb 341	replaced	rank 2; forever 1007; matched_by spell	forever/data/waterys/talents-detail.csv:414
 demonology	build	tb 355	kept	rank 2; forever 1222; matched_by position-custom	forever/data/waterys/talents-detail.csv:415
@@ -171,14 +171,14 @@ demonology	build	tb 369	replaced	rank 3; forever 1283; matched_by row-custom	for
 demonology	build	tb 370	kept	rank 5; forever 1244; matched_by spell	forever/data/waterys/talents-detail.csv:428
 demonology	build	tb 371	kept	rank 3; forever 1244; matched_by position-custom	forever/data/waterys/talents-detail.csv:429
 demonology	build	tb 372	kept	rank 1; forever 1282; matched_by spell	forever/data/waterys/talents-detail.csv:430
-demonology	build	105899 Demonic Energies	forever-only	aotc 60: 99.1% (replaces TB 364 Improved Stones: +25%/rank stone effect; no Forever stone node)	forever/data/waterys/talent-builds.csv:420
-demonology	build	1243 Improved Sayaad	forever-only	aotc 60: 53.6%	forever/data/waterys/talent-builds.csv:424
-demonology	build	105896 Demonic Brand	forever-only	aotc 60: 97.7%	forever/data/waterys/talent-builds.csv:425
-demonology	build	105893 Demonic Knowledge	forever-only	aotc 60: 99.7%	forever/data/waterys/talent-builds.csv:428
-demonology	build	105890 Demonic Pact	forever-only	aotc 60: 96.6%	forever/data/waterys/talent-builds.csv:432
-demonology	build	1005 Suppression	forever-only	aotc 60: 81.6%	forever/data/waterys/talent-builds.csv:433
-demonology	build	105897 Decimation	forever-only	aotc 60: 58.9%	forever/data/waterys/talent-builds.csv:434
-demonology	build	943 Bane	forever-only	aotc 60: 58.5%	forever/data/waterys/talent-builds.csv:435
+demonology	build	105899 Demonic Energies	forever-only	aotc 60: 99.1% (replaces TB 364 Improved Stones: +25%/rank stone effect; no Forever stone node)	forever/data/waterys/talent-builds.csv:422
+demonology	build	1243 Improved Sayaad	forever-only	aotc 60: 53.6%	forever/data/waterys/talent-builds.csv:426
+demonology	build	105896 Demonic Brand	forever-only	aotc 60: 97.7%	forever/data/waterys/talent-builds.csv:427
+demonology	build	105893 Demonic Knowledge	forever-only	aotc 60: 99.7%	forever/data/waterys/talent-builds.csv:430
+demonology	build	105890 Demonic Pact	forever-only	aotc 60: 96.6%	forever/data/waterys/talent-builds.csv:434
+demonology	build	1005 Suppression	forever-only	aotc 60: 81.6%	forever/data/waterys/talent-builds.csv:435
+demonology	build	105897 Decimation	forever-only	aotc 60: 58.9%	forever/data/waterys/talent-builds.csv:436
+demonology	build	943 Bane	forever-only	aotc 60: 58.5%	forever/data/waterys/talent-builds.csv:437
 destruction	build	tb 338	replaced	rank 5; forever 1003; matched_by spell	forever/data/waterys/talents-detail.csv:431
 destruction	build	tb 341	kept	rank 2; forever 1007; matched_by spell	forever/data/waterys/talents-detail.csv:432
 destruction	build	tb 321	replaced	rank 5; forever 944; matched_by spell	forever/data/waterys/talents-detail.csv:433
@@ -196,17 +196,17 @@ destruction	build	tb 333	replaced	rank 5; forever 961; matched_by spell	forever/
 destruction	build	tb 334	kept	rank 1; forever 967; matched_by spell	forever/data/waterys/talents-detail.csv:445
 destruction	build	tb 335	replaced	rank 5; forever 966; matched_by spell	forever/data/waterys/talents-detail.csv:446
 destruction	build	tb 336	replaced	rank 1; forever 968; matched_by spell	forever/data/waterys/talents-detail.csv:447
-destruction	build	105880 Conflagrate	forever-only	aotc 60: 97.8%	forever/data/waterys/talent-builds.csv:442
-destruction	build	965 Agonizing Flames	forever-only	aotc 60: 97.6% (replaces TB 323 Demonic Swiftness: faster Imp Firebolt and Succubus Lash of Pain; no Destruction pet node)	forever/data/waterys/talent-builds.csv:443
-destruction	build	105877 Fire and Brimstone	forever-only	aotc 60: 88.6%	forever/data/waterys/talent-builds.csv:444
-destruction	build	105876 Bane of Havoc	forever-only	aotc 60: 89.9%	forever/data/waterys/talent-builds.csv:445
-destruction	build	105875 Shadow and Flame	forever-only	aotc 60: 96.6%	forever/data/waterys/talent-builds.csv:446
-destruction	build	105874 Incinerate	forever-only	aotc 60: 87.4%	forever/data/waterys/talent-builds.csv:447
-destruction	build	1005 Suppression	forever-only	aotc 60: 82%	forever/data/waterys/talent-builds.csv:448
-destruction	build	1223 Demonic Embrace	forever-only	aotc 60: 63%	forever/data/waterys/talent-builds.csv:449
-destruction	build	1242 Fel Vitality	forever-only	aotc 60: 55.3%	forever/data/waterys/talent-builds.csv:451
-destruction	build	105902 Demonic Aegis	forever-only	aotc 60: 55.1%	forever/data/waterys/talent-builds.csv:452
-destruction	build	1281 Demonic Sacrifice	forever-only	aotc 60: 54.3%	forever/data/waterys/talent-builds.csv:453
+destruction	build	105880 Conflagrate	forever-only	aotc 60: 97.8%	forever/data/waterys/talent-builds.csv:444
+destruction	build	965 Agonizing Flames	forever-only	aotc 60: 97.6% (replaces TB 323 Demonic Swiftness: faster Imp Firebolt and Succubus Lash of Pain; no Destruction pet node)	forever/data/waterys/talent-builds.csv:445
+destruction	build	105877 Fire and Brimstone	forever-only	aotc 60: 88.6%	forever/data/waterys/talent-builds.csv:446
+destruction	build	105876 Bane of Havoc	forever-only	aotc 60: 89.9%	forever/data/waterys/talent-builds.csv:447
+destruction	build	105875 Shadow and Flame	forever-only	aotc 60: 96.6%	forever/data/waterys/talent-builds.csv:448
+destruction	build	105874 Incinerate	forever-only	aotc 60: 87.4%	forever/data/waterys/talent-builds.csv:449
+destruction	build	1005 Suppression	forever-only	aotc 60: 82%	forever/data/waterys/talent-builds.csv:450
+destruction	build	1223 Demonic Embrace	forever-only	aotc 60: 63%	forever/data/waterys/talent-builds.csv:451
+destruction	build	1242 Fel Vitality	forever-only	aotc 60: 55.3%	forever/data/waterys/talent-builds.csv:453
+destruction	build	105902 Demonic Aegis	forever-only	aotc 60: 55.1%	forever/data/waterys/talent-builds.csv:454
+destruction	build	1281 Demonic Sacrifice	forever-only	aotc 60: 54.3%	forever/data/waterys/talent-builds.csv:455
 affliction	condition	HasSpell("curse of the elements")	live	trainer level 20	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:383
 affliction	condition	HasAura("soul link", bot)	dead	talent node the build does not take	ai/playerbot/strategy/warlock/WarlockActions.h:406
 affliction	condition	HasAura("blood pact", bot)	live	common row: pet/racial spell on Forever	ai/playerbot/strategy/warlock/WarlockActions.h:579

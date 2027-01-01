@@ -11,6 +11,8 @@
 #include "playerbot/WarriorRageGatePolicy.h"
 #include "playerbot/BattleShoutPolicy.h"
 #include "playerbot/GroupMembers.h"
+#include "playerbot/InstanceBoss.h"
+#include "playerbot/strategy/values/AttackersValue.h"
 #include "WarriorGapCloser.h"
 #include "playerbot/policy/combat/RaidSnarePolicy.h"
 #include "playerbot/LedgeHoldGlue.h"
@@ -899,6 +901,11 @@ namespace ai
             // Stack to 5, then only refresh an expiring stack (donor
             // CastSunderArmorAction::isUseful: stack < 5 or <=6s left).
             Aura* aura = ai->GetAura("sunder armor", target, false);
+            if (!isTank && !playerOrder && bot->GetLevel() == 60 && ai->HasSpell("bloodthirst") &&
+                AI_VALUE2(uint8, "rage", "self target") < WARRIOR_MAIN_STRIKE_RAGE_COST + 15 &&
+                (!aura || aura->GetDuration() > 6000) && !target->GetCharmerOrOwnerPlayerOrPlayerItself() &&
+                (IsInstanceBoss(target->ToCreature()) || AttackersValue::IsTrainingDummyUnit(target)) && !ai->IsInPvp())
+                return false;
             return !aura || aura->GetStackAmount() < 5 || aura->GetDuration() <= 6000;
         }
     };

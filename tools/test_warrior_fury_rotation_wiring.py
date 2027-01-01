@@ -45,6 +45,18 @@ class FuryRotationWiringTest(unittest.TestCase):
         arms = (WARRIOR / "ArmsWarriorStrategy.cpp").read_text()
         self.assertRegex(arms, r'"slam",\s*NextAction::array\(0, new NextAction\("slam"')
 
+    def test_sunder_reserves_rage_for_bloodthirst_on_level_60_bosses(self):
+        actions = (WARRIOR / "WarriorActions.h").read_text()
+        start = actions.index("class CastSunderArmorAction")
+        sunder = actions[start:actions.index("\n    };", start)]
+        reserve = sunder[sunder.index("if (!isTank && !playerOrder"):]
+        for check in ('bot->GetLevel() == 60', 'ai->HasSpell("bloodthirst")', '!ai->IsInPvp()',
+                      '!target->GetCharmerOrOwnerPlayerOrPlayerItself()', 'IsInstanceBoss(target->ToCreature())',
+                      'AttackersValue::IsTrainingDummyUnit(target)', 'WARRIOR_MAIN_STRIKE_RAGE_COST + 15',
+                      '(!aura || aura->GetDuration() > 6000)'):
+            self.assertIn(check, reserve)
+        self.assertIn("return false;", reserve)
+
 
 class SharedBoostWiringTest(unittest.TestCase):
     def setUp(self):
