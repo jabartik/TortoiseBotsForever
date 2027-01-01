@@ -19,8 +19,8 @@ OBJECTIVE = read("forever/src/host/bg/TbBgObjective.cpp")
 OBJECTIVE_H = read("forever/src/host/bg/TbBgObjective.h")
 POLICY = read("ai/playerbot/policy/bg/BgHumanLikePolicy.h")
 LIMITS = read("ai/playerbot/policy/bg/BgLimits.h")
-SEARCH_POLICY = read("ai/playerbot/policy/bg/BgHumanLikePolicy.h")
 CONF = read("forever/conf/tortoisebots.conf.dist")
+SCRIPTS = read("forever/src/TbScripts.cpp")
 WORLD_DOCS = read("docs/world/queues.md")
 SETTINGS_DOCS = read("docs/server/settings/queues.md")
 ACTIONS = "ai/playerbot/strategy/actions"
@@ -29,7 +29,7 @@ VALUES = "ai/playerbot/strategy/values"
 
 class BgHumanLikeWiring(unittest.TestCase):
     def test_opt_in_is_scoped_to_free_bots_in_two_maps(self):
-        self.assertRegex(read("forever/conf/tortoisebots.conf.dist"), r"(?m)^TortoiseBots\.Bg\.HumanLike = 0$")
+        self.assertRegex(CONF, r"(?m)^TortoiseBots\.Bg\.HumanLike = 0$")
         self.assertIn('GetIntDefault("TortoiseBots.Bg.HumanLike", 0, true)', QUEUE)
         scope = QUEUE.split("bool HumanLikeBgBot(Player* bot)")[1].split("\n}")[0]
         self.assertIn("S().enabled && S().humanLike", scope)
@@ -71,11 +71,10 @@ class BgHumanLikeWiring(unittest.TestCase):
         for text in (AB, AV):
             self.assertIn("bool const humanLike = HumanLikeBgBot(player);", text)
             self.assertIn("step.humanLike = humanLike;", text)
-        self.assertIn("OffsetRoute(bot, route, BgHumanOwnLineYd(", OBJECTIVE)
-        self.assertIn("std::fabs(z - p.z) <= kBgOwnLineGroundYd", OBJECTIVE)
-        self.assertIn("IsWithinLOS(", OBJECTIVE)
-        self.assertIn("Movement::PointsArray route = path.GetPath();", OBJECTIVE)
         offset = OBJECTIVE.split("void OffsetRoute(")[1].split("\n}")[0]
+        self.assertIn("OpenGroundLine(bot, original, candidate)", offset)
+        self.assertIn("OpenGroundLine(bot, previous, candidate)", offset)
+        self.assertIn("OpenGroundLine(bot, candidate, route[index + 1])", offset)
         self.assertNotIn("CalculatePath(", offset)
         start = OBJECTIVE.split("WalkStart StartObjectiveMove(")[1].split("\n}")[0]
         self.assertEqual(start.count("CalculatePath("), 1)
@@ -85,15 +84,14 @@ class BgHumanLikeWiring(unittest.TestCase):
     def test_defenders_keep_moving_near_the_flag(self):
         self.assertIn("BgHumanIdleWait(", POLICY)
         self.assertIn("BgHumanStep(", POLICY)
-        self.assertIn("kBgIdleRadiusYd = 8.0f;", LIMITS)
+        self.assertIn("kBgIdleRadiusYd = 7.5f;", LIMITS)
         self.assertIn("ObjectiveStates()[guid]", OBJECTIVE)
         self.assertIn("BgHumanIdleWait(guid,", OBJECTIVE)
-        self.assertIn("bot->SetFacingTo(std::atan2(step.entrance.y", OBJECTIVE)
-        self.assertIn("step.humanLike = humanLike;", AB)
-        self.assertRegex(AB, r"step\.idle = humanLike && !facts\.attacker && objective\.why == AbWhy::Garrison && objective\.node >= 0;")
-        self.assertRegex(AV, r"step\.idle = humanLike && !facts\.attacker && objective\.action == AvAction::Hold && objective\.node >= 0;")
-        self.assertIn("step.entrance = map->start[", AB)
-        self.assertIn("step.entrance = map->start[", AV)
+        self.assertIn("IdleSpot(bot, candidate, step.idleCentre)", OBJECTIVE)
+        self.assertIn("IdleRoute(bot, route, *idleCentre)", OBJECTIVE)
+        self.assertIn("bot->SetFacingTo(facing);", OBJECTIVE)
+        self.assertIn("objective.why == AbWhy::Garrison", AB)
+        self.assertIn("objective.action == AvAction::Hold", AV)
 
     def test_base_call_rate_and_nearby_help(self):
         self.assertIn("BgHumanCallDue(", POLICY)
@@ -103,19 +101,32 @@ class BgHumanLikeWiring(unittest.TestCase):
         self.assertIn("kBgHumanCallNearYd = 60.0f;", LIMITS)
         for text in (AB, AV):
             self.assertIn("SayBgCall(", text)
-            self.assertIn("instance.callAt[", text)
+            self.assertIn("instance.calls[node]", text)
+            self.assertRegex(text, r"InstanceNodes& NodesOf\(")
         self.assertIn("bool SayBgCall(", QUEUE_H)
-        self.assertIn("BgHumanCallDue(", QUEUE)
-        self.assertIn("kBgHumanCallLine", QUEUE)
-        self.assertIn("CHAT_MSG_BATTLEGROUND", QUEUE)
-        self.assertIn("member.Team == team", QUEUE)
-        self.assertIn("facts.helpNode = std::int32_t(node);", AV)
-        self.assertIn("facts.guarded[node] = false, facts.answersCall = true;", AB)
+        call = QUEUE.split("bool SayBgCall(")[1].split("\n}")[0]
+        self.assertIn("defender->IsAlive()", call)
+        self.assertIn("isDefender(guid.GetCounter())", call)
+        self.assertIn("BgHumanCallDue(", call)
+        self.assertIn("packet.Initialize(CHAT_MSG_INSTANCE_CHAT,", call)
+        self.assertIn("member.Team != team", call)
+        self.assertIn("call.lastMs = now;", call)
+        self.assertIn("facts.answersCall", AB)
+        self.assertIn("BgCallReaches(player, base, call, now)", AB)
+        self.assertIn("BgCallReaches(player, base, call, now)", AV)
+
+    def test_node_call_state_has_one_world_update_writer(self):
+        update = SCRIPTS.split("void OnBeforeMapsUpdate(")[1].split("\n    }")[0]
+        self.assertIn("TortoiseBots::bg::Update(diff)", update)
+        inside = QUEUE.split("void TickInside(")[1].split("\n}")[0]
+        for name in ("Ab", "Av"):
+            self.assertEqual(QUEUE.count(f"Tick{name}Tactics("), 1)
+            self.assertIn(f"Tick{name}Tactics(player, now);", inside)
 
     def test_docs_list_the_three_changes(self):
-        for needle in ("their own side offset", "small steps within 8 yards", "short call in the battleground chat"):
+        for needle in ("side offsets", "within 8 yards", "battleground chat"):
             self.assertIn(needle, WORLD_DOCS)
-        self.assertIn("own side offset", SETTINGS_DOCS)
+        self.assertIn("side offsets", SETTINGS_DOCS)
 
 if __name__ == "__main__":
     unittest.main()

@@ -137,7 +137,7 @@ With it off no bot queues for a battleground, no invitation is answered, nothing
 ### `TortoiseBots.Bg.HumanLike`
 
 Set to `1` to vary when free bots leave the gate, which nearby enemy they pick and when they release after dying,
-and to give defenders their own side offset on trips, small idle steps near the flag and a short base call for help.
+and to allow side offsets on open ground, idle steps with the flag in sight and calls for help from living defenders.
 Applies to Arathi Basin and Alterac Valley, including matches from the random queue. Apply with `.reload config`.
 
 ### `TortoiseBots.Bg.Maps`

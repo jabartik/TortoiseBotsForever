@@ -227,6 +227,8 @@ It checks the core's battleground eligibility and the banner's selectability bef
 A refused cast puts the banner's GUID on a five-second retry delay in the bot's objective state.
 With `TortoiseBots.Bg.HumanLike` on, the queue service times opening departures and spirit release for free bots in Arathi Basin
 and Alterac Valley. The engine's automatic spirit release checks the same clock. The core handles the repop request and waves.
+The objective layer checks collision and terrain before changing a route, and checks flag visibility and standing clearance for idle steps.
+The world-thread queue service sends calls to the defender's team and keeps one cooldown per base, including calls sent at clock zero.
 
 Pool creation confirms ownership for up to 30 seconds. If the check is still unanswered, the pool keeps the unfinished entry
 for reconciliation. It marks a pool character ready after verifying its matching ready account row.

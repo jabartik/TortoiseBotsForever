@@ -2477,23 +2477,49 @@ bool HoldHumanLikeBgRelease(Player* bot)
     return !pause.durationMs || pause.Pending(NowMs());
 }
 
-bool SayBgCall(Player* p, std::uint32_t team, float x, float y, bool defender, std::uint32_t& lastMs, std::uint32_t now) {
-    std::uint8_t there = 0;
-    for (auto const& [guid, member] : p->GetBattleground()->GetPlayers())
-        if (member.Team == team && BotMgr::Instance().IsFreeBot(guid))
-            if (Player* b = ObjectAccessor::GetPlayer(*p, guid); b && b->IsAlive() &&
-                b->GetExactDist(x, y, p->GetPositionZ()) <= kBgHumanCallNearYd) ++there;
-    if (!there || there > kBgHumanCallMaxDefenders || !defender || !BgHumanCallDue(true, there, lastMs, now))
-        return there && there <= kBgHumanCallMaxDefenders;
-    lastMs = now;
+bool BgCallReaches(Player* bot, BgPoint const& base, BgHumanCall const& call, std::uint32_t now)
+{
+    return call.team == bot->GetBGTeam() && call.Recent(now) &&
+        bot->GetExactDist(base.x, base.y, base.z) <= kBgHumanCallNearYd;
+}
+
+bool SayBgCall(Player* defender, BgPoint const& base, BgHumanCall& call, std::uint32_t now,
+    std::function<bool(std::uint64_t)> const& isDefender)
+{
+    if (!defender->IsAlive() || !defender->IsInWorld() || call.Recent(now) ||
+        defender->GetExactDist(base.x, base.y, base.z) > kBgHumanCallNearYd)
+        return false;
+
+    auto const& players = defender->GetBattleground()->GetPlayers();
+    std::uint32_t const team = defender->GetBGTeam();
+    std::uint32_t livingDefenders = 1;
+    for (auto const& [guid, member] : players)
+    {
+        if (member.Team != team || guid == defender->GetGUID() || !BotMgr::Instance().IsFreeBot(guid) ||
+            !isDefender(guid.GetCounter()))
+            continue;
+        Player* ally = ObjectAccessor::GetPlayer(*defender, guid);
+        if (ally && ally->IsAlive() && ally->IsInWorld() && ally->GetExactDist(base.x, base.y, base.z) <= kBgHumanCallNearYd)
+            ++livingDefenders;
+    }
+    if (!BgHumanCallDue(livingDefenders, call, now))
+        return false;
+
+    call.lastMs = now;
+    call.team = team;
     WorldPackets::Chat::Chat packet;
-    for (auto const& [guid, member] : p->GetBattleground()->GetPlayers())
-        if (member.Team == team)
-            if (Player* to = ObjectAccessor::GetPlayer(*p, guid); to && to->IsInWorld())
-                packet.Initialize(CHAT_MSG_BATTLEGROUND, LANG_UNIVERSAL, p, to, kBgHumanCallLine),
-                    to->SendDirectMessage(packet.Write());
+    packet.Initialize(CHAT_MSG_INSTANCE_CHAT, LANG_UNIVERSAL, defender, nullptr, kBgHumanCallLine);
+    WorldPacket const* message = packet.Write();
+    for (auto const& [guid, member] : players)
+    {
+        if (member.Team != team)
+            continue;
+        if (Player* ally = ObjectAccessor::GetPlayer(*defender, guid); ally && ally->IsInWorld())
+            ally->SendDirectMessage(message);
+    }
     return true;
 }
+
 void LogObjectiveEvent(Player* player, char const* kind, char const* why, std::int32_t node)
 {
     if (!player)

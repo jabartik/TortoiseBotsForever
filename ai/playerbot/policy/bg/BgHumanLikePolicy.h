@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <optional>
 
 #include "BgIds.h"
 #include "BgLimits.h"
@@ -37,21 +38,52 @@ struct BgHumanPause
     constexpr bool Pending(std::uint32_t now) const { return now - startedMs < durationMs; }
 };
 
-inline constexpr std::uint32_t BgHumanMix(std::uint32_t a, std::uint32_t b)
-{ std::uint32_t h = (a * 2654435761u) ^ (b * 2246822519u); return ((h ^ (h >> 16)) * 2654435761u) >> 8; }
-inline constexpr float BgHumanOwnLineYd(std::uint32_t g, std::uint32_t t)
-{ std::uint32_t const h = BgHumanMix(g, t); return float(3 + (h >> 1) % 10) * (h & 1u ? float(1) : float(-1)); }
-inline constexpr std::uint32_t BgHumanIdleWait(std::uint32_t g, std::uint32_t c) { return 8000u + BgHumanMix(g,c) % 17001u; }
-inline void BgHumanStep(float cx, float cy, float cz, std::uint32_t g, std::uint32_t c, float& x, float& y, float& z) {
-    std::uint32_t const h = BgHumanMix(g, 0);
-    float const a = (float(h & 1023u) + float(c) * float(397)) / float(1024) * kBgIdleTurnRad;
-    float const r = kBgIdleRadiusYd * float(6 + int(h % 3u)) / float(8);
-    x = cx + std::cos(a) * r; y = cy + std::sin(a) * r; z = cz;
+inline constexpr std::uint32_t BgHumanMix(std::uint32_t guid, std::uint32_t sequence)
+{
+    std::uint32_t const hash = (guid * 2654435761u) ^ (sequence * 2246822519u);
+    return ((hash ^ (hash >> 16)) * 2654435761u) >> 8;
 }
-struct BgHumanIdle { std::uint32_t cycle = 0, atMs = 0; bool seen = false; };
+
+inline constexpr float BgHumanOwnLineYd(std::uint32_t guid, std::uint32_t trip)
+{
+    std::uint32_t const hash = BgHumanMix(guid, trip);
+    float const distance = float(3 + (hash >> 1) % 10);
+    return hash & 1u ? distance : -distance;
+}
+
+inline constexpr std::uint32_t BgHumanIdleWait(std::uint32_t guid, std::uint32_t cycle)
+{
+    return 8000u + BgHumanMix(guid, cycle) % 17001u;
+}
+
+inline void BgHumanStep(float centreX, float centreY, float centreZ, std::uint32_t guid, std::uint32_t cycle,
+    float& x, float& y, float& z)
+{
+    std::uint32_t const hash = BgHumanMix(guid, 0);
+    float const angle = float((hash + cycle * 397u) & 1023u) / float(1024) * kBgIdleTurnRad;
+    float const radius = kBgIdleRadiusYd * float(6 + hash % 3u) / float(8);
+    x = centreX + std::cos(angle) * radius;
+    y = centreY + std::sin(angle) * radius;
+    z = centreZ;
+}
+
 inline constexpr std::uint32_t kBgHumanCallCooldownMs = 45000;
 inline constexpr std::uint32_t kBgHumanCallMaxDefenders = 2;
 inline constexpr char const* kBgHumanCallLine = "Help! They are taking this base!";
-inline constexpr bool BgHumanCallDue(bool a, std::uint32_t n, std::uint32_t last, std::uint32_t now)
-{ return a && n && n <= kBgHumanCallMaxDefenders && (!last || now - last >= kBgHumanCallCooldownMs); }
+
+struct BgHumanCall
+{
+    std::optional<std::uint32_t> lastMs;
+    std::uint32_t team = 0;
+
+    constexpr bool Recent(std::uint32_t now) const
+    {
+        return lastMs && now - *lastMs < kBgHumanCallCooldownMs;
+    }
+};
+
+inline constexpr bool BgHumanCallDue(std::uint32_t livingDefenders, BgHumanCall const& call, std::uint32_t now)
+{
+    return livingDefenders > 0 && livingDefenders <= kBgHumanCallMaxDefenders && !call.Recent(now);
+}
 } // namespace TortoiseBots::bg

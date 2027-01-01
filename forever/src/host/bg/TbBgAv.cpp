@@ -12,6 +12,7 @@
 #include "TbBotMgr.h"
 
 #include "ai/playerbot/policy/bg/AvObjectivePolicy.h"
+#include "ai/playerbot/policy/bg/BgHumanLikePolicy.h"
 #include "ai/playerbot/policy/bg/BgIds.h"
 
 #include "Battleground.h"
@@ -62,7 +63,7 @@ struct InstanceNodes
     std::uint32_t atMs = 0;
     std::array<AvNodeState, kAvNodeCount> nodes{};
     std::array<std::uint32_t, kAvNodeCount> assaultedSinceMs{};  // the first tick this node read as assaulted (either side)
-    std::array<std::array<std::uint32_t, kAvNodeCount>, 2> callAt{};    // per side and node: last base call
+    std::array<BgHumanCall, kAvNodeCount> calls{};
 };
 
 // The `.tb bg events` kind of a step: the node under assault or defence, the plain objective, the general push.
@@ -140,7 +141,7 @@ bool Assaulted(AvNodeState state)
 // The instance's fifteen node states, decoded from the core's NodeWorldStates rows; one read per instance per second, shared by
 // every bot of the match. A node's assault clock starts on the first tick it reads as assaulted (the core's own capture timer
 // starts at the assault), so the hold window below measures the same five minutes the map does.
-InstanceNodes const& NodesOf(Battleground const* battleground, Map const* map, std::uint32_t now)
+InstanceNodes& NodesOf(Battleground const* battleground, Map const* map, std::uint32_t now)
 {
     InstanceNodes& entry = InstanceCache()[battleground->GetInstanceID()];
     if (entry.atMs != now)
@@ -282,15 +283,30 @@ void TickAvTactics(Player* player, std::uint32_t now)
     }
     for (std::size_t general = 0; general < facts.generals.size(); ++general)
         facts.generals[general] = PointOf(map->generals[general]);
-
-    if (humanLike)
-        for (std::size_t node = 0; node < kAvNodeCount; ++node)
-            if (AvOwnNode(std::int32_t(node), facts.side) && AvEnemyAssaulted(instance.nodes[node], facts.side) &&
-                SayBgCall(player, player->GetBGTeam(), facts.nodePoints[node].x, facts.nodePoints[node].y, !facts.attacker,
-                    instance.callAt[sideIndex][node], now))
-                facts.helpNode = std::int32_t(node);
     AvPrepareClickFacts(lane.click, instance.nodes, now, facts);
 
+    if (humanLike && facts.inProgress)
+    {
+        float nearestCallYd = kBgHumanCallNearYd;
+        for (std::size_t node = 0; node < kAvNodeCount; ++node)
+        {
+            if (!AvOwnNode(std::int32_t(node), facts.side) || !AvEnemyAssaulted(instance.nodes[node], facts.side))
+                continue;
+            BgPoint const& base = map->avNodes[node];
+            BgHumanCall& call = instance.calls[node];
+            if (!facts.attacker)
+                SayBgCall(player, base, call, now, [](std::uint64_t ally) { return AvDefends(std::uint32_t(ally)); });
+            else if (!facts.clickBlocked[node] && !facts.routeBlocked[node] && BgCallReaches(player, base, call, now))
+            {
+                float const distance = player->GetExactDist(base.x, base.y, base.z);
+                if (facts.helpNode < 0 || distance < nearestCallYd)
+                {
+                    nearestCallYd = distance;
+                    facts.helpNode = std::int32_t(node);
+                }
+            }
+        }
+    }
     AvObjective const objective = AvChooseObjective(facts);
     if (objective.action == AvAction::None)
         return;
@@ -307,9 +323,12 @@ void TickAvTactics(Player* player, std::uint32_t now)
         step.click.node = objective.node;
     }
     step.result = &stepResult;
-    AvPoint const& post = facts.nodePoints[objective.node >= 0 ? std::size_t(objective.node) : 0];
     step.idle = humanLike && !facts.attacker && objective.action == AvAction::Hold && objective.node >= 0;
-    step.idleCentre = { post.x, post.y, post.z }; step.entrance = map->start[sideIndex == 0 ? 1 : 0];
+    if (step.idle)
+    {
+        step.idleCentre = map->avNodes[std::size_t(objective.node)];
+        step.enemyStart = map->start[1 - sideIndex];
+    }
     ApplyBgObjective(player, step);
 
     if (stepResult.routeRefused && objective.node >= 0)

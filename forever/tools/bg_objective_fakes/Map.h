@@ -32,10 +32,18 @@ public:
         return found == objects.end() ? nullptr : found->second;
     }
 
-    template <class Phase>
-    float GetHeight(Phase const&, float, float, float z, bool, float) const { return z; }
-    template <class Phase, class Ignore>
-    bool isInLineOfSight(Phase const&, float, float, float, float, float, float, bool, Ignore) const { return true; }
+    float GetHeight(PhaseShift const&, float x, float y, float, bool useVmaps, float) const
+    {
+        return height ? height(x, y, useVmaps) : 0.0f;
+    }
 
+    bool isInLineOfSight(PhaseShift const&, float x, float y, float, float toX, float toY, float,
+        LineOfSightChecks, VMAP::ModelIgnoreFlags) const
+    {
+        return !lineOfSight || lineOfSight(x, y, toX, toY);
+    }
+
+    float (*height)(float, float, bool) = nullptr;
+    bool (*lineOfSight)(float, float, float, float) = nullptr;
     std::map<std::uint32_t, GameObject*> objects;   // by guid counter
 };

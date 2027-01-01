@@ -43,7 +43,6 @@ public:
     bool IsInCombat() const { return inCombat; }
     bool CanUseBattlegroundObject(GameObject*) const { return canUseBattlegroundObject; }
     bool HasUnitState(uint32_t states) const { return (state & states) != 0; }
-    bool IsWithinLOS(float, float, float) const { return true; }
     PhaseShift GetPhaseShift() const { return {}; }
     void SetFacingTo(float angle) { orientation = angle; }
     float GetOrientation() const { return orientation; }
