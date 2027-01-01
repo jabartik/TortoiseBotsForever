@@ -924,10 +924,11 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         bool const casting = bot->IsNonMeleeSpellCast(true);
         bool const botFighting = sServerFacade.IsInCombat(bot) || bot->GetVictim() != nullptr ||
             !bot->getAttackers().empty();
-        Unit* const selected = context->GetValue<Unit*>("current target")->Get();
-        bool const attackOrdered = !context->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty() ||
-            (selected && selected->IsAlive() && bot->IsHostileTo(selected));
-        bool const groupFighting = !botFighting && !attackOrdered && (IsGroupMemberNearInCombat() ||
+        bool const attackOrdered = !context->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty();
+        // Who needs mana first drinks on while the others fight; only an order or an enemy on himself gets him up.
+        bool const needsMana = bot->GetPowerType() == POWER_MANA &&
+            GetManaPercent() < sPlayerbotAIConfig.mediumMana;
+        bool const groupFighting = !botFighting && !attackOrdered && !needsMana && (IsGroupMemberNearInCombat() ||
             RunFightHolds((uint32)context->GetValue<int32>("manual int", "run fight until ms")->Get(),
                 WorldTimer::getMSTime()));
         if (ai::MealSleepEndsOnFight(true, isWaiting, casting, botFighting, attackOrdered, groupFighting))

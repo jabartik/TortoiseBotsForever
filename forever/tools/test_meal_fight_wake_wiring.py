@@ -48,8 +48,9 @@ class MealFightWakeWiring(unittest.TestCase):
         self.assertIn("ai::MealSleepEndsOnFight(", head)
         # The three facts the brief names: an attack order, damage taken and a group fight.
         self.assertIn('context->GetValue<ObjectGuid>("explicit attack target")->Get()', head)
-        self.assertIn('context->GetValue<Unit*>("current target")->Get()', head)
-        self.assertIn("bot->IsHostileTo(selected)", head)
+        # An old selection is no order, and who needs mana drinks on while the others fight.
+        self.assertNotIn('"current target"', head)
+        self.assertIn("!attackOrdered && !needsMana && (IsGroupMemberNearInCombat()", head)
         self.assertIn("bot->getAttackers()", head)
         self.assertIn("IsGroupMemberNearInCombat()", head)
         self.assertIn("RunFightHolds(", head)
