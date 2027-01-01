@@ -5093,7 +5093,8 @@ public:
     void ReadBossDoor(Facts& f, ai::PlanStep const& boss, ai::PlanStep const& point)
     {
         GameObject* door = nullptr;
-        fx::ReadWaitObject(f, ReadObject(boss.door, boss.x, boss.y, boss.z, ai::kPlanDoorSearchYd, &door));
+        fx::ReadWaitObject(f, ReadObject(boss.door ? boss.door : boss.entry,
+            boss.x, boss.y, boss.z, ai::kPlanDoorSearchYd, &door));
         if (!f.objectIsDoor || !door)
             return;
         DoorWatch::DoorBox const box = ReadBossDoorBox(*door);
@@ -5576,6 +5577,9 @@ void ReadStep(Ctx& c, Facts& f)
     CoreStepWorld world(c, f);
     fx::ReadStepFacts(f, run, lead, c.state->moveProbe, world);
     auto const* bossRow = DungeonRun::FactStep(run);
+    if (auto const* door = DungeonRun::RitualRetryDoor(run); door && bossRow == DungeonRun::Current(run) &&
+        lead.alive && c.map && c.map == c.lead->FindMap() && run.plan->map == lead.mapId && !f.anyInCombat)
+        world.ReadBossDoor(f, *door, *bossRow);
     if (auto const* bossDoor = DungeonRun::BossDoorRow(run);
         bossDoor && bossRow == DungeonRun::Current(run) && lead.alive && c.map && c.map == c.lead->FindMap() &&
         run.plan->map == lead.mapId)

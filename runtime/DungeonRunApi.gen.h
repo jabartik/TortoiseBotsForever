@@ -14,6 +14,8 @@ const PlanStep* Current(const Run& r);
 
 const PlanStep* BossDoorRow(const Run& r);
 
+const PlanStep* RitualRetryDoor(const Run& r);
+
 bool EscortEventOn(const Run& r);
 
 const PlanStep* EscortLastBoss(const Run& r);

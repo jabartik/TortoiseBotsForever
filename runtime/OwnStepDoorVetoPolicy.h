@@ -110,6 +110,7 @@ inline FollowWalk ChooseFollowWalk(bool blocked, std::size_t trackPoints)
 
 struct Ask
 {
+    DoorWatch::NearDoor door;
     bool has = false;
     std::uint32_t map = 0;
     float x = 0.0f, y = 0.0f, z = 0.0f;

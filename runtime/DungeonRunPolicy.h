@@ -7707,6 +7707,16 @@ TB_RUN_FN const PlanStep* BossDoorRow(const Run& r)
     return row->kind == PlanStepKind::Boss && row->door ? row : nullptr;
 }
 
+TB_RUN_FN const PlanStep* RitualRetryDoor(const Run& r)
+{
+    const PlanStep* s = Current(r);
+    if (!s || s->kind != PlanStepKind::Ritual || r.playerLed || r.orderSent || !r.step)
+        return nullptr;
+    const PlanStep& open = r.plan->steps[r.step - 1];
+    return open.kind == PlanStepKind::Open && open.leg == s->leg && (r.autoRegroups || r.eventRearmed.count(r.step))
+        ? &open : nullptr;
+}
+
 // The run stands on an escort event's own rows (Wailing Caverns' Disciple of Naralex): a gossip row before the current
 // step started it and one of its escort holds (kPlanFlagEscortNpc) still lies at or after it. The event's walk legs are
 // the escort's too: the NPC is followed there, and his death is seen there, not only at a hold.
@@ -45939,18 +45949,21 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
     std::uint32_t dt = kTickMs, bool held = false)
 {
     const PlanStep* const boss = BossDoorRow(r);
-    if (!boss || f.anyInCombat || f.leadInCombat || BossDoorBossDown(r, f, *boss))
+    const PlanStep* const ritualDoor = RitualRetryDoor(r);
+    bool const retry = ritualDoor || r.autoRegroups;
+    if ((!boss && !ritualDoor) || f.anyInCombat || f.leadInCombat || (boss && BossDoorBossDown(r, f, *boss)) ||
+        (retry && (r.regroup || r.walkBack || r.walkBackDue)))
         return false;
     bool const staging = s.kind == PlanStepKind::Move;
-    const PlanStep* const point = staging ? &s : (r.step ? &r.plan->steps[r.step - 1] : nullptr);
-    if (!point || point->kind != PlanStepKind::Move || point->leg != boss->leg)
+    const PlanStep* const point = staging || ritualDoor ? &s : (r.step ? &r.plan->steps[r.step - 1] : nullptr);
+    if (!ritualDoor && (!point || point->kind != PlanStepKind::Move || point->leg != boss->leg))
     {
         if (!held)
             Pause(r, "boss door " + std::to_string(boss->door) + " has no gathering point inside");
         return !held;
     }
     bool const open = BossDoorOpen(f);
-    if (FactStep(r) != Current(r) || (!open && !r.bossDoorGatherMs && !BossDoorBlocksMember(f, boss->door)))
+    if (!retry && (FactStep(r) != Current(r) || (!open && !r.bossDoorGatherMs && !BossDoorBlocksMember(f, boss->door))))
     {
         if (!held)
             r.note = "waiting for an open read of boss door " + std::to_string(boss->door);
@@ -45962,6 +45975,8 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
     };
     auto const atPoint = [&](float x, float y, float z, bool inside, float range)
     {
+        if (retry)
+            return f.bossDoorSideKnown && inside && std::fabs(z - point->z) <= kStragglerDzYd;
         return distanceToPoint(x, y, z) <= range &&
             (!f.bossDoorSideKnown || (inside && std::fabs(z - point->z) <= kStragglerDzYd));
     };
@@ -45985,7 +46000,7 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
     bool const botsReady = leadReady && !f.dead && !f.unreadMemberSlots && f.members.size() == f.alive &&
         std::all_of(f.members.begin(), f.members.end(), botAtPoint);
     bool const playersReady = std::all_of(f.players.begin(), f.players.end(), playerAtPoint);
-    std::string const door = "boss door " + std::to_string(boss->door);
+    std::string const door = "boss door " + std::to_string(ritualDoor ? ritualDoor->entry : boss->door);
     if (!botsReady || !playersReady)
     {
         std::string missing;
@@ -46042,13 +46057,14 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
 
         // This tick's gate hold is for a member shut out of a gate (GateHoldTick): its time is not this gather's.
         // While a regroup raises a dead member the clock stands still; a revive that never comes ends at its own pause.
-        if ((!held || r.shutOutHeldTick != r.tickNo) && !(r.regroup && f.dead))
-            r.bossDoorGatherMs += std::min(dt, kBossDoorGatherMs - r.bossDoorGatherMs);
-        std::uint32_t const leftMs = kBossDoorGatherMs - r.bossDoorGatherMs;
+        std::uint32_t const cap = retry ? kGatherCapMs : kBossDoorGatherMs;
+        if ((retry || !held || r.shutOutHeldTick != r.tickNo) && !(r.regroup && f.dead))
+            r.bossDoorGatherMs += std::min(dt, cap - r.bossDoorGatherMs);
+        std::uint32_t const leftMs = cap - r.bossDoorGatherMs;
         if (!leftMs)
         {
             Pause(r, "the party did not gather inside " + door + " within " +
-                std::to_string(kBossDoorGatherMs / 1000) + " s: " + missing);
+                std::to_string(cap / 1000) + " s: " + missing);
             if (order.compare(0, 4, "stay") != 0)
                 order.clear();
             return true;
@@ -46072,7 +46088,7 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
             for (const MemberFact& m : f.members)
             {
                 if (m.name.empty() || m.name == f.carrier || m.held || m.frozen || !botPositionUsable(m) ||
-                    distanceToPoint(m.x, m.y, m.z) <= kBossDoorFollowerYd || mayFinishCast(m))
+                    botAtPoint(m) || mayFinishCast(m))
                     continue;
                 auto const still = r.still.find(m.name);
                 if (still != r.still.end() && still->second.ms >= kBossDoorWalkStillMs &&
@@ -46085,7 +46101,7 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
             float const bossYd = ai::PlanDistance(point->x, point->y, point->z, f.bossWakeX, f.bossWakeY, f.bossWakeZ);
             if (f.bossWakeRead && bossYd <= f.bossWakeYd + kExactArriveYd)
             {
-                Pause(r, "the gathering point inside boss door " + std::to_string(boss->door) + " is in aggro range");
+                Pause(r, "the gathering point inside " + door + " is in aggro range");
                 return true;
             }
             // The retry for the whole party would end a cast too: it waits while every other member who is not at the
@@ -51768,6 +51784,8 @@ inline void RitualStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t 
             r.note = what + ": waiting for " + f.carrier + " to finish an earlier order";
             return;
         }
+        if (BossDoorGatherTick(r, f, s, order, dt))
+            return;
         std::vector<std::string> const bots = RitualBots(f, want, r.ritualExclude);
         if (bots.size() < want)
         {
@@ -64210,7 +64228,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
             order = TickBodyGuarded(r, f, dt, lines, combatForRounds);
     }
     // Gate and resurrection orders keep their priority while the gathering point still waits for the same party.
-    if (r.state == State::Running && Current(r) == stepBeforeBody && BossDoorRow(r) &&
+    if (r.state == State::Running && Current(r) == stepBeforeBody && (BossDoorRow(r) || RitualRetryDoor(r)) &&
         (doorHeld || (r.regroup && (f.dead || r.bossDoorGatherMs) && !WipeReturnInFlight(r))))
     {
         if (doorHeld)
