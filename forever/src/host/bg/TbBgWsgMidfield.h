@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
 
 #include "ai/playerbot/policy/bg/BgLimits.h"
 #include "ai/playerbot/policy/bg/WsgObjectivePolicy.h"
@@ -14,6 +15,7 @@
 #include "Map.h"
 #include "PathGenerator.h"
 #include "Player.h"
+#include "Timer.h"
 
 namespace TortoiseBots
 {
@@ -24,9 +26,12 @@ struct WsgMidfieldCache
 {
     bool resolved = false;
     bool onGround = false;
+    bool pointResolved = false;
+    bool pathTried = false;
     float x = 0;
     float y = 0;
     float z = 0;
+    std::uint32_t lastPathMs = 0;
 };
 
 inline bool WsgMidfieldGround(Player* sample, Map* map, WsgPoint const& midpoint, WsgMidfieldCache& cache)
@@ -45,23 +50,39 @@ inline bool WsgMidfieldGround(Player* sample, Map* map, WsgPoint const& midpoint
                 cache.y = midpoint.y;
                 cache.z = groundZ;
                 cache.onGround = true;
+            }
+        }
+    }
 
-                // The averaged x/y can sit on a disconnected polygon near the field centre. PathGenerator still returns
-                // the connected field end for an incomplete route; accept it only when it is close to the point.
-                PathGenerator path(sample);
-                if (path.CalculatePath(midpoint.x, midpoint.y, groundZ, false) &&
-                    (path.GetPathType() & PATHFIND_INCOMPLETE))
+    // The averaged x/y can sit on a disconnected polygon near the field centre. PathGenerator still returns the
+    // connected field end for an incomplete route; accept it only when it is close to the point. A failed route is not
+    // cached for the match: keep the ground midpoint now and retry at most every five seconds with the next asker.
+    if (cache.onGround && !cache.pointResolved && sample)
+    {
+        std::uint32_t const now = getMSTime();
+        if (!cache.pathTried || getMSTimeDiff(cache.lastPathMs, now) >= kWsgMidfieldPathRetryMs)
+        {
+            cache.pathTried = true;
+            cache.lastPathMs = now;
+            PathGenerator path(sample);
+            if (path.CalculatePath(cache.x, cache.y, cache.z, false))
+            {
+                PathType const type = path.GetPathType();
+                if (type == PATHFIND_NORMAL)
+                    cache.pointResolved = true;
+                else if (type & PATHFIND_INCOMPLETE)
                 {
                     G3D::Vector3 const end = path.GetActualEndPosition();
-                    float const dx = end.x - midpoint.x;
-                    float const dy = end.y - midpoint.y;
-                    float const dz = end.z - groundZ;
+                    float const dx = end.x - cache.x;
+                    float const dy = end.y - cache.y;
+                    float const dz = end.z - cache.z;
                     if (std::isfinite(end.x) && std::isfinite(end.y) && std::isfinite(end.z) &&
                         dx * dx + dy * dy + dz * dz <= kWsgMidfieldPathSnapYd * kWsgMidfieldPathSnapYd)
                     {
                         cache.x = end.x;
                         cache.y = end.y;
                         cache.z = end.z;
+                        cache.pointResolved = true;
                     }
                 }
             }

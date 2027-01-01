@@ -10,6 +10,7 @@
 #include "Map.h"
 #include "PathGenerator.h"
 #include "Player.h"
+#include "Timer.h"
 
 #include "ai/playerbot/policy/bg/WsgObjectivePolicy.h"
 
@@ -109,6 +110,66 @@ int main()
         CHECK_NEAR(kept.y, 0.0f);
         CHECK_NEAR(kept.z, 308.0f);
         bgtest::script = {};
+    }
+
+    // ---- a failed route is not cached for the match: retry later, at most every 5 s ----
+    {
+        Player bot;
+        bot.x = 510.0f;
+        bot.y = 0.0f;
+        bot.z = 310.0f;
+        bot.map.groundHeight = 308.0f;
+        bg::WsgPoint const midpoint = { 500.0f, 0.0f, 348.6f };
+        bg::WsgPoint const botPosition = { bot.x, bot.y, bot.z };
+
+        bgtest::nowMs = 10000;
+        bgtest::pathCalls = 0;
+        bgtest::pathOk = false;
+        bgtest::script = {};
+        bg::WsgMidfieldCache cache;
+        bg::WsgPoint const first = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint, botPosition, cache);
+        CHECK_NEAR(first.x, midpoint.x);
+        CHECK_NEAR(first.y, midpoint.y);
+        CHECK_NEAR(first.z, 308.0f);
+        CHECK(bot.map.heightLookups == 1);
+        CHECK(bgtest::pathCalls == 1);
+
+        // Inside the five-second window the ground midpoint is used without another path search.
+        bgtest::nowMs = 12000;
+        bg::WsgPoint const waiting = bg::WsgMidfieldStepPoint(&bot, &bot.map, midpoint, botPosition, cache);
+        CHECK_NEAR(waiting.x, midpoint.x);
+        CHECK_NEAR(waiting.z, 308.0f);
+        CHECK(bot.map.heightLookups == 1);
+        CHECK(bgtest::pathCalls == 1);
+
+        // After five seconds another midfielder may ask; a normal route now locks the point for the match.
+        bgtest::nowMs = 16000;
+        bgtest::pathOk = true;
+        bgtest::script = [](bgtest::PathQuery const&, PathType& type, Movement::PointsArray& points)
+        {
+            type = PATHFIND_NORMAL;
+            points = { G3D::Vector3(510.0f, 0.0f, 310.0f), G3D::Vector3(500.0f, 0.0f, 308.0f) };
+            return true;
+        };
+        Player otherBot;
+        otherBot.x = 510.0f;
+        otherBot.y = 0.0f;
+        otherBot.z = 310.0f;
+        otherBot.map.groundHeight = 308.0f;
+        bg::WsgPoint const normal = bg::WsgMidfieldStepPoint(&otherBot, &otherBot.map, midpoint, botPosition, cache);
+        CHECK_NEAR(normal.x, midpoint.x);
+        CHECK_NEAR(normal.z, 308.0f);
+        CHECK(otherBot.map.heightLookups == 0);
+        CHECK(bgtest::pathCalls == 2);
+
+        // Once the normal route is known, no later tick runs the path search again.
+        bgtest::nowMs = 30000;
+        bgtest::pathCalls = 0;
+        bgtest::script = {};
+        bg::WsgPoint const locked = bg::WsgMidfieldStepPoint(&otherBot, &otherBot.map, midpoint, botPosition, cache);
+        CHECK_NEAR(locked.x, midpoint.x);
+        CHECK(bgtest::pathCalls == 0);
+        bgtest::pathOk = true;
     }
 
     // ---- an invalid height never reaches the walk as the averaged height or zero ----
