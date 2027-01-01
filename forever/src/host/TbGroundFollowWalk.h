@@ -189,8 +189,13 @@ inline bool RouteLeaveOnFoot(Player* bot, Player* player)
 inline bool PierGapInReach(Player* bot, Unit const* guide, WorldObject const* ship, Position const& pier)
 {
     constexpr float kPierBoardReachYd = 36.0f, kPierBoardLevelYd = 3.5f, kPierEdgeRadiusYd = 6.0f;
+    // The pier's end may reach past its sampled point: measure to the line from that point towards the player on deck.
+    float const dx = guide->GetPositionX() - pier.GetPositionX(), dy = guide->GetPositionY() - pier.GetPositionY();
+    float const along = std::clamp(((bot->GetPositionX() - pier.GetPositionX()) * dx +
+        (bot->GetPositionY() - pier.GetPositionY()) * dy) / std::max(dx * dx + dy * dy, 1.0f), 0.0f, 1.0f);
     return guide->IsPlayer() && !bot->IsInCombat() && !guide->IsInCombat() && GroundStopOnFoot(bot) &&
-        bot->GetExactDist(pier.GetPositionX(), pier.GetPositionY(), pier.GetPositionZ()) <= kPierEdgeRadiusYd &&
+        bot->GetExactDist2d(pier.GetPositionX() + along * dx, pier.GetPositionY() + along * dy) <= kPierEdgeRadiusYd &&
+        std::fabs(bot->GetPositionZ() - pier.GetPositionZ()) <= kPierBoardLevelYd &&
         bot->GetExactDist2d(guide) <= kPierBoardReachYd &&
         std::fabs(bot->GetPositionZ() - guide->GetPositionZ()) <= kPierBoardLevelYd &&
         (bot->IsWithinLOSInMap(guide) || bot->IsWithinLOSInMap(ship)) && DryPierPoint(bot, bot->GetPosition());
@@ -219,17 +224,18 @@ inline bool WalkToDock(Player* bot, Unit const* guide, std::tuple<ObjectGuid, Ma
     GroundMeshProbe mesh(bot);
     auto const unsafe = [&](float x, float y, float z)
         { return TortoiseBots::run::liquid::PointRefusedOnMap(bot->GetMap(), x, y, z) || !GroundStopFloor(mesh, x, y, z); };
-    // An off-mesh goal can give a dry partial path that leads back around the shore.
-    float const startDistanceSq = (points.front() - destination).squaredLength();
     auto const blocked = std::adjacent_find(points.begin(), points.end(), [&](auto const& a, auto const& b)
-    {
-        return (b - destination).squaredLength() > startDistanceSq ||
-            TortoiseBots::run::liquid::SegmentRefused(a.x, a.y, a.z, b.x, b.y, b.z, unsafe);
-    });
+        { return TortoiseBots::run::liquid::SegmentRefused(a.x, a.y, a.z, b.x, b.y, b.z, unsafe); });
     auto const end = blocked == points.end() ? blocked : std::next(blocked);
     auto const land = std::min_element(points.begin(), end, [&](auto const& a, auto const& b)
         { return (a - destination).squaredLength() < (b - destination).squaredLength(); });
     if ((points.front() - *land).squaredLength() <= 1.0f)
+        return false;
+    // An off-mesh goal can give a dry partial path around the whole shore; a corner or tower stairs stay allowed.
+    float walked = 0.0f;
+    for (auto point = points.begin(); point != land; ++point)
+        walked += (*std::next(point) - *point).length();
+    if (walked > 3.0f * (points.front() - destination).length() + 15.0f)
         return false;
     constexpr float dockLevelYd = 2.5f;
     if (hasPier && std::fabs(land->z - guide->GetPositionZ()) > dockLevelYd &&

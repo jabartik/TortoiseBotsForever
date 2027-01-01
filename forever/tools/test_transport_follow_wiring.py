@@ -322,8 +322,10 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertGreater(dist(shore, start), 180)
         self.assertLess(abs(shore[2] - pier[2]), 2.5)
         walk = function(GROUND, "inline bool WalkToDock(")
-        self.assertIn("startDistanceSq = (points.front() - destination).squaredLength()", walk)
-        self.assertRegex(walk, r"\(b - destination\)\.squaredLength\(\) > startDistanceSq\s*\|\|")
+        self.assertIn("walked > 3.0f * (points.front() - destination).length() + 15.0f", walk)
+        self.assertGreater(dist(start, retreat) + dist(retreat, shore), 3 * dist(start, pier) + 15)
+        # A corner or the stairs of a tower may first lead away from the goal.
+        self.assertNotIn("startDistanceSq", walk)
         self.assertIn("auto const land = std::min_element(points.begin(), end", walk)
 
     def test_the_recorded_pier_edge_can_board_after_the_dry_walk_runs_out(self):
@@ -344,6 +346,19 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertLess(2.5, abs(bay_short[2] - bay_player[2]))
         self.assertLessEqual(abs(bay_short[2] - bay_player[2]), level)
         self.assertGreater(dist(bay_behind, bay_short), edge)
+        # Review 7: the lip lies 14 yd past the sampled point, nearer to the ship, and must board too.
+        lip = (-14281.6, 567.7, 6.8)
+        self.assertGreater(dist(lip, bay_short), edge)
+        def off_line(spot):
+            dx, dy = bay_player[0] - bay_short[0], bay_player[1] - bay_short[1]
+            t = ((spot[0] - bay_short[0]) * dx + (spot[1] - bay_short[1]) * dy) / (dx * dx + dy * dy)
+            t = min(max(t, 0), 1)
+            return dist(spot[:2], (bay_short[0] + t * dx, bay_short[1] + t * dy))
+        self.assertLess(off_line(lip), edge)
+        self.assertGreater(off_line(bay_behind), edge)
+        self.assertLessEqual(abs(lip[2] - bay_short[2]), level)
+        self.assertIn("pier.GetPositionX() + along * dx, pier.GetPositionY() + along * dy) <= kPierEdgeRadiusYd", gap)
+        self.assertIn("std::fabs(bot->GetPositionZ() - pier.GetPositionZ()) <= kPierBoardLevelYd", gap)
         self.assertIn("!bot->IsInCombat() && !guide->IsInCombat() && GroundStopOnFoot(bot)", gap)
         self.assertIn("bot->IsWithinLOSInMap(guide) || bot->IsWithinLOSInMap(ship)", gap)
         self.assertIn("DryPierPoint(bot, bot->GetPosition())", gap)
