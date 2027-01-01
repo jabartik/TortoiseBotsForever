@@ -1,8 +1,10 @@
 """Offline wiring checks for the item ratings reported in order 4380."""
 import csv
+import sys
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_gear_weights import parse_policy, parse_stats_field, parse_weights, score_item
 
 

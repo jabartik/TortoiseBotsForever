@@ -4,8 +4,10 @@
 The rule is DungeonRun::RaidCloudWalkTick (tools/test_dungeon_run_policy.cpp).
 """
 import pathlib
+import sys
 import unittest
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from test_own_step_door_veto_wiring import function_body, read
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]

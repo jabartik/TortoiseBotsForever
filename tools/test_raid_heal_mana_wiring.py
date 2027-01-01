@@ -1,8 +1,11 @@
 """Regression checks for the recorded five-healer raid mana loss."""
 
 import json
+import pathlib
+import sys
 import unittest
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from test_raid_heal_tank_wiring import ROOT, STRATEGY, body
 
 
