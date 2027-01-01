@@ -54,7 +54,7 @@ They retry if the walk ends short, is interrupted, or makes no progress for thre
 They stand up and run toward the boarding point when a dry path gets them closer. Otherwise they wait on the pier.
 A blocked moment interrupts the walk without spending a try.
 When bots remember where you stood on the pier, their walk toward the ship ends within 2.5 yards of that spot's height or the deck height.
-At Booty Bay and Ratchet, bots at the dry pier edge can board from up to 36 yards away and 3.5 yards above or below you
+At Booty Bay and Ratchet, bots at the dry pier edge can board from up to 50 yards away and 3.5 yards above or below you
 after approaching the pier, if they have a clear view of you or the boat and neither of you is fighting.
 Companions can board your active flight leg without paying a fare, and you can still order a flight.
 Your landing ends their chance to board. If you change maps, companions finish any flight already underway and then catch up.

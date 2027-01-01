@@ -384,7 +384,7 @@ The walk uses dry, supported paths; with a saved pier the landing ends within 2.
 At a known pier, followers outside boarding reach first take a checked dry path of up to 60 yards toward the pier point.
 Getting closer refreshes the attempts. A refused walk is tried again after three seconds for as long as the ship stays stopped.
 Dock pathfinding starts only when the follower has no transport state and uses world coordinates.
-At the sampled Booty Bay and Ratchet stops, a failed deck approach can board from the dry pier edge within 36 yards
+At the sampled Booty Bay and Ratchet stops, a failed deck approach can board from the dry pier edge within 50 yards
 horizontally and 3.5 yards vertically of the player, with line of sight to the player or the boat and both out of combat.
 At any boat or zeppelin stop, passengers can leave for the followed player's supported dry position on the same map within 100 yards.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.
