@@ -6,8 +6,12 @@ include:
     file:
       - gitlab/release.yml
       - gitlab/github-build.yml
+  - project: tortoisebots/gh-workflows
+    ref: feat/gitlab-builds
+    file: gitlab/build.yml
 
 variables:
+  SHARED_CI_REF: feat/gitlab-builds
   RELEASE_NAME: TortoiseBotsForever
   # The project's own changelog generator writes the notes and CHANGELOG.md.
   # The notes end with the ForeverCore commit the release was built against (tools/ci/core_ref.sh).
@@ -51,3 +55,46 @@ build-on-github:
 
 github-build-result:
   extends: .tortoisebots-github-build-result
+
+# Linux and Windows builds on GitLab against the ForeverCore commit in forever/PINNED_CORE (BUILD_CORE_REF overrides it):
+# a dev -> main MR, or any branch through Run pipeline with BUILD=1.
+build-core:
+  variables:
+    CORE_REF_COMMAND: sh tools/ci/core_ref.sh
+
+build-linux:
+  image: ubuntu:24.04
+  variables:
+    CORE_URL: https://github.com/Karrz1/ForeverCore.git
+    MODULE_PATH: src/modules/TortoiseBots
+    APT_PACKAGES: >-
+      libboost-dev libboost-filesystem-dev libboost-locale-dev libboost-program-options-dev libboost-regex-dev
+      libboost-thread-dev default-libmysqlclient-dev libssl-dev libreadline-dev zlib1g-dev libbz2-dev
+    CMAKE_FLAGS: >-
+      -DUSE_COREPCH=0 -DUSE_SCRIPTPCH=0 -DTOOLS=0 -DBUILD_PLAYERBOT_V2=0 -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON
+
+# The core's own scripts are left out (SCRIPTS=none): the module still compiles and links into worldserver.exe.
+build-windows:
+  variables:
+    CORE_URL: https://github.com/Karrz1/ForeverCore.git
+    MODULE_PATH: src/modules/TortoiseBots
+    VCPKG_PACKAGES: openssl
+    WIN_DEPS: boost mysql
+    WIN_CACHE: build
+    CMAKE_FLAGS: >-
+      -DCMAKE_NINJA_FORCE_RESPONSE_FILE=1 -DUSE_COREPCH=1 -DUSE_SCRIPTPCH=1 -DSCRIPTS=none -DTOOLS=0
+      -DBUILD_PLAYERBOT_V2=0 -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON
+
+build-dashboard:
+  extends: .tortoisebots-build-rules
+  stage: build
+  image: golang:1.22-alpine
+  script:
+    - cd tools/observability
+    - go vet ./...
+    - go test ./...
+    - CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/server
+    - CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/server
+
+build-result:
+  needs: [build-linux, build-windows, build-dashboard]
