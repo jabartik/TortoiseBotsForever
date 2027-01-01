@@ -160,6 +160,7 @@ Rules the manager enforces:
   A creation refusal removes the name claim and preserves the job's races and retries.
 - **Seller during shutdown.** The seller pauses its updates and keeps its one-time error log available for creation failures.
 - **Hiring during shutdown.** A shutdown refusal goes to the player without a retry or an error log.
+- **Hire set tiers.** The host resolves a set's tier from the first hire gear tier that includes one of its pieces.
 - **Shutdown saves.** The world script gives pending character saves five seconds total before it saves and logs out bots.
 - **Saved bot settings.** Automatic saves and logout can write the default settings after a successful read,
   an explicit save, or a reset in that session.

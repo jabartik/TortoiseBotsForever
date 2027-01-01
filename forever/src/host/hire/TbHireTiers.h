@@ -13,6 +13,7 @@ namespace hire
 // Loads the tier sets (`tortoise_bots_hire_gear`) once at world start; a missing table leaves every tier without a
 // set, which is a valid state (the hire keeps its levelled kit). Called from the module's world startup.
 void LoadAtStartup();
+uint8 SetPieceTier(Item const* item);
 
 // Registers this package's PlayerScript: the contract kill credit (creature kills, login/logout/delete of the kill
 // store). Called from AddSC_tortoisebots.

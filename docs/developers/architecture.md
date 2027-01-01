@@ -274,6 +274,7 @@ At shutdown, ready character saves are confirmed and each remaining creation is 
 During shutdown, the pool pauses account selection, account creation and new name claims. If creation is refused,
 the pool drops the name claim and keeps the job ready to resume after cancellation.
 The seller skips the shutdown refusal in its log, and hiring returns it directly to the player.
+Hire gear tiers stay in the active hire record across login, and restart recovery ends the hire.
 
 In builds with the bot engine, the world script loads the module's log level at startup and on config reload.
 Log call sites read the cached level, so logging during a bot tick needs no config lookup.

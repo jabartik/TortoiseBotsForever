@@ -76,7 +76,38 @@ class GearEquipScoreTest(unittest.TestCase):
     def test_a_hired_bot_keeps_its_tier_set(self):
         action = (ROOT / "ai/playerbot/strategy/actions/EquipAction.cpp").read_text()
         body = action[action.index("bool EquipUpgradesAction::Execute("):]
-        self.assertIn("HireGearTierEligible(", body[:body.index("GearProgressionSystem.Enable")])
+        self.assertNotIn("hireGearStartTier", body)
+        self.assertIn(".GearTier(bot->GetGUID())", body)
+        self.assertIn("GearModeOf(bot->GetGUID().GetCounter()).tier", body)
+
+    def test_tier_set_guard_checks_each_displaced_piece_and_allows_orders(self):
+        action = (ROOT / "ai/playerbot/strategy/actions/EquipAction.cpp").read_text()
+        body = action.split("bool EquipUpgradesAction::Execute(", 1)[1]
+        before_swap = body.split("filledSlots.insert(slot)", 1)[0]
+        self.assertIn("mayReplaceSet(worn, item)", before_swap)
+        self.assertIn("mayReplaceSet(offhand, item)", before_swap)
+        self.assertIn("mayReplaceSet(curOH, displacedMH)", body)
+        guard = body.split("auto const mayReplaceSet", 1)[1].split("};", 1)[0]
+        scope = body.split("bool const protectSets", 1)[1].split(";", 1)[0]
+        self.assertIn("IsHired(bot->GetGUID())", scope)
+        self.assertIn("!tbs_w6::ExplicitEquipOrderFlag()", scope)
+        self.assertIn("!protectSets", guard)
+        self.assertIn("!worn->GetTemplate()->GetItemSet()", guard)
+        self.assertIn("locked(item)", guard)
+        self.assertIn("SetPieceTier(item) >= std::max(hireTier, TortoiseBots::hire::SetPieceTier(worn))", guard)
+
+    def test_hire_set_piece_tiers_use_the_first_catalog_tier(self):
+        source = (HOST / "hire/TbHireTiers.cpp").read_text()
+        startup = source.split("void LoadAtStartup()", 1)[1].split("void RegisterScripts()", 1)[0]
+        self.assertIn("proto->GetItemSet()", startup)
+        self.assertIn("g_setTiers[set] > row.tier", startup)
+        self.assertIn("g_setTiers[set] = row.tier", startup)
+        lookup = source.split("uint8 SetPieceTier(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("item->GetTemplate()->GetItemSet()", lookup)
+        catalog = ROOT / "forever/sql/world/2026_11_25_01_tortoisebots_hire_gear.sql"
+        items = {row.removesuffix("),").rsplit(",", 1)[1] for row in catalog.read_text().splitlines()
+                 if row.startswith("(1,'protection',0,3,")}
+        self.assertTrue({"16863", "16864"} <= items)
 
 
 if __name__ == '__main__':

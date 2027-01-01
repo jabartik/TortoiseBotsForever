@@ -24,6 +24,8 @@
 #include "../../../runtime/policy/hire/HireSourceGuardPolicy.h"
 #include "../../../runtime/policy/hire/HireBagPolicy.h"
 #include "../../../runtime/policy/hire/HireGearPolicy.h"
+#include "host/gear/TbGearMode.h"
+#include "host/hire/TbHireTiers.h"
 #include "../../../../runtime/RunGivenItemRegistry.h"
 #include "host/TbCommandedEquipHost.h"
 #include "host/TbHostMoved.h"
@@ -642,15 +644,15 @@ bool EquipUpgradesAction::Execute(Event& event)
         sPlayerbotAIConfig.claimedBotSelfEquip);
     if (gearLocked && !tbs_w6::ExplicitEquipOrderFlag())
         return false;
+    uint8 const hireTier = std::max({uint8(1), TortoiseBots::HireLifecycle::Instance().GearTier(bot->GetGUID()),
+        TortoiseBots::gear::GearModeOf(bot->GetGUID().GetCounter()).tier});
     // Issue #490: level-60 hires at tier >= 1 wear a static set; loot
     // auto-equip must not replace it (player-equipped and traded items via
     // EquipAction still apply: those are explicit orders, not automation).
-    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()) &&
+    bool const protectSets = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()) &&
         TortoiseBots::HireGearTierEligible(bot->GetLevel(),
             sPlayerbotAIConfig.hireGearTiersEnabled,
-            TortoiseBots::EffectiveHireGearTier(
-                sPlayerbotAIConfig.hireGearTiersEnabled, sPlayerbotAIConfig.hireGearStartTier)))
-        return false;
+            hireTier) && !tbs_w6::ExplicitEquipOrderFlag();
     // The milestone table (AiPlayerbot.GearProgressionSystem.Enable) dresses a
     // level-60 pool bot that plays with a real player; a bag upgrade that scores
     // higher must not swap pieces straight back out of the curated set. An
@@ -764,6 +766,10 @@ bool EquipUpgradesAction::Execute(Event& event)
     {
         return piece && AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", piece->GetEntry(),
             ForceItemUsage::FORCE_USAGE_NONE) == ForceItemUsage::FORCE_USAGE_EQUIP;
+    };
+    auto const mayReplaceSet = [&](Item* worn, Item* item) {
+        return !protectSets || !worn || !worn->GetTemplate()->GetItemSet() || locked(item) ||
+            TortoiseBots::hire::SetPieceTier(item) >= std::max(hireTier, TortoiseBots::hire::SetPieceTier(worn));
     };
     items.sort([sortContext, sortAi, &locked, plr = bot](Item* i, Item* j) {
         if (bool const forced = locked(i); forced != locked(j))
@@ -942,6 +948,8 @@ bool EquipUpgradesAction::Execute(Event& event)
             ? bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND) : nullptr;
         if (locked(worn) || locked(offhand))
             continue;
+        if (!mayReplaceSet(worn, item) || !mayReplaceSet(offhand, item))
+            continue;
         uint64 wornScore = 0;
         for (Item* previous : {worn, offhand})
             if (previous && !previous->IsBroken())
@@ -1035,7 +1043,7 @@ bool EquipUpgradesAction::Execute(Event& event)
 
                 uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot, ai);
                 uint16 ohDest;
-                if (ai::DualWieldCascade(true,
+                if (mayReplaceSet(curOH, displacedMH) && ai::DualWieldCascade(true,
                     sRandomItemMgr.ShouldEquipWeaponForSlot(bot, bot->GetClass(), specId, displacedProto, EQUIPMENT_SLOT_OFFHAND, true),
                     curOH == nullptr,
                     sRandomItemMgr.ItemStatWeight(bot, displacedMH, ai),
