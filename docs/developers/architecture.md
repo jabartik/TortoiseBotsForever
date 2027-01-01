@@ -138,6 +138,7 @@ Native follow and chase check for mesh near the floor before starting and during
 Outside combat in a player-led five-player dungeon, a refused follow leg can add points from connected floor or use a short directed mesh connection.
 On a complete normal route, a follower starting over missing height data can use mesh directly above similarly blind samples.
 On a complete walking route, a follower can step down up to three yards where the height check and connected mesh agree on the floor.
+After two returns at one footing spot in 30 seconds, a follower follows normally while keeping that spot as its anchor.
 If repair fails on a complete route, a follower can walk the supported part once,
 stopping one yard before the failed sample from the check that verified the most ground along the route.
 The next fallback joins the nearest reachable part of the recorded route at or after the last step the bot reached.
@@ -266,6 +267,7 @@ The bot manager records the source instance when a catch-up teleport takes a bot
 arrival, a change of master or dismissal. The optional portal return extends the door range for the recorded dungeon copy.
 The bot manager groups out-of-reach portal notices for two seconds and checks the dungeon copy and followers before sending.
 Cross-map catch-up keeps the bot's engine and taxi movement in place until the flight lands.
+The bot manager lets a taxi flight land before stopping the bot's movement when its owner logs out.
 Battlegrounds, arenas and test fights cancel pending automatic portal walks and block automatic entry and catch-up teleports.
 Party checks and engine startup still run, and the post-wipe return also skips portal entry during a fight.
 A checked portal walk into a player-led five-player dungeon waits for movement control and stands the bot up before moving.
@@ -478,7 +480,7 @@ The action engine uses that choice for queued and direct actions. Attack and pul
 The opening lock covers temporary target invalidation and allows target selection when the tank has no target or victim.
 Combat exit still checks nearby hostile attackers once the opening ends.
 Tank assist checks the taunt cooldown, threat lead and approach route before approving a switch to a loose enemy
-on a healer or caster. A successful switch starts the four-second pause.
+on a healer or caster. A tank holding a dungeon boss stays on it; other tanks may switch. A successful switch starts the four-second pause.
 
 The patrol wait can end a pull as uncleared while a patrol is alive. Later patrol checks can still see it.
 If an enemy still holds loot the route needs, the run handles that enemy before skipping the pull.

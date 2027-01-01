@@ -110,6 +110,8 @@ bool tbhost::TankRescueDuringTauntCooldown(PlayerbotAI* ai, Unit* current, Unit*
     if (Group* const group = bot->GetGroup(); !group || group->isRaidGroup() || bot->GetMap()->IsRaid() ||
         bot->GetMap()->IsBattlegroundOrArena() || !ai->IsTank(bot) || !current->IsAlive() || !victim ||
         victim->GetGroup() != group || ai->IsTank(victim) || IsBossUnit(current) || IsBossUnit(target) ||
+        (current->ToCreature() && current->ToCreature()->IsDungeonBoss()) ||
+        (target->ToCreature() && target->ToCreature()->IsDungeonBoss()) ||
         !(PlayerbotAI::IsHeal(victim) || (ai->IsRanged(victim) && victim->GetClass() != CLASS_HUNTER)))
         return ordinary;
     AiObjectContext* const context = ai->GetAiObjectContext();

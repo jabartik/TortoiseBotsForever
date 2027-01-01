@@ -35,6 +35,12 @@ class BotInFlightHold(unittest.TestCase):
         self.assertRegex(cross_map, r"else if \(!kept && !me->IsInFlight\(\)\)\s*\{[^{}]+"
                                     r"\{[^{}]+\{\s*me->GetMotionMaster\(\)->Clear\(\);")
 
+    def test_owner_logout_keeps_the_taxi_flight(self):
+        source = MGR.read_text(encoding="utf-8")
+        start = source.index("void BotMgr::DetachFromMaster(")
+        detach = source[start:source.index("\n}\n", start)]
+        self.assertRegex(detach, r"if \(!me->IsInFlight\(\)\)\s+me->GetMotionMaster\(\)->Clear\(\);")
+
     def test_summon_keeps_its_own_flight_refusals(self):
         # Side finding: `.bot summon` refuses the caller in flight and the shared teleport refuses either side in flight.
         cmd = SUMMON.read_text(encoding="utf-8")

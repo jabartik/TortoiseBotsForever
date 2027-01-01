@@ -1943,15 +1943,15 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
                     return false;
                 }
             }
-            ai->StopMoving(false);
-            if (GroundWalkDistance(from, GroundFollowPoint(bot)) > 0.0f)
-                return true;
             footing.recoveryProgressMs.reset();
-            move.BlockFollow(dungeonLeader->GetGUID(), false, now);
             if (GroundWalkDistance(footing.returnedAnchor, safe) > 0.5f)
                 footing.olderReturn = footing.lastReturn = std::nullopt;
             if (!footing.olderReturn || now - *footing.olderReturn >= 30000)
             {
+                ai->StopMoving(false);
+                if (GroundWalkDistance(from, GroundFollowPoint(bot)) > 0.0f)
+                    return true;
+                move.BlockFollow(dungeonLeader->GetGUID(), false, now);
                 footing.returnedAnchor = safe;
                 footing.olderReturn = footing.lastReturn;
                 footing.lastReturn = now;
@@ -1964,8 +1964,9 @@ bool ai::UpdatePlayerFollowWalk(PlayerbotAI* ai)
                     trace.NoteFollowPlace(bot, dungeonLeader, safe.x, safe.y, safe.z, kFollowFootingRescue, detail.c_str());
                 }
                 bot->NearTeleportTo(safe.x, safe.y, safe.z, bot->GetOrientation());
+                return true;
             }
-            return true;
+            return false;
         }
         if (spline.Finalized() || move.followGroundTrailSpline != id)
             footing.recoveryProgressMs.reset();

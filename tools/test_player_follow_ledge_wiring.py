@@ -747,6 +747,18 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         anchor = body(MOVE, "static ai::GroundStopAnchor<ai::TrailStep>* PlayerGroundStopAnchor(")
         self.assertRegex(anchor, r"footing\.recoveryProgressMs && !GroundTrailWalkArrived\(bot, move\)\)\s+return nullptr;")
 
+    def test_capped_footing_returns_let_the_follower_follow_again(self):
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        rescue = update[update.index("if (GroundFloorMissing("):]
+        rescue = rescue[:rescue.index("if (spline.Finalized() || move.followGroundTrailSpline != id)")]
+        gate = rescue.index("if (!footing.olderReturn || now - *footing.olderReturn >= 30000)")
+        self.assertLess(gate, rescue.index("ai->StopMoving(false)"))
+        self.assertLess(gate, rescue.index("move.BlockFollow(dungeonLeader->GetGUID(), false, now)"))
+        self.assertLess(rescue.index("ai->StopMoving(false)"), rescue.index("NearTeleportTo("))
+        self.assertNotIn("footing.anchor", rescue[gate:])
+        self.assertRegex(rescue[gate:], r"NearTeleportTo\(safe\.x, safe\.y, safe\.z, bot->GetOrientation\(\)\);\s*"
+                                      r"return true;\s*\}\s*return false;")
+
     def test_running_chase_is_checked_before_waiting_for_the_next_action(self):
         start, enemy = (-63.0, -318.2, 71.3), (-60.0, -320.7, 72.0)
         self.assertLess(abs(start[2] - enemy[2]), 1.5)

@@ -1167,7 +1167,8 @@ void BotMgr::DetachFromMaster(Bot& bot)
     if (Player* me = bot.session->GetPlayer(); me && me->IsInWorld())
     {
         me->AttackStop();
-        me->GetMotionMaster()->Clear();
+        if (!me->IsInFlight())
+            me->GetMotionMaster()->Clear();
     }
     TC_LOG_INFO("tortoisebots", "BotMgr: the master of {} is away: the bot stays and waits {} s for it", bot.session->GetCharacterGuid().ToString(), _masterGraceMs / 1000);
 }
