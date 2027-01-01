@@ -1331,10 +1331,13 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     else if (weightsTied && itemProto->GetQuality() == oldItemProto->GetQuality() && itemProto->GetBaseItemLevel() > oldItemProto->GetBaseItemLevel())
         isBetter = true;
 
-    Item* item = CurrentItem(itemProto, bot);
+    bool const hasCandidateGuid = itemQualifier.GetItemGuidCounter() != 0;
+    Item* item = hasCandidateGuid ? bagItem : CurrentItem(itemProto, bot);
     bool itemIsBroken = item && ItemDurability(item) == 0 && ItemMaxDurability(item) > 0;
     bool oldItemIsBroken = ItemDurability(oldItem) == 0 && ItemMaxDurability(oldItem) > 0;
-    if (itemProto->GetId() != oldItemProto->GetId() && (shouldEquip || !existingShouldEquip) && isBetter)
+    bool const sameEntry = itemProto->GetId() == oldItemProto->GetId();
+    if ((!sameEntry || (hasCandidateGuid && statWeight > oldStatWeight)) &&
+        (shouldEquip || !existingShouldEquip) && isBetter)
     {
         switch (itemProto->GetClass())
         {

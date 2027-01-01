@@ -19,7 +19,7 @@ def fixture_source(root):
     # These boundaries predate the fix, so the same fixture runs against dev.
     begin = equip.index('        // BAD_EQUIP means')
     guards = equip[begin:equip.index('        // The displaced main hand', begin)]
-    begin = usage.index('    Item* item = CurrentItem(itemProto, bot);',
+    begin = usage.index('    Item* item = ',
                         usage.index('bool isBetter = false;'))
     tail = usage[begin:usage.index('\n}', begin)]
     return r'''
@@ -59,11 +59,12 @@ Item* CurrentItem(ItemTemplate const* proto, Player* bot) {
 namespace ItemUsageValue {
 inline Item* CurrentItem(ItemTemplate const* proto, Player* bot) { return ::CurrentItem(proto, bot); }
 }
-ItemUsage Compare(Player* bot, Item* candidate) {
+ItemUsage Compare(Player* bot, Item* candidate, [[maybe_unused]] bool hasCandidateGuid = true) {
     if (forcedUsage != ItemUsage::ITEM_USAGE_NONE)
         return forcedUsage;
     if (!bot->worn) return ItemUsage::ITEM_USAGE_EQUIP;
     Item* oldItem = bot->worn;
+    [[maybe_unused]] Item* bagItem = candidate;
     ItemTemplate const* itemProto = &candidate->proto;
     ItemTemplate const* oldItemProto = &oldItem->proto;
     int statWeight = itemProto->score, oldStatWeight = oldItemProto->score;
@@ -141,7 +142,25 @@ int main() {
     Item healthy{{4820,10},75};
     Player occupied{{&broken,&healthy},&healthy};
     assert(!AutoEquip(&occupied,&broken));
-    std::cout << "PASS: 12 repeated-audit cases, repaired upgrade, empty and non-durable slots\n";
+
+    Item plain{{10166,10},100}, betterSuffix{{10166,20},100}, equalSuffix{{10166,20},100};
+    Player copies{{&plain,&betterSuffix,&equalSuffix},&plain};
+    assert(Compare(&copies,&betterSuffix,false) == ItemUsage::ITEM_USAGE_NONE);
+    assert(AutoEquip(&copies,&betterSuffix));
+    assert(copies.worn == &betterSuffix);
+    assert(!AutoEquip(&copies,&plain));
+    assert(!AutoEquip(&copies,&equalSuffix));
+    copies.worn = &equalSuffix;
+    assert(!AutoEquip(&copies,&betterSuffix));
+    betterSuffix.durability = 0;
+    copies.worn = &plain;
+    assert(Compare(&copies,&betterSuffix) == ItemUsage::ITEM_USAGE_BROKEN_EQUIP);
+    plain.durability = 0;
+    assert(Compare(&copies,&betterSuffix) == ItemUsage::ITEM_USAGE_EQUIP);
+    assert(!AutoEquip(&copies,&betterSuffix));
+    assert(AutoEquip(&copies,&equalSuffix));
+    assert(!AutoEquip(&copies,&betterSuffix));
+    std::cout << "PASS: repeated audits, durability, and same-entry suffix upgrades and ties\n";
 }
 '''
 

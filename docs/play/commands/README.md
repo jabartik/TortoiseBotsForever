@@ -465,6 +465,8 @@ When a travel route calls for a boat or zeppelin, bots walk to the boarding poin
 For a walk beyond 300 yards, bots need linked travel locations with a reachable walk at each end.
 
 Automatic gear upgrades, including `.tb gear <bot> upgrade`, do not replace a worn item with a broken copy. A healthy duplicate in the bags can still replace broken gear. Explicit item equip commands remain available.
+Gear checks, including after loot or quest rewards, score each copy's own bonuses.
+If two copies of the same item tie, a usable worn copy stays equipped.
 
 Administrators can use `.tb gearup` on player-owned bots they control. The order reads the warrior's spec for its weapon setup.
 

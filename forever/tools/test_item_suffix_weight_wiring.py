@@ -74,6 +74,14 @@ class ItemSuffixWeightWiring(unittest.TestCase):
                                       r'chat->formatItem\(itemQualifier\)\);\s*'
                                       r'bagItem = items.empty\(\) \? nullptr : items.front\(\);')
 
+    def test_same_entry_upgrade_requires_an_exact_copy_with_a_higher_score(self):
+        self.assertIn('bool const sameEntry = itemProto->GetId() == oldItemProto->GetId();', USAGE)
+        self.assertIn('bool const hasCandidateGuid = itemQualifier.GetItemGuidCounter() != 0;', USAGE)
+        self.assertIn('(!sameEntry || (hasCandidateGuid && statWeight > oldStatWeight))', USAGE)
+
+    def test_owned_copy_uses_its_own_durability(self):
+        self.assertIn('hasCandidateGuid ? bagItem : CurrentItem(itemProto, bot)', USAGE)
+
     def test_item_pin_invalidates_cache_for_all_copies_of_its_template(self):
         self.assertIn('context->ClearValues("item usage::" + std::to_string(itemId) + ":");', PIN_STORE)
 
