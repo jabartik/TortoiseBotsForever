@@ -8,6 +8,7 @@
 // rejects one, which is how "a position never typed in" stays checkable. POSITIONS are not here: they come from the core's spawn
 // data (host/bg/TbBgMapData).
 
+#include <cstddef>
 #include <cstdint>
 
 namespace TortoiseBots
@@ -31,6 +32,7 @@ inline constexpr float kBgFlagCarrierYd = 40.0f;           // the enemy flag car
 inline constexpr float kBgDefendYd = 40.0f;                // an enemy hitting our carrier or a healer is taken this far
 inline constexpr float kBgNearYd = 30.0f;                  // an enemy healer and the weakest enemy are taken only inside this range
 inline constexpr float kBgLeashYd = 40.0f;                 // a chase is dropped beyond this distance from the bot's objective (the carrier excepted)
+inline constexpr std::uint32_t kWsgStoppedFightBlockMs = 10000; // do not immediately re-engage an opponent whose local chase stopped
 
 // R2 (AvObjectivePolicy.h, SPEC-tbf-303): the Alterac Valley objective step.
 inline constexpr float kAvObjectiveMoveYd = 5.0f;          // the shared layer walks only when farther than this from its point
@@ -48,6 +50,31 @@ inline constexpr float kWsgDroppedPickupYd = 20.0f;        // a dropped flag is 
 inline constexpr float kWsgDefendStandYd = 12.0f;          // a defender with nothing to do stands this far from its own flag stand
 inline constexpr float kWsgEscortYd = 8.0f;                // an escort walks to within this of its carrier
 inline constexpr float kWsgAssistYd = 60.0f;               // a flag on the ground is picked up or returned by a non-specialist only inside this
+inline constexpr float kWsgCaptureRadiusYd = 6.0f;         // the core area trigger's capture radius (CaptureRadius 6.0)
+inline constexpr std::uint32_t kWsgCarrierRouteReleaseMs = 10000; // a carrier whose way home was refused yields movement after standing still this long
+inline constexpr float kWsgMidfieldGroundSearchYd = 80.0f; // the midfield point is about 41 yd above the field; the core default search is 50 yd
+inline constexpr float kWsgMidfieldPathSnapYd = 15.0f; // an incomplete route to the midfield point may end this close on the connected field
+inline constexpr float kWsgMidfieldPathEndYd = 3.0f; // a path's actual end must be this close horizontally to the point it was asked to reach
+inline constexpr float kWsgMidfieldPathEndHeightYd = 5.0f; // a path's actual end may differ from the point's height by this much
+inline constexpr float kWsgMidfieldRingLevelYd = 15.0f; // a ring point's ground must stay this close in height to the midpoint's ground
+inline constexpr float kWsgMidfieldRingNearYd = 10.0f; // first ring radius around the midfield point when the direct route fails
+inline constexpr float kWsgMidfieldRingFarYd = 20.0f; // second ring radius around the midfield point
+inline constexpr std::uint32_t kWsgMidfieldRingPoints = 8; // directions around the midfield point in the ring search
+inline constexpr float kWsgMidfieldRingPi = 3.14159265358979323846f; // pi for the ring directions
+inline constexpr std::uint32_t kWsgMidfieldPathRetryMs = 5000; // a failed midfield route is retried at most this often per match
+// The way out of a refused route: one short step after this stall, then a pause, at most three tries.
+inline constexpr std::uint32_t kBgWayOutAfterMs = 10000;
+inline constexpr std::uint32_t kBgWayOutPauseMs = 5000;
+inline constexpr std::uint32_t kBgWayOutProbeGapMs = 1000;
+inline constexpr std::uint8_t kBgWayOutMaxTries = 3;
+inline constexpr std::size_t kBgWayOutDirections = 8;
+inline constexpr float kBgWayOutMinYd = 8.0f;
+inline constexpr float kBgWayOutMaxYd = 16.0f;
+inline constexpr float kBgWayOutRingYd = 12.0f;
+inline constexpr float kBgWayOutMaxHeightYd = 2.5f;
+inline constexpr float kBgWayOutProbeUpYd = 4.0f;
+inline constexpr float kBgWayOutSpotMovedYd = 2.0f;
+inline constexpr float kBgWayOutPi = 3.14159265358979323846f;
 inline constexpr float kAbHoldYd = 8.0f;                   // a bot waits this close to a node it is taking until it flips
 inline constexpr float kAbDefendStandYd = 10.0f;           // a defender with nothing to save stands this far from the node it guards
 inline constexpr float kAbNearestSwitchYd = 15.0f;        // the fallback pick keeps its node until another reachable one is this much nearer

@@ -45,6 +45,7 @@ struct BgTargetCandidate
     bool hitsOurCarrier = false;            // its victim is our flag carrier
     bool hitsOurHealer = false;             // its victim is one of our healers
     bool isHealer = false;                  // a healing spec (the engine's "enemy healer target" answer)
+    bool localFight = false;             // WSG allows this nearby fight away from the objective
     bool isMyAttacker = false;
     bool isMasterTarget = false;            // the unit the bot's human has selected
 };
@@ -92,7 +93,7 @@ inline BgTargetPick BgPickTarget(std::vector<BgTargetCandidate> const& list, BgT
     if (context.hasObjective && !context.bound)
     {
         for (std::size_t i = 0; i < list.size(); ++i)
-            if (list[i].objectiveDistanceYd > kBgLeashYd && !list[i].isFlagCarrier && !list[i].isMyAttacker)
+            if (!list[i].localFight && list[i].objectiveDistanceYd > kBgLeashYd && !list[i].isFlagCarrier && !list[i].isMyAttacker)
                 alive[i] = false;
     }
 

@@ -36,6 +36,8 @@ namespace ai
         bool walkRefused = false;
         // The healer has to walk to the member, and that way crosses a shut side-room gate (SideRoomGates).
         bool sideRoomBlocked = false;
+        // Within cast reach from where the healer stands (no approach walk needed).
+        bool inRange = true;
     };
 
     inline float PredictedHealHealth(HealingCandidate const& candidate)
@@ -117,6 +119,16 @@ namespace ai
                     std::uint64_t(candidate.health) * 100 < std::uint64_t(candidate.maxHealth) * 40;
                 return !candidate.inLos && (!canReach || (visible && !focused && !urgentTank));
             }), candidates.end());
+    }
+
+    // A healer whose movement is held (such as a WSG flag carrier held by CarryHome) cannot walk into cast range:
+    // drop out-of-range allies so a wounded teammate standing nearby is healed instead of failing on a distant pick.
+    inline void DropUnreachableRangeCandidates(std::vector<HealingCandidate>& candidates, bool canReach)
+    {
+        if (canReach)
+            return;
+        candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+            [](HealingCandidate const& candidate) { return !candidate.inRange; }), candidates.end());
     }
 
     // A heal needs a walk when the member is out of sight or beyond the heal reach; only then does a shut gate matter.

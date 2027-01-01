@@ -65,6 +65,8 @@ namespace ai
         return (inBattleground ? healDistanceBg : healDistance) - contactDistance;
     }
 
+    inline constexpr float kHeldHealerReachYd = 38.0f;
+
     // Cover never applies to an ally at or below the critical line: every
     // healer keeps it on its list and may walk to it (AnotherHealerCoversAlly
     // answers false for it, so the trigger, the walk-up and the pick agree).

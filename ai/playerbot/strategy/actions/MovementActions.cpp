@@ -714,7 +714,7 @@ static float LeaveExitWayYd(Player* bot, float x, float y, float z)
 
 bool LeaveMagmaAction::isUseful()
 {
-    return ai::LeaveMagmaWantedNow(ai, bot);
+    return !TortoiseBots::bg::BgObjectiveWalkHolds(bot) && ai::LeaveMagmaWantedNow(ai, bot);
 }
 
 // The exit's reaction ends when the bot stands dry (or cannot walk on: dead, out of the world, its walk cut), before its booked walking
@@ -2946,7 +2946,8 @@ PlayerbotAI::MovePurpose MovementAction::WalkPurpose() const
 
 bool MovementAction::isPossible()
 {
-    return ai->CanMove(false, WalkPurpose());
+    // CanMove also checks the current walk and turns. Only a new walk competes with CarryHome.
+    return !TortoiseBots::bg::BgObjectiveWalkHolds(bot) && ai->CanMove(false, WalkPurpose());
 }
 
 bool MovementAction::isUseful()
@@ -2995,6 +2996,8 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested,
     Unit* fightTarget, bool allowShortDetour, ai::LedgeHoldGate ledgeGate, bool checkCloud, WorldObject* dropTarget,
     RunFollowLaunch* followLaunch, WalkFloorGoal const& floorGoal)
 {
+    if (TortoiseBots::bg::BgObjectiveWalkHolds(bot))
+        return false;
     PlayerbotAI* const botAi = PlayerbotAIStorage::Instance().GetAI(bot);
     if (!botAi || !botAi->GetAiObjectContext())
         return false;
@@ -5548,6 +5551,9 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
     std::vector<WorldPosition> const* exactRoute, bool supportWalkRouteGuard, bool keepWalkStart, Unit* followTarget,
     bool fixedSpline, bool swimLeg, bool meshHoleChecked, bool recordedRunFollow)
 {
+    if (TortoiseBots::bg::BgObjectiveWalkHolds(bot))
+        return true;
+
     if (!trackedShoreDispatch && leashSource != ai::StandLeashSource::Hazard && !LeavesDamagingLiquid() &&
         ai->KeepTrackedShore())
         return true;
@@ -5694,11 +5700,6 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
         lastMove.moveFailReason = MOVE_FAIL_CANT_MOVE;
         return false;
     }
-
-    // A battleground step that must move in combat owns the bot's movement (a flag carrier running the flag home, a defender
-    // returning a stolen flag): a point walk would cancel its route. It still attacks whatever comes into reach.
-    if (TortoiseBots::bg::BgObjectiveWalkHolds(bot))
-        return true;
 
     int const floorMode = TortoiseBots::DungeonRun::Tuning().walkFloorCheck;
     WalkFloorGoal floorGoal;
@@ -9283,6 +9284,8 @@ bool MovementAction::GuardedChase(Unit* target, float distance, float angle, boo
 
 bool MovementAction::Follow(Unit* target, float distance, float angle)
 {
+    if (TortoiseBots::bg::BgObjectiveWalkHolds(bot))
+        return false;
     LeashSourceScope const leashScope(*this, ai::StandLeashSource::Follow);
     // #1265: the way out of a damaging liquid is under way: the follow waits.
     if (ai::ExitLatchBlocks(ai, bot))
@@ -10812,6 +10815,9 @@ bool MovementAction::UsesOwnSideReach(float distance) const
 
 bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
 {
+    if (TortoiseBots::bg::BgObjectiveWalkHolds(bot))
+        return true;
+
     // Player control first: a chase of the bot's player-issued attack target carries that target identity into its moves and is
     // not the stand-pull leash's (the party's own chases keep it).
     Unit* const orderedUnit = obj ? obj->ToUnit() : nullptr;
@@ -10840,10 +10846,6 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
 
     // #1265: the way out of a damaging liquid is under way: the chase waits (it neither replaces the exit nor stops it).
     if (ai::ExitLatchBlocks(ai, bot))
-        return true;
-
-    // The carrier's route home outranks a chase: moving would cancel the walk (host/bg/TbBgObjective.h).
-    if (TortoiseBots::bg::BgObjectiveWalkHolds(bot))
         return true;
 
     if (!orderedUnit || !ai->IsSafe(obj))
@@ -11822,6 +11824,8 @@ static bool HealsOtherInNeed(PlayerbotAI* botAi, Player* bot)
 
 bool MovementAction::Flee(Unit* target, bool ordered, bool spellSpacing)
 {
+    if (TortoiseBots::bg::BgObjectiveWalkHolds(bot))
+        return false;
     // dmn-r10: every flee walk (the lead trail, the step away, the manager's spot, the walk to a member) is the Flee source.
     LeashSourceScope const leashScope(*this, ai::StandLeashSource::Flee);
     Player* master = GetMaster();
@@ -12943,6 +12947,8 @@ bool FleeFromAreaAction::isUseful()
 
 bool AvoidAoeAction::isUseful()
 {
+    if (TortoiseBots::bg::BgObjectiveWalkHolds(bot))
+        return false;
     // Stepping out of a ground hazard beats `stay` (TrapHoldMultiplier holds
     // the return walk while the stay spot remains covered).
     float radius = 0.0f;

@@ -7,7 +7,7 @@
 // launches itself, only when that search found a complete route on the terrain: a point move would fall back to a direct line
 // through whatever stands between the bot and an unreachable target. A walk normally does not start in combat (the engine's own
 // fight movement keeps the bot), unless the step says it moves in combat: a flag carrier running the flag home keeps its walk
-// through the fight, and `BgObjectiveWalkHolds` keeps the engine's chase off it until the walk ends. A bot already following its
+// through the fight, and `BgObjectiveWalkHolds` keeps the engine's chase off it until the carrier loses the flag. A bot already following its
 // objective walk is not re-pathed every second, and it takes up its next point when that walk ends or another layer's point walk
 // takes over.
 #pragma once
@@ -57,9 +57,11 @@ struct BgObjectiveStep
     BgPoint point;
     BgClickSpec click;
     BgObjectiveResult* result = nullptr;
-    // The step's walk outranks the combat engine's chase: it starts and keeps its walk while the bot is in combat (a flag
-    // carrier running the flag home, a defender returning a stolen flag). The engine's chase is held for that walk.
+    // Only CarryHome owns movement through combat and while waiting at the stand.
     bool movesInCombat = false;
+    bool deferWalk = false;          // keep clicks and the leash while approaching a local opponent
+    bool orderHolds = false;         // the order is a hold: the way out never steps it
+    bool midfield = false;           // WSG midfield order: entering it drops a walk launched for another plan
     BgPoint idleCentre;
     BgPoint enemyStart;
     bool humanLike = false;
@@ -81,6 +83,9 @@ inline constexpr bool BgStepKeepsObjectiveWalk(bool walkActive, BgPoint const& w
 // Writes the objective, walks and clicks as the step asks. True when it moved the bot or used a banner or flag.
 bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step);
 
+// Marks the bot's current point walk as a direct player/console order (.tb go), which CarryHome keeps until it ends.
+void NoteBgObjectivePlayerOrder(Player* bot);
+
 // The nearest spawned banner of `node` within kAvBannerSearchYd of the bot, or nullptr: the node comes from the banner's own
 // spawn group, decoded the core's way (AvNodeOfSpawnGroup), so a banner of another node in reach is never used.
 GameObject* NearestNodeBanner(Player* bot, std::int32_t node);
@@ -94,9 +99,16 @@ GameObject* NearestAbNodeBanner(Player* bot, std::int32_t node);
 // flags are used through the core's object handler, not clicked directly.
 GameObject* NearestGameObjectEntry(Player* bot, std::uint32_t entry, float searchYd);
 
-// True while this layer's walk is a step that moves in combat (BgObjectiveStep::movesInCombat). The legacy engine asks this
+// Pause only the walk. Other enemies still need the objective distance for target selection.
+void PauseBgObjectiveWalk(Player* bot);
+
+// True while a free carrier owns movement, including arrival and retries. The legacy engine asks this
 // before its own chase or point walk would cancel the carrier's route home.
 bool BgObjectiveWalkHolds(Player* bot);
+// True while a released carrier has an active direct point order; proactive enemy acquisition must not replace it.
+bool BgCarrierPlayerOrderActive(Player* bot);
+// Facing can replace a running spline, but is safe while the carrier waits on the stand.
+bool BgCarrierWalkActive(Player* bot);
 bool BgObjectiveCastHolds(Player* bot);
 
 // Forgets the leash position and cancels any active AV-owned objective MovePoint, leaving unrelated movement untouched.

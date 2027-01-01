@@ -78,6 +78,7 @@
 #include "host/TbEngineMapPure.h"
 #include "host/run/TbRunFollowPure.h"
 #include "host/TbLuaBotsPure.h"   // TBF-B1 finding 1: KeepInSnapshot, the provider's retention rule, also read here (game-free)
+#include "host/bg/TbBgObjective.h"
 #include "host/TbCharRows.h"
 #include "host/gear/TbGearMode.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -1600,6 +1601,7 @@ bool BotMgr::WalkBy(ObjectGuid characterGuid, float dx, float dy)
     if (GroundPartyPlayer(me))
         return LaunchGroundPoint(me, x, y, z);
     me->GetMotionMaster()->MovePoint(0, x, y, z);
+    TortoiseBots::bg::NoteBgObjectivePlayerOrder(me);
     return true;
 }
 

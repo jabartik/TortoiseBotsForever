@@ -21,6 +21,7 @@ enum UnitState : uint32_t
     UNIT_STATE_ROOT = 0x00000400,
     UNIT_STATE_CONFUSED = 0x00000800,
     UNIT_STATE_POSSESSED = 0x00010000,
+    UNIT_STATE_CHARGING = 0x00020000,
     UNIT_STATE_CONTROLLED = UNIT_STATE_CONFUSED | UNIT_STATE_STUNNED | UNIT_STATE_FLEEING,
 };
 
@@ -30,20 +31,28 @@ public:
     Player() : movespline(std::make_unique<Movement::MoveSpline>()) {}
 
     ObjectGuid GetGUID() const { return ObjectGuid(guidLow); }
+    PhaseShift const& GetPhaseShift() const
+    {
+        static PhaseShift const phase;
+        return phase;
+    }
 
     float GetPositionX() const { return x; }
     float GetPositionY() const { return y; }
     float GetPositionZ() const { return z; }
     uint32_t GetMapId() const { return mapId; }
     Map* GetMap() { return &map; }
+    void const* GetTransport() const { return onTransport ? this : nullptr; }
+    bool IsWithinLOS(float, float, float) const { return hasLineOfSight; }
     bool InBattleground() const { return inBattleground; }
 
+    uint32_t aura = 0;
+    bool HasAura(uint32_t id) const { return aura == id; }
     bool IsInWorld() const { return inWorld; }
     bool IsAlive() const { return alive; }
     bool IsInCombat() const { return inCombat; }
     bool CanUseBattlegroundObject(GameObject*) const { return canUseBattlegroundObject; }
     bool HasUnitState(uint32_t states) const { return (state & states) != 0; }
-    PhaseShift GetPhaseShift() const { return {}; }
     void SetFacingTo(float angle) { orientation = angle; }
     float GetOrientation() const { return orientation; }
     bool IsCharmed() const { return charmed; }
@@ -116,6 +125,7 @@ public:
     Map map;
     bool inBattleground = false;
     bool inWorld = true;
+    bool onTransport = false;
     bool alive = true;
     bool inCombat = false;
     bool canUseBattlegroundObject = true;

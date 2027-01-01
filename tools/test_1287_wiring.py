@@ -44,6 +44,7 @@ class HealerWiring(unittest.TestCase):
         self.assertIn("ai->GetMaster()", src)
         self.assertIn("GetLeaderGUID()", src)
         self.assertIn("ai->IsTank(", src)
+        self.assertIn("candidate.inRange = bot->GetDistance(target) <= std::max(HealReachLimit(ai), kHeldHealerReachYd);", src)
         reach = read("ai/playerbot/strategy/actions/ReachTargetActions.h")
         self.assertIn('ReachPartyMemberToHealAction(PlayerbotAI* ai) : ReachTargetAction(ai, "reach party member to heal", ai->GetRange("heal"))', reach)
 

@@ -566,11 +566,11 @@ class BgAvMutations(unittest.TestCase):
     def test_tick_place_mutation(self):
         mutated = sources()
         text = mutated[QUEUE]
-        call = "        TickAvTactics(player, now);\n"
-        assert call in text
-        text = text.replace(call, "", 1)
-        mutated[QUEUE] = text.replace("    // D6: a dead bot in a battleground does not corpse-run",
-                                      call + "    // D6: a dead bot in a battleground does not corpse-run", 1)
+        call = "TickAvTactics(player, now);\n"
+        death_check = "    if (!player->IsAlive())\n"
+        assert "            " + call in text and death_check in text
+        text = text.replace("            " + call, "", 1)
+        mutated[QUEUE] = text.replace(death_check, "    " + call + death_check, 1)
         self.assertFails(check_tick_place, mutated)
 
     def test_bound_mutation(self):
