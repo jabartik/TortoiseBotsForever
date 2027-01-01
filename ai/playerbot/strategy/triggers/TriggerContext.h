@@ -77,6 +77,7 @@ namespace ai
             creators["target critical health"] = [](PlayerbotAI* ai) { return new TargetCriticalHealthTrigger(ai); };
 
             creators["critical health"] = [](PlayerbotAI* ai) { return new CriticalHealthTrigger(ai); };
+            creators["raid tank spike"] = [](PlayerbotAI* ai) { return new RaidTankSpikeTrigger(ai); };
             creators["run tank potion"] = [](PlayerbotAI* ai) { return new RunTankPotionTrigger(ai); };
             creators["low health"] = [](PlayerbotAI* ai) { return new LowHealthTrigger(ai); };
             creators["ammo warning empty"] = [](PlayerbotAI* ai) { return new AmmoWarningEmptyTrigger(ai); };
