@@ -303,7 +303,7 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
         self.assertIn("channel->getState() == SPELL_STATE_FINISHED", holds)
         self.assertIn('facts.ownMana = target == bot && (spellName == "life tap" || spellName == "evocation" ||',
                       holds)
-        self.assertIn('spellName == "innervate");', holds)
+        self.assertIn('spellName == "innervate" || spellName == "aspect of the viper");', holds)
         self.assertIn("facts.repeatsArea = info->Id == channel->m_spellInfo->Id;", holds)
         for name in ('"frost nova"', '"blink"', '"ice block"'):
             self.assertNotIn(name, holds)
