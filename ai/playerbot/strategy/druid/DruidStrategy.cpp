@@ -123,10 +123,14 @@ void DruidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     ClassStrategy::InitNonCombatTriggers(triggers);
 
-    // mod-playerbots parity (DRU-1): out-of-combat resurrection for all
-    // druid specs (base strategy, like the paladin/priest/shaman rows).
-    // Vanilla druids have no normal resurrect — the trigger only fires
-    // Rebirth when no living priest/paladin/shaman can rez instead.
+    // Out-of-combat resurrection for all druid specs (base strategy, like the
+    // paladin/priest/shaman rows). Forever druids learn Revive at level 12.
+    triggers.push_back(new TriggerNode(
+        "party member dead",
+        NextAction::array(0, new NextAction("revive", ACTION_EMERGENCY), NULL)));
+
+    // A druid without Revive burns Rebirth, when no living party member can
+    // cast a normal resurrection instead.
     triggers.push_back(new TriggerNode(
         "ooc rebirth",
         NextAction::array(0, new NextAction("rebirth", ACTION_EMERGENCY), NULL)));
