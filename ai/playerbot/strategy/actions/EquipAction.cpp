@@ -25,6 +25,7 @@
 #include "../../../runtime/policy/hire/HireBagPolicy.h"
 #include "../../../runtime/policy/hire/HireGearPolicy.h"
 #include "host/gear/TbGearMode.h"
+#include "host/gear/TbGearSourceTier.h"
 #include "host/hire/TbHireTiers.h"
 #include "../../../../runtime/RunGivenItemRegistry.h"
 #include "host/TbCommandedEquipHost.h"
@@ -857,6 +858,8 @@ bool EquipUpgradesAction::Execute(Event& event)
         // must not put an above-cap piece back on. Explicit `.bot equip` /
         // master trade still apply: those are orders, not automation.
         ItemTemplate const* proto = item->GetTemplate();
+        // Automatic equips never wear a retired/test item; an explicit "equip <item>" order still does.
+        if (proto && TortoiseBots::gear::GearItemIsRetired(item->GetEntry())) continue;
         if (uint32_t cap = TortoiseBots::BotGearService::Instance().PinnedCap(bot->GetGUID().GetCounter()))
             if (proto && proto->GetBaseItemLevel() > cap &&
                 (proto->GetClass() == ITEM_CLASS_WEAPON || proto->GetClass() == ITEM_CLASS_ARMOR))

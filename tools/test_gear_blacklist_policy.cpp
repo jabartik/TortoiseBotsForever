@@ -63,6 +63,8 @@ static void TestRetiredNames()
     CHECK(GearNameLooksRetired("(OLD)Medium Throwing Knife"));
     CHECK(GearNameLooksRetired("ZZZZZ sword"));
     CHECK(GearNameLooksRetired("Test Fire Sword"));
+    CHECK(GearNameLooksRetired("TWAIN TEST ITEM VISUAL SWORD"));
+    CHECK(GearNameLooksRetired("Tim's Test Ranged Weapon"));
     CHECK(GearNameLooksRetired("276719 DNT HEAD"));
     CHECK(GearNameLooksRetired("DNT"));
     CHECK(GearNameLooksRetired("Deprecated Sentinel Coif"));
@@ -74,6 +76,7 @@ static void TestRetiredNames()
 
     CHECK(!GearNameLooksRetired("Green Lens"));
     CHECK(!GearNameLooksRetired("Green Lens of Shadow Wrath"));
+    CHECK(!GearNameLooksRetired("Testament"));
     CHECK(!GearNameLooksRetired("Testament of Hope"));
     CHECK(!GearNameLooksRetired("The Greatest Wizzard Hat"));
     CHECK(!GearNameLooksRetired("Dntar's Blade"));

@@ -71,6 +71,7 @@
 #include "ai/playerbot/BotActionLog.h"
 #include "ai/playerbot/HunterHawkPolicy.h"
 #include "runtime/DecisionCapture.h"
+#include "runtime/policy/provision/GearBlacklistPolicy.h"
 #include "runtime/RunTrace.h"
 #include "runtime/WhyTrace.h"
 #include "host/ModuleLog.h"
@@ -2411,11 +2412,26 @@ public:
         Player* bot = RequireBot(handler, name);
         if (!bot)
             return false;
-        if (!sObjectMgr->GetItemTemplate(entry))
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(entry);
+        if (!proto)
             return Fail(handler, "item " + std::to_string(entry) + " does not exist.");
         uint32 const n = std::max<uint32>(1u, count.value_or(1u));
-        bool stored = false;
-        std::vector<uint64> const created = TortoiseBots::h3::items::Grant(bot, entry, n, ItemContext::NONE, stored);
+        char const* const name = proto->GetName(LOCALE_enUS);
+        bool const retired = (proto->GetClass() == ITEM_CLASS_WEAPON || proto->GetClass() == ITEM_CLASS_ARMOR) &&
+            (proto->HasFlag(ITEM_FLAG_DEPRECATED) || (name && TortoiseBots::GearNameLooksRetired(name)));
+        bool stored = false; std::vector<uint64> created;
+        if (retired) // stays in the bags: StoreNewItemInBestSlots would wear it in an empty slot
+        {
+            std::vector<uint64> const before = TortoiseBots::h3::items::HeldInstances(bot, entry);
+            ItemPosCountVec dest;
+            stored = bot->CanStoreNewItem(INVENTORY_SLOT_BAG_0, NULL_SLOT, dest, entry, n) == EQUIP_ERR_OK &&
+                bot->StoreNewItem(dest, entry, true, 0, GuidSet(), ItemContext::NONE) != nullptr;
+            for (uint64 counter : TortoiseBots::h3::items::HeldInstances(bot, entry))
+                if (std::find(before.begin(), before.end(), counter) == before.end())
+                    created.push_back(counter);
+        }
+        else
+            created = TortoiseBots::h3::items::Grant(bot, entry, n, ItemContext::NONE, stored);
         std::string const createdValue = TortoiseBots::h3::items::CreatedValue(created);
         if (!stored)
         {

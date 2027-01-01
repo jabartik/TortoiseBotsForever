@@ -497,7 +497,7 @@ Passive upgrades keep a working piece, including gear from `.tb gearup` or `.tb 
 
 Administrators can use `.tb gearup` on player-owned bots they control. The order uses the bot's spec weights and weapon rules.
 
-`.tb equip` wears the copy the bot already owns — the piece it wears, or the copy in its bags — and creates the item only when the bot owns none. A ring or trinket already on still takes a second copy while the other slot of its pair is empty (a unique item does not). `.tb additem` followed by `.tb equip` therefore leaves no second copy in the bags.
+`.tb equip` wears the copy the bot already owns — the piece it wears, or the copy in its bags — and creates the item only when the bot owns none. A ring or trinket already on still takes a second copy while the other slot of its pair is empty (a unique item does not). `.tb additem` followed by `.tb equip` therefore leaves no second copy in the bags. A piece whose name is retired or a test item stays in the bags from `.tb additem`; `.tb equip` still wears it.
 
 ## Addon channel (TBM)
 
