@@ -1231,6 +1231,7 @@ struct HopObs
     float endX = 0.0f, endY = 0.0f, endZ = 0.0f;
     float pathYd = 0.0f;
     float straightYd = 0.0f;
+    bool onPoolWalk = false;
 };
 
 // The move case's hostile loop (Commander.cpp:12594-12648). A hop unit is one within kHopPullYd of the point the facts are read for. A WALK BACK
@@ -1245,7 +1246,7 @@ inline void ReadHopUnits(Facts& f, DungeonRun::Run const& run, float cx, float c
     {
         bool const nearPoint = Dist3(h.x, h.y, h.z, cx, cy, cz) <= kHopPullYd;
         bool const nearLead = run.walkBack && Dist3(h.x, h.y, h.z, leadX, leadY, leadZ) <= kWalkBackSeeYd;
-        if ((!nearPoint && !nearLead) || h.inCombat)
+        if ((!nearPoint && !nearLead && !h.onPoolWalk) || h.inCombat)
             continue;
         if (run.plan && ai::PlanNamesEventUnit(*run.plan, h.entry))
             continue;

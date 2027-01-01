@@ -759,6 +759,9 @@ but the planner receives no counts from those searches.
 
 ### Pull stand
 
+If the instance picked a different spawn, the run leader does not wait at the stand for the missing enemy.
+On a normal walk, the tank can pull an unassigned enemy from such a pool before the party reaches it.
+
 After a failed stand pull in a bot-led dungeon, the tank walks in if the enemy belongs to the pack, stayed within 3 yards
 for 20 seconds, and the row allows walking. The stand's wait and pause still apply if a complete route clear of other live
 packs cannot be found before the walking pull starts.
