@@ -17,6 +17,13 @@ class BalanceEclipseWiringTest(unittest.TestCase):
             self.assertNotIn(gone, text)
         self.assertIn('new NextAction("wrath filler", ACTION_IDLE)', text)
 
+    def test_raid_kit_keeps_wrath_as_the_filler(self):
+        text = (DRUID / "BalanceDruidStrategy.cpp").read_text()
+        self.assertNotIn("BalanceDruidRaidStrategy::GetDefaultCombatActions", text)
+        header = (DRUID / "BalanceDruidStrategy.h").read_text()
+        raid = header[header.index("class BalanceDruidRaidStrategy"):]
+        self.assertNotIn("NextAction** GetDefaultCombatActions() override;", raid)
+
     def test_trigger_reads_the_charge_aura(self):
         self.assertIn('creators["eclipse charges"] = [](PlayerbotAI* ai) { return new EclipseChargesTrigger(ai); };',
                       (DRUID / "DruidAiObjectContext.cpp").read_text())

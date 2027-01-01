@@ -62,6 +62,12 @@ class WarlockSingleTarget(unittest.TestCase):
         self.assertIn('target->GetHealthPct() > 15 && !WarlockPvpCombat(ai, target)', trigger)
         self.assertIn('ai->CanCastSpell("drain life", target, 0, nullptr, true)', trigger)
 
+    def test_destruction_drains_for_life_tap_after_dot_upkeep(self):
+        rotation = body("DestructionWarlockStrategy.cpp", "void DestructionWarlockStrategy::InitCombatTriggers(")
+        self.assertRegex(rotation, r'if \(!PlayerbotAI::IsTank\(ai->GetBot\(\)\)\)\s+'
+                                   r'triggers.push_back\(new TriggerNode\(\s*"drain life for tap",\s+'
+                                   r'NextAction::array\(0, new NextAction\("drain life", ACTION_NORMAL - 1\)')
+
     def test_pvp_gate_checks_player_control_and_pvp_context(self):
         gate = body("WarlockTriggers.cpp", "bool WarlockPvpCombat(")
         self.assertIn('target->GetCharmerOrOwnerPlayerOrPlayerItself()', gate)

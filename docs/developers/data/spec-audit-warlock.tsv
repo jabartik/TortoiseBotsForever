@@ -90,18 +90,18 @@ destruction	spell	choice pet	allow	allow.csv: pseudo-action: its Execute picks t
 destruction	spell	conflagrate	yes-talent	talent node is in the build	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:27
 destruction	spell	consume shadows	yes	common row: pet/racial spell on Forever	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:581
 destruction	spell	corruption	yes	trainer level 4	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:55
-destruction	spell	create firestone	yes	trainer level 28	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:192
+destruction	spell	create firestone	yes	trainer level 28	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:199
 destruction	spell	create healthstone	yes	trainer level 10	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:92
 destruction	spell	create soul shard	allow	allow.csv: the spell exists on Forever but no trainer teaches it; isPossible() stays false and Drain Soul is the harvest path (WarlockActions.h)	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:104
 destruction	spell	create soulstone	yes	trainer level 18	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:114
 destruction	spell	create spellstone	yes	trainer level 36	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:136
-destruction	spell	curse of agony	yes	trainer level 8	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:403
-destruction	spell	curse of recklessness	yes	trainer level 14	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:432
-destruction	spell	curse of the elements	yes	trainer level 20	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:393
+destruction	spell	curse of agony	yes	trainer level 8	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:410
+destruction	spell	curse of recklessness	yes	trainer level 14	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:439
+destruction	spell	curse of the elements	yes	trainer level 20	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:400
 destruction	spell	death coil	yes	trainer level 42	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:411
 destruction	spell	demon armor	yes	trainer level 20	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:298
 destruction	spell	devour magic	yes	common row: pet/racial spell on Forever	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:536
-destruction	spell	drain life	yes	trainer level 14	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:156
+destruction	spell	drain life	yes	trainer level 14	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:49
 destruction	spell	drain soul	yes	trainer level 10	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:46
 destruction	spell	fear	yes	trainer level 8	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:432
 destruction	spell	fire shield	yes	common row: pet/racial spell on Forever	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:552
@@ -207,7 +207,7 @@ destruction	build	1223 Demonic Embrace	forever-only	aotc 60: 63%	forever/data/wa
 destruction	build	1242 Fel Vitality	forever-only	aotc 60: 55.3%	forever/data/waterys/talent-builds.csv:453
 destruction	build	105902 Demonic Aegis	forever-only	aotc 60: 55.1%	forever/data/waterys/talent-builds.csv:454
 destruction	build	1281 Demonic Sacrifice	forever-only	aotc 60: 54.3%	forever/data/waterys/talent-builds.csv:455
-affliction	condition	HasSpell("curse of the elements")	live	trainer level 20	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:383
+affliction	condition	HasSpell("curse of the elements")	live	trainer level 20	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:390
 affliction	condition	HasAura("soul link", bot)	dead	talent node the build does not take	ai/playerbot/strategy/warlock/WarlockActions.h:406
 affliction	condition	HasAura("blood pact", bot)	live	common row: pet/racial spell on Forever	ai/playerbot/strategy/warlock/WarlockActions.h:579
 affliction	condition	HasSpell("demon skin")	live	trainer level 10	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:71
@@ -249,7 +249,7 @@ affliction	condition	HasSpell(TortoiseBots::WARLOCK_SUCCUBUS_SUMMON_SPELL)	unrea
 affliction	condition	HasSpell(TortoiseBots::WARLOCK_FELHUNTER_SUMMON_SPELL)	unread	the regex cannot read TortoiseBots::WARLOCK_FELHUNTER_SUMMON_SPELL	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:857
 affliction	condition	HasSpell(TortoiseBots::WARLOCK_VOIDWALKER_SUMMON_SPELL)	unread	the regex cannot read TortoiseBots::WARLOCK_VOIDWALKER_SUMMON_SPELL	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:904
 affliction	condition	HasAura("soulstone resurrection", bot)	dead-all	not in class-spells for warlock (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:945
-demonology	condition	HasSpell("curse of the elements")	live	trainer level 20	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:383
+demonology	condition	HasSpell("curse of the elements")	live	trainer level 20	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:390
 demonology	condition	HasAura("soul link", bot)	live	talent node is in the build	ai/playerbot/strategy/warlock/WarlockActions.h:406
 demonology	condition	HasAura("blood pact", bot)	live	common row: pet/racial spell on Forever	ai/playerbot/strategy/warlock/WarlockActions.h:579
 demonology	condition	HasSpell("demon skin")	live	trainer level 10	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:71
@@ -291,7 +291,7 @@ demonology	condition	HasSpell(TortoiseBots::WARLOCK_SUCCUBUS_SUMMON_SPELL)	unrea
 demonology	condition	HasSpell(TortoiseBots::WARLOCK_FELHUNTER_SUMMON_SPELL)	unread	the regex cannot read TortoiseBots::WARLOCK_FELHUNTER_SUMMON_SPELL	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:857
 demonology	condition	HasSpell(TortoiseBots::WARLOCK_VOIDWALKER_SUMMON_SPELL)	unread	the regex cannot read TortoiseBots::WARLOCK_VOIDWALKER_SUMMON_SPELL	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:904
 demonology	condition	HasAura("soulstone resurrection", bot)	dead-all	not in class-spells for warlock (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:945
-destruction	condition	HasSpell("curse of the elements")	live	trainer level 20	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:383
+destruction	condition	HasSpell("curse of the elements")	live	trainer level 20	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:390
 destruction	condition	HasAura("soul link", bot)	dead	talent node the build does not take	ai/playerbot/strategy/warlock/WarlockActions.h:406
 destruction	condition	HasAura("blood pact", bot)	live	common row: pet/racial spell on Forever	ai/playerbot/strategy/warlock/WarlockActions.h:579
 destruction	condition	HasSpell("demon skin")	live	trainer level 10	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:71

@@ -52,7 +52,8 @@ Warlocks skip automatic *Curse of Agony* on their current target at 20% health o
   and of the warlock's own Agony or Doom. The warlock waits until its active Havoc expires before casting it again.
   Agony, Doom and Havoc share a Bane slot, so Agony spread leaves a Bane in place.
   A Curse such as *Curse of the Elements* can run alongside a Bane.
-- Casts *Incinerate* as the primary nuke (extra damage while Immolate ticks) and *Shadow Bolt* before Incinerate is learned and against fire-immune enemies. Channels *Rain of Fire* on packs of 3 or more clustered enemies. *Shadowburn* fires through the shared warlock rotation on dying targets.
+ - Casts *Incinerate* as the primary nuke (extra damage while Immolate ticks) and *Shadow Bolt* before Incinerate is learned and against fire-immune enemies. Channels *Rain of Fire* on packs of 3 or more clustered enemies. *Shadowburn* fires through the shared warlock rotation on dying targets.
+- Against creatures, channels *Drain Life* below 25% mana when health is too low to *Life Tap* and the target is above 15% health, so health returns above the tap floor and mana recovers without falling back to the wand.
 - Checks *Rain of Fire* every half second. It cancels the channel when fewer than two enemies it can damage have been fighting the group inside the blast for 1 second, or when a mob under the party's crowd control enters the channel's reach. *Rain of Fire* is not started while an enemy the group is not fighting yet stands inside the blast plus 2 yards. While it runs over enough enemies, the warlock's own Life Tap, mana recovery items and a new *Rain of Fire* wait; a player's order and low-health items still go.
 
 <details>

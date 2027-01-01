@@ -40,6 +40,13 @@ void DestructionWarlockStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
     triggers.push_back(new TriggerNode(
         "immolate on attacker",
         NextAction::array(0, new NextAction("immolate on attacker", ACTION_NORMAL), NULL)));
+
+    // Below the DoT upkeep, same loop as Demonology: Drain Life heals back above the
+    // Life Tap health floor so mana recovers without the wand reserve taking over.
+    if (!PlayerbotAI::IsTank(ai->GetBot()))
+        triggers.push_back(new TriggerNode(
+            "drain life for tap",
+            NextAction::array(0, new NextAction("drain life", ACTION_NORMAL - 1), NULL)));
 }
 
 void DestructionWarlockStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

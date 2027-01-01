@@ -3,20 +3,20 @@ spec	kind	item	status	detail	source
 arcane	spell	arcane barrage	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:60
 arcane	spell	arcane blast	yes-talent	talent node is in the build	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:48
 arcane	spell	arcane brilliance	yes	kBookSpells at level <= 60	ai/playerbot/strategy/mage/MageStrategy.cpp:311
-arcane	spell	arcane explosion	yes	trainer level 14	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:197
+arcane	spell	arcane explosion	yes	trainer level 14	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:207
 arcane	spell	arcane intellect	yes	trainer level 1	ai/playerbot/strategy/mage/MageStrategy.cpp:296
 arcane	spell	arcane missiles	yes	trainer level 8	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:36
-arcane	spell	arcane power	yes-talent	talent node is in the build	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:293
+arcane	spell	arcane power	yes-talent	talent node is in the build	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:303
 arcane	spell	arcane wrath	yes-talent	talent node is in the build	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:54
 arcane	spell	blink	yes	trainer level 20	ai/playerbot/strategy/mage/MageStrategy.cpp:74
-arcane	spell	blizzard	yes	trainer level 20	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:185
+arcane	spell	blizzard	yes	trainer level 20	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:195
 arcane	spell	conjure food	yes	trainer level 6	ai/playerbot/strategy/mage/MageStrategy.cpp:141
 arcane	spell	conjure water	yes	trainer level 4	ai/playerbot/strategy/mage/MageStrategy.cpp:137
 arcane	spell	counterspell	yes	trainer level 24	ai/playerbot/strategy/mage/MageStrategy.cpp:436
 arcane	spell	evocation	yes	trainer level 20	ai/playerbot/strategy/mage/MageStrategy.cpp:99
-arcane	spell	fire blast	yes	trainer level 6	ai/playerbot/strategy/mage/MageStrategy.cpp:106
+arcane	spell	fire blast	yes	trainer level 6	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:114
 arcane	spell	fire ward	yes	trainer level 20	ai/playerbot/strategy/mage/MageStrategy.cpp:280
-arcane	spell	flamestrike	yes	trainer level 16	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:189
+arcane	spell	flamestrike	yes	trainer level 16	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:199
 arcane	spell	frost nova	yes	trainer level 10	ai/playerbot/strategy/mage/MageStrategy.cpp:49
 arcane	spell	frost ward	yes	trainer level 22	ai/playerbot/strategy/mage/MageStrategy.cpp:284
 arcane	spell	frostbolt	yes	trainer level 4	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:86
@@ -25,17 +25,17 @@ arcane	spell	ice block	no-talent	talent node the build does not take	ai/playerbo
 arcane	spell	mage armor	yes	trainer level 34	ai/playerbot/strategy/mage/MageStrategy.cpp:362
 arcane	spell	mana shield	yes	trainer level 20	ai/playerbot/strategy/mage/MageStrategy.cpp:288
 arcane	spell	polymorph	yes	trainer level 8	ai/playerbot/strategy/mage/MageStrategy.cpp:444
-arcane	spell	presence of mind	yes-talent	talent node is in the build	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:297
+arcane	spell	presence of mind	yes-talent	talent node is in the build	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:307
 arcane	spell	pyroblast	yes-talent	talent node is in the build	ai/playerbot/strategy/mage/ArcaneMageStrategy.cpp:72
 arcane	spell	remove lesser curse	yes	trainer level 18	ai/playerbot/strategy/mage/MageStrategy.cpp:498
 fire	spell	arcane brilliance	yes	kBookSpells at level <= 60	ai/playerbot/strategy/mage/MageStrategy.cpp:311
-fire	spell	arcane explosion	yes	trainer level 14	ai/playerbot/strategy/mage/FireMageStrategy.cpp:177
+fire	spell	arcane explosion	yes	trainer level 14	ai/playerbot/strategy/mage/FireMageStrategy.cpp:187
 fire	spell	arcane intellect	yes	trainer level 1	ai/playerbot/strategy/mage/MageStrategy.cpp:296
 fire	spell	arcane missiles	yes	trainer level 8	ai/playerbot/strategy/mage/FireMageStrategy.cpp:62
-fire	spell	blast wave	yes-talent	talent node is in the build	ai/playerbot/strategy/mage/FireMageStrategy.cpp:335
+fire	spell	blast wave	yes-talent	talent node is in the build	ai/playerbot/strategy/mage/FireMageStrategy.cpp:345
 fire	spell	blink	yes	trainer level 20	ai/playerbot/strategy/mage/MageStrategy.cpp:74
-fire	spell	blizzard	yes	trainer level 20	ai/playerbot/strategy/mage/FireMageStrategy.cpp:172
-fire	spell	combustion	yes-talent	talent node is in the build	ai/playerbot/strategy/mage/FireMageStrategy.cpp:285
+fire	spell	blizzard	yes	trainer level 20	ai/playerbot/strategy/mage/FireMageStrategy.cpp:182
+fire	spell	combustion	yes-talent	talent node is in the build	ai/playerbot/strategy/mage/FireMageStrategy.cpp:295
 fire	spell	conjure food	yes	trainer level 6	ai/playerbot/strategy/mage/MageStrategy.cpp:141
 fire	spell	conjure water	yes	trainer level 4	ai/playerbot/strategy/mage/MageStrategy.cpp:137
 fire	spell	counterspell	yes	trainer level 24	ai/playerbot/strategy/mage/MageStrategy.cpp:436
@@ -43,7 +43,7 @@ fire	spell	evocation	yes	trainer level 20	ai/playerbot/strategy/mage/MageStrateg
 fire	spell	fire blast	yes	trainer level 6	ai/playerbot/strategy/mage/FireMageStrategy.cpp:40
 fire	spell	fire ward	yes	trainer level 20	ai/playerbot/strategy/mage/MageStrategy.cpp:280
 fire	spell	fireball	yes	trainer level 6	ai/playerbot/strategy/mage/FireMageStrategy.cpp:27
-fire	spell	flamestrike	yes	trainer level 16	ai/playerbot/strategy/mage/FireMageStrategy.cpp:181
+fire	spell	flamestrike	yes	trainer level 16	ai/playerbot/strategy/mage/FireMageStrategy.cpp:191
 fire	spell	frost nova	yes	trainer level 10	ai/playerbot/strategy/mage/MageStrategy.cpp:49
 fire	spell	frost ward	yes	trainer level 22	ai/playerbot/strategy/mage/MageStrategy.cpp:284
 fire	spell	frostbolt	yes	trainer level 4	ai/playerbot/strategy/mage/FireMageStrategy.cpp:66
