@@ -4,7 +4,9 @@ import re
 import unittest
 
 from forever.tools.test_rogue_dagger_wiring import body
-from tools.test_rogue_shank_wiring import ROGUE, method_body, read, rows, value
+from tools.test_rogue_shank_wiring import ROOT, ROGUE, method_body, read, rows, value
+
+HOST = ROOT / "forever/src/host/TbHostRoguePoison.cpp"
 
 
 class Level60Rogue(unittest.TestCase):
@@ -24,7 +26,7 @@ class Level60Rogue(unittest.TestCase):
         for check in ("poisonLevel < requiredLevel", "EQUIPMENT_SLOT_MAINHAND : EQUIPMENT_SLOT_OFFHAND"):
             self.assertIn(check, body(actions, "class ApplyPoisonAction"))
 
-    def test_poison_protects_both_slots_and_uses_bag_stock(self):
+    def test_non_pool_poison_protects_both_slots_and_uses_bag_stock(self):
         triggers = read(ROGUE / "RogueTriggers.cpp")
         header = read(ROGUE / "RogueTriggers.h")
         actions = read(ROGUE / "RogueActions.h")
@@ -38,6 +40,41 @@ class Level60Rogue(unittest.TestCase):
         self.assertIn("currentEnchantId", spec)
         self.assertIn("&& !RogueLevel60Pve(ai)", header)
         self.assertIn("&& !RogueLevel60Pve(ai)", actions)
+
+    def test_pool_poison_can_select_a_rank_without_bag_stock(self):
+        header = read(ROGUE / "RogueTriggers.h")
+        self.assertIn("const bool cheat = ai->PoolPoisonSupplies()", header)
+        actions = read(ROGUE / "RogueActions.h")
+        execute = body(actions, "class ApplyPoisonAction").split("bool isPossible() override")[0]
+        self.assertIn("ai->PoolPoisonSupplies()", execute)
+        self.assertIn("poisonLevel < requiredLevel", execute)
+        self.assertLess(execute.index("StockPoolPoison("), execute.index("ai->ImbueItem("))
+
+    def test_pool_poison_uses_a_single_guarded_item_with_a_retry_delay(self):
+        actions = read(ROGUE / "RogueActions.h")
+        self.assertIn("StockPoolPoison(", body(actions, "class ApplyPoisonAction"))
+        host = read(HOST)
+        scope = body(host, "bool PlayerbotAI::PoolPoisonSupplies")
+        self.assertIn("IsRandomBot", scope)
+        self.assertIn("HasCheat(BotCheatMask::item)", scope)
+        stock = body(host, "Item* PlayerbotAI::StockPoolPoison")
+        self.assertIn("GiveRunItem(bot, itemId, 1, 0, RunGivenItems::Kind::CheatPoison)", stock)
+        self.assertIn("GetItemByGuid", stock)
+        self.assertIn("RunGivenItems::Remove(guid)", stock)
+        self.assertIn("WorldTimer::getMSTime() - poolPoisonFailedAt >= 60000", host)
+
+    def test_pool_poison_renewal_is_shared_by_all_entry_points(self):
+        triggers = read(ROGUE / "RogueTriggers.cpp")
+        header = read(ROGUE / "RogueTriggers.h")
+        for function in ("MainHandWeaponNoEnchantTrigger", "OffHandWeaponNoEnchantTrigger", "ChoicePoisonTrigger"):
+            self.assertIn("PoolPoisonDue(", body(triggers, f"bool {function}::IsActive()"))
+        self.assertIn("PoolPoisonDue(", body(header, "class ApplyPoisonTrigger"))
+        host = read(HOST)
+        self.assertIn("PoolPoisonDue(", body(host, "Item* PlayerbotAI::StockPoolPoison"))
+        due = body(host, "bool PlayerbotAI::PoolPoisonDue")
+        for check in ("!bot->IsInCombat()", "!weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT)",
+                      "!weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT)"):
+            self.assertIn(check, due)
 
     def test_subtlety_garrote_respects_position_and_existing_bleed(self):
         strategy = ROGUE / "SubtletyRogueStrategy.cpp"

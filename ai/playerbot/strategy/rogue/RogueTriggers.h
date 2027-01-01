@@ -423,7 +423,7 @@ namespace ai
     template <typename Ids>
     inline bool HasUsablePoisonItem(PlayerbotAI* ai, Player* bot, const Ids& itemIds)
     {
-        const bool cheat = ai->HasCheat(BotCheatMask::item) && !RogueLevel60Pve(ai);
+        const bool cheat = ai->PoolPoisonSupplies() || (ai->HasCheat(BotCheatMask::item) && !RogueLevel60Pve(ai));
         for (const uint32 itemId : itemIds)
         {
             ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
@@ -472,6 +472,8 @@ namespace ai
             Item* weapon = mainHand ? bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND) : bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
             if (weapon)
             {
+                if (ai->PoolPoisonSupplies())
+                    return ai->PoolPoisonDue(weapon);
                 const uint32 currentEnchantId = weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT);
                 if (RogueLevel60Pve(ai))
                     return !currentEnchantId && !weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT);
