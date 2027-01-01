@@ -388,6 +388,9 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
 
     // A solo pool bot with nobody to share a pull with: the pack rule below applies to it alone.
     bool const soloPool = !group && sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster() && !bot->InBattleground();
+    bool const checkCamp = !group && !ai->HasRealPlayerMaster() && !bot->GetMap()->Instanceable();
+    bool const checkMeleeApproach = checkCamp && soloPool && !ai->IsRanged(bot);
+    int bestHelpers = 2;
 
     std::unordered_map<uint32, bool> needForQuestCache;
     std::unordered_map<uint32, bool> orderPreyCache;
@@ -614,6 +617,12 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
             newdistance += GetTargetingPlayerCount(unit) * 5;
         }
 
+        float const approachRadius = checkMeleeApproach && !needForQuest &&
+            (int)unit->GetLevel() > (int)bot->GetLevel() - ai::PACK_SAFE_LEVELS_BELOW ? ai::PACK_RADIUS_YD : 0.0f;
+        auto const helpers = checkCamp && creature ? TortoiseBots::units::GrindCampHelpers(creature, bot, targets,
+            bestHelpers, [this](ObjectGuid const& guid) { return ai->GetUnit(guid); }, approachRadius)
+            : std::optional<int>{0};
+        if (!helpers) continue;
         // Elite camps: same data-only gate as the idle fallback below — a
         // mob standing next to a same-band-or-above elite is skipped for a
         // solo masterless pool bot before it becomes the best candidate
@@ -622,7 +631,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         // the index query); groups and real-player-mastered bots keep
         // today's behaviour. Self-defence (the attackers loop above) still
         // answers anything already fighting the bot.
-        if ((!result || newdistance < distance) &&
+        if ((!result || *helpers < bestHelpers || newdistance < distance) &&
             ai::EliteCampDangerApplies(sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster(),
                 ai->HasRealPlayerMaster(), bot->GetGroup() != nullptr, bot->GetLevel()))
         {
@@ -647,9 +656,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
             }
         }
 
-        // Packs (ai::PackPullVerdict): the idle hostiles beside the mob join the pull. Counted from the candidate
-        // list already in hand, so no extra world search; only a mob that could still win pays the count.
-        if (soloPool && (!result || newdistance < distance))
+        if (soloPool && (!result || *helpers < bestHelpers || (isRareHunt && !resultIsRare) || newdistance < distance))
         {
             int idleNear = 0;
             for (ObjectGuid const& otherGuid : targets)
@@ -691,9 +698,10 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         }
         else
         {
-            if (!result || (isRareHunt && !resultIsRare) ||
+            if (!result || *helpers < bestHelpers || (isRareHunt && !resultIsRare) ||
                 (isRareHunt == resultIsRare && newdistance < distance && urand(0, abs(distance - newdistance)) > sPlayerbotAIConfig.sightDistance * 0.1))
             {
+                bestHelpers = *helpers;
                 distance = newdistance;
                 result = unit;
                 resultIsRare = isRareHunt;
@@ -757,11 +765,15 @@ Unit* GrindTargetValue::FindIdleFallbackTarget()
     // path check per candidate so the order never becomes the 50 yd stare
     // the reach action then has to give up on.
     std::list<Unit*> units;
-    TortoiseBots::units::VisitUnfriendlyUnits(bot, ai::GRIND_IDLE_FALLBACK_RANGE_YD, units);
+    float const campRadius = std::max(ai::PACK_RADIUS_YD,
+        sWorld->getFloatConfig(CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS));
+    TortoiseBots::units::VisitUnfriendlyUnits(bot, ai::GRIND_IDLE_FALLBACK_RANGE_YD + campRadius, units);
 
+    bool const soloPool = !bot->GetGroup();
     int const maxLevelOver = MaxGrindLevelOverBot(bot, ai);
     Unit* best = nullptr;
     float bestDist = 0.0f;
+    int bestHelpers = 2;
 
     // Read once per scan, and only if a candidate gets this far: the value walks the whole target list itself.
     std::optional<Unit*> dangerousElite;
@@ -819,8 +831,25 @@ Unit* GrindTargetValue::FindIdleFallbackTarget()
         if (!bot->isHonorOrXPTarget(unit))
             continue;
 
-        float const dist = sServerFacade.GetDistance2d(bot, unit);
-        if (best && !(dist < bestDist))
+        bool const needForQuest = soloPool && AI_VALUE2(bool, "need for quest", std::to_string(unit->GetEntry()));
+        float const approachRadius = soloPool && !ai->IsRanged(bot) && !needForQuest &&
+            (int)unit->GetLevel() > (int)bot->GetLevel() - ai::PACK_SAFE_LEVELS_BELOW ? ai::PACK_RADIUS_YD : 0.0f;
+        float dist = sServerFacade.GetDistance2d(bot, unit);
+        auto const helpers = !bot->GetGroup() && !bot->GetMap()->Instanceable() ? TortoiseBots::units::GrindCampHelpers(
+            creature, bot, units, bestHelpers, [](Unit* unit) { return unit; }, approachRadius) : std::optional<int>{0};
+        if (helpers && soloPool)
+        {
+            int idleNear = 0;
+            for (Unit* other : units)
+                if (other && other != unit && other->IsCreature() && sServerFacade.IsAlive(other) && !other->IsInCombat() &&
+                    other->IsHostileTo(bot) && unit->IsWithinDist(other, ai::PACK_RADIUS_YD))
+                    ++idleNear;
+            auto const pack = ai::PackPullVerdict(idleNear, (int)unit->GetLevel(), bot->GetLevel(), needForQuest);
+            if (pack == ai::PackVerdict::Skip) continue;
+            if (pack == ai::PackVerdict::Penalize)
+                dist += ai::PACK_NEIGHBOUR_PENALTY_YD;
+        }
+        if (!helpers || (best && *helpers == bestHelpers && !(dist < bestDist)))
             continue;
 
         // Above the starter band the fallback walks into real camps, so the
@@ -860,6 +889,7 @@ Unit* GrindTargetValue::FindIdleFallbackTarget()
 
         best = unit;
         bestDist = dist;
+        bestHelpers = *helpers;
     }
 
     return best;

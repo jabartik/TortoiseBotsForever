@@ -1,6 +1,9 @@
 #include "host/TbCoreGlue.h"
+#include "host/bg/TbBgWsg.h"
+#include "playerbot/policy/bg/BgIds.h"
 #include "playerbot/strategy/Action.h"
 #include "host/TbGuidKey.h"
+#include "host/TbHostIdleTank.h"
 #include "host/TbAoeKeepLanding.h"
 #include "host/TbPetHelpers.h"
 #include "ChooseTargetActions.h"
@@ -8,6 +11,7 @@
 #include "CreatureAI.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
+#include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
 #include "playerbot/policy/pull/PullRegenPolicy.h"
 #include "playerbot/SurvivePolicy.h"
@@ -30,7 +34,18 @@ bool TankAssistAction::Execute(Event& event)
 {
     Unit* const target = TankPlayerRescueTarget(ai);
     if (!target)
-        return AttackAction::Execute(event);
+    {
+        Unit* const current = AI_VALUE(Unit*, "current target");
+        Unit* const next = GetTarget();
+        bool const rescue = current && next && current != next && next != bot->GetVictim() &&
+            tbhost::TankRescueDuringTauntCooldown(ai, current, next, false);
+        bool const attacked = AttackAction::Execute(event);
+        if (attacked && rescue && bot->GetVictim() == next)
+            SET_AI_VALUE2(time_t, "manual time", "last tank assist", WorldTimer::getMSTime());
+        else if (rescue && AI_VALUE(Unit*, "current target") == next)
+            SET_AI_VALUE(Unit*, "current target", current);
+        return attacked;
+    }
 
     bool const changed = AI_VALUE(Unit*, "current target") != target;
     if (changed && !AttackAction::Execute(event))
@@ -262,7 +277,9 @@ bool ai::AttackAnythingAction::Execute(Event& event)
                 {
                     if (PullStrategy* strategy = PullStrategy::Get(ai))
                     {
-                        if (strategy->CanDoPullAction(grindTarget) && (ai->GetBot()->GetClass() == CLASS_DRUID || ai->GetBot()->GetClass() == CLASS_PALADIN || AI_VALUE2(uint32, "item count", "ammo")))
+                        if (strategy->CanDoPullAction(grindTarget) && !NoGroupMemberNear(bot) &&
+                            (ai->GetBot()->GetClass() == CLASS_DRUID || ai->GetBot()->GetClass() == CLASS_PALADIN ||
+                             AI_VALUE2(uint32, "item count", "ammo")))
                         {
                             Event pullEvent("attack anything", grindTarget->GetGUID());
                             bool doAction = ai->DoSpecificAction("pull my target", pullEvent, true);
@@ -627,7 +644,9 @@ bool AttackEnemyPlayerAction::isUseful()
 
 bool AttackEnemyPlayerAction::Execute(Event& event)
 {
-    if (!AttackAction::Execute(event))
+    auto const fight = bot->GetMapId() == TortoiseBots::bg::kWsgMapId
+        ? TortoiseBots::bg::WsgEngagement(bot, GetTarget()) : TortoiseBots::bg::WsgEngage::Standard;
+    if (fight == TortoiseBots::bg::WsgEngage::Refuse || !AttackAction::Execute(event))
         return false;
 
     Unit* target = GetTarget();
@@ -645,6 +664,9 @@ bool AttackEnemyPlayerAction::Execute(Event& event)
             WorldPvpSeekLog::LogEngagement(ai, bot, target);
         }
     }
+
+    if (fight == TortoiseBots::bg::WsgEngage::Local)
+        TortoiseBots::bg::StartWsgFight(bot, target);
 
     // The nested reach booked its own walk wait; carry it as this action's duration
     // (see AttackAnythingAction::Execute), or release the default when nothing moved.

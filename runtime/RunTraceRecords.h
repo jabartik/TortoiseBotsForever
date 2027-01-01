@@ -337,9 +337,12 @@ struct Event
 // stands (s2 `player`) and why that place (s). Written at most once per kFollowPlaceEveryMs a bot and reason.
 constexpr uint32_t kFollowPlaceEveryMs = 1000;
 inline constexpr char kRunTrackRefused[] = "run-track-refused";
+inline constexpr char kFollowFootingRescue[] = "follow-footing-rescue";
 
 inline uint32_t FollowPlaceIntervalMs(std::string_view why)
 {
+    if (why == kFollowFootingRescue)
+        return 0;
     return why == kRunTrackRefused ? 5000 : why.substr(0, 5) == "swim-" ? 2000 : kFollowPlaceEveryMs;
 }
 

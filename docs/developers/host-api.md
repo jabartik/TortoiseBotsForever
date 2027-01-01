@@ -188,6 +188,7 @@ creatures stay in the world when their spawn records are removed.
 | `tortoisebots_player` | `OnCreatureKill`, `OnPlayerKilledByCreature`, `OnQuestStatusChange`, `OnLootItem`, `OnMoneyChanged`, `OnSpellCast`, `OnChat`, `OnChatSent`, `OnLogin`, `OnLevelChanged`, `OnFreeTalentPointsChanged`, `OnTalentsReset`, `OnLogout` | Dashboard events, bot life counters, commander chat orders, per-login/level syncs, engine teardown, and a count of executed auto-repeat ranged shots (the run leader's participation clock, `runtime/RangedShotLedger.h`). |
 | `tortoisebots_player` | `OnSpellCast` | Queues ritual completion casts and copies the summon recipient with the caster and cast GUIDs for the world thread. |
 | `tortoisebots_unit` | `OnDamageSpell`, `OnHealOutcome`, `OnUnitDeath` | Death and fight numbers, and the copy in which the real leader died, for the world tick. Cancel a dying TortoiseBots character's pending pet load before the core clears the active pet slot. |
+| Hired companion loot turn (`TbHireLootTurn`) | `UnitScript::OnUnitDeath`, `WorldScript::OnBeforeMapsUpdate` | In the engine build, queue the creature's identity on death and release the turn on the world thread through the core's creature release path. The holder can release without opening the loot window. |
 | `tortoisebots_group` | group hooks | Group bookkeeping used by the host services. |
 | `tortoisebots_abandoned_instance` | `PlayerScript::OnMapChanged` | Preserves the wait when the leader releases outside a five-player dungeon and can still be linked to its copy. An instance arrival ends the wait. The bot manager also lifts the hold when the party changes leader or becomes a raid. |
 | `tortoisebots_server` | `OnPacketReceive` | Reads the minimap ping for a pending commander placement and queues object clicks. The world thread checks ritual objects for automatic fill when enabled and uses the summon routes only for meeting stones. The core handles the original packets. |
@@ -208,11 +209,13 @@ ranged attack power at the tick. The healing hook supplies the raw amount before
 
 ## 5. World tick
 
-The server packet hook reads quest acceptance clicks from a copy and checks the owner's interaction and quest eligibility.
-It queues eligible clicks under a lock.
+The server packet hook reads quest acceptance and reward clicks from a copy and checks the owner's interaction.
+It queues eligible accepts and queues a reward click only after the core sends the same player and quest's completion reply.
 The world thread distributes the notes to eligible party bots. Each queue keeps up to eight notes per player or bot.
-On the next engine step each bot checks the player's quest state and whether it can use the giver in the original instance.
-The bot records one quest ledger event on acceptance. If refusal messages are enabled, it whispers the owner.
+On the next engine step each bot rechecks its eligibility in the original instance. It checks the player's quest state on
+accepts. Hand-ins require a finished bot copy and use the reward path shared with `talk`.
+The bot records one quest ledger event on acceptance. If refusal messages are enabled, it whispers the owner the reason
+once per bot and quest.
 Notes expire after five seconds.
 
 `WorldScript::OnBeforeMapsUpdate` calls `BotMgr::Update` first; that pass drains the chat arrivals queued since the last tick, confirms pending character creations and then updates the bots. After it the world script runs the pool reset and (slice build) passing buffs, the pool scheduler and character creation, the battleground service, the dashboard, and the slice-build run/feed/trace services.
@@ -315,6 +318,10 @@ For enemies over six yards above or below, basic assistants require a walkable r
 | TBM addon messages | `host/TbAddonChannel.cpp` plus the `TbAddon*` verb services | Prefix `TBM`, bounded queue shared with supported `.bot` fallback commands, separate world `OnUpdate` drain and Send/Ack/Err answers. |
 | Bot chat | `host/chat/TbChatIn.cpp` | `PlayerScript::OnChat` copies the line; the engine's `chat` strategy turns registered words into triggers/actions. |
 
+Party buff orders check the duration for the caster before queuing eligible member GUIDs, then recheck each before casting. A bot that was sitting keeps the member for one more try and retries it at most once.
+Both checks use the automatic buff target filter with the normalized spell name.
+With no eligible targets, the bot replies to the requester and queues nothing.
+
 `.tb` provides the server operator's test and administration commands. The console may use most command table rows.
 `.tb create` needs the account-creation permission. `.tb pool prune` needs GM permission, and its `confirm` form also
 needs the account-deletion permission. Players can use `.tb los` and the scope-checked subset in
@@ -331,6 +338,9 @@ The `.bot dungeon` order takes its landing and same-map outside portal from the 
 It reads the caller's destination during a teleport and rechecks party membership while late bots are pending.
 With portal return enabled, both door picks use the copy the bot manager recorded on exit.
 The bot manager reports followers outside portal reach, including bots away on errands, through the existing system chat.
+Cross-map catch-up defers movement and engine cleanup during a taxi flight.
+The money-change hook waives a companion's fare when its taxi advances a leg. The logout save keeps only the current leg if the companion is still in flight, including during an orderly shutdown.
+The travel graph reserves autonomous taxi legs for free bots and checks again at boarding in case a cached route is reused.
 The portal entry job stands a follower up before walking into a player-led five-player dungeon.
 It gives the follower its movement back if a fight starts outside.
 The post-wipe entry job preserves a returning bot's knockback motion if combat starts.
@@ -351,6 +361,8 @@ A failed swap after a successful equip check logs once per hire in the same cach
 The offline seller uses the core's cancellation mail in the same transaction as listing removal.
 The seller uses the write confirmation or a later read of the listing to settle the held listing and update counters.
 The trade service reads the active window again after the core handles the trade and only serves the same open window.
+The trade window runs during meals, and the automatic warlock stone service waits until the bot finishes eating or drinking.
+The bot session uses the core's loot vote broadcast to confirm submission before the addon or chat reports the vote.
 Turning bots off clears the trade window and warlock service state held by the module.
 The refund pass records the remaining guild gold before clearing a repaid order.
 The first configuration load locks, journals and removes saved rows of characters absent from the character table.
@@ -366,9 +378,30 @@ Stores with 32-bit keys also skip those characters.
 Auction, vendor, repair and trainer charges use the same guild order spending check.
 
 Graph-planned rides pass the destination dock to the host so the bot can stay aboard at intermediate stops.
+For followers at a stopped boat or zeppelin, the host can check whether a deck point is within boarding reach of the dock.
+A follower outside boarding reach gets four attempts at an unmarked stop, reset when the followed player steps off.
+The land walk starts standing at run speed and a blocked moment forgets its spline before charging a try.
+The walk uses dry, supported paths; with a saved pier the landing ends within 2.5 yards vertically of the pier or the deck.
+At a known pier, followers outside boarding reach first take a checked dry path of up to 60 yards toward the pier point.
+Getting closer refreshes the attempts. A refused walk is tried again after three seconds for as long as the ship stays stopped.
+Dock pathfinding starts only when the follower has no transport state and uses world coordinates.
+At the sampled Booty Bay and Ratchet stops, a failed deck approach can board from the dry pier edge within 50 yards
+horizontally and 3.5 yards vertically of the player, with line of sight to the player or the boat and both out of combat.
+The `pier-board-check` log records the first refused boarding check on each due attempt at these piers.
+At any boat or zeppelin stop, passengers can teleport to the followed player's dry position on the same map within 100 yards once static ground or the dry navmesh supports it.
+New movement orders, stays, guards, passive mode and holds or placements clear the pending landing, as does stopping follow.
+A changed master, an accepted `fly` order or a successful chat `taxi` activation also clears it.
+The near-distance catch-up exception for a missed landing or a departing ship requires the current follow target to be the bound player.
+After leaving, a bot within one yard of its dry goal resumes following. Complete dry-route checks run every second until five seconds or ship departure, then every three seconds while the landing remains pending.
+At that deadline the host releases other follow targets to ordinary follow. Every successful catch-up clears the landing.
+The engine build remembers a shared ship so a detached follower can catch up even with line of sight, once the player has dry footing and the host finds a checked dry floor.
+For followers still aboard, the host checks the player's own dry position and uses it directly for catch-up.
 Dungeon runs use the host's ride state to recognise a member waiting at a dock.
 When the startup logger accepts warnings, the host submits pending route backup and skip notices and marks them as shown.
 The route backup notice read and write both use the world database schema guards.
+
+`TbHostSocial` clears an ordinary owned bot's master when that player leaves a surviving group and keeps the bot in it.
+The host can restore the master when the owner rejoins the group in world, allowing the normal AI startup path to run.
 
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |
@@ -386,7 +419,7 @@ The route backup notice read and write both use the world database schema guards
 | Raid consumables | `TbRaidConsumables` | The compiled consumable table, the map and mode gate for one bot, and the held/due/uncovered answers `.tb state` prints; every row is checked against the item and spell mirrors at startup, a free cast is chosen from that checked index by the bot's role and category (a weapon row only for the main-hand weapon family the table names), and a weapon slot counts as kept only for one of the table's own temporary enchantments. The brain's due list (the same held/due answers, plus `GroupHasRealPlayer`: a group with a real player in it) drives the `raid consumable` trigger and action; mode 1 uses the bag item the host hands with its target (`BagUseFor`: a weapon row's equipped main hand, refused when the weapon does not fit), mode 2 casts the checked index row; both paths skip a row Forever's stacking would make add nothing (`host/TbConsumableStack.h`: a weaker elixir than the one already up, an elixir whose stat a raid buff covers, unless it carries another effect the stat group does not count such as the Mongoose's critical strike) and take the next row or category, while any aura of the core's one-flask group (the Natural flasks included) fills the flask slot and keeps a second flask from going over it. A use the core refuses is held on one named cooldown (`RefusedUseRetry`, 30 s) so it is not repeated every trigger. |
 | Automations | `TbAutoTrain`, `TbAutoSkillSpells`, `TbClassQuestSpells`, `TbTalents`, `TbAutoProfs`, `TbAutoTools`, `TbAutoHunterPet`, `TbAutoFood`, `TbAutogear`, `TbMountShop` | Login/level syncs that keep bots trained, profession-skilled and specialized, geared, fed and mounted. |
 | Quests | `TbQuestHelpers` | Checks core eligibility and storage for all rewards together before a direct payout. |
-| Rolls/party state | `TbRollVote`, `TbRollWon`, `TbPartyState` | Loot-method votes, won-roll reporting, party state queries. |
+| Rolls/party state | `TbLootHelpers`, `TbRollVote`, `TbRollWon`, `TbPartyState` | Loot-method votes, won-roll reporting, party state queries. The loot vote helper submits a pass when the bag floor blocks taking the item and reports that to its caller. |
 | Alt-bots | `TbHostAltBots`, `TbHostAltLevelZone` | A player's own character playing on its own after it leaves the group, and the one-time move of a starting alt to a zone that fits its level. |
 | Instance tidiness | `TbHostAbandoned`, `TbHostAbandonedPure` | The 15-second sweeps that bring pool and autonomous bots home from an instance no real player is in, and that disband orphaned bot-only parties (skipping bot-only parties explicitly formed with `.tb party`, per `ExplicitPartyPolicy.h`, until disbanded or a real player joins or leaves), plus the map-change pass that lets an owned bot follow its player out of an instance. |
 | Ready check | `TbReadyCheck`, `TbReadyCheckPure` | The bot's answer to the core's party ready check (the session's `SMSG_READY_CHECK_STARTED`), TB's readiness checkers and thresholds, the readiness line whispered to the player, and `.bot action ready` / the addon's `action ready`, which run the same engine action. With `AiPlayerbot.ForceRebuffOnReadyCheck` on, an out-of-combat check is reported and held (`Defer`, a raised session start), the top-off window runs, and the `ready reply` action answers the held start by serial; a manual order and a bot in combat answer at once. The defer/cap rule is `ai/playerbot/ReadyRebuffPolicy.h`. |
@@ -466,6 +499,8 @@ The provider reads no database and keeps no `Player` pointer across ticks; `snap
 
 The run's patrol timeout reads waking range and boss flags from the core and checks route items against cached loot tables.
 
+`host/TbGridHelpers.h` counts each creature once if it threatens a melee approach, shares a linked formation or can answer the core's family assistance call. The assistance radius excludes both creatures' combat reaches.
+
 The module reads item and spell data through ForeverCore's own `ItemTemplate` and `SpellInfo`. Three headers keep
 the classic values and rank links the core does not expose directly:
 
@@ -531,6 +566,9 @@ The run uses the lead bot's movement and stay position to confirm a stop before 
 
 ### Body-pull routes
 
+The host checks a tank's route to a loose enemy while its taunt recovers. It checks doors, sleeping packs and the
+distance from each path segment to crowd-controlled enemies.
+
 The host reads the navmesh, enemy waking ranges and sight lines. The run policy owns the choice and return.
 The host launches the checked points through the core's movement spline API. A refused return pauses the run
 and releases the party's attack hold.
@@ -565,6 +603,7 @@ Door movement keeps its existing trail and sampling rules.
 
 ### Instance-data holds and combat
 
+The run treats combat links from the Deathwalker's Spirit as ambient and leaves the spirit out of its target lists.
 The run avoids bystanders with permanent creature flags and the listed scripted prisoner while idle or at his health floor.
 While the run is running, the same target, spell and pet checks also leave calm enemies that repeatedly reset in water alone. The host stops attacks and clears queued targets while the core keeps the combat flags. A pause lifts these checks and the bot AI's water-specific combat reset gate.
 The host checks the same attack paths for other water enemies the run has left and preserves the lead bot's active pull.

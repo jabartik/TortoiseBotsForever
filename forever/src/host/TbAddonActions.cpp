@@ -28,6 +28,7 @@
 #include "host/TbTacticsPure.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/player/TbPlayerAuthPure.h"
+#include "host/player/TbPlayerCommander.h"
 #include "host/player/TbPlayerUse.h"
 #include "host/run/TbRunHooks.h"
 #include "TbBotMgr.h"
@@ -60,6 +61,7 @@ namespace
 // RtiTargetValue::GetRtiIndex("skull") (ai/playerbot/strategy/values/
 // RtiTargetValue.h) and SkullIndex (host/TbCc.cpp:54): the party's kill mark.
 uint8 const kSkullIcon = 7;
+constexpr std::string_view kSellRefusal = "Only the owner or hirer can order a bot to sell.";
 
 // The caller's Battle.net id, 0 when the session's own game account is no
 // longer one of its game accounts (ScopeOf, host/player/TbPlayerCmd.cpp:79).
@@ -192,7 +194,7 @@ Player* ResolveTacticalBot(Player* requester, player::Caller const& caller, std:
 void ReplyEmptyScope(Player* requester, std::string_view intent, bool sawInRun, bool sawNotAllowed)
 {
     ScopeRefusal const refusal = ClassifyEmptyScope(sawInRun, sawNotAllowed);
-    ReplyErr(requester, intent, refusal.code, refusal.message);
+    ReplyErr(requester, intent, refusal.code, intent == "sell" && sawNotAllowed ? kSellRefusal : refusal.message);
 }
 
 void ProbeEmptyScope(Player* requester, std::string_view intent, bool hadCandidates)
@@ -605,6 +607,14 @@ void RunActionVerb(Player* requester, std::string_view args, std::string const& 
         return;
     }
 
+    auto orderVerdict = [&](Player* bot, player::BotFacts const& facts)
+    {
+        if (intent != "sell")
+            return player::Decide(caller, facts, player::Tier::Tactical);
+        if (!player::cmdr::MayOrderSell(requester, bot))
+            return player::Verdict::NotYours;
+        return facts.inRun && !facts.runOrders ? player::Verdict::InRun : player::Verdict::Allowed;
+    };
     Player* selectedBot = nullptr;
     bool selectedInRun = false;
     if (!botName.empty())
@@ -615,11 +625,12 @@ void RunActionVerb(Player* requester, std::string_view args, std::string const& 
             ReplyErr(requester, intent, "no-bot", "Unknown or uncontrollable bot name.");
             return;
         }
-        player::Verdict const verdict = player::Decide(caller, FactsFor(requester, selectedBot, bnet), player::Tier::Tactical);
+        player::Verdict const verdict = orderVerdict(selectedBot, FactsFor(requester, selectedBot, bnet));
         if (verdict != player::Verdict::Allowed)
         {
             ReplyErr(requester, intent, player::CodeOf(verdict),
-                verdict == player::Verdict::InRun ? "The bot is in a running dungeon run." : "You may not order that bot.");
+                verdict == player::Verdict::InRun ? "The bot is in a running dungeon run." :
+                intent == "sell" ? kSellRefusal : "You may not order that bot.");
             return;
         }
     }
@@ -628,13 +639,15 @@ void RunActionVerb(Player* requester, std::string_view args, std::string const& 
             if (bot != requester && bot->IsInWorld() && BotMgr::Instance().IsBot(bot->GetGUID()))
             {
                 player::BotFacts facts = FactsFor(requester, bot, bnet);
-                player::Verdict const verdict = player::Decide(caller, facts, player::Tier::Tactical);
+                player::Verdict const verdict = orderVerdict(bot, facts);
                 if (verdict == player::Verdict::Allowed && bot->IsAlive())
                     selectedBot = bot;
+                else if (intent == "sell" && verdict == player::Verdict::NotYours)
+                    return ReplyEmptyScope(requester, intent, false, true);
                 else if (verdict == player::Verdict::InRun)
                 {
                     facts.inRun = false;
-                    if (player::Decide(caller, facts, player::Tier::Tactical) == player::Verdict::Allowed)
+                    if (orderVerdict(bot, facts) == player::Verdict::Allowed)
                         selectedInRun = true;
                 }
             }
@@ -660,7 +673,7 @@ void RunActionVerb(Player* requester, std::string_view args, std::string const& 
             !BotMgr::Instance().IsBot(candidate->GetGUID()))
             return;
         hadCandidates = true;
-        player::Verdict const verdict = VerdictFor(caller, bnet, requester, candidate);
+        player::Verdict const verdict = orderVerdict(candidate, FactsFor(requester, candidate, bnet));
         if (verdict == player::Verdict::Allowed)
             scope.push_back(candidate);
         else if (verdict == player::Verdict::InRun)

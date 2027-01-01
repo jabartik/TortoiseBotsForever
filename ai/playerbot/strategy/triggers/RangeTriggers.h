@@ -73,7 +73,8 @@ namespace ai
 
                 float const combatReach = bot->GetMeleeRange(target);
                 float const minDistance = ai->GetRange("spell") + combatReach;
-                float const targetDistance = sServerFacade.GetDistance2d(bot, target) + combatReach;
+                float const targetDistance = (bot->GetClass() == CLASS_MAGE && bot->IsWithinLOSInMap(target)
+                    ? bot->GetDistance(target) : sServerFacade.GetDistance2d(bot, target)) + combatReach;
 
                 // No need to move if the target is rooted and you can shoot
                 if (!canMove && (targetDistance > minDistance))
@@ -473,7 +474,7 @@ namespace ai
         bool needCheck() override
         {
             // The idle formation check runs every three seconds; ground rescue can retry sooner.
-            return NotNearMasterTrigger::needCheck() || PlayerMovedOn() ||
+            return NotNearMasterTrigger::needCheck() || ai->GetFollowShipLanding().first || PlayerMovedOn() ||
                 ai::GroundFollowTrailDue(ai, bot, AI_VALUE(Unit*, "follow target")) ||
                 ai::GroundFollowCatchUpNeeded(ai, bot, AI_VALUE(Unit*, "follow target")) ||
                 ai::GroundFollowRetryDue(ai, bot, AI_VALUE(Unit*, "follow target"));
@@ -487,6 +488,8 @@ namespace ai
                 return false;
 
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
+            if (ai->GetFollowShipLanding().first && ai->IsSafe(followTarget))
+                return true;
             if (ai->PartyReturnWaitMarked() && followTarget && followTarget == ai->GetLiveMaster() &&
                 followTarget->FindMap() == bot->FindMap() && followTarget->IsAlive() &&
                 !bot->IsInCombat() && !followTarget->IsInCombat() && ai->PartyReturnMarkActive())

@@ -45,7 +45,7 @@ class PlayerLeashWiringTest(unittest.TestCase):
 
     def test_flee_checks_candidate_routes_and_orders_bypass_it(self):
         source = (ACTIONS / "MovementActions.cpp").read_text()
-        flee = body(source, "bool MovementAction::Flee(Unit *target,")
+        flee = body(source, "bool MovementAction::Flee(Unit* target,")
         self.assertIn("!ordered && ai::PlayerLeashPositioningApplies(ai, bot, target)", flee)
         self.assertIn("fleeIdleSteps = ai::ClearOfIdleStepsOn(bot) || playerLeash;", flee)
         self.assertIn("MoveNear(fleeTarget, sPlayerbotAIConfig.contactDistance, memberVeto, "

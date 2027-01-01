@@ -59,6 +59,7 @@
 #include "host/TbHostGuild.h"
 #include "host/TbHostAddonHint.h"
 #include "host/TbHostRaidChat.h"
+#include "host/TbHireLootTurn.h"
 #include "host/TbHostPartyChat.h"
 #include "host/TbHostQuestsWithPlayer.h"
 #include "host/TbHostAhBot.h"
@@ -680,6 +681,7 @@ public:
         TortoiseBots::perfguard::PassScope perfPass;
         BotMgr::Instance().Update(diff);
 #ifdef TORTOISEBOTS_SLICE1
+        tbhost::loot::ReleaseHireLootTurns();
         tbhost::guild_orders::RetryOrderStoreReads();
         tbhost::guild_orders::RetryDisenchantQueueRead();
         if (!charrows::SweepPending())
@@ -928,6 +930,7 @@ public:
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         if (victim && victim->GetTypeId() == TYPEID_UNIT)
         {
+            tbhost::loot::QueueHireLootTurn(victim->ToCreature());
             if (Player* owner = ObjectAccessor::FindPlayer(victim->GetOwnerGUID()))
             {
                 if (owner->GetPet() == victim && BotMgr::Instance().IsBot(owner->GetGUID()))
@@ -1063,6 +1066,9 @@ public:
     }
     void OnMoneyChanged(Player* player, int64& amount) override
     {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        tbhost::taxi::WaiveCompanionFare(player, amount);
+#endif
         TortoiseBots::poolbags::NoteHireMoneyChange(player, amount);
         TortoiseBots::Dashboard::OnMoneyChanged(player, amount);
     }
@@ -1337,6 +1343,8 @@ public:
             WorldSession* session = player->GetSession();
             bool const keepLiveHold = session && !session->PlayerLogout() && !session->isLogingOut() &&
                 !session->IsKickRequested() && !BotMgr::Instance().LogoutRequested(player->GetGUID());
+            if (!keepLiveHold)
+                tbhost::taxi::SaveCompanionFlight(player);
             TortoiseBots::engine::PersistStandLeashPetStance(player, keepLiveHold);
         }
 #endif
@@ -1383,6 +1391,12 @@ class tortoisebots_server : public ServerScript
 {
 public:
     tortoisebots_server() : ServerScript("tortoisebots_server") { }
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    void OnPacketSend(WorldSession* session, WorldPacket& packet) override
+    {
+        tbhost::quests_with_player::OnPacketSent(session, packet);
+    }
+#endif
     void OnPacketReceive(WorldSession* session, WorldPacket& packet) override
     {
         TortoiseBots::place::OnPacket(session, packet);

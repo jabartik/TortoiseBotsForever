@@ -694,6 +694,7 @@ TbTravelOutcome StartPinnedTravel(Player* bot, uint32 mapId, float x, float y, f
     if (target->IsTbPinned())
         target->FinishTbTravel("given-up", "replaced");
 
+    pai->ClearFollowShipLanding();
     if (!pai->HasStrategy("travel", BotState::BOT_STATE_NON_COMBAT))
     {
         pai->ChangeStrategy("+travel", BotState::BOT_STATE_NON_COMBAT);
@@ -997,6 +998,32 @@ Brain* Create(Player* bot, Player* master, std::string& error, bool free)
     return brain.release();
 }
 
+static void TickMealLootRolls(PlayerbotAI* ai, Player* bot)
+{
+    if (bot->GetLootRolls().empty() || !bot->IsSitState() || !bot->IsAlive() || bot->IsBeingTeleported() ||
+        !bot->GetCharmerGUID().IsEmpty() || !ai->HasStrategy("roll", BotState::BOT_STATE_NON_COMBAT) ||
+        (!ai->HasSeatedMeal(true) && !ai->HasSeatedMeal(false)))
+        return;
+
+    // The engine's action wrapper would replace the remaining meal delay with the roll's duration.
+    ai::AiObjectContext* const context = ai->GetAiObjectContext();
+    if (ai->HasStrategy("default", BotState::BOT_STATE_NON_COMBAT))
+        if (ai::Trigger* start = context->GetTrigger("loot start roll"))
+        {
+            ai::Event event = start->Check();
+            if (!event.getSource().empty())
+                if (ai::Action* record = context->GetAction("loot start roll"))
+                    record->Execute(event);
+            start->Reset();
+        }
+    ai::Trigger* const timer = context->GetTrigger("very often");
+    if (ai::Action* roll = context->GetAction("auto loot roll"); roll && roll->isPossible() && timer && timer->needCheck())
+    {
+        ai::Event rollEvent("auto loot roll");
+        roll->Execute(rollEvent);
+    }
+}
+
 // R4 (slice 2): the engine is stepped at most once per kMinEngineStepMs of world time, with the time collected since its last step. Why: the
 // engine was written for a world loop that runs every ~50 ms (Turtle); ForeverCore's runs every millisecond (`.tb perf`: ~870 updates a
 // second on an idle server). Legacy code that answers "done" without setting a next-check delay (ReachTargetAction -> ChaseTo, "already
@@ -1058,7 +1085,10 @@ void Tick(Brain* brain, uint32 diff)
         TortoiseBots::perfguard::Work("engine", "ai", "");
         // `.tb spellcheck` casts for the bot: the engine would add its own debuffs, moves and spells to the measurement.
         if (!TortoiseBots::arena::HoldsAi(brain->bot) && (!tbhost::ride::HoldsMovement(brain->bot) || brain->bot->IsInCombat()))
+        {
+            TickMealLootRolls(brain->ai, brain->bot);
             brain->ai->UpdateAI(diff, false);
+        }
         ai::FollowShutDoorRetryRound(brain->ai, brain->bot);
         NoteCastStart(brain);
         if (ai::Value<ai::TravelTarget*>* tv = brain->ai->GetAiObjectContext()->GetValue<ai::TravelTarget*>("travel target"))

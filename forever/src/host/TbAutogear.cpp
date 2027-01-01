@@ -654,6 +654,11 @@ bool HandleBotAutogear(Player* caller, bool callerGm, player::OwnerScope const& 
         ? hire::TierKitPoolFillMask(bot, tier, -1, parsed.ilvlCap)
         : gear::kGearAllSlots;
 
+    std::array<ObjectGuid, EQUIPMENT_SLOT_END> equipmentBefore{};
+    for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+        if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            equipmentBefore[slot] = item->GetGUID();
+
     std::vector<AutogearUpgrade> upgrades;
     if (slotMask)
         RunAutogearPass(bot, specId, canonicalSpec, parsed.quality, parsed.ilvlCap, true, upgrades,
@@ -662,7 +667,18 @@ bool HandleBotAutogear(Player* caller, bool callerGm, player::OwnerScope const& 
         bot->SaveToDB();
     gear::RememberGearMode(bot->GetGUID().GetCounter(), GearMode{ tier, parsed.ilvlCap });
 
-    Say(caller, "Re-geared " + bot->GetName() + " within the configured caps.");
+    uint32 changed = 0;
+    for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+    {
+        Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        ObjectGuid const guid = item ? item->GetGUID() : ObjectGuid{};
+        if (guid != equipmentBefore[slot])
+            ++changed;
+    }
+    if (changed)
+        Say(caller, "Re-geared " + bot->GetName() + " within the configured caps.");
+    else
+        Say(caller, "TortoiseBots: autogear " + bot->GetName() + ": ok Gear is already right.");
     WarnMissingRangedAmmo(caller, bot, true);
     return true;
 }

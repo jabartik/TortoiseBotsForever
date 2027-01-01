@@ -47,7 +47,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - [`.bot choice <bot> sting <serpent|scorpid|viper|auto>`](../play/commands/bot-panel.md#choices) orders one sting per hunter: it goes on any target without a sting, and the automatic Serpent and Viper rows stand down while it is set.
 - Beast Mastery uses *Bestial Wrath* in hard fights or against [healthy bosses](overview.md#shared-bot-behaviors).
   *Rapid Fire* fires for all specs on cooldown.
-- Switches between *Aspect of the Hawk* for damage and *Aspect of the Viper* when low on mana. On ForeverCore no trainer teaches the Viper (415423), so the switch only fires for a hunter that has been given the spell (see [Custom abilities](#custom-abilities)). [`.bot choice`](../play/commands/bot-panel.md#choices) orders one aspect per hunter instead; the Hawk upkeep and the low-mana Viper switch both stand down.
+- Switches between *Aspect of the Hawk* for damage and *Aspect of the Viper* when low on mana. While its own *Volley* runs over enough enemies, every aspect change waits for the channel; low health and a player's order still cut it. On ForeverCore no trainer teaches the Viper (415423), so the switch only fires for a hunter that has been given the spell (see [Custom abilities](#custom-abilities)). [`.bot choice`](../play/commands/bot-panel.md#choices) orders one aspect per hunter instead; the Hawk upkeep and the low-mana Viper switch both stand down.
 - Threat handling (Feign Death, Disengage, multi-mob kiting): see [Threat drops](#threat-drops).
 
 ### Survival (Melee / Ranged Hybrid)
@@ -57,6 +57,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 
 ### Dead-Zone & Melee Weaving
 - If enemies close inside Auto Shot minimum range, ranged hunters trade into melee using *Wing Clip*, *Raptor Strike*, and *Mongoose Bite*, then step back out.
+- Switching to melee ends the walk to shooting range. Hunters can start that walk again after switching back to ranged attacks.
 - In the melee kit the hunter always swings: the kit's own attack row arms the auto-attack, so *Raptor Strike* and *Mongoose Bite* (both on-next-swing) land even while the pet or a tank holds the mob's attention.
 - When stepping out to shooting range, the hunter prefers a spot with line of sight to its target that steers clear of unpulled hostile packs and enemies approaching from the sides or behind, fanning out away from threats. The step always names why each candidate point was refused (`idlePack`, `sight`, `path`, `tether`, `floor`, `tooNear`) in its log line and the run trace. With `TortoiseBots.Run.HunterStepOutRealRange` on (off by default, only in a bot-led dungeon run and never a raid) it also judges sleeping packs by their real 3D waking range, floor height and line of sight along the whole walk and waits 1 s after a failed attempt.
 - If every step back is refused with that setting on, the hunter checks two rings around the target, 1.5 and 5 yd beyond minimum shot range, measured edge to edge. It tries the shortest safe walk first, up to 25 yd, and stays clear of other enemies' melee reach along the way.

@@ -65,6 +65,7 @@ These are TB's party verbs; without a bot name they run over the dynamic scope (
 - `pullback` needs a live non-bot target and a tank bot in the scope (see the addon table below for the codes).
 - A skull mark alone does not pull: to tell the tank to pull, select the enemy and use `pull` (or `pullback`), or whisper or party-chat `pull rti skull` to pull the Skull-marked enemy.
 - `repair`, `sell` and `rest` run the bot's own repair, junk-sale and meal actions on each scoped bot; `repair` and `sell` use any creature flagged for that service within interaction range (5 yards) as read from the map, so a summoned field repair bot works like a merchant, and a vendor needs no stock to buy junk; `rest` sits them until they are full or the fight starts. A repair order that repairs nothing says why: nothing to repair, no repair npc nearby, no repair npc in reach (the nearest is N yards away), not enough money (with the repair cost), or a repair npc is in reach but cannot be used.
+- Only the owner or hirer can order a bot to sell.
 - `formation` sets that formation on every scoped bot (or on the named bot); the accepted words are the engine's public formations listed above (the action's own `reset`, `show` and custom names are not player words). The bot name and the word may be given in either order (`.bot formation near Daric` works as `.bot formation Daric near`). The bots take their formation slots and keep them while you walk, not just where they happen to stand when the order lands; `queue` puts them in single file behind you.
 - `strategy` changes the strategies of each scoped bot in all states. The owner, hirer, a guild controller or a GameMaster can save a change or reset stored strategies. For an unowned bot, its party leader, master or commander can also save or reset strategies. A party leader's changes to another player's bot last while the bot stays in the group. The addon uses the same rule. An `@tank`, `@heal`, `@dps`, `@melee` or `@ranged` filter narrows the scope to that role, and a trailing bot name narrows it to that bot. Every name must be a strategy the scope registers, or nothing changes (`unknown-strategy`).
 - `use` takes the nearest usable object to you (door, lever, chest, quest object) and has the best scoped bot walk to and use it; the bot that took it answers `TortoiseBots: use <Bot>: ok <object>`.
@@ -84,7 +85,7 @@ The party and actions panels send `action <intent>` to the server over the addon
 | `guard` | Each bot guards the spot it stands on. |
 | `stance <near\|tank\|turnback\|behind>` | Sets the combat stance. |
 | `engage [seconds 0-60]` | Holds the bots until your first hit, then joins after the delay (default 4). |
-| `rebuff` | Opens the force-rebuff window out of combat. |
+| `rebuff` | Asks for a buff pass out of combat. If automatic buffing is off, the bot reports that. |
 | `pull [seconds] [ranged\|body]` | Orders a pull by the tank; a bot that cannot pull refuses. The party holds and then joins. |
 | `pullback [seconds] [ranged\|body]` | Orders the tank to open from range and return to you. |
 | `end pull` | Aborts the running pull. |
@@ -216,7 +217,7 @@ A GameMaster with a standing binding gives the party-wide versions through `.tb 
 | `.tb cmd stop [bot]` / `flee` / `guard` | Break off, run, or hold the current spot. |
 | `.tb cmd stance <near\|tank\|turnback\|behind> [bot]` | Combat stance. |
 | `.tb cmd engage [seconds]` | Player-pull hold. |
-| `.tb cmd rebuff` | Force a buff pass out of combat. |
+| `.tb cmd rebuff` | Ask for a buff pass out of combat. Reports if automatic buffing is off. |
 | `.tb cmd rest` / `revive party` | Sit and recover, or release all dead bots. |
 | `.tb cmd corpserun [bot]` | Send a ghost back to its corpse. |
 | `.tb cmd move <x> <y> <z> [direct]` | Walk the lead bot; followers follow. |

@@ -53,14 +53,14 @@ Warlocks skip automatic *Curse of Agony* on their current target at 20% health o
   Agony, Doom and Havoc share a Bane slot, so Agony spread leaves a Bane in place.
   A Curse such as *Curse of the Elements* can run alongside a Bane.
 - Casts *Incinerate* as the primary nuke (extra damage while Immolate ticks) and *Shadow Bolt* before Incinerate is learned and against fire-immune enemies. Channels *Rain of Fire* on packs of 3 or more clustered enemies. *Shadowburn* fires through the shared warlock rotation on dying targets.
-- Cancels *Rain of Fire* channels if fewer than 2 enemies (not counting immune ones) remain in the target area, a mob under the party's crowd control stands in it (8 yards plus 2, or plus 5 for a sheep), or no enemy that fights the group has stood in it for 1 second; the channel is looked at every half second. *Rain of Fire* is not started while an enemy the group is not fighting yet stands inside the blast plus 2 yards.
+- Checks *Rain of Fire* every half second. It cancels the channel when fewer than two enemies it can damage have been fighting the group inside the blast for 1 second, or when a mob under the party's crowd control enters the channel's reach. *Rain of Fire* is not started while an enemy the group is not fighting yet stands inside the blast plus 2 yards. While it runs over enough enemies, the warlock's own Life Tap, mana recovery items and a new *Rain of Fire* wait; a player's order and low-health items still go.
 
 <details>
 <summary>Soul Shard harvest and Life Tap safety</summary>
 
 - **Shard Harvest:** Warlocks harvest Soul Shards organically with *Drain Soul* when targets drop to at or below 20% health. Bots keep up to 5 shards and destroy excess shards out of combat. With `AiPlayerbot.PartyHealthstones = 1` (default `0`), a grouped warlock keeps one more than its group size, between 5 and 8.
   Outside raids, warlocks who know *Rain of Fire* wait until one or two enemies remain before using *Drain Soul*.
-- **Life Tap Safety:** *Life Tap* requires personal health above the low-health line (50% default). The urgent tap fires at or below medium mana (40% default) in combat, while top-up tapping occurs only out of combat between pulls to avoid pausing spell damage. Top-up tapping stops at 85% mana.
+- **Life Tap Safety:** *Life Tap* requires personal health above the low-health line (50% default). The urgent tap fires at or below medium mana (40% default) in combat, while top-up tapping occurs only out of combat between pulls to avoid pausing spell damage. Top-up tapping stops at 85% mana. With [Warlock Raid Rotation](../server/settings/class-behaviour.md#aiplayerbotwarlockraidrotation) enabled, the combat tap also takes priority over low-mana wanding even when the warlock could pay for two *Shadow Bolts*.
 - **Wand threshold and finish:** Below `AiPlayerbot.LowMana` (default 15 %) the wand is the main damage and mana is kept for emergencies (*Fear*, *Banish*, life-saving casts); solo, a mob within three wand hits is finished with the wand instead of another nuke. Dedicated triggers stop active wanding when spells become affordable (not for intentional raid or low-mana wands) or crowd control is needed.
 
 </details>

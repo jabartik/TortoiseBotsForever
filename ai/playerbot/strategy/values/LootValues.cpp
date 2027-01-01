@@ -370,7 +370,7 @@ void ActiveRolls::CleanUp(Player* bot, LootRollMap& rollMap, ObjectGuid guid, ui
 			continue;
 		}
 
-		if (slot && roll->second != slot)
+		if (!guid.IsEmpty() && roll->second != slot)
 		{
 			++roll;
 			continue;

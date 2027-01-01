@@ -48,9 +48,9 @@ read from both files, depending on how the summon starts.
 | [`AiPlayerbot.PlayerGotoOwnBotCooldown`](#aiplayerbotplayergotoownbotcooldown) | `0` | Seconds between two `.bot goto` trips by one character. |
 | [`AiPlayerbot.PlayerGotoOwnBotCostCopper`](#aiplayerbotplayergotoownbotcostcopper) | `0` | Copper charged for one `.bot goto` trip. |
 | [`AiPlayerbot.RollBadItemsWithPlayer`](#aiplayerbotrollbaditemswithplayer) | `0` | Lets bots need-roll filler equipment instead of greeding it. |
-| [`AiPlayerbot.SyncQuestForPlayer`](#aiplayerbotsyncquestforplayer) | `0` | Completes your copy of a quest when your bot turns it in. |
-| [`AiPlayerbot.SyncQuestWithPlayer`](#aiplayerbotsyncquestwithplayer) | `0` | Completes a bot's quest when you turn it in. |
-| [`AiPlayerbot.QuestsWithPlayer`](#aiplayerbotquestswithplayer) | `0` | Lets your own nearby bots take quests with you. |
+| [`AiPlayerbot.SyncQuestForPlayer`](#aiplayerbotsyncquestforplayer) | `0` | Reserved setting. Quest credit follows normal gameplay. |
+| [`AiPlayerbot.SyncQuestWithPlayer`](#aiplayerbotsyncquestwithplayer) | `0` | Changes quest looting and talk range. Quest credit follows normal gameplay. |
+| [`AiPlayerbot.QuestsWithPlayer`](#aiplayerbotquestswithplayer) | `0` | Lets your own nearby bots take quests and hand in finished quests with you. |
 | [`AiPlayerbot.AltBots`](#aiplayerbotaltbots) | `0` | Lets one of your own alts keep playing when it leaves your party. |
 | [`AiPlayerbot.AltBotsLogoutWithOwner`](#aiplayerbotaltbotslogoutwithowner) | `0` | Logs your alts that play on their own out when you log out. |
 
@@ -387,30 +387,25 @@ Item scoring labels some drops as filler for the bot's spec. With this on, the b
 </details>
 
 ### `AiPlayerbot.SyncQuestForPlayer`
-Completes your copy of a quest when your bot turns it in.
+Reserved setting. Quest credit follows normal gameplay at either value.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
-
-<details>
-<summary>How it works in detail</summary>
-
-When a bot turns in a quest and its master is on the same quest (incomplete or failed), the master's copy is completed too.
-
-</details>
 
 ### `AiPlayerbot.SyncQuestWithPlayer`
-Completes a bot's quest when you turn it in.
+Changes quest looting and talk range. Quest credit follows normal gameplay at either value.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
 
-When the master has a quest complete and the bot's copy is still incomplete or failed, the bot's copy is completed at its next turn-in. Bots then do not pick up quest items they no longer need.
+Bots skip quest-starting items and can skip items for their own quests. They also consider items their player needs
+when rolling on loot, and `talk` can work from farther away.
 
 </details>
 
 ### `AiPlayerbot.QuestsWithPlayer`
 
-Lets your own nearby bots under your command take quests with you. See [Questing with your bots](../../play/quests.md).
+Lets your own nearby bots under your command take quests and hand in finished quests with you.
+See [Questing with your bots](../../play/quests.md).
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
 
 ## Alt-bots

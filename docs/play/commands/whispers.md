@@ -48,6 +48,8 @@ If `AiPlayerbot.CommandPrefix` is set, a whisper without that prefix gets no rep
 
 A line from someone the bot may not receive is dropped without a reply. An admitted line that fails its tier answers in chat (`Only this bot's owner (or a GameMaster) may do that.`); a GM-only word from a non-GM answers `That command is restricted to GameMasters.` An admitted whisper that matches no word answers `I do not understand that command.` Other chat kinds stay silent.
 
+A sell order from a player who is not the bot's owner or hirer is answered `Only the owner or hirer can order a bot to sell.`, at most once in 10 seconds per bot.
+
 ## Chaining with `\\`
 
 A whisper or party line can carry several commands separated by the configured separator. The default is two backslashes:
@@ -130,7 +132,7 @@ The item is a link, a name from the bags or bank, or a bag/bank search; a bare `
 
 | Word | Parameters | Tier | What it does |
 | :--- | :--- | :--- | :--- |
-| `s` | `[gray\|all\|<item>]` | Owner or GM | Sells junk (`s gray`), everything sellable (`s all`) or the named item at an open vendor. |
+| `s` | `[gray\|all\|<item>]` | Only the owner or hirer can order a bot to sell. | Sells junk, all or one item at a vendor. |
 | `b` | `vendor\|<item link or ID>` | Owner or GM | Buys the item from a nearby vendor. `vendor` buys useful upgrades and supplies. |
 | `bb` | `<item link or name>` | Owner or GM | Buys back an item sold by mistake. |
 | `t` / `nt` | `[<item link or name>] [count]` | Owner or GM | Opens a trade with you (or with the player whose link you sent) and hands over the named items and any typed money. |
@@ -164,7 +166,7 @@ In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`
 
 ### Quests
 
-See [Questing with your bots](../quests.md) for sharing from your quest log and taking quests together.
+See [Questing with your bots](../quests.md) for sharing from your quest log and taking or handing in quests together.
 
 | Word | Parameters | Tier | What it does |
 | :--- | :--- | :--- | :--- |
@@ -186,7 +188,7 @@ See [Questing with your bots](../quests.md) for sharing from your quest log and 
 | `talents` | `[reset]` | Owner or GM | Spends the bot's free talent points along the build of the spec it plays; `reset` wipes the points spent in the active combat configuration and re-spends the whole build (a respec). |
 | `spells` | `[filter]` | Group member | Lists up to 150 active spells with a link first on each row. Class and racial spells come first, then secondary skills and other spells, then profession recipes. When more spells are available, `<n> more...` appears last. |
 | `spell` | `<spell link or name>` | Owner or GM | Describes one spell. |
-| `cast` | `<spell id, link or name>` | Owner or GM | Attempts to cast a known spell on your selected target. |
+| `cast` | `<spell id, link or name>` | Owner or GM | Casts a known spell. Clear your target to order a party buff. |
 | `ss` | `[?\|reset\|<spell link or name>]` | Owner or GM | Lists, clears or edits the spells the bot may not cast; `-spell` takes one off the list. |
 | `save ai` | `<name>` | GM only | Saves the bot's current strategy setup under that name. |
 | `load ai` | `<name>` | GM only | Loads a saved strategy setup. |
@@ -198,8 +200,20 @@ See [Questing with your bots](../quests.md) for sharing from your quest log and 
 | `reset` | none | Owner or GM | Flushes queues and resets the AI. |
 | `cs` | see the bot's `help` | GM only | Edits custom strategies. |
 
-On a `cast` order, the bot whispers which reagent it lacks and how many it needs. It explains why it is holding Summon Hawk
-or Explosive Trap, and any other refusal stays silent.
+Clear your target to give a friendly buff that lasts at least five minutes, such as `cast Arcane Intellect`, to the party.
+The bot tries it once per living party member in range who lacks it, including itself. In a raid it uses its own subgroup.
+The bot checks who can receive the buff before queuing and casting it. For example, Arcane Intellect goes to mana users.
+It uses a group version only when at least three eligible members need it and the normal buff and reagent checks pass.
+Otherwise, it casts on members individually.
+In combat the remaining queued casts wait until the fight ends, and a dead bot drops them.
+Select a friendly target to buff just that target. Short spells such as Renew use a single cast, as does Fear Ward.
+Thorns and long blessings qualify. A new blessing replaces that paladin's previous blessing on the same target.
+Self-only spells still cast on the bot.
+
+If nobody in range needs the buff, the bot whispers you and skips the cast.
+
+For a single cast, the bot whispers which reagent it lacks and how many it needs. It explains why it is holding
+Summon Hawk or Explosive Trap, and any other refusal stays silent.
 
 Use `spells tailoring` to list tailoring spells. For crafted items, `spells 5-` filters for items that require level 5 or higher, `spells -20` filters for items that require level 20 or lower, and `spells -` leaves the level range open.
 

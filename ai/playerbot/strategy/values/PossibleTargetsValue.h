@@ -68,6 +68,7 @@ namespace ai
         // the toggle is on; nullptr otherwise. The explicit-order exemption is
         // per bot and stays with the callers.
         static CreatureAuraKeepout const* KeepoutFor(Unit* unit);
+        static bool IsHazardOnly(Unit const* unit);
 
         // The listed creature whose ring (hazard radius, centre measure)
         // contains the point (x, y): `extra` first (a target the 15 yd list

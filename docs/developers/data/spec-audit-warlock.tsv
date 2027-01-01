@@ -210,13 +210,13 @@ destruction	build	1281 Demonic Sacrifice	forever-only	aotc 60: 54.3%	forever/dat
 affliction	condition	HasSpell("curse of the elements")	live	trainer level 20	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:383
 affliction	condition	HasAura("soul link", bot)	dead	talent node the build does not take	ai/playerbot/strategy/warlock/WarlockActions.h:406
 affliction	condition	HasAura("blood pact", bot)	live	common row: pet/racial spell on Forever	ai/playerbot/strategy/warlock/WarlockActions.h:579
-affliction	condition	HasSpell("demon skin")	live	trainer level 10	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:70
-affliction	condition	HasSpell("demon armor")	live	trainer level 20	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:70
-affliction	condition	HasSpell(1122)	live	spell id 1122 is in a known row	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:132
-affliction	condition	HasSpell("corruption")	live	trainer level 4	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:137
-affliction	condition	HasAura("food", bot)	dead-all	not in class-spells for warlock (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:288
-affliction	condition	HasAura("drink", bot)	dead-all	not in class-spells for warlock (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:288
-affliction	condition	HasSpell("life tap")	live	trainer level 6	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:293
+affliction	condition	HasSpell("demon skin")	live	trainer level 10	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:71
+affliction	condition	HasSpell("demon armor")	live	trainer level 20	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:71
+affliction	condition	HasSpell(1122)	live	spell id 1122 is in a known row	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:133
+affliction	condition	HasSpell("corruption")	live	trainer level 4	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:138
+affliction	condition	HasAura("food", bot)	dead-all	not in class-spells for warlock (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:289
+affliction	condition	HasAura("drink", bot)	dead-all	not in class-spells for warlock (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:289
+affliction	condition	HasSpell("life tap")	live	trainer level 6	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:294
 affliction	condition	HasSpell("life tap")	live	trainer level 6	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:336
 affliction	condition	HasSpell("drain soul")	live	trainer level 10	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:365
 affliction	condition	HasSpell("rain of fire")	live	trainer level 20	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:379
@@ -252,13 +252,13 @@ affliction	condition	HasAura("soulstone resurrection", bot)	dead-all	not in clas
 demonology	condition	HasSpell("curse of the elements")	live	trainer level 20	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:383
 demonology	condition	HasAura("soul link", bot)	live	talent node is in the build	ai/playerbot/strategy/warlock/WarlockActions.h:406
 demonology	condition	HasAura("blood pact", bot)	live	common row: pet/racial spell on Forever	ai/playerbot/strategy/warlock/WarlockActions.h:579
-demonology	condition	HasSpell("demon skin")	live	trainer level 10	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:70
-demonology	condition	HasSpell("demon armor")	live	trainer level 20	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:70
-demonology	condition	HasSpell(1122)	live	spell id 1122 is in a known row	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:132
-demonology	condition	HasSpell("corruption")	live	trainer level 4	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:137
-demonology	condition	HasAura("food", bot)	dead-all	not in class-spells for warlock (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:288
-demonology	condition	HasAura("drink", bot)	dead-all	not in class-spells for warlock (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:288
-demonology	condition	HasSpell("life tap")	live	trainer level 6	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:293
+demonology	condition	HasSpell("demon skin")	live	trainer level 10	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:71
+demonology	condition	HasSpell("demon armor")	live	trainer level 20	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:71
+demonology	condition	HasSpell(1122)	live	spell id 1122 is in a known row	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:133
+demonology	condition	HasSpell("corruption")	live	trainer level 4	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:138
+demonology	condition	HasAura("food", bot)	dead-all	not in class-spells for warlock (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:289
+demonology	condition	HasAura("drink", bot)	dead-all	not in class-spells for warlock (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:289
+demonology	condition	HasSpell("life tap")	live	trainer level 6	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:294
 demonology	condition	HasSpell("life tap")	live	trainer level 6	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:336
 demonology	condition	HasSpell("drain soul")	live	trainer level 10	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:365
 demonology	condition	HasSpell("rain of fire")	live	trainer level 20	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:379
@@ -294,13 +294,13 @@ demonology	condition	HasAura("soulstone resurrection", bot)	dead-all	not in clas
 destruction	condition	HasSpell("curse of the elements")	live	trainer level 20	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:383
 destruction	condition	HasAura("soul link", bot)	dead	talent node the build does not take	ai/playerbot/strategy/warlock/WarlockActions.h:406
 destruction	condition	HasAura("blood pact", bot)	live	common row: pet/racial spell on Forever	ai/playerbot/strategy/warlock/WarlockActions.h:579
-destruction	condition	HasSpell("demon skin")	live	trainer level 10	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:70
-destruction	condition	HasSpell("demon armor")	live	trainer level 20	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:70
-destruction	condition	HasSpell(1122)	live	spell id 1122 is in a known row	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:132
-destruction	condition	HasSpell("corruption")	live	trainer level 4	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:137
-destruction	condition	HasAura("food", bot)	dead-all	not in class-spells for warlock (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:288
-destruction	condition	HasAura("drink", bot)	dead-all	not in class-spells for warlock (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:288
-destruction	condition	HasSpell("life tap")	live	trainer level 6	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:293
+destruction	condition	HasSpell("demon skin")	live	trainer level 10	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:71
+destruction	condition	HasSpell("demon armor")	live	trainer level 20	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:71
+destruction	condition	HasSpell(1122)	live	spell id 1122 is in a known row	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:133
+destruction	condition	HasSpell("corruption")	live	trainer level 4	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:138
+destruction	condition	HasAura("food", bot)	dead-all	not in class-spells for warlock (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:289
+destruction	condition	HasAura("drink", bot)	dead-all	not in class-spells for warlock (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:289
+destruction	condition	HasSpell("life tap")	live	trainer level 6	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:294
 destruction	condition	HasSpell("life tap")	live	trainer level 6	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:336
 destruction	condition	HasSpell("drain soul")	live	trainer level 10	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:365
 destruction	condition	HasSpell("rain of fire")	live	trainer level 20	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:379

@@ -6,6 +6,52 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### For players
 
+- Boats and zeppelins: your bots get off at every stop and come to you. A bot that cannot walk off is brought to you once you stand on dry ground. Nobody walks into the water after the trip. If you jump into the sea, your bots stay aboard until you are ashore.
+- Boats and zeppelins: bots that wait farther back walk to the ship, and a bot that misses it comes after you. In Booty Bay one of them can still stay on the pier, and a bot behind the zeppelin tower in Orgrimmar does not get on.
+- Flights: your bots run to the flight master, take the same flight and land where you land. They pay nothing for it, also when the flight has several stops. They no longer start a second flight by themselves. A bot more than 300 yards away from the flight master cannot join.
+- Your own bots stay with you when somebody else leads the group.
+- The tank goes to a loose enemy on your healer while his taunt is not ready.
+- An order to buff the group waits until the fight is over.
+- Mages, warlocks and hunters no longer cut their own area spells short to get mana.
+- A warlock who plays alone keeps his mana up with Life Tap.
+- A refused order to sell gets an answer in every chat.
+- Warsong Gulch: the flag carrier walks home and waits there without getting stuck, some bots fight for the middle of the field, and bots no longer leave a battleground for an errand in the world.
+- With `AiPlayerbot.QuestsWithPlayer = 1` (off by default), a bot says why it cannot take your quest. It needs bot texts or party chat to be on.
+
+## v1.0.1 (2027-01-01)
+
+### For players
+
+- A hunter stops running and fights back when an enemy reaches him.
+- A cat or bear druid leaves his form for a heal only when he has the mana to change back.
+- Paladins no longer spend Hand of Freedom when somebody is only dazed.
+- Bots that eat or drink come at once when you call them, and answer loot rolls.
+- A bot with full bags passes on a loot roll at once, so nobody has to wait for him.
+- Green items with a suffix such as "of Defense" get their real value when bots choose their gear. Two copies of the same item are not compared yet.
+- Bots of level 60 that the addon shows as "Locked" keep their gear. An order from you still works.
+- With group loot, a hired bot that does not loot no longer blocks a corpse for you.
+- A protection warrior who plays alone attacks at once instead of standing and waiting.
+- The answer "Re-geared" comes only when something has changed.
+- Mages and warlocks finish Blizzard and Rain of Fire much more often. Sometimes they still cut the spell short, for example with Life Tap.
+- Bots that play alone look at the whole camp before they attack.
+- In the Sunken Temple, bots leave the spirit of the Atal'ai Deathwalker alone and step away from it.
+- "cast Arcane Intellect" and orders for other long buffs reach the whole party when you have no target selected.
+- With `AiPlayerbot.QuestsWithPlayer = 1` (off by default), your own bots also hand in a finished quest together with you.
+
+### For server owners
+
+- This version uses ForeverCore 0.1.45.2. Update the core's source and its world database too: creatures' fire and ice on the ground no longer hits far too hard, and the quests The Defias Brotherhood and In Dreams can be finished again.
+- Warsong Gulch flag carriers wait on their stand for the return and head back if displaced.
+- Free Warsong Gulch midfielders and defenders engage nearby enemies on the way to an objective and break off pursuit 30 yards from where the fight began.
+
+- After 1.0.0: main back into dev, open the changelog [!1435](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1435)
+- Version 1.0.1: small repairs from player reports (#1323, #1324) [!1436](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1436)
+- Release notes of 1.0.1: what the last live points showed [!1437](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1437)
+
+## v1.0.0 (2026-12-31)
+
+### For players
+
 - Bots can capture locked banners in Arathi Basin and Alterac Valley, resume acting when a banner disappears, and keep fighting when immunity prevents capture.
 - In Warsong Gulch, bots pick up the flag again. ForeverCore 0.1.45 changed the numbers for where a flag is.
 - Battlegrounds: a bot on a flight is not picked for a queue and accepts an invitation only after it has landed (Waterys).
@@ -347,6 +393,14 @@ All notable changes to TortoiseBotsForever are documented here.
 - The server clears old records from area spell checks and walks to buff party members.
 - The route guard tools run on Python 3.9.
 - Release checks cover saved settings, pool work, travel, gear, guild orders and refunds, and shutdown.
+
+- Install page: what to do when the update stops at Blackrock Depths [!1427](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1427)
+- Install page: added rows in Uldaman and Zul'Farrak can stop the update [!1429](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1429)
+- Raise the dev version to 1.0.0-pre.1 [!1428](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1428)
+- Install page: remove the enemy rows of an added route step too [!1430](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1430)
+- The last repairs for 1.0, on ForeverCore 0.1.45.1 [!1431](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1431)
+- Final state of 1.0.0: battleground repairs, version and release notes [!1433](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1433)
+- Merge main into dev before the 1.0 release [!1434](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/1434)
 
 ## v0.4.1 (2026-12-10)
 

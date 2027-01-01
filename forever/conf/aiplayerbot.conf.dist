@@ -2212,9 +2212,11 @@ AiPlayerbot.ClaimedBotSelfEquip = 1
 AiPlayerbot.EquipUpgradeThreshold = 1.1
 
 # AiPlayerbot.SyncQuestWithPlayer  (bool, PlayerbotAIConfig.cpp:1611)
+#   Changes quest looting and talk range. Quest credit follows normal gameplay.
 AiPlayerbot.SyncQuestWithPlayer = 0
 
 # AiPlayerbot.SyncQuestForPlayer  (bool, PlayerbotAIConfig.cpp:1612)
+#   Reserved setting. Quest credit follows normal gameplay.
 AiPlayerbot.SyncQuestForPlayer = 0
 
 # AiPlayerbot.AutoTrainSpells  (string, PlayerbotAIConfig.cpp:1613)

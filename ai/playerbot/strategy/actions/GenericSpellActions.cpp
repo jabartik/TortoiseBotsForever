@@ -818,6 +818,9 @@ bool CastSpellAction::HoldsForOwnAreaChannel(bool ordered)
     bool const enemyArea = ai::IsEnemyAreaSpell(info) || ai::GuardedAreaOf(info, atTarget, radius, reach);
     facts.harmful = !info->IsPositive() &&
         (enemyArea || (target && target != bot && !sServerFacade.IsFriendlyTo(target, bot)));
+    facts.ownMana = target == bot && (spellName == "life tap" || spellName == "evocation" ||
+        spellName == "innervate" || spellName.rfind("aspect of the ", 0) == 0);
+    facts.repeatsArea = info->Id == channel->m_spellInfo->Id;
     facts.interrupt = info->HasEffect(SPELL_EFFECT_INTERRUPT_CAST) || info->HasEffect(SPELL_EFFECT_DISPEL) ||
         info->HasAura(SPELL_AURA_MOD_SILENCE);
     facts.control = FindNonCcTargetStrategy::IsCcSpell(info) || info->HasAura(SPELL_AURA_MOD_ROOT) ||
@@ -967,6 +970,30 @@ bool CastPetSpellAction::isPossible()
     }
 
     return false;
+}
+
+bool CastHealingSpellAction::isUseful()
+{
+    if (!CastAuraSpellAction::isUseful())
+        return false;
+    ShapeshiftForm const form = bot->GetShapeshiftForm();
+    bool const feral = form == FORM_CAT_FORM || form == FORM_BEAR_FORM || form == FORM_DIRE_BEAR_FORM;
+    if (!feral || PlayerbotAI::IsHeal(bot))
+        return true;
+    bool otherHealer = false;
+    if (Group* group = bot->GetGroup())
+        for (Player* member : LiveGroupMembers(group))
+            if (member && member != bot && member->IsAlive() && member->GetMap() == bot->GetMap() && ai->IsHeal(member))
+                otherHealer = true;
+    if (bot->GetHealthPct() < sPlayerbotAIConfig.criticalHealth && !otherHealer)
+        return true;
+    // Pay the heal and the way back into the form from the spells, not a fixed number.
+    uint32 const formId = AI_VALUE2(uint32, "spell id",
+        form == FORM_CAT_FORM ? "cat form" : ai->HasSpell("dire bear form") ? "dire bear form" : "bear form");
+    SpellInfo const* const heal = sSpellMgr->GetSpellInfo(GetSpellID(), DIFFICULTY_NONE);
+    SpellInfo const* const shift = sSpellMgr->GetSpellInfo(formId, DIFFICULTY_NONE);
+    auto const cost = [&](SpellInfo const* info) { return info ? TbSpellHelpers::PowerCost(info, bot) : 0u; };
+    return bot->GetPower(POWER_MANA) >= cost(heal) + cost(shift);
 }
 
 bool CastAuraSpellAction::isUseful()

@@ -355,9 +355,6 @@ bool RollAction::Execute(Event& event)
     if (AI_VALUE(LootRollMap, "active rolls").empty())
         return false;
 
-    if (AI_VALUE(uint8, "bag space") >= 100)
-        return false;
-
     if (type != "need" && type != "greed" && type != "pass" && type != "auto")
     {
         ai->TellPlayerNoFacing(requester, "Please give a correct roll type. need, greed, pass or auto. See " + ChatHelper::formatValue("help", "action:roll", "roll help") + " for more information.");
@@ -398,10 +395,11 @@ bool RollAction::Execute(Event& event)
             std::string orderReason = std::string("ordered by ") + (requester ? requester->GetName() : "?");
             if (!StoreLootAction::IsLootAllowed(itemQualifier, PlayerbotAIStorage::Instance().GetAI(bot)))
                 orderReason += " (can not be looted)";
-            LogLootRoll(ai, itemQualifier, doVote, orderReason);
+            LootItem const* item = tbhost::loot::ItemOfSlot(LootOfGuidCompat(bot, roll.first), roll.second);
+            if (doVote != ROLL_PASS && item && tbhost::loot::BagFloor(bot, item->itemid, item->count))
+                ai->TellPlayerNoFacing(requester, "I cannot take " + ChatHelper::formatItem(itemQualifier) + ", so I pass.");
+            rolledItems += RollOnItemInSlot(doVote, roll.first, roll.second, itemQualifier, orderReason);
         }
-
-        rolledItems += RollOnItemInSlot(doVote, roll.first, roll.second);
     }
 
     return rolledItems;
@@ -585,7 +583,7 @@ BotRollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier, BotRollV
                 "as a future upgrade (requires level " + std::to_string(tbhost::GetItemRequiredLevel(itemQualifier.GetTemplate())) + ")." :
                 ItemUsageValue::ReasonForNeed(usage, itemQualifier, 1, bot);
 
-    if (AI_VALUE2(bool, "manual bool", "roll feedback"))
+    if (log && AI_VALUE2(bool, "manual bool", "roll feedback"))
     {
         std::string voteName = "Passing";
         if (needVote == ROLL_GREED)
@@ -614,7 +612,8 @@ BotRollVote RollAction::CalculateRollVote(ItemQualifier& itemQualifier, BotRollV
     return decision;
 }
 
-bool RollAction::RollOnItemInSlot(BotRollVote vote, ObjectGuid lootGuid, uint32 slot)
+bool RollAction::RollOnItemInSlot(BotRollVote vote, ObjectGuid lootGuid, uint32 slot,
+    ItemQualifier& item, std::string const& reason)
 {
     Group* group = bot->GetGroup();
     if (!group)
@@ -625,7 +624,8 @@ bool RollAction::RollOnItemInSlot(BotRollVote vote, ObjectGuid lootGuid, uint32 
 
     // Same entry point the client uses via CMSG_LOOT_ROLL. The core checks
     // eligibility and resolves the roll once everyone has voted.
-    if (!tbhost::loot::CastRollVote(bot, lootGuid, slot, vote))
+    bool bagFloor = false;
+    if (!tbhost::loot::CastRollVote(bot, lootGuid, slot, vote, &bagFloor))
         return false;
 
     LootRollMap lootRolls = AI_VALUE(LootRollMap, "active rolls");
@@ -646,6 +646,10 @@ bool RollAction::RollOnItemInSlot(BotRollVote vote, ObjectGuid lootGuid, uint32 
     }
     SET_AI_VALUE(LootVoteMap, "seen need rolls", seenVotes);
 
+    std::string const voteReason = bagFloor ? "because I cannot take it." : reason;
+    LogLootRoll(ai, item, vote, voteReason);
+    if (AI_VALUE2(bool, "manual bool", "roll feedback"))
+        ai->TellPlayerNoFacing(GetMaster(), RollVoteName(vote) + " on " + ChatHelper::formatItem(item) + " " + voteReason);
     return true;
 }
 
@@ -923,8 +927,7 @@ bool RollAction::RollWithEtiquette(ObjectGuid lootGuid, uint32 slot, ObjectGuid 
     if (!TortoiseBots::HireMayLoot(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
             sPlayerbotAIConfig.hireLoot))
     {
-        LogLootRoll(ai, itemQualifier, ROLL_PASS, "because hired companion loot is off.");
-        return RollOnItemInSlot(ROLL_PASS, lootGuid, slot);
+        return RollOnItemInSlot(ROLL_PASS, lootGuid, slot, itemQualifier, "because hired companion loot is off.");
     }
 
     std::string reason;
@@ -948,13 +951,7 @@ bool RollAction::RollWithEtiquette(ObjectGuid lootGuid, uint32 slot, ObjectGuid 
         bool competes = !forcedNeed && (RealPlayerMayNeed(lootGuid, itemQualifier, seenVoter, seenVote) || seenNeed);
         if (ai::PoliteRollVote(ai::LootRollVote::Need, competes, forcedNeed) == ai::LootRollVote::Greed)
         {
-            vote = ROLL_GREED;
-
-            if (AI_VALUE2(bool, "manual bool", "roll feedback"))
-                ai->TellPlayerNoFacing(ai->GetMaster(), "Rolling greed on " + ChatHelper::formatItem(itemQualifier) + " instead: a player in the group may need it.");
-
-            LogLootRoll(ai, itemQualifier, vote, reason + " Stepped down to greed: a player in the group may need it.");
-            return RollOnItemInSlot(vote, lootGuid, slot);
+            return RollOnItemInSlot(ROLL_GREED, lootGuid, slot, itemQualifier, reason + " A player may need it.");
         }
 
         // Another group member whose spec the item is made for goes first.
@@ -963,20 +960,13 @@ bool RollAction::RollWithEtiquette(ObjectGuid lootGuid, uint32 slot, ObjectGuid 
             Player* betterMember = FindBetterFittingMember(lootGuid, slot, itemQualifier, seenVoter, seenVote);
             if (betterMember)
             {
-                vote = ROLL_GREED;
-
-                if (AI_VALUE2(bool, "manual bool", "roll feedback"))
-                    ai->TellPlayerNoFacing(ai->GetMaster(), "Rolling greed on " + ChatHelper::formatItem(itemQualifier) + " instead: " + betterMember->GetName() + " fits it better.");
-
-                LogLootRoll(ai, itemQualifier, vote, reason + " Stepped down to greed: " + betterMember->GetName() + " fits it better.");
-                return RollOnItemInSlot(vote, lootGuid, slot);
+                return RollOnItemInSlot(ROLL_GREED, lootGuid, slot, itemQualifier,
+                    reason + " " + betterMember->GetName() + " fits it better.");
             }
         }
     }
 
-    LogLootRoll(ai, itemQualifier, vote, reason);
-
-    return RollOnItemInSlot(vote, lootGuid, slot);
+    return RollOnItemInSlot(vote, lootGuid, slot, itemQualifier, reason);
 }
 
 bool LootRollAction::Execute(Event& event)
@@ -1023,7 +1013,7 @@ bool AutoLootRollAction::Execute(Event& event)
 
 bool AutoLootRollAction::isPossible()
 {
-    return bot->GetGroup() && !AI_VALUE(LootRollMap, "active rolls").empty() && AI_VALUE(uint8, "bag space") < 100;
+    return bot->GetGroup() && !AI_VALUE(LootRollMap, "active rolls").empty();
 }
 
 bool RollWonLogAction::Execute(Event& event)

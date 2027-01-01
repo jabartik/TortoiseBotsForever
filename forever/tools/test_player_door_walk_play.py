@@ -47,6 +47,10 @@ class PlayerDoorWalkPlay(unittest.TestCase):
         self.assertIsNotNone(retry, "kPlayerDungeonDoorRetryMs not found")
         checked = re.search(r"bool const followWalk = .*?bool const checkedWalk =[^;]*;", text(MOVEMENT), re.S)
         self.assertIsNotNone(checked, "the checked walks of MoveTo2 not found")
+        # The hand-over to the ship follow (test_transport_follow_wiring.py covers it) returns before any door is asked.
+        ship = re.compile(r"    if \(followWalk && \(TransportOfCompat\(bot\).*?\n        return true;\n", re.S)
+        self.assertEqual(len(ship.findall(checked.group(0))), 1, "the ship hand-over of MoveTo2 not found")
+        walks = ship.sub("", checked.group(0))
         with tempfile.TemporaryDirectory() as tmp:
             folder = pathlib.Path(tmp)
             (folder / "memory.inc").write_text(doors.group(0) + "\n")
@@ -54,7 +58,7 @@ class PlayerDoorWalkPlay(unittest.TestCase):
             (folder / "walk.inc").write_text(
                 "static bool CheckedWalk(std::string const& name, char const* castCancelSite, "
                 "ai::StandLeashSource leashSource)\n{\n    auto const getName = [&] { return name; };\n    "
-                + checked.group(0) + "\n    return checkedWalk;\n}\n")
+                + walks + "\n    return checkedWalk;\n}\n")
             exe = folder / "play"
             built = subprocess.run(["g++", "-std=c++17", "-O0", "-I", tmp, "-I", str(ROOT), "-I", str(ROOT / "ai"),
                                     str(SCENARIOS), "-o", str(exe)], capture_output=True, text=True, timeout=140)

@@ -80,6 +80,7 @@ The bot maintains form based on assigned role:
 - **Healer:** Stays in Humanoid Form.
 
 Movement slows like daze or chill do not break form. Physical roots break form only when the combat target is out of melee reach or line of sight, allowing tanks to hold aggro without wasting mana.
+- A cat or bear leaves its form for a heal only when its mana covers the heal and the form spell back; under 20% health with no other healer in the group it still shifts out.
 
 </details>
 

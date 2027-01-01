@@ -444,7 +444,9 @@ class ProximityMineWiringTest(unittest.TestCase):
         move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
         sensor = body(move, "bool AvoidAoeAction::AvoidTriggerNpc(", "\n}\n")
         # The cheap flags come first: the leash read runs only for a member in the fight that is not the tank.
-        owned = sensor.index("bot->IsInCombat() && !PlayerbotAI::IsTank(bot, true) && ai::StandLeashHoldsMember(ai, bot)")
+        # A hazard-only row (a spirit nobody can kill) is never passed over: there the ring counts more than the leash.
+        owned = sensor.index("!row->hazardOnly && bot->IsInCombat() && !PlayerbotAI::IsTank(bot, true) &&\n"
+                             "                ai::StandLeashHoldsMember(ai, bot)")
         self.assertIn("continue;", sensor[owned:sensor.index("keepoutSource = guid;", owned)])
         self.assertLess(owned, sensor.index("keepoutSource = guid;"))  # passed over, never returned as the hazard
 
@@ -767,7 +769,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         self.assertIn("MOVE_FAIL_STAND_LEASH = 17", (ROOT / "ai/playerbot/strategy/values/LastMovementValue.h").read_text())
 
     def test_named_sources(self):
-        start = self.MOVE.index("bool MovementAction::Flee(Unit *target,")
+        start = self.MOVE.index("bool MovementAction::Flee(Unit* target,")
         self.assertIn("LeashSourceScope const leashScope(*this, ai::StandLeashSource::Flee);",
                       self.MOVE[start:start + 400])
         follow = self.MOVE[self.MOVE.index("bool MovementAction::Follow(Unit* target, float distance, float angle)"):][:300]

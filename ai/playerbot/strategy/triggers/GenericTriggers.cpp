@@ -62,6 +62,7 @@
 
 #include <regex>
 #include "host/TbLiveKeys.h"
+#include "host/TbHostIdleTank.h"
 
 using namespace ai;
 
@@ -1734,7 +1735,8 @@ bool TankAssistTrigger::IsActive()
         victimPlayer && ai->IsTank(victimPlayer), isExplicitMainTank);
     // Finish a held mob that is already low before peeling a loose add; the
     // add waits a few seconds, a half-dead mob left behind waits forever.
-    return TankPeelsToLooseAdd(holdsCurrent, currentTarget->GetHealthPct(), sPlayerbotAIConfig.lowHealth);
+    return tbhost::TankRescueDuringTauntCooldown(ai, currentTarget, tankTarget,
+        TankPeelsToLooseAdd(holdsCurrent, currentTarget->GetHealthPct(), sPlayerbotAIConfig.lowHealth));
 }
 
 bool ProtectPartyMemberTrigger::IsActive()

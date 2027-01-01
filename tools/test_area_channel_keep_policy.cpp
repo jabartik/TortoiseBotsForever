@@ -30,7 +30,7 @@ namespace
 
 int main()
 {
-    CHECK(ai::kAreaChannelKeepEnemies == 3);
+    CHECK(ai::kAreaChannelKeepEnemies == 2);
 
     struct Row
     {
@@ -41,7 +41,8 @@ int main()
     std::vector<Row> const rows = {
         { "five enemies", [](AreaChannelCastFacts&) {}, true },
         { "three enemies", [](AreaChannelCastFacts& f) { f.enemiesInside = 3; }, true },
-        { "two enemies only", [](AreaChannelCastFacts& f) { f.enemiesInside = 2; }, false },
+        { "two enemies", [](AreaChannelCastFacts& f) { f.enemiesInside = 2; }, true },
+        { "one enemy left", [](AreaChannelCastFacts& f) { f.enemiesInside = 1; }, false },
         { "no enemy left", [](AreaChannelCastFacts& f) { f.enemiesInside = 0; }, false },
         { "a sheep inside the area", [](AreaChannelCastFacts& f) { f.ccInArea = true; }, false },
         { "low health", [](AreaChannelCastFacts& f) { f.lowHealth = true; }, false },
@@ -56,6 +57,17 @@ int main()
         { "an ordered channel before the pull", [](AreaChannelCastFacts& f) { f.orderedChannel = true; f.enemiesInside = 0; }, true },
         { "an ordered channel with a sheep inside", [](AreaChannelCastFacts& f) { f.orderedChannel = true; f.ccInArea = true; }, false },
         { "an ordered channel, low health", [](AreaChannelCastFacts& f) { f.orderedChannel = true; f.lowHealth = true; }, false },
+        { "a self mana spell", [](AreaChannelCastFacts& f) { f.harmful = false; f.ownMana = true; }, true },
+        { "a self mana spell, one enemy left", [](AreaChannelCastFacts& f)
+            { f.harmful = false; f.ownMana = true; f.enemiesInside = 1; }, false },
+        { "a self mana spell, low health", [](AreaChannelCastFacts& f)
+            { f.harmful = false; f.ownMana = true; f.lowHealth = true; }, false },
+        { "a self mana spell, player order", [](AreaChannelCastFacts& f)
+            { f.harmful = false; f.ownMana = true; f.playerOrder = true; }, false },
+        { "the same area spell again", [](AreaChannelCastFacts& f)
+            { f.harmful = false; f.repeatsArea = true; }, true },
+        { "the same area spell again, player order", [](AreaChannelCastFacts& f)
+            { f.harmful = false; f.repeatsArea = true; f.playerOrder = true; }, false },
     };
     for (Row const& row : rows)
     {

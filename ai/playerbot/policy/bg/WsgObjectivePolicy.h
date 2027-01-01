@@ -203,6 +203,75 @@ struct WsgPoint
     float z = 0;
 };
 
+enum class WsgEngage { Standard, Local, Refuse };
+
+inline bool WsgInFightRange(float distance, float height, bool visible)
+{
+    return distance <= kBgNearYd && std::abs(height) < kBgNearYd && visible;
+}
+
+// A local fight has one fixed origin. Reissuing the order must not move the leash.
+struct WsgFight
+{
+    std::uint64_t enemy = 0;
+    WsgPoint origin{};
+    bool stopped = false;
+    std::uint32_t stoppedAtMs = 0;
+
+    void Start(std::uint64_t id, WsgPoint here)
+    {
+        if (!enemy || stopped)
+            origin = here;
+        enemy = id;
+        stopped = false;
+        stoppedAtMs = 0;
+    }
+
+    void Stop(std::uint32_t now)
+    {
+        stopped = true;
+        stoppedAtMs = now;
+    }
+
+    bool StoppedExpired(std::uint32_t now) const
+    {
+        return stopped && now - stoppedAtMs >= kWsgStoppedFightBlockMs;
+    }
+
+    bool Blocks(std::uint64_t id, WsgPoint bot, WsgPoint target) const
+    {
+        // After giving up, keep the old opponent from immediately starting the same chase.
+        if (stopped)
+            return id == enemy;
+        return Outside(bot) || Outside(target);
+    }
+
+    WsgEngage Engagement(std::uint64_t id, WsgPoint bot, WsgPoint target, bool hitsMe, bool visible) const
+    {
+        // A stopped chase never bars self-defence. Other distant fights still use the usual BG rules.
+        if (hitsMe)
+            return WsgEngage::Standard;
+        bool const blocked = Blocks(id, bot, target);
+        if (blocked)
+            return id == enemy ? WsgEngage::Refuse : WsgEngage::Standard;
+        float const dx = target.x - bot.x, dy = target.y - bot.y, dz = target.z - bot.z;
+        float const centerDistance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        return WsgInFightRange(centerDistance, bot.z - target.z, visible)
+            ? WsgEngage::Local : WsgEngage::Standard;
+    }
+
+    bool Outside(WsgPoint point) const
+    {
+        float const dx = point.x - origin.x, dy = point.y - origin.y, dz = point.z - origin.z;
+        return enemy && dx * dx + dy * dy + dz * dz > kBgNearYd * kBgNearYd;
+    }
+};
+
+inline bool WsgMayIntercept(WsgRole role, bool bound, bool carrying)
+{
+    return !bound && !carrying && (role == WsgRole::Midfielder || role == WsgRole::Defender);
+}
+
 enum class WsgClick : std::uint8_t
 {
     None = 0,

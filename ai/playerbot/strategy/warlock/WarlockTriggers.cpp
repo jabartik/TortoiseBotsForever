@@ -1,7 +1,8 @@
 #include "playerbot/GroupMembers.h"
 
 #include "playerbot/playerbot.h"
-#include "playerbot/strategy/values/AoeValues.h"
+#include "playerbot/policy/combat/AreaChannelKeepPolicy.h"
+#include "playerbot/strategy/values/TargetValue.h"
 #include "host/TbSpellHelpers.h"
 #include "WarlockTriggers.h"
 #include "../../../../runtime/policy/class/WarlockElementsPolicy.h"
@@ -309,14 +310,13 @@ bool LifeTapTrigger::IsActive()
     FillWarlockTapInputs(ai, inputs);
     bool const inCombat = ai->GetBot()->IsInCombat();
     bool const urgentBand = TortoiseBots::DecideWarlockTap(inputs, inCombat) == TortoiseBots::WarlockTapDecision::TapUrgent;
-    // Raid rotation: in combat the two-filler test replaces the mana line, so
-    // a warlock that cannot fund two Shadow Bolts taps even above 40%. The
-    // health floor and the learned spell still gate it; every other tap is a
-    // GCD and healing the raid does not get back.
     if (!inCombat || !sPlayerbotAIConfig.warlockRaidRotation)
         return urgentBand;
     if (!inputs.knowsLifeTap || inputs.healthPct <= inputs.lowHealth)
         return false;
+    // The wand reserve can veto both Shadow Bolts even when there is mana to pay for them.
+    if (inputs.manaPct < sPlayerbotAIConfig.lowMana && HasWandEquipped(bot))
+        return true;
     uint32 const cost = WarlockShadowBoltCost(ai);
     if (!cost)
         return urgentBand;
@@ -1090,15 +1090,8 @@ bool RainOfFireChannelCheckTrigger::IsActive()
             uint32 id = spell->m_spellInfo->Id;
             if (id == 5740 || id == 6219 || id == 11677 || id == 11678 || id == 27212)
             {
-                // A unit under our crowd control inside the rain breaks the
-                // hold on its next tick, and a rain over no fighting enemy is
-                // wasted: both are looked at every 500 ms
-                // (CcGuard::AreaChannelStop). Immune units do not count.
                 CcGuard ccGuard(ai);
-                if (ccGuard.AreaChannelStop(spell))
-                    return true;
-                // Not at the start of a channel a player ordered: its damage has not pulled the pack yet.
-                return !ai->OrderedChannelSpared(spell) && AoeCountValue::CountFor(bot, spell->m_spellInfo) < 2;
+                return ccGuard.AreaChannelStop(spell, kAreaChannelKeepEnemies);
             }
         }
     }

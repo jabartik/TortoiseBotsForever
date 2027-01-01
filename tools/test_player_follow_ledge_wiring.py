@@ -616,7 +616,7 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
         recovery = update[update.index("if (dungeonLeader && GroundStopOnFoot(bot))"):
                           update.index("if (ledgeFoot &&")]
-        self.assertIn("GroundFloorMissing(ai, bot)", recovery)
+        self.assertIn("GroundFloorMissing(ai, bot, false)", recovery)
         self.assertIn("footing.anchor.last", recovery)
         self.assertIn("footing.instanceId != bot->GetInstanceId()", body(MOVE, "static bool GroundFloorMissing("))
         self.assertLess(recovery.index("StopMoving(false)"), recovery.index("NearTeleportTo("))
@@ -636,6 +636,22 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         recovery = body(MOVE, "static bool GroundFloorMissing(")
         for check in ("move.followGroundTrailSpline", "move.gapDropSpline", "GroundSplineOnMapLink(", "GroundStopOnFoot("):
             self.assertIn(check, recovery)
+
+    def test_footing_recovery_can_walk_the_trail_beyond_the_short_landing(self):
+        walk = body(MOVE, "bool MovementAction::TryFollowGroundTrail(")
+        self.assertNotRegex(walk, r"else if \(recoverFooting\)\s*return false;")
+        self.assertLess(walk.index("if (shortLanding)"), walk.index("FollowGroundTrailWalk("))
+
+    def test_each_footing_return_traces_its_origin_destination_and_reason(self):
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        trace_start = 'std::string const detail = "from "'
+        self.assertIn(trace_start, update)
+        trace = update[update.index(trace_start):update.index("bot->NearTeleportTo(safe.x")]
+        for check in ("from.x", "from.y", "from.z", "safe.x, safe.y, safe.z", "longWay", "kFollowFootingRescue"):
+            self.assertIn(check, trace)
+        records = (ROOT / "runtime/RunTraceRecords.h").read_text()
+        self.assertRegex(body(records, "inline uint32_t FollowPlaceIntervalMs("),
+                         r"if \(why == kFollowFootingRescue\)\s*return 0;")
 
     def test_thorn_bridge_between_legs_and_during_combat_uses_recorded_support(self):
         deck = (2064.6, 1557.3, 81.1)
@@ -712,6 +728,50 @@ class PlayerFollowLedgeTest(unittest.TestCase):
         restore = body(GROUND, "inline bool RestoreGroundStop(")
         self.assertIn("anchor.Remember(feet, support)", restore)
         self.assertIn("GroundAnchorFloor(mesh, feet)", restore)
+
+    def test_floor_above_feet_and_stalled_recovery_keep_the_old_rescue_available(self):
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        rescue = update[update.index("if (GroundFloorMissing("):update.index("auto& fight = move.groundFight")]
+        self.assertEqual(limit(rescue, "kShortFootingReturnYd"), 8.0)
+        self.assertIn("GroundWalkDistance(from, safe) > kShortFootingReturnYd", rescue)
+        self.assertRegex(rescue, r"if \(auto const floor = mesh\(from\); floor && \*floor <= from\.z")
+        self.assertEqual(rescue.count("footing.anchor = {};"), 1)
+        self.assertNotIn("DungeonFollowFloorReaches(", rescue)
+        self.assertRegex(rescue, r"!recovering && .*\n\s*MovementAction.*TryFollowGroundTrail.*\n\s*\{\s*"
+                                 r"footing\.recoveryProgress = from;\s*footing\.recoveryProgressMs = now;")
+        self.assertRegex(update, r"if \(GroundWalkDistance\(footing\.recoveryProgress, from\) >= 0\.5f\)\s*\{\s*"
+                                 r"footing\.recoveryProgress = from;\s*footing\.recoveryProgressMs = now;")
+        self.assertRegex(update, r"if \(now - \*footing\.recoveryProgressMs >= kDungeonFollowStallMs\)\s+"
+                                 r"move\.followGroundTrailSpline\.reset\(\);\s*\}\s*if \(GroundFloorMissing\(")
+        self.assertIn("NearTeleportTo(safe.x, safe.y, safe.z", rescue)
+        anchor = body(MOVE, "static ai::GroundStopAnchor<ai::TrailStep>* PlayerGroundStopAnchor(")
+        self.assertRegex(anchor, r"footing\.recoveryProgressMs && !GroundTrailWalkArrived\(bot, move\)\)\s+return nullptr;")
+
+    def test_capped_footing_returns_let_the_follower_follow_again(self):
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        rescue = update[update.index("if (GroundFloorMissing("):]
+        rescue = rescue[:rescue.index("if (spline.Finalized() || move.followGroundTrailSpline != id)")]
+        gate = rescue.index("if (!footing.olderReturn || now - *footing.olderReturn >= 30000)")
+        self.assertLess(gate, rescue.index("ai->StopMoving(false)"))
+        self.assertLess(gate, rescue.index("move.BlockFollow(dungeonLeader->GetGUID(), false, now)"))
+        self.assertLess(rescue.index("ai->StopMoving(false)"), rescue.index("NearTeleportTo("))
+        self.assertNotIn("footing.anchor", rescue[gate:])
+        self.assertRegex(rescue[gate:], r"NearTeleportTo\(safe\.x, safe\.y, safe\.z, bot->GetOrientation\(\)\);\s*"
+                                      r"return true;\s*\}\s*return false;")
+
+    def test_the_capped_return_wait_lets_follow_and_chase_walk_on_floor(self):
+        # During the 30 s wait after two returns the safe point stays set; movement gates let the bot walk while its
+        # path has floor support, while the follow-walk update still detects the missing floor and tries the trail.
+        missing = body(MOVE, "static bool GroundFloorMissing(")
+        self.assertIn("bool allowWalkDuringReturn = true", missing)
+        self.assertRegex(missing, r"if \(allowWalkDuringReturn && footing\.olderReturn &&\s*"
+                                  r"WorldTimer::getMSTime\(\) - \*footing\.olderReturn < 30000\)\s+return false;")
+        update = body(MOVE, "bool ai::UpdatePlayerFollowWalk(")
+        self.assertIn("GroundFloorMissing(ai, bot, false)", update)
+        for signature in ("GuardedFollow", "GuardedChase", "DispatchMovement"):
+            with self.subTest(signature=signature):
+                step = body(MOVE, f"bool MovementAction::{signature}(")
+                self.assertRegex(step, r"GroundFloorMissing\((ai|botAi), bot\)")
 
     def test_running_chase_is_checked_before_waiting_for_the_next_action(self):
         start, enemy = (-63.0, -318.2, 71.3), (-60.0, -320.7, 72.0)

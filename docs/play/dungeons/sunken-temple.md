@@ -141,6 +141,7 @@ a kill. This proof reported every boss dead.
   that stand next to each other. The plan pulls the packs from stands, so that a pack's neighbours do not join its
   fight. It rests to full before group 4 and before group 7. The Deathwalkers' Fear (Atal'ai Deathwalker 5271) is
   interrupted, so a feared tank does not run into the next pack.
+- Bots leave the Deathwalker's Spirit alone and the run continues past it. With creature avoidance enabled, bots step out of its reach.
 - **The Hakkar patroller wait (leg 0).** Two Spawn of Hakkar patrollers walk a long ring around groups 3 and 4. The
   plan pulls them from one point on that ring, as each walks by, before groups 3 and 4 are pulled. Left alone, one of
   them joins the group 3 fight and leashes off. The wait runs for two laps and then moves on.

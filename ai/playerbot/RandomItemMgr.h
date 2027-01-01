@@ -233,8 +233,9 @@ class RandomItemMgr
         // min_level of one candidate row (for the deterministic tie-break).
         uint8 GetBotEnchantMinLevel(uint32 spellId, uint8 slotId);
         uint32 CalculateRandomPropertyWeight(uint8 playerclass, uint8 spec, int32 randomPropertyId);
-        uint32 CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTemplate const* tpl, ItemSpecType &itSpec);
-        uint32 ItemStatWeight(Player* player, ItemQualifier& qualifier, PlayerbotAI* facade = nullptr);
+        uint32 CalculateStatWeight(uint8 playerclass, uint8 spec, ItemTemplate const* tpl, ItemSpecType &itSpec,
+            Item* item = nullptr, Player* player = nullptr);
+        uint32 ItemStatWeight(Player* player, ItemQualifier& qualifier, PlayerbotAI* facade = nullptr, Item* item = nullptr);
         uint32 ItemStatWeight(Player* player, Item* item, PlayerbotAI* facade = nullptr);
 
         uint32 CalculateSingleStatWeight(uint8 playerclass, uint8 spec, std::string stat, int32 value);

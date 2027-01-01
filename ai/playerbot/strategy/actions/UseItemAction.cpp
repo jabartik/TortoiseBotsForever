@@ -32,6 +32,8 @@
 #include "playerbot/strategy/triggers/HealthTriggers.h"
 #include "runtime/BossPlanQuery.h"
 #include "playerbot/TravelMgr.h"
+#include "playerbot/strategy/actions/EnemyAreaSpell.h"
+#include "playerbot/policy/combat/AreaChannelKeepPolicy.h"
 
 // The "opening object/lock" spell target flag in this core; the shim's old 0x100 was TARGET_FLAG_UNIT_UNK.
 static_assert(TARGET_FLAG_GAMEOBJECT_ITEM == 0x4000, "TARGET_FLAG_LOCKED must be the core's lock-opening flag (0x4000)");
@@ -281,6 +283,23 @@ GameObject* UseAction::NearestLockFor(uint32 keyItemId)
     // Opening a lock with a key means using a game object, which ForeverCore does not do for a bot: there is no lock to walk to.
     (void)keyItemId;
     return nullptr;
+}
+
+bool UseAction::HoldsForOwnAreaChannel(bool ordered)
+{
+    if (ordered || (name != "mana gem" && name != "mana potion" && name != "dark rune")) return false;
+    Spell const* const channel = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    if (!channel || !channel->m_spellInfo || channel->getState() == SPELL_STATE_FINISHED) return false;
+    bool atTarget = false; float radius = 0.0f, reach = 0.0f; ai::AreaChannelCastFacts facts;
+    if (!GuardedAreaOf(channel->m_spellInfo, atTarget, radius, reach)) return false;
+    facts.areaChannel = facts.breaksChannel = facts.ownMana = true;
+    facts.lowHealth = bot->GetHealthPct() < float(sPlayerbotAIConfig.lowHealth);
+    facts.orderedChannel = ai->OrderedChannelSpared(channel);
+    facts.enemiesInside = ai::kAreaChannelKeepEnemies;
+    if (!ai::AreaChannelHoldsCast(facts)) return false;
+    CcGuard guard(ai);
+    if (!guard.RunningAreaEnemies(channel, ai::kAreaChannelKeepEnemies, facts.enemiesInside, facts.ccInArea)) return false;
+    return ai::AreaChannelHoldsCast(facts);
 }
 
 bool CommanderUseAction::Execute(Event& event)

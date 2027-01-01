@@ -259,6 +259,8 @@ namespace ai
         bool Execute(Event& event) final
         {
             Unit* const target = GetTarget();
+            if (HunterMeleeBlocksRangedReach(target))
+                return false;
             if (!playerOrder && BossBeforeRangedAdd(ai, bot, target))
                 return false;
             bool const paced = PacesGroundReach();
@@ -309,6 +311,12 @@ namespace ai
         bool WaitNearPlayer(Unit* target);
         bool RecoverRefusedMelee(Unit* target);
 
+        bool HunterMeleeBlocksRangedReach(Unit* target) const
+        {
+            return bot->GetClass() == CLASS_HUNTER && range > ATTACK_DISTANCE && !RequiresAttackableTarget() &&
+                target && !ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT) && !sServerFacade.IsFriendlyTo(bot, target);
+        }
+
         virtual bool ExecuteReach(Event& event)
         {
             Unit* target = GetTarget();
@@ -322,7 +330,8 @@ namespace ai
                 const float distanceToTarget = bot->GetDistance(target);
                 const bool isFriend = sServerFacade.IsFriendlyTo(bot, target);
                 bool const waterSupport = isFriend && (InWaterForApproach(bot) || InWaterForApproach(target));
-                const bool inLos = waterSupport ? SightCastSees(bot, target) :
+                const bool inLos = waterSupport || (bot->GetClass() == CLASS_MAGE && bot->IsHostileTo(target)) ?
+                    SightCastSees(bot, target) :
                     bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
                 if (waterSupport && inLos && IsWithinReach(target))
                     return false;
@@ -939,7 +948,9 @@ namespace ai
                 return false;
             bool const partyHunter = bot->GetClass() == CLASS_HUNTER && GetMaster() && bot->GetGroup();
             bool const inDungeonGroup = map->IsDungeon() && bot->GetGroup();
-            if (!UseRangedApproach(map->IsDungeon() || partyHunter, distance, ATTACK_DISTANCE))
+            bool const mageWithSight = bot->GetClass() == CLASS_MAGE && bot->IsHostileTo(target) &&
+                bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+            if (!UseRangedApproach(map->IsDungeon() || partyHunter || mageWithSight, distance, ATTACK_DISTANCE))
                 return false;
 
             if (!bot->IsStopped() && !bot->movespline->Finalized())
@@ -957,7 +968,8 @@ namespace ai
             // Out of sight the chase would walk to the target's own spot and
             // no tick stops it on the way (casts are refused while moving),
             // so the path point below is picked without sight as well.
-            bool const startInSight = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+            bool const startInSight = mageWithSight ? SightCastSees(bot, target) :
+                bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
             if (!check.retrying && RangedPathApproachOnCooldown(lm.rangedLosSearch, targetRaw, nowMs, startInSight))
                 return false;
 
@@ -1003,13 +1015,16 @@ namespace ai
             // own collision height (Unit::GetLosCheckPosition).
             float const botHeight = bot->GetCollisionHeight();
             float const targetHeight = target->GetCollisionHeight();
-            auto const seesTarget = [map, &goal, botHeight, targetHeight](ApproachPoint const& point)
+            auto const seesTarget = [this, map, &goal, botHeight, targetHeight, target](ApproachPoint const& point)
             {
+                if (bot->GetClass() == CLASS_MAGE && bot->IsHostileTo(target) &&
+                    !target->IsWithinLOS(point.x, point.y, point.z, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::M2))
+                    return false;
                 return map->isInLineOfSight(PhasingHandler::GetEmptyPhaseShift(), point.x, point.y, point.z + botHeight,
                     goal.x, goal.y, goal.z + targetHeight, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
             };
 
-            float const stop = distance;
+            float const stop = distance + (mageWithSight ? bot->GetCombatReach() + target->GetCombatReach() : 0.0f);
             RangedApproachChoice choice = SelectRangedApproachPoint(points, goal, stop, seesTarget, startInSight);
             if (!choice.valid)
                 return failApproach();
@@ -1566,7 +1581,8 @@ namespace ai
             if (!map || !target || bot->GetTransport() || !ai->CanMove() || !ai->IsSafe(target))
                 return false;
 
-            if (bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+            bool const mage = bot->GetClass() == CLASS_MAGE && bot->IsHostileTo(target);
+            if (mage ? SightCastSees(bot, target) : bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
                 return false;
 
             bool const moving = !bot->IsStopped() && !bot->movespline->Finalized();
@@ -1711,6 +1727,9 @@ namespace ai
                         continue;
                     if (hostile && !FightTetherAllowsPoint(ai, bot, cand.getX(), cand.getY(), cand.getZ()))
                         continue;
+                    if (mage && !target->IsWithinLOS(cand.getX(), cand.getY(), cand.getZ(), LINEOFSIGHT_ALL_CHECKS,
+                            VMAP::ModelIgnoreFlags::M2))
+                        continue;
 
                     // Cheap 2D pack check before VMap LOS raycasts and navmesh pathfinding.
                     bool packSafe = true;
@@ -1802,6 +1821,8 @@ namespace ai
             if (!ai->HasStrategy("stay", ai->GetState()))
             {
             Unit* const target = GetTarget();
+            if (HunterMeleeBlocksRangedReach(target))
+                return false;
             if (OpeningHoldFor(ai, bot, target, playerOrder) || (PacesGroundReach() && GroundReachHeld(ai, target)))
                 return false;
             // A step-out owns a bot that stands inside a hostile ground ring:
@@ -1853,8 +1874,8 @@ namespace ai
                         bool const inLos = waterSupport ? SightCastSees(bot, target) :
                             bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
                         bool walks = true;
-                        if (waterSupport)
-                            walks = !inLos || !IsWithinReach(target);
+                        if (waterSupport || (inLos && bot->GetClass() == CLASS_MAGE && bot->IsHostileTo(target)))
+                            walks = !inLos || !IsWithinReach(target) || (!waterSupport && !SightCastSees(bot, target));
                         else if (rangedReach && UsesOwnSideReach(range))
                         {
                             bool belowMinRange = false;
@@ -2199,7 +2220,8 @@ namespace ai
                 ai::MoveBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true), false))
                 return false;
             Unit* const target = GetTarget();
-            if (!target || OpeningHoldFor(ai, bot, target, playerOrder) || GroundReachHeld(ai, target))
+            if (!target || HunterMeleeBlocksRangedReach(target) ||
+                OpeningHoldFor(ai, bot, target, playerOrder) || GroundReachHeld(ai, target))
                 return false;
             std::vector<AoeHazardCircle> rings;
             CollectDamagingDynObjHazards(ai, bot, rings, true);

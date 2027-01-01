@@ -8,6 +8,7 @@
 #include "host/TbSavedCharKey.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbH3.h"
+#include "host/player/TbPlayerCommander.h"
 #include "host/player/TbPlayerGmContext.h"
 #include "host/player/TbTbPlayerCmd.h"
 #include "host/player/TbTbPlayerScopePure.h"
@@ -62,6 +63,7 @@
 #include "host/run/TbRunRolesPure.h"   // RoleAfterTemporary: a temporary role's release goes back to the bot's own role
 #include "host/run/TbRun.h"               // #846: the run record a remembered hold belongs to (RunOf, run::Find)
 #include "runtime/DungeonRunPolicy.h"     // #313: the pull healer's hold rule (PullHoldHealer, PullHoldHealerStillHeld)
+#include "runtime/QueuedOrderPolicy.h"
 #include "slice/SliceHybridPolicy.h"
 #include "slice/SliceSpecPolicy.h"
 #include "slice/SliceDbStore.h"
@@ -2741,6 +2743,8 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
     // judged inside the verb.
     if (!o.placed && !o.disengage && !o.placeMaintenance && ai::FollowDrinkHoldOrderClears(o.fromRun, o.verb))
         BotMgr::Instance().NotePlayerOrder(bot, o.verb);
+    bool const comeFromMeal = !o.fromRun && !o.placeMaintenance && o.verb == "come" && !bot->IsInCombat() &&
+        bot->IsSitState() && (ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false));
     if (!o.fromRun && !o.placeMaintenance && o.owner != bot->GetGUID())
         ai->ClearHealerReturn();
     std::string const result = RunOrderDispatch(o.verb,
@@ -2754,6 +2758,8 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
     if (keepsRunStay || run::stoppolicy::RunStayStays(runStay, ai->MovementEpoch() != movement,
             ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT)))
         ai->SetRunHoldActive(true);
+    if (comeFromMeal && result == "ok")
+        ai->DoSpecificAction("return to stay position", Event("tb order", std::string(), o.owner), true);
     // A hold order installed its own hold (or refreshed this one): the record is its own now, never a stale sight claim. Any other order that took
     // the movement (its stay is gone, a mode the hold had taken came back, or the flag changed hands) ends the hold here, before a later pull end
     // could give the hold's follow back over the order. An unrelated order leaves both the stay and the record with the pull.
@@ -2808,6 +2814,10 @@ bool Enqueue(Player* bot, Order order, std::string& code, std::string& detail, u
     Outcomes().Push(order.seq, "queued");
     if (!order.fromRun && !order.placeMaintenance && order.verb != "rekit")
         ai->ClearPartyReclaimHold();
+    if (IsMovementChatOrder(order.verb) || order.verb == "come" || order.verb == "move-direct" ||
+        order.verb == "hold" || order.verb == "ride" || order.verb == "fly" ||
+        ((order.verb == "co" || order.verb == "nc") && ai::StrategyListNamesMovementMode(order.arg)))
+        ai->ClearFollowShipLanding();
     rec.queue.push_back(std::move(order));
     return true;
 }
@@ -4394,6 +4404,11 @@ bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             emit(rec);
         };
 
+        if (verb == "sell" && sender && !player::cmdr::MayOrderSell(sender, bot))
+        {
+            refuse("not-allowed", "Only the owner or hirer can order a bot to sell.");
+            continue;
+        }
         PlayerbotAI* ai = AiOf(bot);
         if (!ai || !ai->GetAiObjectContext())
         {

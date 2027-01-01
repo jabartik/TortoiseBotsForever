@@ -51,6 +51,10 @@ While holding a boss in that emergency, the tank can use a ready taunt on an ene
 The tank keeps attacking the boss and skips taunts that require moving or target an enemy already ruled out for rescue.
 Warrior tanks holding the boss during that emergency skip Charge and Intercept.
 After your pull ends, an idle tank in your dungeon party (up to five) waits five seconds, then walks toward the nearest enemy attacking the party if it has a complete, safe route. Your orders and marks take priority.
+While its taunt recovers, a tank can switch to an enemy on a healer or caster within 25 yards once every four seconds
+if its threat lead is secure or its current enemy is at 10% health or less. The route must avoid crowd-controlled
+enemies and sleeping packs. A tank holding a boss does not leave it for a loose enemy. Opening targets, dungeon
+stand rules and pull holds still take priority. The four-second pause starts after the tank successfully switches targets.
 
 | You want | Order | What happens |
 | :--- | :--- | :--- |
@@ -357,6 +361,7 @@ In a run with a real player, the run says in your chat when the lead bot dies or
 
 ## Loot
 
+- Hired bots with looting disabled (`AiPlayerbot.HireLoot = 0`, the default) give up their Group Loot turn while in the corpse's map instance, even if they are dead or too far away to open it. Eligible group members can take ordinary items and then skin the corpse. Money and rolls follow the usual rules.
 - Bots in your group take part in the group's loot rolls. They roll for gear they can use; a bot does not Need an item just to fill a bag.
 - A bot's own walk to loot in a dungeon or raid never ends in or passes through the waking range of an idle pack nobody has pulled: it drops that corpse for itself and goes to the next one at once (a won-roll item it still has to fetch waits 20 seconds and is tried again while the corpse is there); a walk under way is re-checked once a second and stops when a patrol comes into the way. A player's, commander's or the run's own loot order keeps its walk, as does the open world.
 - `AiPlayerbot.RollBadItemsWithPlayer = 0`: bots do not roll Need on items that only fill an empty gear slot while a player is in the group.

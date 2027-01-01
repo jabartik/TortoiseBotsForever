@@ -49,7 +49,7 @@ New here? Read [Getting Started](getting-started.md) first.
 | Your own party bots rejoin after a disconnect | No | `TortoiseBots.Player.ReturnBotsMinutes = 0` | [First questions](first-questions.md#how-do-i-get-my-bots-back-afterwards) |
 | `.bot follow`, `stay`, `attack`, `flee` give a bot one order | Always | — | [Whisper commands](commands/whispers.md) |
 | A quest you share with your party is taken by your own bots; a hired companion turns it down, so the next share reaches it | Always | — | — |
-| Your own nearby bots can take quests with you | No | `AiPlayerbot.QuestsWithPlayer = 0` | [Questing with your bots](quests.md) |
+| Your own nearby bots can take quests and hand in finished quests with you | No | `AiPlayerbot.QuestsWithPlayer = 0` | [Questing with your bots](quests.md) |
 | An own bot low on arrows or bullets says `I am low on arrows` (bow, crossbow) or `I am low on bullets` (gun) in party chat once per 10 minutes, nothing for a thrown weapon; this refill never gives it free ammunition | Always | — | [Party ammo](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunammorefill) |
 | `.bot maintenance <bot>` refills the kit and repairs | No | `AiPlayerbot.OwnedBotMaintenanceEnabled = 0` | [Maintenance](commands/roster-and-hiring.md#maintenance) |
 | `.bot autogear <bot>` dresses an owned bot in fitting gear | No | `AiPlayerbot.OwnedBotAutogearEnabled = 0` | [Autogear](commands/roster-and-hiring.md#gearing) |
@@ -156,7 +156,7 @@ Bots do not start a fight with a neutral or friendly quest giver on their own; t
 | A free bot invites a nearby real player into its party | No | `AiPlayerbot.RandomBotInvitePlayer = 0` | [Social](../world/social.md#grouping--party-invites) |
 | A free guild bot invites a guildmate into its party and an unguilded player into its guild | Yes | `AiPlayerbot.RandomBotGuildNearby = 1` | [Social](../world/social.md#grouping--party-invites) |
 | A free bot leaves a party whose leader is AFK or far away (hires, commanded bots and dungeon-run bots stay) | Always | — | [Social](../world/social.md#grouping--party-invites) |
-| A player leaving the party takes his own bots with him | Always | — | [Social](../world/social.md#grouping--party-invites) |
+| Owned bots wait in a surviving party for their owner | Always | — | [Social](../world/social.md#grouping--party-invites) |
 | A free bot in a guild buys and wears the guild tabard, and leaves a guild past `AiPlayerbot.GuildMaxBotLimit` | Yes | — (`GuildMaxBotLimit = 1000`) | [Social](../world/social.md#guilds) |
 | Pool bots leave a real player's camps, quest mobs and grind spots to him while he is actually working them, and yield crowded quest spots (three workers by default, counting real players first) | No | `TortoiseBots.World.PoolShareMobs = 0` | [Settings](../server/settings/world-population.md) |
 | A pool bot on the player's quest mob offers him a group | No | `TortoiseBots.World.QuestGroupOffer = 0` (`.bot offers off` silences them) | [Social](../world/social.md#grouping--party-invites) |

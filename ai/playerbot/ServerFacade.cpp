@@ -1,5 +1,6 @@
 
 #include "host/TbItemTemplateHelpers.h"
+#include "host/bg/TbBgObjective.h"
 #include "playerbot/playerbot.h"
 #include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -64,6 +65,9 @@ bool ServerFacade::IsDistanceLessOrEqualThan(float dist1, float dist2)
 
 void ServerFacade::SetFacingTo(Unit* unit, float angle, bool force)
 {
+    // A forced turn starts a new spline. Let the carrier face attackers once the home walk ends.
+    if (TortoiseBots::bg::BgCarrierWalkActive(unit->ToPlayer()))
+        return;
     if (ai::FollowShutDoorKeepsFacing(unit->ToPlayer()))
         return;
     if (!force && !unit->IsStopped()) unit->SetFacingTo(angle);
