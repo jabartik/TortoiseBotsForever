@@ -100,6 +100,8 @@ void PauseBgObjectiveWalk(Player* bot);
 // True while a free carrier owns movement, including arrival and retries. The legacy engine asks this
 // before its own chase or point walk would cancel the carrier's route home.
 bool BgObjectiveWalkHolds(Player* bot);
+// True while a released carrier has an active direct point order; proactive enemy acquisition must not replace it.
+bool BgCarrierPlayerOrderActive(Player* bot);
 // Facing can replace a running spline, but is safe while the carrier waits on the stand.
 bool BgCarrierWalkActive(Player* bot);
 bool BgObjectiveCastHolds(Player* bot);

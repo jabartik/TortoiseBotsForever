@@ -992,12 +992,43 @@ static void CheckWayOutCarrierOnScoringSpotNeverSteps()
     bg::ClearBgObjective(&bot);
 }
 
+static void CheckReleasedCarrierKeepsPlayerPointOrder()
+{
+    Player bot;
+    Reset(bot);
+    bot.guidLow = 99;
+    bot.inCombat = false;
+    bg::BgObjectiveResult result;
+    auto step = CarryHomeStep(result);
+
+    bgtest::pathOk = false;
+    CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+    bot.motionMaster.currentType = POINT_MOTION_TYPE;
+    ++bot.movespline->id;
+    auto const orderId = bot.movespline->id;
+    bot.movespline->finalized = false;
+    bg::NoteBgObjectivePlayerOrder(&bot);
+
+    CHECK(!bg::BgCarrierPlayerOrderActive(&bot));
+    bgtest::nowMs += bg::kWsgCarrierRouteReleaseMs;
+    CHECK(bg::BgCarrierPlayerOrderActive(&bot));
+
+    bgtest::pathOk = true;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(bg::BgCarrierPlayerOrderActive(&bot));
+    CHECK(bot.motionMaster.currentType == POINT_MOTION_TYPE);
+    CHECK(bot.movespline->GetId() == orderId && !bot.movespline->Finalized());
+
+    bg::ClearBgObjective(&bot);
+}
+
 int main()
 {
     CheckCarrierOwnership();
     CheckCarrierRouteRelease();
     CheckCarrierRouteReleaseIgnoresControlAndPreRefusalWait();
     CheckCarrierKeepsPlayerPointOrder();
+    CheckReleasedCarrierKeepsPlayerPointOrder();
     CheckCarrierReleaseLatchesBeforeNextTick();
     CheckCarrierDoesNotReplaceActiveCharge();
     CheckCollapsedRouteFarFromStandRefusesAndReleases();

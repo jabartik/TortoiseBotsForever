@@ -8,6 +8,7 @@
 #include "PositionValue.h"
 #include "playerbot/policy/bg/BgIds.h"
 #include "playerbot/policy/bg/BgTargetPolicy.h"
+#include "host/bg/TbBgObjective.h"
 
 using namespace ai;
 
@@ -160,6 +161,9 @@ bool EnemyPlayersValue::IsValid(Unit* target, Player* player)
 
 bool EnemyPlayersValue::CanEngageFromHere(Unit* target) const
 {
+    if (TortoiseBots::bg::BgCarrierPlayerOrderActive(bot))
+        return false;
+
     // mod-playerbots EnemyPlayerValue (79bd428): an enemy player found by proximity
     // alone is only taken when the bot can see it and could plausibly reach it - in
     // line of sight, less than 30 yd above or below, and inside the aggro range

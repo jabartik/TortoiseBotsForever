@@ -480,6 +480,17 @@ bool BgObjectiveWalkHolds(Player* bot)
         BotMgr::Instance().IsFreeBot(bot->GetGUID());
 }
 
+bool BgCarrierPlayerOrderActive(Player* bot)
+{
+    if (!bot || bot->GetMapId() != kWsgMapId || !bot->InBattleground() || !bot->IsInWorld() || !bot->IsAlive() ||
+        !BotMgr::Instance().IsFreeBot(bot->GetGUID()) ||
+        (!bot->HasAura(kWsgCarrierAuraWarsong) && !bot->HasAura(kWsgCarrierAuraSilverwing)))
+        return false;
+    ObjectiveState* state = FindObjectiveState(bot);
+    return state && state->carrying && CarrierHoldReleased(*state, getMSTime()) &&
+        PlayerPointOrderActive(bot, bot->GetMotionMaster());
+}
+
 bool BgCarrierWalkActive(Player* bot)
 {
     if (!BgObjectiveWalkHolds(bot))

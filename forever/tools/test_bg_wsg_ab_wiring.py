@@ -288,7 +288,7 @@ class BgWsgAbWiringTest(unittest.TestCase):
 
     def test_carrier_healer_drops_out_of_range_allies_when_held(self):
         heal = read(ROOT / "ai/playerbot/strategy/values/PartyMemberToHeal.cpp")
-        self.assertIn("candidate.inRange = bot->GetDistance(target) <= HealReachLimit(ai);", heal)
+        self.assertIn("candidate.inRange = bot->GetDistance(target) <= std::max(HealReachLimit(ai), kHeldHealerReachYd);", heal)
         self.assertIn("DropUnreachableRangeCandidates(candidates, !bgCarrierHeld);", heal)
         self.assertLess(heal.index("DropUnreachableRangeCandidates"), heal.index("FilterHealingLineOfSight"))
 

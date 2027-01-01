@@ -356,7 +356,7 @@ Unit* PartyMemberToHeal::Calculate()
         if (HealReserveRefusesTopUp(ai, bot, target, PredictedHealHealth(candidate)))
             return;
         // One the healer sees within reach needs no walk and is never dropped for a shut gate.
-        candidate.inRange = bot->GetDistance(target) <= HealReachLimit(ai);
+        candidate.inRange = bot->GetDistance(target) <= std::max(HealReachLimit(ai), kHeldHealerReachYd);
         candidate.sideRoomBlocked = HealNeedsWalk(candidate.inLos, bot->GetDistance(target), HealReachLimit(ai)) &&
             SideRoomWalkRefused(ai, bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
         if (targets.emplace(candidate.guid, target).second)
