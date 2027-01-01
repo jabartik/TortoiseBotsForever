@@ -422,10 +422,76 @@ static void CheckCarrierRouteRelease()
     bg::ClearBgObjective(&bot);
 }
 
+static void CheckCarrierRouteReleaseIgnoresControlAndPreRefusalWait()
+{
+    // 1. 12 s root without a failed route, then refusal: still held at 9 s after refusal, released at 10 s.
+    {
+        Player bot;
+        Reset(bot);
+        bot.guidLow = 93;
+        bot.inCombat = false;
+        bot.state = UNIT_STATE_ROOT;
+        bg::BgObjectiveResult result;
+        auto step = CarryHomeStep(result);
+
+        CHECK(!bg::ApplyBgObjective(&bot, step) && !result.routeRefused);
+        bgtest::nowMs += 12000;
+        CHECK(!bg::ApplyBgObjective(&bot, step) && !result.routeRefused);
+
+        bot.state = 0;
+        bgtest::pathOk = false;
+        CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+        CHECK(bg::BgObjectiveWalkHolds(&bot));
+
+        bgtest::nowMs += 5000;
+        CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+        CHECK(bg::BgObjectiveWalkHolds(&bot));
+
+        bgtest::nowMs += 4000; // 9 s after refusal
+        CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+        CHECK(bg::BgObjectiveWalkHolds(&bot));
+
+        bgtest::nowMs += bg::kWsgCarrierRouteReleaseMs - 9000; // 10 s after refusal
+        CHECK(!bg::BgObjectiveWalkHolds(&bot));
+
+        bg::ClearBgObjective(&bot);
+    }
+
+    // 2. Refusal, then 12 s stun: held directly after the stun.
+    {
+        Player bot;
+        Reset(bot);
+        bot.guidLow = 94;
+        bot.inCombat = false;
+        bg::BgObjectiveResult result;
+        auto step = CarryHomeStep(result);
+
+        bgtest::pathOk = false;
+        CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+        CHECK(bg::BgObjectiveWalkHolds(&bot));
+
+        bot.state = UNIT_STATE_STUNNED;
+        for (int s = 0; s < 12; ++s)
+        {
+            bgtest::nowMs += 1000;
+            CHECK(!bg::ApplyBgObjective(&bot, step));
+            CHECK(!bg::BgObjectiveWalkHolds(&bot));
+        }
+
+        bot.state = 0;
+        CHECK(bg::BgObjectiveWalkHolds(&bot));
+        CHECK(!bg::ApplyBgObjective(&bot, step) && result.routeRefused);
+        CHECK(bg::BgObjectiveWalkHolds(&bot));
+
+        bg::ClearBgObjective(&bot);
+    }
+}
+
 int main()
 {
     CheckCarrierOwnership();
     CheckCarrierRouteRelease();
+    CheckCarrierRouteReleaseIgnoresControlAndPreRefusalWait();
     // ---- a stunned or rooted carrier cannot walk home and is free to fight where it stands ----
     CheckNoWalkUnderControl(UNIT_STATE_STUNNED);
     CheckNoWalkUnderControl(UNIT_STATE_ROOT);

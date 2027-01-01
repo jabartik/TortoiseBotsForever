@@ -490,7 +490,9 @@ bool ApplyBgObjective(Player* bot, BgObjectiveStep const& step)
             home.routeFailed = false;
             home.holdReleased = false;
         }
-        else if (home.routeFailed && getMSTimeDiff(home.stillSince, now) >= kWsgCarrierRouteReleaseMs)
+        if (crowdControlled || !home.routeFailed)
+            home.stillSince = now;
+        else if (getMSTimeDiff(home.stillSince, now) >= kWsgCarrierRouteReleaseMs)
             home.holdReleased = true;
         MotionMaster* mm = bot->GetMotionMaster();
         if (!crowdControlled && mm && !home.holdReleased)
