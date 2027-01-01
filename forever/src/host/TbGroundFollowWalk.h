@@ -201,8 +201,7 @@ inline char const* PierGapRefusal(Player* bot, Unit const* guide, WorldObject co
         bot->GetExactDist2d(guide) <= kPierBoardReachYd &&
         std::fabs(bot->GetPositionZ() - guide->GetPositionZ()) <= kPierBoardLevelYd))
         return "geometry";
-    if (!bot->IsWithinLOSInMap(guide) && !bot->IsWithinLOSInMap(ship))
-        return "sight";
+    // No sight check: pier, stop, side and distances are fixed here, and hull or railing hide the player on deck.
     return DryPierPoint(bot, bot->GetPosition()) ? nullptr : "dry-floor";
 }
 

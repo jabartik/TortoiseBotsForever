@@ -394,7 +394,7 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertIn("std::fabs(bot->GetPositionZ() - pier.GetPositionZ()) <= kPierBoardLevelYd", gap)
         self.assertIn("!guide->IsPlayer() || bot->IsInCombat() || guide->IsInCombat()", gap)
         self.assertIn("!GroundStopOnFoot(bot)", gap)
-        self.assertIn("!bot->IsWithinLOSInMap(guide) && !bot->IsWithinLOSInMap(ship)", gap)
+        self.assertNotIn("IsWithinLOSInMap", gap)  # hull and railing hide the player on deck
         self.assertIn("DryPierPoint(bot, bot->GetPosition())", gap)
         wait = follow_body().split("TransportFollowStep::Wait:", 1)[1].split("TransportFollowStep::Board:", 1)[0]
         self.assertLess(wait.index("PierGapRefusal("), wait.index("WalkToDock("))
@@ -418,7 +418,7 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertIn("pier-board-check refusal=%s tries=%u closest=%.1f dist2d=%.1f dz=%.1f", wait)
         self.assertIn('ai::PierGapRefusal(bot, target, masterPlatformObject, *pier) : "approach"', wait)
         gap = function(GROUND, "inline char const* PierGapRefusal(")
-        checks = ('"guide-or-combat"', '"footing"', '"geometry"', '"sight"', '"dry-floor"')
+        checks = ('"guide-or-combat"', '"footing"', '"geometry"', '"dry-floor"')
         self.assertEqual([gap.index(check) for check in checks], sorted(gap.index(check) for check in checks))
 
     def test_three_zeppelin_passengers_can_leave_before_catch_up(self):
