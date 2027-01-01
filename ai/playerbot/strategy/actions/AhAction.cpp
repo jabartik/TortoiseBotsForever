@@ -332,7 +332,7 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
                 break;
 
             ItemTemplate const* proto = sObjectMgr->GetItemTemplate(l.itemId);
-            if (!proto || !TortoiseBots::gear::SourceGateAllows(proto->GetId(), true))
+            if (!proto || TortoiseBots::gear::GearItemIsRetired(proto->GetId()))
                 continue;
 
             uint64 const unitValue = tbhost::ah::UnitValue(proto);

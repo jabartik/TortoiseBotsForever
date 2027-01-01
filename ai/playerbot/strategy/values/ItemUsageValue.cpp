@@ -950,8 +950,9 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
 
     if (itemProto->GetInventoryType() == INVTYPE_NON_EQUIP)
         return ItemUsage::ITEM_USAGE_NONE;
-    if ((itemProto->GetClass() == ITEM_CLASS_WEAPON || itemProto->GetClass() == ITEM_CLASS_ARMOR) &&
-        !TortoiseBots::gear::SourceGateAllows(itemProto->GetId(), true)) return ItemUsage::ITEM_USAGE_NONE;
+    // Only test and retired items: a real drop that no source list knows must stay wearable.
+    if (TortoiseBots::gear::GearItemIsRetired(itemProto->GetId()))
+        return ItemUsage::ITEM_USAGE_NONE;
 
     // A weapon the bot could not open a pull with is no upgrade (a looted gun over the tank's bow, arrows only). What
     // a player handed the bot is the player's order.

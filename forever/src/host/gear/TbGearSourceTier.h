@@ -14,7 +14,7 @@ namespace gear
 // item is retired, and a quest-only reward carries the lowest quest level that awards it.
 void InitGearSourceIndex();
 std::vector<uint32> CreatureLootItems(uint32 lootId);
-bool SourceGateAllows(uint32 itemId, bool basicOnly = false);
+bool SourceGateAllows(uint32 itemId);
 // SourceGateAllows plus the quest-only level rule: a reward whose only source is a quest more than a couple of levels
 // above the bot is gear the bot's own level could not realistically have earned.
 bool SourceGateAllowsAtLevel(uint32 itemId, uint32 botLevel);

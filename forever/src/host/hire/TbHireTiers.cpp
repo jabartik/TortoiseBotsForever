@@ -537,7 +537,7 @@ void LoadAtStartup()
                 row.tier = fields[3].GetUInt8();
                 row.slot = fields[4].GetUInt8();
                 row.itemId = fields[5].GetUInt32();
-                if (row.itemId && !gear::SourceGateAllows(row.itemId, true))
+                if (row.itemId && gear::GearItemIsRetired(row.itemId))
                     continue;
                 if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(row.itemId))
                     row.itemLevel = proto->GetBaseItemLevel();

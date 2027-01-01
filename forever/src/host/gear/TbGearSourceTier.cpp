@@ -612,7 +612,7 @@ std::vector<uint32> CreatureLootItems(uint32 lootId)
     return items;
 }
 
-bool SourceGateAllows(uint32 itemId, bool basicOnly)
+bool SourceGateAllows(uint32 itemId)
 {
     if (!itemId)
         return false;
@@ -641,7 +641,6 @@ bool SourceGateAllows(uint32 itemId, bool basicOnly)
 
     // An unindexed id has no known source: it fails unless the owner whitelisted it, and then only on the base tier with
     // no flags (there is nothing to classify).
-    if (basicOnly) return GearSourceGateAllows(facts, 2, true, true);
     return GearSourceGateAllows(facts, int32(config.randomGearMaxSourceTier),
         config.randomGearAllowReputation, config.randomGearAllowPvP);
 }
@@ -681,7 +680,10 @@ bool GearItemIsRetired(uint32 itemId)
     if (!proto)
         return false;
     char const* const name = proto->GetName(LOCALE_enUS);
-    return proto->HasFlag(ITEM_FLAG_DEPRECATED) || (name && GearNameLooksRetired(name));
+    if (proto->HasFlag(ITEM_FLAG_DEPRECATED) || (name && GearNameLooksRetired(name)))
+        return true;
+    bool const gear = proto->GetClass() == ITEM_CLASS_WEAPON || proto->GetClass() == ITEM_CLASS_ARMOR;
+    return gear && !GearQualityItemLevelAllowed(proto->GetQuality(), proto->GetBaseItemLevel());
 }
 
 bool SourceGateAllowsAtLevel(uint32 itemId, uint32 botLevel)
