@@ -139,6 +139,12 @@ Milliseconds of roleplay pause at a town NPC.
 
 A pool bot idling next to a service NPC it needs uses the full pause; one with nothing to do there takes a fifth of it and moves on.
 
+### `AiPlayerbot.HumanLike`
+Gives bots their own open-world pace: followers start and stand at their own spacing, mounts and rest happen at each bot's own moment, and free bots linger less at service NPCs.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+The pace comes from each bot's character and a small chance, so the same bot is usually quick or slow and party members no longer move as one. Off keeps the old timing. Dungeons, raids and battlegrounds are not affected.
+
 ### `AiPlayerbot.LevelUpMounts`
 Gives a free pool bot its riding and a mount from its own race at the 40 and 60 gates.
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed

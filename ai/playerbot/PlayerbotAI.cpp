@@ -5336,6 +5336,25 @@ void PlayerbotAI::ChangeEngine(BotState type)
 }
 
 
+uint32 PlayerbotAI::HumanLikeHold(uint32& untilMs, ai::humanlike::Pace const& pace) const
+{
+    if (!HumanLikeOpenWorld() || bot->IsInCombat()) return 0;
+    uint32 const now = WorldTimer::getMSTime();
+    return ai::humanlike::HoldUntil(now, untilMs, bot->GetGUID().GetCounter(), pace, urand(0, 0xffffffffu))
+        ? untilMs - now : 0;
+}
+
+uint32 PlayerbotAI::HumanFollowStartWaitMs() const
+{
+    if (!HumanLikeOpenWorld() || !humanMasterMoving || !humanMasterMoveSerial || bot->IsInCombat() ||
+        (master && master->IsInCombat()) || bot->IsInWater() || bot->IsUnderWater() ||
+        sServerFacade.isMoving(bot)) return 0;
+    uint32 const now = WorldTimer::getMSTime(), wait = ai::humanlike::DelayMs(bot->GetGUID().GetCounter(),
+        ai::humanlike::kFollow, humanMasterMoveSerial * 2654435761u);
+    uint32 const elapsed = WorldTimer::getMSTimeDiff(humanMasterMoveAtMs, now);
+    return elapsed < wait ? wait - elapsed : 0;
+}
+
 void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
 {
     SC_PHASE("DoNextAction.entry", bot ? bot->GetName().c_str() : "(null)");
@@ -5493,6 +5512,14 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
     if (bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_WALKING))
         bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_WALKING);
 
+    if (sPlayerbotAIConfig.humanLike)
+    {
+        bool const moving = master && master != bot && master->IsInWorld() && master->GetMap() == bot->GetMap() &&
+            (sServerFacade.isMoving(master) || (master->movespline && !master->movespline->Finalized()));
+        if (moving && !humanMasterMoving) humanMasterMoveAtMs = WorldTimer::getMSTime(), ++humanMasterMoveSerial;
+        humanMasterMoving = moving;
+    }
+    else humanMasterMoving = false;
     SC_PHASE("DoNextAction.engineDoNextAction", bot ? bot->GetName().c_str() : "(null)");
     if (sPlayerbotAIConfig.turnCostLog)
     {
@@ -5712,20 +5739,23 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
 
     if (master && master->IsInWorld())
 	{
-
         // Mirror the master sitting only out of combat. Live H11 (Patchwerk):
         // the player sat after eating, so every fire mage within 10 yd was
         // re-seated each tick, the cast path stood it up and deferred the
         // cast - Fireball failed ~350 times a minute per mage.
         if (master->GetStandState() == UNIT_STAND_STATE_SIT && aiInternalUpdateDelay < 1000 && !bot->IsInCombat())
         {
+            humanStandUntilMs = 0;
             if (!sServerFacade.isMoving(bot) && sServerFacade.GetDistance2d(bot, master) < 10.0f)
             {
                 bool const wasSitting = bot->GetStandState() == UNIT_STAND_STATE_SIT;
-                bot->SetStandState(UNIT_STAND_STATE_SIT);
+                bool const holdSit = !wasSitting && HumanLikeHold(humanSitUntilMs, ai::humanlike::kSit) > 0;
+                if (!holdSit) humanSitUntilMs = 0;
+                if (!holdSit) bot->SetStandState(UNIT_STAND_STATE_SIT);
                 // The core starts the camp rest only from a sit it is told about: a master resting at a fire rests the
                 // party that sits with it (checked on the sit and whenever the master rests and the bot does not).
-                if ((!wasSitting || master->HasAura(TortoiseBots::CAMP_SPELL_REST)) && !bot->HasAura(TortoiseBots::CAMP_SPELL_REST))
+                if (!holdSit && (!wasSitting || master->HasAura(TortoiseBots::CAMP_SPELL_REST)) &&
+                    !bot->HasAura(TortoiseBots::CAMP_SPELL_REST))
                     if (WorldSession* session = bot->GetSession())
                         session->UpdateCampfireRest(UNIT_STAND_STATE_SIT);
             }
@@ -5733,8 +5763,12 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
         else if (aiInternalUpdateDelay < 1000 && m_campState.phase != CampPhase::Camping &&
             !followDrinkHoldSeat)
         {
-            bot->SetStandState(UNIT_STAND_STATE_STAND);
-            if (bot->HasAura(TortoiseBots::CAMP_SPELL_REST))
+            humanSitUntilMs = 0;
+            bool const holdStand = bot->GetStandState() == UNIT_STAND_STATE_SIT &&
+                HumanLikeHold(humanStandUntilMs, ai::humanlike::kStand) > 0;
+            if (!holdStand) humanStandUntilMs = 0;
+            if (!holdStand) bot->SetStandState(UNIT_STAND_STATE_STAND);
+            if (!holdStand && bot->HasAura(TortoiseBots::CAMP_SPELL_REST))
                 if (WorldSession* session = bot->GetSession())
                     session->UpdateCampfireRest(UNIT_STAND_STATE_STAND);
         }

@@ -12,6 +12,7 @@
 #include "playerbot/ExitTriggerSpotPolicy.h"
 #include "host/TbH4.h"
 #include "playerbot/policy/move/FloorLevelPolicy.h"
+#include "playerbot/policy/world/HumanLikePolicy.h"
 #include "Arrow.h"
 #include <G3D/Vector3.h>
 #include "Map.h"
@@ -775,7 +776,10 @@ float Formation::GetFollowAngle()
     if (UsesRaidFollowWedge(ai) && GetName() == "near" && followTarget && total > 1)
         return RaidFollowWedgeAngle(start, index - 1, total - 1);
 
-    return start + (0.125f + 1.75f * index / total + (total == 2 ? 0.125f : 0.0f)) * M_PI;
+    float angle = start + (0.125f + 1.75f * index / total + (total == 2 ? 0.125f : 0.0f)) * M_PI;
+    if (sPlayerbotAIConfig.humanLike && bot && bot->GetMap() && !bot->GetMap()->IsDungeon() && !bot->InBattleground())
+        angle += ai::humanlike::SlotAngleSkew(bot->GetGUID().GetCounter());
+    return angle;
 }
 
 FormationValue::FormationValue(PlayerbotAI* ai) : ManualSetValue<Formation*>(ai, nullptr, "formation")
