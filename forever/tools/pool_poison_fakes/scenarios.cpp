@@ -116,6 +116,7 @@ struct Player : Unit
     unsigned dosesGiven = 0, dosesUsed = 0;
     bool pool = true, itemCheat = true, combat = false, casting = false, channeling = false, autoRepeat = false;
 
+    void StopMoving() {}
     uint32 GetLevel() const { return level; }
     int GetClass() const { return 4; }
     Group* GetGroup() const { return nullptr; }
