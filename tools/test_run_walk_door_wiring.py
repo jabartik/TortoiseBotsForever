@@ -156,6 +156,7 @@ class RunWalkDoorWiring(unittest.TestCase):
             "forever/src/host/TbThrown.cpp": {"LaunchMoveSpline": 1},
             "forever/src/host/bg/TbBgObjective.cpp": {"Launch": 1},
             "forever/src/host/bg/TbBgQueue.cpp": {"MovePoint": 1},
+            "forever/src/host/bg/TbBgWsg.cpp": {"MoveFollow": 1},
             "forever/src/host/pool/TbPoolDayRhythm.cpp": {"MovePoint": 3},
             "forever/src/host/run/TbRunOrders.cpp": {"Launch": 1},
         }

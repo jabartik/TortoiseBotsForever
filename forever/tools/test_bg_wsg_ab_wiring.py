@@ -296,6 +296,48 @@ class BgWsgAbWiringTest(unittest.TestCase):
         for call in ("order->Set(ObjectGuid::Empty)", "current->Set(nullptr)", "AttackStop()", "StopMoving()"):
             self.assertIn(call, release)
 
+    def test_local_fight_release_stops_repeat_and_pet(self):
+        host = sources()[WSG]
+        release = host.split("fight.Stop(now);", 1)[1].split("\n}", 1)[0]
+        self.assertIn("GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)", release)
+        self.assertIn("m_targets.GetUnitTargetGUID() == enemy->GetGUID()", release)
+        self.assertIn("InterruptSpell(CURRENT_AUTOREPEAT_SPELL)", release)
+        self.assertIn("Pet* pet = bot->GetPet()", release)
+        self.assertIn("pet->GetVictim() == enemy", release)
+        self.assertIn("pet->AttackStop()", release)
+        self.assertIn("MoveFollow(bot, PET_FOLLOW_DIST, pet->GetFollowAngle())", release)
+
+    def test_local_fight_uses_one_body_distance_measure(self):
+        src = sources()
+        host = src[WSG]
+        stopped = host.split("if (fight.stopped)", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("bot->GetDistance(old) > kBgNearYd", stopped)
+        self.assertNotIn("GetExactDist", stopped)
+        engagement = host.split("WsgEngage WsgEngagement(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("player->GetDistance(enemy)", engagement)
+        self.assertNotIn("GetExactDist", engagement)
+        self.assertIn("enemy->GetDistance(bot)", read(ROOT / "ai/playerbot/strategy/values/EnemyPlayerValue.cpp"))
+
+    def test_disabling_bg_round_clears_wsg_fights(self):
+        src = sources()
+        queue = src[QUEUE]
+        load = queue[queue.index("void LoadConfig()"):]
+        load = load[:load.index("\nbool Enabled()")]
+        self.assertIn("ClearWsgFights();", load)
+        host = src[WSG]
+        engagement = host.split("WsgEngage WsgEngagement(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("if (!Enabled()", engagement)
+        active = host.split("bool WsgLocalFightActive(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("if (!Enabled()", active)
+        self.assertIn("void ClearWsgFights()", host)
+        self.assertIn("entry.second.fight = {};", host.split("void ClearWsgFights()", 1)[1].split("\n}", 1)[0])
+
+    def test_server_pause_keeps_fight_start(self):
+        host = sources()[WSG]
+        tick = host.split("void TickWsgTactics(", 1)[1].split("\n}", 1)[0]
+        self.assertNotIn("now - lane.lastTickMs > 3000", tick)
+        self.assertNotIn("if (now - lane.lastTickMs > 3000)", host)
+
     def test_local_fight_keeps_flag_steps(self):
         host = sources()[WSG]
         tick = host.split("void TickWsgTactics(", 1)[1].split("\n}", 1)[0]

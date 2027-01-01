@@ -2401,6 +2401,8 @@ void LoadConfig()
     // Turning the round off must not leave a bot with the last objective's leash point or an active objective walk. Turning only
     // Alterac Valley's tactics off clears the AV matches; a WSG or AB match keeps playing while the round is on.
     bool const clearAll = wasEnabled && !s.enabled;
+    if (clearAll)
+        ClearWsgFights();
     if (clearAll || (wasAvTactics && !s.avTactics))
     {
         for (auto const& [guid, track] : s.bots)

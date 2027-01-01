@@ -24,6 +24,8 @@ void TickWsgTactics(Player* player, std::uint32_t now);
 bool WsgLocalFightActive(Player* player);
 WsgEngage WsgEngagement(Player* player, Unit* enemy);
 void StartWsgFight(Player* player, Unit* enemy);
+// Clear all local-fight lanes when the battleground round is switched off.
+void ClearWsgFights();
 
 // The role, objective and step why word the round last gave this bot, for `.tb bg status`; WSG steps have no node. False when
 // the round has no lane for it yet.

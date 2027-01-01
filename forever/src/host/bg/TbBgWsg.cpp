@@ -26,9 +26,12 @@
 #include "PlayerbotAIStorage.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #endif
+#include "CharmInfo.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
+#include "Pet.h"
 #include "Player.h"
+#include "Spell.h"
 #include "WorldStateDefines.h"
 #include "WorldStateMgr.h"
 
@@ -228,7 +231,7 @@ bool KeepWsgFight(Player* bot, WsgFight& fight, std::uint32_t now)
     if (fight.stopped)
     {
         Player* old = ObjectAccessor::GetPlayer(*bot, ObjectGuid::Create<HighGuid::Player>(fight.enemy));
-        if (!old || !old->IsAlive() || bot->GetExactDist(old) > kBgNearYd ||
+        if (!old || !old->IsAlive() || bot->GetDistance(old) > kBgNearYd ||
             (!fight.Outside(Here(bot)) && !fight.Outside(Here(old))) || fight.StoppedExpired(now))
             fight = {};
         return false;
@@ -256,8 +259,29 @@ bool KeepWsgFight(Player* bot, WsgFight& fight, std::uint32_t now)
     if (order->Get() == enemy->GetGUID())
         order->Set(ObjectGuid::Empty);
     current->Set(nullptr);
+    if (Spell* repeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
+        if (repeat->m_targets.GetUnitTargetGUID() == enemy->GetGUID())
+            bot->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
     if (bot->GetVictim() == enemy)
         bot->AttackStop();
+    if (Pet* pet = bot->GetPet())
+    {
+        if (pet->GetVictim() == enemy)
+        {
+            pet->AttackStop();
+            pet->GetMotionMaster()->Clear();
+            pet->GetMotionMaster()->MoveFollow(bot, PET_FOLLOW_DIST, pet->GetFollowAngle());
+            if (CharmInfo* charm = pet->GetCharmInfo())
+            {
+                charm->SetCommandState(COMMAND_FOLLOW);
+                charm->SetIsCommandAttack(false);
+                charm->SetIsAtStay(false);
+                charm->SetIsReturning(true);
+                charm->SetIsCommandFollow(true);
+                charm->SetIsFollowing(false);
+            }
+        }
+    }
     if (!bot->GetVictim() && !bot->HasUnitState(UNIT_STATE_CONTROLLED | UNIT_STATE_ROOT) &&
         !bot->IsCharmed() && !bot->isPossessed())
     {
@@ -272,7 +296,7 @@ bool KeepWsgFight(Player* bot, WsgFight& fight, std::uint32_t now)
 
 WsgEngage WsgEngagement(Player* player, Unit* enemy)
 {
-    if (!enemy || !enemy->IsPlayer() || player->GetMapId() != kWsgMapId || !player->InBattleground())
+    if (!Enabled() || !enemy || !enemy->IsPlayer() || player->GetMapId() != kWsgMapId || !player->InBattleground())
         return WsgEngage::Standard;
     auto const found = Lanes().find(player->GetGUID().GetCounter());
     if (found == Lanes().end() || found->second.instanceId != player->GetInstanceId() ||
@@ -283,14 +307,14 @@ WsgEngage WsgEngagement(Player* player, Unit* enemy)
         enemy->HasAura(kWsgCarrierAuraWarsong) || enemy->HasAura(kWsgCarrierAuraSilverwing))
         return WsgEngage::Standard;
     WsgFight const& fight = found->second.fight;
-    float const distance = player->GetExactDist(enemy);
+    float const distance = player->GetDistance(enemy);
     return fight.Engagement(enemy->GetGUID().GetCounter(), Here(player), Here(enemy), enemy->GetVictim() == player,
         distance, distance <= kBgNearYd && player->IsWithinLOSInMap(enemy, LINEOFSIGHT_ALL_CHECKS));
 }
 
 bool WsgLocalFightActive(Player* player)
 {
-    if (player->GetMapId() != kWsgMapId || !player->InBattleground())
+    if (!Enabled() || player->GetMapId() != kWsgMapId || !player->InBattleground())
         return false;
     auto const found = Lanes().find(player->GetGUID().GetCounter());
     return found != Lanes().end() && found->second.instanceId == player->GetInstanceId() &&
@@ -300,9 +324,17 @@ bool WsgLocalFightActive(Player* player)
 
 void StartWsgFight(Player* player, Unit* enemy)
 {
+    if (!Enabled())
+        return;
     auto& fight = Lanes().at(player->GetGUID().GetCounter()).fight;
     fight.Start(enemy->GetGUID().GetCounter(), Here(player));
     PauseBgObjectiveWalk(player);
+}
+
+void ClearWsgFights()
+{
+    for (auto& entry : Lanes())
+        entry.second.fight = {};
 }
 
 void TickWsgTactics(Player* player, std::uint32_t now)
@@ -333,8 +365,6 @@ void TickWsgTactics(Player* player, std::uint32_t now)
         lane = Lane{};
         lane.instanceId = battleground->GetInstanceID();
     }
-    if (now - lane.lastTickMs > 3000)
-        lane.fight = {};
     lane.lastTickMs = now;
 
     BgSide const side = player->GetBGTeam() == ALLIANCE ? BgSide::Alliance : BgSide::Horde;
