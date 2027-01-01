@@ -161,6 +161,17 @@ bool FlightMasterAtNode(Player const* bot, uint32_t nodeId, uint32_t& mapId,
     return true;
 }
 
+bool NodePosition(Player const* bot, uint32_t nodeId, uint32_t& mapId,
+    float& x, float& y, float& z)
+{
+    TaxiNodesEntry const* node = bot && bot->IsInWorld() && nodeId ? sTaxiNodesStore.LookupEntry(nodeId) : nullptr;
+    if (!node || node->ContinentID != bot->GetMapId())
+        return false;
+    mapId = node->ContinentID;
+    x = node->Pos.X; y = node->Pos.Y; z = node->Pos.Z;
+    return true;
+}
+
 bool Learn(Player* bot, Creature* npc, uint32_t* outNodeId)
 {
     if (outNodeId)

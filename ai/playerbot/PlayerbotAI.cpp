@@ -4678,6 +4678,7 @@ void PlayerbotAI::Reset(bool full)
         RESET_AI_VALUE(LastMovement&,"last taxi");
         m_partyFlightStartMs = 0;
         m_partyFlightMoveMs = 0;
+        m_partyFlightBoardedEnd = 0;
 
         TravelTarget* target = AI_VALUE(TravelTarget*, "travel target");
         if (target && target->IsTbPinned())
@@ -5965,20 +5966,24 @@ bool PlayerbotAI::PartyFlightActive() const
 
 void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
 {
+    if (m_partyFlightBoardedEnd && (!master || !master->IsInFlight() ||
+        master->m_taxi.GetTaxiSource() == m_partyFlightBoardedEnd))
+        m_partyFlightBoardedEnd = 0;
+
     if (!m_partyFlightStartMs && (!master || !master->IsInFlight()))
         return;
 
     uint32 const nowMs = WorldTimer::getMSTime();
 
-    if (!m_partyFlightStartMs && master && master->IsInFlight())
+    if (!m_partyFlightStartMs && master && master->IsInFlight() && !m_partyFlightBoardedEnd)
     {
         m_partyFlightStartMs = nowMs;
         LastMovement& movement = aiObjectContext->GetValue<LastMovement&>("last taxi")->Get();
         if (movement.taxiNodes.empty())
         {
-            uint32 const src = master->m_taxi.GetTaxiSource(), dst = master->m_taxi.GetTaxiDestination();
-            if (src && dst)
-                movement.taxiNodes = { src, dst };
+            auto const& path = master->m_taxi.GetPath();
+            if (path.size() >= 2)
+                movement.taxiNodes.assign(path.begin(), path.end());
         }
     }
 
@@ -6030,8 +6035,7 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
     if (!movement.taxiNodes.empty())
     {
         if (!master->IsInFlight() || master->IsBeingTeleported() || ai::PartyFlightBoardExpired(elapsed) ||
-            movement.taxiNodes.front() != master->m_taxi.GetTaxiSource() ||
-            movement.taxiNodes.back() != master->m_taxi.GetTaxiDestination())
+            master->m_taxi.GetPath().empty() || movement.taxiNodes.back() != master->m_taxi.GetPath().back())
         {
             movement.taxiNodes.clear();
             movement.taxiMaster.Clear();
@@ -6040,7 +6044,8 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
         {
             uint32 fromMapId = 0;
             float fromX = 0.0f, fromY = 0.0f, fromZ = 0.0f;
-            if (!tbhost::taxi::FlightMasterAtNode(bot, movement.taxiNodes.front(), fromMapId, fromX, fromY, fromZ))
+            if (!tbhost::taxi::FlightMasterAtNode(bot, movement.taxiNodes.front(), fromMapId, fromX, fromY, fromZ) &&
+                !tbhost::taxi::NodePosition(bot, movement.taxiNodes.front(), fromMapId, fromX, fromY, fromZ))
             {
                 movement.taxiNodes.clear();
                 movement.taxiMaster.Clear();
@@ -6090,6 +6095,8 @@ void PlayerbotAI::UpdatePartyFlight(Player* master, Group* group)
                         // No behaviour flight here: this branch is reached only with an active player master (the
                         // eligibility gate above requires it), and a master-led bot is not a counted one.
                         ai::BotInstantFlightFinish(bot, movement.taxiNodes);
+                        m_partyFlightBoardedEnd = movement.taxiNodes.back();
+                        m_partyFlightStartMs = 0;
                         movement.taxiNodes.clear();
                         movement.taxiMaster.Clear();
                         return;

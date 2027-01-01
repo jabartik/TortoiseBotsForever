@@ -54,7 +54,10 @@ A blocked moment interrupts the walk without spending a try.
 When a pier is known, their dock approach ends within 2.5 yards of the pier or deck height; without one, dry supported ground beside the ship is enough.
 At Booty Bay and Ratchet, bots at the dry pier edge can board from up to 36 yards away and 3.5 yards above or below you
 when they cannot walk closer, have a clear view of you or the boat, and neither of you is fighting.
-Companions can board your active flight leg without paying a fare, and you can still order a flight.
+Companions can board your active flight route without paying a fare, and you can still order a flight.
+They walk to the flight master's node even from far away and retry until the boarding window ends.
+They board your whole booked route to its last stop, not only the next stop.
+After boarding they ignore that flight and follow your next one after you land.
 Your landing ends their chance to board. If you change maps, companions finish any flight already underway and then catch up.
 Free bots still choose their own flights.
 Bots can trade while eating or drinking. A warlock's automatic stone service waits until the meal ends.

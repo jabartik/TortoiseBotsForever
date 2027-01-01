@@ -273,7 +273,9 @@ The bot manager records the source instance when a catch-up teleport takes a bot
 arrival, a change of master or dismissal. The optional portal return extends the door range for the recorded dungeon copy.
 The bot manager groups out-of-reach portal notices for two seconds and checks the dungeon copy and followers before sending.
 Cross-map catch-up keeps the bot's engine and taxi movement in place until the flight lands.
-Companion boarding checks the player's active taxi leg and drops its saved route on landing or a map change.
+Companion boarding walks to the flight master's node when the master is beyond the lookup range and retries each tick.
+Companion boarding saves the player's whole booked taxi route, so the last stop is the goal rather than the next stop.
+Companion boarding clears its start time after the bot boards and ignores that same flight until the player lands.
 The bot manager lets a taxi flight land before stopping the bot's movement when its owner logs out.
 Battlegrounds, arenas and test fights cancel pending automatic portal walks and block automatic entry and catch-up teleports.
 Party checks and engine startup still run, and the post-wipe return also skips portal entry during a fight.
