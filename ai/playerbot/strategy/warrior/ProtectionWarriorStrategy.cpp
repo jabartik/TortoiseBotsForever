@@ -88,6 +88,9 @@ void ProtectionWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "critical health",
         NextAction::array(0, new NextAction("shield wall", ACTION_EMERGENCY + 2),
                              new NextAction("last stand", ACTION_EMERGENCY + 1.5f), NULL)));
+    triggers.push_back(new TriggerNode("raid tank spike",
+        NextAction::array(0, new NextAction("shield wall", ACTION_EMERGENCY + 2),
+                             new NextAction("early last stand", ACTION_EMERGENCY + 1.5f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "has blessing of salvation",

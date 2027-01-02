@@ -47,6 +47,9 @@ namespace ai
         return ProwlTargetInRange(facts);
     }
 
+    inline bool StealthOpenerCastAllowed(bool stealthed, bool behind, bool needsBehind)
+    { return stealthed && (!needsBehind || behind); }
+
     // Taking the target's back on the way in. Every cat opener needs it: this
     // core marks Shred, Ravage and Pounce SPELL_ATTR0_CU_REQ_CASTER_BEHIND_TARGET
     // (SpellMgr, family mask 0x38000), and a mob that has noticed the cat turns

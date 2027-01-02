@@ -830,6 +830,9 @@ With `TortoiseBots.Run.HazardRest` on (default `1`), a member that is not itself
 If a shut door blocks a walk and the normal search finds no clean exit, a bot still inside also checks 1 yd past the edge.
 An edge point must be at least 1 yd farther out along a walk clear of shut doors and idle packs.
 If the edge search finds no point, the bot takes an available normal exit after checking its walk for shut doors.
+With `TortoiseBots.Run.HazardSameSide = 1` (default `0`), bots in bot-led five-player dungeons check up to three exits
+on the lead tank's side first. A bot just outside the hazard checks one route per tick and can take a fallback
+after six walks without a clear route.
 At the normal search's wait limit, the bot can take a known exit while some normal routes are still unread.
 The ledge rule takes priority when a ledge row applies.
 

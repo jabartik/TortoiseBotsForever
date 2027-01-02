@@ -4137,6 +4137,142 @@ void TestEscortClearAhead()
     }
 }
 
+// A leader outside the instance reads no escort NPC near him: the run judges neither dead nor gone, and reads again once
+// the leader is back on the plan's map.
+void TestEscortLeaderOutsideInstance(ai::DungeonPlan const* plan)
+{
+    std::size_t step = 0;
+    for (std::size_t i = 0; i < plan->steps.size(); ++i)
+        if (plan->steps[i].kind == PlanStepKind::Hold && (plan->steps[i].flags & ai::kPlanFlagEscortNpc))
+        {
+            step = i;
+            break;
+        }
+    CHECK(step != 0);
+    World w;
+    Run at;
+    ReadAt(plan, step, w, at);
+    w.mobs.clear();
+    auto readNow = [](World& ww, Run& r, std::uint32_t map)
+    {
+        Facts f;
+        BuildPartyFacts(f, ww);
+        fx::LeadView lead;
+        lead.x = ww.x; lead.y = ww.y; lead.z = ww.z; lead.alive = true; lead.mapId = map; lead.name = "Mtank";
+        DungeonRun::MoveProbeCache probe;
+        fx::ReadStepFacts(f, r, lead, probe, ww);
+        return f;
+    };
+    for (int t = 0; t < 15; ++t)
+    {
+        Facts f = readNow(w, at, 0);
+        CHECK(!f.eventNpcRead);
+        Tick(at, f, 1000);
+        CHECK(at.state == State::Running);
+        CHECK(at.step == step);
+        CHECK(at.eventNpcGoneMs == 0);
+    }
+    Mob npc;
+    npc.handle = 8801;
+    npc.entry = 3678;
+    npc.x = w.x + 2.0f;
+    npc.y = w.y;
+    npc.z = w.z;
+    w.mobs.push_back(npc);
+    Facts f = readNow(w, at, 43);
+    CHECK(f.eventNpcRead && f.eventNpcAlive);
+    Tick(at, f, 1000);
+    CHECK(at.state == State::Running);
+}
+
+// The escort step counts as done when the escort's last boss is dead or the event reads done in the instance data; a
+// normal escort with its last boss alive goes on as before.
+void TestEscortStepDoneOnLastBossOrEventData(ai::DungeonPlan const* plan)
+{
+    std::size_t road = 0, boss = 0;
+    for (std::size_t i = 0; i < plan->steps.size(); ++i)
+        if (plan->steps[i].leg == 29 && plan->steps[i].kind == PlanStepKind::Move)
+        {
+            road = i;
+            break;
+        }
+    for (std::size_t i = plan->steps.size(); i-- > 0;)
+        if (plan->steps[i].kind == PlanStepKind::Boss)
+        {
+            boss = i;
+            break;
+        }
+    CHECK(road != 0 && boss > road);
+    auto readNow = [](World& ww, Run& r)
+    {
+        Facts f;
+        BuildPartyFacts(f, ww);
+        fx::LeadView lead;
+        lead.x = ww.x; lead.y = ww.y; lead.z = ww.z; lead.alive = true; lead.mapId = 43; lead.name = "Mtank";
+        DungeonRun::MoveProbeCache probe;
+        fx::ReadStepFacts(f, r, lead, probe, ww);
+        return f;
+    };
+    auto scene = [&](World& w, Run& at)
+    {
+        ReadAt(plan, road, w, at);
+        w.mobs.clear();
+        Mob npc;
+        npc.handle = 8901;
+        npc.entry = 3678;
+        npc.x = w.x + 2.0f;
+        npc.y = w.y;
+        npc.z = w.z;
+        w.mobs.push_back(npc);
+    };
+    {
+        World w;
+        Run at;
+        scene(w, at);
+        Mob dead;
+        dead.handle = 8902;
+        dead.entry = plan->steps[boss].entry;
+        dead.alive = false;
+        dead.x = plan->steps[boss].x;
+        dead.y = plan->steps[boss].y;
+        dead.z = plan->steps[boss].z;
+        w.mobs.push_back(dead);
+        Facts f = readNow(w, at);
+        CHECK(f.bossDeadNearSpot || f.bossOwnDead);
+        Tick(at, f, 1000);
+        CHECK(at.escortWait || at.state == State::Done);
+        CHECK(at.step > boss || at.state == State::Done);
+    }
+    {
+        World w;
+        Run at;
+        scene(w, at);
+        Facts f = readNow(w, at);
+        f.eventData = 3;
+        Tick(at, f, 1000);
+        CHECK(at.escortWait || at.state == State::Done);
+    }
+    {
+        World w;
+        Run at;
+        scene(w, at);
+        Facts f = readNow(w, at);
+        f.bossEncounterDone = true;
+        Tick(at, f, 1000);
+        CHECK(at.escortWait || at.state == State::Done);
+    }
+    {
+        World w;
+        Run at;
+        scene(w, at);
+        Facts f = readNow(w, at);
+        Tick(at, f, 1000);
+        CHECK(at.state == State::Running);
+        CHECK(!at.escortWait);
+        CHECK(at.step <= road + 1);
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc < 2)
@@ -4174,6 +4310,8 @@ int main(int argc, char** argv)
     TestRealUnitRows(plan, unitsByStep);
     TestHoldStandsSide(plan);
     TestEscortNpcGone(plan);
+    TestEscortLeaderOutsideInstance(plan);
+    TestEscortStepDoneOnLastBossOrEventData(plan);
     TestDiscipleDiesMidFight(plan);
     TestEscortWavePulledAtOnce(plan);
     TestEscortFollowsNpc(plan);

@@ -28,6 +28,7 @@
 #include "TbBotMgr.h"
 
 #include "ai/playerbot/policy/bg/BgHealerPolicy.h"
+#include "ai/playerbot/policy/bg/BgHumanLikePolicy.h"
 #include "ai/playerbot/policy/bg/BgIds.h"
 #include "ai/playerbot/policy/bg/BgJoinLeavePolicy.h"
 #include "ai/playerbot/policy/bg/BgLimits.h"
@@ -40,6 +41,7 @@
 #include "BattlegroundPackets.h"
 #include "BattlegroundScore.h"
 #include "Chat.h"
+#include "ChatPackets.h"
 #include "Config.h"
 #include "Creature.h"
 #include "DB2Stores.h"
@@ -124,6 +126,9 @@ struct Track
     float x = 0, y = 0, z = 0;
     std::uint32_t lastMoveMs = 0;
     bool released = false;              // the release (CMSG_REPOP_REQUEST) was sent for this death
+    bool waitedAtGate = false;
+    BgHumanPause openingPause;
+    BgHumanPause releasePause;
     std::uint32_t healerRetryMs = 0;    // the next walk to a spirit healer out of queue range
     std::uint32_t healerWaitSinceMs = 0;    // the first second the core held this bot in its healer's resurrect queue
     std::uint32_t ghostSinceMs = 0;         // the first second of this death as a settled ghost (not porting); 0 = alive
@@ -159,6 +164,8 @@ struct State
     bool fillHumanQueues = true;
     bool autonomous = false;
     bool makeRoomForPlayers = false;
+    bool humanLike = false;
+    bool abPlan = false;               // TortoiseBots.Bg.Ab.Plan
     std::uint32_t autonomousMaxInstances = 1;   // Bg.AutonomousMaxInstances, clamped below maxInstances
     std::uint32_t minPerTeam = 5;
     std::uint32_t avMinPerTeam = 10;
@@ -849,6 +856,9 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
         track.leaveDueMs = 0;
         track.leaving = false;
         track.released = false;
+        track.waitedAtGate = false;
+        track.openingPause = {};
+        track.releasePause = {};
         track.healerWaitSinceMs = 0;
         track.ghostSinceMs = 0;
         track.masterAbsentSinceMs = 0;
@@ -857,13 +867,25 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
         LogEventImpl("join", track, "", TeamWord(player->GetBGTeam()), track.instance);
     }
 
-    // D6: a dead bot in a battleground does not corpse-run (W1 is off here): it releases at once and waits at the spirit healer.
+    bool const humanLike = HumanLikeBgBot(player);
+    bool const paceRelease = humanLike && status == STATUS_IN_PROGRESS;
+    std::uint32_t const guid = player->GetGUID().GetCounter();
+    if (track.waitedAtGate && humanLike && status == STATUS_IN_PROGRESS)
+        track.openingPause = { now, BgHumanDelayMs(guid, rand32()) };
+    else if (!humanLike)
+        track.openingPause = {};
+    track.waitedAtGate = humanLike && status == STATUS_WAIT_JOIN;
+
+    // A dead bot releases and waits at the spirit healer.
     if (!player->IsAlive())
     {
+        TickAbTactics(player, now);
         ClearBgObjective(player);
         if (!player->HasPlayerFlag(PLAYER_FLAGS_GHOST))
         {
-            if (!track.released)
+            if (paceRelease && !track.releasePause.durationMs)
+                track.releasePause = { now, 1000 + BgHumanDelayMs(guid, rand32()) };
+            if (!track.released && (!paceRelease || !track.releasePause.Pending(now)))
             {
                 if (WorldSession* session = player->GetSession())
                 {
@@ -887,6 +909,7 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
     else
     {
         track.released = false;
+        track.releasePause = {};
         track.healerWaitSinceMs = 0;
         track.ghostSinceMs = 0;
     }
@@ -896,9 +919,12 @@ void TickInside(Player* player, Track& track, std::uint32_t now)
     // outside its own map, and Alterac Valley alone has its own switch (on unless an admin sets Bg.Av.Tactics = 0).
     if (!track.leaving && player->IsAlive() && (status == STATUS_WAIT_JOIN || status == STATUS_IN_PROGRESS))
     {
-        TickAvTactics(player, now);
-        TickWsgTactics(player, now);
-        TickAbTactics(player, now);
+        if (!humanLike || !track.openingPause.Pending(now))
+        {
+            TickAvTactics(player, now);
+            TickWsgTactics(player, now);
+            TickAbTactics(player, now);
+        }
     }
 
     if (!track.havePos)
@@ -2347,6 +2373,8 @@ void LoadConfig()
     s.fillHumanQueues = sConfigMgr->GetIntDefault("TortoiseBots.Bg.FillHumanQueues", 1, true) != 0;
     s.autonomous = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Autonomous", 0, true) != 0;
     s.makeRoomForPlayers = sConfigMgr->GetIntDefault("TortoiseBots.Bg.MakeRoomForPlayers", 0, true) != 0;
+    s.humanLike = sConfigMgr->GetIntDefault("TortoiseBots.Bg.HumanLike", 0, true) != 0;
+    s.abPlan = sConfigMgr->GetIntDefault("TortoiseBots.Bg.Ab.Plan", 0, true) != 0;
     if (!s.makeRoomForPlayers)
     {
         s.makeRoomRetry = false;
@@ -2438,6 +2466,74 @@ bool AvTactics()
     if (!s.configured)
         LoadConfig();
     return s.avTactics;
+}
+
+bool AbPlanEnabled()
+{
+    return S().enabled && S().abPlan;
+}
+
+bool HumanLikeBgBot(Player* bot)
+{
+    return S().enabled && S().humanLike && BgHumanLikeMap(bot->GetMapId()) && bot->InBattleground() &&
+        BotMgr::Instance().IsFreeBot(bot->GetGUID());
+}
+
+bool HoldHumanLikeBgRelease(Player* bot)
+{
+    if (!HumanLikeBgBot(bot) || bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+        return false;
+    Battleground const* match = bot->GetBattleground();
+    if (!match || match->GetStatus() != STATUS_IN_PROGRESS)
+        return false;
+    auto const found = S().bots.find(bot->GetGUID().GetCounter());
+    if (found == S().bots.end())
+        return false;
+    BgHumanPause const& pause = found->second.releasePause;
+    return !pause.durationMs || pause.Pending(NowMs());
+}
+
+bool BgCallReaches(Player* bot, BgPoint const& base, BgHumanCall const& call, std::uint32_t now)
+{
+    return call.team == bot->GetBGTeam() && call.Recent(now) &&
+        bot->GetExactDist(base.x, base.y, base.z) <= kBgHumanCallNearYd;
+}
+
+bool SayBgCall(Player* defender, BgPoint const& base, BgHumanCall& call, std::uint32_t now,
+    std::function<bool(std::uint64_t)> const& isDefender)
+{
+    if (!defender->IsAlive() || !defender->IsInWorld() || call.Recent(now) ||
+        defender->GetExactDist(base.x, base.y, base.z) > kBgHumanCallNearYd)
+        return false;
+
+    auto const& players = defender->GetBattleground()->GetPlayers();
+    std::uint32_t const team = defender->GetBGTeam();
+    std::uint32_t livingDefenders = 1;
+    for (auto const& [guid, member] : players)
+    {
+        if (member.Team != team || guid == defender->GetGUID() || !BotMgr::Instance().IsFreeBot(guid) ||
+            !isDefender(guid.GetCounter()))
+            continue;
+        Player* ally = ObjectAccessor::GetPlayer(*defender, guid);
+        if (ally && ally->IsAlive() && ally->IsInWorld() && ally->GetExactDist(base.x, base.y, base.z) <= kBgHumanCallNearYd)
+            ++livingDefenders;
+    }
+    if (!BgHumanCallDue(livingDefenders, call, now))
+        return false;
+
+    call.lastMs = now;
+    call.team = team;
+    WorldPackets::Chat::Chat packet;
+    packet.Initialize(CHAT_MSG_INSTANCE_CHAT, LANG_UNIVERSAL, defender, nullptr, kBgHumanCallLine);
+    WorldPacket const* message = packet.Write();
+    for (auto const& [guid, member] : players)
+    {
+        if (member.Team != team)
+            continue;
+        if (Player* ally = ObjectAccessor::GetPlayer(*defender, guid); ally && ally->IsInWorld())
+            ally->SendDirectMessage(message);
+    }
+    return true;
 }
 
 void LogObjectiveEvent(Player* player, char const* kind, char const* why, std::int32_t node)

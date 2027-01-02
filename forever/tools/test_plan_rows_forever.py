@@ -41164,6 +41164,7 @@ def main():
                       ('stratholme_undead square gates', test_stratholme_undead_square_gates_1226),
                       ('stratholme_undead rat traps', test_stratholme_undead_rat_traps_1226),
                       ('stratholme_undead Barthilas approach', test_stratholme_undead_barthilas_1226),
+                      ('stratholme_undead Barthilas walk end', test_stratholme_undead_barthilas_walk_end),
                       ('stratholme_undead courtyard waves', test_stratholme_undead_courtyard_waves_1226),
                       ('the_shapers_terrace magma dry way 1222', test_the_shapers_terrace_magma_dry_way_1222),
                       ('lbrs scout rows file 1265', test_lbrs_scout_rows_file_1265),
@@ -44756,6 +44757,7 @@ def test_blackrock_depths_route_1226():
 
 
 UD_ROUTE_1226 = '2026_12_26_11_tortoisebots_plan_stratholme_undead_route_1226.sql'
+UD_BARTHILAS_WALK_END = '2027_01_01_00_tortoisebots_plan_stratholme_undead_barthilas_walk_end.sql'
 UD_ROUTE_1226_KILL_FIRST = '10393,10411,10400,10398,10416'
 # The rows as the server of the run gave them, one row per line, before the rest rows got flag 64. To exchange a row,
 # change its line here and its values line in the migration.
@@ -44941,6 +44943,60 @@ def test_stratholme_undead_barthilas_1226():
             or _ud_route_1226_point(rows[(2, 72)]) != (3959, -3550, 129)):
         return ['the party must walk within reach of Barthilas before engaging him']
     return []
+
+
+def test_stratholme_undead_barthilas_walk_end():
+    """TBF #1320: the Service Entrance Gate opens the magistrate onto his waypoint path from 3663.2 -3619.1 to
+    4068.7 -3536.0, and his script clears the not-attackable flag only for a player within 10 yd. The party clears the
+    packs on the way and then walks within 8 yd of that path end before his boss row. One guarded migration rewrites
+    leg 2 rows 71-77 and moves his spawn unit row to the boss row; a second run changes nothing."""
+    name = UD_BARTHILAS_WALK_END
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    if not os.path.exists(path):
+        return [f'{name} is missing']
+    text = open(path, encoding='utf-8').read()
+    rows, units = final_plan('stratholme_undead')
+    problems = []
+
+    def xyz(row):
+        return (float(row['x']), float(row['y']), float(row['z']))
+
+    end = (4068.74, -3535.97, 122.825)
+    spawn = (3663.23, -3619.14, 137.984)
+    bosses = sorted(key for key, row in rows.items() if row['kind'] == 'boss' and int(row['entry']) == 10435)
+    if len(bosses) != 1:
+        return [f'the plan has {len(bosses)} boss rows for 10435, want 1']
+    key, boss = bosses[0], rows[bosses[0]]
+    if key[0] != 2 or math.dist(xyz(boss), end) > 0.05:
+        problems.append(f'boss row {key} is at {xyz(boss)}, want the path end {end}')
+    approach = rows.get((key[0], key[1] - 1))
+    if not approach or approach['kind'] != 'move' or math.dist(xyz(approach), end) > 8.0:
+        problems.append('the move before the boss row does not end within 8 yd of the path end')
+    if sorted(seq for leg, seq in rows if leg == 2) != list(range(87)):
+        problems.append('leg 2 is not contiguous 0..86')
+    for seq, entries in ((72, {10464}), (73, {10405, 10406}), (74, {10405, 10407}), (75, {10405, 10406})):
+        row = rows.get((2, seq), {})
+        pack = {int(u['entry']) for u in units if (int(u['leg']), int(u['seq'])) == (2, seq)}
+        if seq >= key[1] or row.get('kind') != 'pull' or pack != entries:
+            problems.append(f'leg 2 seq {seq} must pull {sorted(entries)} before the path end approach')
+    own = [u for u in units if int(u['entry']) == 10435 and u['role'] == 'boss']
+    if len(own) != 1:
+        problems.append(f'{len(own)} boss unit rows for 10435, want 1')
+    elif (int(own[0]['leg']), int(own[0]['seq'])) != key or math.dist(xyz(own[0]), spawn) > 0.01:
+        problems.append('the boss unit row is not on the boss row at his spawn')
+    old_rows, old_units = final_plan('stratholme_undead', skip=name)
+    new_rows, new_units = apply_migration(old_rows, old_units, text, 'stratholme_undead', source=name)
+    if new_rows != rows or sorted(map(repr, new_units)) != sorted(map(repr, units)):
+        problems.append('the replay of the migration does not give the final plan')
+    again_rows, again_units = apply_migration(new_rows, new_units, text, 'stratholme_undead', source=name)
+    if again_rows != new_rows or sorted(map(repr, again_units)) != sorted(map(repr, new_units)):
+        problems.append('a second run changes rows')
+    edited = {k: dict(v) for k, v in old_rows.items()}
+    edited[(2, 71)]['x'] = 3980.0
+    kept_rows, _ = apply_migration(edited, old_units, text, 'stratholme_undead', source=name)
+    if kept_rows != edited:
+        problems.append('the guard applies over a changed old row')
+    return problems
 
 
 def test_stratholme_undead_courtyard_waves_1226():

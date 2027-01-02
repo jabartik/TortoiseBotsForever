@@ -11,16 +11,35 @@ All notable changes to TortoiseBotsForever are documented here.
 - Flights: your bots run to the flight master, take the same flight and land where you land. They pay nothing for it, also when the flight has several stops. They no longer start a second flight by themselves. A bot more than 300 yards away from the flight master cannot join.
 - Druids raise dead party members with Revive after the fight, and keep Rebirth for combat.
 - Your own bots stay with you when somebody else leads the group.
+- A follower no longer stays behind on a stair when the height data misses the floor.
+- A hired bot keeps its gear tier set when it upgrades its equipment automatically.
+- Class repairs: rogues poison their weapons and open from stealth, survival hunters use their traps, and retribution paladins swap seals for Echoes.
+- Affliction warlocks sacrifice their imp for damage, demonology and destruction warlocks do more damage, and fury warriors use Spearing Strike and Death Wish.
+- Mages no longer run away from their own Flamestrike, a caster below a slope stands and casts, and melee bots step closer when every strike fails.
+- Classes have new level-60 raid talents and rotations for tanks, healers and damage dealers.
+- Your own bot waits in place when you leave the party, until you or another character on your account rejoins; in a dungeon it says it is waiting.
+- Arathi Basin: free bots stop enemies who open their banner and fight beside bases; `TortoiseBots.Bg.Ab.Plan = 1` (off by default) adds team plans that hold three bases and attack in groups.
 - The tank goes to a loose enemy on your healer while his taunt is not ready.
+- A tank with a bow or gun pulls with a shot, and a tank holding a boss stays on it.
 - An order to buff the group waits until the fight is over.
 - Mages, warlocks and hunters no longer cut their own area spells short to get mana.
 - A warlock who plays alone keeps his mana up with Life Tap.
+- Bots answer every open loot roll, including several items on one corpse.
+- Bots compare two copies of one item by their own stats, and value hit and critical strike on gear.
+- Bots never wear or use developer test items, and keep a kit they were given.
+- Bots start fighting at once after eating when an enemy attacks, while a low-on-mana bot drinks on during a fight.
 - A refused order to sell gets an answer in every chat.
+- Players can order a bot to release during its automatic release pause in a battleground.
+- If the leader of a bot-led dungeon run logs out, followers keep fighting until the leader returns; after a wipe the party gathers closely at the boss door.
+- A boss that spawns in one of several places is found wherever it appears, and moving packs are waited for correctly.
 - Warsong Gulch: the flag carrier walks home and waits there without getting stuck, some bots fight for the middle of the field, and bots no longer leave a battleground for an errand in the world.
 - With `AiPlayerbot.QuestsWithPlayer = 1` (off by default), a bot says why it cannot take your quest. It needs bot texts or party chat to be on.
 
 ### For server owners
 
+- New settings, all off by default: `AiPlayerbot.HumanLike`, `TortoiseBots.Bg.HumanLike`, `TortoiseBots.Bg.Ab.Plan`, `TortoiseBots.Run.HoldClearRunningChase`, `TortoiseBots.Run.PlayerTankGuideRaid`, `TortoiseBots.Run.RaidTrace`, `TortoiseBots.Run.SneakWalkOn`, `TortoiseBots.Run.StepOffOnMesh`, `TortoiseBots.Run.HazardSameSide`, `TortoiseBots.Run.RaidCloudWalk` and `TortoiseBots.Run.WalkFloorCheck`.
+- Three new world plan files ship in `forever/sql/world/`; the core updater applies them at the next start when the include rows are set.
+- This version uses ForeverCore 0.1.45.2 at the pinned commit, the same as 1.0.1.
 - Dashboard: search for a player or bot on the world map, and jump to the map from the bot list. Thanks to OxideGer.
 - Dashboard: search the talent trees of a character, and open the 3D view in a large window. Hunters show their armour beside the bow. Thanks to OxideGer.
 

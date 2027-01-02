@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "Player.h"
+#include "host/TbRaidCombatHealing.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "DruidActions.h"
@@ -43,7 +44,7 @@ bool CastSoloPackTravelFormAction::Execute(Event& event)
     return true;
 }
 
-Unit* ai::FindRejuvenationSpreadTarget(PlayerbotAI* ai, Player* bot)
+Unit* ai::FindRejuvenationSpreadTarget(PlayerbotAI* ai, Player* bot, bool allowLightWoundFallback)
 {
     if (!ai || !bot)
         return nullptr;
@@ -54,14 +55,18 @@ Unit* ai::FindRejuvenationSpreadTarget(PlayerbotAI* ai, Player* bot)
     if (!ai->GetSpellRange("rejuvenation", &maxRange))
         return nullptr;
     Unit* best = nullptr;
-    float bestHealth = (float)sPlayerbotAIConfig.almostFullHealth;
+    Unit* lightWound = nullptr;
     for (Player* member : LiveGroupMembers(group))
     {
         if (!member || member == bot || !sServerFacade.IsAlive(member))
             continue;
         if (member->GetMapId() != bot->GetMapId() || !member->isGMVisible())
             continue;
-        if (member->GetHealthPct() >= sPlayerbotAIConfig.almostFullHealth)
+        float const health = member->GetHealthPct();
+        if (health >= sPlayerbotAIConfig.almostFullHealth)
+            continue;
+        bool const skipHot = SkipRaidLightWoundHot(bot, member);
+        if (skipHot && !allowLightWoundFallback)
             continue;
         if (ai->HasMyAura("rejuvenation", member))
             continue;
@@ -73,18 +78,21 @@ Unit* ai::FindRejuvenationSpreadTarget(PlayerbotAI* ai, Player* bot)
             continue;
         if (!bot->IsWithinLOSInMap(member))
             continue;
-        if (!best || member->GetHealthPct() < bestHealth)
+        if (skipHot)
         {
-            best = member;
-            bestHealth = (float)member->GetHealthPct();
+            if (!lightWound || health < lightWound->GetHealthPct())
+                lightWound = member;
         }
+        else if (!best || health < best->GetHealthPct())
+            best = member;
     }
-    return best;
+    return best ? best : lightWound;
 }
 
 Unit* CastRejuvenationSpreadAction::GetTarget()
 {
-    return FindRejuvenationSpreadTarget(ai, bot);
+    // The engine clears the order flag between checking usefulness and resolving the cast target.
+    return FindRejuvenationSpreadTarget(ai, bot, true);
 }
 
 bool CastRejuvenationSpreadAction::isUseful()

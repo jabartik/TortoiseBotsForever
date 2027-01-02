@@ -42,6 +42,7 @@
 #include "playerbot/FollowTrailPolicy.h"
 #include "playerbot/DungeonFollowStallPolicy.h"
 #include "playerbot/PlayerSwimFollowPolicy.h"
+#include "playerbot/policy/world/HumanLikePolicy.h"
 #include "playerbot/policy/move/OwnerShorePolicy.h"
 #include "../../runtime/PublicNotePolicy.h"
 #include "playerbot/CastEventPolicy.h"
@@ -691,6 +692,9 @@ public:
     void ImbueItem(Item* item, uint8 targetInventorySlot);
     void ImbueItem(Item* item, Unit* target);
     void ImbueItem(Item* item);
+    bool PoolPoisonSupplies() const;
+    bool PoolPoisonDue(Item const* weapon) const;
+    Item* StockPoolPoison(uint32 itemId, uint8 weaponSlot);
     void EnchantItemT(uint32 spellid, uint8 slot, Item* item = nullptr);
     uint32 GetBuffedCount(Player* player, std::string spellname);
 
@@ -918,6 +922,7 @@ public:
     uint64_t GetTransitionGeneration() const { return transitionGeneration; }
     //Get the group leader or the master of the bot.
     Player* GetGroupMaster();
+    bool IsWaitingForOwner() const { return waitingForOwner_; }
     // Player-led party scope (design 24 Dec): a real player master online and in the bot's group,
     // five-man dungeon (or outdoors for the rules marked so), not a raid, battleground or live run.
     TortoiseBots::partyraise::RaiseScope PlayerPartyRaiseScope() const;
@@ -1560,6 +1565,14 @@ public:
     SpellCastResult GetLastCastCheckFail() const { return lastCastCheckFail; }
     void ClearLastCastCheckFail() { lastCastCheckFail = SPELL_CAST_OK; }
     void NoteCastCheckFail(SpellCastResult result) { lastCastCheckFail = result; }
+    void NoteRogueStrike(Unit* target, uint32 spell, uint32 rank, SpellCastResult result);
+    struct {
+        ObjectGuid victim;
+        std::pair<ObjectGuid, uint32> whiteHit;
+        std::array<std::pair<std::optional<uint32>, uint32>, 3> failures{};
+        bool traced = false;
+    } rogueStrike;
+    std::optional<uint32> strikeMoveMs;
     // A channel a player ordered: noted after the order ran (`before` is the channel that was running before it, so the
     // bot's own channel is never taken for the player's), and read by the channel checks' target count.
     void NoteOrderedChannel(Spell const* before);
@@ -1588,6 +1601,13 @@ public:
     // The player's way with his jumps and this bot's walk on it (FollowAction::FollowOwnerSteps drives it).
     OwnerStepsState& GetOwnerSteps() { return ownerSteps; }
     bool OwnerStepsWalking() const { return ownerSteps.walk.active; }
+    bool HumanLikeOpenWorld() const
+    {
+        return bot && sPlayerbotAIConfig.humanLike && bot->GetMap() && !bot->GetMap()->IsDungeon() &&
+            !bot->InBattleground();
+    }
+    uint32 HumanLikeHold(uint32& untilMs, ai::humanlike::Pace const& pace) const;
+    uint32 HumanFollowStartWaitMs() const;
     bool PlayerDungeonSwimFollow(Unit* target);
     ai::PlayerSwimTrail* GetPlayerSwimTrail(Unit* target, bool active = false);
     bool KeepTrackedShore();
@@ -1640,6 +1660,8 @@ protected:
 	bool m_petTauntAutocastOrdered = false;
 	bool m_petAbandoned = false;
 	time_t m_dungeonCatchUpAt = 0;
+	bool humanMasterMoving = false;
+	uint32 humanMasterMoveAtMs = 0, humanMasterMoveSerial = 0, humanSitUntilMs = 0, humanStandUntilMs = 0;
 	// Mage-portal follow: the party portal the master just stepped through
 	// (map it stands on), the tick the episode started, the last tick a
 	// portal use packet went out or the walk to it was re-issued, and the
@@ -1750,6 +1772,7 @@ protected:
     // Last ms clock the pool ration top-up ran; it walks the bags, so once per
     // 30 s per bot is plenty for a stack that is never eaten down.
     uint32 m_lastRationRefillMs = 0;
+    uint32 poolPoisonFailedAt = 0;
     // Last ms clock the auto-tools kit ensure ran; same bag-walking reason.
     uint32 m_lastAutoToolsKitMs = 0;
     // Last ms clock the guild public note was refreshed for skill changes;
@@ -1813,6 +1836,7 @@ protected:
     uint32 staleCombatSinceMs_ = 0;
     uint32 unfightableCombatSinceMs_ = 0;   // UnfightableCombatDropDue (CombatIdlePolicy.h)
     uint32 idleTankSinceMs_ = 0;
+    bool waitingForOwner_ = false;
     void UpdateSelfDefenceProbe();
     bool deathHandled_ = false; // this death was logged and counted; cleared when the bot is seen alive again
     uint32 deathSerial_ = 0;    // the number of this death (OnDeath): a rule that runs only while dead tells a new death by it

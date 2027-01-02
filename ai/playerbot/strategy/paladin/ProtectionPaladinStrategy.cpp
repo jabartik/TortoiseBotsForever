@@ -64,6 +64,8 @@ void ProtectionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
     triggers.push_back(new TriggerNode(
         "low health",
         NextAction::array(0, new NextAction("templar's bulwark", ACTION_EMERGENCY - 1), NULL)));
+    triggers.push_back(new TriggerNode("raid tank spike",
+        NextAction::array(0, new NextAction("templar's bulwark", ACTION_EMERGENCY + 2), NULL)));
 
     // Protection heals itself the way Retribution does: Lay on Hands is the
     // base row above, then the bubble and a Holy Light at the critical line,

@@ -5,13 +5,13 @@
 ## Run `python3 forever/tools/gen_data_tables.py` and rebuild.
 # The server build did not report its core version, so every row records unknown.
 # spell	effect	rank	name	base_low	base_high	coefficient	ap_coefficient	school	cast_ms	core
-75	0	1	Auto Shot	0.0	0.0	0.287	0.000	1	0	unknown
+75	0	1	Auto Shot	0.0	0.0	1.000	0.000	1	0	unknown
 603	0	1	Curse of Doom	1742.0	1742.0	4.000	0.000	32	0	unknown
 1672	1	3	Shield Bash	45.0	45.0	0.000	0.000	1	0	unknown
 1680	0	1	Whirlwind	0.0	0.0	1.000	0.000	1	0	unknown
 1769	0	4	Kick	80.0	80.0	1.000	0.000	1	0	unknown
-2053	0	1	Lesser Heal	156.3	181.7	0.446	0.000	2	2500	unknown
-2643	0	1	Multi-Shot	0.0	0.0	0.925	0.000	1	0	unknown
+2053	0	1	Lesser Heal	156.3	181.7	0.714	0.000	2	2500	unknown
+2643	0	1	Multi-Shot	0.0	0.0	1.000	0.000	1	0	unknown
 2764	0	1	Throw	0.0	0.0	1.000	0.000	1	0	unknown
 6064	0	1	Heal	632.6	714.4	0.857	0.000	2	3000	unknown
 6554	0	2	Pummel	50.0	50.0	1.000	0.000	1	0	unknown
@@ -34,9 +34,9 @@
 9908	0	1	Swipe	83.0	83.0	1.000	0.000	1	0	unknown
 9912	0	1	Wrath	91.6	102.4	0.571	0.000	8	2000	unknown
 10161	1	1	Cone of Cold	328.3	357.7	0.129	0.000	16	0	unknown
-10199	0	1	Fire Blast	415.4	490.6	0.429	0.000	4	0	unknown
+10199	0	1	Fire Blast	452.5	534.5	0.429	0.000	4	0	unknown
 10202	0	1	Arcane Explosion	238.7	258.3	0.143	0.000	64	0	unknown
-10207	0	1	Scorch	166.4	196.4	0.429	0.000	4	1500	unknown
+10207	0	1	Scorch	186.0	219.6	0.429	0.000	4	1500	unknown
 10216	0	1	Flamestrike	381.1	466.5	0.157	0.000	4	3000	unknown
 10230	0	1	Frost Nova	71.5	79.5	0.029	0.000	16	0	unknown
 10314	0	1	Exorcism	474.7	529.3	0.429	0.000	2	0	unknown
@@ -82,7 +82,7 @@
 17926	0	1	Death Coil	460.0	460.0	0.214	0.000	32	0	unknown
 18562	0	1	Swiftmend	1.0	1.0	0.000	0.000	8	0	unknown
 18807	0	1	Mind Flay	130.0	130.0	0.167	0.000	32	0	unknown
-18809	0	1	Pyroblast	519.8	646.2	1.000	0.000	4	6000	unknown
+18809	0	1	Pyroblast	576.9	717.1	1.000	0.000	4	6000	unknown
 18809	1	1	Pyroblast	53.0	53.0	0.150	0.000	4	6000	unknown
 18871	1	1	Shadowburn	258.3	288.1	0.429	0.000	32	0	unknown
 18881	0	1	Siphon Life	41.0	41.0	0.050	0.000	32	0	unknown
@@ -116,7 +116,7 @@
 25300	0	9	Backstab	150.0	150.0	1.000	0.000	1	0	unknown
 25300	1	9	Backstab	150.0	150.0	1.000	0.000	1	0	unknown
 25304	1	1	Frostbolt	457.2	492.8	0.814	0.000	16	3000	unknown
-25306	0	1	Fireball	424.6	541.4	1.000	0.000	4	3500	unknown
+25306	0	1	Fireball	480.0	612.0	1.000	0.000	4	3500	unknown
 25306	1	1	Fireball	15.0	15.0	0.000	0.000	4	3500	unknown
 25307	0	1	Shadow Bolt	253.3	282.7	0.857	0.000	32	3000	unknown
 25309	0	1	Immolate	55.0	55.0	0.130	0.000	4	2000	unknown
@@ -124,7 +124,7 @@
 25311	0	1	Corruption	73.0	73.0	0.200	0.000	32	2000	unknown
 25314	0	1	Greater Heal	1852.6	2067.4	0.857	0.000	2	3000	unknown
 25315	0	1	Renew	166.0	166.0	0.200	0.000	2	0	unknown
-25316	0	1	Prayer of Healing	1041.0	1099.0	0.286	0.000	2	3000	unknown
+25316	0	1	Prayer of Healing	631.4	666.6	0.286	0.000	2	3000	unknown
 25357	0	1	Healing Wave	1508.0	1722.0	0.857	0.000	8	3000	unknown
 25903	0	1	Holy Shock	737.7	798.3	0.429	0.000	2	0	unknown
 25997	0	1	Eye for an Eye	1.0	1.0	0.000	0.000	2	0	unknown
@@ -143,14 +143,14 @@
 1238070	1	3	Primal Bite	100.0	100.0	0.000	0.000	1	0	unknown
 1238215	0	1	Wild Growth	97.0	97.0	0.066	0.000	8	3000	unknown
 1239243	1	1	Riptide	161.0	161.0	0.200	0.000	8	0	unknown
-1239700	0	1	Arcane Blast	218.2	253.8	0.429	0.000	64	1500	unknown
-1240047	0	1	Ice Lance	136.2	161.0	0.110	0.000	16	0	unknown
+1239700	0	1	Arcane Blast	248.7	289.3	0.429	0.000	64	1500	unknown
+1240047	0	1	Ice Lance	136.2	161.0	0.000	0.000	16	0	unknown
 1277378	0	1	Divine Grace	1284.0	1514.8	0.429	0.000	2	0	unknown
 1293527	0	1	Summon Hawk	81.0	81.0	0.000	0.000	1	0	unknown
 1293813	0	1	Incinerate	200.7	233.3	0.714	0.000	4	2500	unknown
 1309636	0	1	Shadow Word: Death	444.1	471.9	0.429	0.000	32	0	unknown
-1310222	0	1	Spearing Strike	0.0	0.0	0.287	0.000	1	0	unknown
-1310222	1	1	Spearing Strike	75.0	75.0	0.287	0.000	1	0	unknown
+1310222	0	1	Spearing Strike	0.0	0.0	1.000	0.000	1	0	unknown
+1310222	1	1	Spearing Strike	75.0	75.0	1.000	0.000	1	0	unknown
 1310786	0	1	Sniper Shot	590.0	590.0	1.000	0.000	1	4500	unknown
-1326082	0	1	Arcane Wrath	405.7	496.3	1.000	0.000	64	3500	unknown
+1326082	0	1	Arcane Wrath	483.0	591.0	1.000	0.000	64	3500	unknown
 1329549	0	2	Shank	50.0	50.0	1.000	0.000	1	0	unknown

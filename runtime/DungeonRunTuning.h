@@ -114,6 +114,7 @@ struct RunTuning
     bool standPullAdoptArrival = true;                   // TortoiseBots.Run.StandPullAdoptArrival (off: a fight at the stand before its pullback is no pull)
     float standPullAdoptMaxYd = 0.0f;                    // TortoiseBots.Run.StandPullAdoptMaxYd (0: any distance)
     bool standPullAwayLocate = false;                    // TortoiseBots.Run.StandPullAwayLocate (off: an unlocated off-lap formation pauses at the wait's end)
+    bool stepOffOnMesh = false;                          // TortoiseBots.Run.StepOffOnMesh
     bool standPullLeaveLaterRow = true;                  // TortoiseBots.Run.StandPullLeaveLaterRow (off: an own formation alive only on later rows still waits)
     bool refusedTeleportRetry = false;                   // TortoiseBots.Run.RefusedTeleportRetry (off: a refused skip teleport stays approved on retry)
     bool noPathStepBack = false;                         // TortoiseBots.Run.NoPathStepBack (off: a NOPATH move of the lead bot pauses at once)
@@ -143,13 +144,17 @@ struct RunTuning
     bool questLootTooFarNext = false;                    // TortoiseBots.Run.QuestLootTooFarNext (off: a too-far refusal on a quest-only row pauses the step)
     float postClearTetherYd = 12.0f;                     // TortoiseBots.Run.PostClearTetherYd (0: off)
     bool hazardRest = true;                              // TortoiseBots.Run.HazardRest (off: a rest starts and runs inside a hostile ground effect)
+    bool hazardSameSide = false;                         // TortoiseBots.Run.HazardSameSide
     bool hazardWalkOutFirm = true;                       // TortoiseBots.Run.HazardWalkOutFirm
+    bool raidCloudWalk = false;
     bool deferredOpenAnyStep = true;                     // TortoiseBots.Run.DeferredOpenAnyStep (off: a deferred open returns only at a later loot row, one at a time, and a stale hold blocks the torch hand-over)
     float torchBodyMarginYd = 8.0f;                      // TortoiseBots.Run.TorchBodyMarginYd (8 = kLiveHostileMarginYd: the old veto; only loot rows a later open needs read it)
     bool respawnedPackClears = false;                    // TortoiseBots.Run.RespawnedPackClears (off: a respawned unit of the row holds it again)
     std::uint32_t pullStepCapMs = 0;                     // TortoiseBots.Run.PullStepCapSec (0: off)
     bool ledgeHold = true;                               // TortoiseBots.Run.LedgeHold (off: a plan row's ledge line holds nothing; on: the stand leash's give-up never releases a ledge row)
+    std::int32_t walkFloorCheck = 0;                      // TortoiseBots.Run.WalkFloorCheck
     bool pullShotStop = false;                           // TortoiseBots.Run.PullShotStop (off: only a kPlanFlagPullShotStop row stops a walking puller for his shot)
+    bool sneakWalkOn = false;                            // TortoiseBots.Run.SneakWalkOn
     bool standHoldOwnsTank = true;                       // TortoiseBots.Run.StandHoldOwnsTank (off: the run's own engage, pick-up and focus take a kept tank off its walk back)
     std::uint32_t restSettleMs = 4000;                   // TortoiseBots.Run.RestSettleMs (0: a full-flag rest row ends the moment its lines are met)
     bool ledgeLetGo = false;                             // TortoiseBots.Run.LedgeLetGo (off: a run's bots chase a fleeing enemy over a drop)
@@ -161,8 +166,10 @@ struct RunTuning
     bool runnerGuard = false;                            // TortoiseBots.Run.RunnerGuard (off: a runner is finished and chased as before)
     bool playerRunnerGuard = false;
     bool holdClearOfIdle = true;                         // TortoiseBots.Run.HoldClearOfIdle (off: after a stand hold's release the fight walks into idle packs)
+    bool holdClearRunningChase = false;                  // TortoiseBots.Run.HoldClearRunningChase
     bool sideRoomGates = true;                           // TortoiseBots.Run.SideRoomGates (off: no side-room gate rule)
     bool ownStepsShutDoorsRaid = false;
+    bool raidTrace = false;
     bool fightBackPassIdle = false;                      // TortoiseBots.Run.FightBackPassIdle (off: an idle enemy by the firing stand holds the fight-back return)
     bool holdLeashTankOnly = false;                      // TortoiseBots.Run.HoldLeashTankOnly (off: a hold calls all back)
 };
@@ -193,15 +200,19 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.repullSharedSpawns == b.repullSharedSpawns &&
         a.patrollerShotGate == b.patrollerShotGate &&
         a.standPullShotLosAhead == b.standPullShotLosAhead && a.standPullAwayLocate == b.standPullAwayLocate &&
+        a.stepOffOnMesh == b.stepOffOnMesh &&
         a.standPullLeaveLaterRow == b.standPullLeaveLaterRow &&
         a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable &&
         a.tankFetchPath == b.tankFetchPath && a.bodyPullFloorFilter == b.bodyPullFloorFilter &&
         a.bodyPullAfterLap == b.bodyPullAfterLap &&
         a.packMopUp == b.packMopUp && a.hazardRest == b.hazardRest && a.crewSweepInsideRadius == b.crewSweepInsideRadius &&
+        a.hazardSameSide == b.hazardSameSide &&
         a.gossipWaitCountsFight == b.gossipWaitCountsFight && a.questLootTooFarNext == b.questLootTooFarNext &&
         a.postClearTetherYd == b.postClearTetherYd && a.ledgeHold == b.ledgeHold && a.deferredOpenAnyStep == b.deferredOpenAnyStep &&
+        a.walkFloorCheck == b.walkFloorCheck &&
         a.torchBodyMarginYd == b.torchBodyMarginYd && a.respawnedPackClears == b.respawnedPackClears &&
         a.pullStepCapMs == b.pullStepCapMs && a.pullShotStop == b.pullShotStop &&
+        a.sneakWalkOn == b.sneakWalkOn &&
         a.standHoldOwnsTank == b.standHoldOwnsTank && a.restSettleMs == b.restSettleMs && a.ledgeLetGo == b.ledgeLetGo &&
         a.moveHealerGather == b.moveHealerGather &&
         a.holdUnreachableLead == b.holdUnreachableLead &&
@@ -209,7 +220,9 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.rescueArrivalCancel == b.rescueArrivalCancel &&
         a.replanWalkToStand == b.replanWalkToStand && a.runnerGuard == b.runnerGuard &&
         a.playerRunnerGuard == b.playerRunnerGuard && a.holdClearOfIdle == b.holdClearOfIdle &&
+        a.holdClearRunningChase == b.holdClearRunningChase &&
         a.sideRoomGates == b.sideRoomGates && a.ownStepsShutDoorsRaid == b.ownStepsShutDoorsRaid &&
+        a.raidCloudWalk == b.raidCloudWalk && a.raidTrace == b.raidTrace &&
         a.fightBackPassIdle == b.fightBackPassIdle &&
         a.holdLeashTankOnly == b.holdLeashTankOnly;
 }

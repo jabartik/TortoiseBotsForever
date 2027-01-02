@@ -53,6 +53,8 @@ public:
     bool IsInCombat() const { return inCombat; }
     bool CanUseBattlegroundObject(GameObject*) const { return canUseBattlegroundObject; }
     bool HasUnitState(uint32_t states) const { return (state & states) != 0; }
+    void SetFacingTo(float angle) { orientation = angle; }
+    float GetOrientation() const { return orientation; }
     bool IsCharmed() const { return charmed; }
     bool isPossessed() const { return possessed; }
     bool IsNonMeleeSpellCast(bool, bool, bool) const { return spell.info.Id != 0; }
@@ -139,6 +141,7 @@ public:
     Spell spell;
     uint32_t state = 0;
     int stopCalls = 0;
+    float orientation = 0.0f;
     std::unique_ptr<Movement::MoveSpline> movespline;
     MotionMaster motionMaster;
     Movement::PointsArray lastLaunchedPath;

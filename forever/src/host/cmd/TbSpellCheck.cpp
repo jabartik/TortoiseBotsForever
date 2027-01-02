@@ -236,8 +236,8 @@ Range DataDamage(Player* bot, Creature* dummy, SpellInfo const* info, SpellEffec
 }
 
 // A heal's expected amount from the data alone: the reference row's base roll plus its coefficient times the bot's healing power
-// (HealExpected), then the talents' spell mods. No healing function of the core is asked, so a coefficient the core applies
-// wrongly cannot move the expectation with it.
+// (HealExpected), times the caster's healing percent from the core, then the talents' spell mods. No healing bonus function of
+// the core is asked, so a coefficient the core applies wrongly cannot move the expectation with it.
 Range DataHeal(Player* bot, SpellInfo const* info, SpellEffectInfo const& effect, DamageEffectType type, SpellResult& result,
     double& bonusPart)
 {
@@ -245,7 +245,7 @@ Range DataHeal(Player* bot, SpellInfo const* info, SpellEffectInfo const& effect
     if (row == TheReference().end())
         return Range{};
     DataRow const& data = row->second;
-    double coeff = 0.0, power = 0.0;
+    double coeff = 0.0, power = 0.0, pct = 1.0;
     if (!info->HasAttribute(SPELL_ATTR3_IGNORE_CASTER_MODIFIERS))
     {
         float scaled = float(data.coeff) * 100.0f;
@@ -254,18 +254,19 @@ Range DataHeal(Player* bot, SpellInfo const* info, SpellEffectInfo const& effect
         if (info->SpellFamilyName == SPELLFAMILY_PRIEST)
             coeff *= PriestRankShare(info->MaxLevel, bot->GetLevel());
         power = bot->SpellBaseHealingBonusDone(info->GetSchoolMask());
+        pct = bot->SpellHealingPctDone(bot, info);
         result.coeff = std::max(result.coeff, data.coeff);
         if (data.coeff > 0.0)
             result.power = power;
     }
-    Range r = HealExpected(Range{ data.lo, (data.lo + data.hi) / 2.0, data.hi }, coeff, power);
+    Range r = HealExpected(Range{ data.lo, (data.lo + data.hi) / 2.0, data.hi }, coeff, power, pct);
     for (double* value : { &r.lo, &r.mean, &r.hi })
     {
         float modded = float(*value);
         bot->ApplySpellMod(info, type == DOT ? SpellModOp::PeriodicHealingAndDamage : SpellModOp::HealingAndDamage, modded);
         *value = modded;
     }
-    bonusPart += coeff * power;
+    bonusPart += coeff * power * pct;
     return r;
 }
 

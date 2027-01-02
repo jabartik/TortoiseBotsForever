@@ -93,6 +93,8 @@ are Horde-only boss steps.
 | 12 | `descent` | 8 | 4 | Down the ramp: the lane Stone Steward, then three packs. |
 | 13 | `archaedas` | 6 | — | Door 141869, the altar ritual (object 133234), the Archaedas hold (instance data 2) and door 124369. |
 
+After a wipe, the final altar ritual waits for every living party member to get inside door 141869. After 30 seconds it pauses and lists who is missing.
+
 Some packs are authored stand pulls: the party waits at a stand and the tank pulls the pack back to it, and
 the tank is walked back to the stand once the pack is engaged. Four of the plan's pulls are marked as
 stealthed packs.

@@ -24,6 +24,10 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 
 ## Pulling
 
+If the dungeon leader logs out during a fight, bots bound to that leader keep attacking and healing while enemies attack the party or its pets, without starting another pull.
+Damage to the party or its pets between instant shots can keep the bots fighting while an enemy is still engaged.
+Logout grace starts after five quiet seconds. Idle enemies can extend that wait to 30 seconds. Rejoining ends it at once.
+
 When you open a fight without a boss in a five-player dungeon you lead, your tank sticks to the enemy you hit for up
 to eight seconds.
 Its first landed swing or damaging ability on that enemy ends the priority, even if the swing is fully absorbed.
@@ -209,6 +213,8 @@ creature auras and mines. `AiPlayerbot.AvoidAoePackGuard` (off by default) check
 enemies. A bot with no clear way out tries moving towards a party member standing clear. If it finds no safe route, it
 stays and can keep casting. Some boss mechanics need specific movement, such as kiting, jumping or spreading out.
 
+Bots ignore their own ground spells and harmless allies' spells. An opponent's cast of the same spell still poses danger.
+
 Bots can keep their escape destination from a cloud or trap in player-led five-player dungeons and in five-player runs.
 A walk headed for the chosen safe spot is held until the bot arrives, the spot becomes harmful or time runs out.
 In player-led five-player dungeons, bots can leave overlapping creature auras in one walk.
@@ -363,6 +369,7 @@ In a run with a real player, the run says in your chat when the lead bot dies or
 
 - Hired bots with looting disabled (`AiPlayerbot.HireLoot = 0`, the default) give up their Group Loot turn while in the corpse's map instance, even if they are dead or too far away to open it. Eligible group members can take ordinary items and then skin the corpse. Money and rolls follow the usual rules.
 - Bots in your group take part in the group's loot rolls. They roll for gear they can use; a bot does not Need an item just to fill a bag.
+- A bot checks every open roll at its next voting interval, including multiple items on the same corpse. It passes if it cannot identify an item.
 - A bot's own walk to loot in a dungeon or raid never ends in or passes through the waking range of an idle pack nobody has pulled: it drops that corpse for itself and goes to the next one at once (a won-roll item it still has to fetch waits 20 seconds and is tried again while the corpse is there); a walk under way is re-checked once a second and stops when a patrol comes into the way. A player's, commander's or the run's own loot order keeps its walk, as does the open world.
 - `AiPlayerbot.RollBadItemsWithPlayer = 0`: bots do not roll Need on items that only fill an empty gear slot while a player is in the group.
 - A bot that wins a roll while its bags are full keeps the win: the item stays on the corpse or chest reserved for it, the bot throws out grey or white junk to free the slot (never green or better items, quest items, tools, ammo, reagents it uses, keys, bags or an order's stock), and comes back to loot it. If nothing may go, it tells its master the bags are full and retries while the corpse lasts. Bots left on their own (autonomous alts) throw nothing out.
@@ -373,6 +380,7 @@ In a run with a real player, the run says in your chat when the lead bot dies or
 ## The run leader
 
 At a marked boss door, the lead bot gathers within 1.5 yd of the point and the other bots within 3.5 yd.
+During every 30-second boss-door retry, the lead bot must gather within 1.5 yd and the other bots within 3.5 yd (in a raid within 10 yd) on the inside, including after a walk back from a wipe. A player only has to be inside and within 20 yd.
 Once the lead is in place, followers standing too far away for 3 seconds are sent to the point one at a time.
 If the boss is down, the door gather ends on the approach step or the boss step.
 

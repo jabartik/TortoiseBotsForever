@@ -28,6 +28,7 @@ class Unit;
 namespace ai
 {
 struct DungeonPlan;
+enum class IdleClearChaseVictim;
 }
 
 namespace TortoiseBots
@@ -52,8 +53,8 @@ void NoteRunnerGuard(Player* member, ObjectGuid target, RunnerWatch::RunnerNote 
     std::uint32_t spell = 0, std::string reason = {});
 
 // TortoiseBots.Run.PlayerTankGuide: what the bots' hold on an enemy reads (TbRunGuidePure.h MayHarm). GuidePlayerOf: the player
-// of `bot`'s guide run while he is alive and within reach, else null (nothing is held).
-Player* GuidePlayerOf(Player* bot);
+// of `bot`'s guide run while he is alive in range of a party bot or inside the same raid instance.
+Player* GuidePlayerOf(Player* bot, bool* raid = nullptr);
 bool GuideHitSince(Player* player, Unit* enemy, std::uint32_t& sinceMs);
 std::uint32_t GuideOnWeakMs(Player* member, Unit* enemy);
 bool GuideNearestMelee(Player* bot, Unit* enemy);
@@ -100,6 +101,7 @@ bool StandHoldWalkOfLead(Player* bot);
 // (`restRule`). `fight` names that fight, `lead` is its lead bot. False at once with both keys off. Same lock-free read as
 // StandLeashOfMember.
 bool IdleClearOfMember(Player* member, uint64_t& fight, Player*& lead, bool& restRule);
+ai::IdleClearChaseVictim IdleClearChaseVictimOf(Player* bot, Unit* target);
 
 // TortoiseBots.Run.StandPullAwayLocate: whether `member` is the lead bot of a running run whose off-lap locate pull is in
 // flight (Run::standPullAwayPullGuid): the lead's own walk is route-guarded then, even when the stand leash is off. Same
@@ -153,6 +155,7 @@ bool LedgeHoldPetRowOfMember(Player* member, ai::LedgeHold& hold);
 // run or its lead: the run's own orders and summons move it), PlayerLedLead (the lead bot of a live player-led run: it walks the run's pulls)
 // or PlayerLedMember (a follower of the player of a player-led run). A run that has ended counts as none. Called from a bot's AI update on a map thread: it only reads the run table, which the world thread writes outside the map-update phase (as PlanOfMember does).
 ai::OwnerRunRole RunRoleOf(Player* member);
+uint32 WalkFloorRunOfMember(Player* member);
 
 // The live packs around a runner a run member's own AI is chasing (the same read as the run's flee scan,
 // TbRunFacts.cpp ReadRunnerPacks), each with its position and the aggro reach it holds the runner within

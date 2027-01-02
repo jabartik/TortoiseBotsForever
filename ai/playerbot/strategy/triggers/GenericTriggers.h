@@ -969,6 +969,7 @@ namespace ai
     // True when `target` is attacking the bot or a member of its group
     // (HealerDamageTargetAllowed, HealerMayWand).
     bool TargetFightsGroup(Player* bot, Unit* target);
+    bool OffensiveBoostHeld(PlayerbotAI* ai, Player* bot, Unit* target);
 
     // True when no other live member of the bot's group stands within
     // SightDistance on its map (mod-playerbots GetNearGroupMemberCount <= 1).

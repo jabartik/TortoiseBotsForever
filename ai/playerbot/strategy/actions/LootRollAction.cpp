@@ -922,7 +922,7 @@ bool RollAction::RollWithEtiquette(ObjectGuid lootGuid, uint32 slot, ObjectGuid 
 {
     ItemQualifier itemQualifier = GetRollItem(lootGuid, slot);
     if (!itemQualifier.GetId())
-        return false;
+        return RollOnItemInSlot(ROLL_PASS, lootGuid, slot, itemQualifier, "because I cannot identify it.");
 
     if (!TortoiseBots::HireMayLoot(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
             sPlayerbotAIConfig.hireLoot))
@@ -991,6 +991,18 @@ bool LootRollAction::Execute(Event& event)
 bool AutoLootRollAction::Execute(Event& event)
 {
     LootRollMap lootRolls = AI_VALUE(LootRollMap, "active rolls");
+    for (::LootRoll const* live : bot->GetLootRolls())
+    {
+        if (!live || !live->IsStarted() || !live->GetLoot() || !live->GetItem() ||
+            !tbhost::loot::RollsInGroupLoot(bot, live->GetLoot()))
+            continue;
+        ObjectGuid const owner = live->GetLoot()->GetOwnerGUID();
+        uint8 const slot = live->GetItem()->LootListId;
+        auto const [first, last] = lootRolls.equal_range(owner);
+        if (!tbhost::loot::HasVoted(bot, live->GetLoot()->GetGUID(), slot) &&
+            std::none_of(first, last, [slot](auto const& roll) { return roll.second == slot; }))
+            lootRolls.emplace(owner, slot);
+    }
     if (lootRolls.empty())
         return false;
 
@@ -1013,7 +1025,7 @@ bool AutoLootRollAction::Execute(Event& event)
 
 bool AutoLootRollAction::isPossible()
 {
-    return bot->GetGroup() && !AI_VALUE(LootRollMap, "active rolls").empty();
+    return bot->GetGroup() && (!AI_VALUE(LootRollMap, "active rolls").empty() || !bot->GetLootRolls().empty());
 }
 
 bool RollWonLogAction::Execute(Event& event)

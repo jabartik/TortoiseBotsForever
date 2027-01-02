@@ -27,9 +27,16 @@ class TankStanceSunderTest(unittest.TestCase):
         cpp = r'''
 #include <cassert>
 #include <string>
+#include <map>
 #include <vector>
 #include <iostream>
 using uint32 = unsigned;
+using uint8 = unsigned char;
+using ObjectGuid = unsigned;
+enum class BotState { BOT_STATE_COMBAT };
+namespace TortoiseBots::spells { [[maybe_unused]] static uint32 FirstRank(uint32 id) { return id; } }
+struct AuraBase { ObjectGuid GetCasterGUID() const { return 0; } };
+struct AuraApplication { AuraBase base; AuraBase const* GetBase() const { return &base; } };
 struct Unit {
  bool player=false, alive=true, world=true, melee=true; Unit* victim=nullptr;
  bool IsPlayer(){return player;} bool IsAlive(){return alive;} bool IsInWorld(){return world;}
@@ -37,11 +44,18 @@ struct Unit {
  bool CanReachWithMeleeAutoAttack(Unit*){return melee;}
  bool IsWithinMeleeRange(Unit*){return melee;}
  struct Group* GetGroup(){return nullptr;}
+ int GetLevel(){return 50;} ObjectGuid GetGUID(){return 1;}
+ std::map<uint32,AuraApplication*> auras; auto const& GetAppliedAuras(){return auras;}
+ Unit* GetCharmerOrOwnerPlayerOrPlayerItself(){return nullptr;}
+ Unit* ToCreature(){return this;}
 };
 using Player=Unit;
 struct GroupReference { Player* player=nullptr; Player* GetSource() const {return player;} };
-struct Group { std::vector<GroupReference> members; std::vector<GroupReference> const& GetMembers() const {return members;} };
+struct Group { bool IsMember(ObjectGuid) const {return false;} std::vector<GroupReference> members; std::vector<GroupReference> const& GetMembers() const {return members;} };
 const int CLASS_WARRIOR=1;
+constexpr uint32 WARRIOR_MAIN_STRIKE_RAGE_COST=30;
+[[maybe_unused]] static bool IsInstanceBoss(Unit*){return false;}
+struct AttackersValue { static bool IsTrainingDummyUnit(Unit*){return false;} };
 struct Aura {
  int stacks=1, duration=30000;
  int GetStackAmount(){return stacks;} int GetDuration(){return duration;}
@@ -51,6 +65,7 @@ struct AI {
  int rage=15; Aura* aura=nullptr;
  bool ready[4]={false,false,false,false}, usable[4]={true,true,true,true};
  bool IsTank(Unit*,bool=false){return tank;}
+ bool IsInPvp(){return false;} bool HasStrategy(const char*,BotState){return false;}
  bool HasSpell(const char*){return learned;}
  Aura* GetAura(const char*,Unit*,bool=false){return aura;}
  bool HasAura(const char*,Unit*,bool){return aura && aura->stacks>=5;}
@@ -86,7 +101,7 @@ struct BerserkerAction : CastBuffSpellAction {using CastBuffSpellAction::CastBuf
 struct Block : BuffTrigger {using BuffTrigger::BuffTrigger;bool IsActive() BLOCK };
 bool CanSpendRageBeforeShieldBash(AI*, std::string const&) { return true; } // no Shield Bash in this world
 struct SunderTrigger : BuffTrigger {using BuffTrigger::BuffTrigger;void AnnounceFullStack(Unit*){}bool IsActive() SUNDER_TRIGGER };
-struct SunderAction : BuffTrigger {using BuffTrigger::BuffTrigger;std::string GetSpellName(){return "sunder armor";}bool isUseful() SUNDER_ACTION };
+struct SunderAction : BuffTrigger {using BuffTrigger::BuffTrigger;bool playerOrder=false;std::string GetSpellName(){return "sunder armor";}bool isUseful() SUNDER_ACTION };
 int main(int argc,char** argv){
  assert(argc==2);std::string test=argv[1]; AI ai; Unit bot,target; Aura aura; sServerFacade.ai=&ai;
  if(test=="stance") {

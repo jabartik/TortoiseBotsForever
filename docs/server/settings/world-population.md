@@ -139,6 +139,12 @@ Milliseconds of roleplay pause at a town NPC.
 
 A pool bot idling next to a service NPC it needs uses the full pause; one with nothing to do there takes a fifth of it and moves on.
 
+### `AiPlayerbot.HumanLike`
+Gives bots their own open-world pace: followers start and stand at their own spacing, mounts and rest happen at each bot's own moment, and free bots linger less at service NPCs.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+The pace comes from each bot's character and a small chance, so the same bot is usually quick or slow and party members no longer move as one. Off keeps the old timing. Dungeons, raids and battlegrounds are not affected.
+
 ### `AiPlayerbot.LevelUpMounts`
 Gives a free pool bot its riding and a mount from its own race at the 40 and 60 gates.
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
@@ -394,6 +400,8 @@ Below level 60 the one-time spawn kit and the level-up top-up target item level 
 A slot still empty after that pass takes the best legal piece under the same hard gates (required level, item-level cap, quality band, source gate, no duplicate in the paired ring/trinket slot, a real effect and the core's own equip check), so a re-geared bot is not left with a bare ring, neck, trinket or weapon slot when a legal item exists.
 
 Two pool rules keep the generated kit realistic: a quest-only reward whose quest is more than two levels above the bot is out, and seasonal or holiday quests (and holiday items) are not a source at all.
+
+Any auto-gear path also skips developer test items (a name starting with a level number and a colour, or `Test`, `QA`, `Monster -` or `Deprecated`), green items above item level 65 and blue items above item level 75.
 
 ### `AiPlayerbot.RandomGearBlacklist`
 Item ids that never enter a generated outfit.

@@ -65,6 +65,12 @@ namespace ai
             LowHealthTrigger(ai, "critical health", sPlayerbotAIConfig.criticalHealth, 0) {}
     };
 
+    struct RaidTankSpikeTrigger : Trigger
+    {
+        RaidTankSpikeTrigger(PlayerbotAI* ai) : Trigger(ai, "raid tank spike") {}
+        bool IsActive() override;
+    };
+
     // The tank of a dungeon run the server leads drinks its healing potion below 30 % health, above the critical-health
     // line everybody has (runtime/RunPotionPolicy.h). Silent otherwise and with TortoiseBots.Run.StockPotions off.
     class RunTankPotionTrigger : public Trigger

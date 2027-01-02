@@ -23,6 +23,7 @@ DEFAULTS = {
     "RestLines": "80 50 35 90 80 60",
     "LightRestLines": "60 35 25 75 60 45",
     "WalkFloorHealthPct": "50",
+    "WalkFloorCheck": "0",
     "RestCapSec": "120",
     "SelfAdjust": "0",
     "SelfAdjustMaxPerRun": "6",
@@ -69,9 +70,11 @@ DEFAULTS = {
     "RespawnedPackClears": "0",
     "PullStepCapSec": "0",
     "PullShotStop": "0",
+    "SneakWalkOn": "0",
     "RestSettleMs": "4000",
     "MoveHealerGather": "0",
     "HoldUnreachableLead": "0",
+    "HoldClearRunningChase": "0",
     "HoldLeashTankOnly": "0",
     "RunnerGuard": "0",
     "FightBackPassIdle": "0",
@@ -80,12 +83,14 @@ DEFAULTS = {
     "StallShortStepOff": "0",
     "IgnoreUnattackable": "0",
     "StandPullAwayLocate": "0",
+    "StepOffOnMesh": "0",
     "StandPullLeaveLaterRow": "1",
     "BodyPullFloorFilter": "1",
     "StandPullBodyAfterLap": "1",
     "TankFetchPath": "0",
     "PackMopUp": "1",
     "HazardRest": "1",
+    "RaidCloudWalk": "0",
     "CrewSweepInsideRadius": "0",
     "GossipWaitCountsFight": "0",
     "QuestLootTooFarNext": "0",
@@ -142,6 +147,27 @@ class RunTuningWiring(unittest.TestCase):
         self.assertIn("TC_LOG_WARN", body)
         self.assertEqual(body.count("TC_LOG_WARN"), 1, "the clamped keys must be named in one log line")
         self.assertIn("SetTuning(tuning)", body)
+
+    def test_raid_trace_is_off_by_default_and_requires_a_raid_group_and_map(self):
+        self.assertRegex(self.conf, r"(?m)^TortoiseBots\.Run\.RaidTrace = 0$")
+        tuning = (ROOT / "runtime" / "DungeonRunTuning.h").read_text()
+        self.assertIn("bool raidTrace = false;", tuning)
+        self.assertIn('tuning.raidTrace = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RaidTrace", false, true);',
+                      self.loader)
+        sample = function_body((ROOT / "runtime" / "RunTrace.cpp").read_text(), r"void RunTraceSession::Sample\(\)")
+        self.assertIn("DungeonRun::Tuning().raidTrace && std::any_of", sample)
+        self.assertIn("group && group->isRaidGroup() && map && map->IsRaid()", sample)
+        self.assertIn("!raidFrame && mobSamples.size() >= RunTrace::kMaxMobsPerFrame", sample)
+        self.assertIn("else\n            sampleHostile(bot, guid, unit, raw);", sample)
+        self.assertIn("RunTrace::FrameMobOrder(met, isBoss, raidFrame)", sample)
+
+    def test_raid_player_tank_guide_uses_the_live_keys_loader(self):
+        self.assertRegex(self.conf, r"(?m)^TortoiseBots\.Run\.PlayerTankGuideRaid = 0$")
+        host = ROOT / "forever" / "src" / "host"
+        self.assertIn('flag("TortoiseBots.Run.PlayerTankGuideRaid", false)', (host / "TbLiveKeys.cpp").read_text())
+        self.assertIn("bool playerTankGuideRaid = false;", (host / "TbLiveKeys.h").read_text())
+        run = (host / "run" / "TbRun.cpp").read_text()
+        self.assertIn("return tbhost::livekeys::Get().playerTankGuideRaid;", run)
 
     def test_both_config_load_sites_call_the_loader(self):
         scripts = SCRIPTS.read_text()

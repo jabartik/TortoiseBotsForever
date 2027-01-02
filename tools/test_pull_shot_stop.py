@@ -22,6 +22,20 @@ using uint8 = std::uint8_t; using uint32 = std::uint32_t;
 enum SpellCastResult { SPELL_CAST_OK, SPELL_FAILED_MOVING, SPELL_FAILED_NO_AMMO, SPELL_FAILED_SILENCED, SPELL_FAILED_LINE_OF_SIGHT };
 enum { LINEOFSIGHT_ALL_CHECKS = 1, SPELL_AURA_MOD_SILENCE = 27, UNIT_FLAG_PACIFIED = 1 };
 
+namespace EnumUtils
+{
+    inline bool IsValid(SpellCastResult) { return true; }
+    inline char const* ToConstant(SpellCastResult result)
+    {
+        switch (result)
+        {
+            case SPELL_FAILED_MOVING: return "SPELL_FAILED_MOVING";
+            case SPELL_FAILED_NO_AMMO: return "SPELL_FAILED_NO_AMMO";
+            default: return "other";
+        }
+    }
+}
+
 struct ObjectGuid
 {
     int v = 0;
@@ -127,6 +141,8 @@ struct PlayerbotAI
     PullStrategy strategy;
     AiObjectContext context;
     SpellCastResult refusal = SPELL_CAST_OK;    // what the core says once the bot stands
+    SpellCastResult lastCastCheckFail = SPELL_CAST_OK;
+    std::string pullRefusal;
     int stopped = 0, shots = 0, reaches = 0;
     ObjectGuid lastReachOwner;
     bool CanCastSpell(std::string, Unit*, uint8, void*, bool, bool = false, bool = false, SpellCastResult* result = nullptr)
@@ -135,8 +151,13 @@ struct PlayerbotAI
         SpellCastResult const now = bot->moving ? SPELL_FAILED_MOVING : refusal;
         if (result)
             *result = now;
+        else if (now != SPELL_CAST_OK)
+            NoteCastCheckFail(now);
         return now == SPELL_CAST_OK;
     }
+    SpellCastResult GetLastCastCheckFail() const { return lastCastCheckFail; }
+    void ClearLastCastCheckFail() { lastCastCheckFail = SPELL_CAST_OK; }
+    void NoteCastCheckFail(SpellCastResult result) { lastCastCheckFail = result; }
     void StopMoving() { ++stopped; bot->moving = false; }
     bool DoSpecificAction(std::string const& name, Event& event, bool)
     {
@@ -157,6 +178,16 @@ PullStrategy* PullStrategy::Get(PlayerbotAI* ai) { return &ai->strategy; }
 static bool g_rowFlag = false;
 namespace TortoiseBots
 {
+struct RunTraceService
+{
+    static RunTraceService& Instance() { static RunTraceService trace; return trace; }
+    bool active = true;
+    bool Active() const { return active; }
+    void NoteBotEvent(PlayerbotAI* ai, std::string const&, std::string const& reason, std::string const&)
+    {
+        ai->pullRefusal = reason;
+    }
+};
 namespace run
 {
 inline bool AvoidHeldTarget(Player*, Unit*) { return false; }
@@ -252,6 +283,7 @@ int main()
         CHECK("flagged row: possible while walking", s.action.isPossible());
         CHECK("flagged row: the turn is used to stop", s.Tick() && s.ai.stopped == 1 && s.ai.shots == 0);
         CHECK("flagged row: the next turn shoots", s.Tick() && s.ai.shots == 1 && s.ai.stopped == 1);
+        CHECK("flagged row: the recovered movement check leaves no refusal", s.ai.pullRefusal.empty());
     }
     {
         Asked(false, true);
@@ -262,6 +294,19 @@ int main()
         Asked(false, false);
         Scene s;
         CHECK("unflagged: refused while walking, as before", !s.action.isPossible() && !s.Tick() && s.ai.stopped == 0);
+        CHECK("unflagged: the trace names the movement check", s.ai.pullRefusal == "SPELL_FAILED_MOVING");
+    }
+    {
+        Scene s;
+        s.bot.moving = false;
+        s.ai.refusal = SPELL_FAILED_NO_AMMO;
+        s.ai.NoteCastCheckFail(SPELL_FAILED_MOVING);
+        CHECK("an older check does not overwrite the reason", !s.Tick() && s.ai.pullRefusal == "SPELL_FAILED_NO_AMMO");
+        auto& trace = TortoiseBots::RunTraceService::Instance();
+        trace.active = false;
+        s.ai.pullRefusal.clear();
+        CHECK("an inactive trace records nothing", !s.Tick() && s.ai.pullRefusal.empty());
+        trace.active = true;
     }
     {
         Scene s;
@@ -315,6 +360,7 @@ int main()
         s.Tick();
         s.friendInFight();
         CHECK("a party member attacked after the stop: no shot", !s.Tick() && s.ai.shots == 0);
+        CHECK("the trace names the party check", s.ai.pullRefusal == "party-in-combat");
     }
     {
         // The fight is the pulled mob itself: shooting it pulls nothing more.
@@ -361,7 +407,8 @@ def body(text, signature):
 def source():
     actions = (ROOT / "ai/playerbot/strategy/actions/PullActions.cpp").read_text()
     extra = "".join(body(actions, helper) + "\n"
-                    for helper in ("bool PartyInCombat(", "bool PullShotStopReady(") if helper in actions)
+                    for helper in ("bool PartyInCombat(", "bool PullShotStopReady(", "bool RefusePull(")
+                    if helper in actions)
     return (STUBS + extra + body(actions, "bool PullAction::Execute(Event& event)") + "\n" +
             body(actions, "bool PullAction::isPossible()") + "\n" + MAIN)
 
@@ -382,6 +429,30 @@ class PullShotStop(unittest.TestCase):
             self.assertIn(needed, hook)
         strategy = (ROOT / "ai/playerbot/strategy/generic/PullStrategy.cpp").read_text()
         self.assertIn("pullShotStops = 0;", body(strategy, "void PullStrategy::RequestPull("))
+
+    def test_refusal_trace_uses_the_current_check(self):
+        actions = (ROOT / "ai/playerbot/strategy/actions/PullActions.cpp").read_text()
+        possible = body(actions, "bool PullAction::isPossible()")
+        self.assertRegex(possible,
+                         r'if \(!PullTargetEngaged\(target, bot\)\)\s+return RefusePull\(ai, "party-in-combat"\);')
+        self.assertLess(possible.index("ClearLastCastCheckFail()"), possible.index("CanCastSpell("))
+        self.assertLess(possible.index("GetLastCastCheckFail();", possible.index("CanCastSpell(")),
+                        possible.index("PullShotStopReady("))
+        self.assertIn("ai->NoteCastCheckFail(previous);", possible)
+        self.assertRegex(possible, r"retry == SPELL_FAILED_MOVING\)\s+return true;\s+return RefusePull")
+        self.assertIn("EnumUtils::ToConstant(result)", possible)
+
+    def test_refusal_trace_records_one_reason_only_when_active(self):
+        actions = (ROOT / "ai/playerbot/strategy/actions/PullActions.cpp").read_text()
+        self.assertIn("bool RefusePull(", actions)
+        refusal = body(actions, "bool RefusePull(")
+        self.assertRegex(refusal, r'if \(trace.Active\(\)\)\s+trace.NoteBotEvent\(ai, "pull_refused", reason, \{\}\);')
+        trace = (ROOT / "runtime/RunTrace.cpp").read_text()
+        event = body(trace, "void RunTraceSession::NoteBotEvent(")
+        self.assertIn('eventName == "pull_refused"', event)
+        self.assertIn('!pullRefused && eventName != "rogue_strike_refused"', event)
+        self.assertIn('if (pullRefused || targetReselect || meshHole || eventName == "rogue_strike_refused")', event)
+        self.assertIn("e.s = info1;", event)
 
 
 if __name__ == "__main__":

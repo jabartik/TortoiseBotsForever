@@ -240,6 +240,7 @@ public:
     FleetCounts GetFleetCounts() const;
     // H3 (slice 3): the host master guid of a bot (empty = none or not a bot), and what `.tb state` shows of its follow state.
     ObjectGuid MasterOf(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr == _bots.end() ? ObjectGuid::Empty : itr->second.master; }
+    bool MasterAway(ObjectGuid guid) const { return IsBot(guid) && _bots.at(guid).masterAway; }
     // TBF-B1 (review finding 5): the Battle.net account that OWNS the bot's character: its own game account's Battle.net id, cached
     // at login from the session the module already builds (BotSession hands WorldSession Battlenet::AccountMgr::GetIdByGameAccount,
     // the module's one lookup at login: nothing is queried on a game thread here). It is the character's account for every login path
@@ -435,6 +436,8 @@ private:
         bool masterAway = false;
         bool masterSeenGone = false; // the master was seen missing from the world at least once since it went away (the logout itself runs in the same update)
         uint32 graceLeftMs = 0;
+        std::optional<uint32> masterFightQuietSince;
+        std::pair<uint64, uint32> masterFightHealth{};
         // R11: the master is on a map the bot could not be sent to (an instance the core refuses it, or a teleport the core refused). The bot stays
         // where it is, does not ask again every Think, and `.tb where` says why. It asks again when the master changes map or after FollowRetryMs.
         bool followBlocked = false;

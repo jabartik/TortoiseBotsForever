@@ -38,6 +38,19 @@ bool SealInMeleeTrigger::IsActive()
 	return target && bot->IsWithinMeleeRange(target);
 }
 
+bool UnsealedWrathTrigger::IsActive()
+{
+    if (!restore)
+        return CastUnsealedWrathSeal::CanSpend(ai);
+    if (!bot->HasAura(1310735) || !ai->HasAura("seal of righteousness", bot) || !ai->HasSpell("seal of command") ||
+        !ai->HasSpell("judgement") || AI_VALUE2(uint8, "mana", "self target") < sPlayerbotAIConfig.mediumMana ||
+        PlayerSealHeld(ai, bot))
+        return false;
+    Aura const* const echo = bot->GetAura(1311703);
+    Unit* const target = AI_VALUE(Unit*, "current target");
+    return !echo || !echo->GetStackAmount() || !bot->IsInCombat() || !target || !sServerFacade.IsAlive(target);
+}
+
 bool ProtPaladinSealTrigger::IsActive()
 {
     using namespace TortoiseBots;

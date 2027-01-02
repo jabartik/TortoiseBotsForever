@@ -48,6 +48,7 @@
 #include <cstdint>
 #include <iterator>
 #include <map>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -665,6 +666,16 @@ inline AbObjective AbMake(AbAction action, AbWhy why, std::int32_t node, AbPoint
 
 } // namespace detail
 
+inline bool AbFightInRange(AbPoint const& from, AbPoint const& to, float range = kBgNearYd)
+{
+    return detail::AbDistance(from, to) <= range;
+}
+
+inline bool AbWaitForBackup(bool defender, unsigned enemies, bool allyNear, std::uint32_t elapsed)
+{
+    return !defender && enemies >= 2 && !allyNear && elapsed < 20000;
+}
+
 // How many attackers a side sends to a node of ours the enemy is taking while no defender guards it.
 inline constexpr std::size_t kAbCallResponders = 2;
 
@@ -677,6 +688,7 @@ struct AbSideBot
     AbPoint position;
     std::int32_t callNode = -1;   // the node of ours the bot holds a call on while that node is not ours-held yet (AbSampleCall)
     bool onCall = false;          // it stands on that node (kAbOwnNodeYd): a defender of its own node, not an answerer
+    bool fighting = false;
 };
 
 // The call a bot holds, as the host samples it: the node (AbMemory::call) while it is still being fought for, and whether the
@@ -1204,6 +1216,85 @@ inline AbObjective AbChooseObjective(AbObjectiveFacts const& facts)
     return AbChooseObjective(facts, memory, 0);
 }
 
+inline constexpr std::uint32_t kAbPlanMs = 15000;
+inline int AbBaseGoal(int ours, int theirs, int enemy, int cap)
+{
+    int const ticks = (cap - ours + 9) / 10, enemyTicks = (cap - theirs + 9) / 10;
+    return (!enemy || ticks * 6 < enemyTicks * (enemy == 1 ? 12 : 9)) ? 3 : ticks * 3 < enemyTicks * 12 ? 4 : 5;
+}
+struct AbPlan {
+    std::uint32_t at = 0, since = 0;
+    int goal = 3, target = -1, attacked = -1;
+    std::vector<int> posts, rallies;
+    std::vector<AbSideBot> bots;
+};
+inline bool AbPlanDue(unsigned now, unsigned last, bool captured) { return !last || captured || now - last >= kAbPlanMs; }
+inline int AbPlanTarget(AbObjectiveFacts const& f, AbPoint from, std::array<int, kAbNodeBannerCount> const& seen,
+    bool garrison, bool hold, bool safe, bool needMore = true)
+{
+    auto rank = [&](int i) {
+        bool const call = safe && f.wasOurs[i] && AbEnemyContested(f.nodes[i], f.side);
+        bool const barred = hold || (safe && seen[i]) || AbOursHeld(f.nodes[i], f.side);
+        return std::make_tuple(garrison ? !f.wasOurs[i] : !call && barred, !garrison && !call,
+            !garrison && needMore && !AbEnemyHeld(f.nodes[i], f.side), seen[i],
+            detail::AbDistance(from, f.nodePoints[i]));
+    };
+    int best = 0;
+    for (int i = 1; i < int(kAbNodeBannerCount); ++i) if (rank(i) < rank(best)) best = i;
+    return std::get<0>(rank(best)) ? -1 : best;
+}
+inline void AbRefreshPlan(AbPlan& p, AbObjectiveFacts const& f, std::array<int, kAbNodeBannerCount> const& seen,
+    std::size_t team, int ours, int theirs, int cap, bool captured, std::uint32_t now)
+{
+    int held = 0, enemy = 0;
+    for (auto state : f.nodes) { held += AbOursHeld(state, f.side); enemy += AbEnemyHeld(state, f.side); }
+    p.goal = AbBaseGoal(ours, theirs, enemy, cap > 0 ? cap : 2000);
+    int const target = AbPlanTarget(f, f.position, seen, false, held >= 3 && ours - theirs >= 300, held >= 3, held < p.goal);
+    p.posts.clear();
+    for (int i : { -1, 0, 1, 2, 3, 4, -2 })
+        if (int post = i < 0 ? p.attacked : i; post >= 0 && i != p.attacked && f.wasOurs[post] &&
+            p.posts.size() < std::min(team / 2, p.bots.size()))
+            p.posts.push_back(post);
+    std::size_t const groups = (p.bots.size() - p.posts.size() + 3) / 4;
+    p.at = now;
+    if (!captured && p.target == target && p.rallies.size() == groups) return;
+    p.target = target; p.since = now;
+    p.rallies.resize(groups);
+    for (std::size_t g = 0; g < groups; ++g)
+        p.rallies[g] = AbPlanTarget(f, p.bots[p.posts.size() + g].position, {}, true, false, false);
+}
+inline AbObjective AbPlanStep(AbPlan& p, AbObjectiveFacts const& f, AbMemory& memory, std::size_t seat,
+    int post, std::uint32_t now)
+{
+    if (post >= 0) return AbDefendStep(f, memory.contest, post, now);
+    auto const groups = p.rallies.size(), defenders = p.posts.size();
+    AbObjective rally;
+    for (std::size_t g = 0; g < groups && defenders + g < p.bots.size(); ++g)
+    {
+        int& node = p.rallies[g];
+        unsigned nearby = 0;
+        bool fighting = false;
+        for (std::size_t i = defenders + g; i < p.bots.size(); i += groups)
+        {
+            fighting |= p.bots[i].fighting;
+            nearby += node >= 0 && p.bots[i].alive && AbFightInRange(p.bots[i].position, f.nodePoints[node]);
+        }
+        if (nearby * 2 >= (p.bots.size() - defenders - g + groups - 1) / groups || now - p.since >= kAbPlanMs) node = -1;
+        auto const point = node >= 0 ? f.nodePoints[node] : p.bots[defenders + g].position;
+        if (AbAtGraveyard(p.bots[seat], now) ? !fighting && (rally.action == AbAction::None ||
+            detail::AbDistance(f.position, point) < detail::AbDistance(f.position, rally.point))
+            : g == (seat - defenders) % groups)
+            rally = detail::AbMake(AbAction::Hold, AbWhy::Garrison, node, point);
+    }
+    if (rally.node >= 0 || (rally.action == AbAction::Hold && AbAtGraveyard(p.bots[seat], now) &&
+        !AbFightInRange(f.position, rally.point)))
+        return rally;
+    int const node = p.target < 0 ? AbPlanTarget(f, f.position, {}, true, false, false) : p.target;
+    if (p.target < 0)
+        return detail::AbMake(AbAction::Hold, AbWhy::Garrison, node, node < 0 ? f.start : f.nodePoints[node]);
+    return detail::AbMake(AbClickAction(!f.routeBlocked[node], f.nodes[node], f.side, f.clickBlocked[node]),
+        f.wasOurs[node] ? AbWhy::Defend : AbWhy::Assault, node, f.nodePoints[node]);
+}
 inline constexpr char const* AbWhyWord(AbWhy why)
 {
     switch (why)

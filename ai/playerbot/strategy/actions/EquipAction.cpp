@@ -24,6 +24,9 @@
 #include "../../../runtime/policy/hire/HireSourceGuardPolicy.h"
 #include "../../../runtime/policy/hire/HireBagPolicy.h"
 #include "../../../runtime/policy/hire/HireGearPolicy.h"
+#include "host/gear/TbGearMode.h"
+#include "host/gear/TbGearSourceTier.h"
+#include "host/hire/TbHireTiers.h"
 #include "../../../../runtime/RunGivenItemRegistry.h"
 #include "host/TbCommandedEquipHost.h"
 #include "host/TbHostMoved.h"
@@ -642,15 +645,15 @@ bool EquipUpgradesAction::Execute(Event& event)
         sPlayerbotAIConfig.claimedBotSelfEquip);
     if (gearLocked && !tbs_w6::ExplicitEquipOrderFlag())
         return false;
+    uint8 const hireTier = std::max({uint8(1), TortoiseBots::HireLifecycle::Instance().GearTier(bot->GetGUID()),
+        TortoiseBots::gear::GearModeOf(bot->GetGUID().GetCounter()).tier});
     // Issue #490: level-60 hires at tier >= 1 wear a static set; loot
     // auto-equip must not replace it (player-equipped and traded items via
     // EquipAction still apply: those are explicit orders, not automation).
-    if (TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()) &&
+    bool const protectSets = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()) &&
         TortoiseBots::HireGearTierEligible(bot->GetLevel(),
             sPlayerbotAIConfig.hireGearTiersEnabled,
-            TortoiseBots::EffectiveHireGearTier(
-                sPlayerbotAIConfig.hireGearTiersEnabled, sPlayerbotAIConfig.hireGearStartTier)))
-        return false;
+            hireTier) && !tbs_w6::ExplicitEquipOrderFlag();
     // The milestone table (AiPlayerbot.GearProgressionSystem.Enable) dresses a
     // level-60 pool bot that plays with a real player; a bag upgrade that scores
     // higher must not swap pieces straight back out of the curated set. An
@@ -760,7 +763,20 @@ bool EquipUpgradesAction::Execute(Event& event)
     // weapons.
     PlayerbotAI* sortAi = ai;
     AiObjectContext* sortContext = sortAi->GetAiObjectContext();
-    items.sort([sortContext, sortAi, plr = bot](Item* i, Item* j) {
+    auto const locked = [this](Item* piece)
+    {
+        return piece && AI_VALUE2_EXISTS(ForceItemUsage, "force item usage", piece->GetEntry(),
+            ForceItemUsage::FORCE_USAGE_NONE) == ForceItemUsage::FORCE_USAGE_EQUIP;
+    };
+    auto const mayReplaceSet = [&](Item* worn, Item* item) {
+        // Hired at the start tier: a set piece outside the tier catalogue is ordinary gear.
+        bool const ordinary = worn && hireTier <= 1 && !TortoiseBots::hire::SetPieceTier(worn);
+        return !protectSets || !worn || ordinary || !worn->GetTemplate()->GetItemSet() || locked(item) ||
+            TortoiseBots::hire::SetPieceTier(item) >= std::max(hireTier, TortoiseBots::hire::SetPieceTier(worn));
+    };
+    items.sort([sortContext, sortAi, &locked, plr = bot](Item* i, Item* j) {
+        if (bool const forced = locked(i); forced != locked(j))
+            return forced;
         ItemUsage iUsage = sortContext->GetValue<ItemUsage>("item usage", ItemQualifier(i).GetQualifier())->Get();
         ItemUsage jUsage = sortContext->GetValue<ItemUsage>("item usage", ItemQualifier(j).GetQualifier())->Get();
         if (iUsage != jUsage)
@@ -842,6 +858,8 @@ bool EquipUpgradesAction::Execute(Event& event)
         // must not put an above-cap piece back on. Explicit `.bot equip` /
         // master trade still apply: those are orders, not automation.
         ItemTemplate const* proto = item->GetTemplate();
+        // Automatic equips never wear a retired/test item; an explicit "equip <item>" order still does.
+        if (proto && TortoiseBots::gear::GearItemIsRetired(item->GetEntry())) continue;
         if (uint32_t cap = TortoiseBots::BotGearService::Instance().PinnedCap(bot->GetGUID().GetCounter()))
             if (proto && proto->GetBaseItemLevel() > cap &&
                 (proto->GetClass() == ITEM_CLASS_WEAPON || proto->GetClass() == ITEM_CLASS_ARMOR))
@@ -900,11 +918,7 @@ bool EquipUpgradesAction::Execute(Event& event)
             continue;
         }
 
-        // Usage is keyed by item type and can borrow a healthy duplicate's
-        // durability. Only suppress the broken copy whose entry has a healthy
-        // duplicate: that copy's verdict is not about the instance in the bag.
-        // A non-duplicate broken upgrade (and a spec transition approved before
-        // the durability comparison) must still be allowed.
+        // A spec transition or an upgrade over broken gear can approve a broken piece even when a healthy copy exists.
         Item* const worn = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
         if (item->IsBroken() && worn)
         {
@@ -934,6 +948,23 @@ bool EquipUpgradesAction::Execute(Event& event)
                     !TortoiseBots::AltBotMayAutoEquip(true))
                     continue;
             }
+        }
+        Item* const offhand = proto->GetInventoryType() == INVTYPE_2HWEAPON && !bot->CanTitanGrip(item)
+            ? bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND) : nullptr;
+        if (locked(worn) || locked(offhand))
+            continue;
+        if (!mayReplaceSet(worn, item) || !mayReplaceSet(offhand, item))
+            continue;
+        uint64 wornScore = 0;
+        for (Item* previous : {worn, offhand})
+            if (previous && !previous->IsBroken())
+                wornScore += sRandomItemMgr.ItemStatWeight(bot, previous, ai);
+        if ((worn || offhand) && !locked(item) && sRandomItemMgr.ItemStatWeight(bot, item, ai) <= wornScore)
+        {
+            bool specCorrection = false;
+            ItemUsageValue::QueryItemUsageForEquip(qualifier, bot, ai, &specCorrection);
+            if (!specCorrection)
+                continue;
         }
         filledSlots.insert(slot);
         didEquip = true;
@@ -1017,7 +1048,7 @@ bool EquipUpgradesAction::Execute(Event& event)
 
                 uint32 specId = sRandomItemMgr.GetPlayerSpecId(bot, ai);
                 uint16 ohDest;
-                if (ai::DualWieldCascade(true,
+                if (mayReplaceSet(curOH, displacedMH) && ai::DualWieldCascade(true,
                     sRandomItemMgr.ShouldEquipWeaponForSlot(bot, bot->GetClass(), specId, displacedProto, EQUIPMENT_SLOT_OFFHAND, true),
                     curOH == nullptr,
                     sRandomItemMgr.ItemStatWeight(bot, displacedMH, ai),

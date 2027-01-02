@@ -149,15 +149,19 @@ Rules the manager enforces:
 - **The owner reclaims the character.** If the account's real session starts loading while a bot is in the world, the bot is asked to log out after a short guard window; its `Player` leaves and the human keeps the character.
 - **Master grace.** A bot whose master logs out normally waits for `TortoiseBots.Slice.MasterGraceSeconds`, then logs
   out. A player's own companion alt leaves without grace when that player logs out, even if the alt has no master.
+  In a dungeon fight, five quiet seconds end the combat hold. Only unsuppressed PvE references can extend it to 30 seconds.
+  A returning master ends the hold immediately.
   Alts playing on their own follow `AiPlayerbot.AltBotsLogoutWithOwner`.
   A quest buddy returns to the pool without using master grace.
   Logging out clears the cooldown for notices about followers falling behind in dungeons.
+- **Owner leaves the party.** An ordinary owned bot with a known owner account stays with the surviving party and waits in place for orders until a character on that account rejoins.
 - **Party removal.** A successful `.bot uninvite` clears the master in the bot manager and the AI.
 - **Creation during shutdown.** A shutdown countdown pauses new bot characters, including hires. Cancelling it allows them again.
 - **Pool during shutdown.** The pool pauses account selection, account creation and new name claims.
   A creation refusal removes the name claim and preserves the job's races and retries.
 - **Seller during shutdown.** The seller pauses its updates and keeps its one-time error log available for creation failures.
 - **Hiring during shutdown.** A shutdown refusal goes to the player without a retry or an error log.
+- **Hire set tiers.** The host resolves a set's tier from the first hire gear tier that includes one of its pieces.
 - **Shutdown saves.** The world script gives pending character saves five seconds total before it saves and logs out bots.
 - **Saved bot settings.** Automatic saves and logout can write the default settings after a successful read,
   an explicit save, or a reset in that session.
@@ -188,6 +192,7 @@ creatures stay in the world when their spawn records are removed.
 | `tortoisebots_player` | `OnCreatureKill`, `OnPlayerKilledByCreature`, `OnQuestStatusChange`, `OnLootItem`, `OnMoneyChanged`, `OnSpellCast`, `OnChat`, `OnChatSent`, `OnLogin`, `OnLevelChanged`, `OnFreeTalentPointsChanged`, `OnTalentsReset`, `OnLogout` | Dashboard events, bot life counters, commander chat orders, per-login/level syncs, engine teardown, and a count of executed auto-repeat ranged shots (the run leader's participation clock, `runtime/RangedShotLedger.h`). |
 | `tortoisebots_player` | `OnSpellCast` | Queues ritual completion casts and copies the summon recipient with the caster and cast GUIDs for the world thread. |
 | `tortoisebots_unit` | `OnDamageSpell`, `OnHealOutcome`, `OnUnitDeath` | Death and fight numbers, and the copy in which the real leader died, for the world tick. Cancel a dying TortoiseBots character's pending pet load before the core clears the active pet slot. |
+| `tortoisebots_unit` | `OnHitOutcome` | Landed normal swings supply the target and time for rogue strike recovery. |
 | Hired companion loot turn (`TbHireLootTurn`) | `UnitScript::OnUnitDeath`, `WorldScript::OnBeforeMapsUpdate` | In the engine build, queue the creature's identity on death and release the turn on the world thread through the core's creature release path. The holder can release without opening the loot window. |
 | `tortoisebots_group` | group hooks | Group bookkeeping used by the host services. |
 | `tortoisebots_abandoned_instance` | `PlayerScript::OnMapChanged` | Preserves the wait when the leader releases outside a five-player dungeon and can still be linked to its copy. An instance arrival ends the wait. The bot manager also lifts the hold when the party changes leader or becomes a raid. |
@@ -222,7 +227,15 @@ Notes expire after five seconds.
 
 The battleground objective layer casts Opening on banners with the shared node lock and uses the object handler for unlocked flags.
 It checks the core's battleground eligibility and the banner's selectability before touching movement, and stops attacks only when the cast starts.
+Arathi Basin passes a walk deferral during local fights and exposes its chase limits to enemy player selection.
+The fight origin stays in place during pursuit and clears after five seconds without a living target or on the queue's
+death step.
+The optional Arathi Basin team plan reads match scores and base ownership and records its decisions in battleground events.
 A refused cast puts the banner's GUID on a five-second retry delay in the bot's objective state.
+With `TortoiseBots.Bg.HumanLike` on, the queue service times opening departures and spirit release for free bots in Arathi Basin
+and Alterac Valley. The engine's automatic spirit release checks the same clock. The core handles the repop request and waves.
+The objective layer checks collision and terrain before changing a route, and checks flag visibility and standing clearance for idle steps.
+The world-thread queue service sends calls to the defender's team and keeps one cooldown per base, including calls sent at clock zero.
 
 Pool creation confirms ownership for up to 30 seconds. If the check is still unanswered, the pool keeps the unfinished entry
 for reconciliation. It marks a pool character ready after verifying its matching ready account row.
@@ -256,6 +269,7 @@ An incomplete path can reach the landing if its end gap is under 1.5 yards.
 The basic follower checks for a nearby mesh before it starts native follow or chase and can walk checked legs over the floor.
 A complete normal follower route starting over a deep height miss can use a polygon up to 2.5 yards above a blind sample.
 The complete-path check can accept a descent up to three yards when the sampled floor matches the mesh height and the mesh connects across the step.
+The same check can use a stair tread up to two yards above the path sample when the floor and mesh agree.
 A complete-path mesh check samples at half-yard intervals or less. If it proves more ground than the old floor check, its failure point and path index set the stop for the checked walk.
 Trail joins with missing floor and mesh can use the line between consecutive walking steps or the first yard of a nearby join, with at most one unsupported sample in a row.
 The ten-second rescue can return once to a saved position within eight yards after a harmless drop, checking shut doors, landing hazards and idle enemies. The bot saves its position when it is at most one yard above the player or a walking step within five yards horizontally, and discards it when the leader or instance changes.
@@ -292,6 +306,8 @@ Hazard rest checks their live state in dungeons and raids even when the follow w
 The escape hold checks for a real party leader in a five-player dungeon. Existing ground-effect geometry keeps its run-based default.
 It records door refusals per candidate walk so the scan can check nearer exits when the normal search finds no clean one.
 Checking an escape candidate can report a shut door without queuing a recovery walk.
+The optional same-side rule uses the live mesh route even with firm escape off.
+Stationary bots outside unchanged hazards can resume expired scans.
 The gate watch matches movement refusals to confirmed clicks, checks the floor at separate stand and crossing points, and uses the ordinary object action for the nearest eligible bot.
 The lead's ordinary reopening can run after 20 seconds of active waiting. A dead lead clears the hold and leaves queued run work eligible to go out.
 With the optional player-led chase guard enabled, the damage hook records which party member an enemy last hit and when.
@@ -354,6 +370,7 @@ The bot manager still checks the party and starts the engine when the bot reache
 `forever/src/host` holds the server-side features the engine and the commands ask about. The main groups:
 
 A party buff can check whether an active run in the bot's dungeon copy has ordered a pull.
+Pool poison upkeep stocks one guarded dose outside combat and uses the item's on-use spell on the equipped weapon.
 Mail, trade, bank and auction paths use the hire kit guard for items registered as temporary. Replaced gear can use
 direct mail when the bags are full, so that path checks the temporary item registry before creating an attachment.
 Hire restock uses the guarded equip path for bagged thrown weapons. It logs each lasting equip refusal once per hire and result code until the log cache clears above 4096 pairs.
@@ -415,11 +432,13 @@ The host can restore the master when the owner rejoins the group in world, allow
 | Open-world PvP | `TbHostWorldPvp` | Gives the seek role to a share of free bots and honours the core's PvP state. |
 | Raids | `TbTactics`, `TbH3`, `TbH4`, `TbOnyxia`, `TbOnyxiaGround` | Raid tactics, group-fight commands, boss observation. |
 | Raid orders | `TbHostRaidTactics` | The player's `raid status`, `raid tankface` and `raid douse` orders: one status read per bot, one step along the checked route away from the raid for the tank a boss holds, and one item cast on a rune object. The only raid-specific facts are the rows of `forever/data/raid/douse.csv` (item, game-object and instance-record ids), checked against the core's item and game-object stores at startup; the code names no boss, map or item. |
+| Raid swing estimate | `TbRaidCombatHealing` | Reads a raid boss's weapon damage and applies the core's armor calculation. |
+| Raid healing economy | `TbRaidCombatHealing` | Checks raid combat, tank role, attackers, and periodic damage to identify eligible routine heals. |
 | Raid groups | `TbRaidLayout`, `BotMgr::Login`, `BotMgr::JoinParty` | Behind `TortoiseBots.Raid.Enable` (default 0) the host's party joins form raids up to 40: a sixth member converts the party with the core's public `Group::ConvertToRaid`. `.tb layout` applies the legacy `runtime/RaidLayoutPolicy.h` plan through the public `Group` subgroup and member-flag calls. No new core seam; see `forever/docs/RAID-GROUPS.md`. |
 | Raid consumables | `TbRaidConsumables` | The compiled consumable table, the map and mode gate for one bot, and the held/due/uncovered answers `.tb state` prints; every row is checked against the item and spell mirrors at startup, a free cast is chosen from that checked index by the bot's role and category (a weapon row only for the main-hand weapon family the table names), and a weapon slot counts as kept only for one of the table's own temporary enchantments. The brain's due list (the same held/due answers, plus `GroupHasRealPlayer`: a group with a real player in it) drives the `raid consumable` trigger and action; mode 1 uses the bag item the host hands with its target (`BagUseFor`: a weapon row's equipped main hand, refused when the weapon does not fit), mode 2 casts the checked index row; both paths skip a row Forever's stacking would make add nothing (`host/TbConsumableStack.h`: a weaker elixir than the one already up, an elixir whose stat a raid buff covers, unless it carries another effect the stat group does not count such as the Mongoose's critical strike) and take the next row or category, while any aura of the core's one-flask group (the Natural flasks included) fills the flask slot and keeps a second flask from going over it. A use the core refuses is held on one named cooldown (`RefusedUseRetry`, 30 s) so it is not repeated every trigger. |
 | Automations | `TbAutoTrain`, `TbAutoSkillSpells`, `TbClassQuestSpells`, `TbTalents`, `TbAutoProfs`, `TbAutoTools`, `TbAutoHunterPet`, `TbAutoFood`, `TbAutogear`, `TbMountShop` | Login/level syncs that keep bots trained, profession-skilled and specialized, geared, fed and mounted. |
 | Quests | `TbQuestHelpers` | Checks core eligibility and storage for all rewards together before a direct payout. |
-| Rolls/party state | `TbLootHelpers`, `TbRollVote`, `TbRollWon`, `TbPartyState` | Loot-method votes, won-roll reporting, party state queries. The loot vote helper submits a pass when the bag floor blocks taking the item and reports that to its caller. |
+| Rolls/party state | `TbLootHelpers`, `TbRollVote`, `TbRollWon`, `TbPartyState` | Loot-method votes, won-roll reporting, party state queries. The loot vote helper submits a pass when the bag floor blocks taking the item and reports that to its caller. The host remembers accepted votes by loot GUID and slot while a roll remains open. |
 | Alt-bots | `TbHostAltBots`, `TbHostAltLevelZone` | A player's own character playing on its own after it leaves the group, and the one-time move of a starting alt to a zone that fits its level. |
 | Instance tidiness | `TbHostAbandoned`, `TbHostAbandonedPure` | The 15-second sweeps that bring pool and autonomous bots home from an instance no real player is in, and that disband orphaned bot-only parties (skipping bot-only parties explicitly formed with `.tb party`, per `ExplicitPartyPolicy.h`, until disbanded or a real player joins or leaves), plus the map-change pass that lets an owned bot follow its player out of an instance. |
 | Ready check | `TbReadyCheck`, `TbReadyCheckPure` | The bot's answer to the core's party ready check (the session's `SMSG_READY_CHECK_STARTED`), TB's readiness checkers and thresholds, the readiness line whispered to the player, and `.bot action ready` / the addon's `action ready`, which run the same engine action. With `AiPlayerbot.ForceRebuffOnReadyCheck` on, an out-of-combat check is reported and held (`Defer`, a raised session start), the top-off window runs, and the `ready reply` action answers the held start by serial; a manual order and a bot in combat answer at once. The defer/cap rule is `ai/playerbot/ReadyRebuffPolicy.h`. |
@@ -445,12 +464,18 @@ rogue's Sap spell even with automatic crowd control off and respects the rogue's
 For a standing or missing stand-pull target, the host checks the planned route and the tank's active path for damaging
 liquid and shut doors. Both route guards treat the target's formation and its summons as part of the pull.
 A body pull with a single approach point checks the generated ground route before the tank takes it.
+The early away locate read requires idle default and current movement within 5 yards of home, without a waypoint path or a walking formation leader.
+The spawn index counts creature pool members at load, and stand reads use the instance's selected slots.
+`python3 forever/tools/plan_spawn_pools.py <core-path>` lists pool choices for shipped pulls at the pinned revision.
+Its walk intersections use straight route segments and indicate where to check for extra packs in game.
 
 The run door watch keeps the cached door models available during pauses with a player in the party, so run-owned movement can check a route against the live door state.
 While paused, a new walk outside the run clears the action remembered by the run's live door check.
 The watch reads combat targets only at a shut gate during combat in a bot-led run with the gate wait enabled.
 
 For a boss door gather, `TbRunFacts` uses the door's collision model to read which side each party member is on.
+Every boss-door retry requires a known inside position within 1.5 yd for the lead bot and 3.5 yd for everyone else, including when the party walks back.
+For an altar retry after a wipe, the host reads the door from the open step immediately before the ritual in the same leg.
 `BotRunDoorOpeningYd` gives how near the run opens a door. `BotRunDoorApproachClear` checks the current key door's opener and reads for idle packs along the shortened leader walk.
 `BotRunOpenGateTarget` names the game object an active open order of a bot targets, so the shut-door check leaves that gate to the opener.
 `TbRunPlan` reads the live boss from the spawn index so a bot can release its pet as soon as the boss engages.
@@ -528,6 +553,9 @@ Its bot task is an ordinary open, and the task releases its own walk back to the
 The task records the opener's order sequence when issued.
 Before use, the task checks the current party for combat in the same instance and for a dead tank or party bot.
 Run control accepts the player tank and retains the usual access for the server console and scripts.
+The raid guide resolves the raid roster once per tick and passes that roster to the encounter and object reader.
+The same roster read tracks how long enemies have attacked healers and members below half health.
+
 The guide's combat check lets a bot behind a shut Scholomance gate attack visible guardians before the tank hits them.
 
 | Responsibility | Owner |
@@ -581,6 +609,8 @@ the door state, existing aggro range read, and current party positions to decide
 For key doors outside the leg's rules, the host reads the door that refused the leader's walk and uses the gate walk and click for nearby members.
 
 The host returns the path type for an accepted member walk so the run can detect an incomplete return path.
+The walk floor check reads existing follow splines on the bot update and final path vertices before an ordinary follow or stay walk launches.
+With `TortoiseBots.Run.StepOffOnMesh` enabled, a plain stand pull can check up to six visible candidates per unit per read.
 In running bot-led five-player dungeons, the host checks the lead's position every update and keeps two minutes of on-foot
 points for stalled followers. A paused run, a missing lead or movement outside the trail rules breaks links between points.
 The recorder usually spaces samples 1.5 yards apart and keeps the lead's exact stop in parties of bots alone.

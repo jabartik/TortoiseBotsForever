@@ -66,13 +66,19 @@ void FuryWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "victory rush",
         NextAction::array(0, new NextAction("victory rush", ACTION_HIGH + 1), NULL)));
 
+    bool const whirlwindFirst = ai->GetBot()->GetLevel() == 60 && !ai->IsTank(ai->GetBot());
     triggers.push_back(new TriggerNode(
         "bloodthirst",
-        NextAction::array(0, new NextAction("bloodthirst", ACTION_NORMAL + 3), NULL)));
+        NextAction::array(0, new NextAction("bloodthirst", ACTION_NORMAL + (whirlwindFirst ? 2 : 3)), NULL)));
 
     triggers.push_back(new TriggerNode(
         "whirlwind",
-        NextAction::array(0, new NextAction("whirlwind", ACTION_NORMAL + 2), NULL)));
+        NextAction::array(0, new NextAction("whirlwind", ACTION_NORMAL + (whirlwindFirst ? 3 : 2)), NULL)));
+
+    // Use the remaining Battle Stance window before the Berserker upkeep row closes it.
+    triggers.push_back(new TriggerNode(
+        "spearing strike",
+        NextAction::array(0, new NextAction("spearing strike", ACTION_MOVE + 0.5f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "fury heroic strike",

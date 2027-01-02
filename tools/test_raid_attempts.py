@@ -11,6 +11,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import raid_attempts
+import trace_score
 
 
 def trace(count=20, fire=True):
@@ -74,6 +75,20 @@ class RaidAttempts(unittest.TestCase):
         self.assertEqual(status, 0, output)
         self.assertNotIn("private-", output)
         return json.loads(output)
+
+    def test_readers_accept_64_hostiles_in_one_frame(self):
+        hostiles = [first(100), ("0xa2", 100, True, "0x1")]
+        hostiles.extend((f"0x{i:x}", 100, True, None) for i in range(256, 318))
+        records = trace() + [frame(0, *hostiles), end(0, frames=1)]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trace.jsonl"
+            path.write_text("".join(json.dumps({"run": "example", "v": 1, **row}) + "\n" for row in records),
+                            encoding="utf-8")
+            frames = raid_attempts.load_trace(path)[5]
+            self.assertEqual(list(frames[0][1]), [mob[0] for mob in hostiles])
+            scored = trace_score.load_trace(path)
+            self.assertEqual(scored.bad_lines, 0)
+            self.assertEqual(scored.frames[0]["mobs"], records[-2]["mobs"])
 
     def test_kill_wipe_reset_and_comparison(self):
         records = trace() + [

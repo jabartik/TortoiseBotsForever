@@ -15,6 +15,7 @@ from wanderers_trial_checks import assert_patrol
 PLAN = 'shadowfang_keep'
 PACK = (2, 1)
 PATROL = (2, 2)
+TRIAL_BASE = '2026_12_31_01_tortoisebots_party_chat_water.sql'
 TRIAL = Path(scout.DATA) / 'tries' / f'wanderers-{PLAN}.sql'
 UNDO = TRIAL.with_name(f'wanderers-{PLAN}-undo.sql')
 
@@ -22,7 +23,7 @@ UNDO = TRIAL.with_name(f'wanderers-{PLAN}-undo.sql')
 class ShadowfangKeepTrial(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        _, cls.map_id, rows, units = scout.load_plan_migrations(PLAN)
+        _, cls.map_id, rows, units = scout.load_plan_migrations(PLAN, upto=TRIAL_BASE)
         _, cls.rows, cls.units = _sql_engine_run(rows, units, '')
 
     def apply(self, path, rows, units, fits=1):

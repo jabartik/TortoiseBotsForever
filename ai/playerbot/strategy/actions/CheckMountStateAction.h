@@ -60,6 +60,8 @@ namespace ai
         // The group needs the form off (a fight or a heal): Mount() never enters a travel form while it stands.
         bool groupFightsForTravelForm = false;
         bool groupNeedsHealForTravelForm = false;
+        // AiPlayerbot.HumanLike: the mount verdict is held until this bot's own start time.
+        uint32 humanMountUntilMs = 0;
         // The "mount in a safe place" coin flip, rolled once by the plan and
         // reused by the Execute that follows it, so the 50 % chance is not
         // rolled twice (25 %). -1 = not rolled for this decision.

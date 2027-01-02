@@ -113,12 +113,14 @@ class ReviveReturnWiring(unittest.TestCase):
         # reviewed against the gate before it is added here). TickBody's own call is a wait row's walker pull: a wait
         # row has no stand of its own, and a pull or boss row still passes the dispatch guard above before FightStep.
         # MopUpPull (TortoiseBots.Run.PackMopUp) runs only from WaitForPatroller, which FightStep reaches behind that guard.
+        # The still-body pull (#1319) sits inside StandPullAwayWait, reached only through FightStep behind the guard.
         pulls = {enclosing(m.start()) for m in re.finditer(r"PullUnit\(r, f,", policy)}
         self.assertEqual(pulls, {"WalkBack", "PackResidueTick", "StandPullAwayWait", "StepFightHoldTick", "FightStep",
                                  "MoveStep", "HoldStep", "TickBody", "MopUpPull", "StandPullAwayDispatch"})
         away_calls = list(re.finditer(r"StandPullAwayDispatch\(r, f,", policy))
         self.assertEqual([enclosing(call.start()) for call in away_calls],
-                         ["StandPullMissingRetryTick", "StandPullAwayWait", "StandPullAwayWait"])
+                         ["StandPullMissingRetryTick", "StandPullAwayWait", "StandPullAwayWait",
+                          "StandPullAwayWait"])
         retry_calls = list(re.finditer(r"&& StandPullMissingRetryTick\(r, f,", policy))
         self.assertEqual([enclosing(call.start()) for call in retry_calls], ["StandPullAwayWait"])
         wait_calls = list(re.finditer(r"StandPullAwayWait\(r, f,", policy))

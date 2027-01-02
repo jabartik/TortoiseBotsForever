@@ -3094,7 +3094,7 @@ bool ai::FollowFindClosedDoorOnSegment(Player* bot, G3D::Vector3 const& from, G3
 
 static bool RunRouteDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
     char const* action, bool recover, std::vector<G3D::Vector3>* approach = nullptr, ObjectGuid except = ObjectGuid(),
-    bool openWalk = false)
+    bool openWalk = false, DoorWatch::NearDoor* refused = nullptr)
 {
     if (route.size() < 2 || !ai::RunWalkDoorGate(ai, bot, action))
         return false;
@@ -3110,6 +3110,8 @@ static bool RunRouteDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
         return false;
     }
     NoteRunRouteDoorVeto(ai, bot, *spot, action, recover && running);
+    if (refused)
+        *refused = *spot;
     return true;
 }
 
@@ -3173,7 +3175,8 @@ bool ai::OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float 
     uint32 const mapId = bot->GetMapId();
     LastMovement& movement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
     DoorVeto::Ask& ask = movement.ownStepDoorAsk;
-    if (DoorVeto::RefusedBefore(ask, mapId, x, y, z, actionName, nowMs))
+    if (DoorVeto::RefusedBefore(ask, mapId, x, y, z, actionName, nowMs) &&
+        FollowDoorShut(FollowDoorObject(bot, ask.door)))
         return true;
 
     WorldPosition const from(bot);
@@ -3181,7 +3184,7 @@ bool ai::OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float 
     std::vector<WorldPosition> route = from.GetPathTo(to, bot);
     if (route.size() < 2)
         route = {from, to};
-    bool const vetoed = RunRouteDoorVetoed(ai, bot, route, actionName.c_str(), recover);
+    bool const vetoed = RunRouteDoorVetoed(ai, bot, route, actionName.c_str(), recover, nullptr, {}, false, &ask.door);
     if (vetoed)
         DoorVeto::NoteRefused(ask, mapId, x, y, z, actionName, nowMs);
     return vetoed;
@@ -6173,7 +6176,8 @@ bool ai::IdleClearClimbReachHeld(PlayerbotAI* ai, Player* bot, Unit* target)
     return true;
 }
 
-bool ai::IdleClearReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd, bool restOnly)
+bool ai::IdleClearReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd,
+    bool restOnly, bool checkChaseRetry)
 {
     if (IdleClearClimbReachHeld(ai, bot, target))
         return true;
@@ -6193,15 +6197,29 @@ bool ai::IdleClearReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, float re
         run.fight = fight;
         run.stall = ai::IdleClearStall();
     }
-    std::vector<ai::StandPullIdlePack> packs;
-    if (run.stall.off || !StandLeashIdlePacksOf(ai, bot, packs))
+    if (run.stall.off)
         return false;
+    IdleClearChaseRetry retry = IdleClearChaseRetry::Normal;
+    if (TortoiseBots::run::tuning::HoldClearRunningChaseOn() && !restRule)
+    {
+        IdleClearChaseMemory const& chase =
+            ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().idleClear.chase;
+        if (IdleClearChaseRetryPending(chase, fight, TortoiseBots::guid::Key(target->GetGUID()), WorldTimer::getMSTime()))
+            retry = IdleClearChaseRetryFor(TortoiseBots::run::IdleClearChaseVictimOf(bot, target),
+                bot->IsWithinMeleeRange(target), StandPullPlayerOrdered(ai, target));
+        if (retry == IdleClearChaseRetry::Allow)
+            return false;
+    }
+    bool const retryHeld = checkChaseRetry && retry == IdleClearChaseRetry::Hold;
+    std::vector<ai::StandPullIdlePack> packs;
+    if (!StandLeashIdlePacksOf(ai, bot, packs))
+        return retryHeld;
     ai::StandPullWalkPoint const end = ai::IdleClearWalkEnd({bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()},
         {target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()},
         std::max(reachYd, bot->GetMeleeRange(target)));
     if (!ai::IdleClearEndHeld(end, packs, IdleClearHurtsHealer(bot, target), StandPullPlayerOrdered(ai, target),
             [&](ai::StandPullIdlePack const& pack) { return ai::FormationPackSeen(bot, end.x, end.y, end.z, pack); }))
-        return false;
+        return retryHeld;
     std::uint64_t health = 0;
     bool const inReach = IdleClearPartyInReach(ai, bot, restRule, health);
     if (!ai::IdleClearStallTick(run.stall, inReach, health, WorldTimer::getMSTime()))
@@ -6226,8 +6244,13 @@ bool ai::IdleClearEngageDue(PlayerbotAI* ai, Player* bot)
     if (!target || bot->IsWithinMeleeRange(target) ||
         !IdleClearReachHeld(ai, bot, target, sPlayerbotAIConfig.meleeDistance))
         return false;
-    std::uint32_t& last = ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().idleClear.engageMs;
+    ai::IdleClearMemory& memory =
+        ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().idleClear;
     std::uint32_t const now = WorldTimer::getMSTime();
+    if (TortoiseBots::run::tuning::HoldClearRunningChaseOn() && !restRule &&
+        ai::IdleClearChaseRetryPending(memory.chase, fight, TortoiseBots::guid::Key(target->GetGUID()), now))
+        return false;
+    std::uint32_t& last = memory.engageMs;
     if (last && now - last < 1000)
         return false;
     last = now;

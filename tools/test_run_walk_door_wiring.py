@@ -81,8 +81,8 @@ class RunWalkDoorWiring(unittest.TestCase):
         self.assertRegex(step, r"auto const\* bossDoor = DungeonRun::BossDoorRow\(run\);[\s\S]*?"
                                r"if \(point && !f\.anyInCombat\)\s*world\.ReadBossDoor\(f, \*bossDoor, \*point\);")
         door = function_body(facts, r"void ReadBossDoor\(Facts& f, ai::PlanStep const& boss, ai::PlanStep const& point\)")
-        self.assertIn("fx::ReadWaitObject(f, ReadObject(boss.door, boss.x, boss.y, boss.z, "
-                      "ai::kPlanDoorSearchYd, &door));", door)
+        self.assertRegex(door, r"fx::ReadWaitObject\(f, ReadObject\(boss\.door \? boss\.door : boss\.entry,\s*"
+                               r"boss\.x, boss\.y, boss\.z, ai::kPlanDoorSearchYd, &door\)\);")
 
     def test_only_a_shut_door_crossing_replaces_native_target_motion(self):
         for name, point_walk, native in (("Follow", "MoveTo2", "->MoveFollow("),

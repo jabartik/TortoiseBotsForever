@@ -1231,6 +1231,7 @@ struct HopObs
     float endX = 0.0f, endY = 0.0f, endZ = 0.0f;
     float pathYd = 0.0f;
     float straightYd = 0.0f;
+    bool onPoolWalk = false;
 };
 
 // The move case's hostile loop (Commander.cpp:12594-12648). A hop unit is one within kHopPullYd of the point the facts are read for. A WALK BACK
@@ -1245,7 +1246,7 @@ inline void ReadHopUnits(Facts& f, DungeonRun::Run const& run, float cx, float c
     {
         bool const nearPoint = Dist3(h.x, h.y, h.z, cx, cy, cz) <= kHopPullYd;
         bool const nearLead = run.walkBack && Dist3(h.x, h.y, h.z, leadX, leadY, leadZ) <= kWalkBackSeeYd;
-        if ((!nearPoint && !nearLead) || h.inCombat)
+        if ((!nearPoint && !nearLead && !h.onPoolWalk) || h.inCombat)
             continue;
         if (run.plan && ai::PlanNamesEventUnit(*run.plan, h.entry))
             continue;
@@ -2569,6 +2570,7 @@ struct StandPullOwnObs
     bool evading = false;
     std::uint32_t health = 0;
     std::uint32_t maxHealth = 0;
+    bool still = false;
 };
 
 // The StandPullOwnObs -> StandPullOwnBody view used by FillStandPullOwn and the host's escort fallback.
@@ -2586,6 +2588,7 @@ inline DungeonRun::StandPullOwnBody StandPullOwnBodyOf(StandPullOwnObs const& o)
     b.stealthed = o.bodyStealthed;
     b.health = o.health;
     b.maxHealth = o.maxHealth;
+    b.still = o.still;
     return b;
 }
 
@@ -2738,12 +2741,15 @@ inline void FillStandPullOwn(Facts& f, DungeonRun::Run const& run, std::vector<S
         auto const rank = [&](StandPullOwnObs const& o)
         {
             bool const pullable = o.attackable && !o.evading && !o.bodyStealthed;
-            bool const eligible = DungeonRun::StandPullAwayBodyEligible(run, f, StandPullOwnBodyOf(o));
+            StandPullOwnBody const body = StandPullOwnBodyOf(o);
+            bool const eligible = DungeonRun::StandPullAwayBodyEligible(run, f, body);
+            if (run.standPullEarly && o.bodyGuid == run.standPullAwayPullGuid)
+                return 6;
             if (eligible && run.standPullStill.failed && run.standPullStill.ms >= DungeonRun::kStandPullStillMs &&
                 o.bodyGuid == run.standPullStill.guid)
                 return 5;
             float const yd = ai::PlanDistance(rowX, rowY, rowZ, o.x, o.y, o.z);
-            bool const inWindow = yd >= DungeonRun::kAwayLocateMinYd && yd <= DungeonRun::kAwayLocateMaxYd;
+            bool const inWindow = DungeonRun::StandPullAwayBodyInWindow(run, f, body, yd);
             if (eligible && inWindow)
                 return 4;
             if (eligible)
@@ -2765,19 +2771,7 @@ inline void FillStandPullOwn(Facts& f, DungeonRun::Run const& run, std::vector<S
         }
         if (!pick)
             continue;
-        StandPullOwnBody body;
-        body.formation = pick->formation;
-        body.guid = pick->bodyGuid;
-        body.entry = pick->entry;
-        body.x = pick->x;
-        body.y = pick->y;
-        body.z = pick->z;
-        body.attackable = pick->attackable;
-        body.evading = pick->evading;
-        body.stealthed = pick->bodyStealthed;
-        body.health = pick->health;
-        body.maxHealth = pick->maxHealth;
-        f.standPullOwnBodies.push_back(body);
+        f.standPullOwnBodies.push_back(StandPullOwnBodyOf(*pick));
     }
     // TortoiseBots.Run.StandPullLeaveLaterRow: a formation whose own spawns of the row are all read dead while every
     // configured member is read and every living member belongs to a unit row of a later step (laterRow), out of combat
@@ -3943,6 +3937,8 @@ public:
 // though the point is out of sight; false with him alive and too far (the ordinary gate then holds).
 inline bool ReadEscortNpc(Facts& f, DungeonRun::Run const& run, StepWorld& w, LeadView const& lead)
 {
+    if (!run.plan || lead.mapId != run.plan->map)
+        return false;
     std::size_t const start = DungeonRun::EventGossipStartStep(run);
     if (start == static_cast<std::size_t>(-1) || !run.plan || start >= run.plan->steps.size() ||
         run.plan->steps[start].kind != ai::PlanStepKind::Gossip || !run.plan->steps[start].entry)
@@ -4200,6 +4196,14 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
     {
         ReadEscortNpc(f, run, w, lead);
         ReadEscortAttackers(f, w);
+        if (const PlanStep* const b = EscortLastBoss(run);
+            b && run.step <= static_cast<std::size_t>(b - run.plan->steps.data()))
+        {
+            auto const found = w.CreaturesOfEntry(b->entry, DungeonRun::kEscortNpcRangeYd);
+            bool const alive = std::any_of(found.begin(), found.end(), [](CreatureObs const& c) { return c.alive; });
+            if (!alive && std::any_of(found.begin(), found.end(), [](CreatureObs const& c) { return !c.alive; }))
+                f.bossOwnDead = true, f.bossOwnDeadEntry = b->entry, f.bossDeadNearSpot = true;
+        }
     }
     bool const wantsApproach = !f.seen && run.phase != Phase::Walk && !run.regroup && lead.mapId == run.plan->map;
     f.approachRead = f.seen || wantsApproach;
@@ -4736,7 +4740,7 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
             f.restWalkBlockReachYd = route.blockReachYd;
         }
     }
-    bool const stillPull = run.standPullStill.failed &&
+    bool const stillPull = !run.standPullEarly && run.standPullStill.failed &&
         (!run.standPullStill.tried || run.standPullAwayPullGuid == run.standPullStill.guid);
     if (run.standPullAwayLocateWanted && (DungeonRun::Tuning().standPullAwayLocate || stillPull) &&
         (!f.anyInCombat || (stillPull && DungeonRun::StandPullStillCombatQuiet(run, f))))

@@ -41,6 +41,16 @@ int main()
     CHECK(!MealSleepOver(wsince, wuntil, wsince + 5000u));
     CHECK(MealSleepOver(wsince, wuntil, wsince + 24000u));
 
+    // An attack order, damage taken or a fight in the group ends a meal sleep at once.
+    CHECK(MealSleepEndsOnFight(true, false, false, true, false, false));
+    CHECK(MealSleepEndsOnFight(true, false, false, false, true, false));
+    CHECK(MealSleepEndsOnFight(true, false, false, false, false, true));
+    // Nothing fighting: the meal goes on; a wait and a spell in progress are not cut.
+    CHECK(!MealSleepEndsOnFight(true, false, false, false, false, false));
+    CHECK(!MealSleepEndsOnFight(false, false, false, true, true, true));
+    CHECK(!MealSleepEndsOnFight(true, true, false, true, true, true));
+    CHECK(!MealSleepEndsOnFight(true, false, true, true, true, true));
+
     // Every player order wakes the bot; doing orders stand it up, calm ones keep a meal going.
     for (char const* v : { "follow", "come", "stay", "hold", "move-direct", "free", "attack", "pull", "rest", "flee" })
         CHECK(OrderWakesBot(v));

@@ -75,6 +75,18 @@ namespace
     }
 }
 
+bool ThunderClapTrigger::IsActive()
+{
+    return ThunderClapStanceAvailable(ai->HasAura("battle stance", bot), ai->HasAura("defensive stance", bot)) &&
+        DebuffTrigger::IsActive();
+}
+
+bool ThunderClapSnareTrigger::IsActive()
+{
+    return ThunderClapStanceAvailable(ai->HasAura("battle stance", bot), ai->HasAura("defensive stance", bot)) &&
+        SnareTargetTrigger::IsActive();
+}
+
 bool ThunderClapOnPackTrigger::IsActive()
 {
     uint32 enemies = 0;
@@ -218,10 +230,43 @@ bool VictoryRushTrigger::IsActive()
     return target && bot->IsWithinMeleeRange(target);
 }
 
+bool SpearingStrikeTrigger::HasFuryWindow()
+{
+    Unit* target = GetTarget();
+    if (bot->GetLevel() != 60 || ai->IsTank(bot) || !ai->HasSpell("spearing strike") ||
+        !target || target->GetHealthPct() <= 20.0f || !bot->IsWithinMeleeRange(target))
+        return false;
+    for (char const* strike : {"bloodthirst", "whirlwind"})
+    {
+        uint32 const id = AI_VALUE2(uint32, "spell id", strike);
+        SpellInfo const* info = id ? sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE) : nullptr;
+        if (info && bot->GetSpellHistory()->GetRemainingCooldown(info).count() < 1500)
+            return false;
+    }
+    return true;
+}
+
 bool FuryHeroicStrikeTrigger::IsActive()
 {
     return (ai->IsTank(bot) || ShouldHeroicStrikeForFury(bot->GetLevel(), AI_VALUE2(uint8, "rage", "self target")))
         && HeroicStrikeTrigger::IsActive();
+}
+
+bool DeathWishTrigger::IsActive()
+{
+    if (ai->IsTank(bot) || AI_VALUE2(bool, "trigger active", "healer low mana"))
+        return false;
+    return BoostTrigger::IsActive() && ai->CanCastSpell(spell, bot, 0, nullptr, true);
+}
+
+bool RecklessnessTrigger::IsActive()
+{
+    uint32 dw = AI_VALUE2(uint32, "spell id", "death wish");
+    uint32 reck = AI_VALUE2(uint32, "spell id", "recklessness");
+    SpellInfo const* dwInfo = dw ? sSpellMgr->GetSpellInfo(dw, DIFFICULTY_NONE) : nullptr;
+    SpellInfo const* reckInfo = reck ? sSpellMgr->GetSpellInfo(reck, DIFFICULTY_NONE) : nullptr;
+    bool shared = dwInfo && reckInfo && dwInfo->GetCategory() && dwInfo->GetCategory() == reckInfo->GetCategory();
+    return !(shared && dw != 0) && BoostTrigger::IsActive();
 }
 
 bool RecklessnessTrigger::IsBonusTarget(Unit* target) const
@@ -232,8 +277,5 @@ bool RecklessnessTrigger::IsBonusTarget(Unit* target) const
 
 bool FuryDeathWishTrigger::IsBonusTarget(Unit* target) const
 {
-    Creature* creature = target->ToCreature();
-    return BoostTrigger::IsBonusTarget(target) ||
-        (!ai->IsTank(bot) && creature && creature->IsElite() && creature->GetHealthPct() > kEliteBoostHealthFloor &&
-            bot->IsWithinMeleeRange(creature));
+    return target != nullptr;
 }

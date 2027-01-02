@@ -48,7 +48,7 @@ class HazardRestDoors(unittest.TestCase):
         self.assertIn("addRing(closest->radius + 1.0f, true);", append)
         self.assertNotIn("scan =", append)
         self.assertNotIn("scan.builtMs", append)
-        self.assertRegex(member, r"HazardRestScanTick\([^;]+readWalk, recheck,[^;]+addDoorEdge\);")
+        self.assertRegex(member, r"HazardRestScanTick\([^;]+readWalk, recheck,[^;]+addDoorEdge, preferClearWalk\);")
         self.assertIn("now - scan.builtMs > 8000", member)
 
         scan = function_body(read("runtime/DungeonRunPolicy.h"), r"int HazardRestScanTick\(")

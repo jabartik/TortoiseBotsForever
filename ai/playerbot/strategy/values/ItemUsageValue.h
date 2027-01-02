@@ -84,7 +84,8 @@ namespace ai
         ItemUsageValue(PlayerbotAI* ai, std::string name = "item usage") : CalculatedValue<ItemUsage>(ai, name), Qualified() {}
         virtual ItemUsage Calculate() override;
 
-        static ItemUsage QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot, PlayerbotAI* facade = nullptr);
+        static ItemUsage QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot, PlayerbotAI* facade = nullptr,
+            bool* specCorrection = nullptr);
         // RangedUpgradePolicy.h on the bot's own gear, bags, skills and spells: may an automatic path swap the ranged
         // slot to `proto` (true for anything that is no pull weapon), and could the bot open a pull with `proto` now.
         // fromBags: `proto` lies in the bags, so the worn weapon takes its slot; else the worn one needs one of its own.

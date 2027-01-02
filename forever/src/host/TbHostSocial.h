@@ -9,12 +9,14 @@
 
 #include "ObjectGuid.h"
 
+class Group;
 class Player;
 
 namespace tbhost
 {
 namespace social
 {
+uint32_t PartyMasterOwnerAccount(Player* bot, Group const& group);
 // One pass for one bot with a master. Remembers the party and the master it had there; when that master is no longer a
 // member, the bot leaves with him, unless it is a hire, a commanded bot or a dungeon crew.
 void Tick(Player* bot, bool ownedBot);

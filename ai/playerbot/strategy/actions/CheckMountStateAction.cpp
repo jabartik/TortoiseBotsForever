@@ -1,6 +1,7 @@
 
 #include "playerbot/MountDismountPolicy.h"
 #include "playerbot/policy/travel/MountFollowPolicy.h"
+#include "playerbot/policy/world/HumanLikePolicy.h"
 #include "playerbot/policy/travel/MountShopPolicy.h"
 #include "playerbot/policy/travel/MountBreakEvenPolicy.h"
 #include "playerbot/GroupMembers.h"
@@ -267,6 +268,15 @@ bool CheckMountStateAction::Decide(Player* requester)
     }
     if (verdict == MountActionVerdict::Mount)
     {
+        uint32 const waitMs = !planOnly && ai->HumanLikeOpenWorld() && !facts.botMounted &&
+            !facts.hasAttackers && !facts.groupFights && !facts.groupNeedsHeal ?
+            ai->HumanLikeHold(humanMountUntilMs, ai::humanlike::kMount) : 0;
+        if (waitMs)
+        {
+            SetDuration(waitMs);
+            return true;
+        }
+        if (!planOnly) humanMountUntilMs = 0;
         bool const limitSpeedToGroup = facts.travelTravelingCanMount || facts.farRpgTarget || facts.safePlacePreMount;
         if (DebugMount() && !IsMounted)
             ai->TellPlayerNoFacing(requester, "Mount.");

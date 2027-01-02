@@ -116,9 +116,10 @@ public:
         virtual bool isUseful() override
         {
             // Also gates Aimed Shot's fallback path, which bypasses ArcaneShotTrigger.
-            bool const moving = !bot->IsStopped() || sServerFacade.isMoving(bot);
+            bool const survival = ai->GetTalentSpec() == PlayerTalentSpec::TALENT_SPEC_HUNTER_SURVIVAL;
             return HunterHasRangedAmmo(ai) &&
-                HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, "mana", "self target"), moving) &&
+                HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, "mana", "self target"),
+                    sPlayerbotAIConfig.lowMana, survival, !bot->IsStopped() || sServerFacade.isMoving(bot)) &&
                 CastSpellAction::isUseful();
         }
     END_SPELL_ACTION()
@@ -691,6 +692,7 @@ public:
     {
     public:
         CastImmolationTrapOnTargetAction(PlayerbotAI* ai) : TrapOnTargetAction(ai, "immolation trap") {}
+        bool isUseful() override;
     };
 
     class CastImmolationTrapInPlaceAction : public TrapInPlace

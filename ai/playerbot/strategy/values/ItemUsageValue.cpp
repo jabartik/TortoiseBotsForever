@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbItemTemplateHelpers.h"
+#include "host/gear/TbGearSourceTier.h"
 #include "playerbot/AmmoBagPolicy.h"
 #include "ItemUsageValue.h"
 #include "CraftValues.h"
@@ -937,7 +938,8 @@ bool ItemUsageValue::RangedShootsNow(Player* bot, PlayerbotAI* ai, ItemTemplate 
         ai::RangedShootsNow(ReadRangedFacts(bot, ai, proto, true));
 }
 
-ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot, PlayerbotAI* facade)
+ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot, PlayerbotAI* facade,
+    bool* specCorrection)
 {
     PlayerbotAI* ai = facade ? facade : PlayerbotAIStorage::Instance().GetAI(bot);
     AiObjectContext* context = ai->GetAiObjectContext();
@@ -948,6 +950,9 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         return ItemUsage::ITEM_USAGE_NONE;
 
     if (itemProto->GetInventoryType() == INVTYPE_NON_EQUIP)
+        return ItemUsage::ITEM_USAGE_NONE;
+    // Only test and retired items: a real drop that no source list knows must stay wearable.
+    if (TortoiseBots::gear::GearItemIsRetired(itemProto->GetId()))
         return ItemUsage::ITEM_USAGE_NONE;
 
     // A weapon the bot could not open a pull with is no upgrade (a looted gun over the tank's bow, arrows only). What
@@ -1291,9 +1296,6 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         oldItemProto->GetInventoryType() == INVTYPE_2HWEAPON && itemProto->GetInventoryType() != INVTYPE_2HWEAPON &&
         sRandomItemMgr.ShouldEquipWeaponForSlot(bot, bot->GetClass(), specId, oldItemProto, slot, false);
 
-    if (newWeaponForSpec && oldWeaponAgainstSpec && !standInTwoHander)
-        return ItemUsage::ITEM_USAGE_EQUIP;
-
     // Shield transition: a bot that can return to a shield setup (protection or
     // holy spec, or the tank role - see BotCanReturnToShield) whose off hand
     // still holds a weapon takes the shield even at lower weight. No spec lets
@@ -1308,7 +1310,11 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         itemProto->GetSubClass() == ITEM_SUBCLASS_ARMOR_SHIELD &&
         BotCanReturnToShield(bot, specId, itemProto));
     bool const oldOffSpecWeapon = (oldItemProto->GetClass() == ITEM_CLASS_WEAPON);
-    if (shieldForSpec && oldOffSpecWeapon)
+    bool const correctSpec = (shieldForSpec && oldOffSpecWeapon) ||
+        (newWeaponForSpec && oldWeaponAgainstSpec && !standInTwoHander);
+    if (specCorrection)
+        *specCorrection = correctSpec;
+    if (correctSpec)
         return ItemUsage::ITEM_USAGE_EQUIP;
 
     bool existingShouldEquip = true;
@@ -1331,10 +1337,13 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
     else if (weightsTied && itemProto->GetQuality() == oldItemProto->GetQuality() && itemProto->GetBaseItemLevel() > oldItemProto->GetBaseItemLevel())
         isBetter = true;
 
-    Item* item = CurrentItem(itemProto, bot);
+    bool const hasCandidateGuid = itemQualifier.GetItemGuidCounter() != 0;
+    Item* item = hasCandidateGuid ? bagItem : CurrentItem(itemProto, bot);
     bool itemIsBroken = item && ItemDurability(item) == 0 && ItemMaxDurability(item) > 0;
     bool oldItemIsBroken = ItemDurability(oldItem) == 0 && ItemMaxDurability(oldItem) > 0;
-    if (itemProto->GetId() != oldItemProto->GetId() && (shouldEquip || !existingShouldEquip) && isBetter)
+    bool const sameEntry = itemProto->GetId() == oldItemProto->GetId();
+    if ((!sameEntry || (hasCandidateGuid && statWeight > oldStatWeight)) &&
+        (shouldEquip || !existingShouldEquip) && isBetter)
     {
         switch (itemProto->GetClass())
         {

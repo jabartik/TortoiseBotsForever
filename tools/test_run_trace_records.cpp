@@ -570,8 +570,45 @@ static void TestScopeSetEmptiesOnLogout()
     CHECK(scope.Empty());
 }
 
+static void TestRaidFrameMobs()
+{
+    auto const isBoss = [](int id) { return id >= 1000; };
+    std::vector<int> met;
+    for (int i = 0; i < 78; ++i)
+        met.push_back(i);
+    met.insert(met.end(), {1000, 1001});
+
+    std::vector<int> expectedRaid = {1000, 1001};
+    expectedRaid.insert(expectedRaid.end(), met.begin(), met.begin() + 62);
+    CHECK(FrameMobOrder(met, isBoss, true) == expectedRaid);
+
+    std::vector<int> const expectedLegacy(met.begin(), met.begin() + 24);
+    std::vector<int> const raidOff = FrameMobOrder(met, isBoss, false);
+    CHECK(raidOff == expectedLegacy);
+    std::vector<int> party(met.begin(), met.begin() + 29);
+    party.push_back(1000);
+    std::vector<int> const partyOrder = FrameMobOrder(party, isBoss, false);
+    CHECK(partyOrder == expectedLegacy);
+
+    Builder b("r");
+    auto const frame = [&](std::vector<int> const& order)
+    {
+        std::vector<MobSample> mobs;
+        for (int id : order)
+        {
+            MobSample mob;
+            mob.guid = static_cast<uint64_t>(id) + 1;
+            mobs.push_back(mob);
+        }
+        return b.BuildFrame(500, {}, mobs);
+    };
+    CHECK_EQ(frame(raidOff), frame(expectedLegacy));
+    CHECK_EQ(frame(partyOrder), frame(expectedLegacy));
+}
+
 int main()
 {
+    TestRaidFrameMobs();
     TestHelpers();
     TestBuilderStamps();
     TestFrame();

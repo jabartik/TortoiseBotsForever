@@ -2305,6 +2305,107 @@ int main()
         CHECK(dead.find(7) == dead.end() && dead.find(6) == dead.end() && dead.find(8) != dead.end());
     }
 
+    // ---- Arathi Basin banner fights ----
+    {
+        CHECK(bg::AbOurs(bg::AbNodeState::AllianceOccupied, bg::BgSide::Alliance));
+        CHECK(bg::AbOurs(bg::AbNodeState::HordeContested, bg::BgSide::Horde));
+        CHECK(!bg::AbOurs(bg::AbNodeState::AllianceContested, bg::BgSide::Horde));
+        CHECK(bg::AbFightInRange({}, { 40.0f, 0, 0 }, bg::kBgLeashYd));
+        CHECK(!bg::AbFightInRange({}, { 40.1f, 0, 0 }, bg::kBgLeashYd));
+        CHECK(bg::AbFightInRange({}, { 0, 0, 30.0f }));
+        CHECK(!bg::AbFightInRange({}, { 0, 0, 30.1f }));
+        CHECK(bg::AbWaitForBackup(false, 2, false, 19999));
+        CHECK(!bg::AbWaitForBackup(false, 2, false, 20000));
+        CHECK(!bg::AbWaitForBackup(false, 2, true, 0));
+        CHECK(!bg::AbWaitForBackup(false, 1, false, 0));
+        CHECK(!bg::AbWaitForBackup(true, 2, false, 0));
+    }
+
+    // ---- Arathi Basin groups gather, then walk ----
+    {
+        bg::AbObjectiveFacts facts;
+        facts.side = bg::BgSide::Alliance;
+        facts.inProgress = true;
+        facts.nodes.fill(bg::AbNodeState::HordeOccupied);
+        facts.nodes[0] = bg::AbNodeState::AllianceOccupied;
+        facts.wasOurs[0] = true;
+        facts.nodePoints = {{{ 100, 0, 0 }, { 200, 0, 0 }, { 300, 0, 0 }, { 400, 0, 0 }, { 500, 0, 0 }}};
+        auto const gathering = [&](float x)
+        {
+            bg::AbPlan plan;
+            plan.target = 1;
+            plan.since = 1000;
+            plan.rallies = { 0 };
+            plan.bots.resize(4);
+            for (std::size_t i = 0; i < plan.bots.size(); ++i)
+            {
+                plan.bots[i].guid = i + 1;
+                plan.bots[i].alive = true;
+                plan.bots[i].position = { i < 2 ? x : 0.0f, 0, 0 };
+            }
+            return plan;
+        };
+        bg::AbMemory memory;
+        bg::AbPlan spread = gathering(0.0f), gathered = gathering(90.0f);
+        CHECK(bg::AbPlanStep(spread, facts, memory, 0, -1, 2000).node == 0);      // nobody there yet: wait at our base
+        CHECK(bg::AbPlanStep(spread, facts, memory, 0, -1, 16000).node == 1);     // 15 seconds are over: go
+        CHECK(bg::AbPlanStep(gathered, facts, memory, 0, -1, 2000).node == 1);     // half of the group is there: go
+    }
+
+    // ---- Arathi Basin team plans ----
+    {
+        CHECK(bg::AbBaseGoal(0, 0, 2, 2000) == 3);
+        CHECK(bg::AbBaseGoal(1500, 1800, 2, 2000) == 4);
+        CHECK(bg::AbBaseGoal(1500, 1980, 2, 2000) == 5);
+        CHECK(bg::AbBaseGoal(1800, 1200, 2, 2000) == 3);
+        CHECK(!bg::AbPlanDue(15999, 1000, false));
+        CHECK(bg::AbPlanDue(16000, 1000, false));
+        CHECK(bg::AbPlanDue(1001, 1000, true));
+        bg::AbObjectiveFacts facts;
+        facts.side = bg::BgSide::Alliance;
+        facts.nodes.fill(bg::AbNodeState::HordeOccupied);
+        facts.nodePoints = {{{ 100, 0, 0 }, { 200, 0, 0 }, { 300, 0, 0 }, { 400, 0, 0 }, { 500, 0, 0 }}};
+        CHECK(bg::AbPlanTarget(facts, facts.position, { 2, 1, 1, 4, 3 }, false, false, false) == 1);
+        CHECK(bg::AbPlanTarget(facts, facts.position, { 2, 1, 1, 4, 3 }, false, false, true) == -1);
+        CHECK(bg::AbPlanTarget(facts, facts.position, { 2, 1, 1, 0, 3 }, false, false, true) == 3);
+        CHECK(bg::AbPlanTarget(facts, facts.position, { 2, 1, 1, 0, 3 }, false, true, true) == -1);
+        facts.wasOurs[0] = true;
+        facts.nodes[0] = bg::AbNodeState::HordeContested;
+        CHECK(bg::AbPlanTarget(facts, facts.position, { 2, 1, 1, 0, 3 }, false, true, true) == 0);
+        facts.nodes[0] = bg::AbNodeState::Neutral;
+        CHECK(bg::AbPlanTarget(facts, facts.position, {}, false, false, true, false) == 0);
+        CHECK(bg::AbPlanTarget(facts, facts.position, {}, false, false, true, true) == 1);
+
+        facts.nodes[0] = bg::AbNodeState::AllianceOccupied;
+        facts.nodes[1] = bg::AbNodeState::AllianceOccupied;
+        facts.wasOurs[1] = true;
+        facts.position = { 250, 0, 0 };
+        bg::AbPlan plan;
+        plan.attacked = 1;
+        plan.bots.resize(4);
+        for (auto& bot : plan.bots)
+        {
+            bot.alive = true;
+            bot.position = facts.position;
+        }
+        bg::AbRefreshPlan(plan, facts, {}, 5, 200, 200, 2000, false, 1000);
+        CHECK(plan.posts == std::vector<int>({ 1, 0 }));
+        CHECK(plan.rallies.size() == 1);
+        CHECK(plan.target == 2);
+        bg::AbMemory memory;
+        CHECK(bg::AbPlanStep(plan, facts, memory, 2, -1, 1001).node == 1);
+        plan.bots[3].position = facts.nodePoints[1];
+        CHECK(bg::AbPlanStep(plan, facts, memory, 2, -1, 2000).node == 2);
+        plan.bots[3].position = facts.position;
+        CHECK(bg::AbPlanStep(plan, facts, memory, 2, -1, 3000).node == 2);
+
+        plan.bots.resize(9);
+        bg::AbRefreshPlan(plan, facts, {}, 11, 200, 200, 2000, true, 4000);
+        CHECK(plan.posts == std::vector<int>({ 1, 0, 1 }));
+        CHECK(plan.rallies.size() == 2);
+        CHECK(bg::AbPlanStep(plan, facts, memory, 3, -1, 19000).node == 2);
+    }
+
     // ---- The shared layer's movement gate: a step that must survive combat walks, a normal step waits ----
     {
         // A carrier hit in the enemy flag room is in combat, far from its own stand, and its walk must start.

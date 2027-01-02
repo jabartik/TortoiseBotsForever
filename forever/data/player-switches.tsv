@@ -75,6 +75,7 @@ AiPlayerbot.HireCrossFactionNeutralInns	group	0.4.1	0	You can hire across factio
 AiPlayerbot.HireGearAllQuestsAvailable	group	0.4.1	0	All gear-tier contracts are offered.	Tiers unlock in order.
 AiPlayerbot.HireGearUnlockAccountWide	group	0.4.1	0	Gear tiers unlock account-wide.	Normally per character.
 AiPlayerbot.HireLoot	group	0.4.1	0	Hired bots can roll on group loot.	Leaves loot for players.
+AiPlayerbot.HumanLike	world	1.0	0	World bots move, pause and react more like people.	Opt-in.
 AiPlayerbot.HunterCarveInReachOnly	group	0.4.1	0	Hunters use Carve only once in melee range.	Opt-in.
 AiPlayerbot.HunterSummonHawk	group	1.0	1	Hunter bots can summon a hawk to help in combat.	approved: Requires ForeverCore 0.1.45 or newer.
 AiPlayerbot.InterruptAllowStun	group	0.4.1	0	Bots can use stuns as interrupts.	Opt-in.
@@ -134,7 +135,9 @@ AiPlayerbot.WarriorGapCloser	group	0.4.1	0	Warriors swap stances to close gaps i
 AiPlayerbot.WarriorTankKeptRage	group	1.0	0	Warrior tanks use talents to judge rage after a stance change.	Opt-in.
 AiPlayerbot.WorldBuffsKeepInRaids	group	0.4.1	0	Bots can keep configured world buffs in raids.	Opt-in.
 AiPlayerbot.WorldDayRhythm	world	0.4.1	0	Free bots change their routines by time of day.	Opt-in.
+TortoiseBots.Bg.Ab.Plan	world	1.0	0	In Arathi Basin each side holds three bases and attacks in groups.	Opt-in.
 TortoiseBots.Bg.Autonomous	world	0.4.1	0	Bots can start battlegrounds without players waiting.	Opt-in.
+TortoiseBots.Bg.HumanLike	world	1.0	0	Bots in battlegrounds play more like people.	Opt-in.
 TortoiseBots.Bg.MakeRoomForPlayers	world	1.0	0	Free bots make room for players in full matches.	approved: This feature is optional in 1.0.
 TortoiseBots.BotTexts.Enable	world	0.4.1	0	Bots use the optional reply text for orders and actions.	Opt-in.
 TortoiseBots.Chat.Rpg	world	0.4.1	0	Bots say role-play lines near players.	Keeps chat quiet.

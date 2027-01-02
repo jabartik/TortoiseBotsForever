@@ -18,6 +18,11 @@ using namespace ai;
 int main()
 {
     std::cout << "Starting TortoiseBots cat stealth opener policy tests...\n";
+    CHECK(kCatStealthHoldTimeoutMs == 2000);
+    CHECK(StealthOpenerCastAllowed(true, true, true));
+    CHECK(!StealthOpenerCastAllowed(true, false, true));
+    CHECK(StealthOpenerCastAllowed(true, false, false));
+    CHECK(!StealthOpenerCastAllowed(false, true, false));
 
     // Prowl's own range gates (DruidTriggers::StealthTrigger before the split):
     // 30 yd, minus 10 when the mob already fights, minus another 10 when it runs
@@ -111,6 +116,13 @@ int main()
     CHECK(HoldsSwingForStealth(pendingExpired));
     pendingExpired.holdElapsedMs = kStealthHoldTimeoutMs;
     CHECK(!HoldsSwingForStealth(pendingExpired));
+    // The cat's own two-second deadline.
+    StealthOpenerFacts catHold = stealthedHold;
+    catHold.timeoutMs = kCatStealthHoldTimeoutMs;
+    catHold.holdElapsedMs = kCatStealthHoldTimeoutMs - 1;
+    CHECK(KeepsStealthHold(catHold));
+    catHold.holdElapsedMs = kCatStealthHoldTimeoutMs;
+    CHECK(!KeepsStealthHold(catHold));
 
     StealthOpenerFacts noKit = opener;
     noKit.hasStealthKit = false;

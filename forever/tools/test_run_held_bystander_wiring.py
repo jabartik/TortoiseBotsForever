@@ -406,6 +406,7 @@ struct Player : Unit
     bool IsInWorld() const { return true; }
     Map* GetMap() { return &map; }
     Pet* GetPet() const { return nullptr; }
+    ObjectGuid GetGUID() const { return guid; }
 };
 struct SpellInfo { uint32 Id = 0; uint32 Targets = 0; bool IsPositive() const { return false; } };
 std::vector<Unit*> world;
@@ -442,6 +443,11 @@ struct PlayerbotAI
 };
 namespace TortoiseBots
 {
+struct BotMgr
+{
+    static BotMgr& Instance() { static BotMgr manager; return manager; }
+    bool MasterAway(ObjectGuid) const { return false; }
+};
 namespace run
 {
     struct Lead { bool IsEmpty() const { return !botLed; } };

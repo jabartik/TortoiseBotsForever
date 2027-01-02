@@ -8,6 +8,7 @@
 #include "playerbot/policy/combat/MoveOutCollisionPolicy.h"
 #include "TbBotMgr.h"
 #include "AttackAction.h"
+#include "host/TbWarlockRaid.h"
 #include "FankrissFocusActions.h"
 #include "MovementActions.h"
 #include "PatchwerkSoakerActions.h"
@@ -19,6 +20,7 @@
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/BotDiagnostics.h" // SC_LOG for attack-command diagnostic trace
 #include "playerbot/strategy/generic/CombatStrategy.h"
+#include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
@@ -613,7 +615,8 @@ bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
         time_t const combatStart = ai->GetAiObjectContext()->GetValue<time_t>("combat start time")->Get();
         engage.inCombat = combatStart > 0;
         engage.combatElapsedSeconds = combatStart > 0 ? static_cast<uint32_t>(time(0) - combatStart) : 0;
-        if (TortoiseBots::ShouldHoldPetForTankLead(engage))
+        bool const raidDemonReady = WarlockEndgameDps(ai, target, true) && TargetFightsGroup(bot, target);
+        if (!raidDemonReady && TortoiseBots::ShouldHoldPetForTankLead(engage))
             return false;
     }
 
@@ -780,6 +783,8 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
                 openerFacts.hasAura = ai->HasAura("prowl", bot) || stealthedStrategy;
                 openerFacts.inCombat = StealthOpenerInCombat(sServerFacade.IsInCombat(bot), ai->IsGroupMemberNearInCombat());
                 openerFacts.hasFightTarget = target != nullptr;
+                openerFacts.timeoutMs = kCatStealthHoldTimeoutMs;
+                openerFacts.inReach = target && bot->IsWithinMeleeRange(target);
                 // The same WSG-flag refusal CastProwlAction applies: holding the swing for a prowl the
                 // action will not cast would leave a flag carrier unable to defend itself.
                 openerFacts.prowlBlocked = ai->HasAura(23333, bot) || ai->HasAura(23335, bot);
@@ -820,7 +825,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
             stealthHoldSinceMs = 0;
             stealthHoldTarget.Clear();
         }
-        else if (!stealthHoldSinceMs)
+        else if (openerFacts.inReach && !stealthHoldSinceMs)
         {
             stealthHoldSinceMs = nowMs ? nowMs : 1;
         }

@@ -156,7 +156,7 @@ Bots do not start a fight with a neutral or friendly quest giver on their own; t
 | A free bot invites a nearby real player into its party | No | `AiPlayerbot.RandomBotInvitePlayer = 0` | [Social](../world/social.md#grouping--party-invites) |
 | A free guild bot invites a guildmate into its party and an unguilded player into its guild | Yes | `AiPlayerbot.RandomBotGuildNearby = 1` | [Social](../world/social.md#grouping--party-invites) |
 | A free bot leaves a party whose leader is AFK or far away (hires, commanded bots and dungeon-run bots stay) | Always | — | [Social](../world/social.md#grouping--party-invites) |
-| Owned bots wait in a surviving party for their owner | Always | — | [Social](../world/social.md#grouping--party-invites) |
+| Owned bots without a master wait in place for an order until their owner or another character on the same account rejoins | Always | — | [Social](../world/social.md#grouping--party-invites) |
 | A free bot in a guild buys and wears the guild tabard, and leaves a guild past `AiPlayerbot.GuildMaxBotLimit` | Yes | — (`GuildMaxBotLimit = 1000`) | [Social](../world/social.md#guilds) |
 | Pool bots leave a real player's camps, quest mobs and grind spots to him while he is actually working them, and yield crowded quest spots (three workers by default, counting real players first) | No | `TortoiseBots.World.PoolShareMobs = 0` | [Settings](../server/settings/world-population.md) |
 | A pool bot on the player's quest mob offers him a group | No | `TortoiseBots.World.QuestGroupOffer = 0` (`.bot offers off` silences them) | [Social](../world/social.md#grouping--party-invites) |
@@ -174,6 +174,7 @@ Bots do not start a fight with a neutral or friendly quest giver on their own; t
 | Free bots travel to their own race's mount vendor when they want a mount | No | With `AiPlayerbot.LevelUpMounts = 1` bots are given riding and mounts. They make vendor trips with the switch off | [Living world](../world/living-world.md) |
 | Autonomous alt-bots (your alt keeps playing after it leaves your group) | No | `AiPlayerbot.AltBots = 0`; `TortoiseBots.AltBots.LevelZone = 1` starts it in a zone that fits its level | [Settings](../server/settings/party.md#alt-bots) |
 | Free bots light WoW Forever campfires at camp spots and sit at the campfires they pass, getting the camp's rest buffs; a bot at a fire adds the camp feature its professions make (higher tiers from rank 140/300); the party `campfire` order lights a fire next to the player and the party adds its features | Yes | `AiPlayerbot.CampEnabled = 1` | [Settings](../server/settings/world-population.md#camps-aiplayerbotconf) |
+| Bots in the open world follow, mount and rest at their own pace and keep a little personal spacing | No | `AiPlayerbot.HumanLike = 0` | [Settings](../server/settings/world-population.md) |
 
 ## Levelling, Spells and Gear
 

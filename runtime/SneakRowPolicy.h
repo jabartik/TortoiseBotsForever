@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DungeonRunTuning.h"
+
 // The `sneak` plan row (issue #1265, Scholomance hatchery): the whole party drinks one item that makes it invisible and walks
 // past a room by an own order each, instead of pulling what stands there. This header is the whole state machine and nothing
 // else: plain data in (the facts the glue read this tick), one verdict out. The run leader (runtime/DungeonRunPolicy.h
@@ -349,6 +351,11 @@ inline bool AnyCombat(const In& in)
     return false;
 }
 
+inline bool QuietWalk(const State& s)
+{
+    return s.quiet && s.phase == Phase::Walk && s.walkSent;
+}
+
 inline void ResetGather(State& s)
 {
     s.gatherWalks.clear();
@@ -503,9 +510,13 @@ inline Out SeenOut(State& s, const In& in)
     return o;
 }
 
-// The combat watch, run before anything else on every tick of the run (DungeonRunPolicy.h SneakGuardTick): a member in combat
-// while quiet or pets are away ends them at once. A row that is no longer the current step (a skip, a jump) gives them back too.
-inline bool Guard(State& s, const In& in, bool rowIsCurrent, Out& out)
+inline bool WalkOnEnabled(const State& s, const In& in, bool dungeonParty)
+{
+    return dungeonParty && !in.realPlayer && Tuning().sneakWalkOn && QuietWalk(s);
+}
+
+// A row left by a skip or jump gives back quiet and pets before other run rules act.
+inline bool Guard(State& s, const In& in, bool rowIsCurrent, Out& out, bool dungeonParty)
 {
     if (!s.Active())
         return false;
@@ -521,7 +532,9 @@ inline bool Guard(State& s, const In& in, bool rowIsCurrent, Out& out)
     for (const Member& m : in.members)
         if (!m.onMap)
             gone = true;
-    if (gone || AnyCombat(in))
+    bool const walkOn = WalkOnEnabled(s, in, dungeonParty);
+    auto const needsHelp = [walkOn](const Member& m) { return m.inCombat && (!walkOn || m.healthPct < 35); };
+    if (gone || std::any_of(in.members.begin(), in.members.end(), needsHelp))
     {
         out = SeenOut(s, in);
         return true;
@@ -529,7 +542,7 @@ inline bool Guard(State& s, const In& in, bool rowIsCurrent, Out& out)
     return false;
 }
 
-inline Out Tick(State& s, const In& in, std::uint32_t dt)
+inline Out Tick(State& s, const In& in, std::uint32_t dt, bool walkOnInCombat)
 {
     Out o;
     if (s.row != in.row)
@@ -954,6 +967,8 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                 o.note = "sneak: " + std::to_string(out) + " pet(s) out on the way (" + owners + "): sent away";
                 return o;
             }
+            if (walkOnInCombat)
+                return o;
             // A walker whose invisibility ran out on the way, with nobody in combat (no hostile noticed him), goes on to the nearer end: to
             // the landing is the walk he already has, else he goes back to the start. One order a tick, once each.
             for (const Member& m : in.members)

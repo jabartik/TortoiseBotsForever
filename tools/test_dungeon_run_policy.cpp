@@ -2,6 +2,7 @@
 // g++ -std=c++17 -I. -Iruntime -Wall -Wextra tools/test_dungeon_run_policy.cpp -o /tmp/test_dungeon_run_policy
 // python3 tools/run_dungeon_run_policy.py /tmp/test_dungeon_run_policy
 #include "../runtime/DungeonRunPolicy.h"
+#include "../runtime/HazardSameSidePolicy.h"
 #include "../runtime/OwnStepDoorVetoPolicy.h"
 #include "../runtime/RemoteCommanderPolicy.h"
 #include "../ai/playerbot/BossTacticsPolicy.h"
@@ -27656,6 +27657,117 @@ static void TestWipeReturnLaterPackOutlineNeedsItsUnits()
         CHECK(WipeReturnTarget(r, f) == static_cast<std::size_t>(-1)); // 278 unread: outline-held, read next
         readAt(3, {});
         CHECK(WipeReturnTarget(r, f) == 3);
+    }
+}
+
+static DungeonPlan BossWipeReturnPlan()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, -100), Step(PlanStepKind::Move, 0), Step(PlanStepKind::Move, 30),
+        PullStep(37, {10221}), Step(PlanStepKind::Boss, 70)};
+    plan.steps[1].leg = plan.steps[2].leg = plan.steps[3].leg = 1;
+    plan.steps[1].seq = 0;
+    plan.steps[2].seq = 1;
+    plan.steps[3].seq = 2;
+    plan.steps[4].leg = 2;
+    plan.steps[4].entry = 10268;
+    plan.steps[4].entries = {10269};
+    plan.steps[4].radius = 75;
+    return plan;
+}
+
+static void TestBossWipeReturnUsesLiveReachAndEarlierPoints()
+{
+    DungeonPlan const plan = BossWipeReturnPlan();
+    Run r = Start(&plan, 2);
+    r.step = 4;
+    r.checkpoint = 2;
+    r.routeKnown = true;
+    r.wipeReturnDue = true;
+    Facts f = Party(-100);
+    f.seen = false;
+    f.rescueRead = true;
+    StandPackReach boss;
+    boss.entry = 10268;
+    boss.x = 36.7f;
+    boss.reachYd = 20;
+    f.rescueReach = {boss};
+    f.rescueReadX = 30;
+    CHECK(WipeReturnTarget(r, f) != 2);
+    f.rescueReadX = 0;
+    CHECK(WipeReturnTarget(r, f) == 1);
+    CHECK(WipeReturnBackPoint(r, f, 2) == 1);
+    CHECK(WipeReturnRescue(r, f));
+    CHECK(r.strandWipe && r.strandIdx == 1);
+}
+
+static void TestBossWipeReturnChecksTheEntrance()
+{
+    DungeonPlan const plan = BossWipeReturnPlan();
+    Run r = Start(&plan, 2);
+    r.step = 4;
+    r.checkpoint = 2;
+    r.routeKnown = true;
+    r.wipeReturnDue = true;
+    Facts f = Party(-100);
+    f.seen = false;
+    f.rescueRead = true;
+    f.rescueReadX = -100;
+    CHECK(WipeReturnTarget(r, f) == 0);
+    Run armed = r;
+    armed.strandApproach = armed.strandWipe = true;
+    armed.rescueBackReads = kWipeReturnBackReads - 1;
+    CHECK(WipeReturnBackPoint(armed, f, 2) == 0);
+    CHECK(WipeReturnWhy(r, f).landed);
+    StandPackReach foreign;
+    foreign.entry = 9001;
+    foreign.x = -100;
+    f.rescueReach = {foreign};
+    CHECK(WipeReturnTarget(r, f) == static_cast<std::size_t>(-1));
+}
+
+static void TestBossWipeReplayPassesOnlyItsOwnHolders()
+{
+    DungeonPlan const plan = BossWipeReturnPlan();
+    Run r = Start(&plan, 4);
+    WipeReturnLanded(r, 1, "returned to the earlier point");
+    r.step = 2;
+    for (std::uint32_t partySize : {5u, 40u})
+    {
+        Facts f = Party(0);
+        f.total = f.alive = partySize;
+        f.raid.on = partySize == 40;
+        f.raid.tanksTotal = f.raid.on ? 4 : 1;
+        f.raid.healersTotal = f.raid.on ? 10 : 1;
+        f.resumeLiveGate = true;
+        f.rescueRead = true;
+        f.rescueReadX = 30;
+        StandPackReach boss;
+        boss.entry = 10268;
+        boss.x = 36.7f;
+        StandPackReach helper = boss;
+        helper.entry = 10269;
+        f.rescueReach = {boss, helper};
+        std::string entries;
+        CHECK(OwnNextPullsHoldPoint(r, f, 2, f.rescueReach, 30, 0, 0, entries, true) == !f.raid.on);
+        StandPackReach foreign = boss;
+        foreign.entry = 9001;
+        f.rescueReach.push_back(foreign);
+        CHECK(!OwnNextPullsHoldPoint(r, f, 2, f.rescueReach, 30, 0, 0, entries, true));
+        if (!f.raid.on)
+        {
+            f.rescueReach.pop_back();
+            Run playerLed = r;
+            playerLed.playerLed = true;
+            CHECK(!OwnNextPullsHoldPoint(playerLed, f, 2, f.rescueReach, 30, 0, 0, entries, true));
+            Run clear = r;
+            CHECK(ResumeLiveGateTick(clear, f, plan.steps[2], 2, kTickMs));
+            CHECK(!ResumeLiveGateTick(clear, f, plan.steps[2], 2, kTickMs));
+            f.rescueReach.push_back(foreign);
+            CHECK(ResumeLiveGateTick(r, f, plan.steps[2], 2, kResumeGateRecheckMs));
+            CHECK(ResumeLiveGateTick(r, f, plan.steps[2], 2, kTickMs));
+            CHECK(r.state == State::Paused);
+        }
     }
 }
 
@@ -113980,6 +114092,177 @@ static void TestWalkCoverRequiresSentMovementAndKeepsLiquidExit()
     CHECK(Tuning() == BeforeOnePointOh()); // restored
 }
 
+static void TestStandPullStillAwayLocate()
+{
+    TuningGuard guard;
+    RunTuning tuned = Tuning();
+    tuned.standPullAwayLocate = true;
+    SetTuning(tuned);
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[0].x = plan.steps[1].x - 27.5f;
+    plan.steps[0].y = plan.steps[1].y;
+    plan.steps[0].z = plan.steps[1].z;
+    Facts f = PatrolPullFacts(37.0f);
+    f.raid.tanksTotal = f.raid.healersTotal = 1;
+    f.leadX = plan.steps[0].x;
+    f.leadY = plan.steps[0].y;
+    f.leadZ = plan.steps[0].z;
+    f.pullStand = false;
+    f.standPatrols.clear();
+    f.units = {PatrolUnit(999, 11368, 37.0f, 100)};
+    f.units.front().x = f.leadX + 37.0f;
+    f.units.front().y = f.leadY;
+    f.units.front().patrols = false;
+    f.standPullOwnRead = f.standPullOwnAlive = {100};
+    StandPullOwnBody body;
+    body.formation = 100;
+    body.guid = 999;
+    body.entry = 11368;
+    body.x = f.units.front().x;
+    body.y = f.leadY;
+    body.z = f.leadZ;
+    body.attackable = body.still = true;
+    f.standPullOwnBodies = {body};
+
+    auto start = [&]()
+    {
+        Run r = Start(&plan, 1);
+        r.passed.insert(body.guid);
+        r.pullTries[body.guid] = kPullTriesPerUnit;
+        return r;
+    };
+    auto readRoute = [](const Run& r, Facts& facts)
+    {
+        facts.standPullAwayLocateFor = r.standPullAwayLocateWanted;
+        facts.standPullAwayLocateRead = facts.standPullAwayLocateFor != 0;
+    };
+    auto tick = [&](Run& r, Facts& facts)
+    {
+        readRoute(r, facts);
+        return Tick(r, facts);
+    };
+    f.standPullAwayLocatePathOk = true;
+    Run r = start();
+    std::string order;
+    for (std::uint32_t ms = 0; order.empty() && ms < 3000; ms += kTickMs)
+        order = tick(r, f);
+    CHECK(order == "pullback 999");
+    CHECK(r.state == State::Running && r.step == 1 && r.pulls == 1);
+    CHECK(r.pullTries.at(body.guid) == kPullTriesPerUnit + 1);
+
+    // The short distance is allowed during the walk too. A newly blocked route stops the tank and restores the wait.
+    for (int i = 0; i < 4; ++i)
+    {
+        CHECK(tick(r, f).empty());
+        CHECK(r.step == 1 && r.pullGuid == body.guid);
+    }
+    f.standPullAwayLocateBlocked = true;
+    order.clear();
+    for (std::uint32_t ms = 0; order.empty() && ms <= kAwayPullRecheckMs + kTickMs; ms += kTickMs)
+        order = tick(r, f);
+    CHECK(order == "stay");
+    CHECK(r.state == State::Running && r.step == 1 && r.notCleared.count(1) == 0);
+
+    // Make room under the shared target cap to prove the row still cannot retry the passed unit again.
+    --r.pullTries.at(body.guid);
+    f.standPullAwayLocateBlocked = false;
+    for (std::uint32_t ms = 0; ms < 3000; ms += kTickMs)
+        CHECK(tick(r, f).empty());
+    CHECK(r.state == State::Running && r.step == 1 && r.pulls == 1 && r.passed.count(body.guid) == 1);
+
+    auto wait = [&](Run run, Facts facts, bool request)
+    {
+        bool asked = false;
+        std::uint32_t const before = run.standPullMs;
+        for (std::uint32_t ms = 0; ms < 3000; ms += kTickMs)
+        {
+            readRoute(run, facts);
+            CHECK(StandPullAwayWait(run, facts, kTickMs, &order) == StandPullAwayOutcome::Wait);
+            CHECK(order.empty() && run.state == State::Running && run.step == 1 && run.pulls == 0);
+            asked = asked || run.standPullAwayLocateWanted == body.formation;
+        }
+        CHECK(asked == request);
+        CHECK(run.standPullMs == before + 3000);
+    };
+    order.clear();
+    Facts evading = f;
+    evading.standPullOwnBodies.front().still = false;
+    evading.standPullOwnBodies.front().evading = true;
+    evading.units.front().evading = true;
+    wait(start(), evading, false);
+    Facts walker = f;
+    walker.standPullOwnBodies.front().still = false;
+    walker.units.front().patrols = true;
+    wait(start(), walker, false);
+    Facts blocked = f;
+    blocked.standPullAwayLocateBlocked = true;
+    wait(start(), blocked, true);
+    Facts noPath = f;
+    noPath.standPullAwayLocatePathOk = false;
+    wait(start(), noPath, true);
+    Facts closed = f;
+    closed.standPullOwnBodies.front().attackable = false;
+    closed.units.front().attackable = false;
+    wait(start(), closed, false);
+    Run exhausted = start();
+    exhausted.pullTries.at(body.guid) = kMaxPullsPerTarget;
+    wait(exhausted, f, false);
+    Facts raid = f;
+    raid.raid.on = true;
+    raid.total = raid.alive = 40;
+    raid.raid.tanksTotal = 4;
+    raid.raid.healersTotal = 10;
+    wait(start(), raid, false);
+    Run playerLed = start();
+    playerLed.playerLed = true;
+    wait(playerLed, f, false);
+
+    plan.steps.push_back(BossStep(0, body.entry));
+    wait(start(), f, false);
+    plan.steps.pop_back();
+    tuned.standPullLeaveLaterRow = true;
+    SetTuning(tuned);
+    Facts later = f;
+    later.standPullOwnLaterRow = {{body.formation, 1, body.entry, 0, 2}};
+    Run left = start();
+    CHECK(StandPullAwayWait(left, later, kTickMs, &order) == StandPullAwayOutcome::None);
+    CHECK(order.empty() && left.standPullAwayLocateWanted == 0);
+
+    for (const char* answer : {"unreachable: no path", "invalid-target: the group cannot attack it"})
+    {
+        Run refused = start();
+        for (std::uint32_t ms = 0; order.empty() && ms < 3000; ms += kTickMs)
+            order = tick(refused, f);
+        CHECK(order == "pullback 999");
+        OrderRefused(refused, order, answer);
+        order.clear();
+        CHECK(refused.state == State::Running && refused.step == 1 && refused.pullGuid == 0);
+        CHECK(refused.unreachable.count(body.guid) == 0 && refused.notCleared.count(1) == 0);
+        wait(refused, f, false);
+    }
+
+    tuned.standPullAwayLocate = false;
+    SetTuning(tuned);
+    Run off = start();
+    Run baseline = start();
+    Facts baselineFacts = walker;
+    baselineFacts.units = f.units;
+    for (std::uint32_t ms = 0; off.state == State::Running && ms < kStandPullWaitMs + 2 * kTickMs; ms += kTickMs)
+    {
+        CHECK(tick(off, f) == tick(baseline, baselineFacts));
+        CHECK(off.note == baseline.note && off.standPullAwayWhy == baseline.standPullAwayWhy);
+        CHECK(off.runEvents.size() == baseline.runEvents.size());
+        for (std::size_t i = 0; i < off.runEvents.size(); ++i)
+        {
+            CHECK(off.runEvents[i].name == baseline.runEvents[i].name);
+            CHECK(off.runEvents[i].why == baseline.runEvents[i].why);
+        }
+    }
+    CHECK(off.state == State::Paused && off.step == 1 && off.pulls == 0);
+    CHECK(off.standPullMs == kStandPullWaitMs);
+    CHECK(off.note.find("is alive but did not come within sight of the stand in 600 s") != std::string::npos);
+}
+
 static void TestStandPullStillPack()
 {
     TuningGuard guard;
@@ -129227,6 +129510,297 @@ static void TestHazardRestLikelyExitsAreReadFirst()
     CHECK(HazardRestLikelierFirst(farClear, 25.0f, farClear, 400.0f));
 }
 
+static HazardRestCandidate SameSideLanding(ai::AoeHazardCircle const& cloud, float x, float y, float slack)
+{
+    auto point = HazardPoint(ai::AoeHazardDistance(cloud, x, y, 0.0f) - cloud.radius, slack, true, false);
+    point.x = x;
+    point.y = y;
+    return point;
+}
+
+static void SortHazardLandings(std::vector<HazardRestCandidate>& points, ai::AoePoint const& member)
+{
+    auto const distanceSq = [&](HazardRestCandidate const& point)
+    {
+        float const dx = point.x - member.x, dy = point.y - member.y;
+        return dx * dx + dy * dy;
+    };
+    std::stable_sort(points.begin(), points.end(), [&](HazardRestCandidate const& a, HazardRestCandidate const& b)
+    {
+        return HazardRestLikelierFirst(a, distanceSq(a), b, distanceSq(b));
+    });
+}
+
+static HazardRestCandidate ScanOneHazardWalkPerTick(std::vector<HazardRestCandidate> points, ai::AoePoint const& member,
+    std::vector<ai::AoeHazardCircle> const& circles, bool inside, std::uint32_t expectedTicks,
+    bool preferClearWalk = false, std::function<void(HazardRestCandidate&)> const& observeWalk = nullptr)
+{
+    std::size_t next = 0;
+    std::vector<std::uint32_t> readMs(points.size(), 0);
+    auto const recheck = [](std::size_t) {};
+    for (std::uint32_t tick = 0; tick < expectedTicks; ++tick)
+    {
+        bool walkRead = false, pending = false, owed = false;
+        auto const read = [&](std::size_t index)
+        {
+            if (walkRead)
+                return false;
+            walkRead = true;
+            auto& point = points[index];
+            point.pathOk = true;
+            point.pathLenYd = std::hypot(point.x - member.x, point.y - member.y);
+            point.crossesCloud = ai::AoeWalkCrosses(circles, member.x, member.y, member.z, point.x, point.y);
+            if (observeWalk)
+                observeWalk(point);
+            return true;
+        };
+        int const pick = HazardRestScanTick(points, next, readMs, 1000 + tick * 500, inside, tick * 500, read, recheck,
+            pending, owed, nullptr, 0.0f, nullptr, preferClearWalk);
+        CHECK(walkRead);
+        if (tick + 1 == expectedTicks)
+        {
+            CHECK(pick >= 0 && !pending && !owed);
+            return points[static_cast<std::size_t>(pick)];
+        }
+        CHECK(pick == -1 && pending);
+    }
+    std::abort();
+}
+
+static void TestHazardSameSideOneRead()
+{
+    std::vector<ai::AoeHazardCircle> const circles = {{0.0f, 0.0f, 0.0f, 8.0f}};
+    auto const& cloud = circles.front();
+    ai::AoePoint const lead{-12.0f, 0.0f, 0.0f};
+    struct Case
+    {
+        ai::AoePoint member;
+        HazardRestCandidate own, shared;
+        bool inside, prefersShared;
+    };
+    for (Case const& row : {
+        Case{{9.5f, 0.0f, 0.0f}, SameSideLanding(cloud, 12.5f, 0.0f, 2.0f),
+            SameSideLanding(cloud, -12.5f, 0.0f, 2.0f), false, false},
+        Case{{0.0f, 9.5f, 0.0f}, SameSideLanding(cloud, 4.0f, 12.0f, 2.0f),
+            SameSideLanding(cloud, -6.0f, 12.0f, 1.0f), false, false},
+        Case{{0.0f, 9.5f, 0.0f}, SameSideLanding(cloud, 4.0f, 12.0f, 2.0f),
+            SameSideLanding(cloud, -4.0f, 11.0f, 2.0f), false, false},
+        Case{{0.0f, 9.5f, 0.0f}, SameSideLanding(cloud, 4.0f, 12.0f, 2.0f),
+            SameSideLanding(cloud, -6.0f, 12.0f, 2.0f), false, true},
+        Case{{0.0f, 7.0f, 0.0f}, SameSideLanding(cloud, 4.0f, 12.0f, -1.0f),
+            SameSideLanding(cloud, -6.0f, 12.0f, -1.0f), true, false},
+    })
+    {
+        std::vector<HazardRestCandidate> points = {row.shared, row.own};
+        SortHazardLandings(points, row.member);
+        // The shorter fallback needs a fresh walk read after the second tick spends its read on the other exit.
+        std::uint32_t const ticks = row.inside ? 3 : 1;
+        auto const base = ScanOneHazardWalkPerTick(points, row.member, circles, row.inside, ticks);
+        CHECK(base.x == row.own.x);
+        bool const preferred = TortoiseBots::run::PreferHazardSameSide(points, row.member, circles, cloud, lead);
+        auto const pick = ScanOneHazardWalkPerTick(points, row.member, circles, row.inside, ticks, preferred);
+        CHECK(!pick.crossesCloud && pick.x == (row.prefersShared ? row.shared.x : base.x));
+    }
+}
+
+static void TestHazardSameSideChecksTheWalkBeforeTakingAFallback()
+{
+    std::vector<ai::AoeHazardCircle> const circles = {{0.0f, 0.0f, 0.0f, 8.0f}};
+    auto const& cloud = circles.front();
+    ai::AoePoint const lead{-12.0f, 0.0f, 0.0f};
+    ai::AoePoint const member{0.0f, 9.5f, 0.0f};
+    auto const firstShared = SameSideLanding(cloud, -6.0f, 12.0f, 2.0f);
+    auto const secondShared = SameSideLanding(cloud, -8.0f, 12.0f, 2.0f);
+    auto const own = SameSideLanding(cloud, 4.0f, 12.0f, 2.0f);
+    std::vector<HazardRestCandidate> points = {firstShared, secondShared, own};
+    SortHazardLandings(points, member);
+    auto const off = points;
+    CHECK(TortoiseBots::run::PreferHazardSameSide(points, member, circles, cloud, lead));
+    CHECK(points[0].x == firstShared.x && points[1].x == secondShared.x && points[2].x == own.x);
+
+    for (bool const firm : {false, true})
+    {
+        std::vector<float> readX;
+        auto const observeWalk = [&](HazardRestCandidate& point)
+        {
+            readX.push_back(point.x);
+            if (point.x == firstShared.x)
+            {
+                // The mesh detours via a point inside the cloud although the direct line stays outside.
+                point.pathCrossesCloud = ai::AoeWalkCrosses(circles, member.x, member.y, member.z, 0.0f, 5.0f);
+                point.crossesCloud = firm && point.pathCrossesCloud;
+            }
+            if (point.x == secondShared.x)
+                point.routeSlackYd = 1.0f;
+        };
+        CHECK(ScanOneHazardWalkPerTick(off, member, circles, false, 1, false, observeWalk).x == own.x);
+        CHECK((readX == std::vector<float>{own.x}));
+        readX.clear();
+        CHECK(ScanOneHazardWalkPerTick(points, member, circles, false, 3, true, observeWalk).x == own.x);
+        CHECK((readX == std::vector<float>{firstShared.x, secondShared.x, own.x}));
+    }
+    CHECK(ScanOneHazardWalkPerTick(points, member, circles, false, 1, true).x == firstShared.x);
+
+    ai::AoePoint const inside{0.0f, 7.0f, 0.0f};
+    auto const noCleanWalk = [&](HazardRestCandidate& point)
+    {
+        point.routeSlackYd = point.x == firstShared.x ? 1.0f : -1.0f;
+        point.pathCrossesCloud = point.x == firstShared.x;
+    };
+    auto const oldEscape = ScanOneHazardWalkPerTick(points, inside, circles, true, 1, false, noCleanWalk);
+    auto const newEscape = ScanOneHazardWalkPerTick(points, inside, circles, true, 1, true, noCleanWalk);
+    CHECK(oldEscape.x == firstShared.x);
+    DungeonPlan plan = HazardRestPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    auto const firstOrder = [&](HazardRestCandidate const& point)
+    {
+        Run run = Start(&plan);
+        HazardIdle(run);
+        Facts facts = HazardRestFacts(true);
+        auto& m = facts.members[1];
+        m.hazardInside = true;
+        m.hazardOutX = point.x;
+        m.hazardOutY = point.y;
+        m.hazardOutZ = point.z;
+        std::string const order = Tick(run, facts);
+        CHECK(order == HazardWalk(m));
+        return order;
+    };
+    std::string const oldOrder = firstOrder(oldEscape);
+    CHECK(firstOrder(newEscape) == oldOrder);
+    SetTuning(saved);
+}
+
+// The glue's two full rings, the bearing from the member first.
+static std::vector<HazardRestCandidate> SameSideRings(ai::AoeHazardCircle const& cloud, ai::AoePoint const& member)
+{
+    std::vector<HazardRestCandidate> points;
+    float const bearing = std::atan2(member.y - cloud.y, member.x - cloud.x);
+    for (float const ringYd : {cloud.radius + kHazardRestClearYd + 0.5f, cloud.radius + kHazardRestClearYd + 4.5f})
+        for (int k = 0; k < 19; ++k)
+        {
+            int const step = (k + 1) / 2;
+            float const heading = bearing + (k % 2 == 0 ? 1.0f : -1.0f) * float(step) * 20.0f * 3.14159265f / 180.0f;
+            points.push_back(SameSideLanding(cloud, cloud.x + ringYd * std::cos(heading),
+                cloud.y + ringYd * std::sin(heading), 2.0f));
+        }
+    return points;
+}
+
+// Return the tick that orders the walk, or -1 if no order is given within the scan window.
+static int SameSideOrderTick(std::vector<HazardRestCandidate>& points,
+    std::function<void(HazardRestCandidate&, std::size_t)> const& observeWalk, HazardRestCandidate& picked)
+{
+    std::size_t next = 0;
+    std::vector<std::uint32_t> readMs(points.size(), 0);
+    std::size_t walks = 0;
+    auto const recheck = [](std::size_t) {};
+    for (int tick = 0; tick <= 8; ++tick)
+    {
+        bool walkRead = false, pending = false, owed = false;
+        auto const read = [&](std::size_t index)
+        {
+            if (walkRead)
+                return false;
+            walkRead = true;
+            points[index].pathOk = true;
+            points[index].pathLenYd = 20.0f;
+            observeWalk(points[index], walks++);
+            return true;
+        };
+        int const pick = HazardRestScanTick(points, next, readMs, 1000 + tick * 1000, false, 0, read, recheck,
+            pending, owed, nullptr, 0.0f, nullptr, true);
+        if (pick >= 0)
+        {
+            picked = points[static_cast<std::size_t>(pick)];
+            return tick;
+        }
+        CHECK(pending);
+    }
+    return -1;
+}
+
+static void TestHazardSameSideReachesTheOwnSideAndTheOldWayInTime()
+{
+    std::vector<ai::AoeHazardCircle> const circles = {{0.0f, 0.0f, 0.0f, 8.0f}};
+    auto const& cloud = circles.front();
+    ai::AoePoint const lead{-12.0f, 0.0f, 0.0f};
+    ai::AoePoint const member{2.0f, 9.3f, 0.0f};
+    std::vector<HazardRestCandidate> points = SameSideRings(cloud, member);
+    SortHazardLandings(points, member);
+    CHECK(TortoiseBots::run::PreferHazardSameSide(points, member, circles, cloud, lead));
+    CHECK(points[0].x < 0.0f && points[1].x < 0.0f && points[2].x < 0.0f && points[3].x > 0.0f);
+    CHECK(std::count_if(points.begin() + 4, points.end(), [](auto const& p) { return p.x < 0.0f; }) > 3);
+
+    // Every walk to the tank's side goes through the cloud: the member's own side after three reads.
+    auto ownClean = points;
+    std::vector<float> readX;
+    HazardRestCandidate picked;
+    CHECK(SameSideOrderTick(ownClean, [&](HazardRestCandidate& point, std::size_t)
+    {
+        readX.push_back(point.x);
+        point.pathCrossesCloud = point.x < 0.0f;
+    }, picked) == 3);
+    CHECK(readX.size() == 4 && readX[2] < 0.0f && readX[3] > 0.0f && picked.x == readX[3]);
+
+    // Every walk passes too close to a sleeping group: the old rule takes the best of those read.
+    auto allBad = points;
+    std::size_t walksRead = 0;
+    CHECK(SameSideOrderTick(allBad, [&](HazardRestCandidate& point, std::size_t walk)
+    {
+        walksRead = walk + 1;
+        point.routeSlackYd = walk == 0 ? 1.5f : 1.0f;
+    }, picked) == 6);
+    CHECK(picked.x == points[0].x && picked.y == points[0].y && walksRead == 7); // six exits, the pick's walk again
+
+    // No way at all among the first walks: they are read on, one a tick, up to the first usable one.
+    auto lateWay = points;
+    CHECK(SameSideOrderTick(lateWay, [](HazardRestCandidate& point, std::size_t walk)
+    {
+        point.pathOk = walk >= 7;
+        point.routeSlackYd = 1.0f;
+    }, picked) == 7);
+    CHECK(picked.x == points[7].x && picked.y == points[7].y);
+}
+
+static void TestHazardSameSideOffKeepsOrderEventsAndLogText()
+{
+    std::vector<ai::AoeHazardCircle> const circles = {{0.0f, 0.0f, 0.0f, 8.0f}};
+    auto const& cloud = circles.front();
+    ai::AoePoint const member{0.0f, 9.5f, 0.0f};
+    std::vector<HazardRestCandidate> base = {SameSideLanding(cloud, -6.0f, 12.0f, 2.0f),
+        SameSideLanding(cloud, 4.0f, 12.0f, 2.0f)};
+    SortHazardLandings(base, member);
+    auto off = base;
+    CHECK(!RunTuning{}.hazardSameSide);
+    CHECK(!TortoiseBots::run::PreferHazardSameSide(off, member, circles, cloud, std::nullopt));
+    CHECK(std::equal(off.begin(), off.end(), base.begin(), base.end(),
+        [](auto const& a, auto const& b) { return a.x == b.x && a.y == b.y && a.z == b.z; }));
+
+    DungeonPlan plan = HazardRestPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run baseRun = Start(&plan), offRun = Start(&plan);
+    HazardIdle(baseRun);
+    HazardIdle(offRun);
+    auto const tick = [&](Run& run, std::vector<HazardRestCandidate> const& points)
+    {
+        auto const pick = ScanOneHazardWalkPerTick(points, member, circles, false, 1);
+        Facts facts = HazardRestFacts(true);
+        facts.members[1].hazardOutX = pick.x;
+        facts.members[1].hazardOutY = pick.y;
+        return Tick(run, facts);
+    };
+    std::string const baseOrder = tick(baseRun, base);
+    CHECK(!baseOrder.empty() && tick(offRun, off) == baseOrder);
+    CHECK(CountEvents(baseRun, "hazard-rest") == 1);
+    CHECK(std::equal(offRun.runEvents.begin(), offRun.runEvents.end(), baseRun.runEvents.begin(), baseRun.runEvents.end(),
+        [](auto const& a, auto const& b) { return a.name == b.name && a.why == b.why; }));
+    CHECK(offRun.note == baseRun.note);
+    SetTuning(saved);
+}
+
 // #1265 round 11: the second a member inside waits for the unread exits counts from when he went in, not from a rebuilt scan.
 static void TestHazardRestAMovingCloudDoesNotExtendTheSecond()
 {
@@ -129526,6 +130100,364 @@ static void TestHazardFirmStandingMemberIsOrderedAgain()
 
 
 // ROUND6-TESTS-END
+
+// ---- TortoiseBots.Run.RaidCloudWalk: a raid walks several members out of a cloud a tick ----
+// A raid of `tanks` tanks (the lead bot, "Tanky", is one), `healers` healers and `dps` others, all up beside the lead.
+static Facts RaidOf(std::uint32_t tanks, std::uint32_t healers, std::uint32_t dps)
+{
+    Facts f = Party(0);
+    f.total = f.alive = tanks + healers + dps;
+    f.raid.on = true;
+    f.raid.tanksTotal = tanks;
+    f.raid.healersTotal = healers;
+    auto const add = [&f](std::string const& name, bool tank, bool healer)
+    {
+        MemberFact m = Mem(name, 0.0f);
+        m.tank = tank;
+        m.healer = healer;
+        m.core = tank || healer;
+        f.members.push_back(m);
+    };
+    for (std::uint32_t i = 0; i < tanks; ++i)
+        add(i ? "Tank" + std::to_string(i) : std::string("Tanky"), true, false);
+    for (std::uint32_t i = 0; i < healers; ++i)
+        add("Heal" + std::to_string(i), false, true);
+    for (std::uint32_t i = 0; i < dps; ++i)
+        add("Dps" + std::to_string(i), false, false);
+    return f;
+}
+struct RaidCloudGuard
+{
+    explicit RaidCloudGuard(bool on)
+    {
+        RunTuning tuned = BeforeOnePointOh();
+        tuned.hazardRest = true;
+        tuned.raidCloudWalk = on;
+        SetTuning(tuned);
+    }
+    ~RaidCloudGuard() { SetTuning(saved); }
+
+    RunTuning saved = Tuning();
+};
+
+// The member `name` stands inside a cloud. `known`: the glue has read it a way out; else the way is still being read.
+static void PutInCloud(Facts& f, const std::string& name, bool known = true)
+{
+    for (MemberFact& m : f.members)
+        if (m.name == name)
+        {
+            m.hazard = m.hazardInside = true;
+            m.hazardSpell = 17742;
+            m.hazardDistYd = 2.0f;
+            m.hazardOutKnown = known;
+            m.hazardOutPending = !known;
+            m.hazardOutX = 20.0f;
+            m.hazardOutZ = 1.0f;
+        }
+}
+
+static std::vector<std::string> MemberNames(Facts const& f)
+{
+    std::vector<std::string> names;
+    for (MemberFact const& m : f.members)
+        names.push_back(m.name);
+    return names;
+}
+
+// A run whose members have all stood still: the walk-out goes only to an idle one.
+static Run CloudRun(const DungeonPlan& plan, Facts const& f)
+{
+    Run r = Start(&plan);
+    for (MemberFact const& m : f.members)
+    {
+        Run::StillState still;
+        still.x = m.x;
+        still.ms = 5000;
+        r.still[m.name] = still;
+    }
+    return r;
+}
+
+// One walk-out tick: the names walked (the tick's order first, then the further ones). `held`: the walk ended the tick.
+static std::vector<std::string> CloudTick(Run& r, Facts const& f, bool* held = nullptr)
+{
+    std::string order;
+    bool const ends = HazardWalkOutTick(r, f, kTickMs, order);
+    std::vector<std::string> names;
+    CHECK(ends == !order.empty());
+    if (ends)
+        names.push_back(WalkOrderBot(order));
+    for (Run::RaidCloudOrder const& walk : r.raidCloudOrders)
+        names.push_back(WalkOrderBot(walk.order));
+    if (held)
+        *held = ends;
+    return names;
+}
+
+// 40 members in clouds: at most four a tick, the healers first, the tanks last, the lowest health first in each group.
+static void TestRaidCloudWalkOrdersFortyByRole()
+{
+    RaidCloudGuard guard(true);
+    DungeonPlan plan = HazardRestPlan();
+    Facts const whole = RaidOf(4, 10, 26);
+    Facts f = whole;
+    for (std::string const& name : MemberNames(whole))
+        PutInCloud(f, name);
+    for (MemberFact& m : f.members)
+        if (m.name == "Dps5" || m.name == "Heal7")
+            m.healthPct = 20;
+    Run r = CloudRun(plan, f);
+    std::vector<std::string> inOrder;
+    for (int tick = 0; tick < 10; ++tick)
+    {
+        std::vector<std::string> const walked = CloudTick(r, f);
+        CHECK(walked.size() == kRaidCloudOrdersPerTick);
+        for (std::string const& name : walked)
+        {
+            inOrder.push_back(name);
+            for (MemberFact& m : f.members)
+                if (m.name == name)
+                    m.hazard = m.hazardInside = m.hazardOutKnown = false; // he walked out
+        }
+    }
+    CHECK(inOrder.size() == 40);
+    if (inOrder.size() != 40)
+        return;
+    CHECK(inOrder[0] == "Heal7");
+    for (std::size_t i = 0; i < 10; ++i)
+        CHECK(inOrder[i].compare(0, 4, "Heal") == 0);
+    CHECK(inOrder[10] == "Dps5");
+    for (std::size_t i = 36; i < 40; ++i)
+        CHECK(inOrder[i].compare(0, 4, "Tank") == 0);
+}
+
+// The glue reads the ways a few at a time (here one a tick, the healers first): the time a member waits for his way to be
+// read is none of his 25 s, so everybody is walked, also those whose way is known only after 25 s.
+static void TestRaidCloudWalkGivesNobodyUpBeforeHisFirstWalk()
+{
+    RaidCloudGuard guard(true);
+    DungeonPlan plan = HazardRestPlan();
+    Facts const whole = RaidOf(4, 10, 26);
+    std::vector<std::string> readOrder;
+    for (char const* role : {"Heal", "Dps", "Tank"})
+        for (std::string const& name : MemberNames(whole))
+            if (name.compare(0, std::string(role).size(), role) == 0)
+                readOrder.push_back(name);
+    CHECK(readOrder.size() == 40);
+    Run r = CloudRun(plan, whole);
+    std::vector<std::string> sent;
+    for (int tick = 0; tick < 45; ++tick)
+    {
+        Facts f = whole;
+        for (std::size_t i = 0; i < readOrder.size(); ++i)
+            if (std::find(sent.begin(), sent.end(), readOrder[i]) == sent.end())
+                PutInCloud(f, readOrder[i], i <= static_cast<std::size_t>(tick));
+        for (std::string const& name : CloudTick(r, f))
+            sent.push_back(name);
+    }
+    CHECK(sent == readOrder);
+    for (Run::EventNote const& event : r.runEvents)
+        CHECK(event.why.find("no more walks for him") == std::string::npos);
+}
+
+// A refused walk: that spot is not sent to him again, the next free spot the glue reads is; the others are walked meanwhile.
+static void TestRaidCloudWalkRefusedTriesTheNextSpot()
+{
+    RaidCloudGuard guard(true);
+    DungeonPlan plan = HazardRestPlan();
+    Facts const whole = RaidOf(1, 1, 3);
+    Facts f = whole;
+    for (std::string const& name : MemberNames(whole))
+        PutInCloud(f, name);
+    Run r = CloudRun(plan, f);
+    std::string order;
+    CHECK(HazardWalkOutTick(r, f, kTickMs, order));
+    CHECK(r.raidCloudOrders.size() == 3);
+    if (r.raidCloudOrders.size() != 3)
+        return;
+    // Every walk of a member inside moves him at once (HazardWalkOutFirm), the tick's own and the further ones.
+    CHECK(r.hazardWalkOrder == order && !r.hazardWalkFirm);
+    for (Run::RaidCloudOrder const& walk : r.raidCloudOrders)
+        CHECK(walk.moveNow && !walk.firm);
+    std::string const further = r.raidCloudOrders.front().order;
+    OrderRefused(r, further, "unreachable", &f);
+    OrderRefused(r, order, "unreachable", &f);
+    CHECK(r.state == State::Running);
+    std::set<std::string> later;
+    for (int tick = 0; tick < 12; ++tick)
+        for (std::string const& name : CloudTick(r, f))
+            later.insert(name);
+    CHECK(later.size() == 3);
+    CHECK(!later.count(WalkOrderBot(further)) && !later.count(WalkOrderBot(order)));
+    CHECK(r.state == State::Running);
+    for (MemberFact& m : f.members)
+        if (m.name == WalkOrderBot(further) || m.name == WalkOrderBot(order))
+            m.hazardOutY = 20.0f; // the next free spot
+    std::vector<std::string> const next = CloudTick(r, f);
+    CHECK(std::find(next.begin(), next.end(), WalkOrderBot(further)) != next.end());
+    CHECK(std::find(next.begin(), next.end(), WalkOrderBot(order)) != next.end());
+}
+
+// The whole tick with a rest owed: clouds that keep coming, one member after the other and never 3 s clear, hold the raid's
+// rest for 25 s in all and then the rest goes on. No pause.
+static void TestRaidCloudWalkRepeatedCloudsNeverPauseARest()
+{
+    RaidCloudGuard guard(true);
+    DungeonPlan plan = HazardRestPlan();
+    Facts whole = RaidOf(1, 1, 3);
+    whole.minHealthPct = 40; // a rest is owed
+    std::vector<std::string> const names = MemberNames(whole);
+    Run r = CloudRun(plan, whole);
+    r.restDue = true;
+    int const cap = static_cast<int>(kHazardRestCapMs / kTickMs);
+    int firstRest = -1;
+    for (int tick = 0; tick < 60; ++tick)
+    {
+        Facts f = whole;
+        PutInCloud(f, names[static_cast<std::size_t>(tick) % names.size()]);
+        if (Tick(r, f) == "rest" && firstRest < 0)
+            firstRest = tick;
+        CHECK(r.state == State::Running);
+    }
+    CHECK(firstRest >= cap && firstRest < 2 * cap);
+    int ends = 0;
+    for (Run::EventNote const& event : r.runEvents)
+        ends += event.why.find("the raid was held") != std::string::npos ? 1 : 0;
+    CHECK(ends == 1);
+}
+
+// The whole tick with a rest owed: one member whose walk the host refused stays in the cloud. No pause, the rest goes on.
+static void TestRaidCloudWalkRefusedWalkNeverPausesARest()
+{
+    RaidCloudGuard guard(true);
+    DungeonPlan plan = HazardRestPlan();
+    Facts whole = RaidOf(1, 1, 3);
+    whole.minHealthPct = 40;
+    Facts f = whole;
+    PutInCloud(f, "Dps0");
+    Run r = CloudRun(plan, f);
+    r.restDue = true;
+    int const cap = static_cast<int>(kHazardRestCapMs / kTickMs);
+    int walks = 0, firstRest = -1;
+    for (int tick = 0; tick < 60; ++tick)
+    {
+        std::string const order = Tick(r, f);
+        if (order.compare(0, 9, "walk Dps0") == 0)
+        {
+            ++walks;
+            OrderRefused(r, order, "unreachable", &f);
+        }
+        else if (order == "rest" && firstRest < 0)
+            firstRest = tick;
+        CHECK(r.state == State::Running);
+    }
+    CHECK(walks == 1); // the refused spot is not sent again
+    CHECK(firstRest >= cap && firstRest < 2 * cap);
+}
+
+// Clouds that keep coming: the walks hold the raid's other rules for 25 s in all, then go out beside them.
+static void TestRaidCloudWalkHoldsTheOtherRulesNoLongerThanTheCap()
+{
+    RaidCloudGuard guard(true);
+    DungeonPlan plan = HazardRestPlan();
+    Facts const whole = RaidOf(4, 10, 26);
+    std::vector<std::string> const names = MemberNames(whole);
+    Run r = CloudRun(plan, whole);
+    std::uint32_t held = 0, walks = 0, clouded = 0;
+    for (int tick = 0; tick < 70; ++tick)
+    {
+        Facts f = whole;
+        bool const gap = (tick >= 15 && tick < 20) || (tick >= 40 && tick < 45); // over 3 s with nobody in a cloud
+        if (!gap)
+        {
+            PutInCloud(f, names[static_cast<std::size_t>(tick) % names.size()]);
+            ++clouded;
+        }
+        bool ends = false;
+        walks += static_cast<std::uint32_t>(CloudTick(r, f, &ends).size());
+        held += ends ? 1u : 0u;
+    }
+    CHECK(held == kHazardRestCapMs / kTickMs);
+    CHECK(clouded > held && walks == clouded); // every one of them was still walked
+}
+
+// Each member has his own 25 s: one who has stood in it that long gets no more walks, one who walks in later does.
+static void TestRaidCloudWalkClocksEachMember()
+{
+    RaidCloudGuard guard(true);
+    DungeonPlan plan = HazardRestPlan();
+    Facts const whole = RaidOf(1, 1, 3);
+    Facts f = whole;
+    PutInCloud(f, "Dps0");
+    Run r = CloudRun(plan, f);
+    for (int tick = 0; tick < 30; ++tick)
+        CloudTick(r, f);
+    for (int tick = 0; tick < 10; ++tick)
+        CHECK(CloudTick(r, f).empty());
+    PutInCloud(f, "Dps1");
+    std::vector<std::string> const walked = CloudTick(r, f);
+    CHECK(walked.size() == 1 && walked.front() == "Dps1");
+    CHECK(r.state == State::Running);
+}
+
+// A party takes no new branch, and a raid with the key off is walked as a party is: the same orders, notes and events.
+static void TestRaidCloudWalkLeavesAPartyAndTheKeyOffAlone()
+{
+    DungeonPlan plan = HazardRestPlan();
+    Facts raid = RaidOf(1, 1, 3);
+    for (std::string const& name : MemberNames(raid))
+        PutInCloud(raid, name);
+    Facts party = raid;
+    party.raid = RaidFacts{};
+    std::vector<std::string> seen[3];
+    for (int variant = 0; variant < 3; ++variant)
+    {
+        // 0: a party with the key off; 1: a party with it on; 2: a raid with it off.
+        RaidCloudGuard guard(variant == 1);
+        Facts const& f = variant == 2 ? raid : party;
+        Run r = CloudRun(plan, f);
+        for (int tick = 0; tick < 40; ++tick)
+        {
+            std::string order;
+            bool const ends = HazardWalkOutTick(r, f, kTickMs, order);
+            seen[variant].push_back(order + " | " + r.note + " | " + r.hazardWalkOrder + (ends ? " | ends" : "") +
+                " | " + std::to_string(r.raidCloudOrders.size()));
+            for (Run::EventNote const& event : r.runEvents)
+                seen[variant].push_back(event.name + " | " + event.why);
+            r.runEvents.clear();
+        }
+    }
+    CHECK(seen[0] == seen[1]);
+    CHECK(seen[0] == seen[2]);
+    CHECK(std::find(seen[0].begin(), seen[0].end(),
+        "hazard-rest-end | hazard rest: still in the effect after 25 s, the walks stop") != seen[0].end());
+}
+
+// Both switches on: RaidCloudWalk decides in a raid (four at a time); a party keeps HazardSameSide and one walk a tick.
+static void TestRaidCloudWalkDecidesWhenBothSwitchesAreOn()
+{
+    RaidCloudGuard guard(true);
+    RunTuning both = Tuning();
+    both.hazardSameSide = true;
+    SetTuning(both);
+    DungeonPlan plan = HazardRestPlan();
+    for (bool const raid : {true, false})
+    {
+        for (Facts const& base : {RaidOf(1, 1, 3), RaidOf(4, 10, 26)})
+        {
+            Facts whole = base;
+            if (!raid)
+                whole.raid = RaidFacts{};
+            Facts f = whole;
+            for (std::string const& name : MemberNames(whole))
+                PutInCloud(f, name);
+            Run r = CloudRun(plan, f);
+            std::vector<std::string> const walked = CloudTick(r, f);
+            CHECK(RaidCloudWalkOn(f) == raid);
+            CHECK(walked.size() == (raid ? kRaidCloudOrdersPerTick : 1u));
+        }
+    }
+}
 
 // The plan flag `kill order` (32768 on a pull or boss row, ai::kPlanFlagKillOrder).
 constexpr std::uint32_t kKillOrderRowFlag = 32768;
@@ -132809,6 +133741,277 @@ static void TestClosingBossDoorGather()
     CHECK(unsafe.state == State::Paused && order.empty());
 }
 
+static void TestWipeRetryWaitsForTheLastMemberInsideTheDoor()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Open, 9.0f), Step(PlanStepKind::Ritual, 10.0f)};
+    plan.steps[0].entry = 300;
+    plan.steps[1].entry = 400;
+    plan.steps[1].param = 3;
+    for (int size : {5, 40})
+    {
+        Facts f = Party(10.0f);
+        f.raid.on = size == 40;
+        f.carrier = "Lead";
+        f.total = f.alive = size;
+        f.members = {MemberAt("Lead", 10.0f, 0.0f, 0.0f, 0.0f)};
+        for (int i = 1; i < size; ++i)
+            f.members.push_back(MemberAt("Member" + std::to_string(i), 10.0f, 0.0f, 0.0f, 0.0f));
+        for (int i = 0; i < size; ++i)
+        {
+            f.members[i].tank = i < (size == 40 ? 4 : 1);
+            f.members[i].healer = !f.members[i].tank && i < (size == 40 ? 14 : 2);
+            f.members[i].insideBossDoor = true;
+        }
+        f.leadInsideBossDoor = f.bossDoorSideKnown = f.objectReadable = f.objectIsDoor = true;
+        f.objectState = 1;
+        f.members.back().x = 8.0f;
+        f.members.back().insideBossDoor = false;
+
+        Run first = Start(&plan, 1);
+        std::string order;
+        RitualStep(first, f, *Current(first), kTickMs, order);
+        CHECK(Has(order, "ritual entry:400"));
+
+        Run retry = Start(&plan, 1);
+        retry.eventRearmed.insert(1);
+        order.clear();
+        RitualStep(retry, f, *Current(retry), kTickMs, order);
+        CHECK(!retry.orderSent && Has(order, "move 10.0"));
+        f.members.back().x = 20.0f;
+        f.members.back().insideBossDoor = true;
+        order.clear();
+        RitualStep(retry, f, *Current(retry), kTickMs, order);
+        CHECK(retry.orderSent && Has(order, "ritual entry:400"));
+
+        Run shut = Start(&plan, 1);
+        shut.eventRearmed.insert(1);
+        f.members.back().x = 8.0f;
+        f.members.back().insideBossDoor = false;
+        f.objectState = 0;
+        order.clear();
+        RitualStep(shut, f, *Current(shut), 29000, order);
+        CHECK(shut.state == State::Running && order.empty());
+        RitualStep(shut, f, *Current(shut), 1000, order);
+        CHECK(shut.state == State::Paused && !shut.orderSent && order.empty());
+        CHECK(Has(shut.note, "300 within 30 s") && Has(shut.note, f.members.back().name));
+    }
+}
+
+static void TestWipedBossDoorGatherUsesTheRetryLimit()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].door = 300;
+    Facts f = Party(10.0f);
+    f.carrier = "Lead";
+    f.total = f.alive = 2;
+    f.members = {MemberAt("Lead", 10.0f, 0.0f, 0.0f, 0.0f), MemberAt("Follower", 8.0f, 0.0f, 0.0f, 2.0f)};
+    f.leadInsideBossDoor = f.members.front().insideBossDoor = true;
+    f.bossDoorSideKnown = f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+
+    Run retry = Start(&plan, 1);
+    retry.autoRegroups = 1;
+    std::string order;
+    CHECK(BossDoorGatherTick(retry, f, *Current(retry), order, 30000));
+    CHECK(retry.state == State::Paused && order.empty());
+    CHECK(Has(retry.note, "300 within 30 s") && Has(retry.note, "Follower"));
+}
+
+static void TestFullBossWipeReplaysAndGathersInsideTheDoor()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), Step(PlanStepKind::Move, 35.0f),
+        Step(PlanStepKind::Move, 60.0f), BossStep(0, 200), Step(PlanStepKind::Move, 110.0f)};
+    plan.steps[3].x = 70.0f;
+    plan.steps[3].radius = 40.0f;
+    plan.steps[3].door = 300;
+    Run r = Start(&plan, 3);
+    Facts dead = Party(70.0f);
+    dead.alive = 0;
+    dead.dead = dead.total;
+    dead.leadAlive = false;
+    Tick(r, dead);
+    CHECK(r.wipeReturnOwed);
+
+    Facts f = Party(10.0f);
+    f.members = {MemberAt(f.carrier, 10, 0, 0, 0), MemberAt("Member 1", 10, 0, 0, 0),
+        MemberAt("Member 2", 10, 0, 0, 0), MemberAt("Member 3", 10, 0, 0, 0), MemberAt("Follower", 10, 0, 0, 0)};
+    f.pointLiquid = [](float, float, float) { return false; };
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    RescueReadAt(f, 10.0f, 0.0f, 0.0f);
+    for (int i = 0; i < 4 && r.step == 3; ++i)
+        Tick(r, f);
+    CHECK(r.step == 0 && !r.wipeReturnOwed && r.wipeRetryBoss == 3 && r.autoRegroups == 0);
+    for (std::size_t row = 0; row < 2; ++row)
+    {
+        f.leadX = plan.steps[row].x;
+        for (MemberFact& member : f.members)
+            member.x = f.leadX;
+        Tick(r, f);
+        CHECK(r.step == row + 1 && r.wipeRetryBoss == 3);
+    }
+    if (r.step != 2)
+        return;
+    f.leadX = 60.0f;
+    for (MemberFact& member : f.members)
+        member.x = f.leadX;
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+    Tick(r, f); // nearby, but the door sides have no read yet
+    CHECK(r.step == 2 && r.bossDoorGatherMs > 0);
+    f.leadInsideBossDoor = f.bossDoorSideKnown = true;
+    for (MemberFact& member : f.members)
+        member.insideBossDoor = true;
+    for (std::size_t size : {5u, 40u})
+    {
+        Facts inside = f;
+        for (std::size_t i = inside.members.size(); i < size; ++i)
+        {
+            inside.members.push_back(MemberAt("Member " + std::to_string(i + 1), 60, 0, 0, 0));
+            inside.members.back().insideBossDoor = true;
+        }
+        inside.total = inside.alive = size;
+        for (std::size_t i = 0; i < size; ++i)
+        {
+            inside.members[i].tank = i < (size == 40 ? 4u : 1u);
+            inside.members[i].healer = !inside.members[i].tank && i < (size == 40 ? 14u : 2u);
+        }
+        Run gather = r;
+        std::string order;
+        inside.members.back().x = 56;
+        CHECK(BossDoorGatherTick(gather, inside, *Current(gather), order) && gather.step == 2);
+        if (gather.step != 2)
+            continue;
+        inside.members.back().x = 56.5f;
+        inside.leadX = inside.members.front().x = 58;
+        CHECK(BossDoorGatherTick(gather, inside, *Current(gather), order) && gather.step == 2);
+        if (gather.step != 2)
+            continue;
+        inside.leadX = inside.members.front().x = 58.5f;
+        CHECK(BossDoorGatherTick(gather, inside, *Current(gather), order) && gather.step == 3);
+    }
+    Tick(r, f);
+    CHECK(r.step == 3 && r.wipeRetryBoss == 3);
+    if (r.step != 3)
+        return;
+    f.members.back().insideBossDoor = false;
+    Run timeout = r;
+    std::string order;
+    CHECK(BossDoorGatherTick(timeout, f, *Current(timeout), order, 30000));
+    CHECK(timeout.state == State::Paused && Has(timeout.note, "300 within 30 s") && Has(timeout.note, "Follower"));
+
+    Run past = r;
+    NextStep(past, "skipped the boss");
+    CHECK(past.step == 4 && past.wipeRetryBoss == static_cast<std::size_t>(-1));
+    f.bossEncounterDone = true;
+    Tick(r, f);
+    CHECK(r.wipeRetryBoss == static_cast<std::size_t>(-1));
+}
+
+static void TestBossDoorGatherAfterWalkingBackFromAWipe()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 60.0f), BossStep(0, 200)};
+    plan.steps[1].x = 70.0f;
+    plan.steps[1].door = 300;
+    enum class Return { WithPlayer, RescueOff, Raid };
+    for (Return mode : {Return::WithPlayer, Return::RescueOff, Return::Raid})
+    {
+        Facts f = Party(10.0f);
+        f.raid.on = mode == Return::Raid;
+        f.walkBackRescue = mode != Return::RescueOff;
+        f.total = f.alive = f.raid.on ? 40 : mode == Return::WithPlayer ? 4 : 5;
+        for (std::uint32_t i = 0; i < f.total; ++i)
+        {
+            auto member = MemberAt(i ? "Member " + std::to_string(i) : f.carrier, 10.0f, 0.0f, 0.0f, 0.0f);
+            member.tank = i < (f.raid.on ? 4u : 1u);
+            member.healer = !member.tank && i < (f.raid.on ? 14u : 2u);
+            f.members.push_back(member);
+        }
+        if (mode == Return::WithPlayer)
+        {
+            PlayerFact player;
+            player.name = "Player";
+            player.x = 10.0f;
+            f.players.push_back(player);
+        }
+        Run r = Start(&plan);
+        NextStep(r, "the party gathered before the first pull");
+        r.checkpoint = 0;
+        r.routeKnown = true;
+        Facts dead = f;
+        dead.leadX = 70.0f;
+        dead.leadAlive = false;
+        dead.dead = dead.total;
+        dead.alive = 0;
+        dead.members.clear();
+        for (PlayerFact& player : dead.players)
+            player.alive = false;
+        Tick(r, dead);
+        CHECK(r.regroup && r.autoRegroups == 1 && !r.wipeReturnOwed);
+        for (int i = 0; i < 4 && r.regroup; ++i)
+            Tick(r, f);
+        CHECK(r.walkBack && !r.strandDue);
+
+        f.leadX = 60.0f;
+        for (MemberFact& member : f.members)
+            member.x = f.leadX;
+        for (PlayerFact& player : f.players)
+            player.x = f.leadX;
+        for (int i = 0; i < 4 && r.walkBack; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1 && !r.walkBack && !r.regroup && !r.walkBackDue);
+        CHECK(r.autoRegroups == 1 && r.wipeRetryBoss == static_cast<std::size_t>(-1));
+        f.leadInsideBossDoor = f.bossDoorSideKnown = f.objectReadable = f.objectIsDoor = true;
+        f.objectState = 1;
+        for (MemberFact& member : f.members)
+            member.insideBossDoor = true;
+        for (PlayerFact& player : f.players)
+            player.insideBossDoor = true;
+
+        std::string order;
+        f.members.back().x = f.raid.on ? 49.0f : 53.0f; // forty stand in a wider circle
+        CHECK(BossDoorGatherTick(r, f, plan.steps[1], order) && r.bossDoorGatherMs > 0);
+        f.members.back().x = f.raid.on ? 50.5f : 56.5f;
+        if (mode == Return::WithPlayer)
+        {
+            f.players.front().x = 39.0f; // a player only has to be inside and near
+            CHECK(BossDoorGatherTick(r, f, plan.steps[1], order) && r.bossDoorGatherMs > 0);
+            f.players.front().x = 53.0f;
+        }
+        f.leadX = f.members.front().x = 58.0f;
+        CHECK(BossDoorGatherTick(r, f, plan.steps[1], order) && r.bossDoorGatherMs > 0);
+        f.leadX = f.members.front().x = 58.5f;
+        CHECK(!BossDoorGatherTick(r, f, plan.steps[1], order) && r.bossDoorGatherMs == 0);
+    }
+}
+
+static void TestEscortCompletionYieldsAtHeldFinalRow()
+{
+    DungeonPlan plan;
+    PlanStep hold = Step(PlanStepKind::Hold);
+    hold.flags |= ai::kPlanFlagEscortNpc;
+    plan.steps.push_back(hold);
+    plan.steps.resize(12, Step(PlanStepKind::Move));
+    plan.steps.push_back(BossStep(0, 200));
+    Run r = Start(&plan);
+    r.escortTracked = true;
+    r.walkPastHeld = true;
+    Facts f = Party();
+    f.bossEncounterDone = true;
+
+    TickBody(r, f, kTickMs, Tuning().restLines, false);
+    CHECK(r.step > 0 && r.step < plan.steps.size() - 1);
+    TickBody(r, f, kTickMs, Tuning().restLines, false);
+    CHECK(r.state == State::Running && r.step == plan.steps.size() - 1);
+    CHECK(Has(r.note, "waiting for combat to end"));
+    r.heldCombatDue = true;
+    TickBody(r, f, kTickMs, Tuning().restLines, false);
+    CHECK(r.state == State::Done);
+}
+
 static void TestBossDoorGatherNamesMissingMembersAtItsLimit()
 {
     DungeonPlan plan;
@@ -133290,6 +134493,11 @@ struct TestCase
 static constexpr TestCase kCases[] =
 {
     RUN_CASE(TestClosingBossDoorGather)
+    RUN_CASE(TestWipeRetryWaitsForTheLastMemberInsideTheDoor)
+    RUN_CASE(TestWipedBossDoorGatherUsesTheRetryLimit)
+    RUN_CASE(TestFullBossWipeReplaysAndGathersInsideTheDoor)
+    RUN_CASE(TestBossDoorGatherAfterWalkingBackFromAWipe)
+    RUN_CASE(TestEscortCompletionYieldsAtHeldFinalRow)
     RUN_CASE(TestBossDoorGatherNamesMissingMembersAtItsLimit)
     RUN_CASE(TestBossDeathDuringDoorGatherRestoresIdleCeiling)
     RUN_CASE(TestDeadMemberAtAShutBossDoorIsRevivedFirst)
@@ -133415,6 +134623,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestRunTuningRescueArrivalCancel)
     RUN_CASE(TestRunTuningReplanWalkToStand)
     RUN_CASE(TestRunTuningReviveStandRead)
+    RUN_CASE(TestStandPullStillAwayLocate)
     RUN_CASE(TestStandPullStillPack)
     RUN_CASE(TestStandPullStandingBodyTimeout)
     RUN_CASE(TestStandPullRetriesMissingFormationOnACheckedRoute)
@@ -134285,6 +135494,9 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestReturnTargetDecisionTable_1248)
     RUN_CASE(TestNearWipeSurvivorStillAttackedPausesNamingIt)
     RUN_CASE(TestWipeReturnLaterPackOutlineNeedsItsUnits)
+    RUN_CASE(TestBossWipeReturnUsesLiveReachAndEarlierPoints)
+    RUN_CASE(TestBossWipeReturnChecksTheEntrance)
+    RUN_CASE(TestBossWipeReplayPassesOnlyItsOwnHolders)
     RUN_CASE(TestWipeReturnReadsEveryCandidate)
     RUN_CASE(TestWipeReturnOffersTheLegPointsBeforeAPlacedStart)
     RUN_CASE(TestWipeReturnFallbacksNewestFirstOverAHole)
@@ -135998,6 +137210,10 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestHazardRestALongWayRoundIsNotClean)
     RUN_CASE(TestHazardRestAnotherEffectStartsANewScan)
     RUN_CASE(TestHazardRestLikelyExitsAreReadFirst)
+    RUN_CASE(TestHazardSameSideOneRead)
+    RUN_CASE(TestHazardSameSideChecksTheWalkBeforeTakingAFallback)
+    RUN_CASE(TestHazardSameSideReachesTheOwnSideAndTheOldWayInTime)
+    RUN_CASE(TestHazardSameSideOffKeepsOrderEventsAndLogText)
     RUN_CASE(TestHazardRestAMovingCloudDoesNotExtendTheSecond)
     RUN_CASE(TestHazardRestAFarCloudIsNoPartOfTheSet)
     RUN_CASE(TestHazardRestAGapWithoutAReadStartsTheSecondOver)
@@ -136006,6 +137222,15 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestHazardRestAnUnreadLastCheckWaitsOneTick)
     RUN_CASE(TestHazardRestOwedReadsAreServedInOrder)
     RUN_CASE(TestHazardFirmStandingMemberIsOrderedAgain)
+    RUN_CASE(TestRaidCloudWalkOrdersFortyByRole)
+    RUN_CASE(TestRaidCloudWalkGivesNobodyUpBeforeHisFirstWalk)
+    RUN_CASE(TestRaidCloudWalkRefusedTriesTheNextSpot)
+    RUN_CASE(TestRaidCloudWalkRepeatedCloudsNeverPauseARest)
+    RUN_CASE(TestRaidCloudWalkRefusedWalkNeverPausesARest)
+    RUN_CASE(TestRaidCloudWalkHoldsTheOtherRulesNoLongerThanTheCap)
+    RUN_CASE(TestRaidCloudWalkClocksEachMember)
+    RUN_CASE(TestRaidCloudWalkLeavesAPartyAndTheKeyOffAlone)
+    RUN_CASE(TestRaidCloudWalkDecidesWhenBothSwitchesAreOn)
     RUN_CASE(TestBrdLyceumKeyDefaults)
     RUN_CASE(TestBrdLyceumTorchHeldIsCurrent)
     RUN_CASE(TestBrdLyceumDeferredOpenReturnsAtAnyStep)

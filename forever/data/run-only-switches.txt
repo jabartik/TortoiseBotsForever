@@ -9,8 +9,10 @@ TortoiseBots.Run.CrewSweepInsideRadius
 TortoiseBots.Run.FightBackPassIdle
 TortoiseBots.Run.FleeFinishJoinerPct
 TortoiseBots.Run.GossipWaitCountsFight
+TortoiseBots.Run.HazardSameSide
 TortoiseBots.Run.HeldLeadJoinsOwnRow
 TortoiseBots.Run.HoldClearOfIdle
+TortoiseBots.Run.HoldClearRunningChase
 TortoiseBots.Run.HoldLeashTankOnly
 TortoiseBots.Run.HoldUnreachableLead
 TortoiseBots.Run.HunterStepOutRealRange
@@ -25,6 +27,8 @@ TortoiseBots.Run.MoveHealerGather
 TortoiseBots.Run.NoPathStepBack
 TortoiseBots.Run.OwnStepsShutDoors
 TortoiseBots.Run.OwnStepsShutDoorsRaid
+TortoiseBots.Run.RaidCloudWalk
+TortoiseBots.Run.RaidTrace
 TortoiseBots.Run.PatrolGateEndPull
 TortoiseBots.Run.PullStepCapSec
 TortoiseBots.Run.QuestLootTooFarNext
@@ -45,6 +49,7 @@ TortoiseBots.Run.ReturnMindsGates
 TortoiseBots.Run.ReviveStandRead
 TortoiseBots.Run.SelfAdjust
 TortoiseBots.Run.SideRoomGates
+TortoiseBots.Run.SneakWalkOn
 TortoiseBots.Run.StallShortStepOff
 TortoiseBots.Run.StandHoldOwnsTank
 TortoiseBots.Run.StandHoldWalkFirst
@@ -52,9 +57,11 @@ TortoiseBots.Run.StandPullAwayLocate
 TortoiseBots.Run.StandPullLeaveLaterRow
 TortoiseBots.Run.StandPullShotAbortYd
 TortoiseBots.Run.StealthPassedDeadClear
+TortoiseBots.Run.StepOffOnMesh
 TortoiseBots.Run.TankHoldsKillFirstBoss
 TortoiseBots.Run.TankTakesReachEnemy
 TortoiseBots.Run.TargetEvents
 TortoiseBots.Run.TetherHoldAfterChecks
 TortoiseBots.Run.TwoLapRowTimeout
+TortoiseBots.Run.WalkFloorCheck
 TortoiseBots.Run.WipeReturnOwnStand

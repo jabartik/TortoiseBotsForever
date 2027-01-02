@@ -110,6 +110,14 @@ The plan carries eight boss steps.
 | Blackmaw Behemoth (247207) | 6 / 27 | Boss step with Clawbert (247996) as an add (timeout 300 s). The Behemoth eats Clawbert mid-fight. |
 | Varrox Bleakhoof (247234) | 7 / 2 | Last boss step (timeout 300 s), after the party has been brought down to the cave by the portal step. |
 
+**Varrox's area radius evidence.** The boss script's 40-yard number selects a target for the warning aura (spell 1246456); it is not the radius of the damage spell (spell 1246364). To check the damage spell's radius from local spell exports only, run:
+
+```text
+python3 forever/tools/varrox_area.py --effects <effects.tsv> --radii <radii.tsv>
+```
+
+The effects export needs `SpellID, DifficultyID, EffectIndex, Effect, ImplicitTarget1, ImplicitTarget2, EffectRadiusIndex1, EffectRadiusIndex2`; the radii export needs `ID, Radius, RadiusPerLevel, RadiusMin, RadiusMax` (extra columns are allowed; `--help` has a worked example). The check prints `STATIC BASE RADIUS N yd` only for one enemy-area slot of spell 1246364 with a fixed, level-independent radius; otherwise it prints `NOT CHECKED`. A static base radius is source evidence only: it does not give the hit reach after modifiers and is not a movement override.
+
 The plan's own target lists are in its data rows; automatic crowd control stays off with the recommended setting.
 
 ## Known weak spots

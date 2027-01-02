@@ -37,7 +37,8 @@ namespace ai
     // TortoiseBots.Run.HoldClearOfIdle / RestChaseClear (IdleClearPolicy.h; asked by the reach actions): whether the chase of
     // `target` that stops `reachYd` short of it is not to be started: after the run's stand hold let the tank go, or (RestChaseClear,
     // every role) while the run rests or gathers, it ends inside an idle pack's range. `restOnly` asks the rest rule alone.
-    bool IdleClearReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd, bool restOnly = false);
+    bool IdleClearReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd,
+        bool restOnly = false, bool checkChaseRetry = false);
     // TortoiseBots.Run.HoldClearOfIdle: the climb hold for a hostile on another floor whose route is much longer than the
     // straight line, asked by IdleClearReachHeld for the first 8 s the target is in combat with the party.
     bool IdleClearClimbReachHeld(PlayerbotAI* ai, Player* bot, Unit* target);

@@ -51,6 +51,7 @@ struct BotLootMemo
 {
     std::set<ObjectGuid> windows;                          // loot owners (game objects, skinned creatures) whose window was announced
     std::set<std::pair<ObjectGuid, uint32>> rolls;         // (loot owner, loot list id) of the rolls announced
+    std::set<std::pair<ObjectGuid, uint8>> votedRolls;       // (loot guid, loot list id) of accepted votes
     bool bagInit = false;
     std::set<ObjectGuid> bagItems;                         // item guids already seen in bags (item push result poll)
     BagSignature bagSignature;                             // the bags of the last full read
@@ -63,9 +64,15 @@ inline std::map<ObjectGuid, BotLootMemo>& Memo()
     return memo;
 }
 
+inline bool HasVoted(Player const* bot, ObjectGuid const& lootGuid, uint8 slot)
+{
+    return Memo()[bot->GetGUID()].votedRolls.count({lootGuid, slot});
+}
+
 // Forgets what the bot's session no longer holds, so the memo stays as small as the bot's open windows and rolls.
 inline void Prune(Player* bot, BotLootMemo& memo)
 {
+    std::erase_if(memo.votedRolls, [bot](auto const& key) { return !bot->GetLootRoll(key.first, key.second); });
     for (auto it = memo.windows.begin(); it != memo.windows.end();)
     {
         if (!bot->GetLootByWorldObjectGUID(*it))
@@ -216,6 +223,7 @@ inline void PollPacketEvent(Player* bot, std::string const& name, TriggerType& t
         {
             it->second.windows.clear();
             it->second.rolls.clear();
+            it->second.votedRolls.clear();
             if (!it->second.bagInit)
                 Memo().erase(it);
         }
@@ -233,7 +241,7 @@ inline void PollPacketEvent(Player* bot, std::string const& name, TriggerType& t
                 continue;
             ObjectGuid const owner = roll->GetLoot()->GetOwnerGUID();
             uint32 const slot = roll->GetItem()->LootListId;
-            if (memo.rolls.count({ owner, slot }))
+            if (memo.rolls.count({ owner, slot }) || HasVoted(bot, roll->GetLoot()->GetGUID(), uint8(slot)))
                 continue;
 
             WorldPacket event;
@@ -343,7 +351,9 @@ inline bool CastRollVote(Player* bot, ObjectGuid const& ownerGuid, uint32 slot, 
     packet.RollType = uint8(vote);
     auto const previous = std::exchange(TortoiseBots::BotSession::pendingLootVote, bot->GetSession());
     bot->GetSession()->HandleLootRoll(packet);
-    return std::exchange(TortoiseBots::BotSession::pendingLootVote, previous) == nullptr;
+    if (std::exchange(TortoiseBots::BotSession::pendingLootVote, previous) != nullptr)
+        return false;
+    return Memo()[bot->GetGUID()].votedRolls.emplace(lootGuid, uint8(slot)).second;
 }
 
 // The "emote" roll of the roll command (MSG_RANDOM_ROLL).

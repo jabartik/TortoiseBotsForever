@@ -30,6 +30,7 @@
 #include "host/run/TbRunGuidePure.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunPlan.h"
+#include "TbBotMgr.h"
 #include "Pet.h"
 #include "SpellMgr.h"
 
@@ -505,8 +506,24 @@ gd::Enemy GuideEnemyOf(Player* bot, Player* player, Unit* unit)
     return e;
 }
 
+gd::RaidVictim GuideRaidVictim(Player* bot, Player* player, Unit* unit)
+{
+    Unit* const target = unit->GetVictim();
+    if (target == player)
+        return gd::RaidVictim::Player;
+    if (target == bot)
+        return gd::RaidVictim::Self;
+    Player* const victim = target ? target->ToPlayer() : nullptr;
+    if (!victim || !victim->IsAlive() || victim->GetGroup() != player->GetGroup())
+        return gd::RaidVictim::None;
+    // Only for a bot tank: a damage dealer still helps a player tank with little health first (GuidePickTarget).
+    bool const playerTank = PlayerbotAI::IsTank(bot) && !TortoiseBots::BotMgr::Instance().IsBot(victim->GetGUID()) &&
+        PlayerbotAI::IsTank(victim);
+    return gd::RaidMemberVictim(playerTank, PlayerbotAI::IsHeal(victim), victim->GetHealthPct());
+}
+
 // Whether `bot` may not harm `unit`; `area`: by an area spell or a cleave.
-bool GuideHoldsUnit(PlayerbotAI* ai, Player* bot, Player* player, Unit* unit, bool area, bool control = false)
+bool GuideHoldsUnit(PlayerbotAI* ai, Player* bot, Player* player, Unit* unit, bool area, bool raid, bool control = false)
 {
     if (!unit || unit->IsPlayer() || !unit->IsAlive() || !bot->IsValidAttackTarget(unit))
         return false;
@@ -514,16 +531,21 @@ bool GuideHoldsUnit(PlayerbotAI* ai, Player* bot, Player* player, Unit* unit, bo
         return false;       // an order of the player always goes through
     if (GuideControlled(ai, unit))
         return true;        // a control mark lets only the control through
-    if (ai::SideRoomPlayerGuardian(ai, bot, unit))
+    if (raid && PlayerbotAI::IsTank(bot))
+        return !gd::MayHarm({}, area, false, false, GuideRaidVictim(bot, player, unit), true);
+    if (!raid && ai::SideRoomPlayerGuardian(ai, bot, unit))
         return false;
-    bool const melee = !ai->IsRanged(bot) && !PlayerbotAI::IsHeal(bot);
-    return !gd::MayHarm(GuideEnemyOf(bot, player, unit), area, melee, melee && TortoiseBots::run::GuideNearestMelee(bot, unit));
+    gd::Enemy const enemy = GuideEnemyOf(bot, player, unit);
+    bool const needsRescuer = raid || (!ai->IsRanged(bot) && !PlayerbotAI::IsHeal(bot));
+    bool const nearest = !area && enemy.onWeakMs > gd::kWeakMs && needsRescuer && !gd::Free(enemy) &&
+        !PlayerbotAI::IsHeal(bot) && TortoiseBots::run::GuideNearestMelee(bot, unit);
+    return !gd::MayHarm(enemy, area, needsRescuer, nearest);
 }
 
-bool GuideHoldsArea(PlayerbotAI* ai, Player* bot, Player* player, float x, float y, float z, float radius)
+bool GuideHoldsArea(PlayerbotAI* ai, Player* bot, Player* player, float x, float y, float z, float radius, bool raid)
 {
     for (Unit* const unit : GuideEnemiesAround(ai, bot, x, y, z, radius))
-        if (GuideHoldsUnit(ai, bot, player, unit, true))
+        if (GuideHoldsUnit(ai, bot, player, unit, true, raid))
             return true;
     return false;
 }
@@ -532,7 +554,8 @@ bool GuideHoldsArea(PlayerbotAI* ai, Player* bot, Player* player, float x, float
 // towards an enemy too) by the unit it names. Healing, buffs, cures and protection are never held.
 bool GuideHoldVeto(PlayerbotAI* ai, Player* bot, Action* action)
 {
-    Player* const player = action && ai && bot ? TortoiseBots::run::GuidePlayerOf(bot) : nullptr;
+    bool raid = false;
+    Player* const player = action && ai && bot ? TortoiseBots::run::GuidePlayerOf(bot, &raid) : nullptr;
     if (!player || dynamic_cast<CastHealingSpellAction*>(action) || dynamic_cast<CastBuffSpellAction*>(action) ||
         dynamic_cast<CastProtectSpellAction*>(action) || dynamic_cast<CurePartyMemberAction*>(action))
         return false;
@@ -541,35 +564,41 @@ bool GuideHoldVeto(PlayerbotAI* ai, Player* bot, Action* action)
     {
         Unit* const point = cleave ? nullptr : action->GetTarget();
         Unit* const at = !point || action->GetTargetName() == "self target" ? static_cast<Unit*>(bot) : point;
-        return GuideHoldsArea(ai, bot, player, at->GetPositionX(), at->GetPositionY(), at->GetPositionZ(), kCharmedAllyAreaYd);
+        return GuideHoldsArea(ai, bot, player, at->GetPositionX(), at->GetPositionY(), at->GetPositionZ(),
+            kCharmedAllyAreaYd, raid);
     }
     Unit* const aimed = action->GetTarget();
     bool const control = dynamic_cast<CastCrowdControlSpellAction*>(action) ||
         (dynamic_cast<ReachTargetAction*>(action) && action->GetName() == "reach cc");
     return aimed && (IsHarmfulTargetedAction(action) || dynamic_cast<ReachTargetAction*>(action)) &&
-        GuideHoldsUnit(ai, bot, player, aimed, false, control);
+        GuideHoldsUnit(ai, bot, player, aimed, false, raid, control);
 }
 
 // The target choice under the guide: an enemy the bot may not harm is nobody's pick. First one that stays on the healer or a
 // weak member, then the player's own target, then any enemy he has hit (the lowest in health); else none.
-Unit* GuidePickTarget(PlayerbotAI* ai, Player* bot, Player* player)
+Unit* GuidePickTarget(PlayerbotAI* ai, Player* bot, Player* player, bool raid)
 {
     Unit* const selected = GuideSelected(ai, player);
     Unit* weak = nullptr;
+    Unit* own = nullptr;
     Unit* his = nullptr;
     Unit* other = nullptr;
     for (Unit* const unit : GuideAttackers(ai, bot))
     {
-        if (GuideHoldsUnit(ai, bot, player, unit, false))
+        if (GuideHoldsUnit(ai, bot, player, unit, false, raid))
             continue;
-        if (TortoiseBots::run::GuideOnWeakMs(bot, unit) > gd::kWeakMs)
+        bool const onWeak = raid ? GuideRaidVictim(bot, player, unit) == gd::RaidVictim::Weak :
+            TortoiseBots::run::GuideOnWeakMs(bot, unit) > gd::kWeakMs;
+        if (onWeak)
             weak = !weak || unit->GetHealth() < weak->GetHealth() ? unit : weak;
+        else if (raid && unit->GetVictim() == bot)
+            own = !own || unit->GetHealth() < own->GetHealth() ? unit : own;
         else if (unit == selected)
             his = unit;
         else
             other = !other || unit->GetHealth() < other->GetHealth() ? unit : other;
     }
-    return weak ? weak : his ? his : other;
+    return weak ? weak : own ? own : his ? his : other;
 }
 
 bool SpellIsCleaveToggle(uint32 spellId, char const* spellName)
@@ -592,15 +621,39 @@ bool SpellIsCleaveToggle(uint32 spellId, char const* spellName)
     return eqFold(spellName, "sweeping strikes") || eqFold(spellName, "blade flurry");
 }
 
+bool GuideRaidTauntHeld(Player* bot, Player* player, SpellInfo const* info, Unit* target, float const* dst)
+{
+    if (!info->HasEffect(SPELL_EFFECT_ATTACK_ME) && !info->HasAura(SPELL_AURA_MOD_TAUNT))
+        return false;
+    if (target && (target == player || target->GetVictim() == player))
+        return true;
+    bool atTarget = false;
+    float radius = 0.0f;
+    if (!EnemyAreaOf(info, atTarget, radius) && !IsEnemyAreaSpell(info) && target && target != bot)
+        return false;
+    Unit* const centre = atTarget && target ? target : bot;
+    float const x = dst ? dst[0] : centre->GetPositionX();
+    float const y = dst ? dst[1] : centre->GetPositionY();
+    float const z = dst ? dst[2] : centre->GetPositionZ();
+    float const reach = std::max(radius, kCharmedAllyAreaYd) + kCcAreaGuardMarginYd;
+    for (Unit const* attacker : player->getAttackers())
+        if (attacker->IsAlive() && attacker->GetVictim() == player && attacker->GetDistance(x, y, z) <= reach)
+            return true;
+    return false;
+}
+
 // The cast gate, under every way a spell goes out: an enemy area spell by every enemy it reaches (`dst`: the point of an
 // explicit ground cast), another enemy spell by its target.
 bool GuideHoldsSpell(PlayerbotAI* ai, uint32 spellId, Unit* target, float const* dst)
 {
     Player* const bot = ai && spellId ? ai->GetBot() : nullptr;
-    Player* const player = bot ? TortoiseBots::run::GuidePlayerOf(bot) : nullptr;
+    bool raid = false;
+    Player* const player = bot ? TortoiseBots::run::GuidePlayerOf(bot, &raid) : nullptr;
     SpellInfo const* const info = player ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
     if (!info)
         return false;
+    if (raid && GuideRaidTauntHeld(bot, player, info, target, dst))
+        return true;
     bool const cleave = SpellIsCleaveToggle(info->Id, TbSpellHelpers::SpellName(info));
     if (!cleave && !TortoiseBots::spelltarget::TargetsEnemy(info->Id, info->IsPositive()))
         return false;
@@ -608,7 +661,7 @@ bool GuideHoldsSpell(PlayerbotAI* ai, uint32 spellId, Unit* target, float const*
     float radius = 0.0f;
     float const scripted = CharmedAllyScriptedAreaYd(info->Id);
     if (!cleave && !EnemyAreaOf(info, atTarget, radius) && !IsEnemyAreaSpell(info) && scripted <= 0.0f)
-        return GuideHoldsUnit(ai, bot, player, target, false, GuideControlSpell(info));
+        return GuideHoldsUnit(ai, bot, player, target, false, raid, GuideControlSpell(info));
     float x = bot->GetPositionX(), y = bot->GetPositionY(), z = bot->GetPositionZ();
     if (dst)
         x = dst[0], y = dst[1], z = dst[2];
@@ -617,7 +670,7 @@ bool GuideHoldsSpell(PlayerbotAI* ai, uint32 spellId, Unit* target, float const*
     else if (atTarget && target)
         x = target->GetPositionX(), y = target->GetPositionY(), z = target->GetPositionZ();
     float const reach = std::max({ radius, kCharmedAllyAreaYd, scripted > 0.0f ? scripted + kCcAreaGuardMarginYd : 0.0f });
-    return GuideHoldsArea(ai, bot, player, x, y, z, reach);
+    return GuideHoldsArea(ai, bot, player, x, y, z, reach, raid);
 }
 
 // A held bystander within a new Searing Totem's reach. Read from the grid, as the bot's target list is cut by its own attack
@@ -634,7 +687,8 @@ bool HeldBystanderInTotemReach(Player* bot)
 
 bool HeldBystanderBlocksSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* target, float const* dest)
 {
-    if (TortoiseBots::run::BotLedRunLeadOfParty(bot).IsEmpty())
+    if (TortoiseBots::run::BotLedRunLeadOfParty(bot).IsEmpty() &&
+        !TortoiseBots::BotMgr::Instance().MasterAway(bot->GetGUID()))
         return false;
     if (TortoiseBots::spelltarget::TargetsEnemy(info->Id, info->IsPositive()) &&
         TortoiseBots::run::AvoidHeldTarget(bot, target))
@@ -779,13 +833,15 @@ float CharmedAllyHoldMultiplier::GetValue(Action* action)
     return CharmedAllyVeto(ai, bot, action) || GuideHoldVeto(ai, bot, action) ? 0.0f : 1.0f;
 }
 
-Unit* GuidePick(PlayerbotAI* ai, Player* bot, Player* player) { return GuidePickTarget(ai, bot, player); }
+Unit* GuidePick(PlayerbotAI* ai, Player* bot, Player* player, bool raid) { return GuidePickTarget(ai, bot, player, raid); }
 
 bool GuideHoldsTarget(PlayerbotAI* ai)
 {
     Player* const bot = ai ? ai->GetBot() : nullptr;
-    Player* const player = bot ? TortoiseBots::run::GuidePlayerOf(bot) : nullptr;
-    return player && !PlayerbotAI::IsHeal(bot) && GuideHoldsUnit(ai, bot, player, ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get(), false);
+    bool raid = false;
+    Player* const player = bot ? TortoiseBots::run::GuidePlayerOf(bot, &raid) : nullptr;
+    return player && !PlayerbotAI::IsHeal(bot) && GuideHoldsUnit(ai, bot, player,
+        ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get(), false, raid);
 }
 
 void GuideStopHeld(PlayerbotAI* ai)
@@ -794,14 +850,15 @@ void GuideStopHeld(PlayerbotAI* ai)
     Player* const bot = ai ? ai->GetBot() : nullptr;
     if (!bot || !bot->IsInWorld() || !bot->IsAlive())
         return;
-    Player* const player = TortoiseBots::run::GuidePlayerOf(bot);
+    bool raid = false;
+    Player* const player = TortoiseBots::run::GuidePlayerOf(bot, &raid);
     if (!player)
     {
         if (parked.erase(bot->GetGUID()))
             ai->RestoreStandLeashPet();
         return;
     }
-    if (GuideHoldsUnit(ai, bot, player, bot->GetVictim(), false))
+    if (GuideHoldsUnit(ai, bot, player, bot->GetVictim(), false, raid))
         bot->AttackStop();
     for (CurrentSpellTypes const slot :
         { CURRENT_AUTOREPEAT_SPELL, CURRENT_MELEE_SPELL, CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL })
@@ -811,16 +868,20 @@ void GuideStopHeld(PlayerbotAI* ai)
             !TortoiseBots::spelltarget::TargetsEnemy(spell->m_spellInfo->Id, spell->m_spellInfo->IsPositive()))
             continue;
         ObjectGuid const aimed = spell->m_targets.GetUnitTargetGUID();
-        if (!aimed.IsEmpty() && GuideHoldsUnit(ai, bot, player, ObjectAccessor::GetUnit(*bot, aimed), false,
-                GuideControlSpell(spell->m_spellInfo)))
-            bot->InterruptSpell(slot);
+        if (!aimed.IsEmpty())
+        {
+            Unit* const target = ObjectAccessor::GetUnit(*bot, aimed);
+            if ((raid && GuideRaidTauntHeld(bot, player, spell->m_spellInfo, target, nullptr)) ||
+                GuideHoldsUnit(ai, bot, player, target, false, raid, GuideControlSpell(spell->m_spellInfo)))
+                bot->InterruptSpell(slot);
+        }
     }
     // The pet: the same. A passive pet stays at its owner; the stand leash's own park and release.
     if (Pet* const pet = bot->GetPet())
     {
         Unit* const prey = pet->GetVictim() ? pet->GetVictim()
             : ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
-        if (!prey || !bot->IsValidAttackTarget(prey) || GuideHoldsUnit(ai, bot, player, prey, false))
+        if (!prey || !bot->IsValidAttackTarget(prey) || GuideHoldsUnit(ai, bot, player, prey, false, raid))
         {
             parked.insert(bot->GetGUID());
             ai->ParkPetForStandLeash();

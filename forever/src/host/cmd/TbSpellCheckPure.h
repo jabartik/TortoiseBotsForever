@@ -204,10 +204,12 @@ inline double TickStage(std::uint32_t spell, std::uint32_t tick)
 
 inline double NormalTick(double damage, SpellResult const& r, double stage = 1.0, double adjustment = 0.0)
 {
-    double const normalHi = (r.tick.hi + adjustment) * stage;
-    double const critLo = (r.tick.lo + adjustment) * stage * r.critMult;
-    double const critHi = normalHi * r.critMult;
-    return damage > normalHi + 1.0 && damage >= critLo - 1.0 && damage <= critHi + 1.0 ? damage / r.critMult : damage;
+    // The core rounds a tick and its critical bonus to whole numbers: compare against whole-number bounds.
+    double const normalLo = std::floor((r.tick.lo + adjustment) * stage);
+    double const normalHi = std::ceil((r.tick.hi + adjustment) * stage);
+    double const critLo = normalLo * r.critMult - r.critMult;
+    double const critHi = normalHi * r.critMult + r.critMult;
+    return damage > normalHi + 1.0 && damage >= critLo && damage <= critHi ? damage / r.critMult : damage;
 }
 
 enum class DamageUse : std::uint8_t { DirectHit, Tick, Ignore };

@@ -373,7 +373,7 @@ namespace ai
                 // it walks to with sight, near the target when a hostile target is out of sight (its walk goes on to get
                 // sight). Inside the band with sight it stays put and casts.
                 if (!isFriend && IdleClearReachHeld(ai, bot, target,
-                        ai::IdleClearReachStopYd(range, inLos, sPlayerbotAIConfig.contactDistance)))
+                        ai::IdleClearReachStopYd(range, inLos, sPlayerbotAIConfig.contactDistance), false, true))
                     return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);
                 // dmn-r10: the moves below are a support walk (a friendly target) or a hostile reach, whatever they call: the stand-leash
                 // policy's row for them. A hostile reach's destination is StandPullLeashReach's; its route is the policy's.

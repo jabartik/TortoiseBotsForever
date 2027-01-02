@@ -4,8 +4,11 @@
 // The spec's cases (BATTLEGROUNDS-SPEC.md section 4, test_bg_target_policy): the enemy flag carrier at 35 yd beats a 10 % HP enemy at
 // 10 yd; the leash drops a non-carrier chase at 41 yd; a bound bot assists its human's target.
 #include "ai/playerbot/policy/bg/BgTargetPolicy.h"
+#include "ai/playerbot/policy/bg/BgHumanLikePolicy.h"
 
 #include "ai/playerbot/policy/bg/WsgObjectivePolicy.h"
+
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
@@ -33,6 +36,37 @@ static bg::BgTargetPick Pick(std::vector<bg::BgTargetCandidate> const& list, boo
 
 int main()
 {
+    CHECK(bg::BgHumanLikeMap(bg::kAbMapId) && bg::BgHumanLikeMap(bg::kAvMapId));
+    CHECK(!bg::BgHumanLikeMap(bg::kWsgMapId) && !bg::BgHumanLikeMap(0));
+    CHECK(bg::BgHumanDelayMs(13, 499) - bg::BgHumanDelayMs(13, 0) == 499);
+    CHECK(bg::BgHumanDelayMs(1, 0) > bg::BgHumanDelayMs(13, 499));
+    CHECK(bg::BgHumanDelayMs(1, 499) < 4600);
+    bg::BgHumanPause const pause{ 0xffffff00u, 512u };
+    CHECK(pause.Pending(255) && !pause.Pending(256));
+    CHECK(!bg::BgHumanPause{}.Pending(0));
+
+    {
+        bg::BgTargetCandidate const nearby = Enemy(1, 5.0f, 75.0f);
+        bg::BgTargetCandidate farther = Enemy(2, 28.0f, 35.0f);
+        bg::BgTargetContext context;
+        CHECK(bg::BgPickTarget({ nearby, farther }, context).handle == 2);
+        context.distanceWeight = bg::BgHumanDistanceWeight(13);
+        CHECK(bg::BgPickTarget({ nearby, farther }, context).handle == 2);
+        context.distanceWeight = bg::BgHumanDistanceWeight(1);
+        CHECK(bg::BgPickTarget({ nearby, farther }, context).handle == 1);
+        context.bound = true;
+        CHECK(bg::BgPickTarget({ nearby, farther }, context).handle == 2);
+        context.bound = false;
+        farther.isHealer = true;
+        CHECK(bg::BgPickTarget({ nearby, farther }, context).rule == bg::BgTargetRule::Healer);
+        farther.isHealer = false;
+        farther.hitsOurHealer = true;
+        CHECK(bg::BgPickTarget({ nearby, farther }, context).rule == bg::BgTargetRule::Defend);
+        farther.objectiveDistanceYd = bg::kBgLeashYd + 1;
+        context.hasObjective = true;
+        CHECK(bg::BgPickTarget({ nearby, farther }, context).handle == 1);
+    }
+
     // A free midfielder should intercept here, even on the way to a distant objective.
     {
         auto enemy = Enemy(1, 25);
@@ -239,6 +273,55 @@ int main()
         b.isFlagCarrier = true;
         CHECK(Pick({ a, b }).handle == 2);
     }
+
+    // Trip offsets are stable and idle steps leave room for coordinate rounding.
+    for (std::uint32_t guid = 1; guid < 20; ++guid)
+    {
+        for (std::uint32_t trip = 0; trip < 4; ++trip)
+        {
+            float const offset = bg::BgHumanOwnLineYd(guid, trip);
+            CHECK(std::fabs(offset) >= 3.0f && std::fabs(offset) <= 12.0f);
+            CHECK(offset == bg::BgHumanOwnLineYd(guid, trip));
+            std::uint32_t const delay = bg::BgHumanIdleWait(guid, trip);
+            CHECK(delay >= 8000 && delay <= 25000);
+            float x = 0;
+            float y = 0;
+            float z = 0;
+            bg::BgHumanStep(10.0f, 20.0f, 30.0f, guid, trip, x, y, z);
+            CHECK(z == 30.0f);
+            CHECK(std::hypot(x - 10.0f, y - 20.0f) <= 8.0f);
+            CHECK(std::hypot(x - 10.0f, y - 20.0f) >= 2.0f);
+            bg::BgHumanStep(-1200.0f, 1500.0f, 42.0f, guid, trip, x, y, z);
+            CHECK(z == 42.0f);
+            CHECK(std::hypot(x + 1200.0f, y - 1500.0f) <= 8.0f);
+        }
+    }
+    CHECK(bg::BgHumanOwnLineYd(1, 0) != bg::BgHumanOwnLineYd(1, 1));
+    {
+        float x = 0;
+        float y = 0;
+        float z = 0;
+        bg::BgHumanStep(0.0f, 0.0f, 0.0f, 7, 0, x, y, z);
+        float const firstX = x;
+        float const firstY = y;
+        bg::BgHumanStep(0.0f, 0.0f, 0.0f, 7, 1, x, y, z);
+        CHECK(x != firstX || y != firstY);
+    }
+    {
+        bg::BgHumanCall call;
+        CHECK(bg::BgHumanCallDue(1, call, 0));
+        CHECK(bg::BgHumanCallDue(2, call, 0));
+        CHECK(!bg::BgHumanCallDue(3, call, 0));
+        CHECK(!bg::BgHumanCallDue(0, call, 0));
+        call.lastMs = 0;
+        CHECK(!bg::BgHumanCallDue(1, call, 0));
+        CHECK(!bg::BgHumanCallDue(1, call, bg::kBgHumanCallCooldownMs - 1));
+        CHECK(bg::BgHumanCallDue(1, call, bg::kBgHumanCallCooldownMs));
+        call.lastMs = 0xffffff00u;
+        CHECK(!bg::BgHumanCallDue(1, call, 0));
+        CHECK(bg::BgHumanCallDue(1, call, 0xffffff00u + bg::kBgHumanCallCooldownMs));
+    }
+    CHECK(bg::kBgHumanCallLine[0] != '\0');
 
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;

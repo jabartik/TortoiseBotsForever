@@ -32,9 +32,11 @@ For what the bots do, see [Dungeon & battleground queues](../../world/queues.md)
 | [`AiPlayerbot.BotLfgOnlyWithPlayersOnline`](#aiplayerbotbotlfgonlywithplayersonline) | `aiplayerbot.conf` | `1` | Only form crews while a real player is online. |
 | [`AiPlayerbot.BotLfgChat`](#aiplayerbotbotlfgchat) | `aiplayerbot.conf` | `1` | Post a waiting crew in LookingForGroup and answer whispers. |
 | [`TortoiseBots.Bg.Enable`](#tortoisebotsbgenable) | `tortoisebots.conf` | `1` | Lets pool bots participate in supported battleground queues. |
+| [`TortoiseBots.Bg.HumanLike`](#tortoisebotsbghumanlike) | `tortoisebots.conf` | `0` | Varies starts, target choices and corpse release times in Arathi Basin and Alterac Valley. |
 | [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps) | `tortoisebots.conf` | `"wsg,ab"` | Which maps and queues the round plays (`wsg`, `ab`, `av`, `random`). |
 | [`TortoiseBots.Bg.FillHumanQueues`](#tortoisebotsbgfillhumanqueues) | `tortoisebots.conf` | `1` | Queues bots when a player waits for a supported battleground. |
 | [`TortoiseBots.Bg.MinPlayersPerTeam`](#tortoisebotsbgminplayersperteam) | `tortoisebots.conf` | `5` | The fill minimum per side for Warsong Gulch and Arathi Basin. |
+| `TortoiseBots.Bg.Ab.Plan` | `tortoisebots.conf` | `0` | [Team plans for Arathi Basin](../../world/queues.md#battlegrounds-warsong-gulch-arathi-basin-alterac-valley-and-the-random-queue). |
 | [`TortoiseBots.Bg.Av.MinPlayersPerTeam`](#tortoisebotsbgavminplayersperteam) | `tortoisebots.conf` | `10` | The same for Alterac Valley. |
 | [`TortoiseBots.Bg.Av.Tactics`](#tortoisebotsbgavtactics) | `tortoisebots.conf` | `1` | Alterac Valley battle tactics (towers, graveyards, the general). |
 | [`TortoiseBots.Bg.MaxInstancesWithBots`](#tortoisebotsbgmaxinstanceswithbots) | `tortoisebots.conf` | `2` | Instances that may hold bots at once. |
@@ -132,6 +134,12 @@ Lets pool bots participate in supported battleground queues.
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config` re-reads it)
 
 With it off no bot queues for a battleground, no invitation is answered, nothing is cleaned out of a queue and no bot inside plays an objective. Your own party bots still queue and enter with you through the battlemaster's Join as Group, because the core queues them for you.
+
+### `TortoiseBots.Bg.HumanLike`
+
+Set to `1` to vary when free bots leave the gate, which nearby enemy they pick and when they release after dying,
+and to allow side offsets on open ground, idle steps with the flag in sight and calls for help from living defenders.
+Applies to Arathi Basin and Alterac Valley, including matches from the random queue. Apply with `.reload config`.
 
 ### `TortoiseBots.Bg.Maps`
 Which battlegrounds the round plays.

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include "CombatManager.h"
+#include "host/TbRaidCombatHealing.h"
 #include "ObjectAccessor.h"
 #include "playerbot/InstanceBoss.h"
 #include "playerbot/policy/combat/ManaRecoveryPolicy.h"
@@ -193,12 +194,16 @@ float HealthInRangeTrigger::GetValue()
 bool HealthInRangeTrigger::IsActive()
 {
     bool healthCheck = false;
-    if (ai->HasStrategy("preheal", BotState::BOT_STATE_COMBAT))
+    bool const preheal = ai->HasStrategy("preheal", BotState::BOT_STATE_COMBAT);
+    bool const raidHeal = IsLevel60RaidCombat(bot) && GetTargetName() == "party member to heal" && ai->IsHeal(bot);
+    if (preheal || raidHeal)
     {
         Unit* target = GetTarget();
         if (target)
         {
-            uint32 incDmg = AI_VALUE2(uint32, "incoming damage", GetTargetName());
+            uint32 incDmg = raidHeal ? RaidBossSwingDamage(target) : 0;
+            if (!incDmg && preheal)
+                incDmg = AI_VALUE2(uint32, "incoming damage", GetTargetName());
             if (incDmg)
             {
                 float healthPercent = GetValue();
@@ -226,6 +231,13 @@ bool HealthInRangeTrigger::IsActive()
     return healthCheck
         && !AI_VALUE2(bool, "dead", GetTargetName())
         && (!isTankRequired || (GetTarget()->IsPlayer() && ai->IsTank((Player*)GetTarget(), false)));
+}
+
+bool RaidTankSpikeTrigger::IsActive()
+{
+    uint32 const swing = RaidBossSwingDamage(bot);
+    return swing && ai->IsTank(bot) && 100ull * HealthAfterRaidSwing(bot->GetHealth(), swing) <
+        uint64(bot->GetMaxHealth()) * sPlayerbotAIConfig.criticalHealth;
 }
 
 bool RunTankPotionTrigger::IsActive()
@@ -446,8 +458,8 @@ bool HealTargetFullHealthTrigger::IsActive()
     if (target->GetHealthPct() <= 90.0f)
         return false;
 
-    uint64 incomingDamage = 0;
-    if (ai->HasStrategy("preheal", BotState::BOT_STATE_COMBAT))
+    uint64 incomingDamage = IsLevel60RaidCombat(bot) && ai->IsHeal(bot) ? RaidBossSwingDamage(target) : 0;
+    if (!incomingDamage && ai->HasStrategy("preheal", BotState::BOT_STATE_COMBAT))
     {
         // Use the actual in-flight target, not the selector's next cached target.
         for (Unit* attacker : target->getAttackers())

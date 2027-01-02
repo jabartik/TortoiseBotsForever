@@ -1303,8 +1303,8 @@ TortoiseBots.Run.MemberFloorRescue = 0
 #        Description: After a plan's stand pull hold lets the tank go, and until the fight ends, the step changes or the
 #                     lead bot dies, a melee bot or a tank does not start a chase that ends inside the waking range
 #                     (plus 2 yards) of a pack nobody has pulled that has line of sight to that place. Not held: ranged
-#                     bots and healers, a target that is hitting a healer, a player's order, a chase already running. A
-#                     tank whose chase is held takes an enemy in melee reach. When no member has an attacker in reach
+#                     bots and healers, a target that is hitting a healer, a player's order. A tank whose chase is
+#                     held takes an enemy in melee reach. When no member has an attacker in reach
 #                     for 6 s while the party takes damage, the rule is off for the rest of that fight (one log line).
 #                     In every fight of that bot-led dungeon run, tank and rogue side steps (tank face away, rear flank,
 #                     set behind) and a pet's attack walk stay out of a sleeping pack's waking range (plus 2 yards), and
@@ -1318,6 +1318,19 @@ TortoiseBots.Run.MemberFloorRescue = 0
 #
 
 TortoiseBots.Run.HoldClearOfIdle = 1
+
+#
+#    TortoiseBots.Run.HoldClearRunningChase
+#        Description: After a stand pull releases the tank in a bot-led dungeon, the tank stops a running chase
+#                     whose end is within a sleeping pack's waking range plus 2 yards and in its line of sight.
+#                     The enemy must be out of melee reach and attacking the tank or nobody. Player orders come first.
+#                     The tank waits 2 seconds before chasing that enemy again unless it attacks a party member or pet.
+#                     Requires HoldClearOfIdle. Off in raids. Read at load and on .reload config. A running run uses
+#                     the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.HoldClearRunningChase = 0
 
 #
 #    TortoiseBots.Run.HoldLeashTankOnly
@@ -2071,6 +2084,17 @@ TortoiseBots.Run.MidBindResume = 1
 TortoiseBots.Run.PlayerTankGuide = 0
 
 #
+#    TortoiseBots.Run.PlayerTankGuideRaid
+#        Description: With PlayerTankGuide also set to 1, a raid leader can tank and use the guide in a raid instance.
+#                     Bot tanks keep their roles and leave enemies on the player and on another real player who tanks.
+#                     The raid moves and pulls on its own.
+#                     Read on .reload config. Turning it off ends a running raid guide on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.PlayerTankGuideRaid = 0
+
+#
 #    TortoiseBots.Run.TetherHoldAfterChecks
 #        Description: The fight tether's target hold (the unit the member was walked back from is neither picked nor
 #                     reached toward for 8 s) is stamped only once the walk is actually made: after the party-walk
@@ -2144,6 +2168,15 @@ TortoiseBots.Run.OwnStepsShutDoors = 1
 #
 
 TortoiseBots.Run.OwnStepsShutDoorsRaid = 0
+
+#
+#    TortoiseBots.Run.RaidTrace
+#        Description: Records up to 64 hostiles per trace frame for a raid group on a raid map, with bosses first.
+#                     Other frames keep the first 24 hostiles. A config reload applies on the next frame.
+#        Default:     0
+#
+
+TortoiseBots.Run.RaidTrace = 0
 
 #
 #    TortoiseBots.Run.ReturnMindsGates
@@ -2315,6 +2348,16 @@ TortoiseBots.Run.PullStepCapSec = 0
 TortoiseBots.Run.PullShotStop = 0
 
 #
+#    TortoiseBots.Run.SneakWalkOn
+#        Description: With 1, a bot-only dungeon party keeps walking quietly if combat starts during the walk.
+#                     Arrival, timeout, death, a map change or a fighting bot below 35% health ends quiet.
+#                     Read at load and on .reload config. A running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.SneakWalkOn = 0
+
+#
 #    TortoiseBots.Run.RestSettleMs
 #        Description: A longer wait gives bots time to recover mana spent rebuffing before the next fight. For full
 #                     rests and pulls with a mana threshold, the rest counts as complete once the group has held the
@@ -2464,12 +2507,24 @@ TortoiseBots.Run.ChasePathCache = 1
 #    TortoiseBots.Run.StandPullAwayLocate
 #        Description: A dungeon party can look for its own missing pack when the wait at the firing point ends. 1 lets
 #                     the run find and pull a surviving member of the pack when a complete route keeps clear of other
-#                     enemies. If it cannot do so, the run skips the pack and records it as uncleared. At 0 the run
-#                     pauses. Apply with .reload config. A run uses the new value on its next tick.
+#                     enemies. A stationary enemy in a bot-led five-player dungeon can be checked before the wait ends.
+#                     Walking enemies keep their patrol wait. If the pack cannot be pulled when the wait ends, the run
+#                     skips it and records it as uncleared. At 0 the run pauses.
+#                     Read at config load and on .reload config. A running run uses the new value on its next tick.
 #        Default:     0
 #
 
 TortoiseBots.Run.StandPullAwayLocate = 0
+
+#
+#    TortoiseBots.Run.StepOffOnMesh
+#        Description: In bot-led five-player dungeon runs, check up to six visible points when stepping off a plain
+#                     pull stand. Use the first walkable point, or fall back to the first visible point.
+#                     Read at config load and on .reload config. A running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StepOffOnMesh = 0
 
 #
 #    TortoiseBots.Run.StandPullLeaveLaterRow
@@ -2559,6 +2614,34 @@ TortoiseBots.Run.PackMopUp = 1
 #
 
 TortoiseBots.Run.HazardRest = 1
+
+#
+#    TortoiseBots.Run.HazardSameSide
+#        Description: With HazardRest on in a bot-led five-player dungeon, prefer up to 3 exits on the lead tank's side.
+#                     Preferred exits need 4 yd of hazard clearance, 2 yd of aggro clearance and a clear straight line.
+#                     The tank must be within 25 yd of the hazard's centre, within 6 yd of its height and at least
+#                     half a yard from its centre horizontally. Reload config to apply the setting to new searches.
+#        Default:     0
+#
+
+TortoiseBots.Run.HazardSameSide = 0
+
+#
+#    TortoiseBots.Run.RaidCloudWalk
+#        Description: Applies to bot-led raid runs with TortoiseBots.Run.HazardRest on.
+#                     Members not in combat who stand in a hostile ground effect are walked out up to 4 a tick (one a
+#                     tick otherwise), the healers first, the tanks last, the lowest health first in each group, and
+#                     their ways are read in that order of role. Each member has his own 25 s; a tick in which his way
+#                     is still being read does not count. A spot whose walk the host refuses is not sent to that member
+#                     again; the next free spot is, after the others. The walks and the rest hold keep the raid's
+#                     other rules waiting 25 s in all at one plan step; then the rest goes on and the walks go out
+#                     beside it. This raid is never paused for a ground effect at a rest. Walks through another
+#                     effect are avoided only with HazardWalkOutFirm on. 0 keeps one walk a tick and one 25 s
+#                     clock for all. Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.RaidCloudWalk = 0
 
 #
 #    TortoiseBots.Run.HazardWalkOutFirm
@@ -2678,6 +2761,17 @@ TortoiseBots.Run.RogueShank = 1
 TortoiseBots.Run.LedgeHold = 1
 
 #
+#    TortoiseBots.Run.WalkFloorCheck
+#        Description: Check uphill follow and return walks by companions in bot-led five-player dungeons.
+#                     0 turns it off. 1 logs a ledge and lets the bot walk. 2 holds the walk for up to 6 seconds
+#                     for the same goal, then allows one attempt and logs the release.
+#                     Read at config load and on .reload config. A running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.WalkFloorCheck = 0
+
+#
 #    --- Battlegrounds ---
 #
 #    TortoiseBots.Bg.Enable
@@ -2688,6 +2782,14 @@ TortoiseBots.Run.LedgeHold = 1
 #
 
 TortoiseBots.Bg.Enable = 1
+
+#
+#    TortoiseBots.Bg.HumanLike
+#        Description: 1 varies starts, target choices and corpse release times for free bots in Arathi Basin and
+#                     Alterac Valley. Apply with .reload config.
+#        Default:     0
+#
+TortoiseBots.Bg.HumanLike = 0
 
 #
 #    TortoiseBots.Bg.Maps
@@ -2776,6 +2878,17 @@ TortoiseBots.Bg.Av.MinPlayersPerTeam = 10
 #
 
 TortoiseBots.Bg.Av.Tactics = 1
+
+#
+#    TortoiseBots.Bg.Ab.Plan
+#        Description: Arathi Basin: the bots of a side play to one plan. They hold three bases, defend when they are
+#                     ahead, attack when they are behind, and attackers travel in small groups. Off: every bot chooses
+#                     its base by itself, but still stops an enemy who takes its base. Needs `ab` in Bg.Maps. Apply
+#                     with .reload config.
+#        Default:     0
+#
+
+TortoiseBots.Bg.Ab.Plan = 0
 
 #
 #    TortoiseBots.Bg.MaxInstancesWithBots

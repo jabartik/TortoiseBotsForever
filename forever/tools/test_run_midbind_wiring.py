@@ -76,7 +76,7 @@ class MidBindWiring(unittest.TestCase):
         self.assertIn("if (row.entry == step.entry)", src)
         self.assertIn("midbind::PackState(anyAlive, anyDead, anyUnseen)", src)
         self.assertIn("midbind::ReadlessState(step.kind, step.entry)", src)
-        self.assertIn("o.state = WaitRowState(map, step, lead, group);", src)
+        self.assertIn("o.state = WaitRowState(map, step, lead, members);", src)
         self.assertIn("SpawnsAroundOnMap(map, step.x, step.y, step.z,", src)
         self.assertIn("!lead->IsValidAttackTarget(creature)", src)  # an unattackable spawn never guards the wait
         self.assertIn("return midbind::WaitState(true, !found.empty(), spawnsClear);", src)

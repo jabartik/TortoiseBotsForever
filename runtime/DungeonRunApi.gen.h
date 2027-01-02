@@ -14,7 +14,11 @@ const PlanStep* Current(const Run& r);
 
 const PlanStep* BossDoorRow(const Run& r);
 
+const PlanStep* RitualRetryDoor(const Run& r);
+
 bool EscortEventOn(const Run& r);
+
+const PlanStep* EscortLastBoss(const Run& r);
 
 const PlanStep* EventHoldAhead(const Run& r);
 
@@ -442,6 +446,8 @@ void ScopeStandPullFacts(Run& r, Facts& f);
 
 const StandPullOwnBody* StandPullAwayOwnBody(const Facts& f, std::uint64_t formation);
 
+bool StandPullAwayBodyInWindow(const Run& r, const Facts& f, const StandPullOwnBody& b, float yd);
+
 bool StandPullAwayBodyEligible(const Run& r, const Facts& f, const StandPullOwnBody& b);
 
 float StandPullClearYd(const PlanStep& s);
@@ -623,7 +629,7 @@ bool HazardRestLikelierFirst(const HazardRestCandidate& a, float aDistSq, const 
 
 std::uint64_t HazardRestCloudsKey(const std::vector<HazardCloud>& clouds);
 
-int HazardRestPickPoint(const std::vector<HazardRestCandidate>& points);
+int HazardRestPickPoint(const std::vector<HazardRestCandidate>& points, bool preferClearWalk = false);
 
 int HazardRestShortestOut(const std::vector<HazardRestCandidate>& points);
 
@@ -642,9 +648,11 @@ int HazardRestNearEdge(std::vector<HazardRestCandidate>& points, std::vector<std
 int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::size_t& next, std::vector<std::uint32_t>& readMs,
     std::uint32_t nowMs, bool inside, std::uint32_t insideMs, const std::function<bool(std::size_t)>& read,
     const std::function<void(std::size_t)>& recheck, bool& pending, bool& checkOwed, const float* lineHereClearYd,
-    float hereClearYd = 0.0f, const std::function<void()>& addDoorEdge = nullptr);
+    float hereClearYd = 0.0f, const std::function<void()>& addDoorEdge = nullptr, bool preferClearWalk = false);
 
 bool HazardPullOut(const Run& r);
+
+bool RaidCloudSpotRefused(const Run::RaidCloudMember& c, float x, float y);
 
 std::string PhaseText(const Run& r);
 

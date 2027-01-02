@@ -359,6 +359,7 @@ void TestWalkTimeoutPauses()
 // ---- 5. seen in the middle: quiet off for all in the same tick, the normal fight rules take over ----
 void TestSeenInTheMiddleEndsQuietAtOnce()
 {
+    CHECK(!Tuning().sneakWalkOn);
     DungeonPlan plan = Plan();
     Run r = Start(&plan, 1);
     World w;
@@ -366,8 +367,11 @@ void TestSeenInTheMiddleEndsQuietAtOnce()
     w.x = 130.0f;
     Everyone(w, 8000);
     w.combat[3] = true; // the rogue is in combat
+    r.runEvents.clear();
     std::string const order = T(r, w);
     CHECK(order == "sneak end");
+    CHECK(r.note == "sneak: " + std::string(kNames[3]) + " is in combat: quiet and pets back, the fight rules take over");
+    CHECK(r.runEvents.empty());
     CHECK(!r.sneakState.quiet && !r.sneakState.petsAway);
     CHECK(r.sneakState.phase == sneak::Phase::Seen);
     CHECK(r.step == 1 && r.state == State::Running);
@@ -379,6 +383,138 @@ void TestSeenInTheMiddleEndsQuietAtOnce()
     w.x = 100.0f;
     CHECK(!IsSneakOrder(T(r, w)));
     CHECK(r.step == 2);
+}
+
+void TestCombatOnTheWalkKeepsEverybodyQuietUntilArrival()
+{
+    CHECK(Tuning().sneakWalkOn);
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    ToWalk(r, w);
+    w.x = kStartX - 28.0f;
+    w.combat[3] = true;
+    w.health[1] = 34;
+    w.health[3] = 35;
+    w.auraMs[3] = 0;
+    std::uint32_t const runMs = r.runMs;
+    std::string const firstOrder = T(r, w, 4000);
+    CHECK(firstOrder.empty());
+    CHECK(r.sneakState.quiet && r.sneakState.petsAway && r.sneakState.phase == sneak::Phase::Walk);
+    CHECK(r.sneakState.walkMs == 4000 && r.step == 1);
+    CHECK(r.runMs == runMs + 4000);
+    if (!sneak::QuietWalk(r.sneakState))
+        return;
+
+    w.x = (kStartX + kEndX) / 2.0f - 1.0f;
+    w.y = (kStartY + kEndY) / 2.0f;
+    w.spread = 0.0f;
+    CHECK(T(r, w).empty());
+    CHECK(r.sneakState.quiet && r.sneakState.petsAway && r.step == 1);
+
+    AtEnd(w);
+    Facts f = Read(w);
+    f.members[3].z += sneak::kHeightYd + 1.0f;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.sneakState.quiet && r.step == 1);
+
+    w.x += 5.0f;
+    w.pets[4] = 1;
+    CHECK(T(r, w) == "sneak pets away");
+    CHECK(r.sneakState.quiet && r.step == 1);
+    w.pets[4] = 0;
+
+    AtEnd(w);
+    CHECK(T(r, w) == "sneak end");
+    CHECK(r.step == 2 && !r.sneakState.Active());
+}
+
+void TestCombatOnTheWalkCountsTowardTheLimit()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    ToWalk(r, w);
+    w.x = kStartX - 28.0f;
+    w.combat[3] = true;
+    for (std::uint32_t elapsed = 0; elapsed < sneak::kDefaultWalkS * 1000; elapsed += kTickMs)
+    {
+        CHECK(T(r, w).empty());
+        CHECK(r.sneakState.quiet);
+    }
+    T(r, w);
+    CHECK(r.state == State::Paused && r.step == 1 && !r.sneakState.Active());
+    CHECK(Has(r.note, "sneak: the walk took more than 16 s"));
+}
+
+void TestCombatOnTheWalkEndsWhenHelpIsNeeded()
+{
+    enum class Exit { Death, OtherMap, LowHealth };
+    DungeonPlan plan = Plan();
+    for (Exit reason : {Exit::Death, Exit::OtherMap, Exit::LowHealth})
+    {
+        Run r = Start(&plan, 1);
+        World w;
+        ToWalk(r, w);
+        w.x = kStartX - 28.0f;
+        w.combat[3] = true;
+        CHECK(T(r, w, 4000).empty());
+        Facts f = Read(w);
+        if (reason == Exit::Death)
+        {
+            ++f.dead;
+            --f.alive;
+            f.members.pop_back();
+        }
+        else if (reason == Exit::OtherMap)
+            f.members[4].otherCopy = true;
+        else
+            f.members[3].healthPct = 34;
+        CHECK(Tick(r, f) == "sneak end");
+        CHECK(r.sneakState.phase == sneak::Phase::Seen && !r.sneakState.Active());
+    }
+}
+
+void TestWalkOnUsesExistingCombatRulesOutsideBotLedParties()
+{
+    enum class RunKind { PlayerInParty, Raid, PlayerLed };
+    DungeonPlan plan = Plan();
+    for (RunKind kind : {RunKind::PlayerInParty, RunKind::Raid, RunKind::PlayerLed})
+    {
+        Run r = Start(&plan, 1);
+        World w;
+        ToWalk(r, w);
+        w.x = kStartX - 28.0f;
+        w.combat[3] = true;
+        Facts f = Read(w);
+        f.members[0].tank = true;
+        f.members[1].healer = true;
+        if (kind == RunKind::Raid)
+        {
+            f.raid.on = true;
+            f.total = f.alive = 40;
+            f.members.resize(f.total, f.members.back());
+            for (std::size_t i = 0; i < f.members.size(); ++i)
+            {
+                f.members[i].name = "slot " + std::to_string(i);
+                f.members[i].tank = i < 4;
+                f.members[i].healer = i >= 4 && i < 14;
+            }
+        }
+        else if (kind == RunKind::PlayerLed)
+            r.playerLed = true;
+        else
+        {
+            PlayerFact p;
+            p.name = "Player";
+            p.x = w.x;
+            p.y = w.y;
+            p.z = w.z;
+            f.players.push_back(p);
+        }
+        CHECK(Tick(r, f, 4000) == "sneak end");
+        CHECK(r.sneakState.phase == sneak::Phase::Seen && !r.sneakState.Active());
+    }
 }
 
 // Seen and the party stands on the start side afterwards: back to the start and the gather.
@@ -1323,6 +1459,13 @@ int main()
     RUN(TestSneakGatherWaitsForADrinkAndAMeal);
     RUN(TestSneakGatherWalkRefusedTwicePauses);
     RUN(TestSneakGatherLoopsOverARaid);
+    RunTuning const saved = Tuning();
+    TuningRw().sneakWalkOn = true;
+    RUN(TestCombatOnTheWalkKeepsEverybodyQuietUntilArrival);
+    RUN(TestCombatOnTheWalkCountsTowardTheLimit);
+    RUN(TestCombatOnTheWalkEndsWhenHelpIsNeeded);
+    RUN(TestWalkOnUsesExistingCombatRulesOutsideBotLedParties);
+    SetTuning(saved);
     if (gFailures)
     {
         std::cerr << gFailures << " check(s) failed\n";

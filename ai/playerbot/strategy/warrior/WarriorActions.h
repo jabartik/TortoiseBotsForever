@@ -1,6 +1,7 @@
 #pragma once
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "host/TbSpellChains.h"
 #include "playerbot/AoeFearPolicy.h"
 #include "playerbot/RetaliationPolicy.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
@@ -11,6 +12,8 @@
 #include "playerbot/WarriorRageGatePolicy.h"
 #include "playerbot/BattleShoutPolicy.h"
 #include "playerbot/GroupMembers.h"
+#include "playerbot/InstanceBoss.h"
+#include "playerbot/strategy/values/AttackersValue.h"
 #include "WarriorGapCloser.h"
 #include "playerbot/policy/combat/RaidSnarePolicy.h"
 #include "playerbot/LedgeHoldGlue.h"
@@ -896,9 +899,34 @@ namespace ai
             if (isTank && !target->IsPlayer())
                 return true;
 
+            if (!isTank && !playerOrder && bot->GetLevel() == 60 &&
+                ai->HasStrategy("fury", BotState::BOT_STATE_COMBAT) &&
+                !target->GetCharmerOrOwnerPlayerOrPlayerItself() && !ai->IsInPvp())
+            {
+                if (AttackersValue::IsTrainingDummyUnit(target) ||
+                    AI_VALUE2(float, "estimated lifetime", "current target") < 15.0f)
+                    return false;
+                if (Group* group = bot->GetGroup())
+                {
+                    // The generic aura lookup hides another warrior's partial stack.
+                    for (auto const& entry : target->GetAppliedAuras())
+                    {
+                        if (ObjectGuid const caster = entry.second->GetBase()->GetCasterGUID();
+                            caster != bot->GetGUID() && group->IsMember(caster) &&
+                            (entry.first == 7386 || TortoiseBots::spells::FirstRank(entry.first) == 7386))
+                            return false;
+                    }
+                }
+            }
+
             // Stack to 5, then only refresh an expiring stack (donor
             // CastSunderArmorAction::isUseful: stack < 5 or <=6s left).
             Aura* aura = ai->GetAura("sunder armor", target, false);
+            if (!isTank && !playerOrder && bot->GetLevel() == 60 && ai->HasSpell("bloodthirst") &&
+                AI_VALUE2(uint8, "rage", "self target") < WARRIOR_MAIN_STRIKE_RAGE_COST + 15 &&
+                (!aura || aura->GetDuration() > 6000) && !target->GetCharmerOrOwnerPlayerOrPlayerItself() &&
+                (IsInstanceBoss(target->ToCreature()) || AttackersValue::IsTrainingDummyUnit(target)) && !ai->IsInPvp())
+                return false;
             return !aura || aura->GetStackAmount() < 5 || aura->GetDuration() <= 6000;
         }
     };

@@ -7,6 +7,11 @@
 
 namespace ai
 {
+    inline bool RogueLevel60Pve(PlayerbotAI* ai)
+    {
+        return ai->GetBot()->GetLevel() >= 60 && !ai->IsInPvp();
+    }
+
     class KickInterruptSpellTrigger : public InterruptSpellTrigger
     {
     public:
@@ -53,6 +58,7 @@ namespace ai
     CAN_CAST_TRIGGER_A(RiposteCastTrigger, "riposte");
     CAN_CAST_TRIGGER(BackstabTrigger, "backstab");
     CAN_CAST_TRIGGER(MutilateTrigger, "mutilate");
+    CAN_CAST_TRIGGER_A(SubtletyGarroteTrigger, "garrote");
 
     class DeathMarkTrigger : public SpellCanBeCastedTrigger
     {
@@ -417,7 +423,7 @@ namespace ai
     template <typename Ids>
     inline bool HasUsablePoisonItem(PlayerbotAI* ai, Player* bot, const Ids& itemIds)
     {
-        const bool cheat = ai->HasCheat(BotCheatMask::item);
+        const bool cheat = ai->PoolPoisonSupplies() || (ai->HasCheat(BotCheatMask::item) && !RogueLevel60Pve(ai));
         for (const uint32 itemId : itemIds)
         {
             ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
@@ -466,7 +472,11 @@ namespace ai
             Item* weapon = mainHand ? bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND) : bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
             if (weapon)
             {
+                if (ai->PoolPoisonSupplies())
+                    return ai->PoolPoisonDue(weapon);
                 const uint32 currentEnchantId = weapon->GetEnchantmentId(IMBUE_ENCHANTMENT_SLOT);
+                if (RogueLevel60Pve(ai))
+                    return !currentEnchantId && !weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT);
                 if(currentEnchantId != 0)
                 {
                     // Check if the current poison is the poison we need
@@ -538,8 +548,11 @@ namespace ai
     class MainHandWeaponNoEnchantTrigger : public BuffTrigger
     {
     public:
-        MainHandWeaponNoEnchantTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "main hand", 1) {}
+        MainHandWeaponNoEnchantTrigger(PlayerbotAI* ai, bool deadlyFallback = false)
+            : BuffTrigger(ai, "main hand", 1), deadlyFallback(deadlyFallback) {}
         bool IsActive() override;
+    private:
+        bool deadlyFallback;
     };
 
     class OffHandWeaponNoEnchantTrigger : public BuffTrigger

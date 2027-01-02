@@ -1024,16 +1024,13 @@ void PlayerbotAI::ImbueItem(Item* item, uint16 targetFlag, ObjectGuid targetGUID
       return;
 
    uint32 spellId = 0;
-   if (ItemTemplate const* tpl = item->GetTemplate())
+   for (ItemEffectEntry const* effect : item->GetEffects())
    {
-      for (ItemEffectEntry const* effect : tpl->Effects)
+      uint32 const effectSpellId = tbhost::GetItemEffectSpellId(effect);
+      if (effectSpellId && effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE)
       {
-         uint32 const effectSpellId = tbhost::GetItemEffectSpellId(effect);
-         if (effectSpellId > 0)
-         {
-            spellId = effectSpellId;
-            break;
-         }
+         spellId = effectSpellId;
+         break;
       }
    }
 

@@ -160,8 +160,9 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,hunter,survival,12,1382,5,Deadly Aspects,aotc 60: 62.0% (usual 5/5)
 70959 trait tree,hunter,survival,13,1344,5,Lethal Attacks,aotc 60: 95.4% (usual 5/5)
 70959 trait tree,hunter,survival,14,105008,5,Careful Aim,aotc 60: 76.6% (usual 5/5); trait node id
-70959 trait tree,hunter,survival,15,110870,3,Improved Stings,aotc 60: 31.3% (usual 3/3); trait node id
+70959 trait tree,hunter,survival,15,110870,2,Improved Stings,leave a point for Lacerating Strikes; trait node id
 70959 trait tree,hunter,survival,16,105005,2,Rapid Killing,aotc 60: 20.4% (usual 2/2); trait node id
+70959 trait tree,hunter,survival,17,104984,1,Lacerating Strikes,raid melee talent; trait node id
 70959 trait tree,rogue,assassination,1,270,5,Malice,aotc 60: 100.0%
 70959 trait tree,rogue,assassination,2,273,3,Ruthlessness,aotc 60: 98.7%
 70959 trait tree,rogue,assassination,3,277,3,Improved Slice and Dice,aotc 60: 92.8%
@@ -220,10 +221,11 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,rogue,subtlety,16,110867,1,Quick Getaway,aotc 60: 70.8%
 70959 trait tree,rogue,subtlety,17,222,2,Improved Sprint,aotc 60: 61.2%
 70959 trait tree,rogue,subtlety,18,273,3,Ruthlessness,aotc 60: 60.4%
-70959 trait tree,rogue,subtlety,19,203,3,Improved Gouge,replaces TB 148 (Improved Gouge: longer Gouge); aotc 60: 69.0%
+70959 trait tree,rogue,subtlety,19,277,2,Improved Slice and Dice,extends Slice and Dice and opens the Blood Splatter row
 70959 trait tree,rogue,subtlety,20,105718,1,Blood Splatter,aotc 60: 66.3%
-70959 trait tree,rogue,subtlety,21,269,2,Lethality,aotc 60: 70.5%
+70959 trait tree,rogue,subtlety,21,105750,2,Boot Knife,boosts Shank and reaches 30 points for Death Mark; trait node id
 70959 trait tree,rogue,subtlety,22,382,2,Vigor,aotc 60: 67.9%
+70959 trait tree,rogue,subtlety,23,110866,1,Death Mark,raid finisher; trait node id
 70959 trait tree,priest,discipline,1,105849,5,Twin Disciplines,aotc 60: 96.0%
 70959 trait tree,priest,discipline,2,1201,5,Mental Strength,aotc 60: 95.9%
 70959 trait tree,priest,discipline,3,347,3,Meditation,aotc 60: 99.7%

@@ -49,6 +49,15 @@ namespace ai
         return sinceMs != 0 && (nowMs - sinceMs) >= (untilMs - sinceMs);
     }
 
+    // A meal sleep ends at once when the bot is ordered to attack, takes damage or
+    // starts fighting, or a group member fights nearby. A wait and a spell cast in
+    // progress keep their own timers.
+    inline bool MealSleepEndsOnFight(bool mealSleep, bool waiting, bool casting, bool botFighting,
+        bool attackOrdered, bool groupFighting)
+    {
+        return mealSleep && !waiting && !casting && (botFighting || attackOrdered || groupFighting);
+    }
+
     inline bool OrderWakesBot(std::string const& verb)
     {
         return !verb.empty();

@@ -71,7 +71,7 @@ After boarding they ignore that flight and follow your next one after you land.
 Your landing ends their chance to board. If you change maps, companions finish any flight already underway and then catch up.
 Free bots still choose their own flights.
 Bots can trade while eating or drinking. A warlock's automatic stone service waits until the meal ends.
-Bots try each open loot roll once per normal voting interval while eating or drinking. The Loot tab shows votes the game accepted.
+Bots check every open loot roll at each voting interval, even while eating or drinking. The Loot tab shows votes the game accepted.
 Bots pass when they cannot take the item, and tell you why if you ordered need or greed. Items that fit in existing stacks can still be rolled on.
 
 - Clear your target to order a long buff for eligible group members. [Cast orders](whispers.md#training-spells-and-strategies)
@@ -85,7 +85,10 @@ In a dungeon or raid you lead, a bot stuck off the walking mesh can walk toward 
 It checks the floor, doors, sight and hazards along each leg, including harmful clouds at the landing.
 Between fights in a five-player dungeon you lead, bots finish each checked leg of a long route before moving into formation.
 If a leg cannot start, bots can still repair stair paths, follow your recorded trail and warn you if they need to wait.
+In a dungeon you lead, a follower outside its free range retries a refused walk within three seconds while you stand still.
 On stairs, a follower already where the height data misses the floor can use a complete route over the walking mesh.
+The same checked route can start up to two yards below a stair tread when the floor and walking mesh agree.
+Movement diagnostics name waits for the next retry, a hold, a missing formation, or a shut door at the edge of a hold.
 A follower can take the checked part of a complete route when the first gap is at least three yards ahead.
 It can use the walking mesh to pass a floor lookup miss and stop before a later gap.
 It stops a yard short and checks for enemies, doors and hazards.
@@ -171,6 +174,7 @@ In five-player dungeons you lead, an idle enemy can block a follow or formation 
 ## Player commands (`.bot`)
 
 The `potions` behavior switch controls automatic mana potion and Dark Rune use in [combat](../../classes/overview.md#combat-mana-recovery).
+Level-60 raid healers also use [wound and target checks](../../classes/overview.md#raid-healing) to save mana in combat.
 
 | Command | What it does | Documented in |
 | :--- | :--- | :--- |
@@ -184,7 +188,7 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot add <name>` | Logs in one of your own characters as a bot; it joins your party. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot logout <bot>` (also `remove`) | Logs your bot out; on a hired companion it dismisses the hire and deletes its character. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot alts` | What your alts did while they played on their own (`AiPlayerbot.AltBots`). | [Roster and Hiring](roster-and-hiring.md) |
-| `.bot hire <class> [race] [male/female] [tank/healer/dps\|spec] [tier] [level=<n>]` | Hires a companion by chat with `AiPlayerbot.HireAnywhere = 1`. By default you hire through the recruiter’s menu. | [Roster and Hiring](roster-and-hiring.md) |
+| `.bot hire <class> [race] [male/female] [tank/healer/dps\|spec] [tier] [level=<n>]` | Hires a companion by chat with `AiPlayerbot.HireAnywhere = 1`. By default you hire through the recruiter’s menu. The hire keeps its set tier when it upgrades gear automatically. | [Roster and Hiring](roster-and-hiring.md#hiring-a-companion) |
 | `.bot summon <bot>` | Brings your own bot, or the companion you hired, to your side (no party needed), with a per-bot wait, and not in a battleground; a far released ghost with no enemy near you is raised and brought by `.bot revive`'s rules. With no name, it replies `refused usage: .bot summon <bot>` and adds `Your bots that are not with you: …` for up to eight of your online bots and hires on another map copy or more than 40 yards away, with a count of any remaining bots, or `All your bots are with you.` if they are all nearby. | [Roster and Hiring](roster-and-hiring.md) |
 | `.bot invite <bot>` | Invites your own bot, a companion you hired, or a guild bot you control into your party. A GameMaster can invite any bot. A sixth member makes a raid when raids are on. | [Roster and Hiring](roster-and-hiring.md#guild-bots) |
 | `.bot uninvite <bot>` | Removes a bot from your party. Your companion alt still leaves when you log out. | [Uninvite](roster-and-hiring.md#uninvite) |
@@ -196,7 +200,7 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot stay <bot>` | The bot stands where it is. | [Party Actions](party-actions.md) |
 | `.bot attack <bot>` | The bot attacks your selected target. During a paused dungeon run, you can order an attack on your side of a shut door. Dungeon [charm protection](../dungeons-and-raids.md#crowd-control) can block the order. Bots refuse the Deathwalker's Spirit in [Sunken Temple](../dungeons/sunken-temple.md#the-tricky-parts). | [Party Actions](party-actions.md) |
 | `.bot flee <bot>` | The bot runs from the fight. | [Party Actions](party-actions.md) |
-| `.bot action <intent>` | TB's party orders in chat: `attack`, `pull [seconds] [ranged\|body]`, `pullback`, `stance`, `engage`, `repair`, `sell`, `rest`, `use [bot]`, `trade`, `raid [status\|tankface\|douse]`, and the rest of the intent list above. Answers in the `TBM:ACTION_ACK`/`ACTION_ERR` line. | [Party Actions](party-actions.md) |
+| `.bot action <intent>` | TB's party orders in chat include `attack`, `pull [seconds] [ranged\|body]`, `pullback`, `stance`, `engage`, `repair`, `sell`, `rest`, `use [bot]`, `trade`, and `raid [status\|tankface\|douse]`. `pull` can open with the tank's ranged weapon, and `body` orders a walk into melee. Answers in the `TBM:ACTION_ACK`/`ACTION_ERR` line. | [Party Actions](party-actions.md) |
 | `.bot raid status\|tankface\|douse` | The raid tactics: what raid work each scoped bot runs, one step that turns a held boss's front away from the raid, or one rune doused with the quintessence in the bot's bags. | [Party Actions](party-actions.md) |
 | `.bot guard <bot>` / `.bot free <bot>` | The bot holds the spot it stands on, or moves on its own again. | [Party Actions](party-actions.md) |
 | `.bot interrupt <bot>` | That bot interrupts your selected caster. | [Party Actions](party-actions.md) |
@@ -237,10 +241,13 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot cmd <order> [arguments]` | Orders the group you command: the GameMaster `.tb cmd` order set (`move`, `attack`, `stay`, `follow`, `place`, `rally`, `fallback`, `state`, ...), with every member checked as yours when the order is given. A running dungeon run refuses the order; pause it first. | [Commander Commands](commander.md#orders-bot-cmd) |
 | `.bot run start [<plan>] ...` / `.bot run stop\|pause\|resume\|skip\|status\|events\|list\|mode\|here` | Starts, controls or reads a dungeon run over the group you command (a start with no binding binds your party first, the lead being `tank <Bot>` or the one bot that can tank): the binding's lead bot leads a bot-led plan, or `lead=player` makes you lead and the tank pull. `until boss\|step N\|leg L` stops before a step; `skip` leaves the current step out and goes on. A running run refuses `.bot cmd` orders; pause it first (or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` to have an order obeyed and the run pause itself). | [Commander Commands](commander.md#player-runs-bot-run) |
 
+With both player-tank guide settings on, a raid leader in a raid instance can use `.bot run start [<plan>] tank <your name>`.
+
 After a wipe in a dungeon you lead, use `.bot summon` if a bot reports that it could not return through the entrance.
 Bots revived at the entrance walk back in short legs, using paths that reach only partway when needed.
 They wait if the next leg would wake an enemy and check it again within ten seconds.
 In Uldaman, `release` and `corpse run` skip the back entrance if the Echomok Door is shut or missing.
+The `.bot release` order can release a bot during its optional automatic release pause in a battleground.
 Your attack orders and target marks take priority over [the optional chase limit](../dungeons-and-raids.md#pulling).
 Direct orders also take priority over the opening hold near idle enemies in five-player dungeons you lead. Bots can approach an enemy attacking a living party member below 60% health.
 An attack order for a different enemy ends the tank's opening target priority.
@@ -272,17 +279,14 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - **Place verbs** (`place`, `rally`, `fallback`, `resume`) address the bots you command (your `.tb master` binding or a `.bot commander bind` binding), with the same check as the whisper and party-chat form: a player who commands no bots, even a member of the same group, is refused `not-bound`. During a dungeon run they still move the bots and the run pauses itself (`outside-order`), as in chat.
 - **The usual orders to a bot in a running dungeon run are refused, including orders from a GameMaster.** Pause or stop the run instead, or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (default `0`, the player bot-key switch, which also makes the bots carry the plan's door keys): then player orders such as `.tb order`, `.tb role` and `.bot strategy` can reach eligible bots. A tactical order causes a bot-led run to pause with the outside-order note.
 
-| Bot | Whom it normally follows | Whose orders it takes |
-| :--- | :--- | :--- |
-| Own bot | A player on your Battle.net account. | Your owner orders and eligible tactical orders. |
-| Other player's bot | A player on its owner's Battle.net account. | Its owner's orders and eligible tactical orders. |
-| Hired bot | The player who hired it. | Its hirer's orders and eligible tactical orders. |
-| Free bot | Its master or party fallback when grouped. | Tactical orders and its master's permitted whispers. |
+Who follows whom, whose orders each kind of bot takes, what happens when the party leader changes and when its player leaves and comes back is one table on [Getting Started](../getting-started.md#who-follows-whom).
 
-A masterless own bot or hire in a party can move with the group while it waits for an owner or hirer to return.
+A masterless own bot in a party follows a character on its owner's account. If none is in the party, it waits in place for an order and tells the party in a dungeon.
+Battlegrounds, bot-led dungeon runs, commander bindings and bots that lead their own parties use their usual movement rules.
+A hire whose hirer leaves the party is dismissed; one whose hirer only logs out waits where it stands for the grace period.
 An owned bot takes its returning owner as master even with its AI stopped and resumes following when it can reach the owner.
 An ordinary bot that gains party leadership passes it to its owner if present, or to the first real player in the party.
-An ordinary change of party leader leaves a present master in control.
+An ordinary change of party leader leaves a present master in control. A free bot with no master follows the new leader.
 Eligible party members can give tactical orders by whisper or party chat. In a raid, party chat reaches the sender's
 subgroup. A named `follow` order selects a movement target while keeping the master assignment.
 The [autonomous alt invite rules](roster-and-hiring.md#alts-playing-on-their-own) and dungeon run leadership still apply.
@@ -430,11 +434,14 @@ The [autonomous alt invite rules](roster-and-hiring.md#alts-playing-on-their-own
 | Diagnostics | `.tb perf`, `.tb state`, `.tb snapshot`, `.tb threat`, `.tb trace`, `.tb why`, `.tb los <a> <b>`, `.tb unported`, `.tb onyxia` |
 | Test helpers | `.tb level`, `.tb train`, `.tb mount`, `.tb cast`, `.tb additem`, `.tb gearup`, `.tb arena`, `.tb spellcheck`, `.tb removeitem <bot> <item id> [count]`, `.tb removeitem <bot> guid <guid>`, `.tb bags <bot>`, `.tb unequip`, `.tb setskill`, `.tb knock`, `.tb speed` |
 
+The [run trace](../../server/run-trace.md#trace-records) gives the check that refused a pull action when available.
+
 Commands that create bot characters, including hires, are blocked during shutdown and work again if it is cancelled.
 
 The full row-by-row list, with every argument and refusal, is `forever/docs/TB-COMMANDS.md`. `.tb plan` and `.tb run` are documented on the [Dungeon Run Leader](../dungeon-run-leader.md) page; `.tb los` (the server line-of-sight query) is on the [Line of Sight Query](los-query.md) page; `.tb snapshot` (talents, worn items, enchants and item source as data) is on the [Bot Snapshot](bot-snapshot.md) page.
 
 `.tb run events` shows the point and walking distance when a tank takes a route around a corner for a body pull.
+In bot-led five-player runs, the optional walk floor check can log or briefly hold uphill companion walks.
 After a failed stand pull and walking retry against a stationary enemy, the run pauses and gives the reason.
 
 In bot-led dungeons, followers can search for a route round a shut door, including via stairs, and retry it if interrupted.
@@ -484,8 +491,11 @@ When a travel route calls for a boat or zeppelin, bots walk to the boarding poin
 For a walk beyond 300 yards, bots need linked travel locations with a reachable walk at each end.
 
 Automatic gear upgrades, including `.tb gear <bot> upgrade`, do not replace a worn item with a broken copy. A healthy duplicate in the bags can still replace broken gear. Explicit item equip commands remain available.
+During automatic bag upgrades, a tank can take a lower-scoring shield over an off-hand weapon, and a forced item can replace unlocked gear regardless of score.
+Gear checks after loot or quests count each copy's own bonuses, including hit, critical strike, attack power, spell power, healing and mana per five seconds from item stats and equip effects.
+Passive upgrades keep a working piece, including gear from `.tb gearup` or `.tb equip`, until a higher-scoring piece is available. A level 60 hire with a gear tier keeps its set. Player locks still hold.
 
-Administrators can use `.tb gearup` on player-owned bots they control. The order reads the warrior's spec for its weapon setup.
+Administrators can use `.tb gearup` on player-owned bots they control. The order uses the bot's spec weights and weapon rules.
 
 `.tb equip` wears the copy the bot already owns — the piece it wears, or the copy in its bags — and creates the item only when the bot owns none. A ring or trinket already on still takes a second copy while the other slot of its pair is empty (a unique item does not). `.tb additem` followed by `.tb equip` therefore leaves no second copy in the bags.
 

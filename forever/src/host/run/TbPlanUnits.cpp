@@ -68,6 +68,13 @@ struct IndexedSpawn
     std::vector<Difficulty> difficulties;     // empty = every difficulty
 };
 using SpawnIndex = std::unordered_map<uint64, std::vector<IndexedSpawn>>;
+using PoolSizes = std::unordered_map<uint32, uint32>;
+
+PoolSizes& InstalledPoolSizes()
+{
+    static PoolSizes sizes;
+    return sizes;
+}
 
 uint64 IndexKey(uint32 mapId, uint32 entry) { return (uint64(mapId) << 32) | entry; }
 
@@ -77,8 +84,8 @@ SpawnIndex& InstalledIndex()
     return index;
 }
 
-SpawnIndex BuildSpawnIndex(std::unordered_map<std::string, std::vector<StepUnit>> const& store, ai::DungeonPlanTable const& plans,
-    std::vector<uint32> const& keepEntries)
+SpawnIndex BuildSpawnIndex(std::unordered_map<std::string, std::vector<StepUnit>> const& store,
+    ai::DungeonPlanTable const& plans, std::vector<uint32> const& keepEntries, PoolSizes& pools)
 {
     std::unordered_set<uint32> wanted;
     for (auto const& [plan, units] : store)
@@ -101,6 +108,8 @@ SpawnIndex BuildSpawnIndex(std::unordered_map<std::string, std::vector<StepUnit>
     {
         for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
         {
+            if (data.poolId)
+                ++pools[data.poolId];
             if (!wanted.count(data.id))
                 continue;
             IndexedSpawn spawn;
@@ -161,6 +170,7 @@ struct Installed
 {
     StagedUnits units;
     SpawnIndex index;
+    PoolSizes pools;
 };
 
 unsigned& StoreGeneration()
@@ -175,6 +185,7 @@ void Install(Installed&& staged)
     UnitStore() = std::move(staged.units.store);
     LoadState() = staged.units.load;
     InstalledIndex() = std::move(staged.index);
+    InstalledPoolSizes() = std::move(staged.pools);
     ClearPlanChecks();
 }
 }
@@ -182,6 +193,13 @@ void Install(Installed&& staged)
 StepUnitLoad const& LastStepUnitLoad() { return LoadState(); }
 
 unsigned UnitStoreGeneration() { return StoreGeneration(); }
+
+bool IsRandomCreaturePool(uint32 poolId)
+{
+    auto const count = InstalledPoolSizes().find(poolId);
+    PoolTemplateData const* const pool = count == InstalledPoolSizes().end() ? nullptr : sPoolMgr->GetPoolTemplate(poolId);
+    return pool && pool->MaxLimit == 1 && count->second > 1;
+}
 
 std::vector<StepUnit> const& UnitsOfPlan(std::string const& plan)
 {
@@ -402,7 +420,7 @@ void FillUnitReloadHost(ai::PlanReloadHost& host, UnitVeto const& veto, std::vec
                 why += "; " + staged->units.refusals.front();
             return why + " (the server log names the first ten)";
         }
-        staged->index = BuildSpawnIndex(staged->units.store, next, keepEntries);
+        staged->index = BuildSpawnIndex(staged->units.store, next, keepEntries, staged->pools);
         if (veto)
             return veto(staged->units.store);
         return std::string();
@@ -447,7 +465,7 @@ void LoadDungeonStepUnits()
     StageUnitRows(rows, plans, staged.units);
     for (std::string const& line : staged.units.refusals)
         TC_LOG_ERROR("tortoisebots", "{}", line);
-    staged.index = BuildSpawnIndex(staged.units.store, plans, {});
+    staged.index = BuildSpawnIndex(staged.units.store, plans, {}, staged.pools);
     uint32 const kept = staged.units.load.kept, refused = staged.units.load.refused;
     size_t const planCount = staged.units.store.size();
     Install(std::move(staged));
