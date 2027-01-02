@@ -10,6 +10,9 @@ from plan_clearance import clearance_errors, scope_rows
 from test_plan_rows_forever import KROLDOK_CORE_0145, ROOT, apply_migration, final_plan, shipped, zf_xyz
 
 
+DMW_TORRENT_PATROL = '2027_01_01_01_tortoisebots_plan_dire_maul_west_torrent_patrol.sql'
+
+
 class Core0145PlanRows(unittest.TestCase):
     def check_route(self, plan, number, step_changes, unit_changes):
         name = f'2026_12_30_{number:02d}_tortoisebots_plan_{plan}_core_0145.sql'
@@ -96,6 +99,35 @@ class Core0145PlanRows(unittest.TestCase):
             (10, 7, 1): (5756, -313.099, -133.106, -62.0527, 'patrol'),
         })
 
+
+    def test_dire_maul_west_torrent_patrol(self):
+        name = DMW_TORRENT_PATROL
+        path = Path(ROOT) / 'sql' / 'world' / name
+        self.assertTrue(path.exists(), f'{name} is missing')
+        before, before_units = final_plan('dire_maul_west', skip=name, upto=name)
+        rows, units = final_plan('dire_maul_west', upto=name)
+        stand = rows[(3, 24)]
+        pull = rows[(3, 25)]
+        self.assertEqual(rows[(3, 24)]['kind'], 'move')
+        self.assertEqual(rows[(3, 25)]['kind'], 'pull')
+        self.assertEqual((int(pull['flags']), pull['patrol_wait_s'], pull['patrol_clear_yd']), (8192, 180, 30))
+        self.assertEqual(float(pull['radius']), 8.0)
+        dist = math.dist((float(stand['x']), float(stand['y'])), (float(pull['x']), float(pull['y'])))
+        self.assertGreater(dist, 25.0)
+        self.assertLess(dist, 29.0)
+        expected = {key: dict(row) for key, row in before.items()}
+        expected[(3, 24)].update(x=stand['x'], y=stand['y'], z=stand['z'], comment=stand['comment'])
+        expected[(3, 25)].update(radius=pull['radius'], flags=pull['flags'], patrol_wait_s=pull['patrol_wait_s'],
+                                 patrol_clear_yd=pull['patrol_clear_yd'], comment=pull['comment'])
+        self.assertEqual(rows, expected)
+        self.assertEqual(units, before_units)
+        sql = path.read_text(encoding='utf-8')
+        again, again_units = apply_migration(rows, units, sql, 'dire_maul_west', source=name)
+        self.assertEqual((again, again_units), (rows, units))
+        edited = dict(before)
+        edited[(3, 25)] = dict(edited[(3, 25)], x=edited[(3, 25)]['x'] + 1)
+        kept, kept_units = apply_migration(edited, before_units, sql, 'dire_maul_west', source=name)
+        self.assertEqual((kept, kept_units), (edited, before_units))
 
     def test_stratholme_live(self):
         self.check_route('stratholme_live', 6, {(0, 0): {'x': 3400, 'y': -3379, 'z': 142.7}}, {})

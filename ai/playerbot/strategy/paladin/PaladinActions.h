@@ -56,6 +56,15 @@ namespace ai
 	{
 	public:
 		CastSealOfCommandAction(PlayerbotAI* ai) : CastSealAction(ai, "seal of command") {}
+		bool isUseful() override;
+	};
+	struct CastSealOfCrusaderAction : CastSealAction
+	{ CastSealOfCrusaderAction(PlayerbotAI* ai) : CastSealAction(ai, "seal of the crusader") {} bool isUseful() override; };
+	struct CastUnsealedWrathSeal : CastSealAction
+	{
+		CastUnsealedWrathSeal(PlayerbotAI* ai) : CastSealAction(ai, "seal of righteousness") {}
+		bool isUseful() override { return CanSpend(ai) && CastSealAction::isUseful(); }
+		static bool CanSpend(PlayerbotAI* ai);
 	};
 	// ForeverCore's tank Seal (level 10); its Judgement (Judgement of Fury) taunts, see CastFuryJudgementAction.
 	class CastSealOfFuryAction : public CastSealAction
@@ -131,7 +140,9 @@ namespace ai
 	MELEE_DEBUFF_ACTION_R(CastJudgementOfWisdomAction, "judgement of wisdom", 10.0f);
 	MELEE_DEBUFF_ACTION_R(CastJudgementOfJusticeAction, "judgement of justice", 10.0f);
 
-	SPELL_ACTION(CastHolyShockAction, "holy shock");
+	class CastHolyShockAction : public CastSpellAction
+	{ public: CastHolyShockAction(PlayerbotAI* ai) : CastSpellAction(ai, "holy shock") {}
+	  bool isUseful() override { return ai->HasSpell("holy shock") && CastSpellAction::isUseful(); } };
 	HEAL_PARTY_ACTION_E(CastHolyShockOnPartyAction, "holy shock", 25, HealManaEfficiency::LOW);
 
 	// Aimed at the bot: Holy Shock heals a friendly target, so this heals

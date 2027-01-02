@@ -3,6 +3,7 @@
 #include "WarlockTriggers.h"
 #include "WarlockMultipliers.h"
 #include "DemonologyWarlockStrategy.h"
+#include "host/TbWarlockRaid.h"
 
 using namespace ai;
 
@@ -26,7 +27,8 @@ DemonologyWarlockStrategy::DemonologyWarlockStrategy(PlayerbotAI* ai) : WarlockS
 
 ai::NextAction** DemonologyWarlockStrategy::GetDefaultCombatActions()
 {
-    return NextAction::array(0, new NextAction("shadow bolt filler", ACTION_IDLE), NULL);
+    return NextAction::array(0, new NextAction("soul fire", ACTION_IDLE + 1),
+        new NextAction("shadow bolt filler", ACTION_IDLE), NULL);
 }
 
 void DemonologyWarlockStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -397,10 +399,10 @@ void DemonologyWarlockPetRaidStrategy::InitCombatTriggers(std::list<TriggerNode*
 
 void DemonologyWarlockPetRaidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-    /* NO PET BECAUSE OF DEMONIC SACRIFICE
+    if (!WarlockEndgameDps(ai, nullptr, true))
+        return;
     DemonologyWarlockPetStrategy::InitNonCombatTriggers(triggers);
-    WarlockPetRaidStrategy::InitNonCombatTriggers(triggers);
-    */
+    WarlockPetPveStrategy::InitSummonTriggers(triggers);
 }
 
 void DemonologyWarlockCursesStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -424,4 +426,10 @@ void DemonologyWarlockCursesRaidStrategy::InitCombatTriggers(std::list<TriggerNo
 {
     DemonologyWarlockCursesStrategy::InitCombatTriggers(triggers);
     WarlockCursesRaidStrategy::InitCombatTriggers(triggers);
+    if (!WarlockEndgameDps(ai, nullptr, true))
+        return;
+    triggers.push_back(new TriggerNode("curse of the elements for casters",
+        NextAction::array(0, new NextAction("curse of the elements", ACTION_NORMAL + 2.5f), nullptr)));
+    triggers.push_back(new TriggerNode("curse of recklessness raid",
+        NextAction::array(0, new NextAction("curse of recklessness", ACTION_NORMAL + 1), nullptr)));
 }

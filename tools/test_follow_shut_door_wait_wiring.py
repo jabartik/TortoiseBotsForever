@@ -260,7 +260,7 @@ class Glue(unittest.TestCase):
         self.assertIn("FollowDoorWait::DistanceToDoor(", wait)
         own_step = function_body(reach, r"bool ai::OwnStepShutDoorVetoed\(")
         self.assertIn("return RunRouteDoorVetoed(ai, bot, route, action, recover);", own_step)
-        self.assertRegex(veto, r"NoteRunRouteDoorVeto\(ai, bot, \*spot, action, recover && running\);\s*return true;")
+        self.assertRegex(veto, r"NoteRunRouteDoorVeto\(ai, bot, \*spot, action, recover && running\);\s*(?:if \(refused\)\s*\*refused = \*spot;\s*)?return true;")
         note = function_body(reach, r"void NoteRunRouteDoorVeto\(")
         self.assertRegex(note, r"if \(recover\)\s*\{[^}]*NoteRunWalkWait\(ai, bot, spot, action, nowMs\);")
         net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(PlayerbotAI\* ai, Player\* bot\)\s*\{")

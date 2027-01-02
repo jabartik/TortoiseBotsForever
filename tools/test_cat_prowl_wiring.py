@@ -191,6 +191,42 @@ class CatProwlWiringTest(unittest.TestCase):
         multipliers = method_body(strategy, "void DpsFeralDruidStealthedStrategy::InitNonCombatMultipliers(")
         self.assertNotIn("push_back", multipliers)
 
+    def test_stealth_openers_need_the_aura_and_honour_the_core_rear_rule(self):
+        actions = DRUID_ACTIONS.read_text()
+        pounce = actions[actions.index("class CastPounceAction"):actions.index("class CastFeralChargeBearAction")]
+        self.assertIn('ai->HasAura("prowl", bot)', pounce)
+        self.assertIn("SPELL_ATTR0_CU_REQ_CASTER_BEHIND_TARGET", pounce)
+        self.assertIn("StealthOpenerCastAllowed(", pounce)
+        self.assertIn('AI_VALUE2(bool, "behind", "current target")', pounce)
+        ravage = actions[actions.index("class CastRavageAction"):actions.index("class CastPounceAction")]
+        self.assertIn('ai->HasAura("prowl", bot)', ravage)
+
+    def test_the_two_second_opener_deadline_runs_only_at_the_target(self):
+        policy = (ROOT / "ai/playerbot/policy/combat/StealthOpenerPolicy.h").read_text()
+        self.assertIn("kCatStealthHoldTimeoutMs = 2000", policy)
+        self.assertIn("uint32_t timeoutMs = kStealthHoldTimeoutMs;", policy)
+        self.assertIn("facts.holdElapsedMs < facts.timeoutMs", policy)
+        self.assertIn("bool inReach = true;", policy)
+        cat_policy = (ROOT / "ai/playerbot/policy/class/CatStealthOpenerPolicy.h").read_text()
+        self.assertIn("StealthOpenerCastAllowed(bool stealthed, bool behind, bool needsBehind)", cat_policy)
+        self.assertIn("return stealthed && (!needsBehind || behind);", cat_policy)
+        attack = (ROOT / "ai/playerbot/strategy/actions/AttackAction.cpp").read_text()
+        start = attack.index("if (bot->GetClass() == CLASS_DRUID)")
+        druid = attack[start:attack.index("else if (bot->GetClass() == CLASS_ROGUE)", start)]
+        self.assertIn("openerFacts.timeoutMs = kCatStealthHoldTimeoutMs;", druid)
+        self.assertIn("openerFacts.inReach = target && bot->IsWithinMeleeRange(target);", druid)
+        self.assertIn("else if (openerFacts.inReach && !stealthHoldSinceMs)", attack)
+
+    def test_behind_uses_the_core_position_check(self):
+        behind = (ROOT / "ai/playerbot/strategy/values/IsBehindValue.h").read_text()
+        self.assertIn("!target->HasInArc(M_PI, bot)", behind)
+        self.assertNotIn("targetOrientation", behind)
+
+    def test_the_prowl_approach_is_bounded_by_the_same_two_seconds(self):
+        actions = DRUID_ACTIONS.read_text()
+        prowl = actions[actions.index("class ProwlBehindAction"):actions.index("class CheckStealthAction")]
+        self.assertIn("kApproachBudgetMs = 2000", prowl)
+
 
 if __name__ == "__main__":
     unittest.main()

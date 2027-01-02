@@ -407,9 +407,35 @@ static void TestWisdomGroups()
     }
 }
 
+// Retribution opens with Seal/Judgement of the Crusader only when no judgement is on the target,
+// and spends three Echoes of Command through Seal of Righteousness (Unsealed Wrath).
+static void TestRetributionOpeningAndUnsealedWrath()
+{
+    CHECK(CrusaderJudgementFirst(true, true, false));
+    CHECK(!CrusaderJudgementFirst(false, true, false));
+    CHECK(!CrusaderJudgementFirst(true, false, false));
+    CHECK(!CrusaderJudgementFirst(true, true, true));
+
+    CHECK(UnsealedWrathSpends(true, true, true, 3, true, false, false, false));
+    CHECK(!UnsealedWrathSpends(false, true, true, 3, true, false, false, false));
+    CHECK(!UnsealedWrathSpends(true, false, true, 3, true, false, false, false));
+    CHECK(!UnsealedWrathSpends(true, true, false, 3, true, false, false, false));
+    CHECK(!UnsealedWrathSpends(true, true, true, 2, true, false, false, false));
+    CHECK(!UnsealedWrathSpends(true, true, true, 3, false, false, false, false));
+    CHECK(!UnsealedWrathSpends(true, true, true, 3, true, true, false, false));
+    CHECK(!UnsealedWrathSpends(true, true, true, 3, true, false, true, false));
+    CHECK(!UnsealedWrathSpends(true, true, true, 3, true, false, false, true));
+
+    CHECK(UnsealedWrathHoldsCommand(true, true, 3));
+    CHECK(!UnsealedWrathHoldsCommand(true, true, 0));
+    CHECK(!UnsealedWrathHoldsCommand(true, false, 3));
+    CHECK(!UnsealedWrathHoldsCommand(false, true, 3));
+}
+
 int main()
 {
     TestWisdomWorthIt();
+    TestRetributionOpeningAndUnsealedWrath();
     TestDamageSealBack();
     TestPlayerOrder();
     TestWisdomGroups();

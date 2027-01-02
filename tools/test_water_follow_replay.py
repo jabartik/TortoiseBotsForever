@@ -270,8 +270,10 @@ namespace TortoiseBots::aoe
     bool PlayerLedDungeon(Unit* bot) { return bot->map->IsDungeon() && bot->map->playerLed; }
 }
 namespace TortoiseBots::run { OwnerRunRole RunRoleOf(Unit*); }
+enum MoveFailReason : uint32 { MOVE_FAIL_NONE = 0, MOVE_FAIL_HELD_STAND = 21 };
 struct LastMovement
 {
+    uint32 heldReason = 0;
     FormationStationMemory formationStation;
     bool followLevelPlace = false;
     struct { bool IsEmpty() const { return true; } } gapBlocked;

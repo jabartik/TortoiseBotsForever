@@ -234,7 +234,7 @@ void AttackersValue::AddTargetsOf(Group* group, std::set<Unit*>& targets, std::s
 {
     Player* const master = GetMaster();
     ObjectGuid const leaderGuid = group->GetLeaderGUID();
-    bool const joinAllowed = ai::LeaderFightJoinAllowed(
+    bool const joinAllowed = !ai->IsWaitingForOwner() && ai::LeaderFightJoinAllowed(
         ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState())) &&
         TortoiseBots::partyreturn::JoinAllowed(ai->PartyReturnMarkActive());
     Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
@@ -277,7 +277,7 @@ bool AttackersValue::IsValidForGroup(Unit* target)
     {
         Player* const master = GetMaster();
         ObjectGuid const leaderGuid = group->GetLeaderGUID();
-        bool const joinAllowed = ai::LeaderFightJoinAllowed(
+        bool const joinAllowed = !ai->IsWaitingForOwner() && ai::LeaderFightJoinAllowed(
             ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState())) &&
             TortoiseBots::partyreturn::JoinAllowed(ai->PartyReturnMarkActive());
         Group::MemberSlotList const& groupSlot = group->GetMemberSlots();

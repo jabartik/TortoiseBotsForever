@@ -57,6 +57,9 @@ void AfflictionWarlockStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
 void AfflictionWarlockStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     WarlockStrategy::InitNonCombatTriggers(triggers);
+    triggers.push_back(new TriggerNode(
+        "demonic sacrifice",
+        NextAction::array(0, new NextAction("demonic sacrifice imp", ACTION_HIGH), NULL)));
 }
 
 void AfflictionWarlockStrategy::InitReactionTriggers(std::list<TriggerNode*>& triggers)

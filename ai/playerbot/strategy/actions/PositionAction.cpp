@@ -426,8 +426,14 @@ bool ReturnToStayPositionAction::Execute(Event& event)
     bool doorHeld = false;
     bool const moved = pointOk && MoveBackToStay(point, doorHeld);
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
-    lastMove.positionMoveFailMs = moved ? 0 : (WorldTimer::getMSTime() | 1u);
     TortoiseBots::StayWalkBackoff& backoff = lastMove.stayWalk;
+    if (pointOk && !moved && !doorHeld && lastMove.moveFailReason == MOVE_FAIL_WALK_FLOOR)
+    {
+        lastMove.positionMoveFailMs = 0;
+        backoff.attemptOn = false;
+        return false;
+    }
+    lastMove.positionMoveFailMs = moved ? 0 : (WorldTimer::getMSTime() | 1u);
     if (doorHeld)
     {
         lastMove.moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;

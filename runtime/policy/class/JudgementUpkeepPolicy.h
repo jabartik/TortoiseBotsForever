@@ -240,6 +240,13 @@ inline bool JudgementManaAllows(bool order, uint8_t manaPct, uint8_t manaLimitPc
     return order || manaPct >= manaLimitPct;
 }
 
+inline bool CrusaderJudgementFirst(bool knowsSeal, bool knowsJudgement, bool judged)
+{ return knowsSeal && knowsJudgement && !judged; }
+inline bool UnsealedWrathSpends(bool talent, bool knowsCommand, bool commandUp, uint8_t commandEchoes,
+    bool inMelee, bool judgementReady, bool lowMana, bool sealOrdered)
+{ return talent && knowsCommand && commandUp && commandEchoes>=3 && inMelee && !judgementReady && !lowMana && !sealOrdered; }
+inline bool UnsealedWrathHoldsCommand(bool talent, bool righteousnessUp, uint8_t commandEchoes)
+{ return talent && righteousnessUp && commandEchoes > 0; }
 enum class ProtPaladinSeal : uint8_t
 {
     Righteousness = 0,

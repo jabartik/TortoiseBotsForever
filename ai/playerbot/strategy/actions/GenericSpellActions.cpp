@@ -20,6 +20,7 @@
 #include "host/run/TbRunPlan.h"
 #include "host/run/TbRunHooks.h"
 #include "playerbot/RaidTankHealing.h"
+#include "host/TbRaidCombatHealing.h"
 #include "playerbot/GroupBuffPolicy.h"
 #include "playerbot/policy/item/MissingReagentPolicy.h"
 #include "playerbot/policy/item/ConjureYieldPolicy.h"
@@ -1001,6 +1002,9 @@ bool CastAuraSpellAction::isUseful()
     Unit* target = GetTarget();
     if (!target)
         return false;
+    if (!playerOrder && (GetSpellName() == "rejuvenation" || GetSpellName() == "renew") &&
+        GetTargetName() != "main tank" && SkipRaidLightWoundHot(bot, target))
+        return false;
     // Issue #468 (donor BuffBelowRefreshTarget): re-arm while a LONG aura is
     // still up but expiring, so the recast lands before the buff drops.
     // Short combat buffs (max < 5 min) only re-arm on fall-off, as before.
@@ -1395,15 +1399,18 @@ bool HealPartyMemberAction::isUseful()
     // decision stateless across ticks: the gate always sees the top rank.
     ClearSpellIdOverride();
     HealerManaState heal{};
+    uint32 const raidSwing = IsLevel60RaidCombat(bot) && ai->IsHeal(bot) ? RaidBossSwingDamage(target) : 0;
     heal.targetHealth = target->GetHealthPct() > 100.0f ? 100 : (std::uint8_t)target->GetHealthPct();
     // Count heals other healers are already casting at this target — but only
     // above lowHealth. A member in danger must read as wounded so every
     // healer keeps casting: one slow cast in flight (or one spike hit) must
     // never stand the whole roster down on a 25 % tank.
-    if (heal.targetHealth > sPlayerbotAIConfig.lowHealth && target->GetMaxHealth())
+    if ((raidSwing || heal.targetHealth > sPlayerbotAIConfig.lowHealth) && target->GetMaxHealth())
     {
-        uint32 const withIncoming = HealthWithIncoming(target->GetHealth(), target->GetMaxHealth(),
-            GetIncomingHeal(ai, target), sPlayerbotAIConfig.lowHealth);
+        uint32 const withIncoming = HealthWithIncoming(HealthAfterRaidSwing(target->GetHealth(), raidSwing),
+            target->GetMaxHealth(), GetIncomingHeal(ai, target), sPlayerbotAIConfig.lowHealth);
+        if (raidSwing && withIncoming >= target->GetMaxHealth())
+            return false;
         heal.targetHealth = withIncoming >= target->GetMaxHealth() ? 100 : std::uint8_t(withIncoming * 100 / target->GetMaxHealth());
     }
     heal.healerMana = AI_VALUE2(uint8, "mana", "self target");
@@ -1424,14 +1431,9 @@ bool HealPartyMemberAction::isUseful()
         rankId = DownrankSpellId(target);
     if (!ShouldStartHeal(heal))
     {
-        // A downrankable line still gets its cast when a cheaper rank fits
-        // the wound: the gate above vetoes on the TOP rank's estimate, so a
-        // small wound would never reach Execute to pick the small rank. A
-        // cheaper fitting rank means this is a waste-of-mana veto, not a
-        // no-wound one — a full-health target must stay vetoed.
         if (!rankId)
             rankId = DownrankSpellId(target);
-        if (!rankId || !target->GetMaxHealth() || target->GetHealth() >= target->GetMaxHealth())
+        if (!rankId || !target->GetMaxHealth() || (!raidSwing && target->GetHealth() >= target->GetMaxHealth()))
             return false;
         SetSpellId(rankId);
         return CastHealingSpellAction::isUseful();
@@ -1549,24 +1551,25 @@ uint32 HealPartyMemberAction::DownrankSpellId(Unit* target)
     std::sort(ranks.begin(), ranks.end(),
         [](HealRankOption const& a, HealRankOption const& b) { return a.mana < b.mana; });
     uint32 const maxHealth = target->GetMaxHealth();
-    uint32 missing = 0;
-    if (maxHealth && target->GetHealth() < maxHealth)
-        missing = maxHealth - target->GetHealth();
+    uint32 const raidSwing = IsLevel60RaidCombat(bot) && ai->IsHeal(bot) ? RaidBossSwingDamage(target) : 0;
+    uint32 const projectedHealth = HealthAfterRaidSwing(target->GetHealth(), raidSwing);
+    uint32 missing = maxHealth > projectedHealth ? maxHealth - projectedHealth : 0;
     uint32 const incoming = GetIncomingHeal(ai, target);
-    missing = incoming >= missing ? 0 : missing - incoming;
+    if (!raidSwing || 100ull * projectedHealth > uint64(maxHealth) * sPlayerbotAIConfig.lowHealth)
+        missing = incoming >= missing ? 0 : missing - incoming;
     if (!missing)
         return 0;
     float const healthPct = maxHealth ? target->GetHealth() * 100.0f / maxHealth : 100.0f;
     // One melee swing of each attacker in reach, as % of the target's max
     // health (the same pace signal the party heal rows use): a target the
     // next swing pushes into the critical band keeps the top rank.
-    uint32 const incomingDamage = AI_VALUE2(uint32, "incoming damage", GetTargetName());
+    uint32 const incomingDamage = raidSwing ? raidSwing : AI_VALUE2(uint32, "incoming damage", GetTargetName());
     float const incomingPct = maxHealth
         ? float(incomingDamage) * 100.0f / float(maxHealth)
         : 0.0f;
     // The wound the cast must cover is the current one plus the damage the tank takes while the cast is in flight
     // (#1288): the same per-swing signal as the pace rows, scaled by this spell's cast time.
-    double const expected = double(incomingDamage) * double(topInfo ? topInfo->CalcCastTime() : 0) / 1000.0;
+    double const expected = raidSwing ? 0.0 : double(incomingDamage) * double(topInfo->CalcCastTime()) / 1000.0;
     uint32 const expectedDamageDuringCast = expected <= 0.0 ? 0
         : expected >= double(UINT32_MAX) ? UINT32_MAX : uint32(std::lround(expected));
     HealDownrankState const state{missing,

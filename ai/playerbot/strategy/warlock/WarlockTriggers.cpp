@@ -310,6 +310,8 @@ bool LifeTapTrigger::IsActive()
     FillWarlockTapInputs(ai, inputs);
     bool const inCombat = ai->GetBot()->IsInCombat();
     bool const urgentBand = TortoiseBots::DecideWarlockTap(inputs, inCombat) == TortoiseBots::WarlockTapDecision::TapUrgent;
+    if (inCombat && WarlockEndgameDps(ai, AI_VALUE(Unit*, "current target")))
+        return urgentBand || (inputs.knowsLifeTap && inputs.healthPct > inputs.lowHealth && inputs.manaPct <= 55);
     if (!inCombat || !sPlayerbotAIConfig.warlockRaidRotation)
         return urgentBand;
     if (!inputs.knowsLifeTap || inputs.healthPct <= inputs.lowHealth)
@@ -332,7 +334,8 @@ bool AfflictionMediumHealthTrigger::IsActive()
 bool DrainLifeForTapTrigger::IsActive()
 {
     if (AI_VALUE2(uint8, "mana", "self target") >= 25 ||
-        AI_VALUE2(uint8, "health", "self target") > sPlayerbotAIConfig.lowHealth ||
+        (AI_VALUE2(uint8, "health", "self target") > sPlayerbotAIConfig.lowHealth &&
+            (!WarlockEndgameDps(ai, AI_VALUE(Unit*, "current target")) || WarlockTapKeepsHealthFloor(ai))) ||
         !ai->HasSpell("life tap"))
         return false;
 
@@ -474,6 +477,10 @@ bool CurseOfRecklessnessRaidTrigger::IsActive()
     // Raid utility: worth the curse slot at any target health.
     if (!WarlockDotTargetAllowed(ai, GetTarget(), false, true))
         return false;
+    Unit* target = GetTarget();
+    if (WarlockEndgameDps(ai, target, true))
+        return DebuffTrigger::IsActive() && ai->HasAura("curse of the elements", target) &&
+            !HasMyCurseInSlot(ai, target, "curse of recklessness");
     return DebuffTrigger::IsActive() && !HasMyCurseOn(ai, GetTarget());
 }
 
@@ -651,7 +658,7 @@ bool ConflagrateTrigger::IsActive()
 		if (aura)
 		{
 			// Check if immolate is about to expire
-			if (aura->GetDuration() <= 7000)
+			if (aura->GetDuration() <= (WarlockEndgameDps(ai, target) ? 3000 : 7000))
 			{
 				return true;
 			}
@@ -661,11 +668,19 @@ bool ConflagrateTrigger::IsActive()
 	return false;
 }
 
+static bool HasPetTalentNeedingDemon(PlayerbotAI* ai)
+{
+    return ai->HasSpell(19028) || ai->HasSpell(23759) || ai->HasSpell(23760) || ai->HasSpell(23761) ||
+        ai->HasSpell(23762) || ai->HasSpell(23785) || ai->HasSpell(23822) || ai->HasSpell(23823) ||
+        ai->HasSpell(23824) || ai->HasSpell(23825);
+}
+
 bool DemonicSacrificeTrigger::IsActive()
 {
 	if (ai->HasStrategy("pet", BotState::BOT_STATE_COMBAT))
 	{
-		return ai->HasSpell(18788) &&
+		return ai->HasSpell(18788) && !HasPetTalentNeedingDemon(ai) && !PlayerOrderedPet(ai) &&
+			   !(WarlockEndgameDps(ai, nullptr, true) && ai->HasSpell(412732)) &&
 			   !ai->HasAura(18789, bot) && // Burning Wish (Imp)
 			   !ai->HasAura(18790, bot) && // Fel Stamina (Voidwalker)
 			   !ai->HasAura(18791, bot) && // Touch of Shadow (Succubus)
@@ -684,6 +699,14 @@ std::string ai::OrderedPetWord(PlayerbotAI* ai)
 {
     return ChoiceOrderedWord(CHOICE_PET,
         ai->GetAiObjectContext()->GetValue<std::string>("manual saved string", ChoiceOrderKey(CHOICE_PET))->Get());
+}
+
+bool ai::PlayerOrderedPet(PlayerbotAI* ai)
+{
+    return !OrderedPetWord(ai).empty() || ai->HasStrategy("pet imp", BotState::BOT_STATE_NON_COMBAT) ||
+        ai->HasStrategy("pet voidwalker", BotState::BOT_STATE_NON_COMBAT) ||
+        ai->HasStrategy("pet succubus", BotState::BOT_STATE_NON_COMBAT) ||
+        ai->HasStrategy("pet felhunter", BotState::BOT_STATE_NON_COMBAT);
 }
 
 uint32 ai::ChoicePetEntry(std::string const& word)

@@ -85,7 +85,7 @@ class PlayerTankGuide(unittest.TestCase):
         facts = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text()
         # one reader of a spawn and its pool slot, for the run's rows and for the guide
         self.assertEqual(facts.count("SpawnSlotOnMap("), 3)
-        self.assertEqual(facts.count("GetPoolData().IsSpawnedObject<Creature>(spawnId)"), 2)
+        self.assertEqual(facts.count("GetPoolData().IsSpawnedObject<Creature>(spawnId)"), 3)
         self.assertIn("guide::StandFor(", func(facts, "std::vector<guide::Unit> ReadGuideUnits("))
         tick = func(RUN_CPP, "void GuideRunTick(")
         self.assertIn("guide::Judge(s, GuidePack(rec, player, step)", tick)
@@ -172,6 +172,80 @@ class PlayerTankGuide(unittest.TestCase):
         self.assertLess(drops.index("if (rec.pl.guide ||"), drops.index("rec.endFight"))
 
 
+class RaidGuide(unittest.TestCase):
+    def test_raid_start_reaches_its_binding_and_records_the_mode(self):
+        start = func(RUN_CPP, "StartOutcome StartGuideRun(")
+        self.assertIn("guide::CheckStart(PlayerTankGuideOn(), PlayerTankGuideRaidOn()", start)
+        self.assertIn("rec->guideRaid = raid;", start)
+        self.assertIn("if (!raid && IsTankMember(bot))", start)
+        hint = func(PLAYER_CMD, "std::string NeedsTankText(")
+        self.assertIn("raid && !RaidGuideAvailable(player, group)", hint)
+        self.assertIn("lead the raid and type .bot run start", hint)
+        bind = func(PLAYER_CMD, "            bool BindParty()")
+        self.assertIn("BindOwnParty(player, tankName, true)", bind)
+        commander = (ROOT / "forever/src/host/player/TbPlayerCommanderPure.h").read_text()
+        self.assertIn("raidGuide ? RC::kMaxRaidBindSize : kMaxParty", commander)
+
+    def test_forty_slots_resolve_once(self):
+        tick = func(RUN_CPP, "void GuideRunTick(")
+        self.assertEqual(tick.count("ReadRaidGuideMembers("), 1)
+        read = func(RUN_CPP, "RaidGuideMembers ReadRaidGuideMembers(")
+        self.assertEqual(read.count("group->GetMemberSlots()"), 1)
+        self.assertEqual(read.count("FindConnectedPlayer(slot.guid)"), 1)
+        self.assertIn("rec.guideRaid ? &raidMembers.players : nullptr", tick)
+        self.assertIn("if (!roster && group)", func(MIDBIND, "std::vector<midbind::StepObs> ReadMidBindSteps("))
+        self.assertIn("victim->GetGroup()", func(HOLD, "gd::RaidVictim GuideRaidVictim("))
+
+    def test_untouched_raid_add_on_healer_gets_one_rescuer(self):
+        tick = func(RUN_CPP, "void GuideRunTick(")
+        self.assertIn("raidMembers = ReadRaidGuideMembers(rec, player, group)", tick)
+        roster = func(RUN_CPP, "RaidGuideMembers ReadRaidGuideMembers(")
+        self.assertIn("GuideOnWeakMs(member, attacker)", roster)
+        enemy = func(HOLD, "gd::Enemy GuideEnemyOf(")
+        self.assertNotIn("if (!raid)", enemy)
+        self.assertIn("e.onWeakMs = TortoiseBots::run::GuideOnWeakMs(bot, unit);", enemy)
+        holds = func(HOLD, "bool GuideHoldsUnit(")
+        self.assertIn("!area && enemy.onWeakMs > gd::kWeakMs", holds)
+        self.assertIn("GuideNearestMelee(bot, unit)", holds)
+        nearest = func(RUN_CPP, "bool GuideNearestMelee(")
+        self.assertIn("other->IsAlive()", nearest)
+        self.assertIn("(!raid || !PlayerbotAI::IsTank(other))", nearest)
+
+    def test_raid_taunts_and_guide_movement_have_separate_gates(self):
+        spell = func(HOLD, "bool GuideHoldsSpell(")
+        self.assertLess(spell.index("GuideRaidTauntHeld("), spell.index("TargetsEnemy("))
+        taunt = func(HOLD, "bool GuideRaidTauntHeld(")
+        self.assertIn("SPELL_EFFECT_ATTACK_ME", taunt)
+        self.assertIn("SPELL_AURA_MOD_TAUNT", taunt)
+        self.assertIn("player->getAttackers()", taunt)
+        tick = func(RUN_CPP, "void GuideRunTick(")
+        self.assertIn("else\n        GuideCompanions(rec, player, group);", tick)
+        self.assertIn("if (!rec.guideRaid)\n        GuideStepAct(rec, player, group, afterOpens, nowMs);", tick)
+        self.assertIn("(rec.guideRaid || !GuideBotOpens", func(RUN_CPP, "std::string GuideLine("))
+
+    def test_party_orders_events_and_logs_keep_their_paths_with_either_switch_value(self):
+        start = func(RUN_CPP, "StartOutcome StartGuideRun(")
+        self.assertIn('Note(*rec, nowMs, "start", 0, plan->name + " (player-tank guide: "', start)
+        self.assertIn("if (!raid)\n        GuideCompanions(*rec, commander, group);", start)
+        tick = func(RUN_CPP, "void GuideRunTick(")
+        self.assertIn("if (!rec.guideRaid)\n    {\n        GuideRunWeakClock(group);\n        GuideDoorWait", tick)
+        self.assertIn("rec.guideRaid ? guide::ChatLine(line) : line", tick)
+        self.assertIn('Note(rec, nowMs, "guide-act", at, order);', func(RUN_CPP, "void GuideStepAct("))
+        self.assertNotIn("guideRaid", func(RUN_CPP, "void RestoreRoleChange("))
+
+    def test_roles_are_restored_at_each_end(self):
+        tick = func(RUN_CPP, "void GuideRunTick(")
+        self.assertIn("EndEarly(rec, nowMs,", tick)
+        self.assertIn("Finish(rec, nowMs, false, run.note)", tick)
+        self.assertIn("return Finish(rec, nowMs, true, note)", func(RUN_CPP, "uint32 EndEarly("))
+        stop = func(RUN_CPP, "StopOutcome StopRun(")
+        self.assertIn("PlanStop(!rec.guideRaid && PartyInCombat(rec))", stop)
+        self.assertIn("Finish(rec, nowMs, true, note, plan.releaseDeferred)", stop)
+        self.assertIn("StopRun(rec, nowMs, DungeonRun::RunTimeLimitNote(maxMinutes))", RUN_CPP)
+        self.assertIn('RestoreStartRoles(rec.roleChanges, "run end");', RUN_CPP)
+        self.assertIn('RestoreStartRoles(it->second->roleChanges, "removal");', RUN_CPP)
+
+
 class GuideCombatHistory(unittest.TestCase):
     def test_unseen_attackers_expire_even_after_the_last_guide_ends(self):
         tick = func(RUN_CPP, "void Update(uint32 diffMs)")
@@ -238,7 +312,8 @@ class GuideCompanions(unittest.TestCase):
         self.assertIn("guide::HoldsOnDeath(!member->IsAlive(),", holds)
         self.assertIn("member != player && !BotMgr::Instance().IsBot(member->GetGUID())", holds)
         self.assertIn("GuideMemberHoldsOnDeath(player, member)", func(RUN_CPP, "bool GuideOpenBlocked("))
-        self.assertIn("guide::Update(g, sights, !fallen.empty())", tick)
+        self.assertIn("rec.guideRaid ? raidMembers.deaths.Holds(!player->IsAlive()) : !fallen.empty()", tick)
+        self.assertIn("guide::Update(g, sights, heldOnDeath)", tick)
         self.assertIn("guide::DeadLineDue(g.dead, fallen, nowMs)", tick)
         self.assertIn("GuideStepAct(rec, player, group, afterOpens, nowMs)", tick)
         self.assertIn("if (!rec || Ended(*rec) || rec->pl.guide)",

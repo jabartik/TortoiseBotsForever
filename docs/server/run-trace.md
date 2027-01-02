@@ -75,10 +75,13 @@ Every line is a flat JSON object with the same five leading fields: `"v":1` (sch
 Released ghosts also have `ghost: true` and `ghost_speed` (run speed in yards per second).
 Living bots have `speed_boost: true` when mounted or when their run speed exceeds its normal rate. The trace records `run_speed` in yards per second when it differs from 7.
 
-**Hostile sample** (in `frame.mobs`): `g`, `hp` (% of max), `x`, `y`, `z`, `cb`, and when set `tg`, `cs`, `ev` (evading), `cc` (controlled), `thr` (top three threat entries). Hostiles are what the bots fight, target or are attacked by (at most 24 per frame).
+**Hostile sample** (in `frame.mobs`): `g`, `hp` (% of max), `x`, `y`, `z`, `cb`, and when set `tg`, `cs`, `ev` (evading), `cc` (controlled), `thr` (top three threat entries). Hostiles are what the bots fight, target or are attacked by. Each frame keeps the first 24 hostiles by default.
+With `TortoiseBots.Run.RaidTrace = 1`, a raid group on a raid map records up to 64 hostiles per frame, bosses first.
 
 **Events** (`ev`): `death`, `boss_kill`, `combat_on`, `combat_off`, `loot`, `cast_interrupted`, `action_loop` (the same action failed more than 8 times in 10 s), `hunter_step_out` (a hunter's dead-zone step attempt: `s` the target distance, `s2` the same fields as its bot_events row, including `moved`, `attempt` and the per-check refusal counters `idlePack`, `sight`, `path`, `tether`, `floor`, `tooNear`, `door`, `move`, `tooFar`, and `melee`, with `ring=1` if it searched around the target), `hunter_step_out_blocked` (`s` the target distance, `s2` the movement blocker in `reason`), `follow_place` (`a` the bot, `s` why the place was chosen: `station`, `station-other-floor` (the one followed is on another floor), `station-back-spot`, `station-refused`, `walk-to-player` (the slot failed from another floor), `follow`, `follow-trail`, `follow-rescue`, `follow-hold`; `s2` `to x y z player x y z`; at most once a second per bot and reason), `reaction_step` (an action of the reaction engine, such as `avoid aoe`, started a walk of bot `a`, or could not: `s` the action, `s2` `to x y z` or why the bot stays, `b` the bot's victim). Reaction actions have no `action` records.
 Water entry and swim leg refusals share a two-second limit per bot in `follow_place`.
+`rogue_strike_refused` records one sustained strike refusal per rogue per fight. `s` holds the spell ID and `s2` holds the core's numeric refusal code.
+`pull_refused` gives one reason in `s` when the pull action is refused, such as `SPELL_FAILED_MOVING` or `party-in-combat`.
 Each `follow-footing-rescue` records where a follower was moved from and to, and why.
 `follow-unsupported-walk: gap at x y z` gives the failed sample and reason.
 `mesh gap` or `mesh step height` marks a later failed sample after the complete-path check confirmed more of the walk. `follow-supported-prefix` gives the end of the checked part when it launches.
@@ -279,6 +282,8 @@ The exits are 0 for six passing rules, 1 for a failure and 3 for incomplete evid
 Use `--json` for the same result as a JSON object, with `LOOK` in the reason for each advisory place.
 The tool reads files and writes its report to standard output.
 
+### Climb report
+
 Run `python3 tools/trace_climbs.py TRACE... [--events FILE] [--json]` on saved JSONL traces to list steep climbs and drops.
 It joins consecutive steep rises or falls by living bots, including level travel between them if the stretch stays steep.
 It marks gaps longer than 1.5 seconds as `not judged` and gives their times. It skips released ghosts and moves faster
@@ -293,6 +298,11 @@ Exit 0 means the traces were read, even if there are no hits. Exit 2 identifies 
 With `--events`, the climb report checks for at least five matching pulls and 90% agreement in order within three
 seconds per pull, warns when it can compare fewer than five, stops on damaged or conflicting events or a mismatch,
 and suggests `--events-offset N` if one shift fits.
+
+To check `TortoiseBots.Run.WalkFloorCheck` live, record Lower Blackrock Spire with mode `1` and match
+the `walk-floor ledge would refuse` lines to the climb report and run events. Check steps 4 and 459
+and review every logged walk for false refusals. Repeat those steps with mode `2` and confirm that a
+held companion can try again after six seconds.
 
 ## Combat idle report
 
@@ -315,4 +325,6 @@ python3 tools/fight_idle.py TRACE [TRACE ...] [--min-seconds 15] [--top 20] [--j
 - **During a run:** each interval, per scoped bot: member reads, its auras, its attackers, and a by-guid lookup of each hostile on its own map. No world scan, no database access.
 - Lines are built on the world thread; disk writes run on another thread through a queue of at most 8192 lines / 4 MiB. A line that does not fit is dropped and counted.
 - Size: roughly 200 bytes per bot and 150 per hostile per frame, plus action records; five bots in a fight at 500 ms is about 0.3-1 MiB a minute (estimate).
+- At the default 500 ms interval, full raid frames can reach the default 64 MB cap in about half an hour.
+  Set `AiPlayerbot.RunTrace.MaxFileMb = 256` for longer raid recordings. Action volume and frame size affect how long the file lasts.
 - The scope is one party per trace; up to four traces run at once, each bot in at most one trace. Each trace keeps its own queue of at most 8192 lines / 4 MiB, so the total queue memory is at most 16 MiB.

@@ -71,7 +71,8 @@ def check_dispatch(src):
     text = src[QUEUE]
     guard = re.search(
         r"if \(!track\.leaving && player->IsAlive\(\) && \(status == STATUS_WAIT_JOIN \|\| status == STATUS_IN_PROGRESS\)\)\s*"
-        r"\{\s*TickAvTactics\(player, now\);\s*TickWsgTactics\(player, now\);\s*TickAbTactics\(player, now\);\s*\}",
+        r"\{\s*if \(!humanLike \|\| !track\.openingPause\.Pending\(now\)\)\s*"
+        r"\{\s*TickAvTactics\(player, now\);\s*TickWsgTactics\(player, now\);\s*TickAbTactics\(player, now\);\s*\}\s*\}",
         text)
     assert guard, "the three objective rounds tick in the live, pre-leave branch"
     death = text.index("SpiritHealer(player, track, now);")
@@ -262,6 +263,75 @@ def check_both_sides_in_host(src):
 
 
 class BgWsgAbWiringTest(unittest.TestCase):
+    def test_ab_plan_wiring(self):
+        ab = read(ROOT / AB)
+        tick = ab.split("void TickAbTactics(", 1)[1].split("bool AbBotActivity(", 1)[0]
+        self.assertIn("if (AbPlanEnabled()) entry.plans[index].bots = bots;", ab)
+        self.assertIn('GetIntDefault("TortoiseBots.Bg.Ab.Plan", 0', read(ROOT / "forever/src/host/bg/TbBgQueue.cpp"))
+        self.assertIn("TortoiseBots.Bg.Ab.Plan = 0", read(CONF))
+        self.assertIn("kAbResourcesAlliance", ab)
+        self.assertIn("kAbResourcesHorde", ab)
+        self.assertIn("AbPlanDue(", ab)
+        self.assertIn("IsFreeBot(", ab)
+        self.assertIn("AbPlanStep(", tick)
+        self.assertRegex(ab, r"goal=\{\}.*defenders=\{\}.*groups=\{\}")
+
+    def test_ab_fight_target_priority(self):
+        ab = read(ROOT / AB)
+        fight = ab.split("bool AbBaseFight(", 1)[1].split("void Prune(", 1)[0]
+        self.assertIn("!local || rank(other) < rank(local)", fight)
+        self.assertIn("bot->GetVictim()", fight)
+        self.assertIn("cast->GetTimer()", fight)
+        self.assertIn("GetHealthPct()", fight)
+        self.assertIn("PlayerbotAI::IsHeal(bot)", fight)
+        self.assertIn("if (opener && !healing)", fight)
+
+    def test_ab_fight_respects_unreachable_target_cooldown(self):
+        ab = read(ROOT / AB)
+        fight = ab.split("bool AbBaseFight(", 1)[1].split("void Prune(", 1)[0]
+        self.assertRegex(fight, r"if \(!ai::EnemyPlayersValue::IsValid\(other, bot\)\)\s*continue;")
+        self.assertLess(fight.index("EnemyPlayersValue::IsValid("), fight.index("local = other;"))
+        self.assertLess(fight.index("EnemyPlayersValue::IsValid("), fight.index("opener = other;"))
+        targeting = read(ROOT / "ai/playerbot/strategy/values/EnemyPlayerValue.cpp")
+        valid = targeting.split("bool EnemyPlayersValue::IsValid(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("WorldTimer::getMSTime() < givenUp->second", valid)
+        self.assertIn("target->GetVictim() != player || !player->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)", valid)
+
+    def test_ab_fight_origin_expires_or_clears_on_death(self):
+        ab = read(ROOT / AB)
+        fight = ab.split("bool AbBaseFight(", 1)[1].split("void Prune(", 1)[0]
+        self.assertIn("kAbFightQuietMs = 5000;", ab)
+        self.assertIn("victim && victim->IsAlive()", fight)
+        self.assertIn("currentTarget && currentTarget->IsAlive()", fight)
+        self.assertRegex(fight, r"if \(hasLivingTarget\)\s*lane.lastFightTargetMs = now;\s*"
+                         r"else if \(now - lane.lastFightTargetMs >= kAbFightQuietMs\)\s*lane.fightOrigin.reset\(\);")
+        self.assertEqual(fight.count("lane.fightOrigin.reset()"), 1)
+        self.assertLess(fight.index("lane.fightOrigin.reset()"), fight.index("lane.fightOrigin.value_or(facts.position)"))
+        self.assertRegex(fight, r"if \(target\)\s*lane.lastFightTargetMs = now;")
+        self.assertRegex(fight, r"if \(target && target == local\)\s*lane.fightOrigin = origin;")
+        queue = read(ROOT / QUEUE)
+        death = queue.split("// A dead bot releases and waits at the spirit healer.", 1)[1]
+        self.assertRegex(death, r"if \(!player->IsAlive\(\)\)\s*\{[^{}]*TickAbTactics\(player, now\);")
+        tick = ab.split("void TickAbTactics(", 1)[1].split("bool AbBotActivity(", 1)[0]
+        dead_tick = tick.split("if (!player->IsAlive())", 1)[1].split("BgMapInfo const*", 1)[0]
+        self.assertIn("fightOrigin.reset();", dead_tick)
+        self.assertIn("return;", dead_tick)
+
+    def test_ab_base_fight(self):
+        ab = read(ROOT / AB)
+        targeting = read(ROOT / "ai/playerbot/strategy/values/EnemyPlayerValue.cpp")
+        tick = ab.split("void TickAbTactics(", 1)[1].split("bool AbBotActivity(", 1)[0]
+        self.assertIn("AbBaseFight(", tick)
+        self.assertRegex(tick, r"facts.inProgress && !facts.bound &&\s*\(AbBaseFight\(")
+        self.assertLess(tick.index("AbBaseFight("), tick.index("ApplyBgObjective(player, step)"))
+        self.assertIn("step.deferWalk = ", tick)
+        self.assertIn("objective.action == AbAction::Click && !step.deferWalk && player->getAttackers().empty()", tick)
+        self.assertIn("ai->CastSpell(spell, opener)", ab)
+        self.assertIn("AbCanHit(bot, target)", targeting)
+        self.assertIn("AbOurs(facts.nodes[node], facts.side)", ab)
+        self.assertIn("AbWaitForBackup(", ab)
+        self.assertIn("AbFightInRange(", ab)
+
     def test_dispatch(self):
         check_dispatch(sources())
 
@@ -530,7 +600,7 @@ class BgWsgAbWiringTest(unittest.TestCase):
 
     def test_dispatch_mutation(self):
         mutated = sources()
-        mutated[QUEUE] = mutated[QUEUE].replace("        TickWsgTactics(player, now);\n", "", 1)
+        mutated[QUEUE] = mutated[QUEUE].replace("            TickWsgTactics(player, now);\n", "", 1)
         self.assertFails(check_dispatch, mutated)
 
     def test_status_mutation(self):

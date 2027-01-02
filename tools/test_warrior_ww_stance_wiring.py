@@ -82,6 +82,21 @@ class WwStanceWiringTest(unittest.TestCase):
         policy = POLICY.read_text()
         self.assertIn("ThunderClapStanceAvailable", policy)
 
+    def test_thunder_clap_checks_stance_before_queueing_either_row(self):
+        triggers = (WARRIOR / "WarriorTriggers.cpp").read_text()
+        header = (WARRIOR / "WarriorTriggers.h").read_text()
+        for trigger, base, macro in (("ThunderClapTrigger", "DebuffTrigger", "DEBUFF"),
+                                     ("ThunderClapSnareTrigger", "SnareTargetTrigger", "SNARE")):
+            with self.subTest(trigger=trigger):
+                self.assertIn(f'{macro}_TRIGGER_A({trigger}, "thunder clap")', header)
+                signature = f"bool {trigger}::IsActive()"
+                self.assertIn(signature, triggers)
+                start = triggers.index(signature)
+                gate = triggers[start:triggers.index("\n}", start)]
+                self.assertRegex(gate,
+                                 r'ThunderClapStanceAvailable\(ai->HasAura\("battle stance", bot\), '
+                                 rf'ai->HasAura\("defensive stance", bot\)\) &&\s*{base}::IsActive\(\)')
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,6 +11,7 @@
 #include "playerbot/strategy/values/CcMarkHoldPolicy.h"
 #include "playerbot/policy/combat/StealthOpenerPolicy.h"
 #include "../generic/ClassChoicePolicy.h"
+#include "RogueTriggers.h"
 
 namespace ai
 {
@@ -548,7 +549,12 @@ namespace ai
         CastGhostlyStrikeAction(PlayerbotAI* ai) : CastComboAction(ai, "ghostly strike") {}
     };
 
-    SPELL_ACTION(CastPremeditationAction, "premeditation");
+    class CastPremeditationAction : public CastSpellAction
+    {
+    public:
+        CastPremeditationAction(PlayerbotAI* ai) : CastSpellAction(ai, "premeditation") {}
+        std::string GetTargetName() override { return RogueLevel60Pve(ai) ? "self target" : "current target"; }
+    };
 
     class ApplyPoisonAction : public Action
     {
@@ -583,6 +589,7 @@ namespace ai
         bool Execute(Event& event) override
         {
             // Pick a poison item
+            bool const pool = ai->PoolPoisonSupplies();
             uint32 poisonLevel = 0;
             uint32 poisonItemId = 0;
             for (const uint32 itemId : poisonItemIds)
@@ -593,7 +600,7 @@ namespace ai
                 if (proto && (bot->GetLevel() >= requiredLevel) && (poisonLevel < requiredLevel))
                 {
                     // Check if the bot has the poison in the bag
-                    if (ai->HasCheat(BotCheatMask::item) || bot->HasItemCount(itemId, 1))
+                    if (pool || bot->HasItemCount(itemId, 1) || (ai->HasCheat(BotCheatMask::item) && !RogueLevel60Pve(ai)))
                     {
                         poisonItemId = itemId;
                         poisonLevel = requiredLevel;
@@ -604,7 +611,7 @@ namespace ai
             if (poisonItemId > 0)
             {
                 const uint8 weaponSlot = mainHand ? EQUIPMENT_SLOT_MAINHAND : EQUIPMENT_SLOT_OFFHAND;
-                if (ai->HasCheat(BotCheatMask::item))
+                if (!pool && ai->HasCheat(BotCheatMask::item) && !RogueLevel60Pve(ai))
                 {
                     // The cheat branch would build a Spell of its own per poison spell and cast it on the weapon. ForeverCore
                     // builds no Spell outside an owned item's own use (the unported "item and totem casts"), so nothing is cast.
@@ -612,7 +619,8 @@ namespace ai
                 }
                 else
                 {
-                    Item* poisonItem = bot->GetItemByEntry(poisonItemId, ItemSearchLocation::Inventory);
+                    Item* poisonItem = pool ? ai->StockPoolPoison(poisonItemId, weaponSlot) :
+                        bot->GetItemByEntry(poisonItemId, ItemSearchLocation::Inventory);
                     if (poisonItem)
                     {
                         if (bot->HasStealthAura())
@@ -631,6 +639,8 @@ namespace ai
 
         bool isPossible() override
         {
+            if (RogueLevel60Pve(ai))
+                return HasUsablePoisonItem(ai, bot, poisonItemIds);
             // Check if poison item is in bag
             for (const uint32 itemId : poisonItemIds)
             {

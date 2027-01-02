@@ -11,11 +11,13 @@
 #include "host/run/TbRunHooks.h"  // BotRunPullShotStop: the run's pull row asks for the shot stop
 #include "host/TbPerfGuard.h"
 #include "runtime/DungeonRunTuning.h"  // TortoiseBots.Run.PullShotStop
+#include "runtime/RunTrace.h"
 #include "PatchwerkSoakerActions.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "PathGenerator.h"           // #313: the healer stand's navmesh check
 #include "playerbot/WorldPosition.h"   // #313: ai::WorldPosition::ExcludeSteepSlopes
 #include "runtime/DungeonRunTypes.h"  // #313: DungeonRun::HealerBackPoint / kHealerBackYd
+#include "SmartEnum.h"
 #include "../../runtime/BotManager.h"
 #include "../../runtime/PlayerbotAIStorage.h"
 
@@ -559,6 +561,14 @@ bool PullShotStopReady(PlayerbotAI* ai, Player* bot, PullStrategy* strategy, Uni
         bot->IsValidAttackTarget(target) && !bot->HasAuraType(SPELL_AURA_MOD_SILENCE) &&
         !bot->HasUnitFlag(UNIT_FLAG_PACIFIED) && strategy->GetRangedBlocker(distance) == PullRangedBlocker::None;
 }
+
+bool RefusePull(PlayerbotAI* ai, char const* reason)
+{
+    TortoiseBots::RunTraceService& trace = TortoiseBots::RunTraceService::Instance();
+    if (trace.Active())
+        trace.NoteBotEvent(ai, "pull_refused", reason, {});
+    return false;
+}
 }
 
 bool PullAction::Execute(Event& event)
@@ -735,17 +745,25 @@ bool PullAction::isPossible()
             {
                 strategy->ResetPullShotStops(); // the fight gives the pull its stops back
                 if (!PullTargetEngaged(target, bot))
-                    return false;
+                    return RefusePull(ai, "party-in-combat");
             }
 
-            if (!ai->CanCastSpell(spellName, target, true, nullptr, true))
+            SpellCastResult const previous = ai->GetLastCastCheckFail();
+            ai->ClearLastCastCheckFail();
+            bool const canCast = ai->CanCastSpell(spellName, target, true, nullptr, true);
+            SpellCastResult const result = ai->GetLastCastCheckFail();
+            if (result == SPELL_CAST_OK)
+                ai->NoteCastCheckFail(previous);
+            if (!canCast)
             {
                 // Refused only because he walks: let Execute stop him.
-                SpellCastResult result = SPELL_CAST_OK;
-                if (!PullShotStopReady(ai, bot, strategy, target))
-                    return false;
-                return !ai->CanCastSpell(spellName, target, true, nullptr, true, false, false, &result) &&
-                    result == SPELL_FAILED_MOVING;
+                SpellCastResult retry = SPELL_CAST_OK;
+                if (PullShotStopReady(ai, bot, strategy, target) &&
+                    !ai->CanCastSpell(spellName, target, true, nullptr, true, false, false, &retry) &&
+                    retry == SPELL_FAILED_MOVING)
+                    return true;
+                return RefusePull(ai, result != SPELL_CAST_OK && EnumUtils::IsValid(result)
+                    ? EnumUtils::ToConstant(result) : "cast-check");
             }
         }
     }

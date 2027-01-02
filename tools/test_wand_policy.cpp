@@ -36,13 +36,17 @@ int main()
     // DONT_REPORT until the repeat runs behind 500 ms of standing still, and
     // prepare queues the repeat anyway. Accept only DONT_REPORT for Shoot with
     // a usable wand and the auto-repeat attribute; every other answer blocks.
-    CHECK(WandShootStartAccepted(5019, true, true, true));
-    CHECK(!WandShootStartAccepted(5019, false, true, true));   // no/broken wand
-    CHECK(!WandShootStartAccepted(5019, true, false, true));   // not auto-repeat
-    CHECK(!WandShootStartAccepted(5019, true, true, false));   // NOT_READY, IMMUNE...
-    CHECK(!WandShootStartAccepted(75, true, true, true));      // not wand Shoot
-    CHECK(!WandShootStartAccepted(5018, true, true, true));
-    CHECK(!WandShootStartAccepted(0, true, true, true));
+    constexpr std::uint32_t weaponShots[] = {5019, 2480, 7918, 7919, 2764};
+    for (std::uint32_t id : weaponShots)
+    {
+        CHECK(WeaponShootStartAccepted(id, true, true, true));
+        CHECK(!WeaponShootStartAccepted(id, false, true, true));
+        CHECK(!WeaponShootStartAccepted(id, true, false, true));
+        CHECK(!WeaponShootStartAccepted(id, true, true, false));
+    }
+    CHECK(!WeaponShootStartAccepted(75, true, true, true));
+    CHECK(!WeaponShootStartAccepted(5018, true, true, true));
+    CHECK(!WeaponShootStartAccepted(0, true, true, true));
 
     // ForeverCore: a castable or GCD-only spell does NOT require stopping
     // the wand first (the spell interrupts the wand itself, and wand shots

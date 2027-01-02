@@ -46,30 +46,25 @@ namespace
 using ai::PlanStep;
 using ai::PlanStepKind;
 
-bool PartyCarries(Player* lead, Group* group, std::uint32_t item)
+bool PartyCarries(Player* lead, std::vector<Player*> const& members, std::uint32_t item)
 {
     if (!item)
         return false;
     auto holds = [item](Player* p) { return p && p->IsInWorld() && p->HasItemCount(item, 1, false); };
     if (holds(lead))
         return true;
-    if (group)
-        for (Group::MemberSlot const& slot : group->GetMemberSlots())
-            if (holds(ObjectAccessor::FindPlayer(slot.guid)))
-                return true;
-    return false;
+    return std::any_of(members.begin(), members.end(), holds);
 }
 
 // How many pieces of each item a loot or use_item step gives are in the party's bags.
-std::map<std::uint32_t, int> HeldPieces(Player* lead, Group* group, ai::DungeonPlan const& plan)
+std::map<std::uint32_t, int> HeldPieces(Player* lead, std::vector<Player*> const& roster, ai::DungeonPlan const& plan)
 {
     std::set<Player*> members;
     if (lead && lead->IsInWorld())
         members.insert(lead);
-    if (group)
-        for (Group::MemberSlot const& slot : group->GetMemberSlots())
-            if (Player* const member = ObjectAccessor::FindPlayer(slot.guid); member && member->IsInWorld())
-                members.insert(member);
+    for (Player* const member : roster)
+        if (member->IsInWorld())
+            members.insert(member);
     std::map<std::uint32_t, int> out;
     for (PlanStep const& step : plan.steps)
         if ((step.kind == PlanStepKind::Loot || step.kind == PlanStepKind::UseItem) && step.item && !out.count(step.item))
@@ -82,11 +77,11 @@ std::map<std::uint32_t, int> HeldPieces(Player* lead, Group* group, ai::DungeonP
 }
 
 // The legs the run's optional-need gate would skip: an optional item nobody in the party carries.
-std::set<std::uint8_t> SkippedLegs(Player* lead, Group* group, ai::DungeonPlan const& plan)
+std::set<std::uint8_t> SkippedLegs(Player* lead, std::vector<Player*> const& members, ai::DungeonPlan const& plan)
 {
     std::set<std::uint8_t> out;
     for (ai::PlanLegNeed const& need : plan.needs)
-        if (need.mode == ai::LegNeedMode::Optional && !PartyCarries(lead, group, need.item))
+        if (need.mode == ai::LegNeedMode::Optional && !PartyCarries(lead, members, need.item))
             out.insert(need.leg);
     return out;
 }
@@ -190,11 +185,11 @@ struct HostileAtSpot
     }
 };
 
-midbind::StepState WaitRowState(Map* map, PlanStep const& step, Player* lead, Group* group)
+midbind::StepState WaitRowState(Map* map, PlanStep const& step, Player* lead, std::vector<Player*> const& members)
 {
-    if (group && lead && lead->IsGameMaster())   // GM mode: nothing is hostile to him, so a member's view judges
-        for (Group::MemberSlot const& slot : group->GetMemberSlots())
-            if (Player* const member = ObjectAccessor::FindPlayer(slot.guid); member && !member->IsGameMaster() && member->FindMap() == map)
+    if (lead && lead->IsGameMaster())   // GM mode: nothing is hostile to him, so a member's view judges
+        for (Player* const member : members)
+            if (!member->IsGameMaster() && member->FindMap() == map)
                 lead = member;
     if (!map || !lead || lead->IsGameMaster() || lead->FindMap() != map)
         return midbind::WaitState(false, false, false);
@@ -244,9 +239,9 @@ bool PointLoaded(Map* map, PlanStep const& step)
     return !map || map->IsGridLoaded(step.x, step.y);
 }
 
-midbind::StepState LootState(Map* map, PlanStep const& step, Player* lead, Group* group)
+midbind::StepState LootState(Map* map, PlanStep const& step, Player* lead, std::vector<Player*> const& members)
 {
-    if (step.item && PartyCarries(lead, group, step.item))
+    if (step.item && PartyCarries(lead, members, step.item))
         return midbind::StepState::Done;
     float const radius = ObjectRadius(step);
     if (GameObject* const go = ObjectNear(map, step.entry, step.x, step.y, step.z, radius))
@@ -269,8 +264,9 @@ midbind::StepState LootState(Map* map, PlanStep const& step, Player* lead, Group
     return PointLoaded(map, step) ? midbind::StepState::Done : midbind::StepState::Live;
 }
 
-std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Player* lead, Group* group,
-    std::uint32_t team, std::set<std::uint8_t> const& skipped, std::vector<StepUnit> const& rows,
+std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Player* lead,
+    std::vector<Player*> const& members, std::uint32_t team, std::set<std::uint8_t> const& skipped,
+    std::vector<StepUnit> const& rows,
     PlanCheck const* check)
 {
     std::vector<midbind::StepObs> out;
@@ -354,13 +350,13 @@ std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Pla
                 break;
             }
             case PlanStepKind::WaitClear:
-                o.state = WaitRowState(map, step, lead, group);
+                o.state = WaitRowState(map, step, lead, members);
                 break;
             case PlanStepKind::Loot:
-                o.state = LootState(map, step, lead, group);
+                o.state = LootState(map, step, lead, members);
                 break;
             case PlanStepKind::UseItem:
-                o.state = step.item && PartyCarries(lead, group, step.item) ? midbind::StepState::Done : midbind::StepState::Unknown;
+                o.state = PartyCarries(lead, members, step.item) ? midbind::StepState::Done : midbind::StepState::Unknown;
                 break;
             default:
                 o.state = midbind::ReadlessState(step.kind, step.entry);
@@ -368,7 +364,7 @@ std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Pla
         }
         out.push_back(o);
     }
-    midbind::MarkNeededItems(out, plan, HeldPieces(lead, group, plan));
+    midbind::MarkNeededItems(out, plan, HeldPieces(lead, members, plan));
     return out;
 }
 
@@ -484,15 +480,22 @@ std::string MidBindStepName(ai::PlanStep const& step)
     return guide::What(step.kind, name, door);
 }
 
-std::vector<midbind::StepObs> ReadMidBindSteps(Map* map, ai::DungeonPlan const& plan, Player* lead, Group* group)
+std::vector<midbind::StepObs> ReadMidBindSteps(Map* map, ai::DungeonPlan const& plan, Player* lead, Group* group,
+    std::vector<Player*> const* roster)
 {
+    std::vector<Player*> local;
+    if (!roster && group)
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* const member = ObjectAccessor::FindPlayer(slot.guid))
+                local.push_back(member);
+    std::vector<Player*> const& members = roster ? *roster : local;
     std::vector<StepUnit> const& rows = UnitsOfPlan(plan.name);
     std::shared_ptr<PlanCheck const> const check = map ? CheckPlanOnMap(plan.name, map, false) : nullptr;
     std::uint32_t const team = lead ? (lead->GetTeam() == ALLIANCE ? ai::kPlanFlagAlliance : ai::kPlanFlagHorde) : 0u;
-    std::set<std::uint8_t> const skipped = SkippedLegs(lead, group, plan);
-    std::vector<midbind::StepObs> obs = ReadAll(map, plan, lead, group, team, skipped, rows, check.get());
+    std::set<std::uint8_t> const skipped = SkippedLegs(lead, members, plan);
+    std::vector<midbind::StepObs> obs = ReadAll(map, plan, lead, members, team, skipped, rows, check.get());
     if (LoadUnreadGrids(map, plan, obs, check.get(), rows))
-        obs = ReadAll(map, plan, lead, group, team, skipped, rows, check.get());
+        obs = ReadAll(map, plan, lead, members, team, skipped, rows, check.get());
     return obs;
 }
 
@@ -662,7 +665,7 @@ midbind::BossRecord BossRecordOf(Map*, std::uint32_t)
     return midbind::BossRecord::None;
 }
 
-std::vector<midbind::StepObs> ReadMidBindSteps(Map*, ai::DungeonPlan const&, Player*, Group*)
+std::vector<midbind::StepObs> ReadMidBindSteps(Map*, ai::DungeonPlan const&, Player*, Group*, std::vector<Player*> const*)
 {
     return {};
 }

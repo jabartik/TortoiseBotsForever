@@ -66,6 +66,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | :--- | :---: | :--- | :--- | :--- |
 | `TortoiseBots.Run.AmmoFreeSlotReserve` | `0` | Refills can leave space for loot in ordinary bags. | Zero reserves no slots. | Set `1`. |
 | `TortoiseBots.Run.PatrollerShotGate` | `0` | The tank can wait for a patrol to enter the planned pull area before shooting at it. | The tests behind these defaults ran without the extra wait. | Set `1`. |
+| `TortoiseBots.Run.PlayerTankGuideRaid` | `0` | The player tank guide can operate in raids with the general guide enabled. | This extends the guide beyond five-player dungeons. | Set `1`. |
 | `TortoiseBots.Run.PullShotStop` | `0` | A bot can stop moving to fire a weapon shot when it starts a pull on its own. | Dungeon plans can already ask the bot to stop for specific pulls. | Set `1`. |
 | `TortoiseBots.Run.StandHoldRangedHitKeep` | `0` | The tank can hold its position when an enemy shoots or casts at another party member from beyond the fighting spot. | The tests behind these defaults ran without this extra hold. | Set `1`. |
 | `TortoiseBots.Run.StandPullShotLosAhead` | `0` | The tank waits to shoot if a moving enemy is about to go out of sight. | The tests behind these defaults ran with this extra check off. | Set `1`. |
@@ -272,6 +273,7 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.GearScoreCheck` | `0` | Free bots can refuse orders based on your gear score. | Opt-in. | Set `1`. |
 | `AiPlayerbot.GlobalSoundEffects` | `0` | Bot sound effects can be heard in the world. | Keeps the world quieter. | Set `1`. |
 | `AiPlayerbot.GuildOrderPlayerBuy` | `0` | You can ask guild bots to buy items for the bank. | Spends guild gold. | Set `1`. |
+| `AiPlayerbot.HumanLike` | `0` | World bots move, pause and react more like people. | Opt-in. | Set `1`. |
 | `AiPlayerbot.JumpInBg` | `0` | Bots can jump in battlegrounds. | Opt-in. | Set `1`. |
 | `AiPlayerbot.PoolBotTradeMode` | `0` | Free bots can accept trade from strangers. | Opt-in. | Set `2` to let strangers give, `3` to let them take, or `4` for both. |
 | `AiPlayerbot.PoolGearTopUpOnLevel` | `0` | Pool bots replace empty or outdated gear when they level. | Opt-in. | Set `1`. |
@@ -287,7 +289,9 @@ restart the server. See the [module settings](configuration.md#forevercore-modul
 | `AiPlayerbot.TurnInRpg` | `0` | Free bots hand in quests during role-play activities. | Opt-in. | Set `1`. |
 | `AiPlayerbot.UpgradeStoredShipRoutes` | `0` | The server can update saved boat, zeppelin and outdoor walking routes at startup. | Off by default so admins can choose when to update saved routes. | Set `1`. |
 | `AiPlayerbot.WorldDayRhythm` | `0` | Free bots change their routines by time of day. | Opt-in. | Set `1`. |
+| `TortoiseBots.Bg.Ab.Plan` | `0` | In Arathi Basin each side holds three bases and attacks in groups. | Opt-in. | Set `1`. |
 | `TortoiseBots.Bg.Autonomous` | `0` | Bots can start battlegrounds without players waiting. | Opt-in. | Set `1`. |
+| `TortoiseBots.Bg.HumanLike` | `0` | Bots in battlegrounds play more like people. | Opt-in. | Set `1`. |
 | `TortoiseBots.Bg.MakeRoomForPlayers` | `0` | Free bots make room for players in full matches. | This feature is optional in 1.0. | Set `1`. |
 | `TortoiseBots.BotTexts.Enable` | `0` | Bots use the optional reply text for orders and actions. | Opt-in. | Set `1`. |
 | `TortoiseBots.Chat.Rpg` | `0` | Bots say role-play lines near players. | Keeps chat quiet. | Set `1`. |

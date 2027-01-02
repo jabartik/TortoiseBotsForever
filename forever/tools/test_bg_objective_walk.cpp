@@ -8,6 +8,8 @@
 // and a free carrier in combat still walks home (the round-1 rule), clearing only the engine's normal-priority movement.
 #include "host/bg/TbBgObjective.h"
 
+#include "ai/playerbot/policy/bg/BgHumanLikePolicy.h"
+
 #include "GameObject.h"
 #include "MotionMaster.h"
 #include "PathGenerator.h"
@@ -307,6 +309,98 @@ void CheckUnlockedFlag()
     CHECK(result.atNode && result.clickSent && result.acted);
     CHECK(bot.useCalls == 1 && bot.castCalls == 0);
     CHECK(!bg::BgObjectiveCastHolds(&bot));
+}
+
+void CheckOwnLine()
+{
+    Player bot;
+    bot.guidLow = 10;
+    bot.mapId = bg::kAbMapId;
+    bot.inBattleground = true;
+    bot.map.groundHeight = 0.0f;
+    bg::BgObjectiveStep step;
+    step.point = { 32.0f, 0.0f, 0.0f };
+    bgtest::path = { { 0.0f, 0.0f, 0.0f }, { 12.0f, 0.0f, 0.0f }, { 32.0f, 0.0f, 0.0f } };
+    CHECK(bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.lastLaunchedPath.size() == 3 && bot.lastLaunchedPath[1].y == 0.0f);
+    CHECK(bot.map.heightLookups == 0);
+    bg::ClearBgObjective(&bot);
+
+    step.humanLike = true;
+    CHECK(bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.lastLaunchedPath.size() == 3 && bot.lastLaunchedPath[1].y != 0.0f);
+    bg::ClearBgObjective(&bot);
+
+    bot.map.lineOfSight = [](float fromX, float, float, float toY) { return fromX != 0.0f || toY == 0.0f; };
+    CHECK(bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.lastLaunchedPath.size() == 3 && bot.lastLaunchedPath[1].y == 0.0f);
+    bg::ClearBgObjective(&bot);
+
+    bot.map.lineOfSight = nullptr;
+    bot.map.height = [](float, float, bool useVmaps) { return useVmaps ? 0.0f : -4.0f; };
+    CHECK(bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.lastLaunchedPath.size() == 3 && bot.lastLaunchedPath[1].y == 0.0f);
+    bg::ClearBgObjective(&bot);
+
+    bot.mapId = bg::kWsgMapId;
+    bot.map.height = nullptr;
+    bot.map.heightLookups = 0;
+    step.idle = true;
+    step.midfield = true;
+    CHECK(bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.lastLaunchedPath.size() == 3 && bot.lastLaunchedPath[1].y == 0.0f);
+    CHECK(bot.map.heightLookups == 0);
+    bg::ClearBgObjective(&bot);
+}
+
+void CheckIdleRoute()
+{
+    Player bot;
+    bot.guidLow = 11;
+    bot.mapId = bg::kAvMapId;
+    bot.inBattleground = true;
+    bot.map.groundHeight = 0.0f;
+    bg::BgObjectiveResult result;
+    bg::BgObjectiveStep step;
+    step.result = &result;
+    step.humanLike = true;
+    step.idle = true;
+    G3D::Vector3 target;
+    bg::BgHumanStep(0.0f, 0.0f, 0.0f, bot.guidLow, 0, target.x, target.y, target.z);
+
+    bgtest::path = { {}, { 12.0f, 0.0f, 0.0f }, target };
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(!result.routeRefused && bot.lastLaunchedPath.empty());
+    bg::ClearBgObjective(&bot);
+
+    bgtest::path = { {}, target };
+    bot.map.lineOfSight = [](float fromX, float fromY, float toX, float toY)
+    {
+        return toX != 0.0f || toY != 0.0f || (fromX == 0.0f && fromY == 0.0f);
+    };
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(!result.routeRefused && bot.lastLaunchedPath.empty());
+    bg::ClearBgObjective(&bot);
+
+    // A wall at the edge of the standing spot blocks one of the four clearance checks.
+    bot.map.lineOfSight = [](float fromX, float fromY, float toX, float toY)
+    {
+        return fromY != toY || std::fabs(fromX - toX) < 1.9f || std::fabs(fromX - toX) > 2.1f;
+    };
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(!result.routeRefused && bot.lastLaunchedPath.empty());
+    bg::ClearBgObjective(&bot);
+
+    bot.map.lineOfSight = nullptr;
+    CHECK(bg::ApplyBgObjective(&bot, step));
+    CHECK(result.acted && !bot.movespline->Finalized());
+    step.idle = false;
+    CHECK(!bg::ApplyBgObjective(&bot, step));
+    CHECK(bot.movespline->Finalized());
+    bot.movespline->finalized = false;
+    bg::PauseBgObjectiveWalk(&bot);
+    CHECK(!bot.movespline->Finalized());
+    bg::ClearBgObjective(&bot);
 }
 
 } // namespace
@@ -1235,6 +1329,8 @@ int main()
     CheckBannerBecomesUnavailable();
     CheckBannerCastRefusals();
     CheckUnlockedFlag();
+    CheckOwnLine();
+    CheckIdleRoute();
     CheckLocalFightFlags();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;

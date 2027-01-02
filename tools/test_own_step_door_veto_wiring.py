@@ -151,10 +151,15 @@ class KeyAndTable(unittest.TestCase):
 
 
 class QuestionAndHost(unittest.TestCase):
+    def test_cached_refusal_checks_the_same_door_live(self):
+        path = function_body(read(REACH), r"bool ai::OwnStepShutDoorPathVetoed\(")
+        self.assertRegex(path, r"RefusedBefore\([^\n]+\)\s*&&\s*"
+                               r"FollowDoorShut\(FollowDoorObject\(bot, ask\.door\)\)\)\s*return true;")
+
     def test_escape_candidate_rejections_do_not_queue_recovery(self):
         reach = read(REACH)
         path = function_body(reach, r"bool ai::OwnStepShutDoorPathVetoed\(")
-        self.assertIn("RunRouteDoorVetoed(ai, bot, route, actionName.c_str(), recover)", path)
+        self.assertIn("RunRouteDoorVetoed(ai, bot, route, actionName.c_str(), recover,", path)
         note = function_body(reach, r"void NoteRunRouteDoorVeto\(")
         recovery = function_body(note, r"if \(recover\)")
         self.assertIn("NoteRunWalkWait(", recovery)
@@ -217,7 +222,7 @@ class QuestionAndHost(unittest.TestCase):
         self.assertIn("bot->GetName().c_str(), action.c_str(), door, yd", note)
         self.assertIn("LogDue(movement.ownStepDoorLog, door, nowMs)", note)
         self.assertLess(path.index("HasNearbyShutDoor("), path.index("GetPathTo"))
-        self.assertIn("RunRouteDoorVetoed(ai, bot, route, actionName.c_str(), recover)", path)
+        self.assertIn("RunRouteDoorVetoed(ai, bot, route, actionName.c_str(), recover,", path)
 
     def test_host_cache_event_and_only_door(self):
         self.assertIn("DoorWatch::NearDoor", read("runtime/CommandedGroupQuery.h"))
@@ -409,7 +414,7 @@ class OwnStepsAsk(unittest.TestCase):
     def test_follow_stand_edge_is_checked_before_either_walk(self):
         execute = function_body(read(FOLLOW), r"bool FollowAction::ExecuteFollow\(")
         edge = function_body(execute, r"if \(leashVerdict.move == StandLeashMove::ToEdge\)")
-        self.assertIn('leashVerdict.z, "follow stand edge"))\n                return false;', edge)
+        self.assertIn('leashVerdict.z, "follow stand edge"))\n                return held(MOVE_FAIL_HELD_SHUT_DOOR);', edge)
         self.assertEqual(edge.count("return MoveTo("), 2)
         self.assertLess(edge.index("OwnStepShutDoorPathVetoed("), edge.index("return MoveTo("))
         self.assertLess(execute.index("FollowShutDoorWaitBeforeFollow("), execute.index(edge))

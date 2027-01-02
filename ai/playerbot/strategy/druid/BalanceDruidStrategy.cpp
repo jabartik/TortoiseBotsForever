@@ -190,10 +190,6 @@ void BalanceDruidPvpStrategy::InitDeadTriggers(std::list<TriggerNode*>& triggers
     DruidPvpStrategy::InitDeadTriggers(triggers);
 }
 
-ai::NextAction** BalanceDruidRaidStrategy::GetDefaultCombatActions()
-{
-    return NextAction::array(0, new NextAction("starfire", ACTION_IDLE), NULL);
-}
 
 void BalanceDruidRaidStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {

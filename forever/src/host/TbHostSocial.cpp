@@ -86,6 +86,14 @@ void LeaveGroupNow(Player* bot, bool backToFree)
 }
 } // namespace
 
+uint32_t PartyMasterOwnerAccount(Player* bot, Group const& group)
+{
+    auto const& bots = TortoiseBots::BotMgr::Instance();
+    ObjectGuid const guid = bot->GetGUID();
+    return !bots.IsOwnedBot(guid) || bots.IsFreeBot(guid) || group.IsLeader(guid) || bot->InBattleground() ||
+        TortoiseBots::HireLifecycle::Instance().IsHired(guid) || TortoiseBots::BotCommands::IsInCommandedGroup(bot) ||
+        !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty() ? 0 : bots.OwnerBnetOf(guid);
+}
 void Tick(Player* bot, bool ownedBot)
 {
     if (!bot || !bot->IsInWorld())

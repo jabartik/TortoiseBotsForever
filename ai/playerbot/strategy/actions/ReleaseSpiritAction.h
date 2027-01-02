@@ -28,6 +28,7 @@
 #include "host/TbGraveyardGuard.h"
 #include "host/TbDungeonReleaseWaitPolicy.h"
 #include "host/TbEntrancePure.h"
+#include "host/bg/TbBgQueue.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/policy/travel/GraveyardTeleportPolicy.h"
 #include "playerbot/policy/travel/LongStuckRescuePolicy.h"
@@ -399,6 +400,8 @@ namespace ai
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
                 return false;
             }
+            if (TortoiseBots::bg::HoldHumanLikeBgRelease(bot))
+                return false;
             uint32 const nowMs = WorldTimer::getMSTime();
             if (deathClock_.Observe(nowMs, ai->DeathSerial()))
             {

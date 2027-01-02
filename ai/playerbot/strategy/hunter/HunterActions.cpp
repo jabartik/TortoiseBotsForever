@@ -890,6 +890,15 @@ bool TrapOnTargetAction::isPossible()
     return (!WalksToTrapTarget() || HasCatch()) && CastSpellAction::isPossible();
 }
 
+bool CastImmolationTrapOnTargetAction::isUseful()
+{
+    Unit* const target = AI_VALUE(Unit*, "current target");
+    if (!target || !target->IsAlive() || !TrapOnTargetAction::isUseful())
+        return false;
+    float const life = AI_VALUE2(float, "estimated lifetime", "current target");
+    return life >= kHunterImmolationMinLifetimeSec && !CcGuard(ai).BreakableCcNear(bot, kHunterTrapReachYd);
+}
+
 bool HunterFreezeTrapStepAction::isUseful()
 {
     Unit* const target = AI_VALUE2(Unit*, "cc target", "freezing trap");

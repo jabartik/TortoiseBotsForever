@@ -2,10 +2,13 @@
 #include "playerbot/playerbot.h"
 #include <algorithm>
 #include "EnemyPlayerValue.h"
+#include "host/bg/TbBgAb.h"
 #include "host/bg/TbBgWsg.h"
 #include "WorldPvpSeekChecks.h"
 #include "TargetValue.h"
 #include "PositionValue.h"
+#include "host/bg/TbBgQueue.h"
+#include "playerbot/policy/bg/BgHumanLikePolicy.h"
 #include "playerbot/policy/bg/BgIds.h"
 #include "playerbot/policy/bg/BgTargetPolicy.h"
 #include "host/bg/TbBgObjective.h"
@@ -193,7 +196,7 @@ void EnemyPlayersValue::ApplyFilter(std::list<ObjectGuid>& targets, bool getOne,
     for (const ObjectGuid& targetGuid : targets)
     {
         Unit* target = ai->GetUnit(targetGuid);
-        if (IsValid(target, bot) && (!proximityScan || CanEngageFromHere(target)))
+        if (IsValid(target, bot) && (!proximityScan || CanEngageFromHere(target)) && TortoiseBots::bg::AbCanHit(bot, target))
         {
             filteredTargets.push_back(target->GetGUID());
 
@@ -359,6 +362,8 @@ Unit* EnemyPlayerValue::PickInBattleground(std::list<ObjectGuid> const& enemyPla
 
     TortoiseBots::bg::BgTargetContext policyContext;
     policyContext.bound = ai->HasRealPlayerMaster();
+    if (!policyContext.bound && TortoiseBots::bg::HumanLikeBgBot(bot))
+        policyContext.distanceWeight = TortoiseBots::bg::BgHumanDistanceWeight(bot->GetGUID().GetCounter());
 
     PositionEntry objective = context->GetValue<PositionMap&>("position")->Get()["bg objective"];
     policyContext.hasObjective = objective.isSet() && objective.mapId == bot->GetMapId();

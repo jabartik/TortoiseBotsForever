@@ -385,13 +385,14 @@ struct ConfigStub
 enum class SizeFactor { CombatReach, CombatReachWithMelee };
 namespace tbhost
 {
+namespace livekeys { struct Keys { bool playerTankGuideRaid = false, playerTankGuide = false; }; static Keys Get() { return {}; } }
 static float Distance(Player* bot, Unit* target, SizeFactor) { return bot->GetDistance(target); }
 bool TankRescueDuringTauntCooldown(PlayerbotAI*, Unit*, Unit*, bool);
 }
 struct ObjectAccessor { static Unit* GetUnit(Player&, ObjectGuid const&) { return nullptr; } };
 namespace TortoiseBots
 {
-namespace run { namespace tuning { static bool TankHoldsKillFirstBossOn() { return gKey; } } }
+namespace run { static Player* GuidePlayerOf(Player*, bool* = nullptr) { return nullptr; } namespace tuning { static bool TankHoldsKillFirstBossOn() { return gKey; } } }
 namespace BotCommands
 {
 static ObjectGuid BotLedRunLead(Player*) { return ObjectGuid{ gBotLed ? 1u : 0u }; }
@@ -471,7 +472,7 @@ static bool PlayerDungeonFollowRouteBlocked(PlayerbotAI*, Player*, std::vector<G
     return to.unit->behindShutDoor;
 }
 namespace targetchange { enum class TargetPick { TankBoss, TankPick, Skull, Focus, Explicit, TankFankriss,
-    TankPatchwerk, Horsemen, Runner, LastCc }; }
+    TankPatchwerk, Horsemen, Runner, LastCc, Guide }; }
 static void NoteTargetPick(PlayerbotAI*, int&, Unit*, targetchange::TargetPick) {}
 struct RtiTargetValue { static Unit* CalculateFocus(); };
 struct TankTargetValue : RtiTargetValue
@@ -520,6 +521,7 @@ static Player* PlayerDungeonRealPlayer(PlayerbotAI*, Player*, bool leaderOnly = 
         ++gLeaderReads;
     return gLeader;
 }
+static Unit* GuidePick(PlayerbotAI*, Player*, Player*, bool) { return nullptr; }
 static bool IsSeekSourceForTankPickup(PlayerbotAI*, Player*, Unit*) { return false; }
 static std::uint64_t TankPostLatchedUnit(Player*) { return 0; }
 static std::shared_ptr<DungeonPlanTable> gPlans;

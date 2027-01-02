@@ -1,4 +1,5 @@
 #include "playerbot/playerbot.h"
+#include "host/TbRaidCombatHealing.h"
 #include "PaladinActions.h"
 #include "PaladinTriggers.h"
 #include "playerbot/strategy/triggers/HealthTriggers.h"
@@ -14,6 +15,36 @@ namespace ai
 {
     namespace paladin
     {
+        template<class HealBand>
+        class RaidRoutineHealTrigger : public HealBand
+        {
+        public:
+            RaidRoutineHealTrigger(PlayerbotAI* ai, char const* triggerName) : HealBand(ai)
+            {
+                this->name = triggerName;
+            }
+
+            bool IsActive() override
+            {
+                return IsLevel60RaidCombat(this->bot) && HealBand::IsActive() &&
+                    IsRoutineRaidHealTarget(this->bot, this->GetTarget());
+            }
+        };
+
+        class CastRaidFlashOfLightAction : public CastFlashOfLightOnPartyAction
+        {
+        public:
+            using CastFlashOfLightOnPartyAction::CastFlashOfLightOnPartyAction;
+            std::string getName() override { return "raid flash of light on party"; }
+
+            bool isUseful() override
+            {
+                Unit* target = GetTarget();
+                return IsRoutineRaidHealTarget(bot, target) && target->GetHealthPct() > sPlayerbotAIConfig.lowHealth &&
+                    CastFlashOfLightOnPartyAction::isUseful();
+            }
+        };
+
         class StrategyFactoryInternal : public NamedObjectContext<Strategy>
         {
         public:
@@ -240,11 +271,21 @@ namespace ai
         public:
             TriggerFactoryInternal()
             {
+                creators["raid routine party member medium health"] = [](PlayerbotAI* ai) {
+                    return new RaidRoutineHealTrigger<PartyMemberMediumHealthTrigger>(
+                        ai, "raid routine party member medium health");
+                };
+                creators["raid routine party member almost full health"] = [](PlayerbotAI* ai) {
+                    return new RaidRoutineHealTrigger<PartyMemberAlmostFullHealthTrigger>(
+                        ai, "raid routine party member almost full health");
+                };
                 creators["judgement"] = [](PlayerbotAI* ai) { return new JudgementTrigger(ai); };
                 creators["judgement of wisdom"] = [](PlayerbotAI* ai) { return new JudgementOfWisdomTrigger(ai); };
                 creators["judgement of light"] = [](PlayerbotAI* ai) { return new JudgementOfLightTrigger(ai); };
                 creators["seal"] = [](PlayerbotAI* ai) { return new SealTrigger(ai); };
                 creators["seal in melee"] = [](PlayerbotAI* ai) { return new SealInMeleeTrigger(ai); };
+                creators["unsealed wrath spend"] = [](PlayerbotAI* ai) { return new UnsealedWrathTrigger(ai, false); };
+                creators["unsealed wrath restore"] = [](PlayerbotAI* ai) { return new UnsealedWrathTrigger(ai, true); };
                 creators["prot seal of wisdom"] = [](PlayerbotAI* ai) { return new ProtPaladinSealTrigger(ai, "prot seal of wisdom", TortoiseBots::ProtPaladinSeal::Wisdom); };
                 creators["prot seal of righteousness"] = [](PlayerbotAI* ai) { return new ProtPaladinSealTrigger(ai, "prot seal of righteousness", TortoiseBots::ProtPaladinSeal::Righteousness); };
                 creators["prot seal of fury"] = [](PlayerbotAI* ai) { return new ProtPaladinSealTrigger(ai, "prot seal of fury", TortoiseBots::ProtPaladinSeal::Fury); };
@@ -345,6 +386,10 @@ namespace ai
             AiObjectContextInternal()
             {
                 creators["seal of command"] = [](PlayerbotAI* ai) { return new CastSealOfCommandAction(ai); };
+                creators["seal of the crusader"] = [](PlayerbotAI* ai) { return new CastSealOfCrusaderAction(ai); };
+                creators["unsealed wrath righteousness"] = [](PlayerbotAI* ai) { return new CastUnsealedWrathSeal(ai); };
+                // The regular Command action waits for Echoes to clear even when combat has ended.
+                creators["unsealed wrath back"] = [](PlayerbotAI* ai) { return new CastSealAction(ai, "seal of command"); };
                 creators["pve blessing"] = [](PlayerbotAI* ai) { return new CastPveBlessingAction(ai); };
                 creators["pve greater blessing"] = [](PlayerbotAI* ai) { return new CastPveGreaterBlessingAction(ai); };
                 creators["pvp blessing"] = [](PlayerbotAI* ai) { return new CastPvpBlessingAction(ai); };
@@ -433,6 +478,9 @@ namespace ai
                 creators["divine protection on party"] = [](PlayerbotAI* ai) { return new CastDivineProtectionOnPartyAction(ai); };
                 creators["hammer of justice"] = [](PlayerbotAI* ai) { return new CastHammerOfJusticeAction(ai); };
                 creators["flash of light on party"] = [](PlayerbotAI* ai) { return new CastFlashOfLightOnPartyAction(ai); };
+                creators["raid flash of light on party"] = [](PlayerbotAI* ai) {
+                    return new CastRaidFlashOfLightAction(ai);
+                };
                 creators["holy light"] = [](PlayerbotAI* ai) { return new CastHolyLightAction(ai); };
                 creators["holy light on party"] = [](PlayerbotAI* ai) { return new CastHolyLightOnPartyAction(ai); };
                 creators["lay on hands"] = [](PlayerbotAI* ai) { return new CastLayOnHandsAction(ai); };

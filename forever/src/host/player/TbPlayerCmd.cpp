@@ -2525,14 +2525,14 @@ bool VisibleToCaller(Player* requester, Player* bot)
 
 namespace cmdr
 {
-Outcome BindOwnParty(Player* player, std::string const& lead)
+Outcome BindOwnParty(Player* player, std::string const& lead, bool raidGuide)
 {
     Caller caller;
     caller.gm = player->GetSession() && player->GetSession()->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
     caller.guid = player->GetGUID().GetCounter();
     OwnerScope const scope = ScopeOf(player);
     caller.account = scope.bnet;
-    return BindParty(player, caller, scope, lead);
+    return BindParty(player, caller, scope, lead, raidGuide);
 }
 }
 

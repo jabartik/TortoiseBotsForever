@@ -27,6 +27,7 @@
 #include "playerbot/policy/combat/SpellReachIdlePolicy.h"
 #include "playerbot/policy/travel/TravelRefusedGoalPolicy.h"
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"   // RangedSightClock
+#include "host/run/TbWalkFloorPolicy.h"
 #include "../../../../runtime/StayArrivalPolicy.h"
 #include "../../../../runtime/IdleClearPolicy.h"
 #include "../../../../runtime/FollowShutDoorWaitPolicy.h"
@@ -74,6 +75,8 @@ namespace ai
         MOVE_FAIL_TRACK_STOP = 29,
         MOVE_FAIL_EXIT_TRIGGER = 30,
         MOVE_FAIL_DISCONNECTED_LANDING = 31,
+        MOVE_FAIL_WALK_FLOOR = 32,
+        MOVE_FAIL_FOLLOW_RETRY = 33,
     };
 
     inline const char* MoveFailReasonName(uint32 reason)
@@ -111,6 +114,8 @@ namespace ai
             case MOVE_FAIL_TRACK_STOP: return "track-stop";
             case MOVE_FAIL_EXIT_TRIGGER: return "exit-trigger";
             case MOVE_FAIL_DISCONNECTED_LANDING: return "disconnected-landing";
+            case MOVE_FAIL_WALK_FLOOR: return "walk-floor";
+            case MOVE_FAIL_FOLLOW_RETRY: return "follow-retry";
             default: return "none";
         }
     }
@@ -239,6 +244,8 @@ namespace ai
             formationStand = other.formationStand;
             leaderFloor = other.leaderFloor;
             idleClear = other.idleClear;
+            walkFloorHold = other.walkFloorHold;
+            walkFloorFollowSpline = other.walkFloorFollowSpline;
             sideRoom = other.sideRoom;
             followShutDoor = other.followShutDoor;
             playerDungeonDoors = other.playerDungeonDoors;
@@ -626,6 +633,8 @@ namespace ai
         LeaderFloorVerdict leaderFloor;
         // TortoiseBots.Run.HoldClearOfIdle: the released stand fight watched, its stall clock and the last engage look. clear() leaves it alone.
         ai::IdleClearMemory idleClear;
+        ai::WalkFloorHold walkFloorHold;
+        uint32 walkFloorFollowSpline = 0;
         // TortoiseBots.Run.SideRoomGates: the Gandling side-room fight scan, its cut-off answer and the two log clocks. clear() leaves it alone.
         ai::SideRoomMemory sideRoom;
         // TortoiseBots.Run.FollowShutDoorWaitSec: this bot's follow wait clocks per door and its check memos

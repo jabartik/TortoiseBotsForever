@@ -1,6 +1,9 @@
 
 #include "playerbot/playerbot.h"
 #include "host/TbItemTemplateHelpers.h"
+#include "host/TbWarlockRaid.h"
+#include "playerbot/DungeonPlanMgr.h"
+#include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/policy/gear/TrinketUsePolicy.h"
 #include "UseTrinketAction.h"
 
@@ -147,6 +150,13 @@ bool UseTrinketAction::UseTrinket(Player* requester, Item* item)
 
     TrinketEffectClass effect = ClassifyTrinketSpell(spellInfo);
     if (!TrinketEffectAllowed(effect))
+        return false;
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!playerOrder && effect == TrinketEffectClass::Aura && WarlockEndgameDps(ai, target, true) &&
+        (!target || !target->IsAlive() || !target->IsInCombat() || ai->HasPullWindow() ||
+            OffensiveBoostHeld(ai, bot, target) || !BoostSituationReady(ai->HasRealPlayerMaster(),
+                AI_VALUE(uint8, "balance"), kBoostBalanceLimit,
+                IsBossUnit(target), target->GetHealthPct())))
         return false;
 
     // Donor mana/health gates (restore: medium mana; efficiency: high mana;

@@ -24,7 +24,7 @@
 //    against him; a running bot-only match may take a top-up under the instance cap, because the top-up creates no instance;
 //  - a free bot leaves a finished match (STATUS_WAIT_LEAVE) after 10-30 s, and an unfinished one only at Bg.MaxMinutes, without the
 //    Deserter debuff; a bound bot leaves with its human (the core), or after kBoundMasterGraceMs when that human never entered;
-//  - a dead bot in a battleground releases at once, queues at the nearest area spirit healer and waits for the wave.
+//  - a dead bot releases, queues at the nearest area spirit healer and waits for the wave.
 //
 // The decisions are pure: ai/playerbot/policy/bg/BgQueuePolicy.h, BgJoinLeavePolicy.h, BgIds.h. This package owns the clock, the
 // core calls, the events, the config and `.tb bg status|events`. The pool scheduler's side of D5 (it holds a bot's session while the
@@ -32,6 +32,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -41,10 +42,18 @@ namespace TortoiseBots
 {
 namespace bg
 {
+struct BgHumanCall;
+struct BgPoint;
 
 // The `# BG` keys of forever/conf/tortoisebots.conf.dist. Called at boot and on `.reload config`.
 void LoadConfig();
 bool Enabled();
+bool AbPlanEnabled();
+bool HumanLikeBgBot(Player* bot);
+bool HoldHumanLikeBgRelease(Player* bot);
+bool SayBgCall(Player* defender, BgPoint const& base, BgHumanCall& call, std::uint32_t now,
+    std::function<bool(std::uint64_t)> const& isDefender);
+bool BgCallReaches(Player* bot, BgPoint const& base, BgHumanCall const& call, std::uint32_t now);
 
 // R2: `TortoiseBots.Bg.Av.Tactics`, the Alterac Valley objective layer's switch (host/bg/TbBgAv.cpp). Read with the keys above.
 bool AvTactics();

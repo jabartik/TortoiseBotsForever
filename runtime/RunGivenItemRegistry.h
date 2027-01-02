@@ -35,6 +35,7 @@ enum class Kind : std::uint8_t
     Ammo,        // hired/pool free ammunition under a real player (run 0, taken back on leave/hire end)
     RunAmmo,     // a dungeon run's free ammunition (run 0, guarded, stays with the bot)
     CheatAmmo,   // the item cheat's free ammunition (run 0, guarded, stays with the bot)
+    CheatPoison,
     StarterAmmo  // starter/maintenance rounds (run 0, guarded, stays with the bot)
 };
 

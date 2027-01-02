@@ -624,6 +624,7 @@ public:
     // the recruiter spec menu, `.bot hire`, raid hire and the random pool roll.
     bool shamanTankEnabled = false;
 
+    bool humanLike = false;
     // Free bots lighting WoW Forever campfires at camp spots and sitting at the fires they pass.
     bool campEnabled = true;
     uint32 campChancePct = 15;

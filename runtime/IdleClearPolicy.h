@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace ai
@@ -221,6 +222,66 @@ inline std::uint32_t IdleClearClimbElapsedMs(std::vector<IdleClearClimbClock>& c
     return 0;
 }
 
+constexpr std::uint32_t kIdleClearChaseLookMs = 500;
+constexpr std::uint32_t kIdleClearChaseRetryMs = 2000;
+
+enum class IdleClearChaseVictim { None, Tank, Party, Other };
+enum class IdleClearChaseRetry { Normal, Hold, Allow };
+
+inline bool IdleClearChaseCanStop(IdleClearChaseVictim victim, bool inMelee, bool ordered)
+{
+    return !inMelee && !ordered && (victim == IdleClearChaseVictim::None || victim == IdleClearChaseVictim::Tank);
+}
+
+inline IdleClearChaseRetry IdleClearChaseRetryFor(IdleClearChaseVictim victim, bool inMelee, bool ordered)
+{
+    if (inMelee || ordered)
+        return IdleClearChaseRetry::Normal;
+    return victim == IdleClearChaseVictim::Party ? IdleClearChaseRetry::Allow : IdleClearChaseRetry::Hold;
+}
+
+struct IdleClearChaseStop
+{
+    std::uint64_t target;
+    std::uint32_t ms;
+};
+
+struct IdleClearChaseMemory
+{
+    std::optional<std::uint32_t> lookMs;
+    std::uint64_t fight = 0;
+    std::vector<IdleClearChaseStop> stops;
+};
+
+inline bool IdleClearChaseLookDue(IdleClearChaseMemory& m, std::uint32_t nowMs)
+{
+    if (m.lookMs && nowMs - *m.lookMs < kIdleClearChaseLookMs)
+        return false;
+    m.lookMs = nowMs;
+    return true;
+}
+
+inline void IdleClearChaseStopped(IdleClearChaseMemory& m, std::uint64_t fight, std::uint64_t target, std::uint32_t nowMs)
+{
+    if (m.fight != fight)
+    {
+        m.fight = fight;
+        m.stops.clear();
+    }
+    m.stops.erase(std::remove_if(m.stops.begin(), m.stops.end(), [&](IdleClearChaseStop const& stop) {
+        return stop.target == target || nowMs - stop.ms >= kIdleClearChaseRetryMs;
+    }), m.stops.end());
+    m.stops.push_back({target, nowMs});
+}
+
+inline bool IdleClearChaseRetryPending(IdleClearChaseMemory const& m, std::uint64_t fight, std::uint64_t target,
+    std::uint32_t nowMs)
+{
+    return m.fight == fight && std::any_of(m.stops.begin(), m.stops.end(), [&](IdleClearChaseStop const& stop) {
+        return stop.target == target && nowMs - stop.ms < kIdleClearChaseRetryMs;
+    });
+}
+
 // A member's memory of the rule (LastMovement::idleClear). The fight and its way out are kept on the run's lead bot.
 struct IdleClearMemory
 {
@@ -228,6 +289,7 @@ struct IdleClearMemory
     IdleClearStall stall;
     std::uint32_t engageMs = 0;     // the last look for an enemy in the tank's reach
     std::vector<IdleClearClimbClock> climb; // first-in-combat clocks by target and party
+    IdleClearChaseMemory chase;
 };
 
 } // namespace ai

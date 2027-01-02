@@ -121,9 +121,11 @@ class Review(unittest.TestCase):
         pure = text("run/TbRunStopPure.h")
         self.assertRegex(pure, r"constexpr uint32_t kReleaseMaxMs = 90000;")
         stop = function_body(self.run, r"StopOutcome StopRun\(RunRec& rec, uint32 nowMs, std::string const& reason\)\s*\{")
-        self.assertIn("stoppolicy::PlanStop(PartyInCombat(rec))", stop)
+        self.assertIn("stoppolicy::PlanStop(!rec.guideRaid && PartyInCombat(rec))", stop)
         self.assertIn("Finish(rec, nowMs, true, note, plan.releaseDeferred)", stop)
         finish = function_body(self.run, r"uint32 Finish\(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, bool deferRelease = false\)\s*\{")
+        # a guide run holds nobody back, so there is no party release to wait for
+        self.assertIn("if (rec.pl.guide)\n        rec.endFight = false;", finish)
         # the end of the run (endedMs) is written in the same call as the deferral, so no tick or caller sees a live run
         self.assertLess(finish.index("rec.releasePending = true"), finish.index("rec.endedMs"))
         tick = function_body(self.run, r"void TickRun\(RunRec& rec, uint32 nowMs\)\s*\{")

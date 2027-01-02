@@ -49,10 +49,11 @@ namespace ai
     // (Entities/Unit/Unit.cpp:3377-3410). DONT_REPORT for a usable wand is
     // therefore the normal "Shoot started" answer, not a refusal; any other
     // result (or a missing/broken wand) still blocks.
-    inline bool WandShootStartAccepted(std::uint32_t spellId, bool wandUsable,
+    inline bool WeaponShootStartAccepted(std::uint32_t spellId, bool weaponUsable,
         bool autoRepeatRangedSpell, bool resultDontReport)
     {
-        return spellId == WAND_SHOOT_SPELL_ID && wandUsable && autoRepeatRangedSpell && resultDontReport;
+        return weaponUsable && autoRepeatRangedSpell && resultDontReport &&
+            (spellId == WAND_SHOOT_SPELL_ID || spellId == 2480 || spellId == 7918 || spellId == 7919 || spellId == 2764);
     }
 
     // How a spell probe (PlayerbotAI::CanCastSpell with its result) came out.

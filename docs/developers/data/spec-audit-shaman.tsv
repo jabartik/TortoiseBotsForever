@@ -136,14 +136,14 @@ elemental	build	tb 233	kept	rank 5; forever 721; matched_by spell	forever/data/w
 elemental	build	tb 234	kept	rank 1; forever 573; matched_by position-custom	forever/data/waterys/talents-detail.csv:320
 elemental	build	tb 235	replaced	rank 5; forever 586; matched_by spell	forever/data/waterys/talents-detail.csv:321
 elemental	build	tb 236	kept	rank 4; forever 593; matched_by spell	forever/data/waterys/talents-detail.csv:322
-elemental	build	1642 Eye of the Storm	forever-only	aotc 60: 95.1%	forever/data/waterys/talent-builds.csv:340
-elemental	build	104759 Lightning Overload	forever-only	aotc 60: 99.9%	forever/data/waterys/talent-builds.csv:341
-elemental	build	565 Elemental Fury	forever-only	aotc 60: 99.6%	forever/data/waterys/talent-builds.csv:344
-elemental	build	104734 Mindfulness	forever-only	aotc 60: 88.7%	forever/data/waterys/talent-builds.csv:347
-elemental	build	613 Thundering Strikes	forever-only	aotc 60: 96.3%	forever/data/waterys/talent-builds.csv:348
-elemental	build	595 Totemic Focus	forever-only	aotc 60: 49.9% (unlocks Water Shield)	forever/data/waterys/talent-builds.csv:349
-elemental	build	104732 Water Shield	forever-only	aotc 60: 63.4%	forever/data/waterys/talent-builds.csv:350
-elemental	build	614 Ancestral Knowledge	forever-only	aotc 60: 64.5%	forever/data/waterys/talent-builds.csv:351
+elemental	build	1642 Eye of the Storm	forever-only	aotc 60: 95.1%	forever/data/waterys/talent-builds.csv:342
+elemental	build	104759 Lightning Overload	forever-only	aotc 60: 99.9%	forever/data/waterys/talent-builds.csv:343
+elemental	build	565 Elemental Fury	forever-only	aotc 60: 99.6%	forever/data/waterys/talent-builds.csv:346
+elemental	build	104734 Mindfulness	forever-only	aotc 60: 88.7%	forever/data/waterys/talent-builds.csv:349
+elemental	build	613 Thundering Strikes	forever-only	aotc 60: 96.3%	forever/data/waterys/talent-builds.csv:350
+elemental	build	595 Totemic Focus	forever-only	aotc 60: 49.9% (unlocks Water Shield)	forever/data/waterys/talent-builds.csv:351
+elemental	build	104732 Water Shield	forever-only	aotc 60: 63.4%	forever/data/waterys/talent-builds.csv:352
+elemental	build	614 Ancestral Knowledge	forever-only	aotc 60: 64.5%	forever/data/waterys/talent-builds.csv:353
 enhancement	build	tb 218	replaced	rank 5; forever 564; matched_by spell	forever/data/waterys/talents-detail.csv:290
 enhancement	build	tb 219	kept	rank 5; forever 563; matched_by spell	forever/data/waterys/talents-detail.csv:291
 enhancement	build	tb 221	replaced	rank 3; forever 1640; matched_by spell	forever/data/waterys/talents-detail.csv:292
@@ -160,17 +160,17 @@ enhancement	build	tb 263	kept	rank 3; forever 611; matched_by spell	forever/data
 enhancement	build	tb 264	kept	rank 1; forever 901; matched_by spell	forever/data/waterys/talents-detail.csv:303
 enhancement	build	tb 265	replaced	rank 5; forever 1643; matched_by spell	forever/data/waterys/talents-detail.csv:304
 enhancement	build	tb 266	kept	rank 1; forever 901; matched_by position-custom	forever/data/waterys/talents-detail.csv:305
-enhancement	build	104755 Mental Dexterity	forever-only	aotc 60: 100.0%	forever/data/waterys/talent-builds.csv:353
-enhancement	build	104749 Shamanistic Focus	forever-only	aotc 60: 99.8%	forever/data/waterys/talent-builds.csv:355
-enhancement	build	605 Improved Ghost Wolf	forever-only	aotc 60: 92.1%	forever/data/waterys/talent-builds.csv:358
-enhancement	build	104742 Improved Stormstrike	forever-only	aotc 60: 99.4%	forever/data/waterys/talent-builds.csv:360
-enhancement	build	616 Spirit Weapons	forever-only	aotc 60: 91.9%	forever/data/waterys/talent-builds.csv:361
-enhancement	build	104744 Mental Quickness	forever-only	aotc 60: 99.6%	forever/data/waterys/talent-builds.csv:362
-enhancement	build	104741 Maelstrom Weapon	forever-only	aotc 60: 90.8%	forever/data/waterys/talent-builds.csv:363
-enhancement	build	104740 Rage of the Farseer	forever-only	aotc 60: 79.1%	forever/data/waterys/talent-builds.csv:364
+enhancement	build	104755 Mental Dexterity	forever-only	aotc 60: 100.0%	forever/data/waterys/talent-builds.csv:355
+enhancement	build	104749 Shamanistic Focus	forever-only	aotc 60: 99.8%	forever/data/waterys/talent-builds.csv:357
+enhancement	build	605 Improved Ghost Wolf	forever-only	aotc 60: 92.1%	forever/data/waterys/talent-builds.csv:360
+enhancement	build	104742 Improved Stormstrike	forever-only	aotc 60: 99.4%	forever/data/waterys/talent-builds.csv:362
+enhancement	build	616 Spirit Weapons	forever-only	aotc 60: 91.9%	forever/data/waterys/talent-builds.csv:363
+enhancement	build	104744 Mental Quickness	forever-only	aotc 60: 99.6%	forever/data/waterys/talent-builds.csv:364
 enhancement	build	104741 Maelstrom Weapon	forever-only	aotc 60: 90.8%	forever/data/waterys/talent-builds.csv:365
-enhancement	build	593 Tidal Focus	forever-only	aotc 60: 82.3%	forever/data/waterys/talent-builds.csv:366
-enhancement	build	561 Call of Flame	forever-only	aotc 60: 66.7%	forever/data/waterys/talent-builds.csv:369
+enhancement	build	104740 Rage of the Farseer	forever-only	aotc 60: 79.1%	forever/data/waterys/talent-builds.csv:366
+enhancement	build	104741 Maelstrom Weapon	forever-only	aotc 60: 90.8%	forever/data/waterys/talent-builds.csv:367
+enhancement	build	593 Tidal Focus	forever-only	aotc 60: 82.3%	forever/data/waterys/talent-builds.csv:368
+enhancement	build	561 Call of Flame	forever-only	aotc 60: 66.7%	forever/data/waterys/talent-builds.csv:371
 restoration	build	tb 218	replaced	rank 5; forever 564; matched_by spell	forever/data/waterys/talents-detail.csv:272
 restoration	build	tb 220	replaced	rank 2; forever 572; matched_by spell	forever/data/waterys/talents-detail.csv:273
 restoration	build	tb 222	replaced	rank 3; forever 1645; matched_by spell	forever/data/waterys/talents-detail.csv:274
@@ -189,11 +189,11 @@ restoration	build	tb 247	kept	rank 1; forever 591; matched_by spell	forever/data
 restoration	build	tb 248	kept	rank 2; forever 1648; matched_by row-custom	forever/data/waterys/talents-detail.csv:287
 restoration	build	tb 249	kept	rank 5; forever 592; matched_by row-custom	forever/data/waterys/talents-detail.csv:288
 restoration	build	tb 250	kept	rank 1; forever 590; matched_by position-custom	forever/data/waterys/talents-detail.csv:289
-restoration	build	104734 Mindfulness	forever-only	aotc 60: 99.8%	forever/data/waterys/talent-builds.csv:372
-restoration	build	104732 Water Shield	forever-only	aotc 60: 99.6%	forever/data/waterys/talent-builds.csv:374
-restoration	build	104724 Riptide	forever-only	aotc 60: 97.6%	forever/data/waterys/talent-builds.csv:381
-restoration	build	614 Ancestral Knowledge	forever-only	aotc 60: 96.9%	forever/data/waterys/talent-builds.csv:384
-restoration	build	613 Thundering Strikes	forever-only	aotc 60: 88.8%	forever/data/waterys/talent-builds.csv:385
+restoration	build	104734 Mindfulness	forever-only	aotc 60: 99.8%	forever/data/waterys/talent-builds.csv:374
+restoration	build	104732 Water Shield	forever-only	aotc 60: 99.6%	forever/data/waterys/talent-builds.csv:376
+restoration	build	104724 Riptide	forever-only	aotc 60: 97.6%	forever/data/waterys/talent-builds.csv:383
+restoration	build	614 Ancestral Knowledge	forever-only	aotc 60: 96.9%	forever/data/waterys/talent-builds.csv:386
+restoration	build	613 Thundering Strikes	forever-only	aotc 60: 88.8%	forever/data/waterys/talent-builds.csv:387
 tank	build	tb 218	replaced	rank 5; forever 564; matched_by spell	forever/data/waterys/talents-detail.csv:323
 tank	build	tb 221	replaced	rank 3; forever 1640; matched_by spell	forever/data/waterys/talents-detail.csv:324
 tank	build	tb 222	replaced	rank 3; forever 1645; matched_by spell	forever/data/waterys/talents-detail.csv:325
@@ -211,12 +211,12 @@ tank	build	tb 263	kept	rank 3; forever 611; matched_by spell	forever/data/watery
 tank	build	tb 264	kept	rank 1; forever 901; matched_by spell	forever/data/waterys/talents-detail.csv:337
 tank	build	tb 265	replaced	rank 5; forever 1643; matched_by spell	forever/data/waterys/talents-detail.csv:338
 tank	build	tb 266	kept	rank 1; forever 901; matched_by position-custom	forever/data/waterys/talents-detail.csv:339
-tank	build	104755 Mental Dexterity	forever-only	re-spent; Forever talent without a Talent.db2 row (trait node id)	forever/data/waterys/talent-builds.csv:390
-tank	build	104749 Shamanistic Focus	forever-only	re-spent; Forever talent without a Talent.db2 row (trait node id)	forever/data/waterys/talent-builds.csv:393
-tank	build	616 Spirit Weapons	forever-only	re-spent	forever/data/waterys/talent-builds.csv:397
-tank	build	104742 Improved Stormstrike	forever-only	re-spent; Forever talent without a Talent.db2 row (trait node id)	forever/data/waterys/talent-builds.csv:398
-tank	build	104744 Mental Quickness	forever-only	re-spent; Forever talent without a Talent.db2 row (trait node id)	forever/data/waterys/talent-builds.csv:399
-tank	build	563 Concussion	forever-only	re-spent	forever/data/waterys/talent-builds.csv:400
+tank	build	104755 Mental Dexterity	forever-only	re-spent; Forever talent without a Talent.db2 row (trait node id)	forever/data/waterys/talent-builds.csv:392
+tank	build	104749 Shamanistic Focus	forever-only	re-spent; Forever talent without a Talent.db2 row (trait node id)	forever/data/waterys/talent-builds.csv:395
+tank	build	616 Spirit Weapons	forever-only	re-spent	forever/data/waterys/talent-builds.csv:399
+tank	build	104742 Improved Stormstrike	forever-only	re-spent; Forever talent without a Talent.db2 row (trait node id)	forever/data/waterys/talent-builds.csv:400
+tank	build	104744 Mental Quickness	forever-only	re-spent; Forever talent without a Talent.db2 row (trait node id)	forever/data/waterys/talent-builds.csv:401
+tank	build	563 Concussion	forever-only	re-spent	forever/data/waterys/talent-builds.csv:402
 elemental	condition	HasSpell("chain lightning")	live	trainer level 32	ai/playerbot/strategy/shaman/ShamanPullStrategy.cpp:29
 elemental	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:39
 elemental	condition	HasSpell("earth shock")	live	trainer level 4	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:55

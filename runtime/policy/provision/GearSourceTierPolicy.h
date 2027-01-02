@@ -57,7 +57,7 @@ inline bool GearSourceGateAllows(GearSourceFacts const& facts, int32_t maxTier, 
             return false;
         if (facts.itemLevel == 0 && !facts.cosmeticSlot)
             return false;
-        if (facts.quality >= kGearQualityLegendary)
+        if (facts.quality >= kGearQualityLegendary || !GearQualityItemLevelAllowed(facts.quality, facts.itemLevel))
             return false;
     }
     int32_t const cap = maxTier < 0 ? 0 : maxTier;

@@ -25,7 +25,8 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
 ## What the bot does in combat
 
 ### Protection (Tank)
-- **Pull & Engagement:** With [`AiPlayerbot.WarriorGapCloser`](../server/settings/class-behaviour.md#aiplayerbotwarriorgapcloser) on (off by default), out of combat, with a target 8-25 yards away, swaps to Battle Stance and opens with *Charge*, then swaps back to Defensive Stance. A mob already hitting a party member (a pack a rogue or healer pulled) is charged first; a crowd-controlled mob never is. In a dungeon an unengaged pack is only charged on a melee pull or attack order. Ranged pulls using bows, guns, or thrown weapons fire when line of sight or distance requires it ([`AiPlayerbot.WarriorGapCloser`](../server/settings/class-behaviour.md#aiplayerbotwarriorgapcloser)). With no other living party member nearby, the warrior skips the ranged pull-and-wait and attacks normally.
+- **Pull & Engagement:** With [`AiPlayerbot.WarriorGapCloser`](../server/settings/class-behaviour.md#aiplayerbotwarriorgapcloser) on (off by default), out of combat, with a target 8-25 yards away, swaps to Battle Stance and opens with *Charge*, then swaps back to Defensive Stance. A mob already hitting a party member (a pack a rogue or healer pulled) is charged first; a crowd-controlled mob never is. In a dungeon an unengaged pack is only charged on a melee pull or attack order.
+- **Ranged pull:** A warrior with the matching attack, weapon skill, and ammunition shoots with a bow, gun, crossbow, or thrown weapon. Without a usable shot the warrior closes for melee. A warrior alone fights as soon as the shot lands. Known problem: in a dungeon run the tank often walks when he should shoot, and then pulls with his body (#1319).
 - **Automatic pull-back:** With the default `pull back` strategy, when the tank starts a dungeon pull from range it walks the pack back to the group, so the fight happens at the party instead of at the pack. A `pullback` order uses the same return; it ends when the tank reaches the anchor or after `AiPlayerbot.PullBackMaxReturnTime` (15 seconds).
 - **Healer Rescue:** In combat, a mob hitting the healer or another non-tank member 8-25 yards away gets *Intercept* (a Berserker Stance swap and back) when the rage left after the swap pays for it; otherwise the tank runs in and taunts.
 - In a player-led dungeon emergency, a warrior holding the boss skips *Charge* and *Intercept* and can taunt in place.
@@ -39,6 +40,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
   - On Forever, presses *Victory Rush* whenever a killing blow opens its window: a free hit that also heals the warrior and builds threat, above the plain rotation while *Shield Block* and *Revenge* keep their higher band. The core grants the window aura (402975) on the killing blow, so the row fires inside it; bots learn the spell at level 20 with the rest of the class trainer's list. The row exists only in the Forever build.
 - **Mitigation & Taunts:**
   - Uses *Last Stand* (3 min cooldown) at low health (20–50%) and keeps *Shield Wall* (15 min) for critical health (below 20%); a tank without *Last Stand* uses *Shield Wall* at low health too. At critical health *Last Stand* covers when *Shield Wall* cannot be cast, and the second never follows within 5 seconds of the first. Both health lines are the `CriticalHealth` (20) and `LowHealth` (50) defaults.
+  - At level 60 in raids, an estimated boss swing that would put the tank below critical health can bring those cooldowns forward.
   - Taunts with *Taunt* immediately if any attacker peels onto non-tank party members.
   - Intervenes to intercept attacks aimed at focused group members.
   - During an emergency in a player-led dungeon, tries Intervene or Charge when in range and walks toward the chosen enemy in the same turn if neither spell can be used.
@@ -49,6 +51,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
 
 ### Arms & Fury (Melee DPS)
 - *Death Wish* and *Recklessness* can fire in hard fights or against [healthy bosses](overview.md#shared-bot-behaviors).
+  When both share a cooldown, *Death Wish* (more damage) is used first and *Recklessness* waits while *Death Wish* is known; *Death Wish* is skipped for the tank and while a group healer is low on mana.
   The extra chance to use *Recklessness* against a boss is for damage dealers.
 - **Opening (both specs):** With `AiPlayerbot.WarriorGapCloser` on (off by default), out of combat and with the target 8-25 yards away, opens with *Charge* (Fury swaps to Battle Stance for it and back to Berserker Stance after); a crowd-controlled mob is never charged, and in a dungeon only a mob already in the fight is.
 - **Arms:**
@@ -58,11 +61,13 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
   - On Forever, presses *Victory Rush* whenever a killing blow opens its window: a free hit that also heals the warrior, above the normal rotation and below *Execute*. Fury presses it the same way (its execute row sits lower, so the free hit wins while the window is open). The core grants the window aura (402975) on the killing blow, so the row fires inside it; bots learn the spell at level 20 with the rest of the class trainer's list. The row exists only in the Forever build.
   - Cleaves packs with *Sweeping Strikes* (Battle Stance, 3 or more attackers in melee) and *Whirlwind* (only while already in Berserker Stance). *Sweeping Strikes* and its rage spenders agree on the pack size, so on two targets Arms keeps its single-target cycle instead of holding damage back for a buff that never fires. *Sweeping Strikes* is never started, and is dropped, beside a mob under the party's crowd control.
 - **Fury:**
-  - Fights in Berserker Stance, centering rage spend on *Bloodthirst* and *Whirlwind*. The build takes Dual-Wield Specialization.
+  - Fights in Berserker Stance. At level 60, damage dealers use *Whirlwind* before *Bloodthirst* when both are ready. The build takes Dual-Wield Specialization.
+  - Level 60 damage dealers who have learned *Spearing Strike* can use it in Battle Stance when *Whirlwind* and *Bloodthirst* are at least 1.5 seconds away. The standard Fury build does not learn it.
+  - Level 60 Fury damage dealers skip automatic *Sunder Armor* on training dummies, on enemies expected to die within 15 seconds, and while another party or raid member's stacks are up. They keep 30 rage for *Bloodthirst* on bosses unless a refresh is due.
   - Queues *Heroic Strike* from 25 rage below level 20, above 30 from levels 20 to 39, and above 50 from level 40.
   - Once Fury can dual wield, `.tb gearup` fits a one-handed weapon in each hand when available. In each quality tier, it favors a slower main hand among weapons within five percent of the best score.
-  - Skips *Thunder Clap* on Forever: the spell needs Battle or Defensive Stance, and the Fury kit is pinned to Berserker Stance. A Battle swap would keep only the Tactical Mastery rage while the Berserker upkeep row pulls it straight back, so the row stands down instead of failing a cast every time.
-  - Also uses *Death Wish* on an elite in melee above 60% health when fighting without a real player as master.
+  - While in Berserker Stance, Fury leaves *Thunder Clap* out of its attack and snare choices. The spell needs Battle or Defensive Stance.
+  - *Death Wish* can also be used against fighting targets above 25% health and waits until the spell is ready to cast, including its shared cooldown with *Recklessness*.
   - Uses *Retaliation* at high health against 2 or more melee attackers.
   - Rests in Berserker Stance between fights, so there is no Battle/Berserker swap per pull.
 - **Feared:** breaks the fear with *Berserker Rage*, falling back to *Death Wish* when *Berserker Rage* cannot be cast (on cooldown, or not learned). Protection reads the same fear row.

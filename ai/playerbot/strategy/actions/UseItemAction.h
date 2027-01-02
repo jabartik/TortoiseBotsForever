@@ -56,6 +56,15 @@ namespace ai
         //void TellConsumableUse(Player* requester, Item* item, std::string action, float percent);
 
         bool HasItemCooldown(uint32 itemId) const;
+        // AiPlayerbot.HumanLike: the bot's own start beat before a meal sits it down.
+        uint32 humanMealUntilMs = 0;
+        bool HoldMealStart()
+        {
+            uint32 const waitMs = !bot->IsSitState() && !sServerFacade.isMoving(bot) ?
+                ai->HumanLikeHold(humanMealUntilMs, ai::humanlike::kMeal) : 0;
+            if (waitMs) SetDuration(waitMs); else humanMealUntilMs = 0;
+            return waitMs != 0;
+        }
 
     private:
         bool UseItemInternal(Player* requester, uint32 itemId, Unit* target, GameObject* gameObjectTarget, Item* itemTarget, uint32 onlySpellId = 0);
@@ -775,6 +784,9 @@ namespace ai
                     uint32(uint64(bot->GetPower(POWER_MANA)) * 100 / bot->GetMaxPower(POWER_MANA))))
                 return false;
 
+            if (HoldMealStart())
+                return true;
+
             if (ai->HasCheat(BotCheatMask::item))
             {
                 bool const counted = !ai->HasActivePlayerMaster() && !bot->InBattleground();
@@ -915,6 +927,9 @@ namespace ai
                 ai->NoteMealSleep(uint32(SitFor()));
                 return true;
             }
+
+            if (HoldMealStart())
+                return true;
 
             if (ai->HasCheat(BotCheatMask::item))
             {

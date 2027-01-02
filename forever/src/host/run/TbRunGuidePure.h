@@ -5,6 +5,7 @@
 
 #include "../../../../ai/playerbot/DungeonPlanPolicy.h"
 
+#include <algorithm>
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
@@ -57,15 +58,27 @@ inline bool OwnsBot(bool isLeader, bool inStartRoster, bool inParty)
     return (isLeader || inStartRoster) && inParty;
 }
 
-// The names, four at most.
-inline std::string DeadNames(std::vector<std::string> const& names)
+// Four names in a party. The raid uses three for its death and join lines.
+inline std::string DeadNames(std::vector<std::string> const& names, std::size_t limit = 4)
 {
     std::string out;
-    for (std::size_t i = 0; i < names.size() && i < 4; ++i)
+    for (std::size_t i = 0; i < names.size() && i < limit; ++i)
         out += (i ? ", " : "") + names[i];
-    if (names.size() > 4)
-        out += " and " + std::to_string(names.size() - 4) + " more";
+    if (names.size() > limit)
+        out += " and " + std::to_string(names.size() - limit) + " more";
     return out;
+}
+
+inline std::string ChatLine(std::string line)
+{
+    constexpr std::size_t maxBytes = 255;
+    if (line.size() <= maxBytes)
+        return line;
+    std::size_t end = maxBytes - 3;
+    while ((static_cast<unsigned char>(line[end]) & 0xc0) == 0x80)
+        --end;
+    line.resize(end);
+    return line + "...";
 }
 
 enum class CompanionLife : std::uint8_t { Unseen, Alive, Fallen };
@@ -86,24 +99,19 @@ struct Companion
 
 using Companions = std::map<std::uint64_t, Companion>;
 
-inline std::vector<std::string> CompanionChanges(Companions& seen, Companions party)
+inline std::vector<std::string> CompanionChanges(Companions& seen, Companions party, bool raid = false)
 {
     std::vector<std::string> lines;
-    std::string joined;
-    std::vector<std::string> fallen;
-    std::size_t count = 0;
+    std::vector<std::string> joined, fallen;
     for (auto& [guid, member] : party)
     {
         auto const was = seen.find(guid);
         if (was == seen.end())
-        {
-            joined += (count ? ", " : "") + member.name;
-            ++count;
-        }
+            joined.push_back(member.name);
         else if (was->second.connected && !member.connected)
             lines.push_back(member.name + " logged out.");
         bool const wasFallen = was != seen.end() && was->second.life == CompanionLife::Fallen;
-        if (member.life == CompanionLife::Fallen && !wasFallen)
+        if (!raid && member.life == CompanionLife::Fallen && !wasFallen)
             fallen.push_back(member.name);
         if (member.life == CompanionLife::Unseen && wasFallen)
             member.life = CompanionLife::Fallen;
@@ -111,8 +119,9 @@ inline std::vector<std::string> CompanionChanges(Companions& seen, Companions pa
     for (auto const& [guid, member] : seen)
         if (!party.count(guid))
             lines.push_back(member.name + " left the party.");
-    if (count)
-        lines.push_back(joined + (count == 1 ? " plays along: the bots do not wait for him." :
+    if (!joined.empty())
+        lines.push_back(DeadNames(joined, raid ? 3 : joined.size()) +
+            (joined.size() == 1 ? " plays along: the bots do not wait for him." :
             " play along: the bots do not wait for them."));
     if (!fallen.empty())
         lines.push_back("TortoiseBots: " + DeadNames(fallen) + (fallen.size() == 1 ? " is dead." : " are dead."));
@@ -138,6 +147,37 @@ inline bool MayControl(std::uint64_t caller, std::uint64_t tank)
 inline bool HoldsOnDeath(bool dead, bool companion)
 {
     return dead && !companion;
+}
+
+struct RaidDeaths
+{
+    std::vector<std::string> fallen;
+    unsigned healers = 0, healersUp = 0;
+
+    void Read(std::string const& name, bool dead, bool healer, bool up)
+    {
+        if (dead)
+            fallen.push_back(name);
+        healers += healer;
+        healersUp += healer && up;
+    }
+
+    bool Holds(bool playerDead) const { return playerDead || healersUp * 2 < healers; }
+};
+
+enum class StartGate : std::uint8_t { Disabled, NotLeader, RaidDisabled, RaidNeedsMap, Party, Raid };
+
+inline StartGate CheckStart(bool guideOn, bool raidOn, bool leads, bool raidGroup, bool raidMap)
+{
+    if (!guideOn)
+        return StartGate::Disabled;
+    if (!leads)
+        return StartGate::NotLeader;
+    if (!raidGroup)
+        return StartGate::Party;
+    if (!raidOn)
+        return StartGate::RaidDisabled;
+    return raidMap ? StartGate::Raid : StartGate::RaidNeedsMap;
 }
 
 // The guide's hold at the door is lifted: the run's hold is always given back, but only a bot the guide owns is sent
@@ -235,13 +275,21 @@ struct Deaths
     bool said = false;
 };
 
-// Whether the dead line is due: once, kDeadSettleMs after the last death, and again only when somebody else goes down.
-inline bool DeadLineDue(Deaths& d, std::vector<std::string> const& names, std::uint32_t nowMs)
+// Wait for the death list to settle before naming it. In a raid, a raise lets the next death count again.
+inline bool DeadLineDue(Deaths& d, std::vector<std::string> const& names, std::uint32_t nowMs, bool raid = false)
 {
     if (names.empty())
     {
         d = Deaths();
         return false;
+    }
+    if (raid)
+    {
+        for (auto it = d.seen.begin(); it != d.seen.end();)
+            if (std::find(names.begin(), names.end(), *it) == names.end())
+                it = d.seen.erase(it);
+            else
+                ++it;
     }
     for (std::string const& name : names)
         if (d.seen.insert(name).second)
@@ -664,10 +712,26 @@ inline bool Free(Enemy const& e)
 
 // `area`: an area spell or a cleave. `melee`: the bot fights in melee; `nearest`: it is the nearest such bot to the enemy.
 // An enemy that stays on a weak member is taken off him by single targets, never by an area.
-inline bool MayHarm(Enemy const& e, bool area, bool melee, bool nearest)
+enum class RaidVictim : std::uint8_t { None, Player, PlayerTank, Weak, Member, Self };
+
+// What a living raid member under attack is to the asking bot, the leader and the bot itself left out. `playerTank`: a bot
+// tank asks and the member is a real player who tanks; asked first, so he keeps his enemy also with little health.
+inline RaidVictim RaidMemberVictim(bool playerTank, bool healer, float healthPct)
 {
+    if (playerTank)
+        return RaidVictim::PlayerTank;
+    return WeakMember(healer, healthPct) ? RaidVictim::Weak : RaidVictim::Member;
+}
+
+inline bool MayHarm(Enemy const& e, bool area, bool melee, bool nearest,
+    RaidVictim victim = RaidVictim::None, bool raidTank = false)
+{
+    if (raidTank)
+        return victim != RaidVictim::None && victim != RaidVictim::Player && victim != RaidVictim::PlayerTank;
     return Free(e) || (!area && e.onWeakMs > kWeakMs && (!melee || nearest));
 }
+
+inline constexpr char kKeyBotLeft[] = "the bot the run was started with left the party";
 
 // Why the guide ends this tick, or null. Stop, the last step and the time limit end it elsewhere.
 inline char const* EndReason(bool keyOn, bool playerHere, bool leadsHisParty, bool botInParty)
@@ -679,7 +743,7 @@ inline char const* EndReason(bool keyOn, bool playerHere, bool leadsHisParty, bo
     if (!leadsHisParty)
         return "the party no longer has you as its leader";
     if (!botInParty)
-        return "the bot the run was started with left the party";
+        return kKeyBotLeft;
     return nullptr;
 }
 

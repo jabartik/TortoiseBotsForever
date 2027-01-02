@@ -39,6 +39,7 @@
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbGridHelpers.h"
 #include "host/TbHostIdleTank.h"
+#include "host/TbHostSocial.h"
 #include "host/TbIdCheck.h"
 #include "playerbot/policy/combat/CombatIdlePolicy.h"
 #include "playerbot/policy/combat/PetHoldPolicy.h"
@@ -407,6 +408,7 @@ Player* PlayerbotAI::GetGroupMaster()
     Group* group = bot->GetGroup();
     if (group)
     {
+        uint32 const ownerBnet = tbhost::social::PartyMasterOwnerAccount(bot, *group);
         // 1. If the bot already has an active real player master in this group,
         // that master takes supreme authority.
         Player* liveMaster = GetLiveMaster();
@@ -416,7 +418,7 @@ Player* PlayerbotAI::GetGroupMaster()
 
         // 2. If the group leader is a real player, that leader takes authority.
         Player* leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
-        if (leader && leader->IsInWorld() && IsRealPlayer(leader))
+        if (!ownerBnet && leader && leader->IsInWorld() && IsRealPlayer(leader))
             return leader;
 
         // 3. If the group leader is a bot, look for any real player in the group.
@@ -428,9 +430,12 @@ Player* PlayerbotAI::GetGroupMaster()
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
         {
             Player* member = ObjectAccessor::FindPlayer(slot.guid);
-            if (member && member->IsInWorld() && IsRealPlayer(member))
+            if (member && member->IsInWorld() && IsRealPlayer(member) &&
+                (!ownerBnet || member->GetSession()->GetBattlenetAccountId() == ownerBnet))
                 return member;
         }
+        if (ownerBnet)
+            return nullptr;
 
         // 4. No real player in the group: fall back to the bot group leader.
         if (leader)
@@ -915,6 +920,33 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         UpdateOwnerSteps();
     if (ai::UpdatePlayerFollowWalk(this))
         ResetAIInternalUpdateDelay();
+
+    // An attack order, damage taken or a fight in the group ends a meal sleep at
+    // once unless a spell is being cast; the bot stands so the meal cannot re-sleep.
+    if (aiInternalUpdateDelay > 0 && (mealSleepSinceMs != 0 ||
+        (aiInternalUpdateDelay > sPlayerbotAIConfig.globalCoolDown && HasSeatedAura(bot))))
+    {
+        bool const casting = bot->IsNonMeleeSpellCast(true);
+        bool const botFighting = sServerFacade.IsInCombat(bot) || bot->GetVictim() != nullptr ||
+            !bot->getAttackers().empty();
+        bool const attackOrdered = !context->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty();
+        // Who needs mana first drinks on while the others fight; only an order or an enemy on himself gets him up.
+        bool const needsMana = bot->GetPowerType() == POWER_MANA &&
+            GetManaPercent() < sPlayerbotAIConfig.mediumMana;
+        bool const groupFighting = !botFighting && !attackOrdered && !needsMana && (IsGroupMemberNearInCombat() ||
+            RunFightHolds((uint32)context->GetValue<int32>("manual int", "run fight until ms")->Get(),
+                WorldTimer::getMSTime()));
+        if (ai::MealSleepEndsOnFight(true, isWaiting, casting, botFighting, attackOrdered, groupFighting))
+        {
+            if (bot->IsSitState())
+                bot->SetStandState(UNIT_STAND_STATE_STAND);
+            ResetAIInternalUpdateDelay();
+            mealSleepSinceMs = 0;
+            context->GetValue<std::list<ObjectGuid>>("attackers", 1)->Reset();
+            context->GetValue<std::list<ObjectGuid>>("attackers")->Reset();
+            context->GetValue<bool>("has attackers")->Reset();
+        }
+    }
 
     if(aiInternalUpdateDelay > elapsed)
     {
@@ -3004,6 +3036,7 @@ void PlayerbotAI::StartFightStartHold()
 
 void PlayerbotAI::OnCombatEnded()
 {
+    rogueStrike = {};
     orderedRogueOpenerTarget_.Clear();
     recoveringPets.clear();
     playerChaseHits.clear();
@@ -3435,7 +3468,9 @@ bool PlayerbotAI::AvoidsHeldTarget(Unit const* target)
 
 bool PlayerbotAI::HeldRunTargetNear(float x, float y, float z, float radius)
 {
-    if (!bot || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() || TortoiseBots::run::BotLedRunLeadOfParty(bot).IsEmpty())
+    if (!bot || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() ||
+        (TortoiseBots::run::BotLedRunLeadOfParty(bot).IsEmpty() &&
+            !TortoiseBots::BotMgr::Instance().MasterAway(bot->GetGUID())))
         return false;
     auto const& possible = aiObjectContext->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get();
     for (ObjectGuid const& guid : possible)
@@ -5333,6 +5368,25 @@ void PlayerbotAI::ChangeEngine(BotState type)
 }
 
 
+uint32 PlayerbotAI::HumanLikeHold(uint32& untilMs, ai::humanlike::Pace const& pace) const
+{
+    if (!HumanLikeOpenWorld() || bot->IsInCombat()) return 0;
+    uint32 const now = WorldTimer::getMSTime();
+    return ai::humanlike::HoldUntil(now, untilMs, bot->GetGUID().GetCounter(), pace, urand(0, 0xffffffffu))
+        ? untilMs - now : 0;
+}
+
+uint32 PlayerbotAI::HumanFollowStartWaitMs() const
+{
+    if (!HumanLikeOpenWorld() || !humanMasterMoving || !humanMasterMoveSerial || bot->IsInCombat() ||
+        (master && master->IsInCombat()) || bot->IsInWater() || bot->IsUnderWater() ||
+        sServerFacade.isMoving(bot)) return 0;
+    uint32 const now = WorldTimer::getMSTime(), wait = ai::humanlike::DelayMs(bot->GetGUID().GetCounter(),
+        ai::humanlike::kFollow, humanMasterMoveSerial * 2654435761u);
+    uint32 const elapsed = WorldTimer::getMSTimeDiff(humanMasterMoveAtMs, now);
+    return elapsed < wait ? wait - elapsed : 0;
+}
+
 void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
 {
     SC_PHASE("DoNextAction.entry", bot ? bot->GetName().c_str() : "(null)");
@@ -5356,6 +5410,15 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
         return;
     }
 
+    Group* const party = bot->GetGroup();
+    bool const ownerWait = party && tbhost::social::PartyMasterOwnerAccount(bot, *party) && !GetGroupMaster();
+    if (!std::exchange(waitingForOwner_, ownerWait) && ownerWait)
+    {
+        StopMoving();
+        static TortoiseBots::partyghost::PartyLines lines;
+        if (bot->GetMap()->IsDungeon() && lines.Take(party->GetGUID().GetCounter(), 0, time(nullptr)))
+            SayToParty("I am waiting for my owner.");
+    }
     // Sample actual separation before another flee/spread can replace its
     // pending observation. A new heading is never bad merely for being used.
     LastMovement& movement = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
@@ -5490,6 +5553,14 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
     if (bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_WALKING))
         bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_WALKING);
 
+    if (sPlayerbotAIConfig.humanLike)
+    {
+        bool const moving = master && master != bot && master->IsInWorld() && master->GetMap() == bot->GetMap() &&
+            (sServerFacade.isMoving(master) || (master->movespline && !master->movespline->Finalized()));
+        if (moving && !humanMasterMoving) humanMasterMoveAtMs = WorldTimer::getMSTime(), ++humanMasterMoveSerial;
+        humanMasterMoving = moving;
+    }
+    else humanMasterMoving = false;
     SC_PHASE("DoNextAction.engineDoNextAction", bot ? bot->GetName().c_str() : "(null)");
     if (sPlayerbotAIConfig.turnCostLog)
     {
@@ -5715,20 +5786,23 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
 
     if (master && master->IsInWorld())
 	{
-
         // Mirror the master sitting only out of combat. Live H11 (Patchwerk):
         // the player sat after eating, so every fire mage within 10 yd was
         // re-seated each tick, the cast path stood it up and deferred the
         // cast - Fireball failed ~350 times a minute per mage.
         if (master->GetStandState() == UNIT_STAND_STATE_SIT && aiInternalUpdateDelay < 1000 && !bot->IsInCombat())
         {
+            humanStandUntilMs = 0;
             if (!sServerFacade.isMoving(bot) && sServerFacade.GetDistance2d(bot, master) < 10.0f)
             {
                 bool const wasSitting = bot->GetStandState() == UNIT_STAND_STATE_SIT;
-                bot->SetStandState(UNIT_STAND_STATE_SIT);
+                bool const holdSit = !wasSitting && HumanLikeHold(humanSitUntilMs, ai::humanlike::kSit) > 0;
+                if (!holdSit) humanSitUntilMs = 0;
+                if (!holdSit) bot->SetStandState(UNIT_STAND_STATE_SIT);
                 // The core starts the camp rest only from a sit it is told about: a master resting at a fire rests the
                 // party that sits with it (checked on the sit and whenever the master rests and the bot does not).
-                if ((!wasSitting || master->HasAura(TortoiseBots::CAMP_SPELL_REST)) && !bot->HasAura(TortoiseBots::CAMP_SPELL_REST))
+                if (!holdSit && (!wasSitting || master->HasAura(TortoiseBots::CAMP_SPELL_REST)) &&
+                    !bot->HasAura(TortoiseBots::CAMP_SPELL_REST))
                     if (WorldSession* session = bot->GetSession())
                         session->UpdateCampfireRest(UNIT_STAND_STATE_SIT);
             }
@@ -5736,8 +5810,12 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
         else if (aiInternalUpdateDelay < 1000 && m_campState.phase != CampPhase::Camping &&
             !followDrinkHoldSeat)
         {
-            bot->SetStandState(UNIT_STAND_STATE_STAND);
-            if (bot->HasAura(TortoiseBots::CAMP_SPELL_REST))
+            humanSitUntilMs = 0;
+            bool const holdStand = bot->GetStandState() == UNIT_STAND_STATE_SIT &&
+                HumanLikeHold(humanStandUntilMs, ai::humanlike::kStand) > 0;
+            if (!holdStand) humanStandUntilMs = 0;
+            if (!holdStand) bot->SetStandState(UNIT_STAND_STATE_STAND);
+            if (!holdStand && bot->HasAura(TortoiseBots::CAMP_SPELL_REST))
                 if (WorldSession* session = bot->GetSession())
                     session->UpdateCampfireRest(UNIT_STAND_STATE_STAND);
         }

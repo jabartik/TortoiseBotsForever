@@ -1061,14 +1061,8 @@ inline ai::PlanLegNeed const* LegDoorNeed(Run const&, std::uint32_t object = 0)
 }
 inline std::vector<uint32>& LegWatchedDoorsStore() { static std::vector<uint32> doors; return doors; }
 inline std::vector<uint32> LegWatchedDoors(Run const&) { return LegWatchedDoorsStore(); }
-struct RunTuning
-{
-    bool stockPotions = false;
-    bool ammoForeverCrafted = false;
-    std::uint32_t ammoFreeSlotReserve = 0;
-};
-inline RunTuning& MutableTuning() { static RunTuning tuning; return tuning; }
-inline RunTuning const& Tuning() { return MutableTuning(); }
+// The settings are the real ones (runtime/SneakRowPolicy.h brings runtime/DungeonRunTuning.h); a scenario writes here.
+inline RunTuning& MutableTuning() { return TuningRw(); }
 }
 
 namespace run

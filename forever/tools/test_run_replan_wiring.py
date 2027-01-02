@@ -110,10 +110,10 @@ class RunReplanWiring(unittest.TestCase):
         self.assertIn("for (ai::DungeonPlan const* plan : PlansInUse())", helper)
         self.assertIn("if (step.entry && std::find(out.begin(), out.end(), step.entry) == out.end())", helper)
         units = text("forever/src/host/run/TbPlanUnits.cpp")
-        self.assertIn("staged->index = BuildSpawnIndex(staged->units.store, next, keepEntries);", units)
+        self.assertIn("staged->index = BuildSpawnIndex(staged->units.store, next, keepEntries, staged->pools);", units)
         self.assertIn("for (uint32 entry : keepEntries)", units)
         # The boot load has no run in progress to keep anything for.
-        self.assertIn("staged.index = BuildSpawnIndex(staged.units.store, plans, {});", units)
+        self.assertIn("staged.index = BuildSpawnIndex(staged.units.store, plans, {}, staged.pools);", units)
         # The kept entries enter the wanted set the one pass indexes, next to the incoming table's own steps.
         build = units[units.index("SpawnIndex BuildSpawnIndex("):units.index(">> Plan unit spawn index")]
         self.assertLess(build.index("for (ai::DungeonPlan const* plan : plans.All())"), build.index("for (uint32 entry : keepEntries)"))

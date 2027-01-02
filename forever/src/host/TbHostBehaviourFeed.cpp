@@ -14,6 +14,7 @@
 #include "playerbot/LedgeHoldGlue.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/policy/combat/StaleCombatHitLog.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "PlayerbotAIStorage.h"
 
@@ -26,6 +27,31 @@
 #include "runtime/DungeonRunPolicy.h"
 
 #include <algorithm>
+
+void PlayerbotAI::NoteRogueStrike(Unit* target, uint32 spell, uint32 rank, SpellCastResult result)
+{
+    constexpr std::array<uint32, 3> strikes{16511, 1752, 14278};
+    auto const slot = std::find(strikes.begin(), strikes.end(), rank ? rank : spell);
+    if (slot == strikes.end() || !bot->IsInCombat() || bot->GetVictim() != target) return;
+    auto& [victim, whiteHit, failures, traced] = rogueStrike;
+    if (std::exchange(victim, target->GetGUID()) != target->GetGUID() || result == SPELL_CAST_OK)
+        failures = {};
+    auto& [first, last] = failures[slot - strikes.begin()];
+    if (result == SPELL_CAST_OK || result == SPELL_FAILED_NO_POWER || result == SPELL_FAILED_NOT_READY)
+        return first.reset();
+    uint32 const now = WorldTimer::getMSTime();
+    first = now - std::exchange(last, now) > 1500 ? now : first.value_or(now);
+    if (now - *first < 3000 || whiteHit.first != victim || now - whiteHit.second >= 3000)
+        return;
+    if (!std::exchange(traced, true))
+        sPlayerbotAIConfig.logEvent(this, "rogue_strike_refused", std::to_string(spell), std::to_string(result));
+    if ((strikeMoveMs && now - *strikeMoveMs < 5000) || RunHoldActive() || HasStrategy("stay", GetState()) || !CanMove())
+        return;
+    strikeMoveMs = now;
+    ai::MovementAction move(this, "rogue strike recovery");
+    move.launchGuard = [target](auto const& path) { return std::fabs(path.back().z - target->GetPositionZ()) <= 1.5f; };
+    move.MoveNear(target, 0.5f * bot->GetMeleeRange(target), nullptr, false, "rogue strike recovery");
+}
 
 namespace tbhost
 {
@@ -44,6 +70,9 @@ void FilterPlayerLedCharmDamage(Unit* attacker, Unit* victim, std::uint32_t& dam
 void NoteDungeonPullHit(Unit* attacker, Unit* victim, DungeonPullHit hit)
 {
     Player* const player = attacker ? attacker->ToPlayer() : nullptr;
+    if (hit == DungeonPullHit::Melee && player && victim && player->GetClass() == CLASS_ROGUE)
+        if (PlayerbotAI* ai = GET_PLAYERBOT_AI(player))
+            ai->rogueStrike.whiteHit = {victim->GetGUID(), WorldTimer::getMSTime()};
     Map* const map = player ? player->FindMap() : nullptr;
     if (!map || !map->IsNonRaidDungeon() || !victim || !victim->IsCreature() || !player->GetSession())
         return;

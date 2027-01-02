@@ -30,6 +30,7 @@
 #include "Spell.h"
 #include "SpellInfo.h"
 #include "host/TbGuidKey.h"
+#include "host/TbRaidCombatHealing.h"
 #include "host/run/TbRunHooks.h"  // BotInLiveRun
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"
 #include "TargetChangeNote.h"
@@ -229,6 +230,7 @@ Unit* PartyMemberToHeal::Calculate()
         float(sPlayerbotAIConfig.mediumHealth), float(sPlayerbotAIConfig.almostFullHealth)};
     bool const preHealing = ai->HasStrategy("preheal", BotState::BOT_STATE_COMBAT);
     bool const focused = ai->HasStrategy("focus heal targets", BotState::BOT_STATE_COMBAT);
+    bool const raidHealer = IsLevel60RaidCombat(bot) && ai->IsHeal(bot);
     // The layout seat this healer took (a mid-raid joiner's focus list is not
     // one) and whether its tank is quiet: only a quiet second seat on the tank
     // may help the raid, so the tank keeps its first healer. A player who
@@ -276,7 +278,7 @@ Unit* PartyMemberToHeal::Calculate()
         PlayerbotAI* peer = PlayerbotAIStorage::Instance().GetAI(player);
         if (!focused && peer && ai->IsHeal(player) &&
             !peer->HasStrategy("focus heal targets", BotState::BOT_STATE_COMBAT) &&
-            !player->HasUnitState(UNIT_STAT_CAN_NOT_REACT) && !player->IsNonMeleeSpellCast(true) &&
+            !player->HasUnitState(UNIT_STAT_CAN_NOT_REACT) && (raidHealer || !player->IsNonMeleeSpellCast(true)) &&
             player->GetMaxPower(POWER_MANA) &&
             100.0f * player->GetPower(POWER_MANA) / player->GetMaxPower(POWER_MANA) > sPlayerbotAIConfig.lowMana)
         {
@@ -336,10 +338,12 @@ Unit* PartyMemberToHeal::Calculate()
                 return;
         }
         auto const incoming = incomingHeals.find(target->GetGUID());
-        uint32 const creditedHealth = HealthWithIncoming(target->GetHealth(), target->GetMaxHealth(),
-            incoming == incomingHeals.end() ? 0 : incoming->second, sPlayerbotAIConfig.lowHealth);
+        uint32 const raidSwing = raidHealer ? RaidBossSwingDamage(target) : 0;
+        uint32 const afterSwing = HealthAfterRaidSwing(target->GetHealth(), raidSwing);
+        uint32 const creditedHealth = HealthWithIncoming(raidSwing ? std::max(1u, afterSwing) : afterSwing,
+            target->GetMaxHealth(), incoming == incomingHeals.end() ? 0 : incoming->second, sPlayerbotAIConfig.lowHealth);
         HealingCandidate candidate{TortoiseBots::guid::Key(target->GetGUID()), creditedHealth,
-            target->GetMaxHealth(), preHealing ? getIncomingdamage(target) : 0,
+            target->GetMaxHealth(), preHealing && !raidSwing ? getIncomingdamage(target) : 0,
             tank, pet, false,
             sServerFacade.IsWithinLOSInMap(bot, target)};
         LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
@@ -427,8 +431,9 @@ Unit* PartyMemberToHeal::Calculate()
     CapHuntedBoost(candidates, bands);
     std::sort(candidates.begin(), candidates.end(), [&](HealingCandidate const& left, HealingCandidate const& right)
         { return HealingPriority(left, right, bands); });
-    return pick(targets.at(candidates[HealingAssignment(candidates, bands, healerOrdinal, totalHealers)].guid),
-        targetchange::TargetPick::Healer);
+    std::size_t const assignment = raidHealer && !focused ? HealingAssignment(candidates, bands, healerOrdinal) :
+        HealingAssignment(candidates, bands, healerOrdinal, totalHealers);
+    return pick(targets.at(candidates[assignment].guid), targetchange::TargetPick::Healer);
 }
 
 bool PartyMemberToHeal::CanHealPet(Pet* pet)

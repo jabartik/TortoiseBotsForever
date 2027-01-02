@@ -1442,7 +1442,7 @@ std::string TwoTriggers::getName()
     return name;
 }
 
-static bool OffensiveBoostHeld(PlayerbotAI* ai, Player* bot, Unit* target)
+bool ai::OffensiveBoostHeld(PlayerbotAI* ai, Player* bot, Unit* target)
 {
     constexpr BotState combat = BotState::BOT_STATE_COMBAT;
     if (ai->HasStrategy("passive", combat) || WaitForAttackStrategy::ShouldWait(ai) || IsDpsHeld(ai, bot, target))

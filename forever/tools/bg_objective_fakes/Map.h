@@ -14,6 +14,18 @@
 #endif
 
 struct PhaseShift {};
+enum LineOfSightChecks : uint8_t
+{
+    LINEOFSIGHT_CHECK_VMAP = 1,
+    LINEOFSIGHT_ALL_CHECKS = 3,
+};
+namespace VMAP
+{
+enum class ModelIgnoreFlags : uint8_t
+{
+    Nothing = 0,
+};
+}
 
 class Map
 {
@@ -24,18 +36,28 @@ public:
         return found == objects.end() ? nullptr : found->second;
     }
 
-    float GetHeight(PhaseShift const&, float x, float y, float z, bool = true, float maxSearchDist = 50.0f) const
+    bool isInLineOfSight(PhaseShift const&, float x, float y, float, float toX, float toY, float,
+        LineOfSightChecks, VMAP::ModelIgnoreFlags) const
+    {
+        return !lineOfSight || lineOfSight(x, y, toX, toY);
+    }
+
+    float GetHeight(PhaseShift const&, float x, float y, float z, bool useVmaps = true, float maxSearchDist = 50.0f) const
     {
         ++heightLookups;
         lastHeightX = x;
         lastHeightY = y;
         lastHeightZ = z;
         lastSearchYd = maxSearchDist;
+        if (height)
+            return height(x, y, useVmaps);
         return heightAt ? heightAt(x, y, z) : groundHeight;
     }
 
     bool IsInWater(PhaseShift const&, float, float, float) const { return inWater; }
 
+    float (*height)(float, float, bool) = nullptr;
+    bool (*lineOfSight)(float, float, float, float) = nullptr;
     std::map<std::uint32_t, GameObject*> objects;   // by guid counter
     float groundHeight = INVALID_HEIGHT;            // what GetHeight answers
     bool inWater = false;

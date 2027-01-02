@@ -680,7 +680,10 @@ bool GearItemIsRetired(uint32 itemId)
     if (!proto)
         return false;
     char const* const name = proto->GetName(LOCALE_enUS);
-    return proto->HasFlag(ITEM_FLAG_DEPRECATED) || (name && GearNameLooksRetired(name));
+    if (proto->HasFlag(ITEM_FLAG_DEPRECATED) || (name && GearNameLooksRetired(name)))
+        return true;
+    bool const gear = proto->GetClass() == ITEM_CLASS_WEAPON || proto->GetClass() == ITEM_CLASS_ARMOR;
+    return gear && !GearQualityItemLevelAllowed(proto->GetQuality(), proto->GetBaseItemLevel());
 }
 
 bool SourceGateAllowsAtLevel(uint32 itemId, uint32 botLevel)

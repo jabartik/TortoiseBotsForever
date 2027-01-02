@@ -43,6 +43,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <mutex>
 #include <unordered_set>
@@ -98,6 +99,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/WorldPosition.h"
 #include "runtime/BossPlanQuery.h"
+#include "runtime/HazardSameSidePolicy.h"
 #include "runtime/MemberParticipationPolicy.h"
 #include "runtime/RezHoldPolicy.h"
 #include "playerbot/strategy/AiObjectContext.h"
@@ -286,6 +288,12 @@ std::vector<std::uint32_t> FormationMembers(std::uint32_t leaderSpawnId)
 // no pending respawn (not loaded: unknown), or a formation the data does not list, is VisibleOrUnknown.
 enum class FormationStealth { NoneAlive, AllStealthed, VisibleOrUnknown };
 
+bool UnselectedRandomSpawn(Map const* map, std::uint32_t spawnId)
+{
+    uint32 const poolId = sPoolMgr->IsPartOfAPool<Creature>(spawnId);
+    return IsRandomCreaturePool(poolId) && !map->GetPoolData().IsSpawnedObject<Creature>(spawnId);
+}
+
 FormationStealth ReadFormationStealth(Map const* map, std::uint32_t leaderSpawnId)
 {
     std::vector<std::uint32_t> const members = FormationMembers(leaderSpawnId);
@@ -302,7 +310,7 @@ FormationStealth ReadFormationStealth(Map const* map, std::uint32_t leaderSpawnI
                 return FormationStealth::VisibleOrUnknown;
             any = true;
         }
-        else if (map->GetCreatureRespawnTime(spawnId) <= GameTime::GetGameTime())
+        else if (map->GetCreatureRespawnTime(spawnId) <= GameTime::GetGameTime() && !UnselectedRandomSpawn(map, spawnId))
             return FormationStealth::VisibleOrUnknown;
     }
     return any ? FormationStealth::AllStealthed : FormationStealth::NoneAlive;
@@ -1072,7 +1080,8 @@ void CollectHazardRestCircles(PlayerbotAI* memberAi, Player* bot, std::vector<ai
     }
 }
 
-// A member's walk-out scan keeps its points and path reads until the effects or ledge line change, or for up to 8 s.
+// Scans keep their reads for up to 8 s while the hazards and ledge line stay the same.
+// A stationary member outside the hazard can resume a reordered scan past 8 s to finish its unread exits.
 struct HazardScan
 {
     uint64 clouds = 0;        // DungeonRun::HazardRestCloudsKey of the effects the points were built against
@@ -1082,6 +1091,8 @@ struct HazardScan
     std::vector<uint32> readMs; // when each point's walk was read (0: not yet)
     ai::LedgeHold line;         // the ledge line the points were built against (off: none)
     bool doorEdgeAdded = false;
+    bool preferClearWalk = false;
+    float atX = 0.0f, atY = 0.0f;
 };
 std::unordered_map<ObjectGuid, HazardScan> sHazardScans;
 // Since when each member has been inside an effect (DungeonRun::HazardRestInsideMs).
@@ -1155,7 +1166,8 @@ float HazardSlackAt(HazardIdle const& mob, float reach, float x, float y, float 
 
 // A walk that crosses a shut door or the ledge line is no path.
 void ReadHazardWalk(Player* bot, WorldPosition const& from, DungeonRun::HazardRestCandidate& c,
-    std::vector<HazardIdle> const& idle, ai::LedgeHold const& line, std::vector<ai::AoeHazardCircle> const& circles)
+    std::vector<HazardIdle> const& idle, ai::LedgeHold const& line, std::vector<ai::AoeHazardCircle> const& circles,
+    bool preferClearWalk)
 {
     WorldPosition const to(bot->GetMapId(), c.x, c.y, c.z);
     std::vector<WorldPosition> const route = from.getPathTo(to, bot);
@@ -1169,11 +1181,13 @@ void ReadHazardWalk(Player* bot, WorldPosition const& from, DungeonRun::HazardRe
             way.push_back({route[k].getX(), route[k].getY()});
         c.pathOk = ai::LedgeHoldExitAllowed(line, {from.getX(), from.getY()}, way);
     }
-    c.crossesCloud = false;
-    bool const readClouds = DungeonRun::Tuning().hazardWalkOutFirm; // the key off: the walks rank as before
-    for (size_t k = 1; readClouds && c.pathOk && !c.crossesCloud && k < route.size(); ++k)
-        c.crossesCloud = ai::AoeWalkCrosses(circles, route[k - 1].getX(), route[k - 1].getY(), route[k - 1].getZ(),
+    c.pathCrossesCloud = false;
+    bool const firm = DungeonRun::Tuning().hazardWalkOutFirm;
+    bool const readClouds = firm || preferClearWalk;
+    for (size_t k = 1; readClouds && c.pathOk && !c.pathCrossesCloud && k < route.size(); ++k)
+        c.pathCrossesCloud = ai::AoeWalkCrosses(circles, route[k - 1].getX(), route[k - 1].getY(), route[k - 1].getZ(),
             route[k].getX(), route[k].getY());
+    c.crossesCloud = firm && c.pathCrossesCloud;
     c.pathLenYd = 0.0f;
     c.routeSlackYd = c.hostileSlackYd;
     for (size_t k = 1; c.pathOk && k < route.size(); ++k)
@@ -1237,7 +1251,8 @@ DungeonRun::HazardHold HazardHoldOf(PlayerbotAI* memberAi, Player* bot)
 }
 
 void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::vector<DungeonRun::HazardCloud>& clouds,
-    DungeonRun::Run::HazardWatch const* tried)
+    DungeonRun::Run::HazardWatch const* tried, DungeonRun::Run::RaidCloudMember const* cloud,
+    std::optional<ai::AoePoint> const& hazardLead)
 {
     if (!memberAi || !bot || !bot->IsAlive() || !bot->GetMap())
     {
@@ -1305,9 +1320,13 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
         line = ai::LedgeHold();
     bool const sameLine = scan.line.on == line.on && (!line.on ||
         (scan.line.ax == line.ax && scan.line.ay == line.ay && scan.line.bx == line.bx && scan.line.by == line.by));
-    bool const fresh = scan.points.empty() || scan.clouds != cloudsKey || !sameLine || now - scan.builtMs > 8000;
-    if (fresh)
-        sHazardIdle.stampMs = 0; // a new scan reads the idle hostiles anew, never from an earlier tick's read
+    bool const expired = now - scan.builtMs > 8000;
+    bool const goesOn = expired && hazardLead && scan.preferClearWalk && !inside &&
+        scan.next < scan.points.size() &&
+        std::fabs(scan.atX - bot->GetPositionX()) < 1.0f && std::fabs(scan.atY - bot->GetPositionY()) < 1.0f;
+    bool const fresh = scan.points.empty() || scan.clouds != cloudsKey || !sameLine || (expired && !goesOn);
+    if (fresh || goesOn)
+        sHazardIdle.stampMs = 0;
     std::vector<HazardIdle> const& idle = ReadHazardIdle(memberAi, bot, closest->x, closest->y);
     auto const addRing = [&](float ringYd, bool doorEdge = false)
     {
@@ -1346,23 +1365,31 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
             addRing(closest->radius + 1.0f);
         float const bx = bot->GetPositionX();
         float const by = bot->GetPositionY();
+        scan.atX = bx;
+        scan.atY = by;
         std::stable_sort(scan.points.begin(), scan.points.end(),
             [bx, by](DungeonRun::HazardRestCandidate const& a, DungeonRun::HazardRestCandidate const& b)
             {
                 return DungeonRun::HazardRestLikelierFirst(a, (a.x - bx) * (a.x - bx) + (a.y - by) * (a.y - by), b,
                     (b.x - bx) * (b.x - bx) + (b.y - by) * (b.y - by));
             });
+        if (hazardLead)
+            scan.preferClearWalk = PreferHazardSameSide(scan.points, {bx, by, bot->GetPositionZ()},
+                circles, *closest, hazardLead);
     }
     // Walks are read in that order, at most 12 a tick for the party, until a clean one is found (DungeonRun::HazardRestIsClean): for a member
     // standing IN the effect as many as the tick allows, for one only near it one a tick (hazardOutPending holds the rest meanwhile).
     if (scan.readMs.size() != scan.points.size())
         scan.readMs.assign(scan.points.size(), 0);
     WorldPosition const from(bot);
+    bool const preferClearWalk = hazardLead && scan.preferClearWalk;
+    bool walkRead = false;
     auto const readWalk = [&](std::size_t at)
     {
-        if (!sHazardReads.Take(now, bot->GetGUID().GetCounter()))
+        if ((preferClearWalk && !inside && walkRead) || !sHazardReads.Take(now, bot->GetGUID().GetCounter()))
             return false;
-        ReadHazardWalk(bot, from, scan.points[at], idle, line, circles);
+        ReadHazardWalk(bot, from, scan.points[at], idle, line, circles, preferClearWalk);
+        walkRead = true;
         return true;
     };
     // The last check's cheap half: the point's clearance from the effects and from the idle hostiles as they stand NOW.
@@ -1376,6 +1403,12 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
         for (HazardIdle const& mob : idle)
             c.hostileSlackYd = std::min(c.hostileSlackYd, HazardSlackAt(mob, HazardReach(mob.unit, bot), c.x, c.y, c.z));
     };
+    if (goesOn && !fresh)
+    {
+        scan.builtMs = now;
+        for (std::size_t i = 0; i < scan.points.size(); ++i)
+            recheck(i);
+    }
     bool pending = false;
     bool checkOwed = false;
     float const hereClearYd = nearDist - closest->radius;
@@ -1389,8 +1422,16 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
     auto const search = [&]
     {
         return DungeonRun::HazardRestScanTick(scan.points, scan.next, scan.readMs, now, inside, insideMs, readWalk, recheck,
-            pending, checkOwed, line.on ? &hereClearYd : nullptr, hereClearYd, addDoorEdge);
+            pending, checkOwed, line.on ? &hereClearYd : nullptr, hereClearYd, addDoorEdge, preferClearWalk);
     };
+    // TortoiseBots.Run.RaidCloudWalk: a spot the host refused him a walk to is not offered again: he gets the next one.
+    std::vector<std::size_t> refused;
+    for (std::size_t i = 0; cloud && i < scan.points.size(); ++i)
+        if (scan.points[i].floorOk && DungeonRun::RaidCloudSpotRefused(*cloud, scan.points[i].x, scan.points[i].y))
+        {
+            scan.points[i].floorOk = false;
+            refused.push_back(i);
+        }
     // TortoiseBots.Run.HazardWalkOutFirm: about to be ordered again after standing still, he gets the next landing, not the same one,
     // if that one is clean; else he keeps it (never traded for a spot beside a sleeping pack).
     std::vector<std::size_t> skipped;
@@ -1406,6 +1447,8 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
         scan.points[i].floorOk = true;
     if (!skipped.empty() && (pick < 0 || !DungeonRun::HazardRestIsClean(scan.points[static_cast<std::size_t>(pick)])))
         pick = search();
+    for (std::size_t const i : refused)
+        scan.points[i].floorOk = true;
     if (checkOwed)
         sHazardReads.Owe(bot->GetGUID().GetCounter());
     if (pick < 0)
@@ -1772,6 +1815,11 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
     f.unreadMemberSlots = 0;
     Group* const group = lead->GetGroup();
     bool const raidRun = c.rec->raid && group && group->isRaidGroup();
+    // When both switches are on, RaidCloudWalk decides in a raid and HazardSameSide (a party rule) in a party.
+    std::optional<ai::AoePoint> hazardLead;
+    if (DungeonRun::Tuning().hazardSameSide && !IsPlayerLed(*c.rec) && !c.rec->raid &&
+        c.map->IsDungeon() && !c.map->IsRaid() && lead->IsAlive())
+        hazardLead = ai::AoePoint{lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()};
     std::vector<fx::PartyEntry> party;
     std::vector<ObjectGuid> order;
     std::vector<std::string> names;
@@ -1820,6 +1868,19 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
     f.directJoinSupported = true;
     f.directJoinRead = joinWanted;
     std::map<ObjectGuid, RunRec::RaidRole> roles;   // this tick's last known raid roles (a raid run only)
+    // TortoiseBots.Run.RaidCloudWalk: the walk reads of a tick are few (DungeonRun::HazardReadBudget), so a raid reads the
+    // healers' ways out first and the tanks' last: after the loop, in that order.
+    bool const ranked = raidRun && DungeonRun::Tuning().raidCloudWalk && !IsPlayerLed(*c.rec);
+    struct CloudRead { int rank; std::size_t at; PlayerbotAI* memberAi; Player* bot; };
+    std::vector<CloudRead> cloudReads;
+    auto const readHazard = [&](PlayerbotAI* memberAi, Player* bot, fx::PartyEntry& e)
+    {
+        auto const watch = c.rec->run.hazardFirm.find(e.name);
+        auto const cloud = c.rec->run.raidCloud.find(e.name);
+        ReadMemberHazard(memberAi, bot, e.fact, f.hazardClouds,
+            watch == c.rec->run.hazardFirm.end() ? nullptr : &watch->second,
+            ranked && cloud != c.rec->run.raidCloud.end() ? &cloud->second : nullptr, hazardLead);
+    };
     for (size_t i = 0; i < order.size(); ++i)
     {
         Player* bot = i == 0 ? lead : ObjectAccessor::FindPlayer(order[i]);
@@ -2040,8 +2101,10 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         m.inCombat = e.inCombat;
         if (DungeonRun::Tuning().hazardRest && sameMap && !e.inCombat)
         {
-            auto const watch = c.rec->run.hazardFirm.find(e.name);
-            ReadMemberHazard(memberAi, bot, m, f.hazardClouds, watch == c.rec->run.hazardFirm.end() ? nullptr : &watch->second);
+            if (ranked)
+                cloudReads.push_back({e.tank ? 2 : e.healer ? 0 : 1, party.size(), memberAi, bot});
+            else
+                readHazard(memberAi, bot, e);
         }
         m.pullHeld = memberAi && memberAi->HasPullWindow(); // #1016: still in the pull's join window
         m.spirit = bot->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION);
@@ -2137,6 +2200,10 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         }
         party.push_back(e);
     }
+    std::stable_sort(cloudReads.begin(), cloudReads.end(),
+        [](CloudRead const& a, CloudRead const& b) { return a.rank < b.rank; });
+    for (CloudRead const& later : cloudReads)
+        readHazard(later.memberAi, later.bot, party[later.at]);
     // Bounded: a clock is dropped after kParticipationForgetMs unseen, and the oldest ones once the map is full.
     if (c.state->participation.size() > DungeonRun::kParticipationClocksMax)
         DungeonRun::PruneParticipationClocks(c.state->participation, c.nowMs);
@@ -3345,6 +3412,28 @@ std::uint32_t WalkedPathId(std::uint32_t spawnId, std::uint32_t entry, Creature*
     return addon ? addon->PathId : 0;
 }
 
+bool StandPullBodyStill(Creature* body)
+{
+    if (!body->GetCreatureData() || body->IsInCombat() || body->IsInEvadeMode() || body->isMoving() ||
+        body->HasUnitState(UNIT_STATE_FLEEING) ||
+        body->GetDefaultMovementType() != IDLE_MOTION_TYPE ||
+        body->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE ||
+        WalkedPathId(body->GetSpawnId(), body->GetEntry(), body))
+        return false;
+    Position const& home = body->GetHomePosition();
+    if (body->GetExactDist(home.GetPositionX(), home.GetPositionY(), home.GetPositionZ()) > 5.0f)
+        return false;
+    CreatureGroup* const group = body->GetFormation();
+    FormationInfo const* const info = group ? nullptr : sFormationMgr->GetFormationInfo(body->GetSpawnId());
+    auto const leaderSpawn = group ? group->GetLeaderSpawnId() : (info ? info->LeaderSpawnId : 0);
+    if (!leaderSpawn || leaderSpawn == body->GetSpawnId())
+        return true;
+    Creature* const leader = group ? group->GetLeader() : body->GetMap()->GetCreatureBySpawnId(leaderSpawn);
+    return leader && !leader->isMoving() && leader->GetDefaultMovementType() == IDLE_MOTION_TYPE &&
+        leader->GetMotionMaster()->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE &&
+        !WalkedPathId(leader->GetSpawnId(), leader->GetEntry(), leader);
+}
+
 bool PathCycleMs(std::uint32_t spawnId, std::uint32_t entry, Creature* creature, std::uint32_t& cycleMs)
 {
     std::uint32_t const pathId = WalkedPathId(spawnId, entry, creature);
@@ -3833,8 +3922,9 @@ public:
                             m.evading = body->IsInEvadeMode();
                         }
                     }
-                    else if (_c.map->GetCreatureRespawnTime(member) > GameTime::GetGameTime())
-                        m.read = true; // dead, body despawned and a respawn pending
+                    else if (_c.map->GetCreatureRespawnTime(member) > GameTime::GetGameTime() ||
+                        UnselectedRandomSpawn(_c.map, member))
+                        m.read = true;
                     if (auto const later = laterRowOf.find(member); later != laterRowOf.end())
                     {
                         m.laterRow = true;
@@ -3848,6 +3938,8 @@ public:
         // One observation of a body: its formation, whether it lives, and (a stand-pull pull row only) whether the WHOLE formation is
         // stealthed, read over the configured members (ReadFormationStealth), once per formation. A dead body (a corpse still
         // loaded) takes the same read, so a surviving stealthed escort counts whether the corpse is loaded or gone.
+        bool const readStill = standPullRow && DungeonRun::Tuning().standPullAwayLocate && !IsPlayerLed(*_c.rec) &&
+            !_c.rec->raid && _c.map && _c.map->IsDungeon() && !_c.map->IsRaid() && !_f.anyInCombat;
         auto fillBody = [&](fx::StandPullOwnObs& o, Creature* body)
         {
             if (!body || !body->IsAlive())
@@ -3862,6 +3954,7 @@ public:
             o.evading = body->IsInEvadeMode();
             o.health = body->GetHealth();
             o.maxHealth = body->GetMaxHealth();
+            o.still = readStill && StandPullBodyStill(body);
         };
         // The distance to the row's point is the stealth bait's note alone (Facts::standPullOwnNearestYd): read on a bait row only,
         // and a formation's members are listed once per read (FormationMembers scans the spawn data).
@@ -3930,11 +4023,22 @@ public:
         };
         for (std::uint32_t spawnId : spawnIds)
         {
+            Creature* const creature = _c.map->GetCreatureBySpawnId(spawnId);
+            bool const respawnPending = !creature && _c.map->GetCreatureRespawnTime(spawnId) > GameTime::GetGameTime();
+            if (standPullRow && !creature && !respawnPending && UnselectedRandomSpawn(_c.map, spawnId))
+            {
+                fx::StandPullOwnObs o;
+                o.spawnId = spawnId;
+                o.formation = kFormationSpawnTag | std::uint64_t(spawnId);
+                o.ownSpawn = true;
+                out.push_back(o);
+                continue;
+            }
             if (FormationInfo const* formation = sFormationMgr->GetFormationInfo(spawnId))
                 noteFormation(std::uint32_t(formation->LeaderSpawnId));
-            if (Creature* creature = _c.map->GetCreatureBySpawnId(spawnId))
+            if (creature)
                 observe(creature, spawnId, true);
-            else if (_c.map->GetCreatureRespawnTime(spawnId) > GameTime::GetGameTime())
+            else if (respawnPending)
             {
                 // Dead, its body despawned (respawn pending): its configured formation still counts (ReadFormationStealth, the
                 // formation data and not the bodies present). A living member that is visible or not loaded (an escort outside
@@ -4025,9 +4129,10 @@ public:
                 {
                     if (o.formation != row.formation || !o.bodyGuid)
                         continue;
-                    if (DungeonRun::StandPullAwayBodyEligible(run, _f, fx::StandPullOwnBodyOf(o)) &&
-                        ai::PlanDistance(step.x, step.y, step.z, o.x, o.y, o.z) >= DungeonRun::kAwayLocateMinYd &&
-                        ai::PlanDistance(step.x, step.y, step.z, o.x, o.y, o.z) <= DungeonRun::kAwayLocateMaxYd)
+                    DungeonRun::StandPullOwnBody const body = fx::StandPullOwnBodyOf(o);
+                    float const yd = ai::PlanDistance(step.x, step.y, step.z, o.x, o.y, o.z);
+                    if (DungeonRun::StandPullAwayBodyEligible(run, _f, body) &&
+                        DungeonRun::StandPullAwayBodyInWindow(run, _f, body, yd))
                     {
                         eligible = true;
                         break;
@@ -4811,10 +4916,16 @@ public:
         return PathCycleMs(spawnId, step.entry, _c.map->GetCreatureBySpawnId(spawnId), cycleMs);
     }
 
-    void HopCandidates(float range, float, float, float, std::vector<fx::HopObs>& out) override
+    void HopCandidates(float range, float cx, float cy, float cz, std::vector<fx::HopObs>& out) override
     {
         perfguard::ScopedWork perfHopCandidates("pass", "run", "hop-candidates");
         Player* const lead = _c.lead;
+        DungeonRun::Run const& run = _c.rec->run;
+        ai::PlanStep const* const step = DungeonRun::FactStep(run);
+        bool const checkPoolWalk = step && step->kind == ai::PlanStepKind::Move && !run.walkBack &&
+            !run.detour && !run.regroup && fx::Dist3(lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(),
+                cx, cy, cz) > DungeonRun::kArriveYd;
+        std::optional<fx::PathObs> walk;
         std::list<Unit*> hostiles;
         Trinity::AnyUnfriendlyUnitInObjectRangeCheck check(lead, lead, range);
         Trinity::UnitListSearcher<Trinity::AnyUnfriendlyUnitInObjectRangeCheck> searcher(lead, hostiles, check);
@@ -4852,6 +4963,20 @@ public:
             {
                 ++_c.R().losQueries;
                 h.los = IsWithinLOSInMapCompat(lead, unit);
+                auto const* creature = static_cast<Creature const*>(unit);
+                if (checkPoolWalk && h.los && fx::Dist3(h.x, h.y, h.z, cx, cy, cz) > DungeonRun::kHopPullYd &&
+                    !creature->IsDungeonBoss() && !creature->isWorldBoss() &&
+                    !ai::GetDungeonPlans().IsBossEntry(_c.map->GetId(), h.entry))
+                    if (CreatureData const* data = sObjectMgr->GetCreatureData(creature->GetSpawnId());
+                        data && IsRandomCreaturePool(data->poolId))
+                    {
+                        if (!walk)
+                            walk = QueryPath(_c, lead, cx, cy, cz);
+                        if (walk->calculated && !walk->noPath && !walk->incomplete && !walk->shortcut && !walk->notUsingPath)
+                            for (std::size_t i = 1; i < walk->points.size() && !h.onPoolWalk; ++i)
+                                h.onPoolWalk = DungeonRun::SegmentDistance(walk->points[i - 1], walk->points[i],
+                                    h.x, h.y, h.z) <= DungeonRun::kHopPullYd;
+                    }
                 if (h.los && paths < fx::kMaxHopPaths)
                 {
                     ++paths;
@@ -5006,7 +5131,8 @@ public:
     void ReadBossDoor(Facts& f, ai::PlanStep const& boss, ai::PlanStep const& point)
     {
         GameObject* door = nullptr;
-        fx::ReadWaitObject(f, ReadObject(boss.door, boss.x, boss.y, boss.z, ai::kPlanDoorSearchYd, &door));
+        fx::ReadWaitObject(f, ReadObject(boss.door ? boss.door : boss.entry,
+            boss.x, boss.y, boss.z, ai::kPlanDoorSearchYd, &door));
         if (!f.objectIsDoor || !door)
             return;
         DoorWatch::DoorBox const box = ReadBossDoorBox(*door);
@@ -5489,6 +5615,9 @@ void ReadStep(Ctx& c, Facts& f)
     CoreStepWorld world(c, f);
     fx::ReadStepFacts(f, run, lead, c.state->moveProbe, world);
     auto const* bossRow = DungeonRun::FactStep(run);
+    if (auto const* door = DungeonRun::RitualRetryDoor(run); door && bossRow == DungeonRun::Current(run) &&
+        lead.alive && c.map && c.map == c.lead->FindMap() && run.plan->map == lead.mapId && !f.anyInCombat)
+        world.ReadBossDoor(f, *door, *bossRow);
     if (auto const* bossDoor = DungeonRun::BossDoorRow(run);
         bossDoor && bossRow == DungeonRun::Current(run) && lead.alive && c.map && c.map == c.lead->FindMap() &&
         run.plan->map == lead.mapId)
@@ -5516,6 +5645,12 @@ void ReadStep(Ctx& c, Facts& f)
         f.bossEncounterKnown = record != midbind::BossRecord::None;
         f.bossEncounterDone = record == midbind::BossRecord::Done;
     }
+    if (DungeonRun::EscortEventOn(run) && (!bossRow || bossRow->kind != ai::PlanStepKind::Boss) && c.map &&
+        c.lead->FindMap() == c.map && run.plan && run.plan->map == lead.mapId)
+        if (ai::PlanStep const* const b = DungeonRun::EscortLastBoss(run)) {
+            f.bossEncounterKnown = BossRecordOf(c.map, b->entry) != midbind::BossRecord::None;
+            f.bossEncounterDone = BossRecordOf(c.map, b->entry) == midbind::BossRecord::Done;
+        }
     if (bossRow && c.map && c.lead->FindMap() == c.map && run.plan && run.plan->map == lead.mapId &&
         fx::BossFoughtBeforeHisRow(run, *bossRow) && BossRecordOf(c.map, bossRow->entry) == midbind::BossRecord::Done)
     {
@@ -6011,15 +6146,16 @@ bool StepOffTraceDue(std::uint64_t guid)
 // Where the tank steps off a stand it cannot see its pull from (DungeonRun::UnitFact::stepOff*): the first point on the straight way from the
 // stand's point to the unit that has its line of sight, asked every 2 yd out to DungeonRun::kStandPullStepOffSearchYd, on the ground, dry,
 // within 10 yd of the stand's own height. The tank walks at the unit to open, so that line is where a step off the stand gains it; a step to
-// the side is not searched and reads as no point (the run pauses then rather than guess a spot by a patrol lane). One ray per point, the first
-// hit ends it, so a stand whose sight is only nicked costs one or two.
+// the side is not searched and reads as no point (the run pauses then rather than guess a spot by a patrol lane).
 // A body row (bodyRow: its pull row carries kPlanFlagStandPullBody) judges each such point on the navmesh first (orders::StepOffOnMesh): the stand's
 // own path to it, one query per point with sight. The point is kept when the path ends on it, moved to the path's end when the path ends beside it
-// (and the end has sight too), and skipped otherwise, and the search goes on. Its search stops at kBodyPullStepOffYd, 3D from the stand. Plain rows
-// read exactly as before. For a walker the stand sees now but not at its blocked ahead sample (aheadProbe: the body row's body-pull-after-lap
+// (and the end has sight too), and skipped otherwise. Its search stops at kBodyPullStepOffYd, 3D from the stand.
+// With StepOffOnMesh, plain rows try up to six visible points and keep the first visible point as a fallback.
+// For a walker the stand sees now but not at its blocked ahead sample (aheadProbe: the body row's body-pull-after-lap
 // step-off, both keys on), a candidate must see both the walker now and that blocked sample (o.aheadBlock*).
 bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float uy, float uz, bool bodyRow, bool aheadProbe,
-    fx::StandPullUnitObs& o, uint32& losQueries, uint32& pathQueries, std::uint64_t unitGuid, uint32 rowFlags)
+    bool plainMesh, fx::StandPullUnitObs& o, uint32& losQueries, uint32& pathQueries, std::uint64_t unitGuid,
+    uint32 rowFlags)
 {
     Map* const map = lead ? lead->GetMap() : nullptr;
     if (!map)
@@ -6068,8 +6204,20 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
                 static_cast<unsigned long long>(unitGuid), o.stepOffX, o.stepOffY, o.stepOffZ, p.angleDeg, p.yd);
     };
     fx::StepOffProbe taken;
-    bool const found = fx::ScanStepOffProbes(stand.x, stand.y, dx, dy, limitYd, bodyRow, [&](fx::StepOffProbe const& p)
+    auto const take = [&](fx::StepOffProbe const& p, float x, float y, float z)
     {
+        o.stepOffKnown = true;
+        o.stepOffX = x;
+        o.stepOffY = y;
+        o.stepOffZ = z;
+        taken = p;
+        return true;
+    };
+    uint32 const pathsBefore = pathQueries;
+    bool const picked = fx::ScanStepOffProbes(stand.x, stand.y, dx, dy, limitYd, bodyRow, [&](fx::StepOffProbe const& p)
+    {
+        if (plainMesh && pathQueries - pathsBefore >= 6)
+            return true;
         float const yd = p.yd;
         float const px = p.x, py = p.y;
         float const ground = GetHeightCompat(map, px, py, stand.z + 5.0f);
@@ -6081,8 +6229,10 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
             return reject(p, "liquid", yd); // never a step into lava or water
         if (!seesUnit(px, py, ground))
             return reject(p, "no sight", yd);
+        if (plainMesh && pathQueries == pathsBefore)
+            take(p, px, py, ground);
         float x = px, y = py, z = ground;
-        if (bodyRow)
+        if (bodyRow || plainMesh)
         {
             // The stand's own navmesh path to the point, asked as CheckLeadMove asks a body walk's (the tiles between them loaded first).
             ai::WorldPosition const startPos(lead->GetMapId(), stand.x, stand.y, stand.z);
@@ -6105,10 +6255,8 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
             case orders::StepOffMeshPick::Skip:
                 return reject(p, "path", yd);
             case orders::StepOffMeshPick::Snap:
-                // The tank walks to the path's end, so that is where the point must see the unit (one more sight query), and the end must
-                // still lie inside the body bound (kBodyPullStepOffYd, 3D from the stand): the policy refuses a farther step off anyway.
-                if (ai::PlanDistance(end.x, end.y, end.z, stand.x, stand.y, stand.z) > DungeonRun::kBodyPullStepOffYd)
-                    return reject(p, "snap past the body bound", yd);
+                if (ai::PlanDistance(end.x, end.y, end.z, stand.x, stand.y, stand.z) > limitYd)
+                    return reject(p, bodyRow ? "snap past the body bound" : "snap past the search limit", yd);
                 // A snapped end inside the tank's own arrival tolerance is no step it can take: StandPullNoLosCheck pauses
                 // there while it still lacks the sight, so keep searching for a point farther out.
                 if (ai::PlanDistance(end.x, end.y, end.z, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()) <=
@@ -6125,13 +6273,13 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
             case orders::StepOffMeshPick::Accept:
             {
                 // The path may end up to the arrival tolerance away from the sampled point; the tank walks that path, so a
-                // displaced endpoint must pass the same body bounds and dry-ground checks as Snap and see the unit too
+                // displaced endpoint must pass the same search limit and dry-ground checks as Snap and see the unit too
                 // (or the search goes on to the next sample).
                 float const edx = end.x - px, edy = end.y - py, edz = end.z - ground;
                 if (edx * edx + edy * edy + edz * edz > 0.0001f)
                 {
-                    if (ai::PlanDistance(end.x, end.y, end.z, stand.x, stand.y, stand.z) > DungeonRun::kBodyPullStepOffYd)
-                        return reject(p, "end past the body bound", yd);
+                    if (ai::PlanDistance(end.x, end.y, end.z, stand.x, stand.y, stand.z) > limitYd)
+                        return reject(p, bodyRow ? "end past the body bound" : "end past the search limit", yd);
                     if (liquid::PointRefusedOnMap(map, end.x, end.y, end.z))
                         return reject(p, "end liquid", yd);
                     if (!seesUnit(end.x, end.y, end.z))
@@ -6141,13 +6289,19 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
             }
             }
         }
-        o.stepOffKnown = true;
-        o.stepOffX = x;
-        o.stepOffY = y;
-        o.stepOffZ = z;
-        taken = p;
-        return true;
+        if (plainMesh)
+        {
+            // Replacing the fallback with a point the policy cannot order would pause the run.
+            float const fromStand = ai::PlanDistance(x, y, z, stand.x, stand.y, stand.z);
+            float const fromLead = ai::PlanDistance(x, y, z,
+                lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ());
+            if (!orders::PlainStepOffCanWalk(fromStand, fromLead, DungeonRun::kStandPullStepOffYd,
+                    DungeonRun::kStandPullStepOffArriveYd))
+                return reject(p, "outside the plain walk limits", yd);
+        }
+        return take(p, x, y, z);
     });
+    bool const found = picked || (plainMesh && o.stepOffKnown);
     finish(found, taken);
     return found;
 }
@@ -6635,7 +6789,6 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
         // TortoiseBots.Run.PatrollerShotGate: the stand's shot range is measured from the stand point on a pull or boss
         // stand-pull row (the lead bot may stand up to kHoldReturnYd off it), so the host asks sight for those too.
         ai::PlanStep const* const shotStand = row ? DungeonRun::StandPullStand(rec.run, *row) : nullptr;
-        // A body pull's row (kPlanFlagStandPullBody): its step-off point is judged on the navmesh (ReadStepOffPoint). Plain rows are unchanged.
         // The policy's own predicate: a player-led run and a row with no fight point are plain rows here too.
         bool const bodyRow = sightStand && DungeonRun::StandReturnBodyRow(rec.run);
         fx::FillStandPullUnits(f, [&c, sightStand, bodyRow, row](std::uint64_t handle, bool wantLos, fx::StandPullUnitObs& o)
@@ -6737,9 +6890,13 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                         DungeonRun::Tuning().standPullShotLosAhead && !o.losStandAhead && o.aheadBlockMs > 0 &&
                         !o.aheadBlockLead;
                     if (!o.losStand || aheadProbe)
+                    {
+                        bool const plainMesh = !bodyRow && DungeonRun::Tuning().stepOffOnMesh && !c.rec->raid &&
+                            !IsPlayerLed(*c.rec) && c.map && c.map->IsDungeon() && !c.map->IsRaid();
                         ReadStepOffPoint(c.lead, *sightStand, creature->GetPositionX(), creature->GetPositionY(),
-                            creature->GetPositionZ(), bodyRow, aheadProbe, o, c.R().losQueries, c.R().pathQueries,
-                            handle, c.rec->run.plan && DungeonRun::Current(c.rec->run) ? DungeonRun::Current(c.rec->run)->flags : 0u);
+                            creature->GetPositionZ(), bodyRow, aheadProbe, plainMesh, o,
+                            c.R().losQueries, c.R().pathQueries, handle, row ? row->flags : 0u);
+                    }
                 }
             }
         }, shotStand);

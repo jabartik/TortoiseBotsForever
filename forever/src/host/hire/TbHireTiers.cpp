@@ -39,6 +39,7 @@
 #include "WorldSession.h"
 
 
+#include "host/gear/TbGearSourceTier.h"
 #include "host/gear/TbGearVarietyPure.h"
 
 #include "playerbot/AiFactory.h"
@@ -55,6 +56,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -77,6 +79,7 @@ void LogAt(char const* logger, LogLevel level, fmt::format_string<Args...> messa
 
 std::mutex g_gearMutex;
 std::vector<TierGearRow> g_gearRows;
+std::unordered_map<uint32, uint8> g_setTiers;
 
 char const* const kGearTable = "tortoise_bots_hire_gear";
 char const* const kGearSelect = "SELECT `class`, `spec`, `race`, `tier`, `slot`, `item_id` FROM `tortoise_bots_hire_gear`";
@@ -536,8 +539,14 @@ void LoadAtStartup()
                 row.tier = fields[3].GetUInt8();
                 row.slot = fields[4].GetUInt8();
                 row.itemId = fields[5].GetUInt32();
+                if (row.itemId && gear::GearItemIsRetired(row.itemId))
+                    continue;
                 if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(row.itemId))
+                {
                     row.itemLevel = proto->GetBaseItemLevel();
+                    if (uint32 const set = proto->GetItemSet(); set && (!g_setTiers[set] || g_setTiers[set] > row.tier))
+                        g_setTiers[set] = row.tier;
+                }
                 rows.push_back(row);
             } while (result->NextRow());
     }
@@ -552,6 +561,11 @@ void LoadAtStartup()
         LogAt("tortoisebots", LOG_LEVEL_INFO, "TortoiseBots: loaded {} hire gear rows", count);
 }
 
+uint8 SetPieceTier(Item const* item)
+{
+    auto const tier = g_setTiers.find(item ? item->GetTemplate()->GetItemSet() : 0);
+    return tier == g_setTiers.end() ? 0 : tier->second;
+}
 void RegisterScripts()
 {
     new HireContractKillScript();

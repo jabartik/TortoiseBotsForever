@@ -1,5 +1,6 @@
 #pragma once
 #include "host/TbSpellHelpers.h"
+#include "host/TbWarlockRaid.h"
 
 #include <algorithm>
 
@@ -8,6 +9,7 @@
 #include "playerbot/strategy/actions/GiveItemAction.h"
 #include "host/TbRunLent.h"
 #include "playerbot/AoeFearPolicy.h"
+#include "WarlockTriggers.h"
 #include "../../../runtime/policy/pet/VoidwalkerPolicy.h"
 #include "WarlockPetTaunt.h"
 #include "WarlockCurseOrder.h"
@@ -19,6 +21,13 @@
 
 namespace ai
 {
+    inline bool WarlockSummonBlockedBySacrifice(PlayerbotAI* ai)
+    {
+        Player* bot = ai->GetBot();
+        bool const buffActive = bot && (ai->HasAura(18789, bot) || ai->HasAura(18790, bot) ||
+            ai->HasAura(18791, bot) || ai->HasAura(18792, bot));
+        return TortoiseBots::WarlockSummonBlockedBySacrifice(buffActive, PlayerOrderedPet(ai));
+    }
 	SNARE_ACTION(CastDeathCoilSnareAction, "death coil");
 	SNARE_ACTION(CastCurseOfExhaustionSnareAction, "curse of exhaustion");
 	ENEMY_HEALER_ACTION(CastDeathCoilOnHealerAction, "death coil");
@@ -152,6 +161,11 @@ namespace ai
     {
     public:
 		CastSoulFireAction(PlayerbotAI* ai) : CastSpellAction(ai, "soul fire") {}
+        bool isUseful() override
+        {
+            Aura* proc = WarlockEndgameDps(ai, GetTarget()) ? ai->GetAura("decimation", bot) : nullptr;
+            return (playerOrder || (proc && proc->GetDuration() > 0)) && CastSpellAction::isUseful();
+        }
     };
 
 	BUFF_ACTION(CastDarkPactAction, "dark pact");
@@ -610,6 +624,8 @@ namespace ai
 
         bool isUseful() override
         {
+            if (WarlockSummonBlockedBySacrifice(ai))
+                return false;
             Unit* pet = AI_VALUE(Unit*, "pet target");
             if (pet)
             {
@@ -628,6 +644,8 @@ namespace ai
 
         bool isUseful() override
         {
+            if (WarlockSummonBlockedBySacrifice(ai))
+                return false;
             Unit* pet = AI_VALUE(Unit*, "pet target");
             if (pet)
             {
@@ -646,6 +664,8 @@ namespace ai
 
         bool isUseful() override
         {
+            if (WarlockSummonBlockedBySacrifice(ai))
+                return false;
             Unit* pet = AI_VALUE(Unit*, "pet target");
             if (pet)
             {
@@ -679,6 +699,8 @@ namespace ai
 
         bool isUseful() override
         {
+            if (WarlockSummonBlockedBySacrifice(ai))
+                return false;
             Unit* pet = AI_VALUE(Unit*, "pet target");
             if (pet)
             {
@@ -926,7 +948,12 @@ namespace ai
     public:
         CastLifeTapAction(PlayerbotAI* ai) : CastSpellAction(ai, "life tap") {}
         virtual std::string GetTargetName() override { return "self target"; }
-        virtual bool isUseful() override { return AI_VALUE2(uint8, "health", "self target") > sPlayerbotAIConfig.lowHealth; }
+        bool isUseful() override
+        {
+            return AI_VALUE2(uint8, "health", "self target") > sPlayerbotAIConfig.lowHealth &&
+                (playerOrder || !WarlockEndgameDps(ai, AI_VALUE(Unit*, "current target")) ||
+                    WarlockTapKeepsHealthFloor(ai));
+        }
     };
 
     class CastAmplifyCurseAction : public CastBuffSpellAction

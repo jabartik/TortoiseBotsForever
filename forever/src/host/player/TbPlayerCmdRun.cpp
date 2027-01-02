@@ -15,6 +15,7 @@
 #include "Config.h"
 #include "GameTime.h"
 #include "Group.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 
@@ -117,7 +118,10 @@ std::string RunText(run::RunRec const& rec)
     std::string const why = RunStatusWhy(state, run::IsPlayerLed(rec), rec.stopReason, rec.run.note);
     if (!why.empty())
         line += " - " + PlayerRunReason(DungeonRun::PlayerPackPauseNote(why));
-    return PlayerWords(std::move(line));
+    line = PlayerWords(std::move(line));
+    if (rec.guideRaid)
+        return run::guide::ChatLine(std::move(line));
+    return line;
 }
 
 std::string EventText(run::RunRec const& rec, run::RunEvent const& event)
@@ -132,6 +136,8 @@ std::string EventText(run::RunRec const& rec, run::RunEvent const& event)
         line += " unit=" + std::to_string(event.unit);
     if (!event.why.empty())
         line += " " + PlayerRunReason(DungeonRun::PlayerPackPauseNote(event.why), event.kind != "leave-later");
+    if (rec.guideRaid)
+        return run::guide::ChatLine(std::move(line));
     return line;
 }
 
@@ -340,13 +346,24 @@ bool WantsGuide(Player* player, std::vector<std::string> const& words, bool ownB
         namesOther, botCanTank, slice::hybrid::CanLeadRun(unsigned(player->GetClass())), PlayerbotAI::IsTank(player));
 }
 
+bool RaidGuideAvailable(Player* player, Group const* group)
+{
+    Map const* const map = player->FindMap();
+    return run::guide::CheckStart(run::PlayerTankGuideOn(), run::PlayerTankGuideRaidOn(), true,
+        group && group->isRaidGroup(), map && map->IsRaid()) == run::guide::StartGate::Raid;
+}
+
 // With the guide on, someone whose class can tank is not told that a player cannot: he is told how to.
 std::string NeedsTankText(Player* player)
 {
     Group* const group = player->GetGroup();
-    if (!run::PlayerTankGuideOn() || (group && group->isRaidGroup()) ||
+    bool const raid = group && group->isRaidGroup();
+    if (!run::PlayerTankGuideOn() || (raid && !RaidGuideAvailable(player, group)) ||
         !slice::hybrid::CanLeadRun(unsigned(player->GetClass())))
         return kRunNeedsBotTank;
+    if (raid)
+        return "This run has no tank yet. To tank it yourself, lead the raid and type .bot run start [<plan>] tank " +
+            std::string(player->GetName()) + ".";
     return "This run has no tank yet. To tank it yourself, lead the party and type .bot run start [<plan>] tank " +
         std::string(player->GetName()) + ". Or make a warrior, druid or paladin bot of your party the tank: "
         ".bot run start [<plan>] tank <Bot>.";
@@ -820,7 +837,8 @@ bool HandleRunCommand(Player* player, std::string_view tail)
                 for (std::size_t i = 1; i + 1 < words.size(); ++i)
                     if (LowerWord(words[i]) == "tank")
                         tankName = words[i + 1];
-                if (WantsGuide(player, words))
+                bool const guide = WantsGuide(player, words);
+                if (guide)
                 {
                     if (std::string const detail = run::GuideCommanderRefusal(player, true); !detail.empty())
                     {
@@ -829,7 +847,8 @@ bool HandleRunCommand(Player* player, std::string_view tail)
                     }
                     tankName = GuideKeyBot(player);     // the binding needs a bot; he stays the tank
                 }
-                Outcome const bound = BindOwnParty(player, tankName);
+                Outcome const bound = guide && RaidGuideAvailable(player, player->GetGroup()) ?
+                    BindOwnParty(player, tankName, true) : BindOwnParty(player, tankName);
                 if (!bound.ok)
                 {
                     if (bound.code == "party-no-tank")

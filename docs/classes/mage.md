@@ -58,7 +58,7 @@ A direct *Blink Back* order bypasses this idle-enemy check and its two-second pa
 - Consumes a *Missile Barrage* proc (talent) with a free, faster *Arcane Missiles* channel before the next *Fireball*, and waits only for the shortened channel.
 - Consumes *Presence of Mind* with instant *Pyroblast*.
 - Never starts a full-length *Pyroblast* only to renew its burn: without *Heating Up* or *Presence of Mind*, *Fireball* does more in the same time.
-- Uses *Fire Blast* as an instant finishing blow below 20% target health.
+- Uses *Fire Blast* on cooldown in PvE and raids (instant, above the Fireball filler) and as a finishing blow below 20% target health.
 - Uses *Blast Wave* on enemies that reach it inside 10 yards, but holds it while a sheeped or sapped mob, a mob marked for crowd control (whichever party member was ordered to control it, even before its pack is pulled and it joins the fight, hostile or still neutral), or a mob ordered ignored with `.tb ignore` stands inside the same 10-yard burst, so the pack's crowd control is not shattered and the ignored mob is left alone.
 - Casts *Arcane Explosion* when 3 or more enemies cluster inside 10 yards and none of them is loose on the party.
 - Automatically falls back to *Frostbolt* when facing fire-immune enemies with the [spell-school switch](../../forever/docs/TB-COMMANDS.md#spell-school-switch-read-out-48) on: the Fireball row cannot land, so the filler casts the switch's pick (*Frostbolt*) in its own turn. With the key at its default 0 the template-immunity gate only vetoes *Fireball*, and the bot waits.
@@ -70,6 +70,7 @@ A direct *Blink Back* order bypasses this idle-enemy check and its two-second pa
 - Casts *Heating Up*'s *Pyroblast* at the proc's last stack, or with a partial stack just before it expires (the Arcane preset takes the same fire talent).
 - Casts *Arcane Barrage* when the build has the talent. The current Arcane preset does not buy it, so the row stays quiet until it does; the spell is instant and can trigger *Missile Barrage*.
 - Spends *Arcane Wrath* whenever its 6-second cooldown is ready; the nuke scales with maximum mana.
+- Uses *Fire Blast* on cooldown in PvE and raids (instant, between *Arcane Wrath* and *Arcane Blast*).
 - Uses *Presence of Mind* for instant burst spells.
 - Casts *Arcane Explosion* at point-blank range when enemies close in. The shared area-spell safety rules still apply.
 

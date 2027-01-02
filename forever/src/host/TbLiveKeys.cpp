@@ -50,6 +50,7 @@ void LoadConfig()
     k.hunterStuckMelee = flag("TortoiseBots.Run.HunterStuckMelee", false);
     k.idlePackFloor = flag("TortoiseBots.Run.IdlePackFloor", true);
     k.playerTankGuide = flag("TortoiseBots.Run.PlayerTankGuide", false);
+    k.playerTankGuideRaid = flag("TortoiseBots.Run.PlayerTankGuideRaid", false);
     k.rogueShank = flag("TortoiseBots.Run.RogueShank", true);
     k.recallWalkFirst = flag("TortoiseBots.Run.RecallWalkFirst", true);
     k.standHoldWalkFirst = flag("TortoiseBots.Run.StandHoldWalkFirst", false);

@@ -38,8 +38,8 @@ class PooledBossRows(unittest.TestCase):
         self.assertIn("wanted.insert(step.entry);", build)
         # Both loads build the index with the plan table they validate against, and a reload also keeps the entries of the plan snapshots the runs in
         # progress still hold (the boot load has none), so a boss step the edit drops stays indexed for the run that still searches it.
-        self.assertIn("BuildSpawnIndex(staged->units.store, next, keepEntries)", units)
-        self.assertIn("BuildSpawnIndex(staged.units.store, plans, {})", units)
+        self.assertIn("BuildSpawnIndex(staged->units.store, next, keepEntries, staged->pools)", units)
+        self.assertIn("BuildSpawnIndex(staged.units.store, plans, {}, staged.pools)", units)
 
     def test_the_boss_search_reads_the_entry_index_not_the_steps_rows(self):
         facts = text("host/run/TbRunFacts.cpp")

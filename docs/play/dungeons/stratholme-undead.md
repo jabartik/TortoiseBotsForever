@@ -106,7 +106,7 @@ The interrupt spells below are the ones named in the shipped tactics rows.
 | Boss | What the route and tactics cover |
 | :--- | :--- |
 | Nerub'enkan | Encasing Webs (4962). His death opens door 175379. The run waits for the door and then pulls the acolytes inside. |
-| Magistrate Barthilas | Crowd Pummel (10887). The route passes him on leg 0 and fights him on leg 2, walking up close enough to make him attackable. The tactics set positions for the healer and ranged bots. |
+| Magistrate Barthilas | Crowd Pummel (10887). The Service Entrance Gate opens him onto his walk to the far square; the route passes his spawn on leg 0, clears the packs on the way and walks within 8 yd of the end of his walk before his boss row on leg 2, so his script clears the not-attackable flag. The tactics set positions for the healer and ranged bots. |
 | Maleki the Pallid | Ice Tomb (16869). The plan prioritizes the adds and the tactics set positions for the healer, ranged and melee bots. His death opens door 175381, then the run pulls the acolytes inside. |
 | Baroness Anastari | Banshee Wail (16565). Her death opens door 175380. The run waits for the door before pulling the acolytes inside. |
 | Ramstein the Gorger | The last abomination's death opens door 175405 and summons him. The run allows up to 180 seconds for him to appear. |

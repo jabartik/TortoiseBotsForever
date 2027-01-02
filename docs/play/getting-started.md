@@ -36,6 +36,17 @@ A hired companion is deleted when you log it out, with no refund. Leaving your p
 
 An eligible pool bot in your guild can become a **guild bot** you or your guild’s officers can order. See [Guild bots](commands/roster-and-hiring.md#guild-bots).
 
+## Who follows whom
+
+| Kind of bot | Whom it follows | Whose orders it obeys | When the party leader changes | When its player leaves and comes back |
+| :--- | :--- | :--- | :--- | :--- |
+| **Own bot** | Its owner. | Its owner; eligible tactical orders. | It keeps following its owner. | It logs out at once. Add it again with `.bot add`; automatic return is off by default. |
+| **Own bot whose owner has left the party** | A character on its owner's account in the party. Otherwise it waits in place for an order, defends itself and nearby party members, and can eat and buff itself. In a dungeon it tells the party it is waiting for its owner. | Its owner; eligible tactical orders. | It follows a character on its owner's account if present and waits otherwise. | As soon as its owner rejoins, it follows again. If the owner logs out, the bot logs out at once; add it again. |
+| **Hired bot** | The player who hired it. | Its hirer; eligible tactical orders. | It keeps following its hirer. | It waits where it stands, 300 seconds by default. Back in time: it follows again. Otherwise it is dismissed and deleted. |
+| **Free bot of the server** | Its own life. In a party: its master, otherwise the party leader. | Eligible tactical orders; its master's permitted whispers. | It keeps following its master; with no master, it follows the new leader. | It has no owner. A master who leaves the party: it leaves too and resumes its own life. A master who logs out: it waits the grace, then logs out (back in time, follows again). |
+
+Tactical orders are the party actions such as follow, stay, attack, flee, guard, repair and rest: the owner or hirer, the bot's master, its commander, the real player leading its party, and (by whisper or party chat) a party member may give them. Other orders need the owner, hirer or a GameMaster. A GameMaster can order every bot. A bot that becomes party leader hands the lead to its owner or the first real player in the party. A hired companion is dismissed when its hirer leaves the party, and when it leaves the party.
+
 ## Your first party
 
 | Step | With the addon | With chat commands |

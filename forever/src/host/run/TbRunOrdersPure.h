@@ -810,10 +810,9 @@ inline bool BodyWalkPathUsable(std::uint32_t pathType)
     return (pathType & kNormal) != 0 && (pathType & (kShortcut | kIncomplete | kNoPath | kNotUsingPath)) == 0;
 }
 
-// A body pull's step-off point, judged on the navmesh (TbRunFacts.cpp ReadStepOffPoint, body rows only). The candidate has sight from the stand;
-// the stand's own path to it decides: Accept when the path ends on the point (3D, inside arriveYd less 0.25 yd); Snap when the path ends beside
-// it (2 yd flat, 1.5 yd up), so the point becomes where the path really ends; Skip otherwise, and the search goes on. A route of fewer than two
-// vertices, or one that is not a plain navmesh path (BodyWalkPathUsable), is always Skip.
+// The stand's path to a point with sight decides whether to accept it (within arriveYd less 0.25 yd in 3D),
+// snap to the path end (within 2 yd flat and 1.5 yd vertically), or try the next point. A route needs at least two
+// vertices and a usable navmesh path (BodyWalkPathUsable).
 enum class StepOffMeshPick : std::uint8_t
 {
     Accept,
@@ -831,6 +830,11 @@ inline StepOffMeshPick StepOffOnMesh(std::uint32_t pathType, std::size_t vertice
     if (std::sqrt(dx * dx + dy * dy) <= 2.0f && std::fabs(endZ - candZ) <= 1.5f)
         return StepOffMeshPick::Snap;
     return StepOffMeshPick::Skip;
+}
+
+inline bool PlainStepOffCanWalk(float fromStand, float fromLead, float walkLimitYd, float arriveYd)
+{
+    return fromStand <= walkLimitYd && fromLead > arriveYd;
 }
 
 // The tail of the refusal "is not read in full" (DoWalk, TbRunOrders.cpp): where the way ended, and how far that is from the step-off point (3D).

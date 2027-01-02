@@ -63,11 +63,20 @@ static void TestRetiredNames()
     CHECK(GearNameLooksRetired("(OLD)Medium Throwing Knife"));
     CHECK(GearNameLooksRetired("ZZZZZ sword"));
     CHECK(GearNameLooksRetired("Test Fire Sword"));
+    CHECK(GearNameLooksRetired("TWAIN TEST ITEM VISUAL SWORD"));
+    CHECK(GearNameLooksRetired("Tim's Test Ranged Weapon"));
     CHECK(GearNameLooksRetired("276719 DNT HEAD"));
     CHECK(GearNameLooksRetired("DNT"));
     CHECK(GearNameLooksRetired("Deprecated Sentinel Coif"));
+    CHECK(GearNameLooksRetired("90 Green Rogue Dagger"));
+    CHECK(GearNameLooksRetired("60 Blue Dagger"));
+    CHECK(GearNameLooksRetired("QA Rogue Dagger"));
+    CHECK(GearNameLooksRetired("Monster - Rogue Dagger"));
     CHECK(!GearNameLooksRetired("Sentinel Coif"));
 
+    CHECK(!GearNameLooksRetired("Green Lens"));
+    CHECK(!GearNameLooksRetired("Green Lens of Shadow Wrath"));
+    CHECK(!GearNameLooksRetired("Testament"));
     CHECK(!GearNameLooksRetired("Testament of Hope"));
     CHECK(!GearNameLooksRetired("The Greatest Wizzard Hat"));
     CHECK(!GearNameLooksRetired("Dntar's Blade"));
@@ -110,6 +119,29 @@ static void TestForbiddenRules()
     CHECK(BotGearForbidden(f));
     f.quality = 6;
     CHECK(BotGearForbidden(f));
+
+    f = plain;
+    f.quality = 2;
+    f.itemLevel = 65;
+    CHECK(!BotGearForbidden(f));
+    f.itemLevel = 66;
+    CHECK(BotGearForbidden(f));
+    f.itemLevel = 90;
+    CHECK(BotGearForbidden(f));
+    f.whitelisted = true;
+    CHECK(!BotGearForbidden(f));
+
+    f = plain;
+    f.quality = 3;
+    f.itemLevel = 75;
+    CHECK(!BotGearForbidden(f));
+    f.itemLevel = 76;
+    CHECK(BotGearForbidden(f));
+
+    f = plain;
+    f.quality = 4;
+    f.itemLevel = 92;
+    CHECK(!BotGearForbidden(f));
 }
 
 static void TestWornCountsAsEmpty()

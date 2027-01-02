@@ -100,7 +100,7 @@ account's real session begins loading, so an owner reclaiming the character keep
 Ordinary party adoption checks the owned bot's cached Battle.net account or the hire registry's hirer character.
 Party leadership passes to a real member, with preference for the bot's owner.
 The host can bind a masterless owned bot to its returning owner before the bot's AI restarts.
-The movement fallback can follow the party while the bot waits for an eligible master.
+An ordinary masterless owned bot with a known owner account waits in place when no character on that account is in the party.
 
 ## 4. One world thread
 
@@ -114,15 +114,18 @@ The auction buyer keeps at most 2,000 failed account lookups in its retry cache.
 
 An accepted player `come` can start the stay walk after waking the bot from a meal, before regular action selection.
 During a meal, group loot votes use the regular roll trigger's clock and preserve the meal's action clock.
+The roll action checks the core's open rolls by loot owner and slot to recover any missed start events.
 When the bag floor blocks taking an item, the regular vote path submits a pass through the core, clears that slot after acceptance, and logs and reports the pass reason instead of the original one.
 
 The engine checks for a deferred walk round a shut door after the bot's ordinary actions on the world thread.
 The shared shut-door check reads the final launch vertices and the remaining vertices of running movement before the maps update.
+The optional walk floor check samples those paths with up to 60 floor reads per path.
 A stopped round can retry once the bot is idle. The run event queue records the launched spline and its ending as a `gate-wait` event.
 A formation wait rechecks the latest formation spot supplied by follow, or the route to the leader if the spot is cleared.
 A refused return keeps checking the leader's trail during the same wait, including after the door opens.
 Turning both door settings off clears active waits and refusal clocks.
 The hazard rest checks each candidate walk against the same door collision models within the existing walk budget.
+The optional same-side preference orders fresh scans once and shares the existing walk budget and final route check.
 An escape from a listed creature aura keeps its movement until arrival, an unsafe destination or the end of the movement time.
 Its shut-door fallback adds near-edge candidates to the current scan and shares that scan's expiry and read budget.
 Each dungeon run tick uses the existing combat facts and queued guard actions to record what happened to fleeing enemies.
@@ -138,6 +141,7 @@ Native follow and chase check for mesh near the floor before starting and during
 Outside combat in a player-led five-player dungeon, a refused follow leg can add points from connected floor or use a short directed mesh connection.
 On a complete normal route, a follower starting over missing height data can use mesh directly above similarly blind samples.
 On a complete walking route, a follower can step down up to three yards where the height check and connected mesh agree on the floor.
+A refused walk toward a stationary player uses the two-second retry clock to check a new route for shut doors and sleeping enemies.
 After two returns at one footing spot in 30 seconds, a follower follows normally and keeps that spot as its anchor, walking only where the next step has floor.
 If repair fails on a complete route, a follower can walk the supported part once,
 stopping one yard before the failed sample from the check that verified the most ground along the route.
@@ -159,6 +163,7 @@ A mesh-only stop keeps a known floor within three yards as the fallback for a la
 A refused native follow or chase waits at least two seconds before retrying the same unit.
 A refused raise walk and its cast share a two-second retry. A two-yard move by the healer or body wakes it earlier.
 Combat approach checks for a supported path when an enemy is over six yards higher or lower. Ranged bots can still attack in sight, and melee recovery looks for a reachable target or a safe crossing.
+Rogue strike recovery uses the ordinary nearby-position search and walk guards, with a final landing check against the target's height.
 In player-led five-player dungeons, new and running melee chases across gaps need a complete path or same-height support from the player's recorded trail.
 In those dungeons, a bot that sinks more than 1.5 yards from supported ground or a completed walk returns there if no floor is within three yards below and the trail does not support its feet.
 Off-mesh follow checks floor, sight, doors and hazards again for each leg of up to 15 yards.
@@ -192,6 +197,12 @@ The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` an
 The hired companion loot handler releases Group Loot turns for hires with looting disabled on the world thread after the core creates the corpse's loot. Items, rolls and money stay with the core's normal loot handlers.
 
 The engine and the battleground objective step yield during an active banner Opening cast and interrupt it if its target is gone or unselectable.
+The optional battleground pacing uses the existing tracked bot step for both clocks and the existing enemy list for target choice.
+The queue service on the world thread is the sole writer of the Arathi Basin and Alterac Valley node caches and their per-base call clocks.
+Arathi Basin reads the match roster during its objective step for nearby banner casts, opponents and backup. Its combat decisions can defer the shared objective walk.
+Its opponent scan uses the combat engine's target eligibility check, including the unreachable-target cooldown and
+retaliation exception.
+The optional team plan shares one goal, target and group assignments per side and uses the same objective walk.
 
 The packet hooks check the player's interaction before queueing an acceptance click or a confirmed hand-in.
 The world thread finds eligible party bots. The bot's next engine step checks whether it can use the giver at the extended
@@ -227,6 +238,8 @@ interval and collects the previous interval once its last turn has finished. The
 A hire's starter thrown weapon uses the shared temporary-item guard even when equipped directly into an empty ranged slot.
 Casting, stun, combat and item cooldown refusals leave the next starter attempt eligible.
 Lasting refusals are remembered for the hire's level and thrown skill. The cache clears above 4096 entries.
+
+Pool poison upkeep checks the equipped weapon and waits for casts and channels while ignoring ranged auto-repeat.
 
 Long rest walks request route reads on the world thread before moving and after each 40 yd gained toward the point.
 
@@ -265,6 +278,7 @@ At shutdown, ready character saves are confirmed and each remaining creation is 
 During shutdown, the pool pauses account selection, account creation and new name claims. If creation is refused,
 the pool drops the name claim and keeps the job ready to resume after cancellation.
 The seller skips the shutdown refusal in its log, and hiring returns it directly to the player.
+Hire gear tiers stay in the active hire record across login, and restart recovery ends the hire.
 
 In builds with the bot engine, the world script loads the module's log level at startup and on config reload.
 Log call sites read the cached level, so logging during a bot tick needs no config lookup.
@@ -319,8 +333,10 @@ In a five-player dungeon outside a bot-led run, the charm guard applies if a rea
 or the real party leader is returning after release. The map-thread damage hook blocks damage and the next bot update
 stops ongoing attacks. A living member whose charm ends through damage puts the party back on the existing damage-break rules.
 
-`BotMgr` owns every bot record and session. Logout paths drop the engine brain before the `Player` is deleted,
-because the legacy engine holds a `Player` pointer. At shutdown the module logs out every bot while the world is still up.
+`BotMgr` owns every bot record and session. A departing bot's engine brain is dropped before its `Player` is deleted.
+When a dungeon leader logs out mid-fight, followers clear the leader pointer and keep their AI against enemies attacking the group. The run's target guards limit direct and area attacks while the master is away.
+While an unsuppressed enemy reference remains, fewer living party members and pets combined or a drop in their total health at the same count also resets the quiet timer. Idle combat references can hold followers for up to 30 seconds of quiet.
+At shutdown the module logs out every bot while the world is still up.
 Automatic saves and logout require a successful read of the default settings, including an empty result,
 or an explicit save or reset in that session.
 A bot whose master logs out normally waits for the configured grace period, then logs out. An
@@ -362,7 +378,12 @@ hold on a pet still present after a save. A player's stance order takes priority
 
 Forever raid groups are module-only: the host converts and seats through the core's public `Group` API, and the raid layout reuses the plain-data `runtime/RaidLayoutPolicy.h` unchanged (`forever/docs/RAID-GROUPS.md`).
 
+Level-60 raid healing and tank defensive timing read the unit's current attackers and the module's boss index.
+Routine raid healing uses the same combat scope and reads the target's role, attackers and periodic damage auras.
+
 ## Dungeon run movement
+
+The host selects the step-off point with sight and the run policy decides whether to order the walk.
 
 The Deathwalker's Spirit uses the creature keep-out ring for all roles while the run continues past it.
 
@@ -381,9 +402,13 @@ In player-led five-player dungeons, the breath watch also runs when dungeon run 
 The walk made to open a door ends before the leaf, on the side the opener stands on, within the object's reach.
 The bot with the order to open a gate is not held by the shut-door check of that gate.
 The run policy recalls a fetching tank when the waiting party is attacked or a member dies.
+The movement guard reuses a recent door refusal only while the same door is still closed.
 An off-spawn wanderer can get a delayed retry after a dead-zone cancellation. Each retry checks the approach again.
 A failed stand pull can retry its missing target with the existing body pull and route checks after a minute of waiting in a bots-only dungeon.
+Stand pulls treat unselected slots in random creature pools as absent when checking the named pack and its formation.
+Normal walks reuse the loose-pack pull for unassigned pool members along the checked route.
 After the usual pull attempts fail against an enemy that stayed in place, the run pauses with the reason.
+With away locate enabled, a confirmed stationary enemy can use the same route check before its stand-pull wait ends.
 The shut-door watch remembers which side a member approached from while the member touches the door's middle.
 Bot-led followers keep the core's usual follow and use the lead's feet for a goal that falls over three yards below the lead on foot.
 A bot-only dungeon follower over 15 yards behind can clear its route and try a checked 3–6 yard floor walk after five
@@ -417,6 +442,7 @@ An unattacked bot can reopen a timed gate that shut between the whole bot-led pa
 A refused leader stay walk can use a checked prefix inside its current key door's opening range (10 yd for a door that shut again).
 For a key door outside the current leg's rules, a bot-led run clears its door hold on a death, regroup, or return walk, or when its leader moves more than 40 yards away.
 The run checks for pets to hold before sending the boss-door gather walk, since a bot can still be between AI turns.
+The full-wipe retry keeps the short timeout and requires both the inside door position and the normal gathering distance.
 Exact hop chains use the shared follow and formation-station hold while scripted crossing orders keep their normal route.
 The stand leash and idle-pack hold use the pull hold's saved stance only when they park the same pet number.
 A pet save considers the pull hold only when it belongs to the pet being saved.
@@ -462,6 +488,9 @@ The guide's target selection and damage checks share the exception for visible g
 The world tick expires the guide's inactive attacker timers and player watches, including after the last guide ends.
 It retires a finished guide's record after the bot it started with has logged out.
 A bot-led run paused solely for a player can regroup after the roster confirms the player left and the party is out of combat.
+With the raid guide enabled, the player leads and pulls, bot tanks keep their roles, and the guide issues no movement orders.
+An untouched enemy that stays on a healer or wounded member for three seconds can be taken by one damage bot with single-target attacks.
+
 The guide and the mid-dungeon start use an open door as proof that a conversation which opens it is complete.
 
 ## Related boundaries

@@ -57,6 +57,7 @@
 #include "host/travel/TbAsyncTravelPathRequest.h"
 #include "host/TbActionHelpers.h"
 #include "host/TbGroundFollowWalk.h"
+#include "host/TbHostWalkFloor.h"
 #include "host/TbGuidKey.h"
 #include "host/TbAoeKeepLanding.h"
 #include "host/TbGameObjectUse.h"
@@ -2993,7 +2994,7 @@ void MovementAction::RunFollowLaunch::Record(Movement::PointsArray const& path, 
 bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested, bool walk, uint32* pathTypeOut,
     char const* actionName, int32* launchMsOut, LaunchGuard const* launchGuard, bool meshHoleChecked, Player* followLeader,
     Unit* fightTarget, bool allowShortDetour, ai::LedgeHoldGate ledgeGate, bool checkCloud, WorldObject* dropTarget,
-    RunFollowLaunch* followLaunch)
+    RunFollowLaunch* followLaunch, WalkFloorGoal const& floorGoal)
 {
     if (TortoiseBots::bg::BgObjectiveWalkHolds(bot))
         return false;
@@ -3166,6 +3167,11 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested,
         return false;
     if (LandWalkRouteRefused(botAi, bot, points, ledgeGate, checkCloud))
         return false;
+    if (floorGoal.run && ai::WalkFloorRefused(bot, lastMove, floorGoal, points))
+    {
+        lastMove.moveFailReason = MOVE_FAIL_WALK_FLOOR;
+        return false;
+    }
 
     if (replacement || groundLeader)
     {
@@ -3224,7 +3230,8 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& requested,
 
 // Water, transports, flight and ghosts keep their own movement.
 bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk, bool checkCloud, bool meshHoleChecked,
-    Player* followLeader, bool allowShortDetour, bool supportWalkRouteGuard, Unit* followTarget)
+    Player* followLeader, bool allowShortDetour, bool supportWalkRouteGuard, Unit* followTarget,
+    WalkFloorGoal const& floorGoal)
 {
     if (!ai->CanMove(false, WalkPurpose()) || !endPos.isValid() || endPos.GetMapId() != bot->GetMapId() ||
         bot->IsFlying() || bot->IsInFlight() || bot->GetTransport() || !bot->IsAlive() ||
@@ -3271,10 +3278,11 @@ bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk, bool ch
         (IsPartyRaiseWalk() ? ai->PartyRaiseBody(groundFightTarget) : groundFightTarget);
     if (!LaunchLandWalk(bot, endPos, walk, &type, getName().c_str(), &launchMs, guard, meshHoleChecked, followLeader,
             groundFightTarget, allowShortDetour, ledgeGate, false, dropTarget,
-            recordRunFollowLaunch ? &runFollowLaunch : nullptr))
+            recordRunFollowLaunch ? &runFollowLaunch : nullptr, floorGoal))
     {
         LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
-        if (!followLeader || lastMove.moveFailReason != MOVE_FAIL_LEAD_UNREACHABLE)
+        if ((!floorGoal.run || lastMove.moveFailReason != MOVE_FAIL_WALK_FLOOR) &&
+            (!followLeader || lastMove.moveFailReason != MOVE_FAIL_LEAD_UNREACHABLE))
             lastMove.moveFailReason = cloudRefused ? MOVE_FAIL_GROUND_CLOUD : MOVE_FAIL_NO_LAND_PATH;
         lastMove.movePathType = type;
         if (!type && (followLeader || followTarget) && bot->GetMap()->IsNonRaidDungeon())
@@ -3873,7 +3881,7 @@ static void StandLeashRecordHandoffLaunch(Player* bot, LastMovement& lastMove, c
 bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& requested, bool generatePath,
     bool masterWalking, bool exactRoute, bool supportWalkRouteGuard, bool travelDispatch, bool walkStartRestored,
     std::vector<AoeHazardCircle> const* clouds, bool leadTrackPath, bool fixedSpline, bool swimLeg, Player* followLeader,
-    Unit* followTarget, bool allowShortDetour)
+    Unit* followTarget, bool allowShortDetour, WalkFloorGoal const& floorGoal)
 {
     MotionMaster& mm = *bot->GetMotionMaster();
     // The recorded walk checked hazards along the lead's linked steps. Replacing their heights loses that route.
@@ -4102,7 +4110,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
             return true;
         }
         if (!WalkChecked(movePosition, moveMode == FORCED_MOVEMENT_WALK, clouds != nullptr, true, followLeader,
-                allowShortDetour, supportWalkRouteGuard, followTarget))
+                allowShortDetour, supportWalkRouteGuard, followTarget,
+                !exactRoute && !swimLeg ? floorGoal : WalkFloorGoal{}))
         {
             dispatchMove.setPath(TravelPath());
             return false;
@@ -4639,6 +4648,11 @@ bool MovementAction::DispatchMovement(TravelPath movePath, WorldPosition const& 
             ai::StandLeashRouteRemember(bot, leashSource);
         }
         return dispatchLaunched;
+    }
+    if (floorGoal.run && !exactRoute && !swimLeg && ai::WalkFloorRefused(bot, dispatchMove, floorGoal, pointPath))
+    {
+        dispatchMove.moveFailReason = MOVE_FAIL_WALK_FLOOR;
+        return false;
     }
     if (fixedSpline || approachingDoor || groundLeader)
     {
@@ -5687,6 +5701,21 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
         return false;
     }
 
+    int const floorMode = TortoiseBots::DungeonRun::Tuning().walkFloorCheck;
+    WalkFloorGoal floorGoal;
+    if (floorMode && !react && !noPath && !exactRoute && !swimLeg && !playerOrdered && !LeavesDamagingLiquid() &&
+        !IsPartyRaiseWalk() && endPos.GetMapId() == bot->GetMapId() &&
+        (leashSource == StandLeashSource::Follow || (ai->RunHoldActive() && getName() == "return to stay position")))
+    {
+        floorGoal = {ai::WalkFloorRun(floorMode, bot), 0,
+            {endPosRequested.getX(), endPosRequested.getY(), endPosRequested.getZ()}};
+        if (floorMode == 2 && ai::WalkFloorWaiting(lastMove.walkFloorHold, floorGoal, WorldTimer::getMSTime()))
+        {
+            lastMove.moveFailReason = MOVE_FAIL_WALK_FLOOR;
+            return false;
+        }
+    }
+
     bool const checkClouds = !react && (!exactRoute || swimLeg || trackedShoreDispatch || runUnstickPointWalk) &&
         endPos.GetMapId() == bot->GetMapId();
     auto const* clouds = checkClouds ? CloudsForWalk() : nullptr;
@@ -6285,7 +6314,7 @@ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bo
         CanJudgeFollowDetour(ai, bot, followLeader);
     if (!DispatchMovement(movePath, endPos, generatePath, masterWalking, exactPath, supportWalkRouteGuard,
             travelDispatch, walkStartRestored, clouds, leadTrackPath, fixedSpline || playerDungeonDoor, swimLeg,
-            readDetour ? followLeader : nullptr, followTarget, allowShortDetour))
+            readDetour ? followLeader : nullptr, followTarget, allowShortDetour, floorGoal))
     {
         if (playerDoorBlocked)
             lastMove.moveFailReason = MOVE_FAIL_HELD_SHUT_DOOR;
@@ -8107,6 +8136,11 @@ bool MovementAction::GuardedFollow(Unit* target, float distance, float angle)
     if ((TransportOfCompat(bot) || ai->GetFollowShipLanding().first) && FollowOnTransport(target))
         return true;
     auto& movement = AI_VALUE(LastMovement&, "last movement");
+    int const floorMode = TortoiseBots::DungeonRun::Tuning().walkFloorCheck;
+    if (floorMode == 2 &&
+        ai::WalkFloorWaiting(movement.walkFloorHold, ai::WalkFloorFollowGoal(floorMode, bot, target),
+            WorldTimer::getMSTime()))
+        return true;
     if (GroundFloorMissing(ai, bot))
         return false;
     if (target && GroundWalkLeader(ai, bot) && ai::GroundCoreStartBlocked(bot))
@@ -14521,6 +14555,8 @@ bool MoveToLootAction::Execute(Event& event)
     bool const orderedLoot = (lootStack && lootStack->HasPlayerOrder(loot.guid)) ||
         TortoiseBots::RemoteCommander::LootOrders().Watching(tbhost::GuidKey(bot->GetGUID()),
             tbhost::GuidKey(loot.guid), orderedItem);
+    if (ai->IsWaitingForOwner() && !orderedLoot)
+        return false;
     bool const wakeGuard = ai::LootWalkWakeGuardApplies(
         bot->GetMap() && (bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid()), orderedLoot);
     if (wakeGuard)

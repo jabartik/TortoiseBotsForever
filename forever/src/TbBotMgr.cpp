@@ -50,6 +50,7 @@
 #include "AreaTriggerTemplate.h"
 #include "CellImpl.h"
 #include "CharacterPackets.h"
+#include "CombatManager.h"
 #include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "QuestDef.h"
@@ -1142,6 +1143,65 @@ void BotMgr::GiveMovementBack(Bot& bot, Player* me)
     engine::HoldMovement(me, order);
 }
 
+static bool DungeonPartyAttacked(Player* bot, std::pair<uint64, uint32>& health, bool* active = nullptr)
+{
+    auto const attacking = [](Unit* from, Unit* to)
+    {
+        if (from->GetVictim() == to && from->HasUnitState(UNIT_STATE_MELEE_ATTACKING) &&
+            from->IsWithinMeleeRange(to) && from->getAttackTimer(BASE_ATTACK) && from->IsValidAttackTarget(to))
+            return true;
+        for (auto type : {CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL, CURRENT_AUTOREPEAT_SPELL})
+            if (Spell const* spell = from->GetCurrentSpell(type); spell && spell->getState() != SPELL_STATE_FINISHED &&
+                spell->m_targets.GetUnitTargetGUID() == to->GetGUID() &&
+                (type != CURRENT_AUTOREPEAT_SPELL || from->getAttackTimer(RANGED_ATTACK)))
+                return true;
+        return false;
+    };
+    auto const [lastHealth, lastAlive] = health;
+    health = {};
+    bool hasReference = false, engaged = false;
+    auto const attacked = [&](Unit* unit)
+    {
+        if (active ? !*active : !hasReference)
+            for (auto const& [guid, ref] : unit->GetCombatManager().GetPvECombatRefs())
+                if (Unit* const enemy = ref && !ref->IsSuppressedFor(unit) ? ref->GetOther(unit) : nullptr;
+                    enemy && enemy->IsAlive() && enemy->IsInMap(unit) && !ref->IsSuppressedFor(enemy) &&
+                    (!enemy->IsCreature() || !enemy->ToCreature()->IsInEvadeMode()))
+                {
+                    if (!active)
+                        return true;
+                    hasReference = engaged = true;
+                    *active = attacking(unit, enemy) || attacking(enemy, unit);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+                    *active = *active || (enemy->isMoving() && TargetedMovementTargetCompat(enemy) == unit);
+#endif
+                    if (*active)
+                        return true;
+                }
+        return false;
+    };
+    if (Group* party = bot && bot->IsInWorld() && bot->GetMap()->IsDungeon() ? bot->GetGroup() : nullptr)
+        for (Group::MemberSlot const& slot : party->GetMemberSlots())
+            if (Player* member = ObjectAccessor::FindPlayer(slot.guid); member && member->IsInWorld() &&
+                member->FindMap() == bot->FindMap())
+                for (Unit* unit : std::initializer_list<Unit*>{member, member->GetPet()})
+                    if (unit && unit->IsInWorld() && unit->IsAlive())
+                    {
+                        engaged = false;
+                        if (attacked(unit))
+                            hasReference = true;
+                        // Only who has an enemy counts: a fall, or a pet sent away, is no fight.
+                        if (engaged)
+                        {
+                            health.first += unit->GetHealth();
+                            ++health.second;
+                        }
+                    }
+    if (active && hasReference)
+        *active = *active || (health.second == lastAlive && health.first < lastHealth);
+    return hasReference;
+}
+
 void BotMgr::DetachFromMaster(Bot& bot)
 {
     DropBrain(bot);
@@ -1185,6 +1245,21 @@ bool BotMgr::UpdateMasterAway(Bot& bot, uint32 diff)
     Player* master = ObjectAccessor::FindPlayer(bot.master);
     if (!master)
         bot.masterSeenGone = true;
+    Player* const me = bot.session->GetPlayer();
+    if (bot.brain && !bot.session->LogoutRequested() && !(master && bot.masterSeenGone))
+    {
+        uint32 const now = GameTime::GetGameTimeMS();
+        bool active = false;
+        bool const hasReference = DungeonPartyAttacked(me, bot.masterFightHealth, &active);
+        bot.masterFightQuietSince = active ? now : bot.masterFightQuietSince.value_or(now);
+        if (now - *bot.masterFightQuietSince < (hasReference ? 30000u : 5000u))
+        {
+            if (me && me->IsInWorld() && !me->IsBeingTeleported())
+                engine::Tick(bot.brain.get(), diff);
+            return false;
+        }
+    }
+    DropBrain(bot);
     // The master's own logout runs in an update of its own session: until it has been missing once, a master that is still found is the one on
     // its way out, not one that came back.
     if (master && bot.masterSeenGone)
@@ -1278,6 +1353,17 @@ void BotMgr::OnPlayerLogout(Player* player)
             bot.wantParty = false;
             continue;
         }
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (bot.brain && !bot.session->LogoutRequested() &&
+            DungeonPartyAttacked(bot.session->GetPlayer(), bot.masterFightHealth))
+        {
+            if (auto* ai = PlayerbotAIStorage::Instance().GetAI(bot.session->GetPlayer())) ai->ClearMasterPointer();
+            bot.masterAway = true;
+            bot.masterFightQuietSince.reset();
+            bot.graceLeftMs = bot.owned ? 0 : _masterGraceMs;
+            continue;
+        }
+#endif
         // Owned companions leave without grace, even on a pending login.
         if (bot.session->LogoutRequested() || bot.owned)
         {

@@ -46,6 +46,35 @@ Without an override, role detection uses:
 - A feral druid plays Bear only when given the tank role; otherwise it plays Cat.
 - ForeverCore has no dedicated shaman tank specialization. The bot role commands accept tank orders for warriors, paladins and druids.
 
+### Equipment scores
+
+| Choice | What it read before this change |
+| :--- | :--- |
+| Bag upgrades and autogear | Item stats and selected equip effects from the core spell data. Weapon critical strike and hit or crit rating auras could be missed. |
+| Hire tier | A fixed kit uses the tier table. Varied kits score the table piece and alternatives with the same reader as autogear. |
+| `.tb gearup` | The old role score read item stats, armour, weapon damage and implicit caster power. It skipped equip spells. |
+| Loot rolls | The upgrade check used the shared score. The separate check for which party member fits the item read primary stats and selected spell and tank effects. |
+| Quest rewards | The equip check and the gain over the worn piece used the shared score. |
+
+The shared score uses the existing talent weights. Missing weights use conservative guesses where the kit can use the stat. One percent physical hit or crit is worth 10 points of attack power, including feral attack power for bears that build threat with [Primal Bite and Lacerate](druid.md#custom-abilities). One percent spell hit or crit is worth two points of spell power and one mana per five seconds is worth one point of spell power when those weights are missing, based on the [damage spells and mana use in the caster and healer kits](shaman.md#what-the-bot-does-in-combat). These ratios are guesses and do not model hit caps.
+
+| Item | Before | After |
+| :--- | ---: | ---: |
+| Band of Accuria (17063), modeled hit effect | 0 | 72 |
+| Blackhand's Breadth (13965), modeled critical strike effect | 0 | 92 |
+| Nightslayer Shoulder Pads (16823), modeled critical strike rating | 0 | 46 |
+| Talvash's Gold Ring (9538) | 10 | 10 |
+| Monkey Ring (6748) | 28 | 28 |
+| Tiger Band (6749) | 14 | 14 |
+| Wingblade (6504) | 442 | 442 |
+| Scepter of the Abandoned (271216) | 402 | 402 |
+| The Stitcher (279874) | 426 | 426 |
+| Hammer of Orgrimmar (15445) | 342 | 342 |
+
+These are offline Subtlety scores. The first three rows show only the modeled contribution of a 20-point hit rating aura, a 2% weapon crit aura and a 14-point crit rating aura. Confirm the actual spell and stat rows in game. The other rows use the shipped Forever gear snapshot and show the score from its recorded stats and weapon damage, before any spec or proficiency checks.
+
+At level 20, a Discipline priest wearing Greenweave Sash (9766) scores it and Rotmender's Sash (286980) at zero in the snapshot. The old armour tiebreak could take the latter for 22 armour over 20. The strict tie rule keeps the weaker worn sash.
+
 ---
 
 ## Shared Bot Behaviors
@@ -106,6 +135,13 @@ Enemy-area spells (*Blizzard*, *Volley*, *Rain of Fire*, *Hurricane*, *Flamestri
 
 In ordinary fights with a living tank, *Blizzard*, *Flamestrike*, *Volley* and *Rain of Fire* look for at least three held enemies and keep loose enemies out of the blast. Outside bot-led runs, a party pet can also hold enemies for these spells, as can a real player who is above half health, has at least three enemies attacking them, and is playing a damage role. When the linked-death rule is enabled, the blast also avoids enemies that must stay alive until their group is ready to die together.
 For these casts, bots with the `threat` strategy wait if they have at least 50% of the holding pet's or player's threat on any enemy in the blast. For tank-held enemies they use the usual tank threat check.
+
+### Raid Healing
+
+- Level-60 raid healers can start a heal before a boss's estimated next melee swing and keep casting while the damage is still expected.
+- Unassigned level-60 raid healers keep their place in the healing order while casting and can split equally urgent wounds among themselves.
+- Druids and priests save *Rejuvenation* and *Renew* on non-tanks above 85% for allies with attackers or periodic damage.
+- Holy paladins try *Flash of Light* first for routine healing on non-tank allies without attackers.
 
 ### Healer Off-DPS (`offdps`)
 

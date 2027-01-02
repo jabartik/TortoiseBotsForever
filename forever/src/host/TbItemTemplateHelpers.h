@@ -3,10 +3,12 @@
 #include "DB2Stores.h"
 #include "ItemEnchantmentMgr.h"
 #include "ItemTemplate.h"
+#include "Player.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 
 #include <algorithm>
+#include <array>
 #include <string>
 
 namespace tbhost
@@ -124,6 +126,17 @@ inline int32 GetItemStatTotal(ItemTemplate const* tpl, ItemModType mod)
         if (int32(tpl->GetStatModifierBonusStat(i)) == int32(mod))
             total += GetBaseStatValue(tpl, i);
     return total;
+}
+
+inline std::array<uint32, 2> HitCritItemStatsForRating(uint32 mask, bool spell)
+{
+    uint32 const physicalHit = mask & ((1u << CR_HIT_MELEE) | (1u << CR_HIT_RANGED));
+    uint32 const physicalCrit = mask & ((1u << CR_CRIT_MELEE) | (1u << CR_CRIT_RANGED));
+    uint32 const spellHit = mask & (1u << CR_HIT_SPELL);
+    uint32 const spellCrit = mask & (1u << CR_CRIT_SPELL);
+    return { spellHit && (spell || !physicalHit) ? ITEM_MOD_HIT_SPELL_RATING : physicalHit ? ITEM_MOD_HIT_MELEE_RATING : 0u,
+        spellCrit && (spell || !physicalCrit) ? ITEM_MOD_CRIT_SPELL_RATING :
+            physicalCrit ? ITEM_MOD_CRIT_MELEE_RATING : 0u };
 }
 
 inline int32 GetItemResistance(ItemTemplate const* tpl, uint32 school)
